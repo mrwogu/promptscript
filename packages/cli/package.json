@@ -35,7 +35,7 @@
     "promptscript": "./bin/prs.js"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.8.1",
+    "@inquirer/prompts": "^8.8.2",
     "@promptscript/browser-compiler": "workspace:^",
     "@promptscript/compiler": "workspace:^",
     "@promptscript/eval": "workspace:^",
@@ -54,7 +54,7 @@
     "commander": "^15.1.0",
     "minimatch": "^11.0.10",
     "ora": "^10.0.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
