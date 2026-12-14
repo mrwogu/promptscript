@@ -18,6 +18,90 @@ function resolveQuoteDelimiter(content: string): string {
   return '"'.repeat(Math.max(3, maxRun + 1));
 }
 
+const STRING_ESCAPES: Record<string, string> = {
+  '\\': '\\\\',
+  '"': '\\"',
+  '\n': '\\n',
+  '\t': '\\t',
+  '\r': '\\r',
+};
+
+function quoteStringLiteral(value: string): string {
+  return `"${value.replace(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
+}
+
+function hasCodeFence(content: string): boolean {
+  return /^\s*```/m.test(content);
+}
+
+function extractBulletItems(content: string): string[] | null {
+  if (hasCodeFence(content)) return null;
+  const items: string[] = [];
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    const bulletMatch = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/.exec(line);
+    if (bulletMatch) {
+      items.push(bulletMatch[1]!.trim());
+      continue;
+    }
+    if (items.length > 0 && /^\s{2,}\S/.test(line)) {
+      items[items.length - 1] = `${items[items.length - 1]!} ${trimmed}`;
+      continue;
+    }
+    return null;
+  }
+  return items.length > 0 ? items : null;
+}
+
+function extractRestrictionItems(content: string): string[] | null {
+  const bullets = extractBulletItems(content);
+  if (bullets) return bullets;
+  if (hasCodeFence(content)) return null;
+  const lines = content
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length > 0 ? lines : null;
+}
+
+function appendTextBlockLines(lines: string[], content: string): void {
+  const delimiter = resolveQuoteDelimiter(content);
+  lines.push(`  ${delimiter}`);
+  for (const contentLine of content.split('\n')) {
+    lines.push(`    ${contentLine}`);
+  }
+  lines.push(`  ${delimiter}`);
+}
+
+function appendBlockLines(lines: string[], blockName: string, content: string): void {
+  lines.push(`@${blockName} {`);
+  if (blockName === 'restrictions') {
+    const items = extractRestrictionItems(content);
+    if (items) {
+      for (const item of items) {
+        lines.push(`  - ${quoteStringLiteral(item)}`);
+      }
+      lines.push('}');
+      return;
+    }
+  } else if (blockName === 'standards') {
+    const items = extractBulletItems(content);
+    if (items) {
+      lines.push('  code: [');
+      items.forEach((item, index) => {
+        const suffix = index < items.length - 1 ? ',' : '';
+        lines.push(`    ${quoteStringLiteral(item)}${suffix}`);
+      });
+      lines.push('  ]');
+      lines.push('}');
+      return;
+    }
+  }
+  appendTextBlockLines(lines, content);
+  lines.push('}');
+}
+
 export function emitPrs(sections: ScoredSection[], options: EmitOptions): string {
   const lines: string[] = [];
 
@@ -67,17 +151,8 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
       continue;
     }
 
-    lines.push(`@${block} {`);
-
-    // Merge content from all sections in this block
     const mergedContent = blockSections.map((s) => s.content).join('\n\n');
-    const contentDelimiter = resolveQuoteDelimiter(mergedContent);
-    lines.push(`  ${contentDelimiter}`);
-    for (const contentLine of mergedContent.split('\n')) {
-      lines.push(`    ${contentLine}`);
-    }
-    lines.push(`  ${contentDelimiter}`);
-    lines.push('}');
+    appendBlockLines(lines, block, mergedContent);
   }
 
   lines.push('');
@@ -131,14 +206,7 @@ export function emitModularFiles(
       if (block.confidence < 0.5) {
         lines.push('# REVIEW: low confidence -- verify this mapping');
       }
-      lines.push(`@${block.targetBlock} {`);
-      const blockDelimiter = resolveQuoteDelimiter(block.content);
-      lines.push(`  ${blockDelimiter}`);
-      for (const contentLine of block.content.split('\n')) {
-        lines.push(`    ${contentLine}`);
-      }
-      lines.push(`  ${blockDelimiter}`);
-      lines.push('}');
+      appendBlockLines(lines, block.targetBlock, block.content);
       lines.push('');
     }
 

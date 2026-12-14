@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { parseCanonical } from '@promptscript/parser';
 import { emitPrs, emitModularFiles } from '../emitter.js';
 import { ConfidenceLevel } from '../confidence.js';
 import type { ScoredSection } from '../confidence.js';
@@ -230,5 +231,76 @@ describe('emitModularFiles', () => {
     const files = emitModularFiles(blocks, { projectName: 'test' });
     const contextFile = files.get('context.prs')!;
     expect(contextFile).not.toContain('low confidence');
+  });
+
+  it('emits @restrictions in canonical array shape for modular and single-file output', () => {
+    const restrictionContent = [
+      '- Never expose "secrets" or C:\\keys',
+      '  in logs or error messages',
+      "* Don't skip tests",
+      '1. Avoid force-pushing to main',
+    ].join('\n');
+
+    const blocks = new Map<string, MergedBlock>([
+      ['restrictions', mergedBlock({ targetBlock: 'restrictions', content: restrictionContent })],
+    ]);
+    const files = emitModularFiles(blocks, { projectName: 'test' });
+    const restrictionsFile = files.get('restrictions.prs')!;
+    const parsedModular = parseCanonical(restrictionsFile, { filename: 'restrictions.prs' });
+    expect(parsedModular.errors).toEqual([]);
+    expect(parsedModular.ast?.blocks[0]?.body.shape).toBe('array');
+    expect(restrictionsFile).toContain(
+      '- "Never expose \\"secrets\\" or C:\\\\keys in logs or error messages"'
+    );
+    expect(restrictionsFile).toContain('- "Don\'t skip tests"');
+    expect(restrictionsFile).toContain('- "Avoid force-pushing to main"');
+
+    const single = emitPrs([scored({ targetBlock: 'restrictions', content: restrictionContent })], {
+      projectName: 'test',
+    });
+    const parsedSingle = parseCanonical(single, { filename: 'project.prs' });
+    expect(parsedSingle.errors).toEqual([]);
+    expect(parsedSingle.ast?.blocks[0]?.body.shape).toBe('array');
+  });
+
+  it('emits plain-line @restrictions as canonical array items and falls back to text for code fences', () => {
+    const plainRestrictions = 'Never commit credentials.\nDo not bypass CI checks.';
+    const blocks = new Map<string, MergedBlock>([
+      ['restrictions', mergedBlock({ targetBlock: 'restrictions', content: plainRestrictions })],
+    ]);
+    const plainFile = emitModularFiles(blocks, { projectName: 'test' }).get('restrictions.prs')!;
+    const parsedPlain = parseCanonical(plainFile, { filename: 'restrictions.prs' });
+    expect(parsedPlain.errors).toEqual([]);
+    expect(parsedPlain.ast?.blocks[0]?.body.shape).toBe('array');
+
+    const fencedRestrictions = 'Never run:\n```bash\nrm -rf /\n```';
+    const fencedBlocks = new Map<string, MergedBlock>([
+      ['restrictions', mergedBlock({ targetBlock: 'restrictions', content: fencedRestrictions })],
+    ]);
+    const fencedFile = emitModularFiles(fencedBlocks, { projectName: 'test' }).get(
+      'restrictions.prs'
+    )!;
+    const parsedFenced = parseCanonical(fencedFile, { filename: 'restrictions.prs' });
+    expect(parsedFenced.errors).toEqual([]);
+    expect(parsedFenced.ast?.blocks[0]?.body.shape).toBe('text');
+  });
+
+  it('emits bullet-list @standards in canonical object shape for modular and single-file output', () => {
+    const standardsContent = '- Use strict TypeScript\n- Prefer interfaces over type aliases';
+    const blocks = new Map<string, MergedBlock>([
+      ['standards', mergedBlock({ targetBlock: 'standards', content: standardsContent })],
+    ]);
+    const files = emitModularFiles(blocks, { projectName: 'test' });
+    const standardsFile = files.get('standards.prs')!;
+    const parsedModular = parseCanonical(standardsFile, { filename: 'standards.prs' });
+    expect(parsedModular.errors).toEqual([]);
+    expect(parsedModular.ast?.blocks[0]?.body.shape).toBe('object');
+
+    const single = emitPrs([scored({ targetBlock: 'standards', content: standardsContent })], {
+      projectName: 'test',
+    });
+    const parsedSingle = parseCanonical(single, { filename: 'project.prs' });
+    expect(parsedSingle.errors).toEqual([]);
+    expect(parsedSingle.ast?.blocks[0]?.body.shape).toBe('object');
   });
 });
