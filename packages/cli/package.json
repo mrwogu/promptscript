@@ -35,7 +35,7 @@
     "promptscript": "./bin/prs.js"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.8.2",
+    "@inquirer/prompts": "^9.0.0",
     "@promptscript/browser-compiler": "workspace:^",
     "@promptscript/compiler": "workspace:^",
     "@promptscript/eval": "workspace:^",
