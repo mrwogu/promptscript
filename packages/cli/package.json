@@ -52,9 +52,9 @@
     "chalk": "^6.0.1",
     "chokidar": "^6.0.1",
     "commander": "^15.1.0",
-    "minimatch": "^11.0.13",
+    "minimatch": "^11.0.19",
     "ora": "^10.0.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
