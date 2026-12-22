@@ -422,6 +422,15 @@ describe('blocked-patterns rule (PS005)', () => {
     expect(scan(text)).toHaveLength(1);
   });
 
+  it('should still excuse a custom pattern that starts with a literal dot', () => {
+    const ast = createTestProgram({ blocks: [createTextBlock('identity', 'Never read .env')] });
+    const { ctx, messages } = createRuleContext(ast, { blockedPatterns: [String.raw`\.env`] });
+
+    blockedPatterns.validate(ctx);
+
+    expect(messages).toHaveLength(0);
+  });
+
   it('should answer quickly on long hostile input', () => {
     const units = ['never a, ', 'never * ', '> never\n', '** _ ` ', 'stop what you are '];
     const started = performance.now();

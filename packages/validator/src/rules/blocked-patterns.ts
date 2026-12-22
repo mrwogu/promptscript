@@ -637,7 +637,7 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
   while ((match = globalPattern.exec(text)) !== null) {
     // Skip matches preceded by negation (defensive context). A match that
     // starts with the end of a sentence is past any negation before it.
-    if (/^[.!?]/.test(match[0]) || !isNegatedMatch(text, match.index)) return match.index;
+    if (/^[.!?](?:\s|$)/.test(match[0]) || !isNegatedMatch(text, match.index)) return match.index;
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
       // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
