@@ -156,7 +156,10 @@ function uniqueContent(
 ): { content: string; deduped: number } {
   if (LIST_BLOCKS.has(targetBlock)) {
     const { units, deduped } = dropSeenInOtherFiles(sections, splitMarkdownItems);
-    const lines = units.map((item) => (item === null ? '---' : `- ${item}`));
+    // The emitter splits the text again, so further lines need the indent of the bullet.
+    const lines = units.map((item) =>
+      item === null ? '---' : `- ${item.replaceAll(/\n(?=[^\n])/g, '\n  ')}`
+    );
     return { content: lines.join('\n'), deduped };
   }
   const { units, deduped } = dropSeenInOtherFiles(sections, splitParagraphs);

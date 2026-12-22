@@ -56,22 +56,22 @@ const CASES: [string, string, string[]][] = [
   [
     'nested bullets',
     '- Never commit:\n  - API keys\n  - session\n    tokens\n- Avoid any',
-    ['Never commit:\n  - API keys\n  - session tokens', 'Avoid any'],
+    ['Never commit:\n- API keys\n- session tokens', 'Avoid any'],
   ],
   [
     'an indented list',
     '  - Never push\n  - Avoid any\n    - really',
-    ['Never push', 'Avoid any\n  - really'],
+    ['Never push', 'Avoid any\n- really'],
   ],
   [
     'ordered lists',
     'In this order:\n\n1. Lint\n2) Test:\n   - unit\n10. Publish',
-    ['In this order:', '1. Lint', '2) Test:\n     - unit', '10. Publish'],
+    ['In this order:', '1. Lint', '2) Test:\n   - unit', '10. Publish'],
   ],
   [
     'a second paragraph in a bullet',
     '- Never commit secrets\n\n\n  Second paragraph of\n  the item.\n- Avoid any',
-    ['Never commit secrets\n\n  Second paragraph of the item.', 'Avoid any'],
+    ['Never commit secrets\n\nSecond paragraph of the item.', 'Avoid any'],
   ],
   [
     'soft-wrapped paragraphs',
@@ -81,36 +81,36 @@ const CASES: [string, string, string[]][] = [
   [
     'hard line breaks',
     'First line\\\nsecond line  \nthird line',
-    ['First line\\\n  second line  \n  third line'],
+    ['First line\\\nsecond line  \nthird line'],
   ],
   [
     'a table in a bullet and after the list',
     '- Use this mapping:\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |\n- Use tabs\n| C |\n| - |',
-    ['Use this mapping:\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |', 'Use tabs', '| C |\n  | - |'],
+    ['Use this mapping:\n\n| A | B |\n| - | - |\n| 1 | 2 |', 'Use tabs', '| C |\n| - |'],
   ],
   [
     'a table without outer pipes',
     'A | B\n--|--\n1 | 2\nfree text',
-    ['A | B\n  --|--\n  1 | 2\n  free text'],
+    ['A | B\n--|--\n1 | 2\nfree text'],
   ],
   [
     'fences in a bullet, on the marker line and after a paragraph',
     '- Run:\n\n  ~~~bash\n  pnpm i\n\n    - not a bullet\n  ---\n  ~~~\n- ```sh\n  ls\n  ```\nNever run:\n```bash\nrm -rf /\n```\nafter the fence',
     [
-      'Run:\n\n  ~~~bash\n  pnpm i\n\n    - not a bullet\n  ---\n  ~~~',
-      '```sh\n  ls\n  ```',
-      'Never run:\n  ```bash\n  rm -rf /\n  ```\n  after the fence',
+      'Run:\n\n~~~bash\npnpm i\n\n  - not a bullet\n---\n~~~',
+      '```sh\nls\n```',
+      'Never run:\n```bash\nrm -rf /\n```\nafter the fence',
     ],
   ],
   [
     'indented code',
     'Run:\n\n    pnpm i\n    pnpm t\ndone',
-    ['Run:\n\n      pnpm i\n      pnpm t\n  done'],
+    ['Run:\n\n    pnpm i\n    pnpm t\ndone'],
   ],
   [
     'headings, quotes and tags',
     '### Git\nnever force\n> quoted\n<rules>\ninside\n</rules>',
-    ['### Git\n  never force\n  > quoted\n  <rules>\n  inside\n  </rules>'],
+    ['### Git\nnever force\n> quoted\n<rules>\ninside\n</rules>'],
   ],
   ['empty bullets', '-\n- Avoid any\n-\n  Never push', ['Avoid any', 'Never push']],
   ['CRLF line endings', '- Never push\r\n- Avoid any\r\n', ['Never push', 'Avoid any']],
@@ -122,15 +122,15 @@ const CASES: [string, string, string[]][] = [
   [
     'a list whose first bullet is indented more',
     ' - Never push\n- Never force\n  - ever',
-    ['Never push', 'Never force\n  - ever'],
+    ['Never push', 'Never force\n- ever'],
   ],
   [
     'tabs inside a fence',
     '```make\nall:\n\tgo build\n\t\t-v\n```\n\n- Run:\n\n  ```go\n  func f() {\n  \treturn\n  }\n  ```\n- Also:\n\n\t```make\n\tall:\n\t\tgo test\n\t```',
     [
-      '```make\n  all:\n  \tgo build\n  \t\t-v\n  ```',
-      'Run:\n\n  ```go\n  func f() {\n  \treturn\n  }\n  ```',
-      'Also:\n\n    ```make\n    all:\n    \tgo test\n    ```',
+      '```make\nall:\n\tgo build\n\t\t-v\n```',
+      'Run:\n\n```go\nfunc f() {\n\treturn\n}\n```',
+      'Also:\n\n  ```make\n  all:\n  \tgo test\n  ```',
     ],
   ],
   [
@@ -138,8 +138,8 @@ const CASES: [string, string, string[]][] = [
     '- Never push\n<!--\n- Never test\n\n---\n-->\n- Avoid any <!-- and:\n- Never lint\n-->\n- Use `<!--` in docs\n- Done',
     [
       'Never push',
-      '<!--\n  - Never test\n\n  ---\n  -->',
-      'Avoid any <!-- and:\n  - Never lint\n  -->',
+      '<!--\n- Never test\n\n---\n-->',
+      'Avoid any <!-- and:\n- Never lint\n-->',
       'Use `<!--` in docs',
       'Done',
     ],
@@ -147,23 +147,23 @@ const CASES: [string, string, string[]][] = [
   [
     'indented code at the start',
     '    pnpm i\n    pnpm t\n\n    pnpm lint\n\nThen push.',
-    ['    pnpm i\n      pnpm t\n\n      pnpm lint', 'Then push.'],
+    ['    pnpm i\n    pnpm t\n\n    pnpm lint', 'Then push.'],
   ],
-  ['indented code that opens a bullet', '-     pnpm i\n      pnpm t', ['    pnpm i\n      pnpm t']],
+  ['indented code that opens a bullet', '-     pnpm i\n      pnpm t', ['    pnpm i\n    pnpm t']],
   [
     'link definitions',
     'See [a] and [b].\n\n[a]: https://a.example\n[b]: https://b.example',
-    ['See [a] and [b].', '[a]: https://a.example\n  [b]: https://b.example'],
+    ['See [a] and [b].', '[a]: https://a.example\n[b]: https://b.example'],
   ],
   [
     'a lazy line after a wrapped line of a nested bullet',
     '- a\n  - b\n    - c\n      wrapped\nlazy',
-    ['a\n  - b\n    - c wrapped lazy'],
+    ['a\n- b\n  - c wrapped lazy'],
   ],
   [
     'two trailing spaces on the first line',
     '- One  \n  two\n\nThree  \nfour',
-    ['One  \n  two', 'Three  \n  four'],
+    ['One  \ntwo', 'Three  \nfour'],
   ],
   [
     'a comment marker in text',
@@ -173,68 +173,65 @@ const CASES: [string, string, string[]][] = [
   [
     'one stray space before a sibling',
     '- a\n - b\n  - nested\n\n1. c\n 2. d',
-    ['a', 'b\n  - nested', '1. c', '2. d'],
+    ['a', 'b\n- nested', '1. c', '2. d'],
   ],
   [
     'tabs inside indented code',
     '- Use this Makefile:\n\n      target:\n      \tgo build',
-    ['Use this Makefile:\n\n      target:\n      \tgo build'],
+    ['Use this Makefile:\n\n    target:\n    \tgo build'],
   ],
   [
     'two blank lines inside indented code',
     '- Use:\n\n      a\n\n\n      b',
-    ['Use:\n\n      a\n\n\n      b'],
+    ['Use:\n\n    a\n\n\n    b'],
   ],
   [
     'a rule line inside indented code',
     '- Use this YAML:\n\n      ---\n      name: test',
-    ['Use this YAML:\n\n      ---\n      name: test'],
+    ['Use this YAML:\n\n    ---\n    name: test'],
   ],
   ['a pipe on the last line', 'Choose a | b', ['Choose a | b']],
-  ['a rule line that follows code', '- Use:\n\n      a\n      ---', ['Use:\n\n      a\n      ---']],
+  ['a rule line that follows code', '- Use:\n\n      a\n      ---', ['Use:\n\n    a\n    ---']],
   ['a rule line inside an item', '- a\n\n  ---\n\n- b', ['a', 'b']],
   [
     'a fence of the outer item after a nested bullet',
     '1. Setup\n    - on CI\n\n    ```bash\n    npm ci\n    npm test\n    ```\n2. Never push',
-    [
-      '1. Setup\n      - on CI\n\n      ```bash\n      npm ci\n      npm test\n      ```',
-      '2. Never push',
-    ],
+    ['1. Setup\n    - on CI\n\n    ```bash\n    npm ci\n    npm test\n    ```', '2. Never push'],
   ],
   [
     'a fence that starts left of the item text',
     '1. a\n  ```yaml\n  on:\n    push:\n  ```\n2. b',
-    ['1. a\n     ```yaml\n     on:\n       push:\n     ```', '2. b'],
+    ['1. a\n   ```yaml\n   on:\n     push:\n   ```', '2. b'],
   ],
   [
     'a fence that starts left of the text of a wide marker',
     '10. a\n  ```yaml\n  on:\n    push:\n      branches: x\n  ```',
-    ['10. a\n      ```yaml\n      on:\n        push:\n          branches: x\n      ```'],
+    ['10. a\n    ```yaml\n    on:\n      push:\n        branches: x\n    ```'],
   ],
   [
     'a fence of the outer item after two levels',
     '- a\n  - b\n    - c\n\n    ```sh\n    x\n    y\n    ```\n- d',
-    ['a\n  - b\n    - c\n\n    ```sh\n    x\n    y\n    ```', 'd'],
+    ['a\n- b\n  - c\n\n  ```sh\n  x\n  y\n  ```', 'd'],
   ],
   [
     'a fence in a tab indented list',
     '- a\n\t- b\n\t\t- c\n\n\t```sh\n\tx\n\ty\n\t```\n- d',
-    ['a\n    - b\n        - c\n\n    ```sh\n    x\n    y\n    ```', 'd'],
+    ['a\n  - b\n      - c\n\n  ```sh\n  x\n  y\n  ```', 'd'],
   ],
   [
     'a deep fence without a blank line',
     'Step:\n    ```bash\n    npm i\n    npm t\n    ```',
-    ['Step:\n      ```bash\n      npm i\n      npm t\n      ```'],
+    ['Step:\n    ```bash\n    npm i\n    npm t\n    ```'],
   ],
   [
     'a deep fence in an item without a blank line',
     '- Step:\n      ```bash\n      npm i\n      npm t\n      ```',
-    ['Step:\n      ```bash\n      npm i\n      npm t\n      ```'],
+    ['Step:\n    ```bash\n    npm i\n    npm t\n    ```'],
   ],
   [
     'tab indented code under a paragraph',
     'Run:\n\n\tvar a\n\n\t\tvar b',
-    ['Run:\n\n      var a\n\n      \tvar b'],
+    ['Run:\n\n    var a\n\n    \tvar b'],
   ],
 ];
 
@@ -245,7 +242,7 @@ describe('list items of @restrictions and @standards', () => {
     });
 
     it('splits each section on its own', () => {
-      expect(itemsOf(block, '- a\n```\nopen', '- b')).toEqual(['a', '```\n  open', 'b']);
+      expect(itemsOf(block, '- a\n```\nopen', '- b')).toEqual(['a', '```\nopen', 'b']);
     });
   });
 

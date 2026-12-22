@@ -348,7 +348,7 @@ describe('emitModularFiles', () => {
       properties: { items: ['Never commit credentials.', 'Do not bypass CI checks.'] },
     });
     expect(itemsOf('Never run:\n```bash\nrm -rf /\n```')).toMatchObject({
-      properties: { items: ['Never run:\n  ```bash\n  rm -rf /\n  ```'] },
+      properties: { items: ['Never run:\n```bash\nrm -rf /\n```'] },
     });
   });
 

@@ -26,7 +26,10 @@ interface OpenItem {
   bullet: number | null;
   /** Source column of the item text. It is removed from continuation lines. */
   column: number;
-  /** Indent of continuation lines in the emitted item. */
+  /**
+   * Indent of continuation lines in the emitted item. The formatters indent them by the bullet,
+   * so only the marker of an ordered item is left to add.
+   */
   pad: string;
   /** Whether soft-wrapped text may be joined to the last line. */
   open: boolean;
@@ -122,7 +125,7 @@ function startParagraph(line: SourceLine): OpenItem {
     bullet: null,
     column,
     fenceColumn: column,
-    pad: '  ',
+    pad: '',
     open: !code && acceptsText(line, line.text),
     code,
   };
@@ -140,7 +143,7 @@ function startBullet(line: SourceLine, bullet: RegExpExecArray): OpenItem {
     bullet: line.indent,
     column,
     fenceColumn: column,
-    pad: ' '.repeat(ordered ? marker.length + 3 : 2),
+    pad: ordered ? ' '.repeat(marker.length + 1) : '',
     open: !code && acceptsText(line, rest),
     code,
   };

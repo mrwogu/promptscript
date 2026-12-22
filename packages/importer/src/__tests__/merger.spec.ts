@@ -186,8 +186,8 @@ describe('mergeSections', () => {
     expect(splitMarkdownItems(merged)).toEqual([
       ...splitMarkdownItems(first),
       'Then:',
-      '```bash\n  if y; then\n    go\n  fi\n  ```',
-      'Never:\n  - pull',
+      '```bash\nif y; then\n  go\nfi\n```',
+      'Never:\n- pull',
     ]);
     expect(result.deduplicatedCount).toBe(2);
   });
