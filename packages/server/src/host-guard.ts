@@ -14,6 +14,11 @@ const LOOPBACK = new BlockList();
 LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4');
 LOOPBACK.addAddress('::1', 'ipv6');
 
+// The trailing dot of a fully qualified name does not change the host.
+function normalizeHost(host: string): string {
+  return host.replace(/\.$/, '').toLowerCase();
+}
+
 /**
  * Get the hostname of a Host header: lower case, without the port, the
  * trailing dot and the IPv6 brackets. Undefined when the value is malformed.
@@ -24,14 +29,14 @@ export function parseHostHeader(value: string | undefined): string | undefined {
   const [, ipv6, name, port] = match;
   if (port !== undefined && Number(port) > 65_535) return undefined;
   if (ipv6 !== undefined) return isIP(ipv6) === 6 ? ipv6.toLowerCase() : undefined;
-  return name?.replace(/\.$/, '').toLowerCase() || undefined;
+  return normalizeHost(name ?? '') || undefined;
 }
 
 /**
  * Check whether a hostname or IP address reaches only this machine.
  */
 export function isLoopbackHost(host: string): boolean {
-  const name = host.toLowerCase();
+  const name = normalizeHost(host);
   if (name === 'localhost' || name.endsWith('.localhost') || SHORT_LOOPBACK.test(name)) return true;
   const family = isIP(name);
   return family !== 0 && LOOPBACK.check(name, family === 4 ? 'ipv4' : 'ipv6');
@@ -44,7 +49,7 @@ export function isLoopbackHost(host: string): boolean {
 export function isAllowedHost(header: string | undefined, configuredHost: string): boolean {
   const host = parseHostHeader(header);
   if (host === undefined) return false;
-  if (isLoopbackHost(host) || host === configuredHost.toLowerCase()) return true;
+  if (isLoopbackHost(host) || host === normalizeHost(configuredHost)) return true;
   return isIP(host) !== 0 && !isLoopbackHost(configuredHost);
 }
 
