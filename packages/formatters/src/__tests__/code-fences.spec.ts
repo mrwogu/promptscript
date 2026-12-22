@@ -129,7 +129,7 @@ describe('a fence in a list item with tabs', () => {
 
     // Assert
     expect(output).toMatch(/if \(a\) \{\n\s+b\(\);\n/);
-    expect(output).toContain('TRAILING \\_\\_name\\_\\_');
+    expect(output).toContain(String.raw`TRAILING \_\_name\_\_`);
   });
 
   it('is code from the opener to the closer', () => {
@@ -147,6 +147,6 @@ describe('a fence left open in a list item', () => {
 
     const output = render('claude', ast, {});
 
-    expect(output).toContain('TRAILING \\_\\_name\\_\\_');
+    expect(output).toContain(String.raw`TRAILING \_\_name\_\_`);
   });
 });
