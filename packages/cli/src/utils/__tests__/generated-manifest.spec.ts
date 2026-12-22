@@ -157,4 +157,22 @@ describe('generated files manifest', () => {
       'other.md': { sha256: 'x', target: 'factory' },
     });
   });
+  it.each([
+    ['displaced by a file on disk', new Set(['SKILL.md']), 'promptscript'],
+    ['not injected by this run', new Set<string>(), 'codex'],
+  ])('labels the bundled skill that was %s', async (_name, displaced, target) => {
+    const root = await outputRoot({ 'SKILL.md': 'bundled' });
+    const sha256 = hashContent('bundled');
+
+    const files = await buildGeneratedManifest(
+      { version: 1, files: { 'SKILL.md': { sha256, target: 'promptscript' } } },
+      [{ path: 'SKILL.md', content: 'bundled', target: 'codex' }],
+      root,
+      {},
+      [],
+      displaced
+    );
+
+    expect(files).toEqual({ 'SKILL.md': { sha256, target } });
+  });
 });

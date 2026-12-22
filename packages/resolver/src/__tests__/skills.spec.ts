@@ -1148,6 +1148,29 @@ Generated skill content.
     });
   });
 
+  describe('generated copies without a marker', () => {
+    it.each([
+      ['discovered', []],
+      ['declared', [createSkillsBlock({ copied: {} })]],
+    ])('should not read a %s skill back as a source', async (_name, blocks) => {
+      const localPath = join(testDir, '.promptscript');
+      const skillDir = join(testDir, '.agents', 'skills', 'copied');
+      await mkdir(localPath, { recursive: true });
+      await mkdir(skillDir, { recursive: true });
+      await writeFile(join(skillDir, 'SKILL.md'), '---\nname: copied\n---\n\nGenerated.\n');
+
+      const result = await resolveNativeSkills(
+        createProgram(blocks),
+        registryPath,
+        join(localPath, 'project.prs'),
+        localPath,
+        { universalDir: '.agents', isGeneratedCopy: (path) => path.endsWith('SKILL.md') }
+      );
+
+      expect(JSON.stringify(result.blocks)).not.toContain('Generated.');
+    });
+  });
+
   describe('security', () => {
     it('should skip skill names with path traversal characters', async () => {
       const skillDir = join(registryPath, '@skills', '..', 'secret');
