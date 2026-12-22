@@ -3050,6 +3050,14 @@ export function mapModelToTarget(reference: string, target: string, catalog?: Mo
 // @public
 export const MARKDOWN_CONVENTION: OutputConvention;
 
+// @internal
+export interface MarkerHeader {
+    // (undocumented)
+    source: string;
+    // (undocumented)
+    target: string;
+}
+
 // @public
 export type MarkerMode = 'timestamp' | 'static' | 'none';
 
@@ -3057,7 +3065,7 @@ export type MarkerMode = 'timestamp' | 'static' | 'none';
 export function markerStamp(mode: MarkerMode, sourceDateEpoch?: string): string;
 
 // @internal
-export function maskMarkerTimestamp(content: string): string;
+export function maskMarkerTimestamp(content: string, header?: MarkerHeader): string;
 
 // @public
 export const MAX_APPROVER_LENGTH = 101;

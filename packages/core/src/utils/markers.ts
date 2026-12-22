@@ -23,7 +23,11 @@ const TIMED_MARKER =
 // A lone surrogate never comes out of reading a UTF-8 file, so no file holds it.
 const TIME_PLACEHOLDER = '\uD800';
 
-/** Source and target that a generation header names. */
+/**
+ * Source and target that a generation header names.
+ *
+ * @internal Used by the CLI to compare generated files.
+ */
 export interface MarkerHeader {
   source: string;
   target: string;
