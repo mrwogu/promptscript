@@ -857,10 +857,14 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     if (g['types'] && Array.isArray(g['types'])) {
       items.push(`Types: ${g['types'].map(String).join(', ')}`);
     }
-    if (g['scope']) items.push(`Scope: ${this.valueToString(g['scope'])}`);
-    if (g['example']) items.push(`Example: \`${this.valueToString(g['example'])}\``);
+    if (g['scope']) items.push(`Scope: ${this.standardsExtractor.stringify(g['scope'])}`);
+    if (g['example']) items.push(`Example: \`${this.standardsExtractor.stringify(g['example'])}\``);
 
-    this.appendGenericStandardItems(items, g, new Set(['format', 'types', 'scope', 'example']));
+    this.appendGenericStandardItems(
+      items,
+      g,
+      new Set(['format', 'scope', 'example', ...(Array.isArray(g['types']) ? ['types'] : [])])
+    );
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -880,8 +884,8 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     const c = config as Record<string, Value>;
     const items: string[] = [];
 
-    if (c['eslint']) items.push(`ESLint: ${this.valueToString(c['eslint'])}`);
-    if (c['viteRoot']) items.push(`Vite root: ${this.valueToString(c['viteRoot'])}`);
+    if (c['eslint']) items.push(`ESLint: ${this.standardsExtractor.stringify(c['eslint'])}`);
+    if (c['viteRoot']) items.push(`Vite root: ${this.standardsExtractor.stringify(c['viteRoot'])}`);
 
     this.appendGenericStandardItems(items, c, new Set(['eslint', 'viteRoot']));
 
@@ -1002,7 +1006,11 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       items.push(`Types: ${d['types'].map(String).join(', ')}`);
     }
 
-    this.appendGenericStandardItems(items, d, new Set(['format', 'types']));
+    this.appendGenericStandardItems(
+      items,
+      d,
+      new Set(['format', ...(Array.isArray(d['types']) ? ['types'] : [])])
+    );
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);

@@ -94,3 +94,49 @@ describe('diagrams.example', () => {
     expect(output).toContain('- Example:\n  ```mermaid\n  graph TD\n    A --> B\n  ```');
   });
 });
+
+describe('git.reference', () => {
+  const git = (reference: string): Program =>
+    program(block('standards', { git: { format: 'FMT', reference } }));
+
+  it.each(['github', 'antigravity'])('%s links a URL', (name) => {
+    const output = render(name, git('https://example.com/commits'));
+
+    expect(output).toContain('[FMT](https://example.com/commits)');
+    expect(output).not.toContain('Reference:');
+  });
+
+  it.each(['github', 'antigravity'])('%s links a path', (name) => {
+    expect(render(name, git('docs/commits.md'))).toContain('[FMT](docs/commits.md)');
+  });
+
+  it.each(['github', 'antigravity'])('%s lists text that is not a link', (name) => {
+    const output = render(name, git('See the wiki.'));
+
+    expect(output).toContain('[FMT](https://www.conventionalcommits.org/)');
+    expect(output).toContain('- Reference: See the wiki.');
+  });
+});
+
+describe('known keys with another shape', () => {
+  const ast = program(
+    block('standards', {
+      git: { types: 'GIT_TYPES', scope: { id: 'SCOPE_ID' }, example: { id: 'EXAMPLE_ID' } },
+      diagrams: { types: 'DIAGRAM_TYPES' },
+      config: { eslint: { ext: 'ESLINT_EXT' }, viteRoot: { id: 'VITE_ID' } },
+    })
+  );
+  const markers = ['GIT_TYPES', 'SCOPE_ID', 'EXAMPLE_ID', 'DIAGRAM_TYPES', 'ESLINT_EXT', 'VITE_ID'];
+
+  it.each(['claude', 'cursor', 'github', 'factory', 'antigravity', 'opencode'])(
+    '%s prints each value once',
+    (name) => {
+      const output = render(name, ast);
+
+      for (const marker of markers) {
+        expect(output.split(marker), marker).toHaveLength(2);
+      }
+      expect(output).not.toMatch(/(ESLint|Vite root|Scope): *$/m);
+    }
+  );
+});

@@ -1,10 +1,6 @@
 import { bulletList, listItem } from '../list-item.js';
 import type { Block, Program, Value } from '@promptscript/core';
-import {
-  BaseFormatter,
-  CONVENTIONAL_COMMITS_URL,
-  DEFAULT_DIAGRAM_EXAMPLE,
-} from '../base-formatter.js';
+import { BaseFormatter, DEFAULT_DIAGRAM_EXAMPLE } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
@@ -853,9 +849,8 @@ ${body}`;
 
     const format = gitObj['format'];
     if (format) {
-      // The link already shows a declared reference, so it gets no line of its own.
-      const reference = this.valueToString(gitObj['reference'] ?? CONVENTIONAL_COMMITS_URL);
-      items.push(`Use [${this.valueToString(format)}](${reference}) format`);
+      const { url } = this.commitLink(gitObj['reference']);
+      items.push(`Use [${this.valueToString(format)}](${url}) format`);
     }
 
     const maxLen = gitObj['maxSubjectLength'];
@@ -872,12 +867,12 @@ ${body}`;
 
     const scope = gitObj['scope'];
     if (scope) {
-      items.push(`Scope: ${this.valueToString(scope)}`);
+      items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
     }
 
     const example = gitObj['example'];
     if (example) {
-      items.push(`Example: \`${this.valueToString(example)}\``);
+      items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
     }
 
     this.appendGenericStandardItems(
@@ -886,10 +881,11 @@ ${body}`;
       new Set([
         'format',
         'maxSubjectLength',
-        'types',
         'scope',
         'example',
-        ...(format ? ['reference'] : []),
+        ...(Array.isArray(types) ? ['types'] : []),
+        // A linked reference already shows, so it gets no line of its own.
+        ...(format && this.commitLink(gitObj['reference']).linked ? ['reference'] : []),
       ])
     );
 
@@ -920,14 +916,17 @@ ${bulletList(items)}`;
 
     const eslint = configObj['eslint'];
     if (eslint) {
-      const value = this.valueToString(eslint);
+      const value = this.standardsExtractor.stringify(eslint);
       subsections.push(`### ESLint\n\n- ESLint: ${value}`);
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
       // Escape markdown special characters for Prettier compatibility
-      const value = this.valueToString(vite).replace(/__/g, '\\_\\_').replace(/\/\*/g, '/\\*');
+      const value = this.standardsExtractor
+        .stringify(vite)
+        .replace(/__/g, '\\_\\_')
+        .replace(/\/\*/g, '/\\*');
       subsections.push(`### Vite/Vitest\n\n- Vite root: ${value}`);
     }
 
@@ -1088,7 +1087,11 @@ ${bulletList(items)}`;
       items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
     }
 
-    this.appendGenericStandardItems(items, diagObj, new Set(['format', 'types', 'example']));
+    this.appendGenericStandardItems(
+      items,
+      diagObj,
+      new Set(['format', 'example', ...(Array.isArray(types) ? ['types'] : [])])
+    );
     items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
     const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
     items.push(`Example:\n${example}`);

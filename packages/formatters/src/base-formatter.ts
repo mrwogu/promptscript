@@ -520,6 +520,16 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * The link for a commit format. A declared reference is the target only when
+   * it reads as a URL or a path; `linked` is false for any other text.
+   */
+  protected commitLink(reference: Value | undefined): { url: string; linked: boolean } {
+    const declared = reference === undefined ? '' : this.valueToString(reference);
+    const linked = /[./#]/.test(declared) && !/\s/.test(declared);
+    return { url: linked ? declared : CONVENTIONAL_COMMITS_URL, linked };
+  }
+
+  /**
    * Convert a camelCase/kebab-case key into a human-readable label.
    */
   protected humanizeLabel(value: string): string {

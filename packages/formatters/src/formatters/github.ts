@@ -1,10 +1,6 @@
 import { listItem } from '../list-item.js';
 import type { Block, GithubVersion, Program, Value } from '@promptscript/core';
-import {
-  BaseFormatter,
-  CONVENTIONAL_COMMITS_URL,
-  DEFAULT_DIAGRAM_EXAMPLE,
-} from '../base-formatter.js';
+import { BaseFormatter, DEFAULT_DIAGRAM_EXAMPLE } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -1374,9 +1370,8 @@ export class GitHubFormatter extends BaseFormatter {
 
     const format = gitObj['format'];
     if (format) {
-      // The link already shows a declared reference, so it gets no line of its own.
-      const reference = this.valueToString(gitObj['reference'] ?? CONVENTIONAL_COMMITS_URL);
-      items.push(`Use [${this.valueToString(format)}](${reference}) format`);
+      const { url } = this.commitLink(gitObj['reference']);
+      items.push(`Use [${this.valueToString(format)}](${url}) format`);
     }
 
     const maxLen = gitObj['maxSubjectLength'];
@@ -1393,12 +1388,12 @@ export class GitHubFormatter extends BaseFormatter {
 
     const scope = gitObj['scope'];
     if (scope) {
-      items.push(`Scope: ${this.valueToString(scope)}`);
+      items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
     }
 
     const example = gitObj['example'];
     if (example) {
-      items.push(`Example: \`${this.valueToString(example)}\``);
+      items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
     }
 
     this.appendGenericStandardItems(
@@ -1407,10 +1402,11 @@ export class GitHubFormatter extends BaseFormatter {
       new Set([
         'format',
         'maxSubjectLength',
-        'types',
         'scope',
         'example',
-        ...(format ? ['reference'] : []),
+        ...(Array.isArray(types) ? ['types'] : []),
+        // A linked reference already shows, so it gets no line of its own.
+        ...(format && this.commitLink(gitObj['reference']).linked ? ['reference'] : []),
       ])
     );
 
@@ -1439,13 +1435,13 @@ export class GitHubFormatter extends BaseFormatter {
 
     const eslint = configObj['eslint'];
     if (eslint) {
-      const value = this.valueToString(eslint);
+      const value = this.standardsExtractor.stringify(eslint);
       subsections.push(renderer.renderSection('eslint', `ESLint: ${value}`, 2));
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const value = this.valueToString(vite);
+      const value = this.standardsExtractor.stringify(vite);
       subsections.push(renderer.renderSection('vite-vitest', `Vite root: ${value}`, 2));
     }
 
@@ -1572,7 +1568,11 @@ export class GitHubFormatter extends BaseFormatter {
       items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
     }
 
-    this.appendGenericStandardItems(items, diagObj, new Set(['format', 'types', 'example']));
+    this.appendGenericStandardItems(
+      items,
+      diagObj,
+      new Set(['format', 'example', ...(Array.isArray(types) ? ['types'] : [])])
+    );
     items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
     const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
     items.push(`Example:\n${example}`);

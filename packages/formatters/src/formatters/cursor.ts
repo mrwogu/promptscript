@@ -1202,7 +1202,7 @@ ${body}`;
       items.push(`Types: ${diagObj['types'].map((t) => this.valueToString(t)).join(', ')}`);
     }
     for (const [key, value] of Object.entries(diagObj)) {
-      if (key === formatKey || key === 'types') continue;
+      if (key === formatKey || (key === 'types' && Array.isArray(value))) continue;
       this.pushGenericStandardEntry(items, key, value);
     }
     return items;
