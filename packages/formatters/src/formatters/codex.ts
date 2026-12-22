@@ -389,7 +389,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     // For simple mode, just emit AGENTS.md
     if (version === 'simple') {
       let output = appendTargetHookCapabilityWarnings(
-        this.formatSimple(ast, options),
+        this.formatSimple(this.resolveTextValues(ast), options),
         ast,
         this.name,
         version

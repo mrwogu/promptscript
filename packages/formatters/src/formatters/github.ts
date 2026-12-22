@@ -216,7 +216,9 @@ export class GitHubFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
+    const ast = this.resolveTextValues(
+      applyAgentTargeting(input, this.name, options?.targetConfig)
+    );
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -1309,7 +1311,12 @@ export class GitHubFormatter extends BaseFormatter {
 
     for (const [name, value] of Object.entries(props)) {
       // Skip shortcuts with prompt: true (those generate separate .prompt.md files)
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        !('type' in value && value.type === 'TextContent')
+      ) {
         const obj = value as Record<string, Value>;
         if (obj['prompt'] === true || obj['type'] === 'prompt') {
           continue;

@@ -134,8 +134,9 @@ export class AntigravityFormatter extends BaseFormatter {
     return '\n\n## References\n\n' + sections.join('\n\n---\n\n');
   }
 
-  format(ast: Program, options?: FormatOptions): FormatterOutput {
+  format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
+    const ast = this.resolveTextValues(input);
     const version = this.resolveVersion(options?.version);
     const renderer = this.createRenderer(options);
     const sections: string[] = [];

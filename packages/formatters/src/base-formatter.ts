@@ -84,6 +84,41 @@ export abstract class BaseFormatter implements Formatter {
     };
   }
 
+  /** Blocks whose values are data, where a text block means the same as a string. */
+  private static readonly DATA_BLOCKS: ReadonlySet<string> = new Set([
+    'context',
+    'knowledge',
+    'restrictions',
+    'standards',
+  ]);
+
+  /**
+   * Replace text block values (`key: """..."""`) in data blocks with their
+   * dedented text, so no section ever prints the AST node. Blocks such as
+   * `@shortcuts` are left alone, because there a text block can mean a command.
+   */
+  protected resolveTextValues(ast: Program): Program {
+    const blocks = ast.blocks.map((block): Block => {
+      const { content } = block;
+      if (!BaseFormatter.DATA_BLOCKS.has(block.name)) return block;
+      if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
+      const properties = this.plainValue(content.properties) as Record<string, Value>;
+      return { ...block, content: { ...content, properties } };
+    });
+    return { ...ast, blocks };
+  }
+
+  private plainValue(value: Value): Value {
+    if (Array.isArray(value)) return value.map((item) => this.plainValue(item));
+    if (value === null || typeof value !== 'object') return value;
+    if (value.type === 'TextContent' && typeof value.value === 'string') {
+      return this.dedent(value.value);
+    }
+    if (value.type === 'TypeExpression' || value.type === 'TemplateExpression') return value;
+    const entries = Object.entries(value as Record<string, Value>);
+    return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item)]));
+  }
+
   /**
    * Get the output path, respecting options override.
    */

@@ -191,7 +191,9 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
+    const ast = this.resolveTextValues(
+      applyAgentTargeting(input, this.name, options?.targetConfig)
+    );
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
