@@ -50,7 +50,8 @@ prs compile --dry-run
 failure aborts the complete plan. Each file then uses atomic replacement and
 preserves permissions. Multi-file upgrade is not transactional: a write-time
 failure in a later file does not roll back files already replaced. Symlinks are
-skipped. Run upgrades on a clean version-control branch.
+skipped. Run upgrades on a clean version-control branch. The summary names PS045 when a file crosses
+`1.6.0`.
 
 ## Prompt Definitions
 
@@ -97,7 +98,7 @@ their replacement, models outside `models.supported`, and inconsistent
 | PS037      | Invalid contextual section header                                                               | Fix owner, key, title, or duplicate                                    |
 | PS038      | Unsupported or risky built-in block shape                                                       | Convert to canonical shape                                             |
 | PS041      | Unsupported model or invalid model profile                                                      | Switch model or update `models` config                                 |
-| PS042      | Invalid `@prompts` entry or governance value                                                    | Fix the entry as the message describes                                 |
+| PS042      | Invalid `@prompts` entry or governance value, or a sampling parameter the model rejects         | Fix the entry as the message describes                                 |
 | PS043      | Undeclared or malformed runtime slot                                                            | Declare the input or fix the slot                                      |
 | PS044      | Declared prompt input is never used                                                             | Use the input or remove it                                             |
 | PS045      | `{{name}}` left in text (syntax 1.6.0+)                                                         | Bind it with a parameter or remove it                                  |

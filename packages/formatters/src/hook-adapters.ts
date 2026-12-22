@@ -19,6 +19,7 @@ export type PortableHookEvent =
   | 'post-tool-use'
   | 'session-start'
   | 'setup'
+  | 'user-prompt-submit'
   | 'subagent-start'
   | 'notification'
   | 'stop';
@@ -195,12 +196,22 @@ function isHostCwdStrategy(
   return HOST_CWD_STRATEGIES[strategy];
 }
 
-function projectCwdPrefix(hook: HookDefinition, target: EnvironmentRootTarget): string {
+/**
+ * Change into the hook cwd before the command runs.
+ *
+ * A failed `cd` exits 2 in dash, which would block the prompt on
+ * user-prompt-submit, so that event exits 1.
+ */
+function serializeChangeDirectory(hook: HookDefinition, directory: string): string {
+  if (hook.event === 'user-prompt-submit') return `cd ${directory} || exit 1; `;
+  return `cd ${directory} && `;
+}
+
+function posixCwdPrefix(hook: HookDefinition, root: string): string {
   if (!hook.cwd) return '';
 
-  const root = projectRootExpression(target);
   const directory = hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`;
-  return `cd ${directory} && `;
+  return serializeChangeDirectory(hook, directory);
 }
 
 function serializeProjectScriptCommand(
@@ -209,7 +220,7 @@ function serializeProjectScriptCommand(
 ): string {
   const prefix =
     hook.script || hook.cwd
-      ? `${serializeRequiredEnvRootGuard(target, rootGuardExitCode(hook, target))}${projectCwdPrefix(hook, target)}`
+      ? `${serializeRequiredEnvRootGuard(target, rootGuardExitCode(hook, target))}${posixCwdPrefix(hook, projectRootExpression(target))}`
       : '';
   if (!hook.script) {
     return serializeOwnedCommand(hook, quotePosixArgument, prefix);
@@ -232,10 +243,7 @@ function serializeGitRootScriptCommand(hook: HookDefinition, target: GitRootTarg
 
   const root = '"$PROMPTSCRIPT_PROJECT_ROOT"';
   const guard = serializeGitRootGuard(target, rootGuardExitCode(hook, target));
-  const cwd =
-    hook.cwd === undefined
-      ? ''
-      : `cd ${hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`} && `;
+  const cwd = posixCwdPrefix(hook, root);
   if (!hook.script) {
     return serializeOwnedCommand(hook, quotePosixArgument, `${guard}${cwd}`);
   }
@@ -475,6 +483,7 @@ const CLAUDE_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'Setup',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: 'Notification',
   stop: 'Stop',
@@ -486,6 +495,7 @@ const CURSOR_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'postToolUse',
   'session-start': 'sessionStart',
   setup: 'sessionStart',
+  'user-prompt-submit': 'beforeSubmitPrompt',
   'subagent-start': 'subagentStart',
   notification: '',
   stop: 'stop',
@@ -497,6 +507,7 @@ const CODEX_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: '',
   stop: 'Stop',
@@ -512,6 +523,7 @@ const FACTORY_EVENT_MAP: Partial<Record<PortableHookEvent, string>> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   notification: 'Notification',
   stop: 'Stop',
 };
@@ -525,6 +537,7 @@ const GITHUB_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'postToolUse',
   'session-start': 'sessionStart',
   setup: 'sessionStart',
+  'user-prompt-submit': 'userPromptSubmitted',
   'subagent-start': 'subagentStart',
   notification: 'notification',
   stop: 'agentStop',
@@ -536,6 +549,7 @@ const GEMINI_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'AfterTool',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'BeforeAgent',
   'subagent-start': '',
   notification: '',
   stop: 'AfterAgent',
@@ -547,6 +561,7 @@ const GROK_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: 'Notification',
   stop: 'Stop',
@@ -558,6 +573,7 @@ const WINDSURF_EVENT_MAP: Record<PortableHookEvent, readonly string[]> = {
   'post-tool-use': ['post_read_code', 'post_write_code', 'post_run_command', 'post_mcp_tool_use'],
   'session-start': [],
   setup: [],
+  'user-prompt-submit': [],
   'subagent-start': [],
   notification: [],
   stop: ['post_cascade_response'],
@@ -569,6 +585,7 @@ const VSCODE_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: '',
   stop: 'Stop',
@@ -584,6 +601,7 @@ const OPENCODE_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'tool.execute.after',
   'session-start': '',
   setup: '',
+  'user-prompt-submit': '',
   'subagent-start': '',
   notification: '',
   stop: '',
@@ -711,8 +729,13 @@ export function generateCursorHooks(hooks: HookDefinition[]): Record<string, unk
 
     if (!result[nativeEvent]) result[nativeEvent] = [];
 
+    // Cursor matches this event against the constant "UserPromptSubmit",
+    // so a tool matcher would stop the hook from running.
+    const matcher =
+      hook.event === 'user-prompt-submit' ? undefined : getEffectiveMatcher(hook, 'cursor');
+
     result[nativeEvent].push({
-      matcher: getEffectiveMatcher(hook, 'cursor') ?? '.*',
+      matcher: matcher ?? '.*',
       command: serializeGitRootScriptCommand(hook, 'cursor'),
       timeout: hook.timeoutMs ? convertTimeout(hook.timeoutMs, 'cursor') : 10,
     });
@@ -759,6 +782,67 @@ const GITHUB_MATCHER_EVENTS = new Set([
   'notification',
 ]);
 
+const PROMPT_LOG_ONLY_SUGGESTION =
+  'Use the hook for logging or side effects on this target, or put the text in the instructions.';
+
+/** Targets where user-prompt-submit output does not reach the model as plain stdout. */
+const PROMPT_OUTPUT_LIMITS: Partial<Record<HookTarget, { reason: string; suggestion: string }>> = {
+  gemini: {
+    reason:
+      'gemini passes output to the model only as JSON in hookSpecificOutput.additionalContext',
+    suggestion:
+      'Print one JSON object with hookSpecificOutput.additionalContext, and no plain text, for this target.',
+  },
+  github: {
+    reason: 'github does not pass its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+  cursor: {
+    reason: 'cursor does not pass its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+  vscode: {
+    reason: 'vscode does not pass its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+  grok: {
+    reason: 'grok does not document passing its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+};
+
+function getPromptOutputWarnings(hook: HookDefinition, target: HookTarget): FormatterWarning[] {
+  const limit = hook.event === 'user-prompt-submit' ? PROMPT_OUTPUT_LIMITS[target] : undefined;
+  if (!limit) return [];
+  return [
+    {
+      code: 'PS4002',
+      message: `Hook "${hook.id}" runs on user-prompt-submit, but ${limit.reason}.`,
+      suggestion: limit.suggestion,
+    },
+  ];
+}
+
+const MATCHER_LIMITED_TARGETS: ReadonlySet<HookTarget> = new Set([
+  'gemini',
+  'grok',
+  'codex',
+  'cursor',
+]);
+
+function hasMatcherLimits(event: PortableHookEvent, target: HookTarget): boolean {
+  if (MATCHER_LIMITED_TARGETS.has(target)) return true;
+  return event === 'user-prompt-submit' && (target === 'claude' || target === 'factory');
+}
+
+function getUnusedMatcherMessage(hook: HookDefinition, target: HookTarget): string {
+  const prefix = `Hook "${hook.id}" uses matcher with "${hook.event}", which`;
+  if (target === 'grok' && hook.event === 'user-prompt-submit') {
+    return `${prefix} PromptScript omits for grok.`;
+  }
+  return `${prefix} ${target} ignores.`;
+}
+
 /** @internal */
 export function getHookCompatibilityWarnings(
   hooks: HookDefinition[],
@@ -786,6 +870,8 @@ export function getHookCompatibilityWarnings(
       });
       continue;
     }
+
+    warnings.push(...getPromptOutputWarnings(hook, target));
 
     const terminalCapability = capability.terminal;
     if (
@@ -866,7 +952,7 @@ export function getHookCompatibilityWarnings(
 
     if (
       hook.matcher &&
-      (target === 'gemini' || target === 'grok' || target === 'codex' || target === 'cursor') &&
+      hasMatcherLimits(hook.event, target) &&
       hook.event !== 'pre-tool-use' &&
       hook.event !== 'post-tool-use' &&
       hook.event !== 'session-start' &&
@@ -875,7 +961,7 @@ export function getHookCompatibilityWarnings(
     ) {
       warnings.push({
         code: 'PS4002',
-        message: `Hook "${hook.id}" uses matcher with "${hook.event}", which ${target} ignores.`,
+        message: getUnusedMatcherMessage(hook, target),
       });
     }
 
@@ -1038,8 +1124,10 @@ export function generateGrokHooks(hooks: HookDefinition[]): Record<string, unkno
     if (!nativeEvent) continue;
 
     if (!result[nativeEvent]) result[nativeEvent] = [];
+    // Grok does not document a matcher for this event.
+    const matcher = hook.event === 'user-prompt-submit' ? undefined : hook.matcher;
     result[nativeEvent].push({
-      ...(hook.matcher ? { matcher: hook.matcher } : {}),
+      ...(matcher ? { matcher } : {}),
       hooks: [
         {
           type: 'command',

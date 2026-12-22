@@ -1,8 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import type { ScoredSection } from './confidence.js';
 import { stripImportedReferences } from './file-references.js';
-import { importContent } from './importer.js';
+import { importContent, readInstructionFile } from './importer.js';
 import { mergeSections, moveLosingIdentities, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
@@ -38,7 +37,7 @@ export async function importMultipleFiles(
   const references: string[] = [];
 
   const sources = await Promise.allSettled(
-    filePaths.map((filePath) => readFile(filePath, 'utf-8'))
+    filePaths.map((filePath) => readInstructionFile(filePath))
   );
   const importedPaths = collectImportablePaths(filePaths, sources);
 
@@ -92,7 +91,16 @@ export async function importMultipleFiles(
     allSections.filter((section) => references.includes(sectionPaths.get(section)!))
   );
   const mergeResult = mergeSections(moveLosingIdentities(allSections, referenced));
-  const files = emitModularFiles(mergeResult.merged, options);
+  const files = emitModularFiles(mergeResult.merged, {
+    ...options,
+    onReplacedQuotes: (block, file) => {
+      const sources = [...new Set(mergeResult.merged.get(block)!.sources)].join(', ');
+      warnings.push(
+        `@${block} in ${file} held three or more double quotes in a row. ` +
+          `They were written as single quotes, check that block. Sources: ${sources}`
+      );
+    },
+  });
 
   return {
     files,
@@ -132,5 +140,5 @@ function dropEmptied(sections: ScoredSection[], references: string[]): ScoredSec
 }
 
 function emitEmptyProject(options: MultiImportOptions): string {
-  return `@meta {\n  id: "${options.projectName}"\n  syntax: "${options.syntaxVersion ?? '1.0.0'}"\n}\n\n@identity {\n  """\n  [No content could be imported. Edit this file manually.]\n  """\n}\n`;
+  return `@meta {\n  id: ${JSON.stringify(options.projectName)}\n  syntax: "${options.syntaxVersion ?? '1.0.0'}"\n}\n\n@identity {\n  """\n  [No content could be imported. Edit this file manually.]\n  """\n}\n`;
 }

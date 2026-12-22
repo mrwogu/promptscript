@@ -80,6 +80,8 @@ services:
   # ---------------------------------------------------------------------------
   # Usage: docker compose up playground
   # Then open: https://getpromptscript.dev/playground/?server=localhost:3000
+  # The server has no authentication. '3000:3000' publishes on all host
+  # interfaces. Use '127.0.0.1:3000:3000' to keep it on your machine.
   playground:
     image: ghcr.io/mrwogu/promptscript:latest
     command: ['serve', '--host', '0.0.0.0']

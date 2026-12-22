@@ -1,0 +1,228 @@
+import { openAfterLines } from './markdown-fence.js';
+
+const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)([^ \t].*)?)?$/;
+/** Lines that start a block of their own, so they are never joined to the line before. */
+const BLOCK_START = /^(?:#{1,6}(?:\s|$)|>|<|\||```|~~~|=+$|\[[^\]]*\]:\s)/;
+const THEMATIC_BREAK = /^(?:-{3,}|\*{3,}|_{3,})$/;
+const TABLE_DELIMITER = /^[|: -]+$/;
+const HARD_BREAK = /(?: {2}|\\)$/;
+const CODE_INDENT = 4;
+
+interface SourceLine {
+  /** The line as written. */
+  source: string;
+  /** The line with leading tabs expanded to spaces. */
+  raw: string;
+  indent: number;
+  text: string;
+  /** Inside a code fence, including the closing line. */
+  verbatim: boolean;
+  table: boolean;
+}
+
+interface OpenItem {
+  lines: string[];
+  /** Indent of the bullet, or null for a paragraph. */
+  bullet: number | null;
+  /** Source column of the item text. It is removed from continuation lines. */
+  column: number;
+  /** Indent of continuation lines in the emitted item. */
+  pad: string;
+  /** Whether soft-wrapped text may be joined to the last line. */
+  open: boolean;
+  /** Whether the last line belongs to an indented code block. */
+  code: boolean;
+}
+
+interface SplitState {
+  items: (string | null)[];
+  current: OpenItem | null;
+  blanks: number;
+}
+
+function isDelimiterRow(text: string): boolean {
+  return text.includes('|') && text.includes('-') && TABLE_DELIMITER.test(text);
+}
+
+function readLines(content: string): SourceLine[] {
+  const sourceLines = content.split(/\r?\n/);
+  const open = openAfterLines(sourceLines);
+  const lines = sourceLines.map((line, index): SourceLine => {
+    const raw = line.replace(/^[ \t]+/, (space) => space.replaceAll('\t', '    '));
+    const text = raw.trim();
+    const verbatim = (open[index - 1] ?? null) !== null;
+    return {
+      source: line,
+      raw,
+      indent: raw.length - raw.trimStart().length,
+      text,
+      verbatim,
+      table: false,
+    };
+  });
+  lines.forEach((line, index) => {
+    if (line.verbatim) return;
+    const hasPipe = line.text.includes('|');
+    line.table =
+      line.text.startsWith('|') ||
+      isDelimiterRow(line.text) ||
+      (hasPipe && isDelimiterRow(lines[index + 1]?.text ?? '')) ||
+      (hasPipe && lines[index - 1]?.table === true);
+  });
+  return lines;
+}
+
+function isThematicBreak(line: SourceLine): boolean {
+  return THEMATIC_BREAK.test(line.text.replaceAll(/[ \t]/g, ''));
+}
+
+function acceptsText(line: SourceLine, text: string): boolean {
+  return !line.table && !BLOCK_START.test(text) && !HARD_BREAK.test(line.raw);
+}
+
+/** Remove the indent of the surrounding item, but keep the other tabs of the code. */
+function stripColumns(source: string, columns: number): string {
+  let width = 0;
+  let index = 0;
+  while (width < columns && (source[index] === ' ' || source[index] === '\t')) {
+    width += source[index] === '\t' ? CODE_INDENT : 1;
+    index++;
+  }
+  return ' '.repeat(Math.max(width - columns, 0)) + source.slice(index);
+}
+
+function flush(state: SplitState): void {
+  const item = state.current;
+  state.current = null;
+  if (!item) return;
+  const start = item.lines.findIndex((line) => line !== '');
+  if (start < 0) return;
+  const [first, ...rest] = item.lines.slice(start);
+  const padded = rest.map((line) => (line === '' ? '' : item.pad + line));
+  state.items.push([first, ...padded].join('\n').trimEnd());
+}
+
+/** Two trailing spaces are a hard line break, so they stay on the line. */
+function withBreak(line: SourceLine, text: string): string {
+  return line.raw.endsWith('  ') ? `${text}  ` : text;
+}
+
+function startParagraph(line: SourceLine): OpenItem {
+  // After a blank line, four spaces make a code block. Its indent is part of it.
+  const code = line.indent >= CODE_INDENT;
+  return {
+    lines: [code ? line.raw : withBreak(line, line.text)],
+    bullet: null,
+    column: code ? line.indent - CODE_INDENT : line.indent,
+    pad: '  ',
+    open: !code && acceptsText(line, line.text),
+    code,
+  };
+}
+
+function startBullet(line: SourceLine, bullet: RegExpExecArray): OpenItem {
+  const [, marker = '', space = ' ', rest = ''] = bullet;
+  const ordered = /\d/.test(marker);
+  // With more than four spaces, the text is a code block behind the marker.
+  const code = space.length > CODE_INDENT;
+  const text = withBreak(line, code ? `${' '.repeat(space.length - 1)}${rest}` : rest);
+  return {
+    lines: [ordered ? `${marker} ${text}` : text],
+    bullet: line.indent,
+    column: line.indent + marker.length + (code ? 1 : space.length),
+    pad: ' '.repeat(ordered ? marker.length + 3 : 2),
+    open: !code && acceptsText(line, rest),
+    code,
+  };
+}
+
+function startItem(state: SplitState, line: SourceLine): void {
+  const level = state.current?.bullet ?? null;
+  flush(state);
+  const bullet = BULLET.exec(line.text);
+  if (!bullet) {
+    state.current = startParagraph(line);
+    return;
+  }
+  const item = startBullet(line, bullet);
+  // A sibling with one stray space stays on the level of its list.
+  if (level !== null && line.indent === level + 1) item.bullet = level;
+  state.current = item;
+}
+
+function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean {
+  if (item.bullet === null) {
+    // A list ends the paragraph, whatever its indent is.
+    const isCode = line.indent >= item.column + CODE_INDENT;
+    if (item.code) return isCode || (state.blanks === 0 && !BULLET.test(line.text));
+    const startsList = BULLET.test(line.text) && !isCode;
+    return !startsList && (state.blanks === 0 || isCode);
+  }
+  // A deeper line is nested. A bullet needs two columns more, one space is a slip.
+  const needed = BULLET.test(line.text) ? 2 : 1;
+  if (line.indent >= item.bullet + needed) return true;
+  // A lazy continuation line of the bullet.
+  const plain = !line.table && !BLOCK_START.test(line.text) && !BULLET.test(line.text);
+  return state.blanks === 0 && item.open && plain;
+}
+
+function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void {
+  const rel = line.raw.slice(Math.min(line.indent, item.column));
+  // Only a blank line starts a code block. Deep indent alone is a wrapped line.
+  const deep = rel.length - rel.trimStart().length >= CODE_INDENT;
+  const isCode = deep && (state.blanks > 0 || item.code);
+  const last = item.lines.length - 1;
+  const joins =
+    item.open &&
+    state.blanks === 0 &&
+    item.lines[last] !== '' &&
+    !isCode &&
+    !line.table &&
+    !BLOCK_START.test(line.text) &&
+    !BULLET.test(line.text);
+  if (joins) {
+    item.lines[last] = `${item.lines[last]} ${rel.trimStart()}`;
+  } else {
+    if (state.blanks > 0) item.lines.push('');
+    item.lines.push(rel);
+  }
+  item.code = isCode;
+  item.open = !isCode && acceptsText(line, line.text);
+}
+
+function addLine(state: SplitState, line: SourceLine): void {
+  const item = state.current;
+  if (line.verbatim && item) {
+    const code = stripColumns(line.source, item.column);
+    item.lines.push(line.text === '' ? '' : code);
+    item.open = false;
+    return;
+  }
+  if (line.text === '') {
+    state.blanks++;
+    return;
+  }
+  if (isThematicBreak(line)) {
+    const nested = item !== null && line.indent > (item.bullet ?? item.column);
+    if (!nested) {
+      flush(state);
+      state.items.push(null);
+    }
+  } else if (item && belongsTo(state, item, line)) {
+    continueItem(state, item, line);
+  } else {
+    startItem(state, line);
+  }
+  state.blanks = 0;
+}
+
+/**
+ * Split Markdown into list items. Bullets and prose paragraphs start items. Everything nested stays in its item. A thematic break is returned as null.
+ */
+export function splitMarkdownItems(content: string): (string | null)[] {
+  const lines = readLines(content);
+  const state: SplitState = { items: [], current: null, blanks: 0 };
+  for (const line of lines) addLine(state, line);
+  flush(state);
+  return state.items;
+}

@@ -137,6 +137,25 @@ describe('migrateCommand', () => {
     expect(mockGetSkillWrites).not.toHaveBeenCalled();
   });
 
+  it('reads a variable value with YAML syntax in it as plain text', async () => {
+    vi.stubEnv('MIGRATE_TEAM', 'core: platform');
+    mockFs.readFile.mockImplementation(async (path: string) => {
+      if (path === 'promptscript.yaml') {
+        return 'id: preserved\nsyntax: "1.4.0"\nteam: ${MIGRATE_TEAM}\ntargets:\n  - claude\n';
+      }
+      if (path === '.promptscript/project.prs') {
+        return '@meta { id: "preserved" syntax: "1.4.0" }\n';
+      }
+      return '# Existing instructions';
+    });
+
+    await migrateCommand({ static: true }, services);
+
+    vi.unstubAllEnvs();
+    expect(process.exitCode).toBeUndefined();
+    expect(mockImportMultipleFiles).toHaveBeenCalled();
+  });
+
   it('accepts builds-only config during static migration', async () => {
     mockFs.readFile.mockImplementation(async (path: string) => {
       if (path === 'promptscript.yaml') {

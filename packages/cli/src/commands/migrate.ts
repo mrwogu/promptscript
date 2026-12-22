@@ -1,5 +1,4 @@
 import { dirname, relative, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import {
   getLatestSyntaxVersion,
   type PromptScriptConfig,
@@ -24,7 +23,8 @@ import {
   type WritePlanResult,
 } from '../utils/write-plan.js';
 import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
-import { CONFIG_FILES, interpolateEnvVars } from '../config/loader.js';
+import { CONFIG_FILES } from '../config/loader.js';
+import { parseConfigYaml } from '../config/env-yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig } from '../utils/target-config.js';
@@ -227,8 +227,8 @@ async function readProjectConfig(
   configPath: string,
   services: CliServices
 ): Promise<PromptScriptConfig> {
-  const content = interpolateEnvVars(await services.fs.readFile(configPath, 'utf-8'));
-  const config = parseYaml(content) as PromptScriptConfig | null;
+  const content = await services.fs.readFile(configPath, 'utf-8');
+  const config = parseConfigYaml(content) as PromptScriptConfig | null;
   if (
     !config ||
     typeof config !== 'object' ||
@@ -361,6 +361,12 @@ function extractTargetNames(targets: TargetEntry[]): AIToolTarget[] {
   return Array.from(new Set(names));
 }
 
+function printWarnings(warnings: string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warn(warning);
+  }
+}
+
 async function createStaticMigrationWrites(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
@@ -376,6 +382,8 @@ async function createStaticMigrationWrites(
   );
 
   assertCompleteImport(result, candidates.length);
+
+  printWarnings(result.warnings);
 
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');

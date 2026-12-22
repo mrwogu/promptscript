@@ -17,6 +17,7 @@ import { validateApprovalReport } from '../../__tests__/prompt-bundle-validators
 import { acquireProjectLock } from '../../utils/project-lock.js';
 import { approveCommand, type ApprovalReport, type ApproveOptions } from './approve.js';
 import { registerApproveCommand } from './index.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Tests that compile a project are slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -148,6 +149,7 @@ function codes(report: ApprovalReport): (string | undefined)[] {
 
 function git(root: string, ...args: string[]): string {
   return execFileSync('git', args, {
+    ...GIT_SPEC_LIMITS,
     cwd: root,
     encoding: 'utf-8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -907,7 +909,11 @@ describe('prs approve --list', () => {
       { length: 10_001 },
       (_, i) => `100644 ${blob}\t.promptscript/approvals/legal/${'a'.repeat(100)}-${i}.json\n`
     );
-    execFileSync('git', ['update-index', '--index-info'], { cwd: root, input: lines.join('') });
+    execFileSync('git', ['update-index', '--index-info'], {
+      ...GIT_SPEC_LIMITS,
+      cwd: root,
+      input: lines.join(''),
+    });
 
     const { report } = await run(undefined, { cwd: root, list: true });
 

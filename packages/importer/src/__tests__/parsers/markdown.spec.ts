@@ -102,4 +102,51 @@ describe('parseMarkdownSections', () => {
     expect(sections[0]!.content).toContain('Preamble text.');
     expect(sections[1]!.heading).toBe('First Heading');
   });
+
+  it.each([
+    ['a tilde fence', '~~~bash\n# comment\n~~~'],
+    ['an HTML comment', '<!--\n# comment\n- old rule\n-->'],
+    ['a fence that opens on a list marker', '- ```bash\n  # comment\n  ```'],
+    ['a longer fence around a shorter one', '````md\n```\n# comment\n```\n````'],
+  ])('keeps a # line inside %s', (_name, fence) => {
+    const sections = parseMarkdownSections(`## One\n\n${fence}\n\n## Two\n\ntext`);
+
+    expect(sections.map((section) => [section.heading, section.content])).toEqual([
+      ['One', fence],
+      ['Two', 'text'],
+    ]);
+  });
+});
+
+describe('parseMarkdownSections and comment markers', () => {
+  const headings = (content: string): string[] =>
+    parseMarkdownSections(content).map((section) => section.heading);
+
+  it.each([
+    ['nothing closes it', 'Use the <!-- marker to open a comment.\n\n## Next'],
+    [
+      'only an arrow in a later fence follows',
+      'Use the <!-- marker.\n\n## Next\n\n```mermaid\nA --> B\n```',
+    ],
+    ['it follows a closed comment', 'a <!-- b --> then <!-- marker\n\n## Next'],
+  ])('reads the next heading after a marker in text when %s', (_name, content) => {
+    expect(headings(`## First\n\n${content}`)).toEqual(['First', 'Next']);
+  });
+
+  it.each([
+    ['is closed later', 'Text <!--\n## Old\n-->'],
+    ['starts its line and is never closed', '<!--\n## Old'],
+    ['starts a list item and is never closed', '- <!-- off\n## Old'],
+  ])('keeps a heading inside a comment that %s', (_name, content) => {
+    expect(headings(`## First\n\n${content}`)).toEqual(['First']);
+  });
+
+  it('stays fast on many unclosed markers', () => {
+    const content = 'a <!-- b\n'.repeat(50_000);
+    const started = performance.now();
+
+    parseMarkdownSections(content);
+
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
 });

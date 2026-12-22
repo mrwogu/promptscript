@@ -359,6 +359,9 @@ importers:
       '@swc/helpers':
         specifier: ~0.5.24
         version: 0.5.24
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/parser:
     dependencies:
@@ -485,9 +488,6 @@ importers:
       '@swc/helpers':
         specifier: ~0.5.24
         version: 0.5.24
-      '@types/ws':
-        specifier: ^8.18.2
-        version: 8.18.2
       chokidar:
         specifier: ^6.0.1
         version: 6.0.1
@@ -503,6 +503,10 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
 
   packages/telemetry:
     dependencies:

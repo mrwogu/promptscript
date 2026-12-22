@@ -406,9 +406,9 @@ the [security guide](https://getpromptscript.dev/guides/security/).
 PromptScript ships 50 coding agent targets and two prompt targets:
 
 - **9 rich native formatters** - Claude Code, GitHub Copilot, Cursor, Factory AI, Codex, Gemini CLI,
-  OpenCode, Antigravity, and Grok
-- **11 AGENTS.md targets** - Aider, Amazon Q, Warp, Zed, Jules, Devin, Kimi, Mimo, Deep Agents,
-  ForgeCode, and Hermes Agent
+  OpenCode, Antigravity, and Grok Build
+- **11 AGENTS.md targets** - Aider, Amazon Q, Warp, Zed, Jules, Devin, Kimi CLI, MiMo Code,
+  Deep Agents, ForgeCode, and Hermes Agent
 - **30 Markdown instruction targets** - Windsurf, Cline, Roo Code, Continue, Augment, Goose, Kilo
   Code, OpenHands, Qwen Code, and more
 
@@ -492,7 +492,7 @@ still change. See the [releases guide](https://getpromptscript.dev/guides/releas
 - **Scoped monorepo builds** - compile one package with `prs build <name>`, inspect it with
   `prs diff --build <name>`, or compile every profile with `prs compile --all-builds`.
 - **CI-ready output** - use `prs validate --strict --format json`, `prs compile --dry-run`,
-  `prs diff --format json`, and `prs fmt --check` for deterministic machine-readable changes
+  `prs diff --check`, and `prs fmt --check` for deterministic machine-readable changes
   and formatting checks without generated-file writes. The JSON of `prs diff`, `prs release`,
   `prs approve`, `prs audit log`, `prs eval run`, `prs eval compare` and `prs validate` is
   versioned and stable, see

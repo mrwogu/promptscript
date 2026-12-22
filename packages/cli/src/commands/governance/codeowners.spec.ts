@@ -10,6 +10,7 @@ import {
   type CodeownersReport,
 } from './codeowners.js';
 import { codeownersMarker } from './codeowners-file.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test resolves a project in a fresh Git repository, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -74,7 +75,7 @@ const ADMIN_LINES = [
 const directories: string[] = [];
 
 function git(root: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf-8' });
+  return execFileSync('git', args, { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8' });
 }
 
 async function repository(files: Record<string, string>, init = true): Promise<string> {
