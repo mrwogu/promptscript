@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +61,10 @@ describe('instruction files and line endings', () => {
     ['unquoted comma separated globs', 'applyTo: **/*.ts,**/*.tsx', ['**/*.ts', '**/*.tsx']],
     ['an unquoted glob with a comment', 'applyTo: **/*.ts # only ts', ['**/*.ts']],
     ['unquoted list items', 'applyTo:\n  - **/*.ts # a\n  - *.md', ['**/*.ts', '*.md']],
+    ['a comment with a quote behind a star', "applyTo: *.ts # don't", ['*.ts']],
+    ['unquoted negated list items', 'applyTo:\n  - a/**\n  - !src/x/**', ['a/**', '!src/x/**']],
+    ['an unquoted negated scalar', 'applyTo: !src/x/**', ['!src/x/**']],
+    ['one glob per line', 'applyTo: |\n  a/**\n  b/{c,d}/**', ['a/**', 'b/{c,d}/**']],
   ])('writes @guards for applyTo as %s', async (_name, applyTo, expected) => {
     const guards = await guardsOf({
       '.github/instructions/api.instructions.md': instruction(applyTo),
@@ -168,6 +172,45 @@ describe('instruction files and line endings', () => {
     expect(result.prsContent).toContain('description: "**Bold** rules"');
   });
 
+  it('keeps a block scalar next to an unquoted glob as it is', async () => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(
+      file,
+      instruction('description: |\n  - *one* a\n  - !two\napplyTo: **/*.go\nglobs:\n- *.go')
+    );
+
+    const result = await importFile(file);
+
+    expect(result.prsContent).toContain(String.raw`description: "- *one* a\n- !two"`);
+    expect(result.prsContent).toContain('applyTo: ["**/*.go"]');
+  });
+
+  it('does not turn a list of another key into text', () => {
+    const [section] = githubParser.parse(
+      instruction('applyTo: *.go\nother:\n  - *.md'),
+      'a.instructions.md'
+    );
+
+    expect(section!.metadata!['applyTo']).toEqual(['**']);
+  });
+
+  it.each([
+    ['an empty list item', 'applyTo:\n  - a\n  -', 'list item'],
+    ['a tag that YAML cannot resolve', 'applyTo: a\ndescription: !!x y', 'Unresolved tag'],
+  ])('warns about %s without a Node warning', async (_name, frontmatter, expected) => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(file, instruction(frontmatter));
+    const emitted = vi.spyOn(process, 'emitWarning');
+
+    const result = await importFile(file);
+
+    expect(result.warnings).toEqual([expect.stringContaining(expected)]);
+    expect(result.warnings[0]).toContain(file);
+    expect(result.prsContent).toContain('applyTo: ["a"]');
+    expect(emitted).not.toHaveBeenCalled();
+    emitted.mockRestore();
+  });
+
   it.each([
     ['no frontmatter', 'You are a reviewer.\n'],
     ['no applyTo', '---\ndescription: d\n---\n\nYou are a reviewer.\n'],
@@ -181,6 +224,9 @@ describe('instruction files and line endings', () => {
     const multi = await importMultipleFiles([file], { projectName: 'test' });
 
     expect([...multi.files.keys()]).toEqual(['guards.prs', 'project.prs']);
+    for (const warnings of [single.warnings, multi.warnings]) {
+      expect(warnings).toEqual([expect.stringContaining('applies to every file')]);
+    }
     expect(multi.files.get('project.prs')).not.toContain('@identity');
     for (const prs of [single.prsContent, multi.files.get('guards.prs')!]) {
       expect(prs).toContain('# REVIEW: review has no usable applyTo, so it applies to every file');
@@ -198,7 +244,7 @@ describe('instruction files and line endings', () => {
     const result = await importFile(file);
 
     expect(result.prsContent).toContain('KEEP_ME');
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining('applies to every file')]);
   });
 
   it('reads headings of a file with CRLF line endings', async () => {

@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { parse } from 'yaml';
+import { parseDocument } from 'yaml';
 import { parseMarkdownSections } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
@@ -11,51 +11,107 @@ interface Frontmatter {
   /** Undefined when the block is not valid YAML. */
   data: Record<string, unknown> | undefined;
   body: string;
+  /** What the YAML parser said about the block. */
+  notes: string[];
+}
+
+interface Yaml {
+  data: unknown;
+  notes: string[];
 }
 
 const FRONTMATTER = /^---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)([\s\S]*)$/;
 const KEY_LINE = /^["']?[A-Za-z_]/m;
-/** A top-level `key: *...` line or a `- *...` list item. */
-const STAR_VALUE = /^((?:[\w-]+:|[ \t]*-)[ \t]+)(\*.*)$/;
+const TOP_KEY = /^["']?([\w-]+)["']?[ \t]*:(.*)$/;
+const LIST_ITEM = /^([ \t]*-[ \t]+)([^ \t].*)$/;
+const KEY_VALUE = /^([^:]*:[ \t]+)([^ \t].*)$/;
+const GLOB_KEYS = new Set(['applyTo', 'globs', 'paths']);
 
 /**
- * `*` starts a YAML alias, but people write globs like `**\/*.ts` without quotes.
- * A value with quotes of its own stays as it is, so it cannot give a wrong glob.
+ * `*` starts a YAML alias and `!` a tag, but people write globs like `**\/*.ts` or
+ * `!src/**` without quotes. A value with quotes of its own stays as it is, so it
+ * cannot give a wrong glob.
  */
-function quoteStarValue(line: string): string {
-  const [, start, value] = STAR_VALUE.exec(line) ?? [];
-  if (start === undefined || value === undefined || /["']/.test(value)) return line;
+function quoteGlob(start: string, value: string): string {
   const comment = value.search(/[ \t]#/);
   const end = comment < 0 ? value.length : comment;
-  return `${start}${JSON.stringify(value.slice(0, end).trimEnd())}${value.slice(end)}`;
+  const glob = value.slice(0, end).trimEnd();
+  const plain = /^(?:\*|!(?!!))/.test(glob) && !/["']/.test(glob);
+  return start + (plain ? JSON.stringify(glob) + value.slice(end) : value);
 }
 
-function parseYaml(yaml: string): unknown {
+/** Quote the globs of the glob keys. The text of other keys stays as it is. */
+function quoteGlobs(yaml: string): string {
+  let key = '';
+  let inList = false;
+  return yaml
+    .split('\n')
+    .map((line) => {
+      const top = TOP_KEY.exec(line);
+      if (top) {
+        key = top[1]!;
+        const value = top[2]!.trim();
+        inList = value === '' || value.startsWith('#');
+        const pair = GLOB_KEYS.has(key) || key === 'description' ? KEY_VALUE.exec(line) : null;
+        return pair ? quoteGlob(pair[1]!, pair[2]!) : line;
+      }
+      const item = LIST_ITEM.exec(line);
+      if (item) {
+        return inList && GLOB_KEYS.has(key) ? quoteGlob(item[1]!, item[2]!) : line;
+      }
+      const text = line.trim();
+      if (text !== '' && text !== '-' && !text.startsWith('#')) inList = false;
+      return line;
+    })
+    .join('\n');
+}
+
+/** Parse without the warnings that Node would print. Throws on broken YAML. */
+function loadYaml(yaml: string): Yaml {
+  const document = parseDocument(yaml);
+  if (document.errors.length > 0) throw document.errors[0];
+  const notes = document.warnings.map((warning) => warning.message.split('\n')[0]!);
+  return { data: document.toJS() as unknown, notes };
+}
+
+/** Try the text as it is, and with quoted globs when that gives a problem. */
+function parseYaml(yaml: string): Yaml {
+  let asWritten: Yaml | undefined;
   try {
-    return parse(yaml);
+    asWritten = loadYaml(yaml);
+    if (asWritten.notes.length === 0) return asWritten;
   } catch {
-    return parse(yaml.split('\n').map(quoteStarValue).join('\n'));
+    // The quoted text is the second chance.
+  }
+  try {
+    return loadYaml(quoteGlobs(yaml));
+  } catch (error) {
+    if (asWritten) return asWritten;
+    throw error;
   }
 }
 
 /** Split off the frontmatter. A block that is not a mapping is part of the text. */
 function readFrontmatter(content: string): Frontmatter {
+  const text = { data: {}, body: content, notes: [] };
   const match = FRONTMATTER.exec(content);
-  if (!match) return { data: {}, body: content };
+  if (!match) return text;
   const [, yaml = '', body = ''] = match;
   try {
-    const data: unknown = parseYaml(yaml) ?? {};
+    const { data, notes } = parseYaml(yaml);
+    if (data === null || data === undefined) return { data: {}, body, notes };
     return typeof data === 'object' && !Array.isArray(data)
-      ? { data: data as Record<string, unknown>, body }
-      : { data: {}, body: content };
+      ? { data: data as Record<string, unknown>, body, notes }
+      : text;
   } catch {
-    return KEY_LINE.test(yaml) ? { data: undefined, body } : { data: {}, body: content };
+    return KEY_LINE.test(yaml) ? { data: undefined, body, notes: [] } : text;
   }
 }
 
-function droppedKeys(data: Record<string, unknown>, applyTo: string[]): string[] {
+function droppedKeys(data: Record<string, unknown>): string[] {
   const used = new Set<string>();
-  if (applyTo.length > 0) used.add('applyTo');
+  // A missing or unusable applyTo has a warning of its own.
+  used.add('applyTo');
   if (textOf(data['description']) !== undefined) used.add('description');
   return Object.keys(data).filter((key) => !used.has(key));
 }
@@ -73,30 +129,49 @@ function splitGlobs(value: string): string[] {
   for (const char of value) {
     if (char === '{') depth++;
     if (char === '}') depth--;
-    if (char === ',' && depth === 0) parts.push('');
+    if ((char === ',' && depth === 0) || char === '\n') parts.push('');
     else parts[parts.length - 1] += char;
   }
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
+function isEmptyItem(value: unknown): boolean {
+  return value === null || (typeof value === 'string' && value.trim() === '');
+}
+
 /** Globs of a string or a list of strings. Anything else gives none. */
 function parseGlobs(value: unknown): string[] {
-  const values: unknown[] = Array.isArray(value) ? value : [value];
+  const values: unknown[] = Array.isArray(value)
+    ? value.filter((item) => !isEmptyItem(item))
+    : [value];
   return values.every((item) => typeof item === 'string') ? values.flatMap(splitGlobs) : [];
+}
+
+function instructionWarnings({ data, notes }: Frontmatter, applyTo: string[]): string[] {
+  const everywhere = 'so the file applies to every file';
+  if (!data) return [`frontmatter is not valid YAML, ${everywhere} and its keys were not imported`];
+
+  const warnings = notes.map((note) => `frontmatter: ${note}`);
+  const list = data['applyTo'];
+  if (Array.isArray(list) && list.some(isEmptyItem)) {
+    warnings.push('an empty applyTo list item was not imported');
+  }
+  if (applyTo.length === 0) warnings.push(`"applyTo" is missing or gives no glob, ${everywhere}`);
+  const dropped = droppedKeys(data).map((key) => `frontmatter key "${key}" was not imported`);
+  return [...warnings, ...dropped];
 }
 
 /** One `@guards` entry for the whole file. */
 function instructionSection(
-  { data, body }: Frontmatter,
+  frontmatter: Frontmatter,
   applyTo: string[],
   filename: string
 ): MarkdownSection {
+  const { data, body } = frontmatter;
   const entryName = deriveEntryName(filename);
   const description = textOf(data?.['description']) || extractDescription(body, entryName);
   const content = body.trim();
-  const warnings = data
-    ? droppedKeys(data, applyTo).map((key) => `frontmatter key "${key}" was not imported`)
-    : ['frontmatter is not valid YAML, so applyTo and the other keys were not imported'];
+  const warnings = instructionWarnings(frontmatter, applyTo);
 
   return {
     heading: entryName,

@@ -63,15 +63,21 @@ or more double quotes is written there as the same number of single quotes. The 
 `@restrictions`, `@standards` and `@guards` keep such text as it is.
 
 A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
-`@guards` entry. `applyTo` can be a string with comma separated globs or a list of strings.
-The guard description is the `description` of the frontmatter, or the first `#` heading.
+`@guards` entry. `applyTo` can be a string or a list of strings. Commas and line breaks separate
+globs in one string. The guard description is the `description` of the frontmatter, or the first
+`#` heading.
 
 A `*.instructions.md` file without a usable `applyTo` gets `applyTo: ["**"]` under a `# REVIEW:`
-comment. This is the same for `prs import` of a file or a directory, `prs init` and `prs migrate`.
+comment. This is the same for `prs import` of a file or a directory, `prs init` and `prs migrate`,
+and each of them prints a warning with the file.
+
 Other frontmatter keys, for example `excludeAgent`, are not imported. The command prints a warning
-with the file and the key. It also warns when the frontmatter is not valid YAML. A glob that starts with
-`*` is read with or without quotes, as in `applyTo: **/*.ts`, although YAML itself needs the
-quotes. Quote it inside an inline `[...]` list.
+with the file and the key. It also warns about an empty `applyTo` list item and about frontmatter
+that is not valid YAML.
+
+YAML reads a leading `*` as an alias and a leading `!` as a tag. The importer also reads such a
+glob without quotes, as in `applyTo: **/*.ts` or `- !src/legacy/**`, under `applyTo`, `globs` and
+`paths`. Quote it inside an inline `[...]` list.
 
 `prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
 block.

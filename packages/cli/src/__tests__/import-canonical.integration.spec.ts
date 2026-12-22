@@ -176,4 +176,34 @@ describe('fresh import', () => {
 
     expect(printed.join('\n')).toMatch(/api\.instructions\.md.*"excludeAgent"/);
   });
+
+  it.each(['init', 'migrate', 'prs import'])(
+    '%s says that a file without applyTo applies to every file',
+    async (name) => {
+      await mkdir('.github/instructions', { recursive: true });
+      await writeFile('.github/instructions/api.instructions.md', 'Use REST.\n');
+      await writeFile('CLAUDE.md', 'You are a dev.\n');
+      const printed: string[] = [];
+      for (const method of ['log', 'error'] as const) {
+        vi.spyOn(console, method).mockImplementation((...args) => printed.push(args.join(' ')));
+      }
+
+      if (name === 'migrate') {
+        await mkdir('.promptscript', { recursive: true });
+        await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
+        await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+      }
+
+      if (name === 'init') {
+        await initCommand({ yes: true, autoImport: true, targets: ['github'], hooks: false });
+      } else if (name === 'migrate') {
+        await migrateCommand({ static: true, files: ['.github/instructions/api.instructions.md'] });
+      } else {
+        await importCommand('.github/instructions/api.instructions.md', {});
+      }
+
+      const lines = printed.filter((line) => line.includes('applies to every file'));
+      expect(lines).toEqual([expect.stringContaining('api.instructions.md')]);
+    }
+  );
 });
