@@ -9,6 +9,7 @@ import {
   isKnownGitHost,
   getWebUrl,
   redactUrl,
+  redactRepoUrl,
 } from '../git-url-utils.js';
 
 describe('git-url-utils', () => {
@@ -310,4 +311,59 @@ describe('getCacheKey with credentials in the URL', () => {
     expect(new Set([first, second, anonymous]).size).toBe(3);
     expect(getCacheKey('https://dummytoken@host.example/org/r', 'main')).toBe(first);
   });
+});
+
+// Passwords with characters that also end or separate words in a message.
+const PASSWORDS = ['pa=ss', 'pa(ss', 'pa,ss', 'pa"ss', "pa'ss", 'pa`ss', 'pa@ss', 'p%40a%2Css'];
+
+describe('redactRepoUrl', () => {
+  it.each([...PASSWORDS, 'pa=ss,x"y', 'pa ss'])('removes the password %s', (password) => {
+    for (const scheme of ['', 'https://', 'ssh://']) {
+      expect(redactRepoUrl(`${scheme}bot:${password}@host.example/org/r`)).toBe(
+        `${scheme}host.example/org/r`
+      );
+    }
+  });
+
+  it.each([
+    'git@host.example:org/r',
+    'git@host.example:org/r@v1',
+    '@scope/pkg',
+    'npm:@scope/pkg',
+    'npm:pkg@1.0.0/x',
+    'user@host.example/r',
+    'mailto:user@host.example',
+    'https://host.example/a@b',
+    'key=value',
+    '/local/path/a:b@host.example/r',
+  ])('leaves %s as it is', (value) => {
+    expect(redactRepoUrl(value)).toBe(value);
+  });
+});
+
+describe('redactUrl with separators in the password', () => {
+  it.each(PASSWORDS)('removes the password %s from a message', (password) => {
+    for (const scheme of ['', 'https://']) {
+      const url = `${scheme}bot:${password}@host.example/org/r`;
+
+      expect(redactUrl(`Failed (${url}) at once`)).toBe(
+        `Failed (${scheme}host.example/org/r) at once`
+      );
+      expect(redactUrl(`url=${url}`)).toBe(`url=${scheme}host.example/org/r`);
+    }
+  });
+
+  it.each(['{"url":"bot:pa=ss@host.example/r"}', 'a,b,bot:pa,ss@host.example/r'])(
+    'removes the password from %s',
+    (text) => {
+      expect(redactUrl(text)).not.toContain('ss@');
+    }
+  );
+
+  it.each(['a=b,c=d', '{"to":"user@host.example/r"}', 'email=user@host.example/r'])(
+    'leaves %s as it is',
+    (text) => {
+      expect(redactUrl(text)).toBe(text);
+    }
+  );
 });

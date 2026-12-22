@@ -3,7 +3,7 @@ import { loadUserConfig, SYSTEM_CONFIG_PATH } from '../../config/user-config.js'
 import { findConfigFile, loadConfig } from '../../config/loader.js';
 import type { RegistriesConfig } from '@promptscript/core';
 import type { RegistryListOptions } from '../../types.js';
-import { redactUrl } from '@promptscript/resolver';
+import { redactRepoUrl } from '@promptscript/resolver';
 
 type AliasSource = 'system' | 'global' | 'project';
 
@@ -96,7 +96,7 @@ export async function registryListCommand(options: RegistryListOptions = {}): Pr
 
     for (const { alias, url, source: entrySource } of filtered) {
       const paddedAlias = alias.padEnd(maxAlias);
-      console.log(`  ${paddedAlias}  →  ${redactUrl(url)}  (${entrySource})`);
+      console.log(`  ${paddedAlias}  →  ${redactRepoUrl(url)}  (${entrySource})`);
     }
 
     ConsoleOutput.newline();

@@ -23,7 +23,7 @@ import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
-import { parseVersionedPath, normalizeGitUrl, redactUrl } from './git-url-utils.js';
+import { parseVersionedPath, normalizeGitUrl, redactUrl, redactRepoUrl } from './git-url-utils.js';
 
 /** 24-hour TTL for cached tag lists */
 const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -152,7 +152,7 @@ export class GitCloneError extends Error {
     cause?: Error
   ) {
     super(redactUrl(message), { cause });
-    this.url = redactUrl(url);
+    this.url = redactRepoUrl(url);
     this.name = 'GitCloneError';
     this.cause = cause;
   }
@@ -170,7 +170,7 @@ export class GitAuthError extends Error {
     cause?: Error
   ) {
     super(redactUrl(message), { cause });
-    this.url = redactUrl(url);
+    this.url = redactRepoUrl(url);
     this.name = 'GitAuthError';
     this.cause = cause;
   }
@@ -184,8 +184,8 @@ export class GitRefNotFoundError extends Error {
     public readonly ref: string,
     public readonly url: string
   ) {
-    super(`Git ref not found: ${ref} in ${redactUrl(url)}`);
-    this.url = redactUrl(url);
+    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`);
+    this.url = redactRepoUrl(url);
     this.name = 'GitRefNotFoundError';
   }
 }
@@ -229,7 +229,7 @@ export function dotGitUrl(url: string): string | undefined {
 /** Tell that the fallback URL gave the content. */
 export function warnFallbackUsed(url: string, fallbackUrl: string): void {
   console.warn(
-    `Warning: access to ${redactUrl(url)} failed, using fallback ${redactUrl(fallbackUrl)}.`
+    `Warning: access to ${redactRepoUrl(url)} failed, using fallback ${redactRepoUrl(fallbackUrl)}.`
   );
 }
 
@@ -1145,7 +1145,7 @@ export class GitRegistry implements Registry {
     )?.[1];
     if (!status) return undefined;
     return Buffer.from(
-      `The registry URL ${redactUrl(this.transportUrl)} ${REDIRECT_MARKER}${status}). Redirects are not ` +
+      `The registry URL ${redactRepoUrl(this.transportUrl)} ${REDIRECT_MARKER}${status}). Redirects are not ` +
         'followed, so that the token stays on this URL. Set the registry URL to the address ' +
         'it redirects to.'
     );
@@ -1520,7 +1520,7 @@ export async function validateRemoteAccess(
     if (isGitTimeoutError(error)) {
       return {
         accessible: false,
-        error: `Timed out after ${timeout}ms while contacting ${redactUrl(repoUrl)}. Check your network connection and VPN settings.`,
+        error: `Timed out after ${timeout}ms while contacting ${redactRepoUrl(repoUrl)}. Check your network connection and VPN settings.`,
       };
     }
 
@@ -1534,13 +1534,13 @@ export async function validateRemoteAccess(
     ) {
       return {
         accessible: false,
-        error: `Authentication failed for ${redactUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
+        error: `Authentication failed for ${redactRepoUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
       };
     }
 
     return {
       accessible: false,
-      error: `Failed to reach ${redactUrl(repoUrl)}: ${redactUrl(error.message)}. Check your network connection and VPN settings.`,
+      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactUrl(error.message)}. Check your network connection and VPN settings.`,
     };
   }
 }

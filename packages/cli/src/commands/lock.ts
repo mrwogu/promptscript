@@ -16,7 +16,7 @@ import {
   warnFallbackUsed,
   versionSatisfiesRange,
   type GitAuthOptions,
-  redactUrl,
+  redactRepoUrl,
 } from '@promptscript/resolver';
 import { generateLockfileReferences } from './lock-references.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
@@ -174,7 +174,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       );
       if (previous?.skills?.length && previous.commit !== resolved.commit) {
         throw new Error(
-          `${redactUrl(repoUrl)} contains managed skills. Run "prs skills update" to refresh it atomically.`
+          `${redactRepoUrl(repoUrl)} contains managed skills. Run "prs skills update" to refresh it atomically.`
         );
       }
       dependencies[repoUrl] = resolved;
@@ -309,7 +309,9 @@ export async function resolveRemoteDependency(
           ? await validateRemoteAccess(remoteUrl, resolvedRef, { timeout: options.timeout })
           : await validateRemoteAccess(remoteUrl, resolvedRef);
       if (!validation.accessible || !validation.headCommit) {
-        throw new Error(validation.error ?? `Could not resolve a commit for ${redactUrl(repoUrl)}`);
+        throw new Error(
+          validation.error ?? `Could not resolve a commit for ${redactRepoUrl(repoUrl)}`
+        );
       }
 
       if (candidate !== repoUrl) warnFallbackUsed(repoUrl, candidate);
@@ -330,7 +332,7 @@ export async function resolveRemoteDependency(
     }
   }
 
-  throw lastError ?? new Error(`Could not resolve ${redactUrl(String(repoUrl))}`);
+  throw lastError ?? new Error(`Could not resolve ${redactRepoUrl(String(repoUrl))}`);
 }
 
 async function resolveRequestedVersion(
@@ -356,7 +358,7 @@ async function resolveRequestedVersion(
     const matchedVersion = await registry.resolveVersion(remoteUrl, explicitVersions);
     if (!matchedVersion) {
       throw new Error(
-        `No remote version of ${redactUrl(repoUrl)} matches ${explicitVersions.join(', ')}`
+        `No remote version of ${redactRepoUrl(repoUrl)} matches ${explicitVersions.join(', ')}`
       );
     }
     return matchedVersion;
@@ -365,6 +367,6 @@ async function resolveRequestedVersion(
   }
 
   throw new Error(
-    `Conflicting versions requested for ${redactUrl(repoUrl)}: ${explicitVersions.join(', ')}`
+    `Conflicting versions requested for ${redactRepoUrl(repoUrl)}: ${explicitVersions.join(', ')}`
   );
 }

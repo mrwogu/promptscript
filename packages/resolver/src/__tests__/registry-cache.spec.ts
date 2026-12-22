@@ -49,16 +49,17 @@ describe('RegistryCache', () => {
   describe('credentials in the URL', () => {
     const withPassword = 'http://bot:pwsecret@127.0.0.1:7603/org/A.git';
 
-    it.each([withPassword, 'bot:pwsecret@127.0.0.1:7603/org/A.git'])(
-      'are not part of the cache path of %s',
-      (url) => {
-        const result = cache.getCachePath(url, 'v1.0.0');
+    it.each([
+      withPassword,
+      'bot:pwsecret@127.0.0.1:7603/org/A.git',
+      'bot:pwsecret=(,"@127.0.0.1:7603/org/A.git',
+    ])('are not part of the cache path of %s', (url) => {
+      const result = cache.getCachePath(url, 'v1.0.0');
 
-        expect(result).not.toContain('pwsecret');
-        expect(result).not.toContain('bot');
-        expect(result.startsWith(join(testBaseDir, 'registries'))).toBe(true);
-      }
-    );
+      expect(result).not.toContain('pwsecret');
+      expect(result).not.toContain('bot');
+      expect(result.startsWith(join(testBaseDir, 'registries'))).toBe(true);
+    });
 
     it('keeps the content of one account away from a URL without it', async () => {
       await cache.set(withPassword, 'v1.0.0', 'abc');

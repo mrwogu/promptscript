@@ -338,6 +338,27 @@ function isHost(host: string): boolean {
   );
 }
 
+/** Characters that may stand before a user name inside a word of a message. */
+const BEFORE_USER_NAME = ['(', '=', ',', '"', "'", '`'];
+
+/**
+ * Where the user name starts in the part of a word before its `@`: ahead of
+ * the first `:` that follows a name. What comes after that `:` is the password,
+ * whatever characters it holds.
+ */
+function userNameStart(before: string): number | undefined {
+  let from = 0;
+  for (let colon = before.indexOf(':'); colon >= 0; colon = before.indexOf(':', from)) {
+    const segment = before.slice(from, colon);
+    const start = from + Math.max(...BEFORE_USER_NAME.map((mark) => segment.lastIndexOf(mark))) + 1;
+    if (start < colon) {
+      return start;
+    }
+    from = colon + 1;
+  }
+  return undefined;
+}
+
 /**
  * Drop `user:password@` from a word that reads `user:password@host/path`. An
  * e-mail address, a `git@host:path` address and a package name do not.
@@ -350,23 +371,45 @@ function redactWithoutScheme(word: string): string {
     return word;
   }
   const before = authority.slice(0, at);
-  const start = Math.max(before.lastIndexOf('('), before.lastIndexOf('=')) + 1;
-  const credentials = before.slice(start);
-  const colon = credentials.indexOf(':');
-  if (colon < 1 || colon === credentials.length - 1) {
+  const start = userNameStart(before);
+  if (start === undefined || before.indexOf(':', start) === before.length - 1) {
     return word;
   }
   return before.slice(0, start) + word.slice(at + 1);
 }
 
 /**
- * A URL, or a message that holds URLs, without their user names and passwords.
- * A password may hold a raw `@`, so everything up to the last one before the
- * path is removed. A raw `/` or `#` in a password cannot be told apart from the
- * path, so such a password has to be percent-encoded.
+ * A message that holds URLs, without their user names and passwords. A password
+ * may hold a raw `@`, so everything up to the last one before the path is
+ * removed. A raw `/` or `#` in a password cannot be told apart from the path,
+ * so such a password has to be percent-encoded. Where a URL starts in free text
+ * is a guess: use {@link redactRepoUrl} for a value known to be one URL.
  */
 export function redactUrl(text: string): string {
-  return text.replaceAll(/\/\/[^/?#\s]*@/g, '//').replaceAll(/[^\s'"`,]+/g, redactWithoutScheme);
+  return text.replaceAll(/\/\/[^/?#\s]*@/g, '//').replaceAll(/\S+/g, redactWithoutScheme);
+}
+
+/**
+ * One repository URL without its user name and password. The value is not split
+ * into words, so the password may hold any character but `/`, `?` and `#`.
+ */
+export function redactRepoUrl(url: string): string {
+  const scheme = /^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
+  const rest = url.slice(scheme.length);
+  const end = rest.search(scheme ? /[/?#]/ : /\//);
+  const authority = end < 0 ? rest : rest.slice(0, end);
+  const at = authority.lastIndexOf('@');
+  if (at < 0) {
+    return url;
+  }
+  if (!scheme) {
+    // Without a scheme only `user:password@host/` is a URL with credentials.
+    const colon = authority.indexOf(':');
+    if (end < 0 || colon < 1 || colon >= at - 1 || !isHost(authority.slice(at + 1))) {
+      return url;
+    }
+  }
+  return scheme + rest.slice(at + 1);
 }
 
 /**
@@ -376,7 +419,7 @@ export function redactUrl(text: string): string {
  * password must not be easy to guess from it.
  */
 export function cacheIdentity(url: string): { url: string; accountKey?: string } {
-  const clean = redactUrl(url);
+  const clean = redactRepoUrl(url);
   if (clean === url) {
     return { url };
   }

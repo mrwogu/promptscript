@@ -65,6 +65,7 @@ vi.mock('../../config/loader.js', () => ({
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   createFileSystemRegistry: vi.fn(() => mockRegistry),
   createHttpRegistry: vi.fn(() => mockRegistry),
   createGitRegistry: vi.fn(() => mockRegistry),

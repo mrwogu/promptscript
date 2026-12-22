@@ -21,6 +21,7 @@ import {
   verifyGitRepositoryCheckout,
   versionSatisfiesRange,
   redactUrl,
+  redactRepoUrl,
 } from '@promptscript/resolver';
 
 /**
@@ -104,14 +105,14 @@ export async function resolveRegistryPath(
     }
     if (options.lockfile && !lockedRepository && !options.allowMissingLockEntry) {
       throw new Error(
-        `Git registry is not pinned by the lockfile: ${redactUrl(gitConfig.url)}. ` +
+        `Git registry is not pinned by the lockfile: ${redactRepoUrl(gitConfig.url)}. ` +
           `Run 'prs lock' to pin it, then re-run this command.`
       );
     }
     if (options.vendorDir && vendorManifest) {
       if (!lockedRepository) {
         throw new Error(
-          `Vendored registry is not pinned by the lockfile: ${redactUrl(gitConfig.url)}. ` +
+          `Vendored registry is not pinned by the lockfile: ${redactRepoUrl(gitConfig.url)}. ` +
             `Run 'prs lock' to pin it, then re-run this command.`
         );
       }
@@ -123,7 +124,7 @@ export async function resolveRegistryPath(
         dependency.commit
       );
       if (!repositoryPath) {
-        throw new Error(`Vendored registry is missing: ${redactUrl(gitConfig.url)}`);
+        throw new Error(`Vendored registry is missing: ${redactRepoUrl(gitConfig.url)}`);
       }
       return {
         path: await resolveRegistrySubPath(repositoryPath, gitConfig.path),
@@ -182,7 +183,7 @@ export async function resolveRegistryPath(
 
     if (options.readOnly) {
       throw new Error(
-        `Git registry is not available in the existing cache: ${redactUrl(gitConfig.url)} (${ref}). ` +
+        `Git registry is not available in the existing cache: ${redactRepoUrl(gitConfig.url)} (${ref}). ` +
           'Diff mode is read-only and cannot clone or update registries. Run `prs vendor sync` or `prs compile` first.'
       );
     }
@@ -214,7 +215,7 @@ export async function resolveRegistryPath(
       const message = error instanceof Error ? error.message : String(error);
       if (!message.includes('not found') && !message.includes('FileNotFoundError')) {
         throw new Error(
-          `Failed to clone registry from ${redactUrl(gitConfig.url)}: ${redactUrl(message)}. ` +
+          `Failed to clone registry from ${redactRepoUrl(gitConfig.url)}: ${redactUrl(message)}. ` +
             `Please check your network connection and registry configuration.`,
           { cause: error }
         );

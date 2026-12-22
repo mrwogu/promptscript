@@ -127,6 +127,7 @@ vi.mock('node:fs/promises', () => ({
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   GitRegistry: class {
     constructor(options: unknown) {
       mockRegistryOptions(options);

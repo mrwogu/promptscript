@@ -1,12 +1,17 @@
-import { redactUrl } from '@promptscript/resolver';
+import { redactUrl, redactRepoUrl } from '@promptscript/resolver';
 
 function hideSecret(key: string, value: unknown): unknown {
   return (key === 'token' || key === 'password') && typeof value === 'string' ? '***' : value;
 }
 
+/** Whether a string under this key is one URL: a URL field or a registry alias. */
+function isUrlKey(key: string): boolean {
+  return key === 'url' || key === 'fallbackUrl' || key.startsWith('@');
+}
+
 function hideCredentials(key: string, value: unknown): unknown {
   if (typeof value === 'string') {
-    return redactUrl(value);
+    return isUrlKey(key) ? redactRepoUrl(value) : redactUrl(value);
   }
   if (key === 'auth' && typeof value === 'object' && value !== null) {
     return Object.fromEntries(

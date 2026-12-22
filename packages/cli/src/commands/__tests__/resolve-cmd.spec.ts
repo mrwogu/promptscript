@@ -60,6 +60,7 @@ vi.mock('../../config/loader.js', () => ({
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   FileLoader: class {
     resolveRef(reference: { raw: string; version?: string }): string {
       if (reference.raw.startsWith('@')) {
@@ -242,7 +243,7 @@ describe('resolveCommand', () => {
       registries: { '@company': 'http://bot:pwsecret@host.example/org/r' },
     });
     mockExpandAlias.mockReturnValue({
-      repoUrl: 'http://bot:pwsecret@host.example/org/r',
+      repoUrl: 'bot:pwsecret, x@host.example/org/r',
       path: 'security',
       version: '',
     });
@@ -251,7 +252,7 @@ describe('resolveCommand', () => {
     await resolveCommand('@company/security', { format: 'json' });
 
     const output = JSON.parse(consoleSpy.mock.calls[0]?.[0] as string) as Record<string, unknown>;
-    expect(output['repoUrl']).toBe('http://host.example/org/r');
+    expect(output['repoUrl']).toBe('host.example/org/r');
     consoleSpy.mockRestore();
   });
 

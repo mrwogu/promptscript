@@ -499,6 +499,9 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 export function parseVersionedPath(path: string): ParsedVersionedPath;
 
 // @public
+export function redactRepoUrl(url: string): string;
+
+// @public
 export function redactUrl(text: string): string;
 
 // @public
@@ -614,7 +617,7 @@ interface Resolver_2 {
     resolve(entryPath: string): Promise<ResolvedAST>;
 }
 
-// @public
+// @public (undocumented)
 export interface ResolverOptions extends LoaderOptions {
     cache?: boolean;
     cacheDir?: string;

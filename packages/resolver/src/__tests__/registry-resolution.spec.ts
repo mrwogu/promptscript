@@ -1321,7 +1321,7 @@ describe('Resolver — registry marker handling', () => {
     const resolver = new Resolver({
       registryPath: resolve(FIXTURES_DIR, 'registry'),
       localPath: tempDir,
-      registries: { '@x': 'http://bot:pwsecret@127.0.0.1:7603/org/A.git' },
+      registries: { '@x': 'http://bot:pwsecret=, "x@127.0.0.1:7603/org/A.git' },
       cacheDir: join(testCacheDir, 'regcache-log-credentials'),
       logger: { verbose: log, debug: log, warn: log },
     });

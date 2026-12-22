@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import type { RegistryAddOptions } from '../../types.js';
 import { ConsoleOutput } from '../../output/console.js';
-import { validateAlias, redactUrl } from '@promptscript/resolver';
+import { validateAlias, redactRepoUrl } from '@promptscript/resolver';
 import { findConfigFile } from '../../config/loader.js';
 import { USER_CONFIG_PATH } from '../../config/user-config.js';
 
@@ -76,7 +76,7 @@ async function addToGlobalConfig(alias: string, url: string): Promise<void> {
 
   await writeFile(USER_CONFIG_PATH, stringifyYaml(config), 'utf-8');
 
-  ConsoleOutput.success(`Added ${alias} → ${redactUrl(url)}`);
+  ConsoleOutput.success(`Added ${alias} → ${redactRepoUrl(url)}`);
   ConsoleOutput.muted(`Saved to: ${USER_CONFIG_PATH}`);
 }
 
@@ -110,6 +110,6 @@ async function addToProjectConfig(alias: string, url: string): Promise<void> {
 
   await writeFile(configFile, stringifyYaml(config), 'utf-8');
 
-  ConsoleOutput.success(`Added ${alias} → ${redactUrl(url)}`);
+  ConsoleOutput.success(`Added ${alias} → ${redactRepoUrl(url)}`);
   ConsoleOutput.muted(`Saved to: ${configFile}`);
 }

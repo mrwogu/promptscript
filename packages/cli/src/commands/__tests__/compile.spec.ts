@@ -381,7 +381,10 @@ describe('compile command - createCliLogger warn path', () => {
         git: { url: 'bot:pwsecret@host.example/org/r', auth: { token: 'dummytoken' } },
         auth: { type: 'basic', password: 'dummypass', tokenEnvVar: 'MY_TOKEN_VAR' },
       },
-      registries: { '@x': { url: 'http://bot:pwsecret@host.example/org/r' } },
+      registries: {
+        '@x': { url: 'http://bot:pwsecret@host.example/org/r' },
+        '@y': 'bot:pwsecret =,"@host.example/org/r',
+      },
     });
 
     vi.mocked(isDebug).mockReturnValue(true);
