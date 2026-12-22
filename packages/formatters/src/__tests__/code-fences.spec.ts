@@ -125,6 +125,44 @@ describe('a fence in a list item with tabs', () => {
 });
 
 describe('a fence left open in a list item', () => {
+  it('ends with the item when it opens below the marker', () => {
+    const ast = createProgram([
+      createBlock(
+        'standards',
+        {
+          type: 'ObjectContent',
+          properties: { api: { usage: '```js\ncode __x__', next: '__name__' } },
+          loc,
+        },
+        1
+      ),
+    ]);
+
+    const output = renderTarget('claude', ast, {});
+
+    const next = String.raw`- next: \_\_name\_\_`;
+    expect(output).toContain(`- usage:\n  \`\`\`js\n  code __x__\n${next}`);
+  });
+
+  it.each([
+    ['a sibling item', ['- a', '  ```js', '  b', '- c'], ['text', 'open', 'code', 'text']],
+    [
+      'the outer item',
+      ['- a', '  - b', '    ```', '    c', '  d'],
+      ['text', 'text', 'open', 'code', 'text'],
+    ],
+    ['no item', ['- a', 'b', '  ```', 'c', '  ```'], ['text', 'text', 'open', 'code', 'close']],
+    [
+      'a blank line',
+      ['- a', '', '  ```', '', '  c', '  ```'],
+      ['text', 'text', 'open', 'code', 'code', 'close'],
+    ],
+  ])('is followed by %s', (_name, lines, expected) => {
+    const track = createFenceTracker();
+
+    expect(lines.map((line) => track(line))).toEqual(expected);
+  });
+
   it('ends with the item', () => {
     const ast = program('identity', 'Intro.\n\n- ```js\n  code()\n\nTRAILING __name__');
 

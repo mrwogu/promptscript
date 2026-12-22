@@ -12,15 +12,21 @@ export function isListLine(line: string): boolean {
 /**
  * Follow fenced code blocks line by line. As in CommonMark, only a fence of the
  * same character, at least as long and with nothing after it, closes a block,
- * so `~~~` inside a backtick fence is code. A fence may open on the line of a
- * list marker; it then also ends with its item.
+ * so `~~~` inside a backtick fence is code. A fence in a list item, on the line
+ * of the marker or below it, also ends with its item.
  */
 export function createFenceTracker(): (line: string) => FenceLine {
   let fence = '';
-  let itemColumn = 0;
+  // Content columns of the list items around the line, the innermost last.
+  let items: number[] = [];
   return (line) => {
     const trimmed = line.trim();
-    if (fence && trimmed && widthOf(line.slice(0, indentOf(line))) < itemColumn) fence = '';
+    if (trimmed) {
+      const column = widthOf(line.slice(0, indentOf(line)));
+      const open = items.filter((item) => item <= column);
+      if (open.length < items.length) fence = '';
+      items = open;
+    }
     if (fence) {
       const marker = MARKER.exec(trimmed)?.[1];
       if (marker?.startsWith(fence) && marker === trimmed) {
@@ -30,12 +36,12 @@ export function createFenceTracker(): (line: string) => FenceLine {
       return 'code';
     }
     const list = LIST_MARKERS.exec(trimmed)?.[0] ?? '';
+    if (list) items.push(widthOf(line.slice(0, indentOf(line) + list.length)));
     const body = trimmed.slice(list.length);
     const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
     fence = marker;
-    itemColumn = list ? widthOf(line.slice(0, indentOf(line) + list.length)) : 0;
     return 'open';
   };
 }
