@@ -3904,3 +3904,20 @@ describe('BrowserResolver composed-from markers and the cache', () => {
     expect(await resolver.resolve('a.prs')).toBe(first);
   });
 });
+
+describe('BrowserResolver replacing a text with !', () => {
+  it('does not merge the new value into the old text', async () => {
+    const fs = new VirtualFileSystem({
+      'a.prs': `@meta { id: "a" syntax: "1.4.0" }
+@standards { a: """old""" b: "x" }
+@extend standards { a!: { value: 5 } }`,
+    });
+
+    const result = await new BrowserResolver({ fs }).resolve('a.prs');
+
+    expect(result.errors).toEqual([]);
+    expect(result).toMatchObject({
+      ast: { blocks: [{ content: { properties: { a: { value: 5 }, b: 'x' } } }] },
+    });
+  });
+});

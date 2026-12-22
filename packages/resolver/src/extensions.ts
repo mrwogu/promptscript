@@ -925,7 +925,14 @@ function mergeRegularProperties(
   replacementKeys: ReadonlySet<string>,
   source: SourceLocation
 ): Record<string, Value> {
-  const merged = deepMerge(target, ext, { childLoc: source });
+  // A replaced field does not merge with the old value. It keeps its place.
+  const base = { ...target };
+  for (const key of replacementKeys) {
+    if (Object.hasOwn(ext, key) && Object.hasOwn(base, key) && !isFixedNodeField(target, key)) {
+      base[key] = null;
+    }
+  }
+  const merged = deepMerge(base, ext, { childLoc: source });
   for (const key of replacementKeys) {
     if (isFixedNodeField(target, key)) continue;
     if (Object.prototype.hasOwnProperty.call(ext, key)) {

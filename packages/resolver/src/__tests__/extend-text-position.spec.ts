@@ -60,6 +60,19 @@ describe('writing over a text value', () => {
   });
 });
 
+describe('replacing a text with !', () => {
+  it.each(['', '\n  b: "x"'])('should not merge the new value into the old text', async (more) => {
+    const { result } = await resolveProject(
+      `@standards {\n  a: """old"""${more}\n}\n@extend standards { a!: { value: 5 } }`
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result).toMatchObject({
+      ast: { blocks: [{ content: { properties: { a: { value: 5 } } } }] },
+    });
+  });
+});
+
 describe('a default in SKILL.md frontmatter', () => {
   const skill = (field: string, loc: string): string =>
     `---\nname: s\ndescription: d\n${field}:\n  a:\n    type: string\n    default:\n      b:\n        loc: ${loc}\n---\nx\n`;
