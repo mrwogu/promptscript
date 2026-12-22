@@ -773,7 +773,8 @@ export function printProgram(
   }
   throw new PSError(
     'The printed text does not read back as the same program with any long fence. ' +
-      'Declare syntax "1.7.0" in @meta, or remove the triple quotes from the text.',
+      'Declare syntax "1.7.0" in @meta, remove the common indent of the text, ' +
+      'or remove the triple quotes from it.',
     ErrorCode.PARSE_ERROR,
     { location: program.loc }
   );
@@ -794,13 +795,20 @@ function readsBack(printed: string, program: DeepReadonly<CanonicalProgram>): bo
 
 /**
  * `content` of a block is derived from its `body`, which is what gets printed.
- * `sourceLayerId` is the name of the parsed file.
+ * `sourceLayerId` is the name of the parsed file. The parser trims text blocks,
+ * so outer white space is no difference.
  */
 function printedMeaning({ meta, operations }: DeepReadonly<CanonicalProgram>): string {
   const printed = JSON.stringify([meta, operations], function (this: object, key, value: unknown) {
-    return key === 'sourceLayerId' || (key === 'content' && 'body' in this) ? undefined : value;
+    if (key === 'sourceLayerId' || (key === 'content' && 'body' in this)) return undefined;
+    return isTextOfBlock(this, key) && typeof value === 'string' ? value.trim() : value;
   });
   return programKey(JSON.parse(printed) as unknown);
+}
+
+function isTextOfBlock(holder: object, key: string): boolean {
+  const type = 'type' in holder ? holder.type : undefined;
+  return (key === 'text' && type === 'TextEntry') || (key === 'value' && type === 'TextContent');
 }
 
 function renderProgram(

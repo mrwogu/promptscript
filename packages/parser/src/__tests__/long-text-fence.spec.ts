@@ -188,7 +188,7 @@ describe('long text fence', () => {
 
 describe('files that only parse with triple quote blocks', () => {
   const twoBlocks = (opener: string): string =>
-    `@identity {\n  ${opener}\n  Hello\n  ${Q3}\n}\n@context {\n  ${opener}\n  World\n  ${Q3}\n}\n`;
+    `@identity {\n  ${opener}\nHello\n  ${Q3}\n}\n@context {\n  ${opener}\nWorld\n  ${Q3}\n}\n`;
 
   it.each([4, 5])('keep their meaning with two openers of %i quotes', (length) => {
     const source = twoBlocks('"'.repeat(length));
@@ -198,14 +198,14 @@ describe('files that only parse with triple quote blocks', () => {
 
     expect(result.errors).toEqual([]);
     expect(result.ast!.blocks.map((block) => (block.content as TextContent).value)).toEqual([
-      `${extra}\n  Hello`,
-      `${extra}\n  World`,
+      `${extra}\nHello`,
+      `${extra}\nWorld`,
     ]);
     expect(result.ast!.syntaxFeatures ?? []).toEqual([]);
     expect(maskLongFences(source)).toBe(source);
     const printed = printProgram(parseCanonical(source).ast!);
     expect(parse(printed).ast!.blocks.map((block) => (block.content as TextContent).value)).toEqual(
-      [`${extra}\n  Hello`, `${extra}\n  World`]
+      [`${extra}\nHello`, `${extra}\nWorld`]
     );
   });
 });
@@ -290,7 +290,7 @@ describe('printing text that needs a long fence', () => {
 });
 
 describe('a source that both readings accept', () => {
-  const body = `@identity {\n  ${Q4}\n  a ${Q3}\n  k: 'b\n  ${Q4}\n  # c'\n}\n`;
+  const body = `@identity {\n  ${Q4}\na ${Q3}\nk: 'b\n  ${Q4}\n  # c'\n}\n`;
   const declared = (version: string): string => `@meta { id: "a" syntax: "${version}" }\n\n${body}`;
   const identityText = (source: string): string => entryOf(parseCanonical(source).ast!).text;
 
@@ -299,7 +299,7 @@ describe('a source that both readings accept', () => {
     ['syntax 1.6.0', declared('1.6.0')],
     ['an unreadable syntax', declared('next')],
   ])('keeps the triple quote meaning with %s', (_name, source) => {
-    expect(identityText(source)).toBe('"\n  a');
+    expect(identityText(source)).toBe('"\na');
     expect(maskLongFences(source)).toBe(source);
   });
 
@@ -329,12 +329,22 @@ describe('reading printed long fences back', () => {
   });
 
   it('ignores where the @meta fields stood', () => {
-    const source = `@meta{id:"a" syntax:"1.7.0"}\n${identity(`  ${Q4}\n  ${Q3}\n  ${Q4}`)}`;
+    const block = identity(`  ${Q4}\n  ${Q3}\n  ${Q4}`);
+    const source = `@meta{id:"a" syntax:"1.7.0"}\n${block}`;
 
     const printed = printProgram(parseCanonical(source, { filename: 'a.prs' }).ast!);
 
     expect(entryOf(parseCanonical(printed).ast!).text).toBe(Q3);
   });
+
+  it.each([`a ${Q3} b\n`, `\n\na ${Q3} b  `])(
+    'writes text with outer white space %j as the parser trims it',
+    (text) => {
+      const printed = printProgram(programWith(text));
+
+      expect(entryOf(parseCanonical(printed).ast!).text).toBe(`a ${Q3} b`);
+    }
+  );
 
   it('refuses text that no fence can write', () => {
     const program = programWith(`  a ${Q3}\n  b`);
