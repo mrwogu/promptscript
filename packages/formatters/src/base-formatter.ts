@@ -16,7 +16,14 @@ import {
   toLegacyProgram,
   valueNodeToValue,
 } from '@promptscript/core';
-import { createFenceTracker, indentOf, isListLine, stripFenceIndent } from './code-fences.js';
+import { applyAgentTargeting } from './agent-targeting.js';
+import {
+  createFenceTracker,
+  indentOf,
+  isListLine,
+  stripFenceIndent,
+  trimOutsideCodeFences,
+} from './code-fences.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -546,6 +553,182 @@ export abstract class BaseFormatter implements Formatter {
     const declared = reference === undefined ? '' : this.valueToString(reference);
     const linked = /[./#]/.test(declared) && !/\s/.test(declared);
     return { url: linked ? declared : CONVENTIONAL_COMMITS_URL, linked };
+  }
+
+  /**
+   * `applyAgentTargeting` with the text values resolved.
+   */
+  protected targetedAst(
+    input: Program,
+    options: FormatOptions | undefined,
+    target: string = this.name
+  ): Program {
+    return this.resolveTextValues(applyAgentTargeting(input, target, options?.targetConfig));
+  }
+
+  /**
+   * @standards.git as the items that link the commit format (GitHub,
+   * Antigravity).
+   */
+  protected linkedGitItems(git: Record<string, Value>): string[] {
+    const items: string[] = [];
+    const { format, types, scope, example, maxSubjectLength } = git;
+    const link = this.commitLink(git['reference']);
+    if (format) items.push(`Use [${this.valueToString(format)}](${link.url}) format`);
+    if (maxSubjectLength) {
+      const length = this.valueToString(maxSubjectLength);
+      items.push(`Keep commit message subject line max ${length} characters`);
+    }
+    items.push('Format: `<type>(<scope>): <description>`');
+    if (Array.isArray(types)) items.push(`Types: \`${types.map(String).join('`, `')}\``);
+    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
+
+    const known = ['format', 'maxSubjectLength', 'scope', 'example'];
+    if (Array.isArray(types)) known.push('types');
+    // A linked reference already shows, so it gets no line of its own.
+    if (format && link.linked) known.push('reference');
+    this.appendGenericStandardItems(items, git, new Set(known));
+    return items;
+  }
+
+  /**
+   * @standards.git as `Label: value` items.
+   */
+  protected gitFieldItems(git: Record<string, Value>): string[] {
+    const items: string[] = [];
+    const { format, types, scope, example } = git;
+    if (format) items.push(`Format: ${this.valueToString(format)}`);
+    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
+
+    const known = ['format', 'scope', 'example'];
+    if (Array.isArray(types)) known.push('types');
+    this.appendGenericStandardItems(items, git, new Set(known));
+    return items;
+  }
+
+  /**
+   * @standards.diagrams as guidelines with an example (GitHub, Antigravity).
+   * `escape` is applied to the format name.
+   */
+  protected diagramGuideItems(
+    diagrams: Record<string, Value>,
+    escape: (text: string) => string = (text) => text
+  ): string[] {
+    const items: string[] = [];
+    const { format, types, example } = diagrams;
+    if (format) {
+      const name = escape(this.valueToString(format));
+      items.push(`Always use **${name}** syntax for diagrams in documentation`);
+    }
+    if (Array.isArray(types)) {
+      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
+    }
+
+    const known = ['format', 'example'];
+    if (Array.isArray(types)) known.push('types');
+    this.appendGenericStandardItems(items, diagrams, new Set(known));
+    items.push(
+      'Wrap diagrams in markdown code blocks with `mermaid` language identifier',
+      `Example:\n${this.valueToString(example ?? DEFAULT_DIAGRAM_EXAMPLE)}`
+    );
+    return items;
+  }
+
+  /**
+   * @standards.diagrams as `Label: value` items.
+   */
+  protected diagramFieldItems(diagrams: Record<string, Value>): string[] {
+    const items: string[] = [];
+    const { format, types } = diagrams;
+    if (format) items.push(`Use ${this.valueToString(format)} for diagrams`);
+    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+
+    const known = ['format'];
+    if (Array.isArray(types)) known.push('types');
+    this.appendGenericStandardItems(items, diagrams, new Set(known));
+    return items;
+  }
+
+  /**
+   * @standards.documentation items. `defaults` are the texts of the three
+   * flags: verifyBefore, verifyAfter and codeExamples.
+   */
+  protected documentationItems(
+    documentation: Record<string, Value>,
+    defaults: readonly [string, string, string]
+  ): string[] {
+    const keys = ['verifyBefore', 'verifyAfter', 'codeExamples'];
+    const items = keys
+      .map((key, index) => this.documentationItem(documentation[key], defaults[index]!))
+      .filter((item): item is string => Boolean(item));
+    this.appendGenericStandardItems(items, documentation, new Set(keys));
+    return items;
+  }
+
+  /**
+   * The code standards section: the free text, then a list of every key.
+   */
+  protected codeStandardsBody(
+    ast: Program,
+    standards: BlockContent,
+    renderer: ConventionRenderer
+  ): string {
+    const items = this.standardsExtractor
+      .codeSectionEntries(standards)
+      .flatMap((entry) => entry.items);
+    const list = items.length > 0 ? renderer.renderList(items) : '';
+    return [this.standardsText(ast), list].filter(Boolean).join('\n\n');
+  }
+
+  /**
+   * The project description: @identity, or else the text of a @context that
+   * only describes the project. Ready to be rendered.
+   */
+  protected projectMarkdown(ast: Program): string | null {
+    const identity = this.findBlock(ast, 'identity');
+    let text = '';
+    if (identity) {
+      text = this.extractText(identity.content);
+    } else {
+      const context = this.findBlock(ast, 'context');
+      const contextTitle = resolveSourceSectionTitle(ast, 'context');
+      const projectTitle = resolveSourceSectionTitle(ast, 'project');
+      if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
+        text = this.extractText(context.content).trim();
+      }
+    }
+
+    if (!text) return null;
+    // Normalize for Prettier compatibility (blank lines before lists, etc.)
+    return this.normalizeMarkdownForPrettier(trimOutsideCodeFences(text));
+  }
+
+  /**
+   * The @knowledge text that commands() and postWork() did not render.
+   */
+  protected knowledgeRemainder(ast: Program): string | null {
+    const knowledge = this.findBlock(ast, 'knowledge');
+    if (!knowledge) return null;
+
+    let remaining = this.extractText(knowledge.content);
+    for (const header of ['## Development Commands', '## Post-Work Verification']) {
+      const headerIndex = remaining.indexOf(header);
+      if (headerIndex === -1) continue;
+
+      // The section ends at the next ## header, or with the text
+      const afterHeader = remaining.indexOf('\n', headerIndex);
+      const nextSection = afterHeader === -1 ? -1 : remaining.indexOf('\n## ', afterHeader);
+      remaining =
+        nextSection === -1
+          ? remaining.substring(0, headerIndex).trimEnd()
+          : remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
+    }
+
+    remaining = remaining.trim();
+    return remaining ? this.stripAllIndent(remaining) : null;
   }
 
   /**

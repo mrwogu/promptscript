@@ -1,6 +1,6 @@
 import { listItem } from '../list-item.js';
 import type { Block, GithubVersion, Program, Value } from '@promptscript/core';
-import { BaseFormatter, DEFAULT_DIAGRAM_EXAMPLE } from '../base-formatter.js';
+import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -21,7 +21,6 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
 
 /**
  * GitHub formatter version information.
@@ -217,9 +216,7 @@ export class GitHubFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = this.resolveTextValues(
-      applyAgentTargeting(input, this.name, options?.targetConfig)
-    );
+    const ast = this.targetedAst(input, options);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -1363,50 +1360,7 @@ export class GitHubFormatter extends BaseFormatter {
     const git = props['git'];
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const gitObj = git as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = gitObj['format'];
-    if (format) {
-      const { url } = this.commitLink(gitObj['reference']);
-      items.push(`Use [${this.valueToString(format)}](${url}) format`);
-    }
-
-    const maxLen = gitObj['maxSubjectLength'];
-    if (maxLen) {
-      items.push(`Keep commit message subject line max ${this.valueToString(maxLen)} characters`);
-    }
-
-    items.push('Format: `<type>(<scope>): <description>`');
-
-    const types = gitObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    }
-
-    const scope = gitObj['scope'];
-    if (scope) {
-      items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
-    }
-
-    const example = gitObj['example'];
-    if (example) {
-      items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
-    }
-
-    this.appendGenericStandardItems(
-      items,
-      gitObj,
-      new Set([
-        'format',
-        'maxSubjectLength',
-        'scope',
-        'example',
-        ...(Array.isArray(types) ? ['types'] : []),
-        // A linked reference already shows, so it gets no line of its own.
-        ...(format && this.commitLink(gitObj['reference']).linked ? ['reference'] : []),
-      ])
-    );
+    const items = this.linkedGitItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -1459,29 +1413,11 @@ export class GitHubFormatter extends BaseFormatter {
     const docs = props['documentation'];
     if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
 
-    const docsObj = docs as Record<string, Value>;
-    const items: string[] = [];
-
-    const verifyBefore = this.documentationItem(
-      docsObj['verifyBefore'],
-      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior'
-    );
-    if (verifyBefore) items.push(verifyBefore);
-    const verifyAfter = this.documentationItem(
-      docsObj['verifyAfter'],
-      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed'
-    );
-    if (verifyAfter) items.push(verifyAfter);
-    const codeExamples = this.documentationItem(
-      docsObj['codeExamples'],
-      'Ensure code examples in documentation remain accurate after modifications'
-    );
-    if (codeExamples) items.push(codeExamples);
-    this.appendGenericStandardItems(
-      items,
-      docsObj,
-      new Set(['verifyBefore', 'verifyAfter', 'codeExamples'])
-    );
+    const items = this.documentationItems(docs as Record<string, Value>, [
+      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior',
+      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed',
+      'Ensure code examples in documentation remain accurate after modifications',
+    ]);
     items.push('If adding new features, add corresponding documentation in `docs/`');
     items.push('If changing existing behavior, update affected documentation sections');
 
@@ -1551,29 +1487,7 @@ export class GitHubFormatter extends BaseFormatter {
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const diagObj = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = diagObj['format'];
-    if (format) {
-      items.push(
-        `Always use **${this.valueToString(format)}** syntax for diagrams in documentation`
-      );
-    }
-
-    const types = diagObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
-    }
-
-    this.appendGenericStandardItems(
-      items,
-      diagObj,
-      new Set(['format', 'example', ...(Array.isArray(types) ? ['types'] : [])])
-    );
-    items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
-    const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
-    items.push(`Example:\n${example}`);
+    const items = this.diagramGuideItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -1588,38 +1502,9 @@ export class GitHubFormatter extends BaseFormatter {
    * commands() (## Development Commands) or postWork() (## Post-Work Verification).
    */
   private knowledgeContent(ast: Program, renderer: ConventionRenderer): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    // Remove sections already consumed by other methods
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title =
       renderer.getConvention().name === 'xml'
         ? undefined

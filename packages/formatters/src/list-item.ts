@@ -1,3 +1,20 @@
+/** Whether the text is a fence run with no backtick behind it. */
+function isFenceLine(text: string): boolean {
+  const run = /^(?:`{3,}|~{3,})/.exec(text)?.[0];
+  return run !== undefined && !text.includes('`', run.length);
+}
+
+/** Split `Label: ```lang` into the label and the fence. */
+function splitLabelledFence(line: string): [string, ...string[]] {
+  for (let at = line.lastIndexOf(': '); at >= 0; at = line.lastIndexOf(': ', at - 1)) {
+    const label = line.slice(0, at + 1);
+    const fence = line.slice(at + 2);
+    if (isFenceLine(fence) && !/[\r\u2028\u2029]/.test(label)) return [label, fence];
+    if (at === 0) break;
+  }
+  return [line];
+}
+
 /**
  * One list entry. Continuation lines are indented by the marker width, so a
  * multi-line value stays inside its item. A fence after a label moves to its
@@ -5,8 +22,7 @@
  */
 export function listItem(item: string, marker = '-'): string {
   const [first = '', ...rest] = item.split('\n');
-  const labelled = /^(.*:) ((?:`{3,}|~{3,})[^`]*)$/.exec(first);
-  const [head = first, ...fence] = labelled ? labelled.slice(1) : [first];
+  const [head, ...fence] = splitLabelledFence(first);
   const pad = ' '.repeat(marker.length + 1);
   const tail = [...fence, ...rest].map((line) => (line.trim() ? `${pad}${line}` : ''));
   return [`${marker} ${head}`, ...tail].join('\n');

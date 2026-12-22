@@ -12,7 +12,7 @@ import {
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import { appendAgentSpawnToolWarnings, applyAgentTargeting } from '../agent-targeting.js';
+import { appendAgentSpawnToolWarnings } from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
   findRawFrontmatterModel,
@@ -24,7 +24,6 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
-import { trimOutsideCodeFences } from '../code-fences.js';
 
 /**
  * SKILL.md frontmatter keys that only PromptScript reads. `params` is
@@ -216,9 +215,7 @@ export class ClaudeFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = this.resolveTextValues(
-      applyAgentTargeting(input, this.modelTarget, options?.targetConfig)
-    );
+    const ast = this.targetedAst(input, options, this.modelTarget);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -1186,9 +1183,7 @@ export class ClaudeFormatter extends BaseFormatter {
     this.addSection(sections, this.documentation(ast, renderer));
     this.addSection(sections, this.diagrams(ast, renderer));
     const knowledge = this.knowledgeContent(ast, renderer);
-    for (const section of this.renderKnowledgeSections(ast, knowledge, renderer)) {
-      this.addSection(sections, section);
-    }
+    sections.push(...this.renderKnowledgeSections(ast, knowledge, renderer));
     this.addSection(sections, this.donts(ast, renderer));
     this.addSection(sections, this.examples(ast, renderer));
   }
@@ -1210,25 +1205,8 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   private project(ast: Program, renderer: ConventionRenderer): string | null {
-    const identity = this.findBlock(ast, 'identity');
-
-    let text = '';
-    if (identity) {
-      text = this.extractText(identity.content);
-    } else {
-      const context = this.findBlock(ast, 'context');
-      const contextTitle = resolveSourceSectionTitle(ast, 'context');
-      const projectTitle = resolveSourceSectionTitle(ast, 'project');
-      if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        text = this.extractText(context.content).trim();
-      }
-    }
-
-    if (!text) return null;
-    const cleanText = trimOutsideCodeFences(text);
-
-    // Normalize for Prettier compatibility (blank lines before lists, etc.)
-    const normalizedText = this.normalizeMarkdownForPrettier(cleanText);
+    const normalizedText = this.projectMarkdown(ast);
+    if (!normalizedText) return null;
     return (
       renderer.renderSection(this.sectionTitle(ast, renderer, 'project'), normalizedText) + '\n'
     );
@@ -1340,17 +1318,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return null;
 
-    // Use shared extractor for consistent handling of all @standards keys
-    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
-    const items: string[] = [];
-
-    // Collect all items from extracted code standards (dynamically iterates ALL keys)
-    for (const entry of entries) {
-      items.push(...entry.items);
-    }
-
-    const list = items.length > 0 ? renderer.renderList(items) : '';
-    const content = [this.standardsText(ast), list].filter(Boolean).join('\n\n');
+    const content = this.codeStandardsBody(ast, standards.content, renderer);
     if (!content) return null;
     return (
       renderer.renderSection(this.sectionTitle(ast, renderer, 'code-standards'), content) + '\n'
@@ -1364,21 +1332,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const git = this.getProp(standards.content, 'git');
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const g = git as Record<string, Value>;
-    const items: string[] = [];
-
-    if (g['format']) items.push(`Format: ${this.valueToString(g['format'])}`);
-    if (g['types'] && Array.isArray(g['types'])) {
-      items.push(`Types: ${g['types'].map(String).join(', ')}`);
-    }
-    if (g['scope']) items.push(`Scope: ${this.standardsExtractor.stringify(g['scope'])}`);
-    if (g['example']) items.push(`Example: \`${this.standardsExtractor.stringify(g['example'])}\``);
-
-    this.appendGenericStandardItems(
-      items,
-      g,
-      new Set(['format', 'scope', 'example', ...(Array.isArray(g['types']) ? ['types'] : [])])
-    );
+    const items = this.gitFieldItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -1499,19 +1453,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const diag = this.getProp(standards.content, 'diagrams');
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const d = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    if (d['format']) items.push(`Use ${this.valueToString(d['format'])} for diagrams`);
-    if (d['types'] && Array.isArray(d['types'])) {
-      items.push(`Types: ${d['types'].map(String).join(', ')}`);
-    }
-
-    this.appendGenericStandardItems(
-      items,
-      d,
-      new Set(['format', ...(Array.isArray(d['types']) ? ['types'] : [])])
-    );
+    const items = this.diagramFieldItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -1523,38 +1465,9 @@ export class ClaudeFormatter extends BaseFormatter {
    * commands() (## Development Commands) or postWork() (## Post-Work Verification).
    */
   private knowledgeContent(ast: Program, renderer: ConventionRenderer): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    // Remove sections already consumed by other methods
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title =
       renderer.getConvention().name === 'xml'
         ? undefined

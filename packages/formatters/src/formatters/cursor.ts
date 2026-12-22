@@ -1212,37 +1212,9 @@ ${body}`;
   }
 
   private knowledgeContent(ast: Program): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title = resolveSourceSectionTitle(ast, 'knowledge');
     return title ? `${title}:\n${content}` : content;
   }

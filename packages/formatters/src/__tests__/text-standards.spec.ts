@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Program } from '@promptscript/core';
+import type { Program, Value } from '@promptscript/core';
 import { isPromptTarget } from '@promptscript/core';
 import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
 import { createAstBuilders } from './ast-builders.js';
+import { renderTarget } from './render-targets.js';
 
 const { createBlock, createLoc, createProgram } = createAstBuilders('text.prs');
 
@@ -15,13 +15,6 @@ const text = (value: string): { type: 'TextContent'; value: string; loc: typeof 
 const loc = createLoc(1);
 
 const VERSIONS = ['simple', 'multifile', 'full'] as const;
-
-function render(name: string, ast: Program, options: FormatOptions): string {
-  const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
-  const collect = (output: FormatterOutput): string =>
-    [output.content, ...(output.additionalFiles ?? []).map(collect)].join('\n');
-  return collect(new Formatter().format(ast, options));
-}
 
 function supportedVersions(name: string): string[] {
   const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
@@ -56,14 +49,14 @@ describe('@standards text form', () => {
   ]);
 
   it.each(cases)('$name $version keeps the text', ({ name, version }) => {
-    const output = render(name, textOnly, { version });
+    const output = renderTarget(name, textOnly, { version });
 
     expect(output).toContain('TEXT_MARKER');
     expect(output).toContain('BULLET_MARKER');
   });
 
   it.each(cases)('$name $version keeps the text next to keys', ({ name, version }) => {
-    const output = render(name, textWithKeys, { version });
+    const output = renderTarget(name, textWithKeys, { version });
 
     expect(output).toContain('TEXT_MARKER');
     expect(output).toContain('BULLET_MARKER');
@@ -71,7 +64,7 @@ describe('@standards text form', () => {
   });
 
   it('factory split rules keep the text next to keys', () => {
-    const output = render('factory', textWithKeys, {
+    const output = renderTarget('factory', textWithKeys, {
       version: 'full',
       targetConfig: { rulesMode: 'split' },
     });
@@ -81,53 +74,32 @@ describe('@standards text form', () => {
   });
 });
 
-describe('@standards sections written as a list or a string', () => {
-  const ast = createProgram([
+const sections = (git: Value, config: Value, documentation: Value, diagrams: Value): Program =>
+  createProgram([
     createBlock(
       'standards',
-      {
-        type: 'ObjectContent',
-        properties: {
-          git: ['GIT_MARKER'],
-          config: 'CONFIG_MARKER',
-          documentation: ['DOC_MARKER'],
-          diagrams: ['DIAGRAM_MARKER'],
-        },
-        loc,
-      },
+      { type: 'ObjectContent', properties: { git, config, documentation, diagrams }, loc },
       1
     ),
   ]);
 
-  it.each(cases)('$name $version keeps them', ({ name, version }) => {
-    const output = render(name, ast, { version });
-
-    for (const marker of ['GIT_MARKER', 'CONFIG_MARKER', 'DOC_MARKER', 'DIAGRAM_MARKER']) {
-      expect(output, marker).toContain(marker);
-    }
-  });
-});
-
-describe('custom keys of @standards sections', () => {
-  const ast = createProgram([
-    createBlock(
-      'standards',
-      {
-        type: 'ObjectContent',
-        properties: {
-          git: { branch: 'GIT_MARKER' },
-          config: { prettier: 'CONFIG_MARKER' },
-          documentation: { adr: 'DOC_MARKER' },
-          diagrams: { style: 'DIAGRAM_MARKER' },
-        },
-        loc,
-      },
-      1
+describe.each([
+  [
+    'sections written as a list or a string',
+    sections(['GIT_MARKER'], 'CONFIG_MARKER', ['DOC_MARKER'], ['DIAGRAM_MARKER']),
+  ],
+  [
+    'custom keys of sections',
+    sections(
+      { branch: 'GIT_MARKER' },
+      { prettier: 'CONFIG_MARKER' },
+      { adr: 'DOC_MARKER' },
+      { style: 'DIAGRAM_MARKER' }
     ),
-  ]);
-
+  ],
+])('@standards %s', (_, ast) => {
   it.each(cases)('$name $version keeps them', ({ name, version }) => {
-    const output = render(name, ast, { version });
+    const output = renderTarget(name, ast, { version });
 
     for (const marker of ['GIT_MARKER', 'CONFIG_MARKER', 'DOC_MARKER', 'DIAGRAM_MARKER']) {
       expect(output, marker).toContain(marker);
@@ -152,13 +124,13 @@ describe('@standards keys that replace a built-in default', () => {
   ]);
 
   it.each(cases)('$name $version keeps the values', ({ name, version }) => {
-    const output = render(name, ast, { version: version ?? 'simple' });
+    const output = renderTarget(name, ast, { version: version ?? 'simple' });
     expect(output).toContain('REF_MARKER');
     expect(output).toContain('EXAMPLE_MARKER');
   });
 
   it.each(['github', 'antigravity'])('%s uses them instead of the defaults', (name) => {
-    const output = render(name, ast, {});
+    const output = renderTarget(name, ast, {});
 
     expect(output.split('REF_MARKER')).toHaveLength(2);
     expect(output.split('EXAMPLE_MARKER')).toHaveLength(2);
@@ -175,6 +147,6 @@ describe('@standards keys that replace a built-in default', () => {
       ),
     ]);
 
-    expect(render(name, withoutFormat, {})).toContain('Reference: REF_MARKER');
+    expect(renderTarget(name, withoutFormat, {})).toContain('Reference: REF_MARKER');
   });
 });

@@ -161,6 +161,7 @@ export type AugmentVersion = 'simple' | 'multifile' | 'full';
 // @public
 export abstract class BaseFormatter implements Formatter {
     protected appendGenericStandardItems(items: string[], props: Record<string, Value>, knownKeys: ReadonlySet<string>): void;
+    protected codeStandardsBody(ast: Program, standards: BlockContent, renderer: ConventionRenderer): string;
     protected commitLink(reference: Value | undefined): {
         url: string;
         linked: boolean;
@@ -175,7 +176,10 @@ export abstract class BaseFormatter implements Formatter {
     abstract readonly defaultConvention: string;
     // (undocumented)
     abstract readonly description: string;
+    protected diagramFieldItems(diagrams: Record<string, Value>): string[];
+    protected diagramGuideItems(diagrams: Record<string, Value>, escape?: (text: string) => string): string[];
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
+    protected documentationItems(documentation: Record<string, Value>, defaults: readonly [string, string, string]): string[];
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
     protected extractExamples(ast: Program): Array<{
         name: string;
@@ -213,6 +217,7 @@ export abstract class BaseFormatter implements Formatter {
     protected getProps(content: BlockContent): Record<string, Value>;
     getSkillBasePath(): string | null;
     getSkillFileName(): string | null;
+    protected gitFieldItems(git: Record<string, Value>): string[];
     protected humanizeLabel(value: string): string;
     protected isSafeAgentName(name: string): boolean;
     protected isSafeName(name: string): boolean;
@@ -221,6 +226,7 @@ export abstract class BaseFormatter implements Formatter {
         title?: string;
         items: string[];
     } | null;
+    protected knowledgeRemainder(ast: Program): string | null;
     protected knowledgeSections(text: string | null, fields: {
         title?: string;
         items: string[];
@@ -228,6 +234,7 @@ export abstract class BaseFormatter implements Formatter {
         title?: string;
         items: string[];
     }) => string): string[];
+    protected linkedGitItems(git: Record<string, Value>): string[];
     protected mergeRequiredSkillFrontmatter(rawFrontmatter: string, name: string, description: string): string;
     // (undocumented)
     abstract readonly name: string;
@@ -236,6 +243,7 @@ export abstract class BaseFormatter implements Formatter {
     protected normalizeResourcePath(relativePath: string): string | null;
     // (undocumented)
     abstract readonly outputPath: string;
+    protected projectMarkdown(ast: Program): string | null;
     protected referenceProvenance(sourcePath: string): string;
     referencesMode(): 'directory' | 'inline' | 'none';
     protected removeRawFrontmatterKeys(rawFrontmatter: string, keys: ReadonlySet<string>): string;
@@ -258,6 +266,7 @@ export abstract class BaseFormatter implements Formatter {
     protected standardsText(ast: Program, headingLevel?: number): string;
     protected startFormat(options?: FormatOptions): void;
     protected stripAllIndent(content: string): string;
+    protected targetedAst(input: Program, options: FormatOptions | undefined, target?: string): Program;
     transformInjectedSkillContent(content: string): string;
     protected truncate(str: string, max: number): string;
     protected valueToString(value: Value): string;

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, BlockContent, Program, Value } from '@promptscript/core';
-import { createBlockBody, isPromptTarget } from '@promptscript/core';
-import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
+import { createBlockBody } from '@promptscript/core';
 import { createAstBuilders } from './ast-builders.js';
+import { renderTarget, TARGET_CASES } from './render-targets.js';
 
 const { createBlock, createLoc, createProgram } = createAstBuilders('lists.prs');
 const loc = createLoc(1);
@@ -17,21 +16,6 @@ const text = (value: string): Value => ({ type: 'TextContent', value, loc }) as 
 const block = (name: string, properties: Record<string, Value>): Block =>
   createBlock(name, object(properties), 1);
 const program = (...blocks: Block[]): Program => createProgram(blocks);
-
-function render(name: string, ast: Program, options: FormatOptions = {}): string {
-  const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
-  const collect = (output: FormatterOutput): string =>
-    [output.content, ...(output.additionalFiles ?? []).map(collect)].join('\n');
-  return collect(new Formatter().format(ast, options));
-}
-
-const cases = Object.keys(BUILTIN_FORMATTERS)
-  .filter((name) => !isPromptTarget(name))
-  .flatMap((name) => {
-    const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
-    const versions = Object.keys(Formatter.getSupportedVersions());
-    return [undefined, ...versions].map((version) => ({ name, version }));
-  });
 
 /** Lines at column 0 that are inside a fence, read as CommonMark reads them. */
 function swallowedLines(markdown: string): string[] {
@@ -73,8 +57,8 @@ const sources: Array<[string, Program]> = [
 ];
 
 describe.each(sources)('a fenced value in %s', (_, ast) => {
-  it.each(cases)('$name $version stays inside its list item', ({ name, version }) => {
-    const output = render(name, ast, { version });
+  it.each(TARGET_CASES)('$name $version stays inside its list item', ({ name, version }) => {
+    const output = renderTarget(name, ast, { version });
 
     expect(swallowedLines(output)).toEqual([]);
     if (output.includes('b();')) {
@@ -89,7 +73,7 @@ describe('diagrams.example', () => {
   );
 
   it.each(['github', 'antigravity'])('%s indents it once', (name) => {
-    const output = render(name, ast);
+    const output = renderTarget(name, ast);
 
     expect(output).toContain('- Example:\n  ```mermaid\n  graph TD\n    A --> B\n  ```');
   });
@@ -100,18 +84,18 @@ describe('git.reference', () => {
     program(block('standards', { git: { format: 'FMT', reference } }));
 
   it.each(['github', 'antigravity'])('%s links a URL', (name) => {
-    const output = render(name, git('https://example.com/commits'));
+    const output = renderTarget(name, git('https://example.com/commits'));
 
     expect(output).toContain('[FMT](https://example.com/commits)');
     expect(output).not.toContain('Reference:');
   });
 
   it.each(['github', 'antigravity'])('%s links a path', (name) => {
-    expect(render(name, git('docs/commits.md'))).toContain('[FMT](docs/commits.md)');
+    expect(renderTarget(name, git('docs/commits.md'))).toContain('[FMT](docs/commits.md)');
   });
 
   it.each(['github', 'antigravity'])('%s lists text that is not a link', (name) => {
-    const output = render(name, git('See the wiki.'));
+    const output = renderTarget(name, git('See the wiki.'));
 
     expect(output).toContain('[FMT](https://www.conventionalcommits.org/)');
     expect(output).toContain('- Reference: See the wiki.');
@@ -131,7 +115,7 @@ describe('known keys with another shape', () => {
   it.each(['claude', 'cursor', 'github', 'factory', 'antigravity', 'opencode'])(
     '%s prints each value once',
     (name) => {
-      const output = render(name, ast);
+      const output = renderTarget(name, ast);
 
       for (const marker of markers) {
         expect(output.split(marker), marker).toHaveLength(2);
@@ -169,7 +153,7 @@ describe('@knowledge fields under a declared title', () => {
   it.each(['claude', 'cursor', 'github', 'factory', 'antigravity', 'opencode'])(
     '%s puts them above the subsections',
     (name) => {
-      const output = render(name, ast);
+      const output = renderTarget(name, ast);
 
       expect(output.indexOf('FIELD_MARKER')).toBeGreaterThan(-1);
       expect(output.indexOf('FIELD_MARKER')).toBeLessThan(output.indexOf('Sub text.'));
@@ -182,13 +166,13 @@ describe('list values', () => {
   it('keeps blank lines of a value empty', () => {
     const value = text('```sh\none\n\ntwo\n```');
 
-    const output = render('claude', program(block('knowledge', { api: value })));
+    const output = renderTarget('claude', program(block('knowledge', { api: value })));
 
     expect(output).toContain('- Api:\n  ```sh\n  one\n\n  two\n  ```');
   });
 
   it('cursor lists @context git-commits entries', () => {
-    const output = render(
+    const output = renderTarget(
       'cursor',
       program(block('context', { 'git-commits': { format: 'FMT_MARKER' } }))
     );

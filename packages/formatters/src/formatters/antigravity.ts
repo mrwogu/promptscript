@@ -1,6 +1,6 @@
 import { bulletList, listItem } from '../list-item.js';
 import type { Block, Program, Value } from '@promptscript/core';
-import { BaseFormatter, DEFAULT_DIAGRAM_EXAMPLE } from '../base-formatter.js';
+import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
@@ -48,6 +48,11 @@ export const ANTIGRAVITY_VERSIONS = {
  * Re-verify at https://antigravity.google/docs if a formal spec is published.
  */
 const MAX_CHARS = 12000;
+
+/** Escape markdown special characters for Prettier compatibility. */
+function escapeForPrettier(text: string): string {
+  return text.replaceAll('__', String.raw`\_\_`).replaceAll('/*', String.raw`/\*`);
+}
 
 /**
  * Formatter for Google Antigravity rules.
@@ -154,56 +159,23 @@ export class AntigravityFormatter extends BaseFormatter {
         ? (options?.outputPath ?? ANTIGRAVITY_VERSIONS['agents-md'].outputPath)
         : (options?.outputPath ?? this.outputPath);
 
-    // Add header
-    sections.push(this.header(ast));
-
-    // Add identity/project info
-    const identity = this.identity(ast, renderer);
-    if (identity) sections.push(identity);
-
-    // Add tech stack
-    const techStack = this.techStack(ast, renderer);
-    if (techStack) sections.push(techStack);
-
-    // Add architecture guidelines
-    const architecture = this.architecture(ast, renderer);
-    if (architecture) sections.push(architecture);
-
-    // Add context section (remaining @context text after Architecture extraction)
-    const contextSection = this.contextSection(ast, renderer);
-    if (contextSection) sections.push(contextSection);
-
-    // Add code standards
-    const codeStandards = this.codeStandards(ast, renderer);
-    if (codeStandards) sections.push(codeStandards);
-
-    // Add git commits
-    const gitCommits = this.gitCommits(ast, renderer);
-    if (gitCommits) sections.push(gitCommits);
-
-    // Add config files
-    const configFiles = this.configFiles(ast, renderer);
-    if (configFiles) sections.push(configFiles);
-
-    // Add commands/shortcuts
-    const commands = this.commands(ast, renderer);
-    if (commands) sections.push(commands);
-
-    // Add development commands
-    const devCommands = this.devCommands(ast, renderer);
-    if (devCommands) sections.push(devCommands);
-
-    // Add post-work verification
-    const postWork = this.postWork(ast, renderer);
-    if (postWork) sections.push(postWork);
-
-    // Add documentation requirements
-    const documentation = this.documentation(ast, renderer);
-    if (documentation) sections.push(documentation);
-
-    // Add diagrams guidelines
-    const diagrams = this.diagrams(ast, renderer);
-    if (diagrams) sections.push(diagrams);
+    // Every section in output order; an absent one is null
+    const main = [
+      this.header(ast),
+      this.identity(ast, renderer),
+      this.techStack(ast, renderer),
+      this.architecture(ast, renderer),
+      this.contextSection(ast, renderer),
+      this.codeStandards(ast, renderer),
+      this.gitCommits(ast, renderer),
+      this.configFiles(ast, renderer),
+      this.commands(ast, renderer),
+      this.devCommands(ast, renderer),
+      this.postWork(ast, renderer),
+      this.documentation(ast, renderer),
+      this.diagrams(ast, renderer),
+    ];
+    sections.push(...main.filter((section): section is string => Boolean(section)));
 
     // Add remaining @knowledge content
     const knowledge = this.knowledgeContent(ast);
@@ -847,50 +819,7 @@ ${body}`;
     const git = props['git'];
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const gitObj = git as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = gitObj['format'];
-    if (format) {
-      const { url } = this.commitLink(gitObj['reference']);
-      items.push(`Use [${this.valueToString(format)}](${url}) format`);
-    }
-
-    const maxLen = gitObj['maxSubjectLength'];
-    if (maxLen) {
-      items.push(`Keep commit message subject line max ${this.valueToString(maxLen)} characters`);
-    }
-
-    items.push('Format: `<type>(<scope>): <description>`');
-
-    const types = gitObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    }
-
-    const scope = gitObj['scope'];
-    if (scope) {
-      items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
-    }
-
-    const example = gitObj['example'];
-    if (example) {
-      items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
-    }
-
-    this.appendGenericStandardItems(
-      items,
-      gitObj,
-      new Set([
-        'format',
-        'maxSubjectLength',
-        'scope',
-        'example',
-        ...(Array.isArray(types) ? ['types'] : []),
-        // A linked reference already shows, so it gets no line of its own.
-        ...(format && this.commitLink(gitObj['reference']).linked ? ['reference'] : []),
-      ])
-    );
+    const items = this.linkedGitItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -925,11 +854,7 @@ ${bulletList(items)}`;
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      // Escape markdown special characters for Prettier compatibility
-      const value = this.standardsExtractor
-        .stringify(vite)
-        .replace(/__/g, '\\_\\_')
-        .replace(/\/\*/g, '/\\*');
+      const value = escapeForPrettier(this.standardsExtractor.stringify(vite));
       subsections.push(`### Vite/Vitest\n\n- Vite root: ${value}`);
     }
 
@@ -1029,29 +954,11 @@ ${this.stripAllIndent(content)}`;
     const docs = props['documentation'];
     if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
 
-    const docsObj = docs as Record<string, Value>;
-    const items: string[] = [];
-
-    const verifyBefore = this.documentationItem(
-      docsObj['verifyBefore'],
-      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior'
-    );
-    if (verifyBefore) items.push(verifyBefore);
-    const verifyAfter = this.documentationItem(
-      docsObj['verifyAfter'],
-      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed'
-    );
-    if (verifyAfter) items.push(verifyAfter);
-    const codeExamples = this.documentationItem(
-      docsObj['codeExamples'],
-      'Ensure code examples in documentation remain accurate after modifications'
-    );
-    if (codeExamples) items.push(codeExamples);
-    this.appendGenericStandardItems(
-      items,
-      docsObj,
-      new Set(['verifyBefore', 'verifyAfter', 'codeExamples'])
-    );
+    const items = this.documentationItems(docs as Record<string, Value>, [
+      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior',
+      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed',
+      'Ensure code examples in documentation remain accurate after modifications',
+    ]);
     items.push('If adding new features, add corresponding documentation in `docs/`');
     items.push('If changing existing behavior, update affected documentation sections');
 
@@ -1073,31 +980,7 @@ ${bulletList(items)}`;
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const diagObj = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = diagObj['format'];
-    if (format) {
-      // Escape markdown special characters for Prettier compatibility
-      const formatValue = this.valueToString(format)
-        .replace(/__/g, '\\_\\_')
-        .replace(/\/\*/g, '/\\*');
-      items.push(`Always use **${formatValue}** syntax for diagrams in documentation`);
-    }
-
-    const types = diagObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
-    }
-
-    this.appendGenericStandardItems(
-      items,
-      diagObj,
-      new Set(['format', 'example', ...(Array.isArray(types) ? ['types'] : [])])
-    );
-    items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
-    const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
-    items.push(`Example:\n${example}`);
+    const items = this.diagramGuideItems(diag as Record<string, Value>, escapeForPrettier);
 
     if (items.length === 0) return null;
 
@@ -1110,37 +993,9 @@ ${bulletList(items)}`;
    * Extract restrictions from @restrictions block (same as GitHub/Cursor).
    */
   private knowledgeContent(ast: Program): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title = resolveSourceSectionTitle(ast, 'knowledge');
     return title ? `## ${title}\n\n${content}` : content;
   }

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockContent, Program } from '@promptscript/core';
-import { createBlockBody, isPromptTarget } from '@promptscript/core';
-import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
+import { createBlockBody } from '@promptscript/core';
 import { createAstBuilders } from './ast-builders.js';
+import { renderTarget, TARGET_CASES } from './render-targets.js';
 
 const { createBlock, createLoc, createProgram } = createAstBuilders('knowledge.prs');
 const loc = createLoc(1);
@@ -26,21 +25,6 @@ const withText = program({
   loc,
 });
 
-function render(name: string, ast: Program, options: FormatOptions): string {
-  const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
-  const collect = (output: FormatterOutput): string =>
-    [output.content, ...(output.additionalFiles ?? []).map(collect)].join('\n');
-  return collect(new Formatter().format(ast, options));
-}
-
-const cases = Object.keys(BUILTIN_FORMATTERS)
-  .filter((name) => !isPromptTarget(name))
-  .flatMap((name) => {
-    const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
-    const versions = Object.keys(Formatter.getSupportedVersions());
-    return [undefined, ...versions].map((version) => ({ name, version }));
-  });
-
 const FIELD_MARKERS = ['FIELD_MARKER', 'ARRAY_MARKER', 'NESTED_MARKER', 'Strict Mode'];
 
 function expectOnce(output: string, markers: string[]): void {
@@ -50,8 +34,8 @@ function expectOnce(output: string, markers: string[]): void {
 }
 
 describe('@knowledge fields', () => {
-  it.each(cases)('$name $version renders them', ({ name, version }) => {
-    const output = render(name, fieldsOnly, { version });
+  it.each(TARGET_CASES)('$name $version renders them', ({ name, version }) => {
+    const output = renderTarget(name, fieldsOnly, { version });
 
     expect(output).toContain('Knowledge');
     for (const marker of FIELD_MARKERS) {
@@ -59,8 +43,8 @@ describe('@knowledge fields', () => {
     }
   });
 
-  it.each(cases)('$name $version renders them next to text', ({ name, version }) => {
-    const output = render(name, withText, { version });
+  it.each(TARGET_CASES)('$name $version renders them next to text', ({ name, version }) => {
+    const output = renderTarget(name, withText, { version });
 
     for (const marker of [...FIELD_MARKERS, 'TEXT_MARKER', 'LIST_MARKER']) {
       expect(output, marker).toContain(marker);
@@ -70,7 +54,7 @@ describe('@knowledge fields', () => {
   it.each(['claude', 'cursor', 'github', 'factory', 'antigravity', 'codex'])(
     '%s prints each value once',
     (name) => {
-      const output = render(name, withText, {});
+      const output = renderTarget(name, withText, {});
 
       expectOnce(output, [...FIELD_MARKERS, 'TEXT_MARKER', 'LIST_MARKER']);
     }
@@ -83,7 +67,7 @@ describe('@knowledge fields', () => {
       loc,
     });
 
-    const output = render('claude', dashed, {});
+    const output = renderTarget('claude', dashed, {});
 
     expect(output).toContain('- FIRST_MARKER');
     expect(output).toContain('- SECOND_MARKER');
@@ -91,7 +75,7 @@ describe('@knowledge fields', () => {
   });
 
   it('factory split rules put them in the knowledge rule', () => {
-    const output = render('factory', fieldsOnly, {
+    const output = renderTarget('factory', fieldsOnly, {
       version: 'full',
       targetConfig: { rulesMode: 'split' },
     });
@@ -121,12 +105,12 @@ describe('@knowledge fields', () => {
         loc
       );
 
-      expectOnce(render(name, titled, {}), ['TITLE_MARKER', 'TEXT_MARKER', 'FIELD_MARKER']);
+      expectOnce(renderTarget(name, titled, {}), ['TITLE_MARKER', 'TEXT_MARKER', 'FIELD_MARKER']);
     }
   );
 
   it('keeps the Knowledge title for fields under the XML convention', () => {
-    const output = render('claude', fieldsOnly, { convention: 'xml' });
+    const output = renderTarget('claude', fieldsOnly, { convention: 'xml' });
 
     expect(output).toContain('FIELD_MARKER');
   });
