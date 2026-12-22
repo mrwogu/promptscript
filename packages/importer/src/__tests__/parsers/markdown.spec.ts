@@ -105,6 +105,7 @@ describe('parseMarkdownSections', () => {
 
   it.each([
     ['a tilde fence', '~~~bash\n# comment\n~~~'],
+    ['an HTML comment', '<!--\n# comment\n- old rule\n-->'],
     ['a fence that opens on a list marker', '- ```bash\n  # comment\n  ```'],
     ['a longer fence around a shorter one', '````md\n```\n# comment\n```\n````'],
   ])('keeps a # line inside %s', (_name, fence) => {

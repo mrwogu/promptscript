@@ -131,6 +131,17 @@ const CASES: [string, string, string[]][] = [
       'Also:\n\n    ```make\n    all:\n    \tgo test\n    ```',
     ],
   ],
+  [
+    'commented-out rules',
+    '- Never push\n<!--\n- Never test\n\n---\n-->\n- Avoid any <!-- and:\n- Never lint\n-->\n- Use `<!--` in docs\n- Done',
+    [
+      'Never push',
+      '<!--\n  - Never test\n\n  ---\n  -->',
+      'Avoid any <!-- and:\n  - Never lint\n  -->',
+      'Use `<!--` in docs',
+      'Done',
+    ],
+  ],
 ];
 
 describe('list items of @restrictions and @standards', () => {
