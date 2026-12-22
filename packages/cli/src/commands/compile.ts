@@ -1177,13 +1177,13 @@ async function compileCommandWithResult(
       }
     }
     const markerMode = config.output?.markers ?? 'timestamp';
-    // A resource-only compile plans a part of the outputs, so it never reads
-    // or writes the manifest, like managed cleanup below.
+    // A resource-only compile plans a part of the outputs, so it never writes
+    // the manifest, like managed cleanup below.
     const useManifest =
       resourceKinds.size === 0 && (config.output?.manifest === true || markerMode === 'none');
-    const previousManifest = useManifest
-      ? await readGeneratedManifest(effectiveOptions.output)
-      : undefined;
+    // An existing manifest proves ownership even when this run does not write one,
+    // for example right after markers change from none.
+    const previousManifest = await readGeneratedManifest(effectiveOptions.output);
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
       ...(previousManifest ? { manifest: previousManifest } : {}),

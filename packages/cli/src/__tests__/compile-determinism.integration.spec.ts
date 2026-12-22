@@ -644,4 +644,19 @@ describe('compile --check and diff --check', () => {
     expect(await readFile(copy, 'utf-8')).toBe(example('2026-01-01T00:00:00.000Z'));
     expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
   });
+
+  it.each(['timestamp', 'static'])(
+    'compiles without --force after markers change from none to %s',
+    async (markers) => {
+      const directory = await compiled('none');
+      await replace(join(directory, 'promptscript.yaml'), /markers: none/, `markers: ${markers}`);
+
+      process.exitCode = undefined;
+      await compileCommand({});
+
+      expect(process.exitCode).toBeUndefined();
+      expect(await readFile(join(directory, 'CLAUDE.md'), 'utf-8')).toContain('<!-- PromptScript ');
+      expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+    }
+  );
 });
