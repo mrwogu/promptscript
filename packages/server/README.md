@@ -15,6 +15,7 @@ Provides a Fastify-based HTTP/WebSocket server that:
 - Serves `.prs` files from the local project to the playground UI
 - Watches for file changes via chokidar and pushes updates over WebSocket
 - Supports read-only mode for safe browsing
+- Has no authentication; checks the `Host` header to block DNS rebinding
 
 ## Architecture
 

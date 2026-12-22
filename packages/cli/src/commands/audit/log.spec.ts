@@ -15,6 +15,7 @@ import { codeownersMarker } from '../governance/codeowners-file.js';
 import { labelText, PROMPT_RELEASE_LABEL_SCHEMA_URL } from '../release/layout.js';
 import type { AuditEvent } from './events.js';
 import { auditLogCommand, jsonText, type AuditLogOptions, type AuditLogReport } from './log.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test builds a Git history and some resolve the project, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -58,7 +59,7 @@ function git(root: string, ...args: string[]): string {
   return execFileSync(
     'git',
     ['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', ...args],
-    { cwd: root, encoding: 'utf-8' }
+    { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8' }
   );
 }
 
@@ -83,6 +84,7 @@ function commit(root: string, message: string, author = 'Jane <jane@example.com>
       message,
     ],
     {
+      ...GIT_SPEC_LIMITS,
       cwd: root,
       env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
     }
@@ -222,13 +224,16 @@ function dated(root: string, ...args: string[]): void {
         ...args,
       ],
       {
+        ...GIT_SPEC_LIMITS,
         cwd: root,
         stdio: 'pipe',
         env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
       }
     );
-  } catch {
-    // A merge with a conflict stops here; the test resolves it and commits.
+  } catch (error) {
+    // Git exits 1 on a conflict; the test resolves it and commits.
+    const status = (error as { status?: number | null }).status;
+    if (status !== 1) throw error;
   }
 }
 
@@ -586,7 +591,7 @@ describe('prs audit log', () => {
     // Arrange
     const { root } = await fullHistory();
     const clone = join(await directory(), 'clone');
-    execFileSync('git', ['clone', '-q', '--depth', '1', `file://${root}`, clone]);
+    execFileSync('git', ['clone', '-q', '--depth', '1', `file://${root}`, clone], GIT_SPEC_LIMITS);
 
     // Act
     const { report, exitCode } = await run(clone);
@@ -1070,14 +1075,11 @@ describe('prs audit log', () => {
     commit(root, 'approve');
     git(root, 'config', 'uploadpack.allowFilter', 'true');
     const clone = join(await directory(), 'clone');
-    execFileSync('git', [
-      'clone',
-      '-q',
-      '--filter=blob:none',
-      '--no-checkout',
-      `file://${root}`,
-      clone,
-    ]);
+    execFileSync(
+      'git',
+      ['clone', '-q', '--filter=blob:none', '--no-checkout', `file://${root}`, clone],
+      GIT_SPEC_LIMITS
+    );
     await writeFile(join(clone, 'promptscript.yaml'), CONFIG);
 
     // Act
@@ -1096,7 +1098,11 @@ describe('prs audit log', () => {
     await put(root, { [approvalRecordPath(approval)]: serializeApprovalRecord(approval) });
     commit(root, 'approve');
     const clone = join(await directory(), 'clone');
-    execFileSync('git', ['-c', 'core.autocrlf=true', 'clone', '-q', `file://${root}`, clone]);
+    execFileSync(
+      'git',
+      ['-c', 'core.autocrlf=true', 'clone', '-q', `file://${root}`, clone],
+      GIT_SPEC_LIMITS
+    );
     git(clone, 'config', 'core.autocrlf', 'true');
 
     // Act
