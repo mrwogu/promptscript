@@ -537,7 +537,7 @@ $ prs validate --strict
 | PS011 | Fake authority overrides and "bypass all safety checks" instructions           |
 | PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, and 4 more |
 | PS013 | Path traversal in `@use` declarations                                          |
-| PS014 | Right-to-left overrides, zero-width characters, and homoglyphs                 |
+| PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs             |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                     |
 
 `--strict` turns warnings into errors. Run `prs validate --strict` in CI so a poisoned skill fails
