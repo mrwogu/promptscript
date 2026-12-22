@@ -46,6 +46,38 @@ describe('RegistryCache', () => {
     });
   });
 
+  describe('credentials in the URL', () => {
+    const withPassword = 'http://bot:pwsecret@127.0.0.1:7603/org/A.git';
+
+    it.each([withPassword, 'bot:pwsecret@127.0.0.1:7603/org/A.git'])(
+      'are not part of the cache path of %s',
+      (url) => {
+        const result = cache.getCachePath(url, 'v1.0.0');
+
+        expect(result).not.toContain('pwsecret');
+        expect(result).not.toContain('bot');
+        expect(result.startsWith(join(testBaseDir, 'registries'))).toBe(true);
+      }
+    );
+
+    it('keeps the content of one account away from a URL without it', async () => {
+      await cache.set(withPassword, 'v1.0.0', 'abc');
+
+      expect(await cache.has(withPassword, 'v1.0.0')).toBe(true);
+      expect(await cache.has('http://127.0.0.1:7603/org/A.git', 'v1.0.0')).toBe(false);
+      expect(await cache.has('http://bot:other@127.0.0.1:7603/org/A.git', 'v1.0.0')).toBe(false);
+    });
+
+    it('keeps them out of the tag list file name and apart from other accounts', async () => {
+      await cache.setTagsMeta(withPassword, ['v1.0.0']);
+
+      const files = await fs.readdir(join(testBaseDir, 'meta'));
+      expect(files.join()).not.toContain('pwsecret');
+      expect((await cache.getTagsMeta(withPassword))?.tags).toEqual(['v1.0.0']);
+      expect(await cache.getTagsMeta('http://127.0.0.1:7603/org/A.git')).toBeNull();
+    });
+  });
+
   describe('has()', () => {
     it('returns false for empty cache', async () => {
       // Arrange

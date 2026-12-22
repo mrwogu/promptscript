@@ -9,7 +9,7 @@
  * @packageDocumentation
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, scryptSync } from 'node:crypto';
 
 /**
  * Parsed Git URL structure.
@@ -243,6 +243,12 @@ export function buildAuthenticatedUrl(url: string, token: string): string {
  * ```
  */
 export function getCacheKey(url: string, ref?: string): string {
+  const identity = cacheIdentity(url);
+  const key = plainCacheKey(identity.url, ref);
+  return identity.accountKey ? `${key}-${identity.accountKey}` : key;
+}
+
+function plainCacheKey(url: string, ref?: string): string {
   const parsed = parseGitUrl(url);
   if (!parsed) {
     // Fallback to hash of URL
@@ -322,11 +328,64 @@ export function getWebUrl(url: string): string {
   return `https://${parsed.host}/${parsed.owner}/${parsed.repo}`;
 }
 
+/** A host as written after `user:password@` in a URL that has no scheme. */
+function isHost(host: string): boolean {
+  return (
+    host === 'localhost' ||
+    /:\d+$/.test(host) ||
+    /\.[a-z]{2,}$/i.test(host) ||
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)
+  );
+}
+
+/**
+ * Drop `user:password@` from a word that reads `user:password@host/path`. An
+ * e-mail address, a `git@host:path` address and a package name do not.
+ */
+function redactWithoutScheme(word: string): string {
+  const slash = word.indexOf('/');
+  const authority = word.slice(0, slash);
+  const at = authority.lastIndexOf('@');
+  if (slash < 0 || at < 0 || !isHost(authority.slice(at + 1))) {
+    return word;
+  }
+  const before = authority.slice(0, at);
+  const start = Math.max(before.lastIndexOf('('), before.lastIndexOf('=')) + 1;
+  const credentials = before.slice(start);
+  const colon = credentials.indexOf(':');
+  if (colon < 1 || colon === credentials.length - 1) {
+    return word;
+  }
+  return before.slice(0, start) + word.slice(at + 1);
+}
+
 /**
  * A URL, or a message that holds URLs, without their user names and passwords.
  * A password may hold a raw `@`, so everything up to the last one before the
- * path is removed.
+ * path is removed. A raw `/` or `#` in a password cannot be told apart from the
+ * path, so such a password has to be percent-encoded.
  */
 export function redactUrl(text: string): string {
-  return text.replace(/\/\/[^/?#\s]*@/g, '//');
+  return text.replaceAll(/\/\/[^/?#\s]*@/g, '//').replaceAll(/[^\s'"`,]+/g, redactWithoutScheme);
 }
+
+/**
+ * The name a cache may use for a repository: its URL without the credentials,
+ * and a key that keeps what one account fetched apart from every other URL.
+ * The key is slow to compute on purpose, because the name is printed and a weak
+ * password must not be easy to guess from it.
+ */
+export function cacheIdentity(url: string): { url: string; accountKey?: string } {
+  const clean = redactUrl(url);
+  if (clean === url) {
+    return { url };
+  }
+  let accountKey = accountKeys.get(url);
+  if (accountKey === undefined) {
+    accountKey = `auth-${scryptSync(url, 'promptscript-cache', 6).toString('hex')}`;
+    accountKeys.set(url, accountKey);
+  }
+  return { url: clean, accountKey };
+}
+
+const accountKeys = new Map<string, string>();

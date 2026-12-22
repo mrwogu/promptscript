@@ -1408,7 +1408,7 @@ export class Resolver {
 
     const parentPath = this.loader.resolveRef(ast.inherit.path, absPath);
     this.logger.verbose(`Resolving inherit: ${ast.inherit.path.raw}`);
-    this.logger.verbose(`  → ${parentPath}`);
+    this.logger.verbose(`  → ${redactUrl(parentPath)}`);
 
     try {
       let parent: ResolvedAST;
@@ -1433,7 +1433,7 @@ export class Resolver {
         // Handle parameterized inheritance
         let resolvedParent = parent.ast;
         if (parent.ast.meta?.params || ast.inherit.params) {
-          this.logger.debug(`Binding template parameters for ${parentPath}`);
+          this.logger.debug(`Binding template parameters for ${redactUrl(parentPath)}`);
           try {
             const params = bindParams(
               ast.inherit.params,
@@ -1503,7 +1503,7 @@ export class Resolver {
     for (const use of ast.uses) {
       const importPath = this.loader.resolveRef(use.path, absPath);
       this.logger.verbose(`Resolving import: ${use.path.raw}`);
-      this.logger.verbose(`  → ${importPath}`);
+      this.logger.verbose(`  → ${redactUrl(importPath)}`);
 
       try {
         let imported: ResolvedAST;
@@ -1538,7 +1538,7 @@ export class Resolver {
 
           // Handle template parameter interpolation with remaining (non-reserved) params
           if (imported.ast.meta?.params || remaining.length > 0) {
-            this.logger.debug(`Binding template parameters for ${importPath}`);
+            this.logger.debug(`Binding template parameters for ${redactUrl(importPath)}`);
             try {
               const params = bindParams(
                 remaining.length > 0 ? remaining : undefined,
@@ -1746,7 +1746,7 @@ export class Resolver {
 
     const parsed = parseRegistryMarker(marker);
     if (!parsed) {
-      errors.push(new ResolveError(`Invalid registry marker: ${marker}`));
+      errors.push(new ResolveError(`Invalid registry marker: ${redactUrl(marker)}`));
       return {
         ast: null,
         canonicalAst: null,
@@ -1761,7 +1761,7 @@ export class Resolver {
 
     // Check internal AST cache
     if (this.cacheEnabled && this.cache.has(marker)) {
-      this.logger.debug(`Cache hit (AST): ${marker}`);
+      this.logger.debug(`Cache hit (AST): ${redactUrl(marker)}`);
       return this.cache.get(marker)!;
     }
 

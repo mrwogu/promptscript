@@ -280,7 +280,34 @@ describe('redactUrl', () => {
     ['https://bot:du@mmy@host.example/r', 'https://host.example/r'],
     ['https://host.example/a@b', 'https://host.example/a@b'],
     ['git@host.example:org/r', 'git@host.example:org/r'],
+    ['bot:pw@host.example:7603/org/A.git', 'host.example:7603/org/A.git'],
+    ['bot:p@w@host.example/org/r', 'host.example/org/r'],
+    ['bot:pw@127.0.0.1/org/r', '127.0.0.1/org/r'],
+    ['bot:pw@localhost/org/r', 'localhost/org/r'],
+    ['url=bot:pw@gitserver:80/r', 'url=gitserver:80/r'],
+    ['Failed (bot:pw@host.example/r).', 'Failed (host.example/r).'],
+    ['"@x": "bot:pw@host.example/r"', '"@x": "host.example/r"'],
+    ['user@host.example', 'user@host.example'],
+    ['user@host.example/r', 'user@host.example/r'],
+    ['user:@host.example/r', 'user:@host.example/r'],
+    ['mailto:user@host.example', 'mailto:user@host.example'],
+    ['@scope/pkg', '@scope/pkg'],
+    ['npm:@scope/pkg', 'npm:@scope/pkg'],
+    ['npm:pkg@1.0.0/file', 'npm:pkg@1.0.0/file'],
+    ['github.com/org/repo@v1.0.0', 'github.com/org/repo@v1.0.0'],
   ])('redacts %s', (url, expected) => {
     expect(redactUrl(url)).toBe(expected);
+  });
+});
+
+describe('getCacheKey with credentials in the URL', () => {
+  it('keeps them out of the key and keeps accounts apart', () => {
+    const first = getCacheKey('https://dummytoken@host.example/org/r', 'main');
+    const second = getCacheKey('https://othertoken@host.example/org/r', 'main');
+    const anonymous = getCacheKey('https://host.example/org/r', 'main');
+
+    expect(first).not.toContain('dummytoken');
+    expect(new Set([first, second, anonymous]).size).toBe(3);
+    expect(getCacheKey('https://dummytoken@host.example/org/r', 'main')).toBe(first);
   });
 });
