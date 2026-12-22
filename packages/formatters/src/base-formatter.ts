@@ -233,7 +233,7 @@ export abstract class BaseFormatter implements Formatter {
     const fields = this.knowledgeFields(ast, isXml ? null : text);
     return this.knowledgeSections(text, fields, ({ title, items }) => {
       const list = renderer.renderList(items);
-      return (title ? renderer.renderSection(title, list) : list) + '\n';
+      return (title ? renderer.renderSection(title, list) : renderer.escapeText(list)) + '\n';
     });
   }
 

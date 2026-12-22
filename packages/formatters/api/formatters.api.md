@@ -618,6 +618,7 @@ export type ContinueVersion = 'simple' | 'multifile' | 'full';
 // @public
 export class ConventionRenderer {
     constructor(conventionOrOptions?: OutputConvention | string | ConventionRendererOptions);
+    escapeText(content: string): string;
     getConvention(): OutputConvention;
     getPrettierOptions(): Required<PrettierMarkdownOptions>;
     getSectionSeparator(): string;

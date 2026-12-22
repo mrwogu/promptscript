@@ -119,10 +119,7 @@ export class ConventionRenderer {
       return end ? `${start}\n${end}` : start;
     }
 
-    // For markdown, escape special characters for Prettier compatibility
-    if (this.convention.name === 'markdown' && !this.verbatim) {
-      trimmedContent = this.escapeMarkdownSpecialChars(trimmedContent);
-    }
+    trimmedContent = this.escapeText(trimmedContent);
 
     const indentedContent = this.indentContent(trimmedContent, renderer, level);
 
@@ -135,6 +132,15 @@ export class ConventionRenderer {
       return `${start}\n\n${indentedContent}`;
     }
     return `${start}\n${indentedContent}`;
+  }
+
+  /**
+   * Escape markdown special characters as `renderSection` does, for text that
+   * is written without a section of its own.
+   */
+  escapeText(content: string): string {
+    if (this.convention.name !== 'markdown' || this.verbatim) return content;
+    return this.escapeMarkdownSpecialChars(content);
   }
 
   /**

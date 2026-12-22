@@ -109,6 +109,61 @@ describe('@knowledge fields', () => {
     }
   );
 
+  describe('escaping', () => {
+    const properties = { extra: '__tests__', glob: 'src/*' };
+    const escaped = String.raw`- Extra: \_\_tests\_\_
+- Glob: src/\*`;
+    const untitled = program({ type: 'ObjectContent', properties, loc });
+    const titled = program({
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'TEXT_MARKER', loc },
+      properties,
+      loc,
+    });
+    titled.blocks[0]!.canonicalBody = createBlockBody(
+      [{ type: 'PresentationEntry', title: 'Title', source: 'explicit', loc, titleLoc: loc }],
+      loc
+    );
+    const split = { version: 'full', targetConfig: { rulesMode: 'split' } } as const;
+
+    it.each([
+      ['claude', 'untitled', untitled, {}],
+      ['claude', 'titled', titled, {}],
+      ['github', 'titled', titled, {}],
+      ['factory', 'titled', titled, {}],
+      ['factory split', 'untitled', untitled, split],
+      ['factory split', 'titled', titled, split],
+    ])('%s escapes %s fields', (name, _title, ast, options) => {
+      const output = renderTarget(name.split(' ')[0]!, ast, options);
+
+      expect(output).toContain(escaped);
+    });
+
+    it.each([
+      ['claude', {}],
+      ['factory', split],
+    ])('%s keeps them as written with verbatimMarkdown', (name, options) => {
+      const output = renderTarget(name, titled, { ...options, verbatimMarkdown: true });
+
+      expect(output).toContain('- Extra: __tests__\n- Glob: src/*');
+    });
+
+    it('factory split escapes the values of a standards topic', () => {
+      const ast = createProgram([
+        createBlock(
+          'standards',
+          { type: 'ObjectContent', properties: { naming: ['__name__', '`__x__` in src/*'] }, loc },
+          1
+        ),
+      ]);
+
+      const output = renderTarget('factory', ast, split);
+
+      expect(output).toContain(String.raw`- \_\_name\_\_`);
+      expect(output).toContain('in src/\\*');
+    });
+  });
+
   it('keeps the Knowledge title for fields under the XML convention', () => {
     const output = renderTarget('claude', fieldsOnly, { convention: 'xml' });
 

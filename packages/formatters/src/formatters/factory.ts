@@ -735,7 +735,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         const path =
           semantic?.path ??
           `.factory/rules/standards/${this.createStableRuleSlug(topic, usedSlugs)}.md`;
-        const content = `# ${label}\n\n${renderer.renderList(items)}\n`;
+        const content = `# ${label}\n\n${renderer.escapeText(renderer.renderList(items))}\n`;
         files.push({ label, path, content });
       }
 
@@ -753,7 +753,10 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
     const knowledgeText = this.knowledgeContent(ast, renderer, false);
     const fields = this.knowledgeFields(ast, null);
-    const knowledge = [fields && renderer.renderList(fields.items), knowledgeText?.trim()]
+    const knowledge = [
+      fields && renderer.escapeText(renderer.renderList(fields.items)),
+      knowledgeText?.trim(),
+    ]
       .filter(Boolean)
       .join('\n\n');
     if (knowledge) {
