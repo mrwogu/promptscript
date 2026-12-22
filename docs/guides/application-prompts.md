@@ -243,6 +243,10 @@ compile. The resolved `profile`, `provider` and `apiId` are part of the content 
 change cannot move the served model under a hash you pinned. `prs validate` warns about a floating
 alias with PS042.
 
+PS042 also warns when a prompt sets `temperature`, `topP` or `topK` on a model that rejects them,
+such as Claude 4.7 and later. Remove the parameter, or set `rejectsSampling: false` on the model
+under `models.profiles` if your provider accepts it.
+
 ## Content Hash
 
 `contentHash` is SHA-256 over the RFC 8785 canonical JSON of the bundle without `contentHash` and
