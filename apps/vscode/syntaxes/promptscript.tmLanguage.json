@@ -11,6 +11,7 @@
     { "include": "#ssh-import" },
     { "include": "#url-import" },
     { "include": "#relative-import" },
+    { "include": "#long-fence-string" },
     { "include": "#triple-string" },
     { "include": "#double-string" },
     { "include": "#single-string" },
@@ -60,6 +61,21 @@
     "relative-import": {
       "match": "\\.\\./[a-zA-Z0-9_/.-]+|\\./[a-zA-Z0-9_/.-]+",
       "name": "entity.name.import.relative.prs"
+    },
+    "long-fence-string": {
+      "begin": "(?<!\")(?!(?:\"\"\")+(?!\"))(\"{4,})[ \\t]*$",
+      "end": "^[ \\t]*(\\1)(?!\")",
+      "name": "string.quoted.triple.prs",
+      "patterns": [
+        { "include": "#fenced-code" },
+        { "include": "#escaped-slot" },
+        { "include": "#template-in-string" },
+        { "include": "#env-variable" },
+        {
+          "match": "[^\"{}$`\\\\]+",
+          "name": "string.quoted.triple.prs"
+        }
+      ]
     },
     "triple-string": {
       "begin": "\"\"\"",

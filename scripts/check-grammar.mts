@@ -329,7 +329,7 @@ if (!textMateControlPattern) {
   }
 }
 
-for (const stringRule of ['double-string', 'single-string', 'triple-string']) {
+for (const stringRule of ['double-string', 'single-string', 'triple-string', 'long-fence-string']) {
   const nestedIncludes = new Set(
     grammar.repository?.[stringRule]?.patterns
       ?.map((pattern) => pattern.include)
@@ -359,10 +359,12 @@ function scopesOf(code: string, text: string): string[] {
   return tokens.find((part) => part.content === text)?.scopes.map((s) => s.scopeName) ?? [];
 }
 
+const LONG_FENCE = '"'.repeat(4);
 const slotForms: Array<[string, (body: string) => string]> = [
   ['double-quoted string', (body) => `@prompts { p: { user: "${body}" } }`],
   ['single-quoted string', (body) => `@prompts { p: { user: '${body}' } }`],
   ['text block', (body) => `@prompts { p: { user: """${body}""" } }`],
+  ['long fence', (body) => `@prompts { p: { user: ${LONG_FENCE}\n${body}\n${LONG_FENCE} } }`],
 ];
 for (const [form, wrap] of slotForms) {
   if (!scopesOf(wrap('{{input.name}}'), 'input.').includes('variable.language.slot.prs')) {
@@ -380,8 +382,21 @@ for (const [form, wrap] of slotForms) {
   }
 }
 
+// A long fence stays open across `"""` and ends at its own quote count.
+const fenced = `@identity {\n${LONG_FENCE}\n""" a """\nbody\n${LONG_FENCE}\n}\nafter: true`;
+const stringScope = 'string.quoted.triple.prs';
+if (!scopesOf(fenced, 'body').includes(stringScope)) {
+  syncErrors.push('TextMate closes a long fence at """');
+}
+if (scopesOf(fenced, 'after').includes(stringScope)) {
+  syncErrors.push('TextMate does not close a long fence');
+}
+if (scopesOf(`@identity {\n${'"'.repeat(6)}\n  after: true\n}`, 'after').includes(stringScope)) {
+  syncErrors.push('TextMate reads two empty blocks as a long fence');
+}
+
 // Monaco: the same escape rule must come before the template rule in each string state.
-for (const state of ['string', 'stringSingle', 'multilineString']) {
+for (const state of ['string', 'stringSingle', 'multilineString', 'fencedString']) {
   const rules = (prsLanguageDefinition.tokenizer as Record<string, unknown[]>)[state] ?? [];
   const sources = rules.map((rule) => (Array.isArray(rule) ? (rule[0] as RegExp).source : ''));
   const escapeAt = sources.indexOf(String.raw`\\\{\{`);
