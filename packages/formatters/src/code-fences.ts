@@ -20,7 +20,7 @@ export function createFenceTracker(): (line: string) => FenceLine {
   let itemColumn = 0;
   return (line) => {
     const trimmed = line.trim();
-    if (fence && trimmed && indentOf(line) < itemColumn) fence = '';
+    if (fence && trimmed && widthOf(line.slice(0, indentOf(line))) < itemColumn) fence = '';
     if (fence) {
       const marker = MARKER.exec(trimmed)?.[1];
       if (marker?.startsWith(fence) && marker === trimmed) {
@@ -35,12 +35,19 @@ export function createFenceTracker(): (line: string) => FenceLine {
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
     fence = marker;
-    itemColumn = list ? indentOf(line) + list.length : 0;
+    itemColumn = list ? widthOf(line.slice(0, indentOf(line) + list.length)) : 0;
     return 'open';
   };
 }
 
-/** Width of the leading whitespace of a line. */
+/** Width of a text in columns. A tab goes to the next tab stop of four. */
+function widthOf(text: string): number {
+  let column = 0;
+  for (const char of text) column += char === '\t' ? 4 - (column % 4) : 1;
+  return column;
+}
+
+/** Number of leading white space characters of a line. */
 export function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }

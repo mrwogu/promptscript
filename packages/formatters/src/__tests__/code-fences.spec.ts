@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BlockContent, Program } from '@promptscript/core';
 import { isPromptTarget } from '@promptscript/core';
 import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
+import { createFenceTracker } from '../code-fences.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 import { createAstBuilders } from './ast-builders.js';
 
@@ -109,6 +110,34 @@ describe('a fence that opens on a list marker line', () => {
 
       expect(output).toContain('\nTRAILING \\_\\_name\\_\\_');
     });
+  });
+});
+
+describe('a fence in a list item with tabs', () => {
+  it.each([
+    ['after a space', '- '],
+    ['after a tab', '-\t'],
+  ])('ends at its closer when it opens %s', (_name, marker) => {
+    // Arrange
+    const ast = program(
+      'identity',
+      `Intro.\n\n${marker}\`\`\`js\n\tif (a) {\n\t\tb();\n\t}\n\t\`\`\`\n\nTRAILING __name__`
+    );
+
+    // Act
+    const output = render('claude', ast, {});
+
+    // Assert
+    expect(output).toMatch(/if \(a\) \{\n\s+b\(\);\n/);
+    expect(output).toContain('TRAILING \\_\\_name\\_\\_');
+  });
+
+  it('is code from the opener to the closer', () => {
+    const track = createFenceTracker();
+
+    const kinds = ['- ```js', '\ta', '\t```', '- p'].map((line) => track(line));
+
+    expect(kinds).toEqual(['open', 'code', 'close', 'text']);
   });
 });
 
