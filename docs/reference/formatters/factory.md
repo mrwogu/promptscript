@@ -178,7 +178,7 @@ files for git workflows, configuration, documentation, diagrams, remaining
 knowledge, restrictions, and examples when those sections exist. `AGENTS.md`
 contains a readable index of only the emitted files.
 
-When `@standards` contains free-form text instead of topics, split mode emits
+When `@standards` contains free-form text, alone or next to topics, split mode emits
 a single `.factory/rules/standards.md` file with the text normalized (common
 indentation stripped, headings shifted relative to the shallowest one so it
 becomes h2 below the `# Standards` title, capped at h6).
