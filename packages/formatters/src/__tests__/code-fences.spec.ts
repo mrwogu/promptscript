@@ -51,3 +51,26 @@ describe('code in @identity', () => {
     expect(output).toMatch(/^( *)if ready:\n\1 {4}go\(\)$/m);
   });
 });
+
+describe('a tilde line inside a backtick fence', () => {
+  const fenced = 'Intro.\n\n````text\n~~~\n# not a heading\n```\n# nor this\n````';
+
+  describe.each(['identity', 'context', 'knowledge', 'standards'])('in @%s', (block) => {
+    it.each(cases)('$name $version leaves the code alone', ({ name, version }) => {
+      const output = render(name, program(block, `## Title\n\n${fenced}`), { version });
+
+      if (output.includes('not a heading')) {
+        expect(output).toContain('~~~\n# not a heading\n```\n# nor this\n````');
+      }
+    });
+  });
+
+  it.each(['claude', 'cursor', 'github', 'factory', 'antigravity'])(
+    '%s prints every block',
+    (name) => {
+      for (const block of ['identity', 'context', 'knowledge', 'standards']) {
+        expect(render(name, program(block, fenced), {}), block).toContain('# not a heading');
+      }
+    }
+  );
+});

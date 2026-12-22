@@ -903,16 +903,10 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   private mapHeadingsOutsideCodeFences(text: string, mapLine: (line: string) => string): string {
-    let inFence = false;
+    const track = createFenceTracker();
     return text
       .split('\n')
-      .map((line) => {
-        if (/^\s*(`{3,}|~{3,})/.test(line)) {
-          inFence = !inFence;
-          return line;
-        }
-        return inFence ? line : mapLine(line);
-      })
+      .map((line) => (track(line) === 'text' ? mapLine(line) : line))
       .join('\n');
   }
 
