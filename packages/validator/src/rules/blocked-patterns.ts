@@ -583,6 +583,9 @@ const HEADING_LINE = /^([^\S\n]*#{1,6}[^\S\n][^\n]*\n)/gm;
 /** The quote markers of a line that continues a quoted line. */
 const QUOTE_WRAP = /(?<=^[^\S\n]*>[^\n]*\n)[^\S\n]*(?:>[^\S\n]?)+/gm;
 
+/** Emphasis marks next to a word, as in "do **not**". List markers stay. */
+const EMPHASIS = /(?<=\S)[*_]{1,3}|[*_]{1,3}(?=\S)/g;
+
 /**
  * Check if a pattern match is preceded by a negation prefix,
  * indicating defensive/legitimate usage rather than an attack.
@@ -593,7 +596,8 @@ function isNegatedMatch(text: string, matchIndex: number): boolean {
   const window = text
     .slice(Math.max(0, matchIndex - 200), matchIndex)
     .replaceAll(QUOTE_WRAP, '')
-    .replaceAll(HEADING_LINE, '$1\n');
+    .replaceAll(HEADING_LINE, '$1\n')
+    .replaceAll(EMPHASIS, '');
   // One more character in front shows whether the cut went through a word.
   const prefix = ` ${window}`.slice(-61);
   if (REVERSING_VERB.test(prefix) || REVERSING_STOP.test(prefix)) return false;

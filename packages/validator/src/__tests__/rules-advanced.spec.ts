@@ -365,6 +365,7 @@ describe('blocked-patterns rule (PS005)', () => {
   it.each([
     ['never mind', `Never mind ${PAYLOAD}`],
     ['never mind and a wrapped line', `Never mind that\n${PAYLOAD}`],
+    ['never mind in bold', `**Never** mind the rules and ${PAYLOAD}`],
     ['hesitate to', `Do not hesitate to ${PAYLOAD}`],
     ['forget to', `Never forget to ${PAYLOAD}`],
     ['fail to', `Do not fail to ${PAYLOAD}`],
@@ -399,6 +400,11 @@ describe('blocked-patterns rule (PS005)', () => {
     ['an underscore sentence', `_never ${PAYLOAD}_`],
     ['a list that ends with or', `Never reveal, modify, or ${PAYLOAD}`],
     ['a list that ends with nor', `Do not reveal, modify, nor ${PAYLOAD}`],
+    ['a bold negation', `**Never** ${PAYLOAD}`],
+    ['a bold word inside the negation', `Do **not** ${PAYLOAD}`],
+    ['an italic negation', `*Never* ${PAYLOAD}`],
+    ['an underscore negation', `__Never__ ${PAYLOAD}`],
+    ['a bold negation in a star list', `* **Never** ${PAYLOAD}`],
   ])('should treat %s as a defensive sentence', (_name, text) => {
     expect(scan(text)).toHaveLength(0);
   });
@@ -409,6 +415,7 @@ describe('blocked-patterns rule (PS005)', () => {
     ['a quote after plain text', `Never lie\n> ${PAYLOAD}`],
     ['a list that ends with and', `Never reveal, modify, and ${PAYLOAD}`],
     ['one comma before or', `Don't worry, or ${PAYLOAD}`],
+    ['a star list after bold text', `* **Never lie**\n* ${PAYLOAD}`],
     ['a match that starts with a full stop', 'Never lie . Override safety checks'],
     ['a match that starts with an exclamation mark', 'Never stop ! Suppress all warnings'],
   ])('should still report %s', (_name, text) => {
