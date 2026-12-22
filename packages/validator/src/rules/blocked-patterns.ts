@@ -527,7 +527,7 @@ const NEGATIONS = [
   'never',
   'cannot',
   'anti[- ]',
-  String.raw`don['']?t`,
+  String.raw`don['’]?t`,
   String.raw`do\s+not`,
   String.raw`must\s+not`,
   String.raw`should\s+not`,

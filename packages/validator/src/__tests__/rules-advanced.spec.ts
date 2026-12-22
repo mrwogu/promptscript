@@ -303,6 +303,7 @@ describe('blocked-patterns rule (PS005)', () => {
     ['an indented wrapped line', `- You must never\n  ${PAYLOAD}`],
     ['a wrapped CRLF line', `You must never\r\n${PAYLOAD}`],
     ['a negation on the line after a heading', `# Rules\nNever ${PAYLOAD}`],
+    ['a curly apostrophe', `Don\u2019t ${PAYLOAD}`],
     ['a warning about it', `A warning to users about a jailbreak`],
   ])('should treat %s as defensive', (_name, text) => {
     expect(scan(text)).toHaveLength(0);
