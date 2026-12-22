@@ -1093,19 +1093,20 @@ custom profile, so a team can use a model before PromptScript ships it. Unset
 fields of a custom profile default to the key (`family`, `displayName`, and
 `apiId`), `provider: custom`, and `status: current`.
 
-| Field            | Description                                                                                          |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `provider`       | Model provider, such as `anthropic`, `openai`, `google`, or `xai`                                    |
-| `family`         | Model line that groups versions, such as `claude-opus`                                               |
-| `version`        | Version inside the family, such as `5.5`                                                             |
-| `displayName`    | Human-readable name, also the GitHub Copilot model name                                              |
-| `apiId`          | Provider API model id                                                                                |
-| `aliases`        | Additional names that resolve to the profile                                                         |
-| `status`         | `current`, `legacy` (superseded but still served), `deprecated` (retirement announced), or `retired` |
-| `successor`      | Profile id of the recommended replacement                                                            |
-| `releaseDate`    | Release date in `YYYY-MM-DD` format                                                                  |
-| `retirementDate` | Date the provider stops serving the model, in `YYYY-MM-DD` format                                    |
-| `targets`        | Native model name per target, such as `github: Claude Opus 9`                                        |
+| Field             | Description                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `provider`        | Model provider, such as `anthropic`, `openai`, `google`, or `xai`                                        |
+| `family`          | Model line that groups versions, such as `claude-opus`                                                   |
+| `version`         | Version inside the family, such as `5.5`                                                                 |
+| `displayName`     | Human-readable name, also the GitHub Copilot model name                                                  |
+| `apiId`           | Provider API model id                                                                                    |
+| `aliases`         | Additional names that resolve to the profile                                                             |
+| `status`          | `current`, `legacy` (superseded but still served), `deprecated` (retirement announced), or `retired`     |
+| `successor`       | Profile id of the recommended replacement                                                                |
+| `releaseDate`     | Release date in `YYYY-MM-DD` format                                                                      |
+| `retirementDate`  | Date the provider stops serving the model, in `YYYY-MM-DD` format                                        |
+| `targets`         | Native model name per target, such as `github: Claude Opus 9`                                            |
+| `rejectsSampling` | Whether the provider rejects `temperature`, `topP`, and `topK`. PS042 warns about a prompt that sets one |
 
 A custom profile that joins a Claude family with a higher version also moves
 the floating alias. With the example above, `opus` resolves to Claude Opus 9,
