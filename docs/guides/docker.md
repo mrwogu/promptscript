@@ -253,10 +253,14 @@ Run the PromptScript playground connected to your local files using Docker:
 docker compose up playground
 
 # Or directly
-docker run --rm -p 3000:3000 -v $(pwd):/workspace \
+docker run --rm -p 127.0.0.1:3000:3000 -v $(pwd):/workspace \
   ghcr.io/mrwogu/promptscript:latest \
   serve --host 0.0.0.0
 ```
+
+The server has no authentication. A plain `-p 3000:3000`, which `docker-compose.yaml` also uses, publishes the port on all host interfaces. Use `-p 127.0.0.1:3000:3000` to keep it on your machine. Inside the container the server binds to `0.0.0.0`, so it prints a warning.
+
+The server answers `403` to DNS names other than `localhost`, including a Compose service name. Connect by `localhost` or an IP address. See the [Security note](../reference/cli.md#prs-serve).
 
 Then open: `https://getpromptscript.dev/playground/?server=localhost:3000`
 
@@ -265,7 +269,7 @@ The playground will load your local `.prs` files and sync changes in real time. 
 For read-only access (e.g. demos or shared environments):
 
 ```bash
-docker run --rm -p 3000:3000 -v $(pwd):/workspace:ro \
+docker run --rm -p 127.0.0.1:3000:3000 -v $(pwd):/workspace:ro \
   ghcr.io/mrwogu/promptscript:latest \
   serve --host 0.0.0.0 --read-only
 ```
