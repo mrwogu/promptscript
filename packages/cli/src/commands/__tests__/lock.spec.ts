@@ -1000,6 +1000,37 @@ describe('lockCommand', () => {
     );
   });
 
+  it('keeps URL passwords out of the lockfile that --dry-run prints', async () => {
+    const child = 'github.com/org/skills/SKILL.md';
+    const owner = 'http://bot:pwsecret@127.0.0.1:7603/org/skills';
+    const pin = {
+      version: 'latest',
+      commit: 'b'.repeat(40),
+      integrity: `sha256-${'a'.repeat(64)}`,
+      source: 'md' as const,
+    };
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: { [child]: pin, [owner]: { ...pin, skills: [child] } },
+      })
+    );
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await lockCommand({ dryRun: true });
+
+    const printed = String(logSpy.mock.calls[0]?.[0]);
+    logSpy.mockRestore();
+    expect(printed).toContain('http://127.0.0.1:7603/org/skills');
+    expect(printed).not.toContain('pwsecret');
+  });
+
   it('should merge metadata for an md-sourced dependency that is still requested', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({

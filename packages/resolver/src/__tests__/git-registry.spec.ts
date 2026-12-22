@@ -1363,3 +1363,14 @@ describe('versionSatisfiesRange', () => {
     expect(versionSatisfiesRange('0.0.6', '^0.0.5')).toBe(false);
   });
 });
+
+describe('Git error messages', () => {
+  it.each(['bot:pwsecret@gitlab/org/r', 'https://bot:pw secret@host.example/org/r'])(
+    'hide the password of the URL they are about, %s',
+    (url) => {
+      const error = new GitCloneError(`Failed to clone ${url}`, url);
+
+      expect(error.message).not.toContain('secret');
+    }
+  );
+});

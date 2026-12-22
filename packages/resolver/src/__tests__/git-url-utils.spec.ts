@@ -10,6 +10,7 @@ import {
   getWebUrl,
   redactUrl,
   redactRepoUrl,
+  cacheIdentity,
 } from '../git-url-utils.js';
 
 describe('git-url-utils', () => {
@@ -366,4 +367,24 @@ describe('redactUrl with separators in the password', () => {
       expect(redactUrl(text)).toBe(text);
     }
   );
+});
+
+describe('credentials of an ssh URL and of a host without a dot', () => {
+  it('keeps the cache name of an ssh URL that has a user name only', () => {
+    const url = 'ssh://git@host.example/org/group/r';
+
+    expect(cacheIdentity(url)).toEqual({ url });
+  });
+
+  it.each(['ssh://bot:pwsecret@host.example/org/r', 'https://bot@host.example/org/r'])(
+    'keeps %s apart by account',
+    (url) => {
+      expect(cacheIdentity(url).accountKey).toMatch(/^auth-[a-f0-9]{12}$/);
+    }
+  );
+
+  it('redacts a URL whose host has no dot and no port', () => {
+    expect(redactRepoUrl('bot:pwsecret@gitlab/org/r')).toBe('gitlab/org/r');
+    expect(cacheIdentity('bot:pwsecret@gitlab/org/r').url).toBe('gitlab/org/r');
+  });
 });

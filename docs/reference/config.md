@@ -401,6 +401,9 @@ Defines short aliases for Git repository URLs. Aliases are used as scope prefixe
 Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`
 and `#` in it, or `prs` cannot recognise the password and hide it in messages.
 
+Cache folders made by an older version can hold a password in their name. You can delete
+`~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.
+
 #### Simple Form
 
 ```yaml

@@ -404,8 +404,11 @@ export function redactRepoUrl(url: string): string {
   }
   if (!scheme) {
     // Without a scheme only `user:password@host/` is a URL with credentials.
+    // The value is a URL, so a host may be a bare name, but not a version.
     const colon = authority.indexOf(':');
-    if (end < 0 || colon < 1 || colon >= at - 1 || !isHost(authority.slice(at + 1))) {
+    const host = authority.slice(at + 1);
+    const named = isHost(host) || /^[a-z][a-z\d-]*$/i.test(host);
+    if (end < 0 || colon < 1 || colon >= at - 1 || !named) {
       return url;
     }
   }
@@ -420,7 +423,8 @@ export function redactRepoUrl(url: string): string {
  */
 export function cacheIdentity(url: string): { url: string; accountKey?: string } {
   const clean = redactRepoUrl(url);
-  if (clean === url) {
+  // The user name of an SSH URL without a password is not a secret.
+  if (clean === url || /^ssh:\/\/[^/?#:@]*@/i.test(url)) {
     return { url };
   }
   let accountKey = accountKeys.get(url);

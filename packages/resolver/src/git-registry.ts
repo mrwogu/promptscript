@@ -140,6 +140,11 @@ export interface GitRegistryOptions {
   timeout?: number;
 }
 
+/** A message about `url`, without the credentials of that or any other URL. */
+function redactAbout(message: string, url: string): string {
+  return redactUrl(url ? message.replaceAll(url, () => redactRepoUrl(url)) : message);
+}
+
 /**
  * Git clone error.
  */
@@ -151,7 +156,7 @@ export class GitCloneError extends Error {
     public readonly url: string,
     cause?: Error
   ) {
-    super(redactUrl(message), { cause });
+    super(redactAbout(message, url), { cause });
     this.url = redactRepoUrl(url);
     this.name = 'GitCloneError';
     this.cause = cause;
@@ -169,7 +174,7 @@ export class GitAuthError extends Error {
     public readonly url: string,
     cause?: Error
   ) {
-    super(redactUrl(message), { cause });
+    super(redactAbout(message, url), { cause });
     this.url = redactRepoUrl(url);
     this.name = 'GitAuthError';
     this.cause = cause;

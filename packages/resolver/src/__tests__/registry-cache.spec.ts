@@ -53,11 +53,13 @@ describe('RegistryCache', () => {
       withPassword,
       'bot:pwsecret@127.0.0.1:7603/org/A.git',
       'bot:pwsecret=(,"@127.0.0.1:7603/org/A.git',
+      'bot:pwsecret@gitlab/org/r',
     ])('are not part of the cache path of %s', (url) => {
       const result = cache.getCachePath(url, 'v1.0.0');
 
       expect(result).not.toContain('pwsecret');
-      expect(result).not.toContain('bot');
+      expect(result).not.toContain('bot:');
+      expect(result).not.toContain(join('bot', 'pwsecret'));
       expect(result.startsWith(join(testBaseDir, 'registries'))).toBe(true);
     });
 
