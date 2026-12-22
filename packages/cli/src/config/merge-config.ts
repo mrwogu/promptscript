@@ -1,8 +1,29 @@
 import type { PromptScriptConfig, UserConfig } from '@promptscript/core';
+import { registryPlace } from './registry-place.js';
+
+/**
+ * Whether credentials of the lower layer, set for `from`, may be used for `to`.
+ * Credentials without a URL of their own are not tied to a host.
+ */
+function keepsPlace(from: string | undefined, to: string | undefined): boolean {
+  if (from === undefined || to === undefined || from === to) return true;
+  const place = registryPlace(from);
+  return place !== undefined && place === registryPlace(to);
+}
+
+/** Tell the user that credentials were dropped. Stderr keeps JSON output clean. */
+function warnDroppedAuth(key: string, from: string, to: string): void {
+  const name = (url: string): string => registryPlace(url) ?? 'a URL without a clear host';
+  console.warn(
+    `Warning: registry ${key} set for ${name(from)} is not used for ${name(to)}. ` +
+      `To authenticate there, set ${key} in the same config file as that URL.`
+  );
+}
 
 /**
  * Deep merge two registry config objects.
- * Source values override target values.
+ * Source values override target values. Credentials of the target are not
+ * inherited when the source moves the registry to another host.
  */
 export function deepMergeRegistry(
   target: PromptScriptConfig['registry'],
@@ -18,17 +39,31 @@ export function deepMergeRegistry(
   // priority registry would still win
   if (!source.git && (source.path !== undefined || source.url !== undefined)) {
     delete merged.git;
-    if (source.url === undefined) delete merged.url;
+    if (source.url === undefined && merged.url !== undefined) {
+      delete merged.url;
+      delete merged.auth;
+    }
+  }
+
+  if (merged.auth && !keepsPlace(merged.url, source.url)) {
+    if (!source.auth) warnDroppedAuth('auth', merged.url!, source.url!);
+    delete merged.auth;
   }
 
   if (source.path !== undefined) merged.path = source.path;
   if (source.url !== undefined) merged.url = source.url;
 
   if (source.git) {
+    let base = merged.git;
+    if (base?.auth && !keepsPlace(base.url, source.git.url)) {
+      if (!source.git.auth) warnDroppedAuth('git.auth', base.url, source.git.url);
+      base = { ...base };
+      delete base.auth;
+    }
     // Auth is replaced atomically (not field-merged) since partial auth configs are invalid
-    const mergedAuth = source.git.auth ?? merged.git?.auth;
+    const mergedAuth = source.git.auth ?? base?.auth;
     merged.git = {
-      ...merged.git,
+      ...base,
       ...source.git,
       ...(mergedAuth ? { auth: mergedAuth } : {}),
     };

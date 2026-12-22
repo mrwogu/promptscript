@@ -356,6 +356,15 @@ registry:
 | `cache.enabled`        | boolean | `true`    | Enable caching                       |
 | `cache.ttl`            | number  | `3600000` | Cache TTL in milliseconds            |
 
+**Where credentials are used:**
+
+Config layers (`extends` base, system, user, project, environment, flags) are merged. `git.auth` and
+the HTTP `auth` of a lower layer are kept only when the higher layer sets no URL of its own, or a URL
+with the same protocol, host and port. `git@host:path` and `ssh://host/path` count as the same place.
+Otherwise the credentials are dropped and a warning is printed. A project that moves the registry to
+another host must set `auth` next to its `url`, and so must a URL from `PROMPTSCRIPT_REGISTRY_GIT_URL`
+or `PROMPTSCRIPT_REGISTRY_URL`: put that URL and its auth in one config file.
+
 :::tip[Version-tagged imports]
 With Git registry, you can pin imports to specific versions using Git tags:
 :::
