@@ -399,3 +399,78 @@ describe('getCacheKey of a URL that is not parsed', () => {
     expect(getCacheKey(url, 'feature/x')).not.toContain('/');
   });
 });
+
+describe('redactRepoUrl of a value with something before the scheme', () => {
+  it.each([
+    [' https://u:pw@host.example/r', 'https://host.example/r'],
+    ['\thttps://u:p w@host.example/r\n', 'https://host.example/r'],
+    ['http::https://u:pw@host.example/r', 'http::https://host.example/r'],
+    ['http::https://u:p w@host.example/r', 'http::https://host.example/r'],
+    ['//u:pw@host.example/r', '//host.example/r'],
+    ['-u https://u:pw@host.example/r', '-u https://host.example/r'],
+    ['bot::pw@host.example/r', 'host.example/r'],
+    [
+      'https://host.example/r?m=https://u:pw@mirror.example/r',
+      'https://host.example/r?m=https://mirror.example/r',
+    ],
+  ])('redacts %s', (value, expected) => {
+    expect(redactRepoUrl(value)).toBe(expected);
+  });
+});
+
+describe('redactUrl of a word that holds more than one address', () => {
+  it.each([
+    ['a/b,bot:pw@host.example/r', 'a/b,host.example/r'],
+    ['a/b,bot:pa=ss@host.example/r', 'a/b,host.example/r'],
+    ['x=https://h.example/r,bot:pw@host.example/r', 'x=https://h.example/r,host.example/r'],
+    ['bot:pw@one.example/r,bot:pa,ss@two.example/r', 'one.example/r,two.example/r'],
+    ['x/(bot:pa"ss@host.example/r', 'x/(host.example/r'],
+    ['a/b:c(bot:pw@host.example/r', 'a/b:c(host.example/r'],
+  ])('redacts %s', (text, expected) => {
+    expect(redactUrl(text)).toBe(expected);
+  });
+
+  it('stays fast on a long word', () => {
+    const words = ['a:', 'a,', 'a/', 'a@', '//', 'a:b@c.io,', ':1', '.a'].map((part) =>
+      part.repeat(20_000)
+    );
+    const started = Date.now();
+
+    for (const word of words) {
+      redactUrl(word);
+      redactRepoUrl(word);
+    }
+
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
+// Everything that was redacted before single URLs got their own function.
+describe('inputs that stay redacted', () => {
+  it.each([
+    'https://bot:PW@host.example/r',
+    'https://bot:P@W@host.example/r',
+    'https://PW@host.example/r',
+    ' https://bot:PW@host.example/r',
+    'http::https://bot:PW@host.example/r',
+    '__registry__:https://bot:PW@host.example/r',
+    'see https://bot:PW@host.example/r and more',
+    'bot:PW@host.example/r',
+    'bot:P@W@host.example:7603/org/A.git',
+    'bot:PW@127.0.0.1/r',
+    'bot:PW@localhost/r',
+    'url=bot:PW@gitserver:80/r',
+    'Failed (bot:PW@host.example/r).',
+    '"@x": "bot:PW@host.example/r"',
+    "'bot:PW@host.example/r'",
+    'a,bot:PW@host.example/r',
+    'a/b,bot:PW@host.example/r',
+    'x=https://h.example/r,bot:PW@host.example/r',
+    'x:y=bot:PW@host.example/r',
+    'bot:pa=ss:PW@host.example/r',
+  ])('%s', (input) => {
+    for (const redact of [redactUrl, redactRepoUrl]) {
+      expect(redact(input)).not.toMatch(/PW|P@W|bot:pa/);
+    }
+  });
+});

@@ -1373,4 +1373,8 @@ describe('Git error messages', () => {
       expect(error.message).not.toContain('secret');
     }
   );
+
+  it('keeps a message that has no URL to be about', () => {
+    expect(new GitCloneError('Failed to clone', '').message).toBe('Failed to clone');
+  });
 });

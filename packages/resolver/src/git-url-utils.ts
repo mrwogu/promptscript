@@ -361,22 +361,33 @@ function userNameStart(before: string): number | undefined {
 }
 
 /**
- * Drop `user:password@` from a word that reads `user:password@host/path`. An
- * e-mail address, a `git@host:path` address and a package name do not.
+ * Drop `user:password@` from one part of a word, the text between two slashes.
+ * An e-mail address, a `git@host:path` address and a package name do not have
+ * it. A later part is a URL of its own only if a mark such as `,` or `(` starts
+ * the user name, and is a path otherwise.
  */
+function redactPart(part: string, isFirst: boolean): string {
+  const at = part.lastIndexOf('@');
+  if (at < 0 || !isHost(part.slice(at + 1))) {
+    return part;
+  }
+  const before = part.slice(0, at);
+  const from = isFirst ? 0 : before.search(/[(=,"'`]/);
+  const found = from < 0 ? undefined : userNameStart(before.slice(from));
+  if (found === undefined || before.indexOf(':', from + found) === before.length - 1) {
+    return part;
+  }
+  const start = from + found;
+  return before.slice(0, start) + part.slice(at + 1);
+}
+
+/** Every `user:password@host/` of a word that has no scheme before it. */
 function redactWithoutScheme(word: string): string {
-  const slash = word.indexOf('/');
-  const authority = word.slice(0, slash);
-  const at = authority.lastIndexOf('@');
-  if (slash < 0 || at < 0 || !isHost(authority.slice(at + 1))) {
-    return word;
-  }
-  const before = authority.slice(0, at);
-  const start = userNameStart(before);
-  if (start === undefined || before.indexOf(':', start) === before.length - 1) {
-    return word;
-  }
-  return before.slice(0, start) + word.slice(at + 1);
+  const parts = word.split('/');
+  const last = parts.length - 1;
+  return parts
+    .map((part, index) => (index === last ? part : redactPart(part, index === 0)))
+    .join('/');
 }
 
 /**
@@ -390,12 +401,9 @@ export function redactUrl(text: string): string {
   return text.replaceAll(/\/\/[^/?#\s]*@/g, '//').replaceAll(/\S+/g, redactWithoutScheme);
 }
 
-/**
- * One repository URL without its user name and password. The value is not split
- * into words, so the password may hold any character but `/`, `?` and `#`.
- */
-export function redactRepoUrl(url: string): string {
-  const scheme = /^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
+/** The credentials of the URL that the value starts with. */
+function redactOwnCredentials(url: string): string {
+  const scheme = /^(?:[a-z][a-z\d+.-]*::)?[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
   const rest = url.slice(scheme.length);
   const end = rest.search(scheme ? /[/?#]/ : /\//);
   const authority = end < 0 ? rest : rest.slice(0, end);
@@ -414,6 +422,17 @@ export function redactRepoUrl(url: string): string {
     }
   }
   return scheme + rest.slice(at + 1);
+}
+
+/**
+ * One repository URL without its user name and password. The value is not split
+ * into words, so the password may hold any character but `/`, `?` and `#`.
+ * Anything else the value holds is treated as a message.
+ */
+export function redactRepoUrl(url: string): string {
+  const trimmed = url.trim();
+  const own = redactOwnCredentials(trimmed);
+  return redactUrl(own === trimmed ? url : own);
 }
 
 /**
