@@ -4,6 +4,7 @@ import { lstat, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { diffCommand } from '../commands/diff.js';
 
 const directories: string[] = [];
 let consoleLog: ReturnType<typeof vi.spyOn>;
@@ -455,7 +456,7 @@ describe('prs compile --check with timestamp markers', () => {
     expect(await snapshot(directory)).toEqual(before);
   });
 
-  it('passes when a marker names the source with backslashes', async () => {
+  it('rewrites a marker that names the source with backslashes', async () => {
     const directory = await compiledAt('1700000000');
     for (const file of files) {
       await edit(join(directory, file), (text) =>
@@ -465,6 +466,8 @@ describe('prs compile --check with timestamp markers', () => {
       );
     }
 
+    expect(await compile(directory, { check: true })).toBe(1);
+    expect(await compile(directory)).toBeUndefined();
     expect(await compile(directory, { check: true })).toBeUndefined();
   });
 
@@ -553,5 +556,92 @@ describe('marker source label', () => {
 
     const claude = await readFile(join(root, 'CLAUDE.md'), 'utf-8');
     expect(claude).toContain('| source: .promptscript/project.prs |');
+  });
+});
+
+describe('compile --check and diff --check', () => {
+  const originalCwd = process.cwd();
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  async function exitCodes(): Promise<{ compile: unknown; diff: unknown }> {
+    process.exitCode = undefined;
+    await compileCommand({ check: true });
+    const compileCode = process.exitCode;
+    process.exitCode = undefined;
+    await diffCommand({ check: true, pager: false });
+    return { compile: compileCode, diff: process.exitCode };
+  }
+
+  async function compiled(markers = 'timestamp'): Promise<string> {
+    const directory = await project(`output:\n  markers: ${markers}\n`);
+    process.chdir(directory);
+    process.exitCode = undefined;
+    await compileCommand({});
+    return directory;
+  }
+
+  async function replace(path: string, from: RegExp, to: string): Promise<void> {
+    const before = await readFile(path, 'utf-8');
+    expect(before).toMatch(from);
+    await writeFile(path, before.replace(from, to));
+  }
+
+  const TIME = /\d{4}-\d{2}-\d{2}T[\d:.]+Z/;
+
+  it.each(['timestamp', 'static', 'none'])('both pass after a compile with %s', async (markers) => {
+    await compiled(markers);
+
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it.each([
+    ['static written as the time', TIME, 'static'],
+    ['the word timestamp as the time', TIME, 'timestamp'],
+    ['backslashes in the source', /\.promptscript\//, '.promptscript\\'],
+    ['another target', /target: claude/, 'target: other'],
+  ])('both fail on %s, and pass after a compile', async (_name, from, to) => {
+    const directory = await compiled();
+    await replace(join(directory, 'CLAUDE.md'), from, to);
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+    expect(outputText()).toContain('CLAUDE.md');
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('both fail after the config switches from timestamp to static', async () => {
+    const directory = await compiled();
+    await replace(join(directory, 'promptscript.yaml'), /markers: timestamp/, 'markers: static');
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('both compare an example marker in a skill resource exactly', async () => {
+    const example = (stamp: string): string =>
+      `# Example\n\n\`\`\`markdown\n<!-- PromptScript ${stamp} | source: .promptscript/project.prs | target: claude - do not edit -->\n\`\`\`\n`;
+    const directory = await project('');
+    process.chdir(directory);
+    const resource = join('.promptscript', 'skills', 'alpha', 'templates', 'report.md');
+    await writeFile(resource, example('2026-01-01T00:00:00.000Z'));
+    process.exitCode = undefined;
+    await compileCommand({});
+    const copy = join('.claude', 'skills', 'alpha', 'templates', 'report.md');
+    await writeFile(copy, example('2026-02-02T00:00:00.000Z'));
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await readFile(copy, 'utf-8')).toBe(example('2026-01-01T00:00:00.000Z'));
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
   });
 });

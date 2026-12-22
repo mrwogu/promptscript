@@ -417,14 +417,14 @@ is meant for CI:
 prs compile --check
 ```
 
-With the default `timestamp` markers the check ignores the generation time in
-the marker, and the `\` that older releases wrote in its source path on
-Windows. Everything else counts: a removed, added or edited marker makes the
-file out of date. A file with no
-PromptScript marker left is not owned any more, so `prs compile` reports a
-conflict for it unless the manifest lists its content. Delete the file or use
-`--force` to generate it again. With `output.markers: static` or `none` the
-check compares bytes.
+With the default `timestamp` markers the check ignores only the generation time
+in the header marker. Everything else counts: a removed, added or edited marker
+makes the file out of date, and so does the `\` that older releases wrote in the
+marker source on Windows. One `prs compile` rewrites an edited marker. A file
+with no PromptScript marker left is not owned any more, so `prs compile` reports
+a conflict for it unless the manifest lists its content. Delete the file or use
+`--force` to generate it again. Skill resource files, which have no header, and
+all files with `output.markers: static` or `none` are compared byte for byte.
 
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
@@ -847,13 +847,14 @@ differs (content or mode), should be removed, or is in the way and is not manage
 each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
 differs.
 
-`--check` ignores only the time in the generation marker. It compares every other byte, so it also
-fails for a changed marker source or target and for text that only looks like a marker. The command
-names such a file as `marker differs: path` on stderr, also with `--format json`. The common case is
-a renamed entry file, which changes the marker source. Run `prs compile`. If the file is still
-listed, delete it and compile again. When `output.markers` is `timestamp`, `prs diff` without
-`--check` and `prs compile` treat such a file as unchanged. `prs compile --check` ignores marker-like text when `output.markers` is
-`timestamp`, compares the bytes when it is `static` or `none`, and also checks `output.manifest`.
+`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
+time in the header marker is ignored, and skill resource files and the `static` and `none` modes are
+compared byte for byte. So `prs diff --check` also fails for an edited marker and for text that only
+looks like a marker. The command names a file that differs only in such text as `marker differs:
+path` on stderr, also with `--format json`. The common case is a renamed entry file, which changes
+the marker source. Run `prs compile`. A file whose marker was removed is not overwritten: delete it
+or run `prs compile --force`. Unlike `prs compile --check`, `prs diff --check` does not look at
+`output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier

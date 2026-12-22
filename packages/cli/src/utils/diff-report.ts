@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { CompileError, CompileResult, FormatterOutput } from '@promptscript/compiler';
-import type { OmittedManagedDirectory } from '@promptscript/core';
+import {
+  collectSkillResourcePaths,
+  type MarkerMode,
+  type OmittedManagedDirectory,
+} from '@promptscript/core';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
@@ -12,7 +16,7 @@ import {
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
-import { stripMarkers } from './markers.js';
+import { isSameOutput, stripMarkers } from './markers.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
@@ -95,7 +99,9 @@ export interface BuildCompilationDiffOptions {
   includeContent?: boolean;
   /** Directories of omitted outputs, from the compiler plan, so removed files are reported */
   omittedDirectories?: readonly OmittedManagedDirectory[];
-  /** Called for an unchanged file that differs in its marker or in marker-like text */
+  /** Marker mode of the project, which decides how files are compared */
+  markers?: MarkerMode;
+  /** Called for a changed file that differs only in its marker or in marker-like text */
   onMarkerDrift?: (path: string) => void;
 }
 
@@ -157,30 +163,6 @@ function parseMarkerMetadata(content: string): MarkerMetadata {
     }
   }
   return {};
-}
-
-/** The first full marker line, with its stamp as the second group. */
-const HEADER_MARKER = /^(<!-- PromptScript |# promptscript-generated: )([^ \n]+)(?= \| source: )/m;
-
-/** A stamp as `markerStamp` writes it. */
-function isMarkerStamp(stamp: string): boolean {
-  if (stamp === 'static') return true;
-  const time = Date.parse(stamp);
-  return !Number.isNaN(time) && new Date(time).toISOString() === stamp;
-}
-
-function removeHeaderStamp(content: string): string {
-  return content.replace(HEADER_MARKER, (match: string, prefix: string, stamp: string) =>
-    isMarkerStamp(stamp) ? prefix : match
-  );
-}
-
-/**
- * Whether two contents differ in more than the stamp of the header marker. `stripMarkers` hides
- * anything that looks like a marker, so a CI gate cannot rely on it alone.
- */
-function differsBeyondStamp(existing: string, planned: string): boolean {
-  return removeHeaderStamp(existing) !== removeHeaderStamp(planned);
 }
 
 function canonicalContent(content: string): string {
@@ -452,6 +434,7 @@ export async function buildCompilationDiff(
   const changes: CompilationDiffChange[] = [];
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
+  const skillResources = collectSkillResourcePaths(options.outputs.keys());
   let unchanged = 0;
 
   for (const output of options.outputs.values()) {
@@ -503,12 +486,19 @@ export async function buildCompilationDiff(
         existingMode !== (output.mode & 0o777);
       const contentMatches =
         existingContent !== undefined &&
-        canonicalContent(existingContent) === canonicalContent(planned.content);
+        isSameOutput(output, existingContent, planned.content, {
+          markers: options.markers,
+          resource: skillResources.has(output.path),
+        });
+      if (
+        existingContent !== undefined &&
+        !contentMatches &&
+        canonicalContent(existingContent) === canonicalContent(planned.content)
+      ) {
+        options.onMarkerDrift?.(path);
+      }
       if (contentMatches && !modeChanged) {
         unchanged++;
-        if (differsBeyondStamp(existingContent ?? '', planned.content)) {
-          options.onMarkerDrift?.(path);
-        }
       } else if (existingContent !== undefined) {
         const owned = planned.safelyWritable || (contentMatches && modeChanged);
         changes.push({

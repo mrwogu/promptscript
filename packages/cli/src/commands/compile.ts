@@ -11,14 +11,10 @@ import type {
   TargetEntry,
   TargetConfig,
   Lockfile,
+  MarkerMode,
 } from '@promptscript/core';
-import {
-  collectSkillResourcePaths,
-  ErrorCode,
-  isValidLockfile,
-  maskMarkerTimestamp,
-  PSError,
-} from '@promptscript/core';
+import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
+import { isSameOutput } from '../utils/markers.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
 import { loadEffectiveConfig } from '../config/loader.js';
@@ -440,8 +436,8 @@ async function findOwnedSkillFiles(
 
 /** What decides whether an existing file may be overwritten. */
 interface WriteOwnership {
-  /** Compare byte for byte instead of ignoring the marker time */
-  exactCompare?: boolean;
+  /** Marker mode, which decides how files are compared */
+  markers?: MarkerMode;
   /** Generated files manifest from the previous run */
   manifest?: GeneratedManifest;
 }
@@ -465,13 +461,11 @@ async function writeOutputs(
   // planned path and its write settings.
   const plannedOutputs = [...outputs.values()];
   const skillResources = collectSkillResourcePaths(outputs.keys());
-  // A timestamp marker changes on every run, so such files are compared
-  // without the time in it. Static and missing markers are compared byte for
-  // byte, so switching the marker mode rewrites the old markers.
-  const sameContent = (existing: string, desired: string): boolean =>
-    ownership.exactCompare
-      ? existing === desired
-      : maskMarkerTimestamp(existing) === maskMarkerTimestamp(desired);
+  const sameContent = (output: FormatterOutput, existing: string, desired: string): boolean =>
+    isSameOutput(output, existing, desired, {
+      markers: ownership.markers,
+      resource: skillResources.has(output.path),
+    });
 
   // Resource files carry no marker, so they belong to PromptScript when the
   // skill file next to them does.
@@ -539,7 +533,7 @@ async function writeOutputs(
       if (!existsSync(outputPath)) continue;
       const existingContent = await readFileOrUndefined(outputPath);
       const contentMatches =
-        existingContent !== undefined && sameContent(existingContent, output.content);
+        existingContent !== undefined && sameContent(output, existingContent, output.content);
       if (contentMatches) continue;
       const existingHookOutputOwned =
         existingContent !== undefined &&
@@ -645,7 +639,7 @@ async function writeOutputs(
     // marker time. Rewriting such a file would change nothing else, so it is
     // skipped in every mode, including --force.
     const contentMatches =
-      existingContent !== undefined && sameContent(existingContent, desiredContent);
+      existingContent !== undefined && sameContent(output, existingContent, desiredContent);
 
     if (options.dryRun) {
       // In dry-run mode, show what would happen
@@ -1191,7 +1185,7 @@ async function compileCommandWithResult(
       ? await readGeneratedManifest(effectiveOptions.output)
       : undefined;
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
-      exactCompare: markerMode !== 'timestamp',
+      markers: markerMode,
       ...(previousManifest ? { manifest: previousManifest } : {}),
     });
     // Everything --check finds out of date: files to write, files to remove.

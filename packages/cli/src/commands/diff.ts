@@ -2,13 +2,13 @@ import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { DiffOptions } from '../types.js';
-import type { Logger } from '@promptscript/core';
+import { collectSkillResourcePaths, type Logger } from '@promptscript/core';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { createPager, Pager } from '../output/pager.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
-import { stripMarkers } from '../utils/markers.js';
+import { isSameOutput, stripMarkers, type OutputComparison } from '../utils/markers.js';
 import { resolvePrettierOptions } from '../prettier/loader.js';
 import {
   buildCompilationDiff,
@@ -97,7 +97,8 @@ async function compareOutput(
   output: FormatterOutput,
   outputRoot: string,
   showFull: boolean,
-  pager: Pager
+  pager: Pager,
+  comparison: OutputComparison
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -111,13 +112,10 @@ async function compareOutput(
     return true;
   }
 
-  // File exists - compare content (strip markers to ignore timestamp-only changes)
   const existingContent = await readFile(outputPath, 'utf-8');
-  const existingStripped = stripMarkers(existingContent);
   const plannedContent = getPlannedContent(output, existingContent).content;
-  const newStripped = stripMarkers(plannedContent);
 
-  if (existingStripped === newStripped) {
+  if (isSameOutput(output, existingContent, plannedContent, comparison)) {
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
     return false;
   }
@@ -125,8 +123,12 @@ async function compareOutput(
   pager.write(chalk.yellow(`~ ${outputPath} (modified)`));
   pager.write('');
 
-  const existingLines = existingStripped.split('\n');
-  const newLines = newStripped.split('\n');
+  // Markers are noise in the diff, unless they are all that differs.
+  const stripped = [stripMarkers(existingContent), stripMarkers(plannedContent)] as const;
+  const [before, after] =
+    stripped[0] === stripped[1] ? [existingContent, plannedContent] : stripped;
+  const existingLines = before.split('\n');
+  const newLines = after.split('\n');
   printSimpleDiff(existingLines, newLines, showFull, pager);
   pager.write('');
 
@@ -134,8 +136,8 @@ async function compareOutput(
 }
 
 /**
- * Fail the check for files that `prs diff` and `prs compile` treat as unchanged. Written to
- * stderr, so the JSON report on stdout stays as it is.
+ * Name the files whose only difference is the marker or marker-like text, which the report
+ * cannot show. Written to stderr, so the JSON report on stdout stays as it is.
  */
 function reportMarkerDrift(paths: Set<string>): void {
   if (paths.size === 0) return;
@@ -143,8 +145,8 @@ function reportMarkerDrift(paths: Set<string>): void {
     ConsoleOutput.error(`marker differs: ${path}`);
   }
   ConsoleOutput.error(
-    `${paths.size} file(s) differ in the marker or in marker-like text. Run prs compile. ` +
-      'If the file is still listed, delete it and compile again.'
+    `${paths.size} file(s) differ only in the marker or in marker-like text. Run prs compile. ` +
+      'A file whose marker was removed is not overwritten: delete it or run prs compile --force.'
   );
   process.exitCode = 1;
 }
@@ -336,6 +338,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        markers: config.output?.markers,
         onMarkerDrift: (path) => markerDrift.add(path),
       });
 
@@ -356,8 +359,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const pager = createPager(usePager);
 
     // Compare outputs with existing files
+    const skillResources = collectSkillResourcePaths(finalized.outputs.keys());
     for (const output of finalized.outputs.values()) {
-      const hasChanges = await compareOutput(output, outputRoot, showFull, pager);
+      const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
+        markers: config.output?.markers,
+        resource: skillResources.has(output.path),
+      });
       if (hasChanges) {
         hasDiff = true;
       }

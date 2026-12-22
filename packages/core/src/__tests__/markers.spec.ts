@@ -180,13 +180,21 @@ describe('maskMarkerTimestamp', () => {
     expect(maskMarkerTimestamp(content(older))).not.toBe(maskMarkerTimestamp(current));
   });
 
-  it('reads both path separators in the source as the same', () => {
+  it('keeps the source as written', () => {
     const marker = (source: string): string =>
       `${head}${older} | source: ${source} | target: claude - do not edit -->`;
 
-    expect(maskMarkerTimestamp(marker('.promptscript\\project.prs'))).toBe(
+    expect(maskMarkerTimestamp(marker('.promptscript\\project.prs'))).not.toBe(
       maskMarkerTimestamp(marker('.promptscript/project.prs'))
     );
+  });
+
+  it('cannot be matched by a word written in place of the time', () => {
+    const marker = (stamp: string): string => `${yaml}${stamp} | source: a.prs | target: claude`;
+
+    expect(maskMarkerTimestamp(marker(older))).not.toBe(marker('timestamp'));
+    // A lone surrogate never comes out of reading a UTF-8 file.
+    expect(maskMarkerTimestamp(marker(older))).toContain('\uD800');
   });
 
   it('keeps line endings', () => {
@@ -202,6 +210,29 @@ describe('maskMarkerTimestamp', () => {
     ['marker quoted inside a line', `see ${head}${older} | source: a.prs -->`],
   ])('leaves a %s as it is', (_name, content) => {
     expect(maskMarkerTimestamp(content)).toBe(content);
+  });
+
+  it('masks only the marker of the given header', () => {
+    const marker = (stamp: string, target: string): string =>
+      `${yaml}${stamp} | source: a.prs | target: ${target}`;
+    const header = { source: 'a.prs', target: 'claude' };
+    const content = (stamp: string): string =>
+      `${marker(older, 'claude-code')}\n${marker(stamp, 'claude')}\n`;
+
+    expect(maskMarkerTimestamp(content(older), header)).toBe(
+      maskMarkerTimestamp(content(newer), header)
+    );
+    expect(maskMarkerTimestamp(content(older), header)).toContain(marker(older, 'claude-code'));
+  });
+
+  it('matches the HTML form of the given header', () => {
+    const marker = (stamp: string): string =>
+      `${head}${stamp} | source: a.prs | target: claude - do not edit -->\r\n`;
+    const header = { source: 'a.prs', target: 'claude' };
+
+    expect(maskMarkerTimestamp(marker(older), header)).toBe(
+      maskMarkerTimestamp(marker(newer), header)
+    );
   });
 
   it('masks only the first marker', () => {

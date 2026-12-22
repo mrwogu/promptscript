@@ -1443,7 +1443,7 @@ command = "echo old # promptscript-generated:owned"
       await diffCommand({ format: 'json', check: true });
 
       expect(process.exitCode).toBe(1);
-      expect(JSON.parse(log.mock.calls[0]?.[0] as string)).toMatchObject({ hasChanges: false });
+      expect(JSON.parse(log.mock.calls[0]?.[0] as string)).toMatchObject({ hasChanges: true });
       expect(ConsoleOutput.error).toHaveBeenCalledWith('marker differs: out.md');
       log.mockRestore();
     });
