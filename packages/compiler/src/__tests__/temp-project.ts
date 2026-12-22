@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Compiler } from '../compiler.js';
 
+type CompilerOptions = ConstructorParameters<typeof Compiler>[0];
+
 const directories: string[] = [];
 
 /** Write the files into a new temporary project and return its root. */
@@ -25,10 +27,17 @@ export function removeTempProjects(): void {
 /** A compiler that reads `.promptscript` of the project, with the root as registry. */
 export function createProjectCompiler(
   root: string,
-  formatters: ConstructorParameters<typeof Compiler>[0]['formatters']
+  formatters: CompilerOptions['formatters'],
+  options: Partial<CompilerOptions> = {}
 ): Compiler {
   return new Compiler({
-    resolver: { registryPath: root, projectRoot: root, localPath: join(root, '.promptscript') },
+    ...options,
+    resolver: {
+      registryPath: root,
+      projectRoot: root,
+      localPath: join(root, '.promptscript'),
+      ...options.resolver,
+    },
     formatters,
   });
 }

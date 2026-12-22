@@ -283,6 +283,21 @@ function createValueNodeFromBlockReplacement(replacement: BlockReplacement): Val
     const text = replacement.body.entries.find((entry) => entry.type === 'TextEntry');
     return createValueNode(value, text?.loc ?? replacement.loc);
   }
+  // A literal shaped like a text node keeps its fields, so a written `loc` stays visible.
+  if (content.type === 'ObjectContent' && fallback.type === 'TextValueNode') {
+    return {
+      type: 'ObjectValueNode',
+      fields: replacement.body.entries
+        .filter((entry): entry is FieldEntry => entry.type === 'FieldEntry')
+        .map((entry) => ({
+          type: 'ObjectFieldNode' as const,
+          name: entry.name,
+          value: deepClone(entry.value),
+          loc: deepClone(entry.loc),
+        })),
+      loc: replacement.loc,
+    };
+  }
   if (fallback.type === 'ArrayValueNode') {
     const entries = replacement.body.entries.filter((entry) => entry.type === 'ListEntry');
     return {

@@ -1,5 +1,6 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import type { TextContent } from '../types/index.js';
+import { isSourceLocation } from './source-location.js';
 
 /**
  * Keys a merge refuses. Assigning `__proto__` sets the prototype of the merged object
@@ -80,7 +81,11 @@ function mergeObjects(
   // Spread copies own properties only; every key that can reach it is checked above.
   const result: Record<string, unknown> = { ...parent };
 
+  // The position of a text node is not a field an author can set.
+  const keepsPosition = isTextContent(parent) && isSourceLocation(parent.loc);
+
   for (const key of Object.keys(child)) {
+    if (key === 'loc' && keepsPosition) continue;
     const childVal = child[key];
 
     // Skip undefined child values

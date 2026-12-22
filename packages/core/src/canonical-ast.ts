@@ -44,7 +44,10 @@ import type {
 } from './types/index.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone } from './utils/index.js';
+import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
+
+export { isSourceLocation };
 
 /**
  * Content type of a legacy block projection. It is part of the compatibility
@@ -86,21 +89,6 @@ function deepFreeze<T>(value: T): DeepReadonly<T> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Whether a value has the fields of a source location.
- *
- * @internal Used by the validator walker.
- */
-export function isSourceLocation(value: unknown): value is SourceLocation {
-  return (
-    isRecord(value) &&
-    typeof value['file'] === 'string' &&
-    typeof value['line'] === 'number' &&
-    typeof value['column'] === 'number' &&
-    (value['offset'] === undefined || typeof value['offset'] === 'number')
-  );
 }
 
 /**

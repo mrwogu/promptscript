@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hasWrittenLocField, isSourceLocation, reconcileValueNode } from '../canonical-ast.js';
 import type { SourceLocation, ValueNode } from '../types/index.js';
+import { deepMerge } from '../utils/merge.js';
 
 const at = (line: number): SourceLocation => ({ file: 'a.prs', line, column: 1 });
 
@@ -37,5 +38,19 @@ describe('a loc key of a text content value', () => {
   it('accepts only the fields of a source location', () => {
     expect(isSourceLocation(at(1))).toBe(true);
     expect(isSourceLocation({ file: 'a.prs', line: '1', column: 1 })).toBe(false);
+  });
+});
+
+describe('merging a loc key into a text value', () => {
+  const text = { type: 'TextContent', value: 'text', loc: at(2) };
+
+  it('keeps the position of the text', () => {
+    expect(deepMerge({ a: text }, { a: { loc: at(9) } as never }).a.loc).toEqual(at(2));
+  });
+
+  it('merges the loc of any other object', () => {
+    const merged = deepMerge({ a: { type: 'x', loc: at(2) } }, { a: { loc: at(9) } as never });
+
+    expect(merged.a.loc).toEqual(at(9));
   });
 });
