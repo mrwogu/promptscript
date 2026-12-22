@@ -629,6 +629,10 @@ function findInsertionPoint(lines: string[]): number {
   const braceDelta = (line: string): number => {
     let depth = 0;
     for (let index = 0; index < line.length; index++) {
+      if (inTripleString && line.startsWith(String.raw`\"""`, index)) {
+        index += 3;
+        continue;
+      }
       if (!inString && line.slice(index, index + 3) === '"""') {
         inTripleString = !inTripleString;
         index += 2;

@@ -55,6 +55,19 @@ describe('fixSyntaxVersion', () => {
     expect(result).toContain('The syntax: \\"1.0.0\\" is the old format');
   });
 
+  it('should not close a text block at an escaped delimiter', () => {
+    const content = `@meta {
+  id: "test"
+  note: """
+  Use \\""" here }
+  """
+  syntax: "1.0.0"
+}
+`;
+    const result = fixSyntaxVersion(content, '1.0.0', '1.1.0');
+    expect(result).toContain('syntax: "1.1.0"');
+  });
+
   it('should return null when no @meta block', () => {
     const content = `@identity { "test" }`;
     const result = fixSyntaxVersion(content, '1.0.0', '1.1.0');

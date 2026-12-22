@@ -30,10 +30,14 @@ export const LineComment = createToken({
 // Text Blocks (greedy - must be before other tokens)
 // ============================================================
 
-/** @internal */
+/**
+ * `\\"""` inside the block stands for `"""` and does not close it.
+ *
+ * @internal
+ */
 export const TextBlock = createToken({
   name: 'TextBlock',
-  pattern: /"""[\s\S]*?"""/,
+  pattern: /"""(?:\\"""|[\s\S])*?"""/,
   line_breaks: true,
 });
 

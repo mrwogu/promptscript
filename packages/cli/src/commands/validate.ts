@@ -217,7 +217,9 @@ export function fixSyntaxVersion(
       continue;
     }
     if (inTextBlock) {
-      if (content.startsWith('"""', index)) {
+      if (content.startsWith(String.raw`\"""`, index)) {
+        index += 3;
+      } else if (content.startsWith('"""', index)) {
         inTextBlock = false;
         index += 2;
       }

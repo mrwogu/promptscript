@@ -1049,6 +1049,32 @@ describe('skillsAddCommand', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
+  it('should not close a text block at an escaped delimiter', async () => {
+    mockExistsSync.mockImplementation((p: string) => p.includes('entry.prs'));
+    mockReadFile.mockResolvedValue(
+      [
+        '@meta {',
+        '  id: "test"',
+        '  note: """',
+        '  Use \\""" here }',
+        '  """',
+        '}',
+        '',
+        '@identity {',
+        '  role: "dev"',
+        '}',
+      ].join('\n')
+    );
+
+    await skillsAddCommand('github.com/org/repo/SKILL.md', { file: 'entry.prs' });
+
+    const prsWriteCall = (mockWriteFile.mock.calls as unknown[][]).find((call) =>
+      String(call[0]).includes('entry.prs')
+    );
+    const lines = String(prsWriteCall![1]).split('\n');
+    expect(lines.indexOf('@use github.com/org/repo/SKILL.md')).toBe(6);
+  });
+
   it('should insert @use after last header directive', async () => {
     mockExistsSync.mockImplementation((p: string) => {
       if (p.includes('entry.prs')) return true;

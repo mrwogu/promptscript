@@ -167,6 +167,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       // Environment variables inside multiline strings
       [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],
       [/[^"{$`\\]+/, 'string'],
+      [/\\"""/, 'string.escape'],
       [/\\/, 'string'],
       [/\$(?!\{)/, 'string'],
       [/\{(?!\{)/, 'string'],

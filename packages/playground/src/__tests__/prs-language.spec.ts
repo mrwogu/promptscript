@@ -116,6 +116,15 @@ describe('prs-language', () => {
       expect(Array.isArray(tokenizer.multilineString)).toBe(true);
     });
 
+    it('should not end a multiline string at an escaped delimiter', () => {
+      const rules = prsLanguageDefinition.tokenizer.multilineString as unknown[];
+      const match = rules
+        .map((rule) => (Array.isArray(rule) ? (rule as unknown[]) : []))
+        .find(([pattern]) => pattern instanceof RegExp && pattern.exec('\\"""')?.index === 0);
+
+      expect(match?.[1]).toBe('string.escape');
+    });
+
     it('should compile as a Monarch grammar', async () => {
       const { compile } =
         await import('monaco-editor/editor/standalone/common/monarch/monarchCompile.js');
