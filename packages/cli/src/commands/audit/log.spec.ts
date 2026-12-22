@@ -230,8 +230,10 @@ function dated(root: string, ...args: string[]): void {
         env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
       }
     );
-  } catch {
-    // A merge with a conflict stops here; the test resolves it and commits.
+  } catch (error) {
+    // Git exits 1 on a conflict; the test resolves it and commits.
+    const status = (error as { status?: number | null }).status;
+    if (status !== 1) throw error;
   }
 }
 
