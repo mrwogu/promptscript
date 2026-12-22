@@ -321,3 +321,11 @@ export function getWebUrl(url: string): string {
 
   return `https://${parsed.host}/${parsed.owner}/${parsed.repo}`;
 }
+
+/**
+ * A URL without the user name and password, for messages. A password may hold a
+ * raw `@`, so everything up to the last one before the path is removed.
+ */
+export function redactUrl(url: string): string {
+  return url.replace(/\/\/[^/?#]*@/, '//');
+}

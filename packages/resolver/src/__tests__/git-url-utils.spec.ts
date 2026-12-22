@@ -8,6 +8,7 @@ import {
   parseVersionedPath,
   isKnownGitHost,
   getWebUrl,
+  redactUrl,
 } from '../git-url-utils.js';
 
 describe('git-url-utils', () => {
@@ -270,5 +271,16 @@ describe('git-url-utils', () => {
     it('should return original for invalid URLs', () => {
       expect(getWebUrl('not-a-url')).toBe('not-a-url');
     });
+  });
+});
+
+describe('redactUrl', () => {
+  it.each([
+    ['https://bot:dummy@host.example/r', 'https://host.example/r'],
+    ['https://bot:du@mmy@host.example/r', 'https://host.example/r'],
+    ['https://host.example/a@b', 'https://host.example/a@b'],
+    ['git@host.example:org/r', 'git@host.example:org/r'],
+  ])('redacts %s', (url, expected) => {
+    expect(redactUrl(url)).toBe(expected);
   });
 });

@@ -45,6 +45,7 @@ export {
   GitRegistry,
   createGitRegistry,
   validateRemoteAccess,
+  warnFallbackUsed,
   isSemverRange,
   versionSatisfiesRange,
   GitCloneError,

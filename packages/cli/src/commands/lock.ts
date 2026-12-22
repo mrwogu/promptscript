@@ -13,6 +13,7 @@ import {
   isSemverRange,
   normalizeGitUrl,
   validateRemoteAccess,
+  warnFallbackUsed,
   versionSatisfiesRange,
   type GitAuthOptions,
 } from '@promptscript/resolver';
@@ -310,6 +311,7 @@ export async function resolveRemoteDependency(
         throw new Error(validation.error ?? `Could not resolve a commit for ${repoUrl}`);
       }
 
+      if (candidate !== repoUrl) warnFallbackUsed(repoUrl, candidate);
       return {
         version: resolvedVersion,
         commit: validation.headCommit,

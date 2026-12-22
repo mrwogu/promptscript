@@ -15,6 +15,7 @@ const {
   mockGetCommitHash,
   mockCreateRegistryOptions,
   mockValidateRemoteAccess,
+  mockWarnFallbackUsed,
   mockGenerateLockfileReferences,
   mockResolveRegistryPath,
 } = vi.hoisted(() => {
@@ -39,6 +40,7 @@ const {
   const mockGetCommitHash = vi.fn();
   const mockCreateRegistryOptions = vi.fn();
   const mockValidateRemoteAccess = vi.fn();
+  const mockWarnFallbackUsed = vi.fn();
   const mockGenerateLockfileReferences = vi.fn().mockResolvedValue({});
   const mockResolveRegistryPath = vi.fn().mockResolvedValue({
     path: '/registry',
@@ -60,6 +62,7 @@ const {
     mockGetCommitHash,
     mockCreateRegistryOptions,
     mockValidateRemoteAccess,
+    mockWarnFallbackUsed,
     mockGenerateLockfileReferences,
     mockResolveRegistryPath,
   };
@@ -104,6 +107,7 @@ vi.mock('@promptscript/resolver', () => ({
     url.endsWith('.git') || url.startsWith('file:') || url.startsWith('git@') ? url : `${url}.git`
   ),
   validateRemoteAccess: mockValidateRemoteAccess,
+  warnFallbackUsed: mockWarnFallbackUsed,
   isSemverRange: vi.fn((range: string) => /^(?:v?\d|\^|~|[<>=]|[*xX])/.test(range)),
   versionSatisfiesRange: vi.fn(
     (version: string, range: string) => version.replace(/^v/, '') === range.replace(/^[v^~]/, '')
@@ -838,6 +842,10 @@ describe('lockCommand', () => {
 
     await lockCommand({});
 
+    expect(mockWarnFallbackUsed).toHaveBeenCalledWith(
+      'https://github.com/company/base.git',
+      'git@github.com:company/base.git'
+    );
     expect(mockWriteFile).toHaveBeenCalled();
     expect(mockValidateRemoteAccess).toHaveBeenLastCalledWith(
       'git@github.com:company/base.git',

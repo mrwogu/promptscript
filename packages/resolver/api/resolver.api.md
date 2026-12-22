@@ -768,4 +768,7 @@ export function versionSatisfiesRange(version: string, range: string): boolean;
 // @internal
 export const VIRTUAL_LOC: SourceLocation;
 
+// @public
+export function warnFallbackUsed(url: string, fallbackUrl: string): void;
+
 ```

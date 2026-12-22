@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SimpleGit } from 'simple-git';
-import { GitRegistry } from '../git-registry.js';
+import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
 
 const TOKEN = 'dummy-token';
 const HEADER = `Authorization: Basic ${Buffer.from(`${TOKEN}:`).toString('base64')}`;
@@ -70,6 +70,8 @@ describe('GitRegistry token scope', () => {
   let primarySeen: Seen[];
   let otherSeen: Seen[];
   let primaryStatus: number;
+  let primaryNeedsDotGit: boolean;
+  let warn: ReturnType<typeof vi.spyOn>;
 
   const registry = (url: string, extra: { fallbackUrl?: string } = {}): GitRegistry =>
     new GitRegistry({ url, cacheDir, auth: { type: 'token', token: TOKEN }, ...extra });
@@ -85,12 +87,19 @@ describe('GitRegistry token scope', () => {
     git('-C', 'work', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-m', 'a');
     git('-C', 'work', 'tag', 'v1.0.0');
     git('clone', '--bare', 'work', 'repo.git');
+    git('clone', '--bare', 'work', 'group/sub/repo.git');
 
     primary = createServer((request, response) => {
       primarySeen.push({
         method: request.method ?? '',
         authorization: request.headers.authorization,
       });
+      const path = request.url ?? '';
+      if (primaryNeedsDotGit && !path.includes('.git/')) {
+        response.writeHead(301, { location: path.replace('/info/refs', '.git/info/refs') });
+        response.end();
+        return;
+      }
       if (primaryStatus === 200) {
         serveGit(root, request, response);
         return;
@@ -125,10 +134,13 @@ describe('GitRegistry token scope', () => {
     primarySeen = [];
     otherSeen = [];
     primaryStatus = 200;
+    primaryNeedsDotGit = false;
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it('sends the token to the registry', async () => {
@@ -183,14 +195,134 @@ describe('GitRegistry token scope', () => {
     expect(error?.message).not.toContain('dummy-secret');
   });
 
-  it('tries the fallback URL on a 401, without the token on the other host', async () => {
+  it.each([
+    ['without a user name', ''],
+    ['with a user name, so Git asks for the password', 'bot@'],
+    ['with a password', 'bot:dummy-secret@'],
+  ])('tries the fallback URL on a 401 %s and says so', async (_name, userInfo) => {
     primaryStatus = 401;
-    const git = registry(`${primaryUrl}/repo.git`, { fallbackUrl: `${otherUrl}/repo.git` });
+    const url = `${primaryUrl.replace('//', `//${userInfo}`)}/repo.git`;
+    const fallbackUrl = `${otherUrl}/repo.git`;
 
-    await expect(git.fetch('a.prs')).resolves.toBe('content');
+    await expect(registry(url, { fallbackUrl }).fetch('a.prs')).resolves.toBe('content');
 
     expect(otherSeen.length).toBeGreaterThan(0);
     expect(otherSeen.every((seen) => seen.authorization === undefined)).toBe(true);
+    expect(warn.mock.calls).toEqual([
+      [`Warning: access to ${primaryUrl}/repo.git failed, using fallback ${fallbackUrl}.`],
+    ]);
+  });
+
+  it.each<[string, (git: GitRegistry) => Promise<unknown>]>([
+    [
+      'cloneAtTag',
+      (git) =>
+        git.cloneAtTag(
+          `${primaryUrl}/repo.git`,
+          'v1.0.0',
+          join(cacheDir, 'tag'),
+          `${otherUrl}/repo.git`
+        ),
+    ],
+    [
+      'cloneSparse',
+      (git) =>
+        git.cloneSparse(
+          `${primaryUrl}/repo.git`,
+          'main',
+          join(cacheDir, 'sparse'),
+          'x',
+          `${otherUrl}/repo.git`
+        ),
+    ],
+  ])('says that %s used the fallback URL', async (_name, run) => {
+    primaryStatus = 401;
+
+    await run(registry(`${primaryUrl}/repo.git`));
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('using fallback'));
+  });
+
+  it.each(['', 'bot@'])('calls a 401 for "%s" an authentication failure', async (userInfo) => {
+    primaryStatus = 401;
+
+    const result = await validateRemoteAccess(
+      `${primaryUrl.replace('//', `//${userInfo}`)}/repo.git`
+    );
+
+    expect(result.error).toContain('Authentication failed for');
+  });
+
+  it('emits no process warning for a URL with credentials', async () => {
+    const emit = vi.spyOn(process, 'emitWarning');
+
+    await registry(`${primaryUrl.replace('//', '//quiet:dummy-secret@')}/repo.git`).fetch('a.prs');
+
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, (git: GitRegistry) => Promise<unknown>]>([
+    ['exists', (git) => git.exists('a.prs')],
+    ['list', (git) => git.list('.')],
+  ])('does not hide the redirect error in %s', async (_name, run) => {
+    primaryStatus = 302;
+
+    await expect(run(registry(`${primaryUrl}/repo.git`))).rejects.toThrow(
+      'answers with a redirect (HTTP 302)'
+    );
+  });
+
+  describe.each(['repo', 'group/sub/repo'])('a redirect of /%s to the .git URL', (path) => {
+    let url: string;
+
+    beforeEach(() => {
+      primaryNeedsDotGit = true;
+      url = `${primaryUrl}/${path}`;
+    });
+
+    it.each<[string, (git: GitRegistry) => Promise<unknown>]>([
+      ['fetch', (git) => git.fetch('a.prs')],
+      ['listTags', (git) => git.listTags(url)],
+      ['cloneAtTag', (git) => git.cloneAtTag(url, 'v1.0.0', join(cacheDir, 'tag'))],
+      ['cloneSparse', (git) => git.cloneSparse(url, 'main', join(cacheDir, 'sparse'), 'x')],
+    ])('is retried on the same host by %s', async (_name, run) => {
+      await run(registry(url));
+
+      expect(otherSeen).toEqual([]);
+      expect(primarySeen.at(-1)?.authorization).toBeDefined();
+    });
+
+    it('still reports a missing ref of the .git URL', async () => {
+      const run = registry(url).cloneAtTag(url, 'v9.9.9', join(cacheDir, 'tag'));
+
+      await expect(run).rejects.toThrow('Git ref not found');
+    });
+
+    it('checks out a ref that is not a branch', async () => {
+      const commit = execFileSync('git', ['-C', join(root, 'work'), 'rev-parse', 'HEAD'])
+        .toString()
+        .trim();
+
+      await expect(registry(url).fetch('a.prs')).resolves.toBe('content');
+      await expect(
+        new GitRegistry({
+          url,
+          ref: commit,
+          cacheDir,
+          auth: { type: 'token', token: TOKEN },
+        }).fetch('a.prs')
+      ).resolves.toBe('content');
+    });
+  });
+
+  it('reports the redirect when the .git URL does not exist', async () => {
+    primaryNeedsDotGit = true;
+    const url = `${primaryUrl}/missing`;
+
+    await expect(registry(url).listTags(url)).rejects.toThrow(
+      `${url} answers with a redirect (HTTP 301)`
+    );
   });
 
   /** The `http.extraHeader` Git itself picks for a request to `requestUrl`. */
@@ -209,6 +341,8 @@ describe('GitRegistry token scope', () => {
     ['https://git.example/org/repo.git', 'https://git.example/org/repo.git/info/refs'],
     ['https://git.example/group/sub/repo', 'https://git.example/group/sub/repo/info/refs'],
     ['git@git.example:org/repo', 'https://git.example/org/repo.git/info/refs'],
+    ['https://git.example/group/sub/repo', 'https://git.example/group/sub/repo.git/info/refs'],
+    ['https://git.example/group/sub/repo/', 'https://git.example/group/sub/repo.git/info/refs'],
   ])('sets the header of %s for %s', async (registryUrl, requestUrl) => {
     await expect(headerFor(registryUrl, requestUrl)).resolves.toBe(HEADER);
   });
