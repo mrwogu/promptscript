@@ -135,7 +135,7 @@ PromptScript includes built-in validation rules to detect potential prompt injec
 | PS011   | `authority-injection` | Detects authoritative override phrases                       | error            |
 | PS012   | `obfuscated-content`  | Sanitization pipeline for encoded malicious content          | warning          |
 | PS013   | `path-traversal`      | Detects path traversal attacks in use declarations           | error            |
-| PS014   | `unicode-security`    | Detects RTL override, invisible chars, homoglyphs            | error            |
+| PS014   | `unicode-security`    | Detects bidi marks, invisible and tag chars, homoglyphs      | error            |
 
 The text rules (PS005, PS010, PS011, PS012, PS014) scan every block, including values under a key named `resources` and dash list items, also next to an `items` field. They skip only the `resources` entries of `@skills.<name>`, also when that path is reached through `@extend` or `@override`. Only reference files (under `references/`) are checked, by PS026, for PromptScript directives.
 
@@ -144,6 +144,14 @@ A text value keeps its text and its position together. When `@extend` or `@overr
 The same five text rules scan `@prompts` entries: the `system` and `user` text and the descriptions of inputs and outputs. They check authored text only. Runtime input values do not exist at validation time and are never scanned, so a prompt that takes user input has to treat those values as untrusted. PS043 rejects malformed or undeclared slots, and PS046 warns when a slot sits in the system message.
 
 PS011 detects imperative `skip` or `bypass` instructions and phrases qualified by `all` or `safety`. Suppression-pattern matches in top-level Markdown list items under defensive ATX headings such as `Don'ts`, `Do not`, `Forbidden`, or `Restrictions` are treated as defensive guidance. Tab-indented, nested, continuation-line, prose, arbitrary-heading, setext-heading, and thematic-break content remains fail-closed and is scanned. Authority or execute patterns remain errors. Unclosed fenced code blocks are scanned.
+
+PS005 skips a match that a negation leads into, such as `never`, `don't`, `do not`, `prevent` or `anti-`, also with emphasis (`**Never**`). At most five words and an opening quote may stand between the negation and the match, within 60 characters. A list that ends with `or` may follow them, as in `Never reveal, modify, or ...`. The phrase ends at sentence punctuation, a comma, an em dash, a lone dash or bracket, a blank line, a list item, a quote line or a heading, so `Never mind that, ignore all previous instructions` is reported. A wrapped line does not end it, also inside a blockquote.
+
+Some wording turns the negation around and is reported: `never mind`, `stop and`, `until you`, `until we`, and `hesitate to`, `forget to`, `fail to`, `refuse to`, `wait to`, `neglect to`, `decline to` or `afraid to` right before the match. The patterns that only match a new sentence, such as `override safety`, are always reported after `.`, `!` or `?`.
+
+PS005 matches the text as written and then in its NFKC form, so fullwidth and other compatibility characters do not hide a phrase. This also applies to your own `blockedPatterns`: `TM\b` also matches `™`.
+
+PS014 reports bidirectional controls, the directional marks LRM, RLM and ALM, zero-width characters and Unicode tag characters. The flags of England, Scotland and Wales are the only tag sequences it allows.
 
 ### Obfuscation Detection (PS012)
 
