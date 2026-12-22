@@ -128,7 +128,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
 
       // Strings
       // Four or more quotes alone at the end of a line. A multiple of three is empty blocks.
-      [/(?!(?:""")+(?!"))"{4,}(?=\s*$)/, 'string', '@fencedString.$0'],
+      [/(?<!")(?:""")+""?(?=\s*$)/, 'string', '@fencedString.$0'],
       [/"""/, 'string', '@multilineString'],
       [/"([^"\\]|\\.)*$/, 'string.invalid'],
       [/"/, 'string', '@string'],

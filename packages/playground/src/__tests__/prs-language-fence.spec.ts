@@ -18,42 +18,44 @@ function rulesOf(state: string): MonarchRule[] {
   );
 }
 
+function guardedAction(action: Guarded | string, group?: string, parameter?: string): Guarded {
+  const plain = typeof action === 'string' ? { token: action } : action;
+  if (!plain.cases) return plain;
+  const same = group === parameter ? plain.cases['$1==$S2'] : undefined;
+  const chosen = same ?? plain.cases['@default']!;
+  return typeof chosen === 'string' ? { token: chosen } : chosen;
+}
+
+/** Apply the first rule of the current state that matches; returns the length consumed. */
+function step(stack: string[], line: string, position: number): number {
+  const escapes = (prsLanguageDefinition['escapes'] as RegExp).source;
+  const [name, parameter] = stack.at(-1)!.split('.');
+  for (const [pattern, action, shorthand] of rulesOf(name!)) {
+    if (pattern.source.startsWith('^') && position > 0) continue;
+    const source = pattern.source.replace(/^\^/, '').replace('@escapes', escapes);
+    const match = new RegExp(`^(?:${source})`).exec(line.slice(position));
+    if (!match?.[0]) continue;
+    const next = guardedAction(action, match[1], parameter).next ?? shorthand;
+    if (next === '@pop') stack.pop();
+    else if (next?.startsWith('@')) {
+      stack.push(next.slice(1).replace(/\$(\d)/, (_, group: string) => match[Number(group)]!));
+    }
+    return match[0].length;
+  }
+  return 1;
+}
+
 /**
  * Step the Monarch tokenizer over lines, with parameterized states such as
  * `fencedString.""""` and the `$1==$S2` case guard. Returns the state after
  * every line.
  */
 function statesAfter(lines: string[]): string[] {
-  const escapes = (prsLanguageDefinition['escapes'] as RegExp).source;
   const stack = ['root'];
   return lines.map((line) => {
     let position = 0;
-    while (position < line.length) {
-      const state = stack[stack.length - 1]!;
-      const [name, parameter] = state.split('.');
-      let advanced = false;
-      for (const [pattern, action, shorthand] of rulesOf(name!)) {
-        if (pattern.source.startsWith('^') && position > 0) continue;
-        const source = pattern.source.replace(/^\^/, '').replace('@escapes', escapes);
-        const match = new RegExp(`^(?:${source})`).exec(line.slice(position));
-        if (!match || match[0].length === 0) continue;
-        let chosen = typeof action === 'string' ? { token: action } : action;
-        if (chosen.cases) {
-          const guarded = match[1] === parameter ? chosen.cases['$1==$S2'] : undefined;
-          chosen = (guarded ?? chosen.cases['@default']) as Guarded;
-          if (typeof chosen === 'string') chosen = { token: chosen };
-        }
-        const next = chosen.next ?? shorthand;
-        if (next === '@pop') stack.pop();
-        else if (next?.startsWith('@'))
-          stack.push(next.slice(1).replace(/\$(\d)/, (_, group: string) => match[Number(group)]!));
-        position += match[0].length;
-        advanced = true;
-        break;
-      }
-      if (!advanced) position++;
-    }
-    return stack[stack.length - 1]!;
+    while (position < line.length) position += step(stack, line, position);
+    return stack.at(-1)!;
   });
 }
 
