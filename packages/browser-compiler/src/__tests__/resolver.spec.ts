@@ -879,6 +879,11 @@ ${extension}`,
         `@standards { a: { value: "X", ${written} } }\n@extend standards.a { type: "TextContent" }`,
       ],
       [
+        'a type and a loc added later',
+        ['a'],
+        `@standards { a: { value: "X" } }\n@extend standards.a { type: "TextContent" ${written} }`,
+      ],
+      [
         'a loc added later',
         ['a'],
         `@standards { a: { type: "TextContent", value: "X" } }\n@extend standards.a { ${written} }`,
@@ -905,7 +910,7 @@ ${extension}`,
       }
     );
 
-    it('should move a text value when a deeper path replaces its text', async () => {
+    it('should keep a text value when a deeper path writes fields into its text', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
 @standards {
@@ -921,7 +926,7 @@ plain
 
       expect(result.errors).toEqual([]);
       expect(result.ast?.blocks[0]?.content).toMatchObject({
-        properties: { a: { value: { extra: 'new' }, loc: { line: 7 } } },
+        properties: { a: { value: 'plain', loc: { line: 4 } } },
       });
     });
 

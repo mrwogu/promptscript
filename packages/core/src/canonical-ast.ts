@@ -92,18 +92,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Whether the object has a `loc` key from a file. A node built from a TextContent value gives
- * `type` and `loc` one position, keys written in a file each have their own.
+ * Whether a text shaped object has parts written in a file. A node built from a text
+ * value alone gives `type`, `value` and `loc` one position.
  *
  * @internal Used by the validator walker.
  */
 export function hasWrittenLocField(node: ValueNode | undefined): boolean {
   if (node?.type !== 'ObjectValueNode') return false;
-  const type = node.fields.find((field) => field.name === 'type')?.loc;
-  const written = node.fields.find((field) => field.name === 'loc')?.loc;
-  // A node built from a value has both keys or neither.
-  if (!type || !written) return type !== written;
-  return type.file !== written.file || type.line !== written.line || type.column !== written.column;
+  const positions = ['type', 'value', 'loc'].map((name) => {
+    const loc = node.fields.find((field) => field.name === name)?.loc;
+    return loc && `${loc.file}:${loc.line}:${loc.column}`;
+  });
+  return new Set(positions).size > 1;
+}
+
+/** Whether the object node already holds a part of the text value in a key of its own. */
+function holdsTextParts(node: ObjectValueNode, text: string): boolean {
+  return node.fields.some(
+    ({ name, value }) =>
+      name === 'loc' ||
+      (value.type === 'ScalarValueNode' &&
+        ((name === 'type' && value.value === 'TextContent') ||
+          (name === 'value' && value.value === text)))
+  );
 }
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
@@ -475,7 +486,7 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
   if (
     node.type === 'ObjectValueNode' &&
     isRecord(value) &&
-    (!isTextContent(value) || hasWrittenLocField(node)) &&
+    (!isTextContent(value) || holdsTextParts(node, value.value)) &&
     !isTemplateExpression(value) &&
     !isTypeExpression(value)
   ) {

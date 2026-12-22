@@ -388,6 +388,11 @@ describe('text rule locations through the parser and resolver', () => {
           `@standards { a: { value: "${PHRASE}", ${loc} } }\n@extend standards.a { type: "TextContent" }`,
       ],
       [
+        'a type and a loc added later',
+        (loc: string) =>
+          `@standards { a: { value: "${PHRASE}" } }\n@extend standards.a { type: "TextContent" ${loc} }`,
+      ],
+      [
         'a loc added later',
         (loc: string) =>
           `@standards { a: { type: "TextContent", value: "${PHRASE}" } }\n@extend standards.a { ${loc} }`,

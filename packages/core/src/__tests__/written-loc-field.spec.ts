@@ -5,42 +5,41 @@ import { deepMerge } from '../utils/merge.js';
 
 const at = (line: number): SourceLocation => ({ file: 'a.prs', line, column: 1 });
 
-function textLiteral(locLine: number): ValueNode {
-  const field = (name: string, line: number) => ({
-    type: 'ObjectFieldNode' as const,
-    name,
-    value: { type: 'ScalarValueNode' as const, value: name, loc: at(line) },
-    loc: at(line),
-  });
-  return { type: 'ObjectValueNode', fields: [field('type', 1), field('loc', locLine)], loc: at(1) };
+function shaped(fields: Record<string, number>): ValueNode {
+  return {
+    type: 'ObjectValueNode',
+    fields: Object.entries(fields).map(([name, line]) => ({
+      type: 'ObjectFieldNode' as const,
+      name,
+      value: {
+        type: 'ScalarValueNode' as const,
+        value: name === 'type' ? 'TextContent' : name,
+        loc: at(line),
+      },
+      loc: at(line),
+    })),
+    loc: at(1),
+  };
 }
 
-describe('a loc key of a text content value', () => {
-  const value = { type: 'TextContent', value: 'text', loc: { ...at(9) } };
+describe('a text shaped object', () => {
+  const value = { type: 'TextContent', value: 'value', loc: { ...at(9) } };
 
-  it('is recognized when it has its own position', () => {
-    expect(hasWrittenLocField(textLiteral(2))).toBe(true);
-    expect(hasWrittenLocField(textLiteral(1))).toBe(false);
+  it('is written when its parts do not share one position', () => {
+    expect(hasWrittenLocField(shaped({ type: 1, value: 1, loc: 2 }))).toBe(true);
+    expect(hasWrittenLocField(shaped({ value: 2, type: 1, loc: 1 }))).toBe(true);
+    expect(hasWrittenLocField(shaped({ type: 1 }))).toBe(true);
+    expect(hasWrittenLocField(shaped({ type: 1, value: 1, loc: 1 }))).toBe(false);
+    expect(hasWrittenLocField(shaped({}))).toBe(false);
     expect(hasWrittenLocField(undefined)).toBe(false);
   });
 
-  it('needs a type or a loc key', () => {
-    const empty: ValueNode = { type: 'ObjectValueNode', fields: [], loc: at(1) };
-
-    expect(hasWrittenLocField(empty)).toBe(false);
+  it.each([['value'], ['type'], ['loc']])('stays an object when it holds its own %s', (name) => {
+    expect(reconcileValueNode(shaped({ [name]: 2 }), value).type).toBe('ObjectValueNode');
   });
 
-  it('takes a node with only one of the two keys as written', () => {
-    const node = textLiteral(1) as ValueNode & { type: 'ObjectValueNode' };
-
-    for (const field of node.fields) {
-      expect(hasWrittenLocField({ ...node, fields: [field] })).toBe(true);
-    }
-  });
-
-  it('keeps the object node when the key was written', () => {
-    expect(reconcileValueNode(textLiteral(2), value).type).toBe('ObjectValueNode');
-    expect(reconcileValueNode(textLiteral(1), value).type).toBe('TextValueNode');
+  it('becomes a text node when new text replaces an object', () => {
+    expect(reconcileValueNode(shaped({ other: 2 }), value).type).toBe('TextValueNode');
   });
 
   it('accepts only the fields of a source location', () => {
@@ -70,6 +69,16 @@ describe('merging new text into a text value', () => {
 
   it('moves the node to where the new text was written', () => {
     expect(merge({ value: 'new' })).toEqual({ ...text, value: 'new', loc: at(9) });
+  });
+
+  it('keeps the text when something else is written as its value', () => {
+    expect(merge({ value: { other: 'x' } })).toEqual(text);
+  });
+
+  it('keeps a text block written as the value, with its own position', () => {
+    const block = { type: 'TextContent', value: 'new', loc: at(5) };
+
+    expect(merge({ value: block })).toEqual({ ...text, value: block });
   });
 
   it('ignores a written type', () => {

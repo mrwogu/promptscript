@@ -63,6 +63,11 @@ describe('an object shaped like a text value', () => {
       `@standards { a: { value: "X", ${written} } }\n@extend standards.a { type: "TextContent" }`,
     ],
     [
+      'a type and a loc added later',
+      ['a'],
+      `@standards { a: { value: "X" } }\n@extend standards.a { type: "TextContent" ${written} }`,
+    ],
+    [
       'a loc added later',
       ['a'],
       `@standards { a: { type: "TextContent", value: "X" } }\n@extend standards.a { ${written} }`,

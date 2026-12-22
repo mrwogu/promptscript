@@ -104,6 +104,11 @@ function isTextNode(value: unknown): value is TextContent {
   return isTextContent(value) && isSourceLocation(value.loc);
 }
 
+/** A text node and nothing more, as the parser builds one. */
+function isTextBlock(value: unknown): boolean {
+  return isTextNode(value) && typeof value.value === 'string' && Object.keys(value).length === 3;
+}
+
 /**
  * Whether `key` is a field of a text node that an author cannot set.
  * The text and its position belong together.
@@ -116,7 +121,7 @@ export function isFixedTextField(target: unknown, key: string): boolean {
 
 /**
  * Keep the text and its position together: a text node whose text changed moves to
- * the place where the new text was written.
+ * the place where the new text was written, and its value stays text.
  *
  * @internal Shared by the merges of the resolvers.
  */
@@ -125,9 +130,13 @@ export function repositionText<T extends object>(
   after: T,
   source: SourceLocation | undefined
 ): T {
-  if (!source || !isTextNode(before)) return after;
-  const changed = (after as { value?: unknown }).value !== before.value;
-  return changed ? { ...after, loc: source } : after;
+  if (!isTextNode(before)) return after;
+  const { value } = after as { value?: unknown };
+  // A text block written as the value brings its own position.
+  if (isTextBlock(value)) return after;
+  // A text node holds text, so anything else leaves the text as it was.
+  if (typeof value !== 'string') return { ...after, value: before.value };
+  return source && value !== before.value ? { ...after, loc: source } : after;
 }
 
 /**
