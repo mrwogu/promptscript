@@ -388,3 +388,14 @@ describe('credentials of an ssh URL and of a host without a dot', () => {
     expect(cacheIdentity('bot:pwsecret@gitlab/org/r').url).toBe('gitlab/org/r');
   });
 });
+
+describe('getCacheKey of a URL that is not parsed', () => {
+  it.each([
+    'file:///srv/repo.git',
+    'ssh://git@host.example/org/r',
+    'https://gitlab.com/group/sub/r.git',
+  ])('gives each ref of %s its own key', (url) => {
+    expect(getCacheKey(url, 'v1.0.0')).not.toBe(getCacheKey(url, 'v1.1.0'));
+    expect(getCacheKey(url, 'feature/x')).not.toContain('/');
+  });
+});

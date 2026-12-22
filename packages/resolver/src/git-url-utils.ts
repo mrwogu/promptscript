@@ -251,8 +251,9 @@ export function getCacheKey(url: string, ref?: string): string {
 function plainCacheKey(url: string, ref?: string): string {
   const parsed = parseGitUrl(url);
   if (!parsed) {
-    // Fallback to hash of URL
-    const hash = createHash('sha256').update(url).digest('hex').slice(0, 8);
+    // Fallback to a hash of the URL and the ref
+    const source = ref ? `${url}\0${ref}` : url;
+    const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
     return `unknown-${hash}`;
   }
 
