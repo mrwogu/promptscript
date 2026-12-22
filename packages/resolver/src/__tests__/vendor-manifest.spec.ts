@@ -242,27 +242,58 @@ describe('vendor manifest', () => {
     }
   );
 
-  it('resolves an exact vendored repository', async () => {
-    const vendorDir = await createTempDirectory();
-    const repoUrl = 'https://github.com/acme/base';
-    const path = getVendorRepositoryRelativePath(repoUrl);
-    const repositoryDir = join(vendorDir, path);
-    await mkdir(repositoryDir, { recursive: true });
-    await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
-    const commit = await initializeVendoredGitRepository(repositoryDir);
-    const integrity = await hashVendorRepository(repositoryDir);
-    const manifest: VendorManifest = {
-      version: 1,
-      dependencies: {
-        [repoUrl]: { version: 'v1.0.0', commit, integrity, path },
-      },
-    };
-    await writeFile(join(vendorDir, VENDOR_MANIFEST_FILE), JSON.stringify(manifest));
+  it('maps a file URL to one segment named after the repository and a path hash', () => {
+    const path = getVendorRepositoryRelativePath('file:///srv/registries/base.git');
 
-    await expect(resolveVendoredRepository(vendorDir, repoUrl, 'v1.0.0', commit)).resolves.toBe(
-      repositoryDir
+    expect(path).toMatch(/^file\/base-[0-9a-f]{16}$/);
+    expect(getVendorRepositoryRelativePath('file:///srv/registries/base.git/')).toBe(path);
+    expect(getVendorRepositoryRelativePath('file://localhost/srv/registries/base.git')).toBe(path);
+    expect(getVendorRepositoryRelativePath('file:///srv/other/base.git')).not.toBe(path);
+    expect(getVendorRepositoryRelativePath('file:///srv/registries/base')).not.toBe(path);
+  });
+
+  it.each([
+    ['file:///repo', 'repo'],
+    ['file:///C:/a/b', 'b'],
+    ['file:///srv/my%20registry', 'my-20registry'],
+    ['file:///srv/.git', 'repository'],
+    ['file:///srv/..git', 'repository'],
+  ])('maps %s to a safe directory name', (repoUrl, name) => {
+    const path = getVendorRepositoryRelativePath(repoUrl);
+
+    expect(path.replace(/-[0-9a-f]{16}$/, '')).toBe(`file/${name}`);
+  });
+
+  it('rejects a file URL with no path and keeps the mapping of file URLs with a host', () => {
+    expect(() => getVendorRepositoryRelativePath('file:///')).toThrow('Invalid Git repository URL');
+    expect(getVendorRepositoryRelativePath('file://server/share/repo.git')).toBe(
+      'server/share/repo'
     );
   });
+
+  it.each(['https://github.com/acme/base', 'file:///srv/registries/base.git'])(
+    'resolves an exact vendored repository of %s',
+    async (repoUrl) => {
+      const vendorDir = await createTempDirectory();
+      const path = getVendorRepositoryRelativePath(repoUrl);
+      const repositoryDir = join(vendorDir, path);
+      await mkdir(repositoryDir, { recursive: true });
+      await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
+      const commit = await initializeVendoredGitRepository(repositoryDir);
+      const integrity = await hashVendorRepository(repositoryDir);
+      const manifest: VendorManifest = {
+        version: 1,
+        dependencies: {
+          [repoUrl]: { version: 'v1.0.0', commit, integrity, path },
+        },
+      };
+      await writeFile(join(vendorDir, VENDOR_MANIFEST_FILE), JSON.stringify(manifest));
+
+      await expect(resolveVendoredRepository(vendorDir, repoUrl, 'v1.0.0', commit)).resolves.toBe(
+        repositoryDir
+      );
+    }
+  );
 
   it.skipIf(process.platform === 'win32')(
     'streams large Git tree output while validating a checkout',

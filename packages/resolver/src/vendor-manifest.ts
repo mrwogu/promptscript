@@ -143,6 +143,26 @@ async function resolveSafeRepositorySymlink(
   return targetPath;
 }
 
+/** The vendor directory of a local repository, which has no host or owner. */
+function localVendorPath(repoUrl: string, pathname: string): string {
+  const path = pathname.replace(/(?<!\/)\/+$/, '');
+  if (path === '') {
+    throw new Error(`Invalid Git repository URL: ${repoUrl}`);
+  }
+  const lastSegment = path.slice(path.lastIndexOf('/') + 1).replace(/\.git$/, '');
+  const name = lastSegment.replace(/[^A-Za-z0-9._-]/g, '-');
+  const safeName = name === '' || name === '.' || name === '..' ? 'repository' : name;
+  // The whole path is hashed, `.git` included: `a` and `a.git` can both exist.
+  const hash = createHash('sha256').update(path).digest('hex').slice(0, 16);
+  return posix.join('file', `${safeName}-${hash}`);
+}
+
+/**
+ * The path of a repository inside the vendor directory: `host/owner/repo`, or
+ * `file/<name>-<hash of the path>` for a `file://` URL without a host.
+ *
+ * @throws Error when the URL has no usable host and path
+ */
 export function getVendorRepositoryRelativePath(repoUrl: string): string {
   const sshMatch = /^git@([^:]+):(.+)$/.exec(repoUrl);
   const candidate = sshMatch
@@ -155,6 +175,9 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     url = new URL(candidate.replace(/^git:\/\//, 'https://'));
   } catch {
     throw new Error(`Invalid Git repository URL: ${repoUrl}`);
+  }
+  if (url.protocol === 'file:' && url.hostname === '') {
+    return localVendorPath(repoUrl, url.pathname);
   }
   const host = url.port ? `${url.hostname}_${url.port}` : url.hostname;
   const segments = url.pathname

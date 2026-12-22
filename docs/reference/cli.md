@@ -2115,6 +2115,9 @@ prs vendor sync
 
 Sync fails if any locked commit cannot be downloaded. After syncing, compilation uses the vendored files and makes no network requests for locked remote imports.
 
+A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
+absolute path, so the vendored copy is only used where that same URL is configured.
+
 Tracked symbolic links must resolve to tracked regular files inside the same repository and outside retained Git metadata. Broken, external, directory, and retargeted symbolic links fail verification.
 
 Vendor commands reject a symbolic link or filesystem escape in the `.promptscript/` parent before reading, replacing, or cleaning vendor content.
