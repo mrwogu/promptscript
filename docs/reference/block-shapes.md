@@ -48,7 +48,7 @@ Ordinary `header` and `headers` fields remain domain properties.
 | `@context`      | `mixed`   | `text`, `object`                  | Formatters consume known metadata and optional prose independently.                                                                          |
 | `@standards`    | `object`  | `mixed`, `text`                   | Category fields render broadly. Free-form text renders under the code standards heading.                                                     |
 | `@restrictions` | `array`   | `text`, `object`, `mixed`         | Dash lists are preferred. Legacy text and `items` arrays remain supported.                                                                   |
-| `@knowledge`    | `text`    | `object`, `mixed`                 | Text renders as reference material. Structured fields are formatter-sensitive.                                                               |
+| `@knowledge`    | `text`    | `object`, `mixed`                 | Text renders as reference material. Fields render as a `Label: value` list.                                                                  |
 | `@shortcuts`    | `object`  | Scalar and multiline entry values | Explicit `content` removes target-dependent multiline command ambiguity.                                                                     |
 | `@commands`     | `object`  | Same as `@shortcuts`              | Backwards-compatible alias. Prefer `@shortcuts` in new files.                                                                                |
 | `@guards`       | `object`  | `mixed`                           | Named fields drive target-native path rules. Free-form text is not portable.                                                                 |

@@ -727,6 +727,12 @@ export class CursorFormatter extends BaseFormatter {
     const knowledge = this.knowledgeContent(ast);
     if (knowledge) sections.push(knowledge);
 
+    const fields = this.knowledgeFields(ast, knowledge);
+    if (fields) {
+      const list = fields.items.map((i) => '- ' + i).join('\n');
+      sections.push(fields.title ? `${fields.title}:\n${list}` : list);
+    }
+
     const examples = this.examples(ast);
     if (examples) sections.push(examples);
 

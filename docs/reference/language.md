@@ -1314,6 +1314,9 @@ A file may declare either block once. Before syntax `1.5.0`, `@shortcuts` and `@
 
 Reference documentation and knowledge:
 
+The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
+Every target renders them as a `Label: value` list under a Knowledge heading.
+
 ```promptscript
 @knowledge {
   """

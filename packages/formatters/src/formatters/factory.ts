@@ -751,12 +751,16 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       }
     }
 
-    const knowledge = this.knowledgeContent(ast, renderer, false);
+    const knowledgeText = this.knowledgeContent(ast, renderer, false);
+    const fields = this.knowledgeFields(ast, null);
+    const knowledge = [knowledgeText?.trim(), fields && renderer.renderList(fields.items)]
+      .filter(Boolean)
+      .join('\n\n');
     if (knowledge) {
       files.push({
         label: 'Knowledge',
         path: '.factory/rules/knowledge.md',
-        content: `# ${this.getSectionName(ast, 'knowledge')}\n\n${knowledge.trim()}\n`,
+        content: `# ${this.getSectionName(ast, 'knowledge')}\n\n${knowledge}\n`,
       });
     }
 

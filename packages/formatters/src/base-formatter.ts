@@ -18,7 +18,7 @@ import {
 } from '@promptscript/core';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
-import { resolveSourceSectionTitle } from './section-title-resolver.js';
+import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
 /** Link and diagram example used when `@standards` declares none. */
@@ -108,7 +108,8 @@ export abstract class BaseFormatter implements Formatter {
       if (!BaseFormatter.DATA_BLOCKS.has(block.name)) return block;
       if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
       const properties = this.plainValue(content.properties) as Record<string, Value>;
-      return { ...block, content: { ...content, properties } };
+      const listItems = content.listItems?.map((item) => this.plainValue(item));
+      return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
     });
     return { ...ast, blocks };
   }
@@ -162,6 +163,45 @@ export abstract class BaseFormatter implements Formatter {
     const text = this.dedent(this.extractText(standards.content));
     const shifted = this.shiftHeadingsToMinLevel(text, headingLevel);
     return this.normalizeMarkdownForPrettier(shifted).trim();
+  }
+
+  /**
+   * Keys and list entries of `@knowledge`, which its free text does not hold.
+   * They get a Knowledge title, unless the text above already opened one that
+   * the source declared.
+   */
+  protected knowledgeFields(
+    ast: Program,
+    textSection: string | null
+  ): { title?: string; items: string[] } | null {
+    const knowledge = this.findBlock(ast, 'knowledge');
+    if (!knowledge) return null;
+    const { content } = knowledge;
+    const listItems =
+      content.type === 'ObjectContent' || content.type === 'MixedContent'
+        ? (content.listItems ?? [])
+        : [];
+    const items = listItems.map((item) => this.standardsExtractor.stringify(item));
+    this.appendGenericStandardItems(items, this.getProps(content), new Set());
+    if (items.length === 0) return null;
+    const titled = textSection !== null && resolveSourceSectionTitle(ast, 'knowledge');
+    return { title: titled ? undefined : resolveSectionTitle(ast, 'knowledge'), items };
+  }
+
+  /**
+   * {@link knowledgeFields} rendered with the target's convention.
+   */
+  protected renderKnowledgeFields(
+    ast: Program,
+    textSection: string | null,
+    renderer: ConventionRenderer
+  ): string | null {
+    // XML sections never take the declared title, so the fields keep their own.
+    const isXml = renderer.getConvention().name === 'xml';
+    const fields = this.knowledgeFields(ast, isXml ? null : textSection);
+    if (!fields) return null;
+    const list = renderer.renderList(fields.items);
+    return (fields.title ? renderer.renderSection(fields.title, list) : list) + '\n';
   }
 
   /**
