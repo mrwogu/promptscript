@@ -599,22 +599,40 @@ function breakAfterHeadings(text: string): string {
     .join('\n');
 }
 
-/** The quote and heading markers at the start of a line. */
-const LINE_MARKER = /^[>\s]*(?:#{1,6}\s)?/;
+/** The quote markers and then the heading marker at the start of a line. */
+const LINE_MARKER = /([^\S\n]*(?:>[^\S\n]*)*)(#{1,6}\s)?/y;
+
+interface LineContext {
+  /** Index right after the quote and heading markers of the line. */
+  readonly bodyStart: number;
+  /** The same markers in a short form. */
+  readonly marker: string;
+}
+
+function readLine(text: string, start: number): LineContext {
+  LINE_MARKER.lastIndex = start;
+  const [found = '', quote = '', heading] = LINE_MARKER.exec(text) ?? [];
+  return {
+    bodyStart: start + found.length,
+    marker: (quote.includes('>') ? '> ' : '') + (heading ? '# ' : ''),
+  };
+}
 
 /**
- * Finds the start of the line that holds an index. The indexes must not go
- * down, so a long text is read only once.
+ * Finds the line that holds an index. The indexes must not go down, so a long
+ * text is read only once.
  */
-function lineStartFinder(text: string): (index: number) => number {
-  let start = 0;
+function lineFinder(text: string): (index: number) => LineContext {
   let end = text.indexOf('\n');
+  let line = readLine(text, 0);
   return (index) => {
+    let start = -1;
     while (end !== -1 && end < index) {
       start = end + 1;
       end = text.indexOf('\n', start);
     }
-    return start;
+    if (start !== -1) line = readLine(text, start);
+    return line;
   };
 }
 
@@ -625,14 +643,16 @@ function lineStartFinder(text: string): (index: number) => number {
 function isNegatedMatch(
   text: string,
   matchIndex: number,
-  lineStartOf: (index: number) => number
+  lineAt: (index: number) => LineContext
 ): boolean {
   // Look back up to 60 characters for a negation prefix. Markdown is read in a
   // wider window. A line that is cut there keeps its quote or heading marker.
   const cut = Math.max(0, matchIndex - 200);
-  const lineStart = lineStartOf(cut);
-  const marker = LINE_MARKER.exec(text.slice(lineStart, Math.min(cut, lineStart + 20)))?.[0] ?? '';
-  const unwrapped = (marker + text.slice(cut, matchIndex)).replaceAll(QUOTE_WRAP, '');
+  const { bodyStart, marker } = lineAt(cut);
+  const unwrapped = (marker + text.slice(Math.max(cut, bodyStart), matchIndex)).replaceAll(
+    QUOTE_WRAP,
+    ''
+  );
   const window = breakAfterHeadings(unwrapped).replaceAll(EMPHASIS, '');
   // One more character in front shows whether the cut went through a word.
   const prefix = ` ${window}`.slice(-61);
@@ -674,14 +694,14 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     pattern.source,
     pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'
   );
-  const lineStartOf = lineStartFinder(text);
+  const lineAt = lineFinder(text);
   const startsSentence = pattern.source.startsWith(SENTENCE_BOUNDARY);
   let match: RegExpExecArray | null;
   while ((match = globalPattern.exec(text)) !== null) {
     // Skip matches preceded by negation (defensive context). A match that
     // starts with the end of a sentence is past any negation before it.
     const newSentence = startsSentence && /^[.!?]/.test(match[0]);
-    if (newSentence || !isNegatedMatch(text, match.index, lineStartOf)) return match.index;
+    if (newSentence || !isNegatedMatch(text, match.index, lineAt)) return match.index;
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
       // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
