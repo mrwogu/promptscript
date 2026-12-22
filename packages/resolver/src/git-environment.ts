@@ -56,16 +56,16 @@ export function isFullyQualifiedWindowsPath(path: string): boolean {
 }
 
 /**
- * PATH without quotes and relative or empty entries. Git runs inside the
- * checkout, where such an entry would find programs committed to the registry.
+ * PATH without relative or empty entries. Git runs inside the checkout, where
+ * such an entry would find programs committed to the registry. Quotes and outer
+ * spaces are removed on Windows only: elsewhere they are part of the name.
  */
 function absolutePathEntries(pathValue: string): string {
   const windows = process.platform === 'win32';
   const { delimiter } = windows ? win32 : posix;
   return pathValue
     .split(delimiter)
-    .map((entry) => entry.replaceAll('"', ''))
-    .map((entry) => (windows ? entry.trim() : entry))
+    .map((entry) => (windows ? entry.replaceAll('"', '').trim() : entry))
     .filter(windows ? isFullyQualifiedWindowsPath : posix.isAbsolute)
     .join(delimiter);
 }

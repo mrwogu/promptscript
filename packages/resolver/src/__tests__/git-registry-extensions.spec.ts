@@ -56,13 +56,17 @@ function buildLsRemoteOutput(tags: string[]): string {
 // Test suite
 // ---------------------------------------------------------------------------
 
+const originalPlatform = process.platform;
+
 describe('GitRegistry — extended methods', () => {
   let testCacheDir: string;
   let registry: GitRegistry;
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    // Ambient GIT_* variables change the environment and allow lists under test.
+    // Ambient GIT_* variables change the environment and allow lists under test,
+    // and on Windows the client options also name the Git binary.
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
     for (const name of Object.keys(process.env)) {
       if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
     }
@@ -84,6 +88,8 @@ describe('GitRegistry — extended methods', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
     if (existsSync(testCacheDir)) {
       await fs.rm(testCacheDir, { recursive: true, force: true });
     }

@@ -403,12 +403,11 @@ describe('buildGitEnvironment', () => {
     setPlatform(originalPlatform);
   });
 
-  it('keeps only absolute PATH entries, without quotes', () => {
-    vi.stubEnv('PATH', ['.', '', 'bin', '"/opt/git/bin"', '/usr/bin'].join(delimiter));
+  it('keeps only absolute PATH entries, exactly as written, outside Windows', () => {
+    setPlatform('linux');
+    vi.stubEnv('PATH', ['.', '', 'bin', '"/quoted"', '/opt/a"b', '/usr/bin'].join(':'));
 
-    const { env } = buildGitEnvironment({});
-
-    expect(env['PATH']).toBe(['/opt/git/bin', '/usr/bin'].join(delimiter));
+    expect(buildGitEnvironment({}).env['PATH']).toBe('/opt/a"b:/usr/bin');
   });
 
   it('drops a PATH with no absolute entry, which would search the checkout', () => {
@@ -420,7 +419,7 @@ describe('buildGitEnvironment', () => {
   it('keeps only drive-qualified and UNC PATH entries on Windows', () => {
     setPlatform('win32');
     const kept = [String.raw`C:\Git\cmd`, String.raw`\\server\tools`];
-    vi.stubEnv('PATH', [String.raw`\tools`, 'C:tools', '.', ...kept].join(';'));
+    vi.stubEnv('PATH', [String.raw`\tools`, 'C:tools', '.', `"${kept[0]}"`, kept[1]].join(';'));
 
     expect(buildGitEnvironment({}).env['PATH']).toBe(kept.join(';'));
   });

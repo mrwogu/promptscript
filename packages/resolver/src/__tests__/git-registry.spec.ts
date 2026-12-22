@@ -37,16 +37,35 @@ vi.mock('simple-git', () => {
   };
 });
 
+const originalPlatform = process.platform;
+
+function setPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+}
+
+/**
+ * Ambient GIT_* variables change the environment and allow lists under test, and
+ * on Windows the client options also name the Git binary.
+ */
+function isolateGit(): void {
+  setPlatform('linux');
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
+  }
+}
+
+function restoreGit(): void {
+  vi.unstubAllEnvs();
+  setPlatform(originalPlatform);
+}
+
 describe('GitRegistry', () => {
   let testCacheDir: string;
   let testRepoDir: string;
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    // Ambient GIT_* variables change the environment and allow lists under test.
-    for (const name of Object.keys(process.env)) {
-      if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
-    }
+    isolateGit();
 
     // Reset mock implementations
     mockGit.init.mockResolvedValue(undefined);
@@ -82,6 +101,7 @@ describe('GitRegistry', () => {
   });
 
   afterEach(async () => {
+    restoreGit();
     // Clean up test directories
     for (const dir of [testCacheDir, testRepoDir]) {
       if (existsSync(dir)) {
@@ -1032,8 +1052,11 @@ describe('GitRegistry', () => {
 describe('validateRemoteAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isolateGit();
     mockGit.listRemote.mockResolvedValue('');
   });
+
+  afterEach(restoreGit);
 
   it('should return accessible: true with commit hash when ls-remote succeeds', async () => {
     // Arrange
