@@ -11,6 +11,7 @@ import { releaseBuildCommand } from './build.js';
 import { releasePromoteCommand } from './promote.js';
 import { releaseRollbackCommand } from './rollback.js';
 import { releaseStatusCommand } from './status.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 const ID = 'acme-support/refund-reply';
 
@@ -59,7 +60,7 @@ function git(root: string, ...args: string[]): string {
   return execFileSync(
     'git',
     ['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', ...args],
-    { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+    { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
 }
 

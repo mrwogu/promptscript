@@ -14,6 +14,7 @@ import {
   validateRemoteAccess,
   versionSatisfiesRange,
 } from '../git-registry.js';
+import { NULL_DEVICE } from '../vendor-manifest.js';
 
 // Define mock object at module level
 const mockGit = {
@@ -36,12 +37,35 @@ vi.mock('simple-git', () => {
   };
 });
 
+const originalPlatform = process.platform;
+
+function setPlatform(platform: NodeJS.Platform): void {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+}
+
+/**
+ * Ambient GIT_* variables change the environment and allow lists under test, and
+ * on Windows the client options also name the Git binary.
+ */
+function isolateGit(): void {
+  setPlatform('linux');
+  for (const name of Object.keys(process.env)) {
+    if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
+  }
+}
+
+function restoreGit(): void {
+  vi.unstubAllEnvs();
+  setPlatform(originalPlatform);
+}
+
 describe('GitRegistry', () => {
   let testCacheDir: string;
   let testRepoDir: string;
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    isolateGit();
 
     // Reset mock implementations
     mockGit.init.mockResolvedValue(undefined);
@@ -77,6 +101,7 @@ describe('GitRegistry', () => {
   });
 
   afterEach(async () => {
+    restoreGit();
     // Clean up test directories
     for (const dir of [testCacheDir, testRepoDir]) {
       if (existsSync(dir)) {
@@ -429,8 +454,7 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_CONFIG_VALUE_0',
-        'Authorization: Basic Z2hwX3Rlc3RfdG9rZW46'
+        expect.objectContaining({ GIT_CONFIG_VALUE_1: 'Authorization: Basic Z2hwX3Rlc3RfdG9rZW46' })
       );
     });
 
@@ -454,8 +478,9 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_CONFIG_VALUE_0',
-        `Authorization: Basic ${Buffer.from('env_token_value:').toString('base64')}`
+        expect.objectContaining({
+          GIT_CONFIG_VALUE_1: `Authorization: Basic ${Buffer.from('env_token_value:').toString('base64')}`,
+        })
       );
 
       delete process.env['TEST_GIT_TOKEN'];
@@ -479,16 +504,21 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        'GIT_SSH_COMMAND',
-        expect.stringContaining('/path/to/key')
+        expect.objectContaining({ GIT_SSH_COMMAND: expect.stringContaining('/path/to/key') })
       );
       expect(mockGit.env).not.toHaveBeenCalledWith(
-        'GIT_SSH_COMMAND',
-        expect.stringContaining('StrictHostKeyChecking=no')
+        expect.objectContaining({
+          GIT_SSH_COMMAND: expect.stringContaining('StrictHostKeyChecking=no'),
+        })
       );
       expect(simpleGit).toHaveBeenCalledWith(
         expect.objectContaining({
-          allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND'],
+          allowEnvironment: [
+            'GIT_ASKPASS',
+            'GIT_LFS_SKIP_SMUDGE',
+            'GIT_SSH_COMMAND',
+            'GIT_TERMINAL_PROMPT',
+          ],
           unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: true },
         })
       );
@@ -502,8 +532,12 @@ describe('GitRegistry', () => {
 
       await registry.fetch('@company/base');
 
-      expect(mockGit.env).toHaveBeenCalledWith('GIT_TERMINAL_PROMPT', '0');
-      expect(mockGit.env).toHaveBeenCalledWith('GCM_INTERACTIVE', 'never');
+      expect(mockGit.env).toHaveBeenCalledWith(
+        expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' })
+      );
+      expect(mockGit.env).toHaveBeenCalledWith(
+        expect.objectContaining({ GCM_INTERACTIVE: 'never' })
+      );
     });
 
     it('should apply a hard timeout to every registry Git client', async () => {
@@ -736,9 +770,13 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(simpleGit).not.toHaveBeenCalledWith(
-        expect.objectContaining({ allowEnvironment: ['GIT_TERMINAL_PROMPT'] })
+        expect.objectContaining({
+          allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
+        })
       );
-      expect(mockGit.env).toHaveBeenCalledWith('GIT_SSH_COMMAND', "ssh -i '/path/to/key'");
+      expect(mockGit.env).toHaveBeenCalledWith(
+        expect.objectContaining({ GIT_SSH_COMMAND: "ssh -o IdentitiesOnly=yes -i '/path/to/key'" })
+      );
     });
 
     it('should throw combined auth error when both primary and fallback fail', async () => {
@@ -1014,8 +1052,11 @@ describe('GitRegistry', () => {
 describe('validateRemoteAccess', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isolateGit();
     mockGit.listRemote.mockResolvedValue('');
   });
+
+  afterEach(restoreGit);
 
   it('should return accessible: true with commit hash when ls-remote succeeds', async () => {
     // Arrange
@@ -1188,10 +1229,18 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 25, stdErr: false, stdOut: false },
-      allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+      allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
-    expect(mockGit.env).toHaveBeenCalledWith('GIT_TERMINAL_PROMPT', '0');
-    expect(mockGit.env).toHaveBeenCalledWith('GCM_INTERACTIVE', 'never');
+    expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' }));
+    expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GCM_INTERACTIVE: 'never' }));
   });
 
   it('should bound a stalled commit probe and report an actionable timeout', async () => {
@@ -1207,7 +1256,15 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith(expect.any(String), {
       timeout: { block: 25, stdErr: false, stdOut: false },
-      allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+      allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
   });
 
@@ -1261,7 +1318,15 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('Timed out after 60000ms');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 60_000, stdErr: false, stdOut: false },
-      allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
+      allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
   });
 });
