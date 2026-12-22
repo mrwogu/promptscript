@@ -309,6 +309,17 @@ describe('skill contract warnings', () => {
     expect(unknownTarget).toEqual([]);
   });
 
+  it('ignores a program without a skills block', () => {
+    // Arrange
+    const ast: Program = { type: 'Program', blocks: [], uses: [], extends: [], loc };
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'factory', undefined);
+
+    // Assert
+    expect(warnings).toEqual([]);
+  });
+
   it('ignores a skills block without entries', () => {
     // Arrange
     const ast: Program = {
