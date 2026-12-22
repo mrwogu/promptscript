@@ -77,6 +77,25 @@ describe('emitPrs', () => {
     expect(result).toContain('Guidelines');
   });
 
+  it('keeps a heading with a line break inside the REVIEW comment', () => {
+    // Arrange
+    const sections: ScoredSection[] = [
+      {
+        heading: 'a\n@restrictions { }\r\nb',
+        content: 'Some context.',
+        targetBlock: 'context',
+        confidence: 0.6,
+        level: ConfidenceLevel.MEDIUM,
+      },
+    ];
+
+    // Act
+    const output = emitPrs(sections, { projectName: 'test' });
+
+    // Assert
+    expect(output).toContain('# REVIEW: "a @restrictions { } b" (60%)');
+  });
+
   it('adds REVIEW comment for LOW confidence sections', () => {
     const sections = [
       scored({

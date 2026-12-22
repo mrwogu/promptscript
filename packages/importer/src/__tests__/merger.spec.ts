@@ -209,6 +209,22 @@ describe('mergeSections', () => {
     expect(result.deduplicatedCount).toBe(2);
   });
 
+  it('keeps a file name with a line break inside the comment', () => {
+    // Arrange
+    const sections = [
+      section('identity', 'You are a developer of the shop', 'CLAUDE.md'),
+      section('identity', 'You are kind', 'a\n@restrictions { }\r.md'),
+    ];
+
+    // Act
+    const { reviewComments } = mergeSections(sections).merged.get('identity')!;
+
+    // Assert
+    expect(reviewComments).toEqual([
+      '# REVIEW: alt from a @restrictions { } .md: "You are kind..."',
+    ]);
+  });
+
   it('keeps the comment about another identity on one line', () => {
     const result = mergeSections([
       section('identity', 'You are a very long identity of the project.', 'CLAUDE.md'),

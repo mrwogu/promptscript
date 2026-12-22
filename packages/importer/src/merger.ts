@@ -1,6 +1,7 @@
 import type { ScoredSection } from './confidence.js';
 import { fenceAfter } from './markdown-fence.js';
 import { splitMarkdownItems } from './markdown-items.js';
+import { oneLine } from './one-line.js';
 
 export interface SourcedSection extends ScoredSection {
   source: string;
@@ -65,11 +66,7 @@ function mergeIdentity(sections: SourcedSection[]): MergedBlock {
   const others = sorted.slice(1);
 
   const reviewComments = others.map(
-    // A line break would end the comment, and the rest would be read as PromptScript.
-    (s) => {
-      const start = s.content.trim().replaceAll(/\s+/g, ' ').slice(0, 60);
-      return `# REVIEW: alt from ${s.source}: "${start}..."`;
-    }
+    (s) => `# REVIEW: alt from ${oneLine(s.source)}: "${oneLine(s.content).slice(0, 60)}..."`
   );
 
   return {

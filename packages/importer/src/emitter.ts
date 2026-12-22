@@ -1,6 +1,7 @@
 import { ConfidenceLevel, type ScoredSection } from './confidence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import type { MergedBlock } from './merger.js';
+import { oneLine } from './one-line.js';
 
 export interface EmitOptions {
   projectName: string;
@@ -144,7 +145,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
     if (needsReview) {
       const headings = blockSections
         .filter((s) => s.level !== ConfidenceLevel.HIGH)
-        .map((s) => `"${s.heading}" (${Math.round(s.confidence * 100)}%)`)
+        .map((s) => `"${oneLine(s.heading)}" (${Math.round(s.confidence * 100)}%)`)
         .join(', ');
       lines.push(`# REVIEW: ${headings} — verify this block classification`);
     }
