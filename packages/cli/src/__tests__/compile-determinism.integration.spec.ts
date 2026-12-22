@@ -625,6 +625,21 @@ describe('compile --check and diff --check', () => {
     expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
   });
 
+  it('both fail on a removed marker and name --force', async () => {
+    const directory = await compiled();
+    await replace(join(directory, 'CLAUDE.md'), /<!-- PromptScript .+\n/, '');
+    const errors = vi.mocked(console.error).mock.calls as unknown[][];
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    const messages = `${outputText()}\n${errors.flat().map(String).join('\n')}`;
+    expect(messages).toMatch(/delete (it|them) or run prs compile --force/);
+
+    process.exitCode = undefined;
+    await compileCommand({ force: true });
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
   it('both compare an example marker in a skill resource exactly', async () => {
     const example = (stamp: string): string =>
       `# Example\n\n\`\`\`markdown\n<!-- PromptScript ${stamp} | source: .promptscript/project.prs | target: claude - do not edit -->\n\`\`\`\n`;
