@@ -6,6 +6,8 @@ import type { resolveUniversalDir } from './project-config.js';
 
 /** What the resolver reports about the sources of skills in one run. */
 export interface TrackedSkillSources {
+  /** The SKILL.md each skill was read from, by skill name */
+  from: Map<string, string>;
   /** Options for skill resolution */
   hooks: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
   /** Skill files that were read as sources */
@@ -28,12 +30,15 @@ export async function trackSkillSources(outputRoot: string): Promise<TrackedSkil
   const readNames = new Set<string>();
   const inlineNames = new Set<string>();
   const kept = new Set<string>();
+  const from = new Map<string, string>();
   return {
+    from,
     hooks: {
       ...copies,
       onSkillSource: (path, name) => {
         if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.add(path);
         read.push(path);
+        from.set(name, path);
         readNames.add(name);
       },
       onInlineSkill: (name) => inlineNames.add(name),

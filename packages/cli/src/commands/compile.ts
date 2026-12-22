@@ -340,6 +340,8 @@ function printErrors(errors: CompileResult['errors']): void {
 interface ManifestSyncOptions {
   previous: GeneratedManifest | undefined;
   outputs: Map<string, FormatterOutput>;
+  /** Absolute paths this run wrote */
+  written: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
@@ -414,7 +416,8 @@ async function syncGeneratedManifest(
     covered,
     kept,
     options.displacedSkills,
-    options.sources
+    options.sources,
+    options.written
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);
@@ -1187,7 +1190,7 @@ async function compileCommandWithResult(
         ? {
             manifest: await withoutReplacedSources(
               previousManifest,
-              skills.read,
+              { read: skills.read, inline: skills.inline(), from: skills.from },
               effectiveOptions.output
             ),
           }
@@ -1268,6 +1271,7 @@ async function compileCommandWithResult(
         // plans more than it writes, and the rest can hold files of the user.
         outputs: effectiveOutputs,
         skipped: new Set(writeResult.skipped),
+        written: new Set(writeResult.written),
         displacedSkills: new Set(
           result.outputPlan?.collisions
             .filter((collision) => collision.incomingRole === 'injected')
@@ -1285,6 +1289,7 @@ async function compileCommandWithResult(
               directory: universalSkillsKey(universal.universalDir),
               read: skills.read,
               inline: skills.inline(),
+              from: skills.from,
               written: new Set(writeResult.written),
             }
           : undefined,

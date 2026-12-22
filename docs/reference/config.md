@@ -1243,16 +1243,26 @@ universal directory:
 
 A copy is not read back while its source exists, so an edit reaches it. When the
 `SKILL.md` it came from is gone, for example because you moved your skill
-directory into the universal directory, `prs compile` keeps the copy, warns, and
-reads it as your own skill from then on. Delete its directory if you do not need
-it.
+directory into the universal directory, and no other source has the skill,
+`prs compile` keeps the copy, warns, and reads it as your own skill from then on.
+Delete its directory if you do not need it. When a `.prs` file or a registry also
+has the skill, `prs compile` reports a conflict instead and keeps the directory.
+`--force` writes the other content to `SKILL.md` and leaves the other files.
 
-A skill that you wrote there by hand stays a source, with any marker mode: it
-gets no marker, and it is not removed when you remove the target that writes into
-the universal directory. So does a generated skill directory in which you edited
-or added a file. Dot files do not count. When a skill of the same name in
-`.promptscript/skills` replaces your own skill, `prs compile` does not overwrite
-its files without `--force`.
+A skill that you wrote there by hand stays a source while no other source has the
+skill, with any marker mode: it gets no marker, and it is not removed when you
+remove the target that writes into the universal directory. So does a generated
+skill directory in which you edited or added a file. Dot files do not count. When
+a skill of the same name in `.promptscript/skills` replaces your own skill,
+`prs compile` does not overwrite its files without `--force`.
+
+The kept copy with a warning applies to `markers: none` only. With `static` or
+`timestamp` markers the copy carries a marker and is removed with its source. A
+file that an earlier release already marked counts as generated, so remove the
+marker to make it your own again. In a skill directory, a file that equals the
+output is listed in the manifest only when `prs compile` wrote it, or when it was
+listed before. A build with its own output directory has its own manifest and
+copies.
 
 A manifest of an earlier release records no origin, so PromptScript keeps those
 files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its

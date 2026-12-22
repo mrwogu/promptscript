@@ -368,6 +368,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             directory: universalSkillsKey(universalDir),
             read: skills.read,
             inline: skills.inline(),
+            from: skills.from,
             written: new Set(),
           }
         : undefined
@@ -377,7 +378,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
-        skillSources: skills.read,
+        skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles: stale.unchanged,
         projectRoot,
         outputRoot,

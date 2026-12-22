@@ -282,6 +282,78 @@ describe('a file that a resource compile did not write', () => {
   });
 });
 
+describe('a project skill moved over its copy when another source has the name', () => {
+  const source =
+    '---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - references/r.md\n---\n\nMine.\n';
+
+  it.each(['inline', 'registry'])('is not overwritten or removed: %s', async (kind) => {
+    await createProject(kind === 'inline' ? 'Other text.' : undefined);
+    if (kind === 'registry') {
+      await write('registry/@skills/alpha/SKILL.md', skillFile('Other text.'));
+      const config = await read('promptscript.yaml');
+      await write('promptscript.yaml', `${config}registry:\n  path: ./registry\n`);
+    }
+    await write(LOCAL, source);
+    await write('.promptscript/skills/alpha/references/r.md', 'Reference.\n');
+    await compile();
+    expect(await read(UNIVERSAL)).toContain('Mine.');
+    await rm('.agents/skills/alpha', { recursive: true });
+    await rename('.promptscript/skills/alpha', '.agents/skills/alpha');
+    const moved = await read(UNIVERSAL);
+
+    expect(await compile({ check: true })).toBe(1);
+    expect(await compile()).toBe(1);
+    expect([await read(UNIVERSAL), await read(RESOURCE)]).toEqual([moved, 'Reference.\n']);
+
+    await compile({ force: true });
+    expect(await read(UNIVERSAL)).toContain('Other text.');
+    expect(await read(RESOURCE)).toBe('Reference.\n');
+    // The kept resource makes the directory a source, which the next run copies.
+    await compile();
+    expect(await compile({ check: true })).toBeUndefined();
+    expect(await read(RESOURCE)).toBe('Reference.\n');
+    expect(await read(UNIVERSAL)).toContain('Other text.');
+  });
+});
+
+describe('a skill file that equals the output and that compile did not write', () => {
+  const HAND = '.claude/skills/alpha/SKILL.md';
+  const HAND_RESOURCE = '.claude/skills/alpha/references/r.md';
+  const source =
+    '---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - references/r.md\n---\n\nText.\n';
+
+  it.each([
+    ['claude', true],
+    ['claude', false],
+    ['codex', true],
+    ['codex', false],
+  ])('stays when its copy is removed: %s, resource as generated: %s', async (other, same) => {
+    await createProject();
+    const config = await read('promptscript.yaml');
+    if (other === 'claude') {
+      await write('promptscript.yaml', config.replace('  - codex\n', ''));
+    }
+    await write(LOCAL, source);
+    await write('.promptscript/skills/alpha/references/r.md', 'Reference.\n');
+    await compile();
+    const generated = await read(HAND);
+    const resource = same ? await read(HAND_RESOURCE) : 'Reference.\n';
+    await rm('.claude', { recursive: true });
+    await rm('.agents', { recursive: true, force: true });
+    await rm(GENERATED_MANIFEST_FILE);
+    await write(HAND, generated);
+    await write(HAND_RESOURCE, resource);
+
+    await compile();
+    await rm('.promptscript/skills', { recursive: true });
+    await compile();
+    await compile();
+
+    expect(await read(HAND)).toBe(generated);
+    expect(await read(HAND_RESOURCE)).toContain('Reference.');
+  });
+});
+
 describe('a generated copy in the universal directory', () => {
   it('is listed as a removal by diff --check', async () => {
     await createProject('Text.');

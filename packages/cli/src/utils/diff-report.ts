@@ -22,6 +22,7 @@ import {
   createOwnershipCheck,
   readGeneratedManifest,
   withoutReplacedSources,
+  type ReadSources,
 } from './generated-manifest.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -109,8 +110,8 @@ export interface BuildCompilationDiffOptions {
   markers?: MarkerMode;
   /** Called for a changed file that differs only in its marker or in marker-like text */
   onMarkerDrift?: (path: string) => void;
-  /** Skill files that were read as sources */
-  skillSources?: readonly string[];
+  /** Which sources supplied the skills */
+  skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
   staleFiles?: readonly string[];
 }
@@ -445,7 +446,12 @@ export async function buildCompilationDiff(
   const isOwned = await createOwnershipCheck(
     options.outputs,
     outputRoot,
-    manifest && (await withoutReplacedSources(manifest, options.skillSources ?? [], outputRoot))
+    manifest &&
+      (await withoutReplacedSources(
+        manifest,
+        options.skillSources ?? { read: [], inline: new Set(), from: new Map() },
+        outputRoot
+      ))
   );
   let unchanged = 0;
 
