@@ -916,3 +916,35 @@ describe('walkText locations', () => {
     expect(visit(ast)).toEqual([['x', 4]]);
   });
 });
+
+describe('walkText on TextContent shaped values', () => {
+  const blockLoc: SourceLocation = { file: 'test.prs', line: 7, column: 1 };
+
+  it.each([
+    ['an object', { note: 'inner' }, ['text', 'inner']],
+    ['an array', ['inner'], ['text', 'inner']],
+    ['null', null, ['text']],
+    ['a partial location', { file: 'inner', line: '1', column: 1 }, ['text', 'inner', '1']],
+    ['more keys', { file: 'a', line: 1, column: 1, note: 'inner' }, ['text', 'a', 'inner']],
+  ])('should walk a loc that is %s', (_name, loc, expected) => {
+    const visited: Array<[string, SourceLocation]> = [];
+    const ast = createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
+          loc: blockLoc,
+          content: {
+            type: 'ObjectContent',
+            loc: blockLoc,
+            properties: { a: { type: 'TextContent', value: 'text', loc } },
+          },
+        },
+      ],
+    });
+
+    walkText(ast, (text, at) => visited.push([text, at]));
+
+    expect(visited).toEqual(expected.map((text) => [text, blockLoc]));
+  });
+});

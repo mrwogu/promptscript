@@ -14,7 +14,12 @@ import type {
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
-import { blockBodyToContent, valueNodeToValue } from '@promptscript/core';
+import {
+  blockBodyToContent,
+  hasWrittenLocField,
+  isSourceLocation,
+  valueNodeToValue,
+} from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -330,7 +335,8 @@ function walkValue(
   exclude?: Set<string>,
   node?: ValueNode
 ): void {
-  const valueLoc = node?.loc ?? loc;
+  // The node of a TextContent shaped value takes its position from `loc`, which can be any value.
+  const valueLoc = isContentLocation(node?.loc) ? node.loc : loc;
   if (typeof value === 'string') {
     callback(value, valueLoc);
   } else if (Array.isArray(value)) {
@@ -342,7 +348,7 @@ function walkValue(
       node?.type === 'ArrayValueNode' ? node.elements : undefined
     );
   } else if (value !== null && typeof value === 'object') {
-    const fields = walkTextContent(value as Record<string, Value>, valueLoc, callback);
+    const fields = walkTextContent(value as Record<string, Value>, valueLoc, callback, node);
     // Regular object or non-TextContent AST node - recurse into properties
     walkObjectFields(fields, valueLoc, callback, exclude, node);
   }
@@ -350,22 +356,34 @@ function walkValue(
 
 /**
  * Report the text of a TextContent node. `@extend` can add keys to such a node, and they ship too,
- * so returns the fields that are left to walk.
+ * so returns the fields that are left to walk. A `loc` that is not the location of the node is a
+ * key the author wrote, so it is left to walk as well.
  */
 function walkTextContent(
   value: Record<string, Value>,
   loc: SourceLocation,
-  callback: TextCallback
+  callback: TextCallback,
+  node?: ValueNode
 ): Record<string, Value> {
   const { type, value: text, loc: textLoc, ...rest } = value;
   if (type !== 'TextContent' || typeof text !== 'string') return value;
-  if (typeof textLoc === 'object') {
-    callback(text, textLoc as unknown as SourceLocation);
+  if (isContentLocation(textLoc) && !hasWrittenLocField(node)) {
+    callback(text, textLoc);
     return rest;
   }
-  callback(text, loc);
-  // A `loc` that is not a source location is a key the author wrote.
+  const written =
+    node?.type === 'ObjectValueNode'
+      ? node.fields.find((field) => field.name === 'value')
+      : undefined;
+  callback(text, written?.value.loc ?? loc);
   return textLoc === undefined ? rest : { ...rest, loc: textLoc };
+}
+
+const LOCATION_KEYS: ReadonlySet<string> = new Set(['file', 'line', 'column', 'offset']);
+
+/** A source location and nothing more. */
+function isContentLocation(value: unknown): value is SourceLocation {
+  return isSourceLocation(value) && Object.keys(value).every((key) => LOCATION_KEYS.has(key));
 }
 
 /**

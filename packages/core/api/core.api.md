@@ -1507,6 +1507,9 @@ export type GovernanceRoleOwners = GovernanceOwner[];
 // @public
 export function hashPromptBundle(bundle: object): string;
 
+// @internal
+export function hasWrittenLocField(node: ValueNode | undefined): boolean;
+
 // @public
 export const HOOK_CAPABILITIES: {
     readonly github: {
@@ -2938,6 +2941,9 @@ export function isRelativePath(path: string): boolean;
 
 // @public
 export function isReservedWord(word: string): word is ReservedWord;
+
+// @internal
+export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public
 export function isTemplateExpression(value: unknown): value is TemplateExpression;

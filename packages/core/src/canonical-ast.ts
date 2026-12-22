@@ -88,7 +88,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isSourceLocation(value: unknown): value is SourceLocation {
+/**
+ * Whether a value has the fields of a source location.
+ *
+ * @internal Used by the validator walker.
+ */
+export function isSourceLocation(value: unknown): value is SourceLocation {
   return (
     isRecord(value) &&
     typeof value['file'] === 'string' &&
@@ -96,6 +101,20 @@ function isSourceLocation(value: unknown): value is SourceLocation {
     typeof value['column'] === 'number' &&
     (value['offset'] === undefined || typeof value['offset'] === 'number')
   );
+}
+
+/**
+ * Whether the object has a `loc` key from a file. A node built from a TextContent value gives
+ * `type` and `loc` one position, keys written in a file each have their own.
+ *
+ * @internal Used by the validator walker.
+ */
+export function hasWrittenLocField(node: ValueNode | undefined): boolean {
+  if (node?.type !== 'ObjectValueNode') return false;
+  const type = node.fields.find((field) => field.name === 'type')?.loc;
+  const written = node.fields.find((field) => field.name === 'loc')?.loc;
+  if (!type || !written) return false;
+  return type.file !== written.file || type.line !== written.line || type.column !== written.column;
 }
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
@@ -463,10 +482,11 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     });
   }
 
+  // A `loc` key from a file must not turn into the position of a text node.
   if (
     node.type === 'ObjectValueNode' &&
     isRecord(value) &&
-    !isTextContent(value) &&
+    (!isTextContent(value) || hasWrittenLocField(node)) &&
     !isTemplateExpression(value) &&
     !isTypeExpression(value)
   ) {
