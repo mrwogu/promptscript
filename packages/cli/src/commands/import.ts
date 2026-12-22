@@ -1,37 +1,29 @@
 import { resolve, join, basename } from 'node:path';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { importFile, validateRoundtrip } from '@promptscript/importer';
-import type { DetectedFormat } from '@promptscript/importer';
+import { ConfidenceLevel, emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
+import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 
-interface InstructionFrontmatter {
-  applyTo: string[];
-  body: string;
-}
+/** A file without a usable `applyTo` is kept for every file, under a REVIEW comment. */
+async function readInstructionSections(filePath: string): Promise<ScoredSection[]> {
+  const content = await readFile(filePath, 'utf-8');
+  if (content.trim() === '') return [];
 
-function parseInstructionFrontmatter(content: string): InstructionFrontmatter | undefined {
-  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
-  if (!match) return undefined;
+  const { sections } = await importFile(filePath, { format: 'github' });
+  if (sections[0]?.metadata?.['type'] === 'instruction') return sections;
 
-  const yaml = match[1]!;
-  const body = match[2]!;
-
-  const applyToMatch = /applyTo:\s*\n((?:\s+-\s+.*\n?)+)/m.exec(yaml);
-  if (!applyToMatch) return undefined;
-
-  const items = applyToMatch[1]!;
-  const applyTo: string[] = [];
-  for (const line of items.split('\n')) {
-    const itemMatch = /^\s+-\s+"?([^"\n]+)"?\s*$/.exec(line);
-    if (itemMatch) {
-      applyTo.push(itemMatch[1]!.trim());
-    }
-  }
-
-  if (applyTo.length === 0) return undefined;
-
-  return { applyTo, body };
+  const entryName = basename(filePath).replace(/\.instructions\.md$/i, '');
+  return [
+    {
+      heading: entryName,
+      content: content.replaceAll('\r\n', '\n').trim(),
+      targetBlock: 'guards',
+      confidence: 0.5,
+      level: ConfidenceLevel.MEDIUM,
+      metadata: { type: 'instruction', entryName, applyTo: ['**'] },
+    },
+  ];
 }
 
 export async function importDirectory(dirPath: string): Promise<string> {
@@ -42,36 +34,12 @@ export async function importDirectory(dirPath: string): Promise<string> {
     throw new Error(`No .instructions.md files found in ${dirPath}`);
   }
 
-  const lines: string[] = ['@meta {', '  version: "1.0"', '}', '', '@guards {'];
-
+  const sections: ScoredSection[] = [];
   for (const filename of instructionFiles) {
-    const filePath = join(dirPath, filename);
-    const content = await readFile(filePath, 'utf-8');
-    const frontmatter = parseInstructionFrontmatter(content);
-    const entryName = basename(filename).replace(/\.instructions\.md$/i, '');
-
-    if (frontmatter) {
-      const globPatterns = frontmatter.applyTo.map((p) => `"${p}"`).join(', ');
-      lines.push(`  ${entryName}(${globPatterns}) {`);
-      const bodyLines = frontmatter.body.trim().split('\n');
-      for (const line of bodyLines) {
-        lines.push(`    ${line}`);
-      }
-      lines.push(`  }`);
-    } else {
-      lines.push(`  ${entryName} {`);
-      const bodyLines = content.trim().split('\n');
-      for (const line of bodyLines) {
-        lines.push(`    ${line}`);
-      }
-      lines.push(`  }`);
-    }
+    sections.push(...(await readInstructionSections(join(dirPath, filename))));
   }
 
-  lines.push('}');
-  lines.push('');
-
-  return lines.join('\n');
+  return emitPrs(sections, { projectName: 'instructions' });
 }
 
 export interface ImportCommandOptions {

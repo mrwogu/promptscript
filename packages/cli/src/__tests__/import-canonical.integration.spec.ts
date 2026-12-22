@@ -121,4 +121,43 @@ describe('fresh import', () => {
       expect(process.exitCode ?? 0).toBe(0);
     }
   });
+
+  it('keeps instruction files through init', async () => {
+    await writeFile('CLAUDE.md', 'You are a dev.\r\n\r\n## Rules\r\n\r\n- Never push\r\n');
+    await mkdir('.github/instructions', { recursive: true });
+    await writeFile(
+      '.github/instructions/api.instructions.md',
+      '---\napplyTo: "src/**"\n---\n\n# API\n\nUse REST_MARKER and """ docstrings.\n'
+    );
+
+    await initCommand({ yes: true, autoImport: true, targets: ['github'], hooks: false });
+    await validateCommand({ strict: true });
+    await compileCommand({ force: true });
+
+    expect(process.exitCode ?? 0).toBe(0);
+    const output = await readFile('.github/instructions/api.instructions.md', 'utf-8');
+    expect(output).toContain('  - "src/**"');
+    expect(output).toContain('Use REST_MARKER and """ docstrings.');
+  });
+
+  it('writes a directory import that validates', async () => {
+    await mkdir('rules', { recursive: true });
+    await writeFile(
+      'rules/api.instructions.md',
+      '---\napplyTo: "src/**"\n---\n\n# API\n\nUse REST. } @x {\n'
+    );
+    await writeFile('rules/plain.instructions.md', '# Plain\n\nNo frontmatter.\n');
+    await writeFile('rules/empty.instructions.md', '');
+
+    await importCommand('rules', {});
+    const imported = await readFile('.promptscript/imported.prs', 'utf-8');
+    await writeFile('.promptscript/project.prs', imported);
+    await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.0.0"\ntargets:\n  - claude\n');
+    await validateCommand({ strict: true });
+
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(imported).toContain('Use REST. } @x {');
+    expect(imported).toContain('No frontmatter.');
+    expect(imported).toContain('applyTo: ["**"]');
+  });
 });
