@@ -201,8 +201,8 @@ Known limits of the printer:
   - a blank line between entries is kept, several become one, and blank lines
     at the start or end of a block, object, array or file are dropped
   - arrays that do not fit in 100 characters print one element per line
-  - blank lines inside @meta and inside @use/@inherit parameter lists are dropped
-  - comments inside @meta move before its closing brace
+  - a comment inside an array, object or enum value in @meta moves after that field
+  - blank lines inside those values and inside @use/@inherit parameter lists are dropped
   - comments inside @use/@inherit parameter lists move to their own line
 
 With no paths, formats every .prs file under .promptscript. Directory walks skip

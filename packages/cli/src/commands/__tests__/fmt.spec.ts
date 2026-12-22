@@ -86,6 +86,18 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('writes a file whose @meta comments keep their place while the layout changes', () => {
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, '@meta{\n# about id\nid:"a"\n  syntax:   "1.0.0" # v\n}\n');
+
+    fmtCommand({ paths: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(
+      '@meta {\n  # about id\n  id: "a"\n  syntax: "1.0.0" # v\n}\n'
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it('leaves an already formatted file untouched', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);

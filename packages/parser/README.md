@@ -149,7 +149,8 @@ What is kept:
 - Declarations and block entries in the order the author wrote them
   (`@meta`, `@inherit`, `@use`, blocks, `@extend` and `@override` are not regrouped).
 - Comments: above an entry or declaration, trailing on a line, after the last
-  entry of a block, and inside nested objects and arrays. A `#` inside a string
+  entry of a block, inside nested objects and arrays, and next to `@meta` fields
+  and `params` definitions. A `#` inside a string
   or text block is content, not a comment.
 - Blank lines: one or more in the source stay as one. None are added, and none
   are kept right after an opening or before a closing brace or bracket, or at
@@ -166,13 +167,14 @@ throws.
 
 Known limits:
 
-- Comments inside `@meta` move to just before its closing brace, because
-  `@meta` fields carry no source positions. Text and order are kept. Tracked in
-  [#555](https://github.com/mrwogu/promptscript/issues/555).
+- A comment inside an array, object or enum value of a `@meta` field moves after
+  that field, because these values carry no source positions.
 - Comments inside the parameter list of `@use` or `@inherit` are printed on
   their own lines before the next declaration.
-- Blank lines inside `@meta` and inside the parameter list of `@use` or
-  `@inherit` are dropped.
+- Blank lines inside those `@meta` values and inside the parameter list of `@use`
+  or `@inherit` are dropped.
+- `@meta` fields are ordered by `MetaBlock.fieldLocs`. If a hand-built or merged
+  program lacks a position, they keep the order of `fields`, with `params` last.
 
 ## License
 

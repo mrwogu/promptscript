@@ -462,11 +462,14 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   metaBlock(ctx: MetaBlockCstCtx): MetaBlock {
     const fields: Record<string, Value> = {};
+    const fieldLocs: Record<string, SourceLocation> = {};
     let params: ParamDefinition[] | undefined;
 
     if (ctx.field) {
       for (const fieldNode of ctx.field) {
-        const { name, value, isParamsDef, paramsDefs } = this.visit(fieldNode);
+        const { name, value, loc, isParamsDef, paramsDefs } = this.visit(fieldNode);
+        // The first position decides the order, like the key order of `fields`.
+        if (!Object.hasOwn(fieldLocs, name)) fieldLocs[name] = loc;
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
@@ -478,6 +481,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const meta: MetaBlock = {
       type: 'MetaBlock',
       fields,
+      fieldLocs,
       loc: this.loc(ctx.At[0]!),
     };
 
