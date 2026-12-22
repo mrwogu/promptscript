@@ -46,6 +46,7 @@ import {
 } from '../utils/managed-output-cleanup.js';
 import {
   buildGeneratedManifest,
+  createOwnershipCheck,
   findBundledSkillCopies,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
@@ -61,7 +62,7 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { createOwnershipCheck, formatKeptFilesHint } from '../utils/output-ownership.js';
+import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 import { filterOutputsByResources, parseResourceSelection } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
@@ -337,6 +338,8 @@ interface ManifestSyncOptions {
   outputs: Map<string, FormatterOutput>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
+  /** Output paths where a file on disk replaced the injected skill in the plan */
+  displacedSkills: ReadonlySet<string>;
   outputRoot: string;
   scope: ManifestScope;
   dryRun: boolean;
@@ -393,7 +396,8 @@ async function syncGeneratedManifest(
     [...outputs.values()].filter((output) => !skipped.has(resolve(outputRoot, output.path))),
     outputRoot,
     scope,
-    kept
+    kept,
+    options.displacedSkills
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);
@@ -1241,6 +1245,11 @@ async function compileCommandWithResult(
         previous: previousManifest,
         outputs: finalized.outputs,
         skipped: new Set(writeResult.skipped),
+        displacedSkills: new Set(
+          result.outputPlan?.collisions
+            .filter((collision) => collision.incomingRole === 'injected')
+            .map((collision) => collision.path)
+        ),
         outputRoot: effectiveOptions.output,
         scope: {
           ...(options.build !== undefined ? { build: options.build } : {}),

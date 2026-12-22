@@ -18,8 +18,8 @@ import {
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
-import { readGeneratedManifest } from './generated-manifest.js';
-import { createOwnershipCheck, isPromptScriptOwnedOutput } from './output-ownership.js';
+import { createOwnershipCheck, readGeneratedManifest } from './generated-manifest.js';
+import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
 export const DIFF_SCHEMA_URL = 'https://getpromptscript.dev/schema/diff/v1.json';

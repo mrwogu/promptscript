@@ -96,10 +96,19 @@ function isFilesystemRoot(path: string): boolean {
   return dirname(path) === path;
 }
 
+/** The real directory behind a path, or the resolved path when it does not exist. */
+function realDirectory(path: string): string {
+  try {
+    return portableRealpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 /** The entry relative to the project root, or to the working directory without one. */
 function localEntryLabel(entryPath: string, projectRoot: string | undefined): string {
   // The filesystem root as project root would list every local directory.
-  if (projectRoot !== undefined && !isFilesystemRoot(resolve(projectRoot))) {
+  if (projectRoot !== undefined && !isFilesystemRoot(realDirectory(projectRoot))) {
     return relative(resolve(projectRoot), resolve(entryPath));
   }
   return isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
@@ -113,16 +122,16 @@ function localEntryLabel(entryPath: string, projectRoot: string | undefined): st
  */
 function entrySourceLabel(entryPath: string, resolver: CompilerOptions['resolver']): string {
   if (entryPath.startsWith('@')) return entryPath;
-  const label = localEntryLabel(entryPath, resolver.projectRoot);
+  // The loader reads a relative entry from this base, not from the working directory.
+  const base = resolver.localPath ?? resolver.projectRoot;
+  const entry = base === undefined ? entryPath : resolve(base, entryPath);
+  const label = localEntryLabel(entry, resolver.projectRoot);
   if (!leavesDirectory(label)) return label.replaceAll('\\', '/');
-  const source = resolveEntryPath(entryPath);
-  const root = inferProjectRoot(resolver.localPath, resolver.projectRoot, source);
-  let canonicalRoot = root;
-  try {
-    canonicalRoot = portableRealpathSync(root);
-  } catch {
-    // A root that does not exist cannot hold the entry, so the label falls back to the file name.
-  }
+  const source = resolveEntryPath(entry);
+  // A root that does not exist cannot hold the entry, so the label falls back to the file name.
+  const canonicalRoot = realDirectory(
+    inferProjectRoot(resolver.localPath, resolver.projectRoot, source)
+  );
   return getSkillPhaseSourceLabel(
     source,
     isFilesystemRoot(canonicalRoot) ? undefined : canonicalRoot

@@ -48,7 +48,9 @@ const compileCheck = () => run(() => compileCommand({ check: true }));
 const diffCheck = () => run(() => diffCommand({ check: true, pager: false }));
 
 beforeEach(() => {
-  const record = (...values: unknown[]): void => void output.push(values.join(' '));
+  const record = (...values: unknown[]): void => {
+    output.push(values.join(' '));
+  };
   vi.spyOn(console, 'log').mockImplementation(record);
   vi.spyOn(console, 'error').mockImplementation(record);
   vi.spyOn(console, 'warn').mockImplementation(record);

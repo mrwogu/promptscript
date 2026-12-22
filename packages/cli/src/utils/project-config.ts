@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { isValidLockfile, type Lockfile } from '@promptscript/core';
+import type { NativeSkillOptions } from '@promptscript/resolver';
 import { parse as parseYaml } from 'yaml';
 import { CONFIG_FILES } from '../config/loader.js';
 
@@ -11,8 +12,8 @@ import { CONFIG_FILES } from '../config/loader.js';
  */
 export function resolveUniversalDir(
   universalDir: string | boolean | undefined,
-  isGeneratedCopy?: (skillMdPath: string, content: string) => boolean
-): { universalDir: string; isGeneratedCopy?: typeof isGeneratedCopy } | undefined {
+  isGeneratedCopy?: NativeSkillOptions['isGeneratedCopy']
+): NativeSkillOptions | undefined {
   if (universalDir === false) return undefined;
   return {
     universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
