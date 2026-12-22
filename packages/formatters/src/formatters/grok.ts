@@ -81,7 +81,7 @@ export class GrokFormatter extends BaseFormatter {
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
     const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
-    const version = (options?.version ?? 'simple') as GrokVersion;
+    const version = (options?.version ?? 'full') as GrokVersion;
     let output: FormatterOutput;
 
     if (version === 'simple') {

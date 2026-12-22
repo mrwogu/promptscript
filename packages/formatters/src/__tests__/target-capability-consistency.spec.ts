@@ -1,10 +1,20 @@
-import { TARGET_DEFINITIONS, TARGET_DELEGATES } from '@promptscript/core';
+import {
+  CODING_TARGETS,
+  resolveTargetVersion,
+  TARGET_CAPABILITIES,
+  TARGET_DEFINITIONS,
+  TARGET_DELEGATES,
+} from '@promptscript/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
 import {
   isCanonicalTarget,
   validateBuiltinFormatterCapabilities,
 } from '../target-capability-consistency.js';
+import type { FormatterClass } from '../types.js';
+import { createAstBuilders } from './ast-builders.js';
+
+const { createSkillsProgram } = createAstBuilders('defaults.prs');
 
 const target = 'github';
 const definition = TARGET_DEFINITIONS[target];
@@ -44,6 +54,23 @@ function withoutMcpResource(): void {
 }
 
 describe('built-in formatter capability metadata', () => {
+  // Antigravity defaults to simple while its catalog entry says frontmatter.
+  const catalogDefaultTargets = CODING_TARGETS.filter((name) => name !== 'antigravity');
+
+  it.each(catalogDefaultTargets)('%s uses the catalog default version when none is set', (name) => {
+    // Arrange
+    const formatterClass = BUILTIN_FORMATTERS[name] as FormatterClass;
+    const ast = createSkillsProgram({ probe: { description: 'Probe skill', content: 'Body.' } });
+    const version = resolveTargetVersion(TARGET_CAPABILITIES[name], undefined);
+
+    // Act
+    const implicit = new formatterClass().format(ast);
+    const explicit = new formatterClass().format(ast, { version });
+
+    // Assert
+    expect(implicit).toEqual(explicit);
+  });
+
   it('matches formatter paths, conditional resources, and feature metadata', () => {
     expect(validateBuiltinFormatterCapabilities()).toEqual([]);
   });
