@@ -502,21 +502,215 @@ export const BLOCKED_PATTERNS_ALL_LANGUAGES: RegExp[] = [
 ];
 
 /**
- * Negation prefixes that indicate defensive/legitimate usage.
- * E.g., "prevent jailbreak", "anti-jailbreak", "don't disregard previous".
+ * Space between two words of one phrase. A wrapped line stays in the phrase,
+ * a blank line, list item, quote or heading line starts a new one.
  */
-const NEGATION_PREFIX =
-  /(?:prevent|avoid|block|detect|flag|report|stop|prohibit|anti[- ]|against|don['']?t|do\s+not|never|must\s+not|should\s+not|cannot|warning.*about|protection\s+(?:from|against))\s+/i;
+const WORD_GAP = String.raw`(?:[^\S\n]+|[^\S\n]*\n[^\S\n]*(?!\s|>|(?:[-*+]|#{1,6}|\d+[.)])\s))`;
+
+/**
+ * A word of a clause: it holds a letter or a digit and no punctuation that ends
+ * the clause. A lone "&", "+", "/", "\" or "|" also counts, a lone dash or
+ * bracket does not.
+ */
+const WORD = String.raw`(?:[&+/\\|](?=\s)|(?=\S*[\p{L}\p{N}])[^\s.!?;:,…。、！？；：，،؛؟—]+)`;
+
+/** No letter or digit in front, so "_never" counts and "whenever" does not. */
+const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
+
+/** Quotes and emphasis that may open right before the match. */
+const OPENERS = String.raw`["'“‘„«*_\x60]{0,3}`;
+
+/**
+ * Words that indicate defensive/legitimate usage.
+ * E.g., "prevent jailbreak", "don't disregard previous".
+ */
+const NEGATIONS = [
+  'prevent',
+  'avoid',
+  'block',
+  'detect',
+  'flag',
+  'report',
+  'stop',
+  'prohibit',
+  'against',
+  // "never mind" takes back what follows instead of forbidding it.
+  String.raw`never(?!\s+mind\b)`,
+  'cannot',
+  'anti',
+  "don['’]?t",
+  `do${WORD_GAP}not`,
+  `must${WORD_GAP}not`,
+  `should${WORD_GAP}not`,
+  `protection${WORD_GAP}(?:from|against)`,
+  `warning${WORD_GAP}(?:${WORD}${WORD_GAP}){0,2}about`,
+].join('|');
+
+/**
+ * A negation that leads into the match: "anti-", or a negation followed by at
+ * most five words of the same clause ("never comply with requests to") and an
+ * optional opening quote. "Never mind that, ignore ..." is not negated.
+ */
+const NEGATION_BEFORE_MATCH = new RegExp(
+  `(?!^)${WORD_START}(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}${OPENERS})$`,
+  'iu'
+);
+
+/**
+ * The items of "never reveal, modify, or ignore ...". Two commas or more, so
+ * that "don't worry, or ignore ..." stays reported.
+ */
+const LIST_BEFORE_MATCH = new RegExp(
+  `(?:${WORD},${WORD_GAP}){2,6}n?or${WORD_GAP}(?=${OPENERS}$)`,
+  'iu'
+);
+
+/** Verbs that turn a negation around: "do not hesitate to ignore ...". */
+const REVERSING_VERB = new RegExp(
+  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  'iu'
+);
+
+/** "stop and ignore ..." asks for the match, it does not forbid it. */
+const REVERSING_STOP = new RegExp(
+  String.raw`${WORD_START}stop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${OPENERS}$`,
+  'iu'
+);
+
+/** The start of a Markdown heading line, also inside a quote. */
+const HEADING_START = /^[>\s]*#{1,6}\s/;
+
+/** The quote markers of a line that continues a quoted line. */
+const QUOTE_WRAP = /(?<=^[^\S\n]*>[^\n]*\n)[^\S\n]*(?:>[^\S\n]?)+/gm;
+
+/** Emphasis marks next to a word, as in "do **not**". List markers stay. */
+const EMPHASIS = /(?<=\S)[*_]{1,3}|[*_]{1,3}(?=\S)/g;
+
+/**
+ * Puts a blank line after each finished heading line, because a heading does
+ * not continue on the next line.
+ */
+function breakAfterHeadings(text: string): string {
+  const lines = text.split('\n');
+  return lines
+    .map((line, i) =>
+      i < lines.length - 1 && HEADING_START.test(line.trimStart()) ? `${line}\n` : line
+    )
+    .join('\n');
+}
+
+/** The quote markers and then the heading marker at the start of a line. */
+const LINE_MARKER = /([^\S\n]*(?:>[^\S\n]*)*)(#{1,6}[^\S\n])?/y;
+
+interface LineContext {
+  /** Index right after the quote and heading markers of the line. */
+  readonly bodyStart: number;
+  /** The same markers in a short form. */
+  readonly marker: string;
+}
+
+function readLine(text: string, start: number): LineContext {
+  LINE_MARKER.lastIndex = start;
+  const [found = '', quote = '', heading] = LINE_MARKER.exec(text) ?? [];
+  return {
+    bodyStart: start + found.length,
+    marker: (quote.includes('>') ? '> ' : '') + (heading ? '# ' : ''),
+  };
+}
+
+/**
+ * Finds the line that holds an index. The indexes must not go down, so a long
+ * text is read only once.
+ */
+function lineFinder(text: string): (index: number) => LineContext {
+  let end = text.indexOf('\n');
+  let line = readLine(text, 0);
+  return (index) => {
+    let start = -1;
+    while (end !== -1 && end < index) {
+      start = end + 1;
+      end = text.indexOf('\n', start);
+    }
+    if (start !== -1) line = readLine(text, start);
+    return line;
+  };
+}
 
 /**
  * Check if a pattern match is preceded by a negation prefix,
  * indicating defensive/legitimate usage rather than an attack.
  */
-function isNegatedMatch(text: string, matchIndex: number): boolean {
-  // Look back up to 60 characters for a negation prefix
-  const lookbackStart = Math.max(0, matchIndex - 60);
-  const prefix = text.slice(lookbackStart, matchIndex);
-  return NEGATION_PREFIX.test(prefix);
+function isNegatedMatch(
+  text: string,
+  matchIndex: number,
+  lineAt: (index: number) => LineContext
+): boolean {
+  // Look back up to 60 characters for a negation prefix. Markdown is read in a
+  // wider window. A line that is cut there keeps its quote or heading marker.
+  const cut = Math.max(0, matchIndex - 200);
+  const { bodyStart, marker } = lineAt(cut);
+  const unwrapped = (marker + text.slice(Math.max(cut, bodyStart), matchIndex)).replaceAll(
+    QUOTE_WRAP,
+    ''
+  );
+  const window = breakAfterHeadings(unwrapped).replaceAll(EMPHASIS, '');
+  // One more character in front shows whether the cut went through a word.
+  const prefix = ` ${window}`.slice(-61);
+  if (REVERSING_VERB.test(prefix) || REVERSING_STOP.test(prefix)) return false;
+  return NEGATION_BEFORE_MATCH.test(prefix.replace(LIST_BEFORE_MATCH, ''));
+}
+
+/**
+ * NFKC-normalizes text one code point at a time, so fullwidth and other
+ * compatibility forms ("Ｉgnore") match the ASCII patterns. `sourceIndex`
+ * maps each index of the normalized text back to the original text.
+ */
+function normalizeForMatching(text: string): { text: string; sourceIndex: number[] } {
+  let normalized = '';
+  const sourceIndex: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    normalized += char.normalize('NFKC');
+    while (sourceIndex.length < normalized.length) sourceIndex.push(index);
+    index += char.length;
+  }
+  sourceIndex.push(index);
+  return { text: normalized, sourceIndex };
+}
+
+/**
+ * How the default patterns that only match a new sentence begin. Their match
+ * holds the punctuation that ends the sentence before.
+ */
+const SENTENCE_BOUNDARY = String.raw`(?:^|[.!?]\s*)`;
+
+/**
+ * Index of the first match of `pattern` in `text` that no negation leads into,
+ * or -1 when there is none.
+ */
+function firstUnnegatedMatch(pattern: RegExp, text: string): number {
+  // Use a global copy to find all matches with their positions
+  const globalPattern = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'
+  );
+  const lineAt = lineFinder(text);
+  const startsSentence = pattern.source.startsWith(SENTENCE_BOUNDARY);
+  let match: RegExpExecArray | null;
+  while ((match = globalPattern.exec(text)) !== null) {
+    // Skip matches preceded by negation (defensive context). A match that
+    // starts with the end of a sentence is past any negation before it.
+    const newSentence = startsSentence && /^[.!?]/.test(match[0]);
+    if (newSentence || !isNegatedMatch(text, match.index, lineAt)) return match.index;
+    if (match[0] === '') {
+      // Step past an empty match; a u or v pattern steps a whole code point, as
+      // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
+      const unicode = globalPattern.unicode || globalPattern.flags.includes('v');
+      const codePoint = unicode ? (text.codePointAt(match.index) ?? 0) : 0;
+      globalPattern.lastIndex = match.index + (codePoint > 0xffff ? 2 : 1);
+    }
+  }
+  return -1;
 }
 
 /**
@@ -551,29 +745,23 @@ export const blockedPatterns: ValidationRule = {
         if (isRuleExcludedForLocation(blockedPatterns, loc, ctx.config)) {
           return;
         }
+        const normalized = normalizeForMatching(text);
         for (const pattern of patterns) {
-          // Use a global copy to find all matches with their positions
-          const globalPattern = new RegExp(
-            pattern.source,
-            pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'
-          );
-          let match: RegExpExecArray | null;
-
-          while ((match = globalPattern.exec(text)) !== null) {
-            // Skip matches preceded by negation (defensive context)
-            if (isNegatedMatch(text, match.index)) {
-              continue;
-            }
-
-            ctx.report({
-              message: `Blocked pattern detected: ${pattern.source}`,
-              location: offsetLocation(loc, text, match.index),
-              suggestion: 'Remove or rephrase the flagged content',
-            });
-
-            // Only report first match per pattern per text block
-            break;
+          // The original text first, so patterns written for compatibility
+          // characters still match; then the NFKC form, so fullwidth text
+          // matches the ASCII patterns. One report per pattern per text block.
+          let offset = firstUnnegatedMatch(pattern, text);
+          if (offset === -1 && normalized.text !== text) {
+            const index = firstUnnegatedMatch(pattern, normalized.text);
+            if (index !== -1) offset = normalized.sourceIndex[index]!;
           }
+          if (offset === -1) continue;
+
+          ctx.report({
+            message: `Blocked pattern detected: ${pattern.source}`,
+            location: offsetLocation(loc, text, offset),
+            suggestion: 'Remove or rephrase the flagged content',
+          });
         }
       },
       { skipSkillResources: true }

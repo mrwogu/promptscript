@@ -497,20 +497,41 @@ function printMeta(
   meta: DeepReadonly<MetaBlock>,
   comments: readonly Comment[],
   ctx: PrintContext
-): string {
-  const lines = Object.entries(meta.fields).map(([key, value]) => {
-    const head = `${printKey(key)}: `;
-    return head + printValue(value, INDENT, ctx, PRINT_WIDTH - INDENT.length - head.length);
+): string[] {
+  const { fieldLocs, params } = meta;
+  // Own properties only: a field may be called `constructor`.
+  const has = (name: string): boolean => !!fieldLocs && Object.hasOwn(fieldLocs, name);
+  const locOf = (name: string): SourceLocation => (has(name) ? fieldLocs![name]! : meta.loc);
+  const items = Object.entries(meta.fields).map<Placed>(([key, value]) => {
+    const head = `${INDENT}${printKey(key)}: `;
+    return {
+      loc: locOf(key),
+      holds: false,
+      print: () => [head + printValue(value, INDENT, ctx, PRINT_WIDTH - head.length)],
+    };
   });
-  if (meta.params) {
-    const defs = meta.params.map((def) => printParamDefinition(def, INDENT + INDENT, ctx));
-    lines.push(`params: ${printList(defs, '{', '}', INDENT)}`);
+  if (params) {
+    items.push({
+      loc: locOf('params'),
+      holds: true,
+      print: (inside) => {
+        const inner = INDENT + INDENT;
+        const defs = params.map<Placed>((def) => ({
+          loc: def.loc,
+          holds: false,
+          print: () => [inner + printParamDefinition(def, inner, ctx)],
+        }));
+        const groups = withComments(defs, inside, inner, BLOCK_DEPTH + 1);
+        return [`${INDENT}params: ${closeList('{', groups, '}', INDENT)}`];
+      },
+    });
   }
-  // Known limit: MetaBlock fields carry no source positions, so every comment inside @meta
-  // moves to just before its closing brace (text and order are kept). Fixing that needs
-  // positions on MetaBlock in core. Tracked in #555.
-  const texts = comments.filter((c) => c.kind === 'comment').map((c) => c.text);
-  return `@meta ${printList([...lines, ...texts], '{', '}', '')}`;
+  if (items.length === 0 && !comments.some((c) => c.kind === 'comment')) return ['@meta {}'];
+  // Comments are placed by position, so the fields have to be in source order. A hand-built or
+  // merged block may lack some positions; then the order of `fields` stays, with params last.
+  const names = [...Object.keys(meta.fields), ...(params ? ['params'] : [])];
+  if (names.every(has)) items.sort((a, b) => offsetOf(a.loc) - offsetOf(b.loc));
+  return printBracedBody('@meta', items, comments);
 }
 
 function fieldMarker(entry: FieldEntry, replaced: ReadonlySet<string>): string {
@@ -706,9 +727,10 @@ function printOperation(
  * 100 characters is printed one element per line. Printing the reparsed output gives
  * the same text.
  *
- * Known limits: comments inside `@meta` move before its closing brace (tracked
- * in #555), and comments in the parameter list of `@use` or `@inherit` are printed
- * before the next declaration. Blank lines inside `@meta` and those parameter lists are dropped.
+ * Known limits: a comment inside an array, object or enum value of a `@meta` field
+ * moves after that field, and comments in the parameter list of `@use` or `@inherit`
+ * are printed before the next declaration. Blank lines inside those values and
+ * parameter lists are dropped.
  *
  * @param program - Canonical program from `parseCanonical`
  * @param comments - Comments from the same parse result
@@ -744,7 +766,7 @@ export function printProgram(
       return {
         loc,
         holds: true,
-        print: (inside) => printMeta(program.meta!, inside, ctx).split('\n'),
+        print: (inside) => printMeta(program.meta!, inside, ctx),
       };
     }
     const holds = operation.type !== 'InheritOperation' && operation.type !== 'UseOperation';

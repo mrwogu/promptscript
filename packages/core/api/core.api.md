@@ -3060,6 +3060,7 @@ export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: V
 
 // @public
 export interface MetaBlock extends BaseNode {
+    fieldLocs?: Record<string, SourceLocation>;
     fields: Record<string, Value>;
     params?: ParamDefinition[];
     // (undocumented)
@@ -4603,6 +4604,7 @@ export interface TargetConfig {
 
 // @public
 export interface TargetDefinition extends TargetCapability {
+    displayName: string;
     family: TargetFamily;
     features: DefaultFeatureProfile;
     name: KnownTarget;
