@@ -1,34 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { compile } from '@promptscript/browser-compiler';
 import type { CompileResult } from '@promptscript/browser-compiler';
-import { TARGET_DEFINITIONS, createOutputPlan, isPromptTarget } from '@promptscript/core';
-import type { KnownTarget, OutputPlanCandidate } from '@promptscript/core';
+import { TARGET_DEFINITIONS, isPromptTarget } from '@promptscript/core';
+import type { KnownTarget } from '@promptscript/core';
 import { EXAMPLES } from '../components/ExampleGallery';
 import { usePlaygroundStore, selectOutputsForFormatter } from '../store';
-
-const STATS = { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 };
-
-/** One primary file per owner, as the browser compiler plans them. */
-function primary(owner: KnownTarget, path: string, content: string): OutputPlanCandidate {
-  return { owner, role: 'primary', output: { path, content } };
-}
-
-/** Plan the candidates and load them into the store like a finished compile. */
-function showPlanned(candidates: OutputPlanCandidate[]): void {
-  const plan = createOutputPlan(candidates);
-  const result: CompileResult = {
-    success: true,
-    outputs: new Map(
-      plan.files.map((file) => [file.path, { path: file.path, content: file.content }])
-    ),
-    outputOwners: plan.owners,
-    outputPlan: plan,
-    errors: [],
-    warnings: [],
-    stats: STATS,
-  };
-  usePlaygroundStore.getState().setCompileResult(result);
-}
+import { primary, showPlanned } from './planned-result';
 
 function pathsFor(formatter: KnownTarget): string[] {
   return selectOutputsForFormatter(usePlaygroundStore.getState(), formatter).map((o) => o.path);
@@ -113,21 +90,26 @@ describe('Output tabs show what a formatter emitted', () => {
     }
   });
 
-  it('falls back to path patterns when the result has no owners', () => {
+  it('shows nothing for a file without an owner', () => {
     const claude = { path: 'CLAUDE.md', content: 'claude' };
-    const github = { path: '.github/copilot-instructions.md', content: 'x' };
     usePlaygroundStore.getState().setCompileResult({
       success: true,
-      outputs: new Map([
-        [claude.path, claude],
-        [github.path, github],
-      ]),
+      outputs: new Map([[claude.path, claude]]),
       errors: [],
       warnings: [],
-      stats: STATS,
+      stats: { resolveTime: 0, validateTime: 0, formatTime: 0, totalTime: 0 },
     });
 
-    expect(pathsFor('claude')).toEqual(['CLAUDE.md']);
+    expect(pathsFor('claude')).toEqual([]);
+  });
+
+  it('puts a shared primary file first', () => {
+    showPlanned([
+      primary('claude', 'CLAUDE.md', 'same'),
+      primary('grok', 'CLAUDE.md', 'same', ['.grok/a.json']),
+    ]);
+
+    expect(pathsFor('grok')).toEqual(['CLAUDE.md', '.grok/a.json']);
   });
 });
 
