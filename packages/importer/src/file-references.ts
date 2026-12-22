@@ -1,5 +1,5 @@
 import { dirname, resolve } from 'node:path';
-import { openAfterLines } from './markdown-fence.js';
+import { scanLines } from './markdown-fence.js';
 
 /**
  * A line that holds nothing but an `@path` import, such as `@AGENTS.md`.
@@ -38,10 +38,10 @@ export function stripImportedReferences(
   const ownPath = resolve(filePath);
   const references: string[] = [];
   const lines = content.split('\n');
-  const open = openAfterLines(lines);
+  const states = scanLines(lines);
   const kept = lines.filter((line, index) => {
     // A line of a code fence or of an HTML comment is not an import
-    if (open[index] !== null || (open[index - 1] ?? null) !== null) return true;
+    if (states[index]!.inside || states[index]!.open) return true;
     const target = REFERENCE_LINE.exec(line)?.[1];
     if (target === undefined) return true;
     const path = resolve(dirname(ownPath), target);

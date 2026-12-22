@@ -1,4 +1,4 @@
-import { openAfterLines } from './markdown-fence.js';
+import { scanLines } from './markdown-fence.js';
 
 const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)([^ \t].*)?)?$/;
 /** Lines that start a block of their own, so they are never joined to the line before. */
@@ -32,6 +32,8 @@ interface OpenItem {
   open: boolean;
   /** Whether the last line belongs to an indented code block. */
   code: boolean;
+  /** Columns to remove from the lines of a fence. A fence can start left of the item text. */
+  fenceColumn: number;
 }
 
 interface SplitState {
@@ -46,17 +48,16 @@ function isDelimiterRow(text: string): boolean {
 
 function readLines(content: string): SourceLine[] {
   const sourceLines = content.split(/\r?\n/);
-  const open = openAfterLines(sourceLines);
+  const states = scanLines(sourceLines);
   const lines = sourceLines.map((line, index): SourceLine => {
     const raw = line.replace(/^[ \t]+/, (space) => space.replaceAll('\t', '    '));
     const text = raw.trim();
-    const verbatim = (open[index - 1] ?? null) !== null;
     return {
       source: line,
       raw,
       indent: raw.length - raw.trimStart().length,
       text,
-      verbatim,
+      verbatim: states[index]!.inside,
       table: false,
     };
   });
@@ -91,6 +92,11 @@ function stripColumns(source: string, columns: number): string {
   return ' '.repeat(Math.max(width - columns, 0)) + source.slice(index);
 }
 
+/** The code indent is written as spaces, or a tab behind the item indent would lose it. */
+function codeLine(source: string, column: number): string {
+  return ' '.repeat(CODE_INDENT) + stripColumns(source, column + CODE_INDENT);
+}
+
 function flush(state: SplitState): void {
   const item = state.current;
   state.current = null;
@@ -110,10 +116,12 @@ function withBreak(line: SourceLine, text: string): string {
 function startParagraph(line: SourceLine): OpenItem {
   // After a blank line, four spaces make a code block. Its indent is part of it.
   const code = line.indent >= CODE_INDENT;
+  const column = code ? line.indent - CODE_INDENT : line.indent;
   return {
     lines: [code ? line.raw : withBreak(line, line.text)],
     bullet: null,
-    column: code ? line.indent - CODE_INDENT : line.indent,
+    column,
+    fenceColumn: column,
     pad: '  ',
     open: !code && acceptsText(line, line.text),
     code,
@@ -125,11 +133,13 @@ function startBullet(line: SourceLine, bullet: RegExpExecArray): OpenItem {
   const ordered = /\d/.test(marker);
   // With more than four spaces, the text is a code block behind the marker.
   const code = space.length > CODE_INDENT;
+  const column = line.indent + marker.length + (code ? 1 : space.length);
   const text = withBreak(line, code ? `${' '.repeat(space.length - 1)}${rest}` : rest);
   return {
     lines: [ordered ? `${marker} ${text}` : text],
     bullet: line.indent,
-    column: line.indent + marker.length + (code ? 1 : space.length),
+    column,
+    fenceColumn: column,
     pad: ' '.repeat(ordered ? marker.length + 3 : 2),
     open: !code && acceptsText(line, rest),
     code,
@@ -166,6 +176,12 @@ function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean
   return state.blanks === 0 && item.open && plain;
 }
 
+/** Indented code after a blank line, or a further line of it. */
+function isCodeLine(state: SplitState, item: OpenItem | null, line: SourceLine): boolean {
+  if (!item) return false;
+  return line.indent >= item.column + CODE_INDENT && (state.blanks > 0 || item.code);
+}
+
 function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void {
   const rel = line.raw.slice(Math.min(line.indent, item.column));
   // Only a blank line starts a code block. Deep indent alone is a wrapped line.
@@ -183,9 +199,12 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
   if (joins) {
     item.lines[last] = `${item.lines[last]} ${rel.trimStart()}`;
   } else {
-    if (state.blanks > 0) item.lines.push('');
-    item.lines.push(rel);
+    // Inside code every blank line counts, between paragraphs one is enough.
+    const blanks = isCode && item.code ? state.blanks : Math.min(state.blanks, 1);
+    for (let count = 0; count < blanks; count++) item.lines.push('');
+    item.lines.push(isCode ? codeLine(line.source, item.column) : rel);
   }
+  item.fenceColumn = joins ? item.column : Math.min(line.indent, item.column);
   item.code = isCode;
   item.open = !isCode && acceptsText(line, line.text);
 }
@@ -193,7 +212,7 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
 function addLine(state: SplitState, line: SourceLine): void {
   const item = state.current;
   if (line.verbatim && item) {
-    const code = stripColumns(line.source, item.column);
+    const code = stripColumns(line.source, item.fenceColumn);
     item.lines.push(line.text === '' ? '' : code);
     item.open = false;
     return;
@@ -202,7 +221,7 @@ function addLine(state: SplitState, line: SourceLine): void {
     state.blanks++;
     return;
   }
-  if (isThematicBreak(line)) {
+  if (isThematicBreak(line) && !isCodeLine(state, item, line)) {
     const nested = item !== null && line.indent > (item.bullet ?? item.column);
     if (!nested) {
       flush(state);

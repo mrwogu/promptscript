@@ -282,4 +282,14 @@ describe('mergeSections', () => {
       expect(result.deduplicatedCount).toBe(1);
     }
   );
+
+  it('removes repeats between files that have the same name', () => {
+    const result = mergeSections([
+      { ...section('restrictions', '- Never push', 'common.md'), path: '/a/common.md' },
+      { ...section('restrictions', '- Never push', 'common.md'), path: '/b/common.md' },
+    ]);
+
+    expect(result.merged.get('restrictions')!.content).toBe('- Never push');
+    expect(result.deduplicatedCount).toBe(1);
+  });
 });

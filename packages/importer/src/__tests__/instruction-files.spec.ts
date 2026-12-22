@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blockBodyToContent } from '@promptscript/core';
 import { parseCanonical } from '@promptscript/parser';
+import { ConfidenceLevel } from '../confidence.js';
+import { emitModularFiles, emitPrs } from '../emitter.js';
 import { importFile } from '../importer.js';
 import { importMultipleFiles } from '../multi-importer.js';
 import { githubParser } from '../parsers/github.js';
@@ -58,6 +60,9 @@ describe('instruction files and line endings', () => {
     ['a glob that starts with a class', 'applyTo: "[ab]*.ts"', ['[ab]*.ts']],
     ['an unquoted deep glob', 'applyTo: **/*.ts', ['**/*.ts']],
     ['an unquoted star glob', 'applyTo: *.ts', ['*.ts']],
+    ['a star list with a comment and a blank', 'applyTo:\n  # c\n\n  - **/*.ts', ['**/*.ts']],
+    ['a star glob before a nested key', 'applyTo: *.ts\nother:\n  a: 1', ['*.ts']],
+    ['a lone exclamation mark', 'applyTo:\n  - !\n  - a/**', ['a/**']],
     ['unquoted comma separated globs', 'applyTo: **/*.ts,**/*.tsx', ['**/*.ts', '**/*.tsx']],
     ['an unquoted glob with a comment', 'applyTo: **/*.ts # only ts', ['**/*.ts']],
     ['unquoted list items', 'applyTo:\n  - **/*.ts # a\n  - *.md', ['**/*.ts', '*.md']],
@@ -125,6 +130,8 @@ describe('instruction files and line endings', () => {
   it.each([
     ['__proto__', 'proto'],
     ['', 'rules'],
+    ['globs', 'globs-rules'],
+    ['activation', 'activation-rules'],
   ])('gives a file named "%s" another guard name', async (name, expected) => {
     const guards = await guardsOf({
       [`.github/instructions/${name}.instructions.md`]: instruction('applyTo: a'),
@@ -273,6 +280,18 @@ describe('instruction files and line endings', () => {
     expect(result.warnings).toEqual([expect.stringContaining('applies to every file')]);
   });
 
+  it('warns about replaced quotes in a single and in a multi-file import', async () => {
+    const file = join(dir, 'CLAUDE.md');
+    await writeFile(file, 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
+
+    const single = await importFile(file);
+    const multi = await importMultipleFiles([file], { projectName: 'test' });
+
+    for (const warnings of [single.emitWarnings, multi.warnings]) {
+      expect(warnings.join('\n')).toMatch(/held three or more double quotes in a row/);
+    }
+  });
+
   it('reads headings of a file with CRLF line endings', async () => {
     await writeFile(
       join(dir, 'CLAUDE.md'),
@@ -283,5 +302,53 @@ describe('instruction files and line endings', () => {
 
     expect(result.files.get('restrictions.prs')).toContain('- "Never push"');
     expect([...result.files.values()].join('')).not.toContain('\r');
+  });
+
+  it('removes repeats between two files with the same name', async () => {
+    await writeFile(join(dir, 'CLAUDE.md'), '## Rules\n\n- Never push\n');
+    await writeFile(join(dir, 'more/CLAUDE.md'), '## Rules\n\n- Never push\n');
+
+    const result = await importMultipleFiles(
+      [join(dir, 'CLAUDE.md'), join(dir, 'more/CLAUDE.md')],
+      { projectName: 'test' }
+    );
+
+    expect(result.deduplicatedCount).toBe(1);
+  });
+
+  it('keeps the first reading when quoting makes the YAML worse', async () => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(file, instruction('applyTo: a\ndescription: !x\n  more'));
+
+    const result = await importFile(file);
+
+    expect(result.warnings).toEqual([expect.stringContaining('Unresolved tag')]);
+    expect(result.prsContent).toContain('applyTo: ["a"]');
+  });
+
+  it('keeps broken text between rules that has no key', async () => {
+    const file = join(dir, 'review.instructions.md');
+    await writeFile(file, '---\n- "KEEP_ME\n---\n\nText.\n');
+
+    const result = await importFile(file);
+
+    expect(result.prsContent).toContain('KEEP_ME');
+  });
+
+  it('writes a guard for a section that has no metadata', () => {
+    const section = {
+      heading: 'api',
+      content: 'Use REST.',
+      targetBlock: 'guards',
+      confidence: 0.95,
+      level: ConfidenceLevel.HIGH,
+    };
+
+    const single = emitPrs([section], { projectName: 'test' });
+    const block = { ...section, sources: [], reviewComments: [] };
+    const modular = emitModularFiles(new Map([['guards', block]]), { projectName: 'test' });
+
+    expect(single).toContain('description: "api rules"');
+    expect(modular.get('guards.prs')).toContain('@guards {');
   });
 });

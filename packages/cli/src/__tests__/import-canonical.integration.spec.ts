@@ -115,11 +115,14 @@ describe('fresh import', () => {
       .flatMap((write) => vi.mocked(write).mock.calls.flat())
       .join('\n');
     expect(printed).toMatch(/@context.*three or more double quotes/);
-    process.exitCode = undefined;
-    if (name === 'init') {
-      await validateCommand({ strict: true });
-      expect(process.exitCode ?? 0).toBe(0);
+    expect(process.exitCode ?? 0).toBe(0);
+    if (name === 'prs import') {
+      const imported = await readFile('.promptscript/imported.prs', 'utf-8');
+      await writeFile('.promptscript/project.prs', imported);
+      await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.0.0"\ntargets:\n  - claude\n');
     }
+    await validateCommand({ strict: true });
+    expect(process.exitCode ?? 0).toBe(0);
   });
 
   it('keeps instruction files through init', async () => {

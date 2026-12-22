@@ -1,10 +1,13 @@
 import type { ScoredSection } from './confidence.js';
-import { openAfterLines } from './markdown-fence.js';
+import { scanLines } from './markdown-fence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
 
 export interface SourcedSection extends ScoredSection {
+  /** File name for comments and warnings. */
   source: string;
+  /** Full path. Two files can have the same name. */
+  path?: string;
 }
 
 export interface MergedBlock {
@@ -125,15 +128,16 @@ function dropSeenInOtherFiles(
   sections: SourcedSection[],
   split: (content: string) => Unit[]
 ): { units: Unit[]; deduped: number } {
-  const bySource = new Map<string, Unit[]>();
+  const byFile = new Map<string, Unit[]>();
   for (const s of sections) {
-    bySource.set(s.source, [...(bySource.get(s.source) ?? []), ...split(s.content)]);
+    const file = s.path ?? s.source;
+    byFile.set(file, [...(byFile.get(file) ?? []), ...split(s.content)]);
   }
 
   const seen = new Set<string>();
   const units: Unit[] = [];
   let deduped = 0;
-  for (const own of bySource.values()) {
+  for (const own of byFile.values()) {
     // Indentation matters inside a multi-line unit.
     const keyed = own.map((unit) => {
       const key = unit?.includes('\n') ? unit : unit?.replaceAll(/\s+/g, ' ');
@@ -155,9 +159,9 @@ function dropSeenInOtherFiles(
 function splitParagraphs(content: string): string[] {
   const paragraphs: string[][] = [[]];
   const lines = content.split('\n');
-  const open = openAfterLines(lines);
+  const states = scanLines(lines);
   for (const [index, line] of lines.entries()) {
-    if ((open[index - 1] ?? null) === null && line.trim() === '') {
+    if (!states[index]!.inside && line.trim() === '') {
       paragraphs.push([]);
     } else {
       paragraphs.at(-1)!.push(line);

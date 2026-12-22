@@ -58,7 +58,7 @@ export async function importMultipleFiles(
       const source = basename(filePath);
       const sections = dropEmptied(result.sections, stripped.references);
       for (const section of sections) {
-        allSections.push({ ...section, source });
+        allSections.push({ ...section, source, path: filePath });
       }
       perFileReports.push({
         file: filePath,

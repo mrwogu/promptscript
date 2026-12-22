@@ -22,7 +22,7 @@ const STRING_ESCAPES: Record<string, string> = {
 };
 
 function quoteStringLiteral(value: string): string {
-  return `"${value.replaceAll(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
+  return `"${value.replaceAll(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch]!)}"`;
 }
 
 function appendTextBlockLines(lines: string[], content: string, indent = '  '): void {
@@ -77,9 +77,13 @@ function replacesQuotes(blockName: string, contents: string[]): boolean {
   return isText && contents.some((content) => content.includes('"""'));
 }
 
+/** Keys of `@guards` that the formatters read as settings, not as a named entry. */
+const RESERVED_GUARD_NAMES = new Set(['globs', 'glob', 'files', 'activation']);
+
 /** The parser refuses `__proto__` as a key, and an empty name says nothing. */
 function guardName(name: string): string {
   if (name === '__proto__') return 'proto';
+  if (RESERVED_GUARD_NAMES.has(name)) return `${name}-rules`;
   return name || 'rules';
 }
 
