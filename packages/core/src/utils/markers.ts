@@ -47,7 +47,7 @@ export interface MarkerHeader {
 export function maskMarkerTimestamp(content: string, header?: MarkerHeader): string {
   const fields = header && ` | source: ${header.source} | target: ${header.target}`;
   let masked = false;
-  return content.replace(
+  return content.replaceAll(
     new RegExp(TIMED_MARKER, 'gm'),
     (match: string, prefix: string, rest = '') => {
       const isHeader =

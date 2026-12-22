@@ -16,6 +16,7 @@ import {
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
+import { findOwnedSkillFiles, readGeneratedManifest } from './generated-manifest.js';
 import { isSameOutput, stripMarkers } from './markers.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -435,6 +436,13 @@ export async function buildCompilationDiff(
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
+  // A resource belongs to PromptScript with its skill file, as compile decides it.
+  const ownedSkillFiles = await findOwnedSkillFiles(
+    new Set(skillResources.values()),
+    options.outputs,
+    outputRoot,
+    await readGeneratedManifest(outputRoot)
+  );
   let unchanged = 0;
 
   for (const output of options.outputs.values()) {
@@ -500,11 +508,15 @@ export async function buildCompilationDiff(
       if (contentMatches && !modeChanged) {
         unchanged++;
       } else if (existingContent !== undefined) {
-        const owned = planned.safelyWritable || (contentMatches && modeChanged);
+        const ownedBySkill = ownedSkillFiles.has(skillResources.get(output.path) ?? '');
+        const owned = planned.safelyWritable || ownedBySkill || (contentMatches && modeChanged);
         changes.push({
           ...common,
           kind: owned ? 'changed' : 'user-owned',
-          ownership: owned && isOwnedOutput(output.path, existingContent) ? 'promptscript' : 'user',
+          ownership:
+            owned && (ownedBySkill || isOwnedOutput(output.path, existingContent))
+              ? 'promptscript'
+              : 'user',
         });
       }
     }

@@ -252,6 +252,34 @@ describe('buildCompilationDiff', () => {
     ]);
   });
 
+  it.each([
+    ['an owned skill', `${MARKER('static', 'claude')}\nold\n`, 'changed', 'promptscript'],
+    ['a skill of the user', 'my own skill\n', 'user-owned', 'user'],
+  ])('reports a changed resource of %s', async (_name, skill, kind, ownership) => {
+    const projectRoot = await createProject();
+    await mkdir(join(projectRoot, 'skills/a'), { recursive: true });
+    await writeFile(join(projectRoot, 'skills/a/SKILL.md'), skill);
+    await writeFile(join(projectRoot, 'skills/a/ref.md'), 'old\n');
+
+    const report = await buildCompilationDiff({
+      projectRoot,
+      outputRoot: projectRoot,
+      entryPath: join(projectRoot, '.promptscript/project.prs'),
+      outputs: new Map([
+        [
+          'skills/a/SKILL.md',
+          createOutput('skills/a/SKILL.md', `${MARKER('static', 'claude')}\nnew\n`),
+        ],
+        ['skills/a/ref.md', createOutput('skills/a/ref.md', 'new\n')],
+      ]),
+      warnings: [],
+    });
+
+    expect(report.changes).toContainEqual(
+      expect.objectContaining({ path: 'skills/a/ref.md', kind, ownership })
+    );
+  });
+
   it('reports unreadable existing outputs and deduplicates warnings', async () => {
     const projectRoot = await createProject();
     await mkdir(join(projectRoot, 'directory-output'));

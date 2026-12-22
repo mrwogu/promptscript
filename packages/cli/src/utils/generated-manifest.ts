@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { compareCodeUnits } from '@promptscript/core';
 import { isHookOutputPath } from './managed-output-cleanup.js';
+import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 /** File name of the generated files manifest, written in the output directory. */
 export const GENERATED_MANIFEST_FILE = '.promptscript-generated.json';
@@ -115,6 +116,31 @@ export function isOwnedByManifest(
   return manifest?.files[path]?.sha256 === hashContent(content);
 }
 
+/**
+ * Skill files whose current content on disk belongs to PromptScript: marked,
+ * listed unchanged in the manifest, or already equal to the planned content.
+ */
+export async function findOwnedSkillFiles(
+  skillFiles: ReadonlySet<string>,
+  outputs: Map<string, FormatterOutput>,
+  outputRoot: string | undefined,
+  manifest: GeneratedManifest | undefined
+): Promise<Set<string>> {
+  const owned = await Promise.all(
+    [...skillFiles].map(async (skillFile) => {
+      const path = outputRoot ? resolve(outputRoot, skillFile) : resolve(skillFile);
+      const content = await readFile(path, 'utf-8').catch(() => undefined);
+      if (content === undefined) return undefined;
+      const isOwned =
+        content === outputs.get(skillFile)?.content ||
+        isPromptScriptOwnedOutput(skillFile, content) ||
+        isOwnedByManifest(manifest, skillFile, content);
+      return isOwned ? skillFile : undefined;
+    })
+  );
+  return new Set(owned.filter((file): file is string => file !== undefined));
+}
+
 /** Stale files of a previous run, split by whether they were edited since. */
 export interface StaleManifestFiles {
   /** Unchanged since generated: safe to remove */
@@ -171,7 +197,8 @@ export async function buildGeneratedManifest(
   generated: readonly FormatterOutput[],
   outputRoot: string,
   scope: ManifestScope,
-  keptStale: readonly string[]
+  keptStale: readonly string[],
+  displacedSkills: ReadonlySet<string> = new Set()
 ): Promise<Record<string, GeneratedManifestEntry>> {
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
@@ -187,14 +214,16 @@ export async function buildGeneratedManifest(
   tracked.forEach((output, index) => {
     const sha256 = hashes[index];
     if (sha256 === undefined) return;
-    // The bundled skill of the last run can be found on disk as a skill of a target.
-    // While its bytes are the same it stays the bundled one, so the manifest is stable.
+    // The bundled skill of the last run can be found on disk as a skill of a target, which
+    // then replaces the injected one in the plan. While its bytes are the same it stays
+    // the bundled one, so the manifest is stable.
     const last = previous?.files[output.path];
-    const bundled = last?.target === 'promptscript' && last.sha256 === sha256;
+    const bundled =
+      displacedSkills.has(output.path) && last?.target === 'promptscript' && last.sha256 === sha256;
     const target = bundled ? last.target : output.target;
     files[output.path] = {
       sha256,
-      ...(target !== undefined ? { target } : {}),
+      ...(target === undefined ? {} : { target }),
       ...(scope.build !== undefined ? { build: scope.build } : {}),
     };
   });

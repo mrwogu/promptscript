@@ -184,7 +184,7 @@ describe('maskMarkerTimestamp', () => {
     const marker = (source: string): string =>
       `${head}${older} | source: ${source} | target: claude - do not edit -->`;
 
-    expect(maskMarkerTimestamp(marker('.promptscript\\project.prs'))).not.toBe(
+    expect(maskMarkerTimestamp(marker(String.raw`.promptscript\project.prs`))).not.toBe(
       maskMarkerTimestamp(marker('.promptscript/project.prs'))
     );
   });

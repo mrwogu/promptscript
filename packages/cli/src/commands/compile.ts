@@ -48,6 +48,7 @@ import {
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   isOwnedByManifest,
+  findOwnedSkillFiles,
   readGeneratedManifest,
   renderGeneratedManifest,
   type GeneratedManifest,
@@ -336,6 +337,8 @@ interface ManifestSyncOptions {
   outputs: Map<string, FormatterOutput>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
+  /** Output paths where a file on disk replaced the injected skill in the plan */
+  displacedSkills: ReadonlySet<string>;
   outputRoot: string;
   scope: ManifestScope;
   dryRun: boolean;
@@ -392,7 +395,8 @@ async function syncGeneratedManifest(
     [...outputs.values()].filter((output) => !skipped.has(resolve(outputRoot, output.path))),
     outputRoot,
     scope,
-    kept
+    kept,
+    options.displacedSkills
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);
@@ -409,31 +413,6 @@ async function syncGeneratedManifest(
     }
   }
   return { drift, incomplete: removal.unresolvedSelfInvocation === true };
-}
-
-/**
- * Skill files whose current content on disk belongs to PromptScript: marked,
- * listed unchanged in the manifest, or already equal to the planned content.
- */
-async function findOwnedSkillFiles(
-  skillFiles: ReadonlySet<string>,
-  outputs: Map<string, FormatterOutput>,
-  outputRoot: string | undefined,
-  manifest: GeneratedManifest | undefined
-): Promise<Set<string>> {
-  const owned = await Promise.all(
-    [...skillFiles].map(async (skillFile) => {
-      const path = outputRoot ? resolve(outputRoot, skillFile) : resolve(skillFile);
-      const content = await readFileOrUndefined(path);
-      if (content === undefined) return undefined;
-      const isOwned =
-        content === outputs.get(skillFile)?.content ||
-        isPromptScriptOwnedOutput(skillFile, content) ||
-        isOwnedByManifest(manifest, skillFile, content);
-      return isOwned ? skillFile : undefined;
-    })
-  );
-  return new Set(owned.filter((file): file is string => file !== undefined));
 }
 
 /** What decides whether an existing file may be overwritten. */
@@ -1270,6 +1249,11 @@ async function compileCommandWithResult(
         previous: previousManifest,
         outputs: finalized.outputs,
         skipped: new Set(writeResult.skipped),
+        displacedSkills: new Set(
+          result.outputPlan?.collisions
+            .filter((collision) => collision.incomingRole === 'injected')
+            .map((collision) => collision.path)
+        ),
         outputRoot: effectiveOptions.output,
         scope: {
           ...(options.build !== undefined ? { build: options.build } : {}),

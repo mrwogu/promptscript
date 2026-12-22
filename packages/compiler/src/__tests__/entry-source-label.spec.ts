@@ -128,11 +128,32 @@ describe('entry source label in generated headers', () => {
 
   it('writes a label under cwd with / only', async () => {
     // One file name on POSIX and a directory and a file on Windows.
-    const { root, entry } = createEntry('prompts\\project.prs');
+    const { root, entry } = createEntry(String.raw`prompts\project.prs`);
     vi.spyOn(process, 'cwd').mockReturnValue(root);
 
     const result = await compile(entry);
 
     expectLabel(result, 'prompts/project.prs', root);
+  });
+  it('reads a relative entry from the base the loader uses', async () => {
+    const { root } = createEntry('project.prs');
+    mkdirSync(join(root, 'tools'));
+    vi.spyOn(process, 'cwd').mockReturnValue(join(root, 'tools'));
+
+    const result = await compile('project.prs', { projectRoot: root, localPath: root });
+
+    expectLabel(result, 'project.prs', root);
+  });
+
+  it('names an entry by its file name when the project root links to the filesystem root', async () => {
+    const { root, entry } = createEntry('prompts/project.prs');
+    const link = join(createEntry('other.prs').root, 'link');
+    symlinkSync(parse(root).root, link, 'junction');
+
+    const result = await compile(join(link, relative(parse(entry).root, entry)), {
+      projectRoot: link,
+    });
+
+    expectLabel(result, 'project.prs', root);
   });
 });
