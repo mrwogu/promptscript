@@ -96,6 +96,19 @@ Use triple quotes (three double-quote characters) to wrap multiline text.
 Text is automatically dedented - leading whitespace from source indentation is stripped.
 Use for prose, markdown, or freeform content.
 
+Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
+or more quotes at the end of a line and close with a line that starts with the
+same number of quotes. A run whose length is a multiple of three is not a fence.
+Older compiler releases cannot read this form.
+
+```promptscript
+@context {
+  """"
+  Use `"""` for docstrings.
+  """"
+}
+```
+
 Example: `@identity` with a text block describing an AI persona starting with "You are..."
 
 ### Object Content (key-value pairs)
@@ -1132,6 +1145,7 @@ The `syntax` field in `@meta` declares the PromptScript language version (semver
 | `1.4.0` | Adds `@hooks`, `@mcpServers`, and `@plugins`                                                                            |
 | `1.5.0` | Adds `@header` section titles, `@override` replacement, and unquoted `${VAR}` values                                    |
 | `1.6.0` | Adds validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them                   |
+| `1.7.0` | Adds long text fences (opt-in; `prs upgrade` stays at `1.6.0`)                                                          |
 
 ### Block Version Requirements
 
@@ -1151,6 +1165,7 @@ Generated section title overrides with `@header` require syntax `1.5.0`.
 Atomic replacement with `@override` requires syntax `1.5.0`.
 Unquoted `${VAR}` references as values require syntax `1.5.0`.
 Entries in `@prompts` require syntax `1.6.0`.
+Long text fences require syntax `1.7.0`.
 
 ### Generated Section Headers
 
