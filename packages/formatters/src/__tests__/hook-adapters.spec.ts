@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -2288,7 +2292,87 @@ describe('hook-adapters', () => {
       ]);
     });
 
-    it.each(['claude', 'codex', 'cursor', 'factory', 'gemini', 'grok'] as const)(
+    type GeneratedCommand = (hooks: HookDefinition[]) => unknown;
+    const shellTargets: [string, GeneratedCommand][] = [
+      ['claude', generateClaudeHooks],
+      ['factory', generateFactoryHooks],
+      ['gemini', generateGeminiHooks],
+      ['grok', generateGrokHooks],
+      ['codex', generateCodexHookConfig],
+      ['cursor', generateCursorHooks],
+    ];
+
+    function findCommand(value: unknown): string | undefined {
+      if (typeof value !== 'object' || value === null) return undefined;
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'command' && typeof child === 'string') return child;
+        const found = findCommand(child);
+        if (found) return found;
+      }
+      return undefined;
+    }
+
+    it.each(shellTargets)(
+      'keeps a missing cwd from blocking the prompt on %s',
+      (_target, generate) => {
+        const root = mkdtempSync(join(tmpdir(), 'promptscript-prompt-cwd-'));
+        try {
+          execFileSync('git', ['init', '-q'], { cwd: root });
+          mkdirSync(join(root, 'present'));
+          const env = {
+            ...process.env,
+            CLAUDE_PROJECT_DIR: root,
+            FACTORY_PROJECT_DIR: root,
+            GEMINI_PROJECT_DIR: root,
+            GROK_WORKSPACE_ROOT: root,
+          };
+          const run = (cwd: string): ReturnType<typeof spawnSync> => {
+            const hooks: HookDefinition[] = [
+              { id: 'remind', event: 'user-prompt-submit', command: ['echo', 'ran'], cwd },
+            ];
+            const command = findCommand(generate(hooks))!;
+            return spawnSync('/bin/sh', ['-c', command], { cwd: root, env, encoding: 'utf8' });
+          };
+
+          expect(run('missing').status).toBe(1);
+          expect(run('missing').stdout).toBe('');
+          expect(run('present')).toMatchObject({ status: 0, stdout: 'ran\n' });
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it('keeps the cwd chaining of other events', () => {
+      const hooks = scripted({ event: 'stop', cwd: 'project' });
+
+      expect(JSON.stringify(generateClaudeHooks(hooks))).toContain('&& node');
+      expect(JSON.stringify(generateCodexHookConfig(hooks))).toContain('&& node');
+    });
+
+    it('omits a matcher for grok, which does not document it on this event', () => {
+      const config = generateGrokHooks(scripted({ matcher: 'Edit' }));
+
+      expect(config['UserPromptSubmit']![0]).not.toHaveProperty('matcher');
+    });
+
+    it('keeps a grok matcher on tool events', () => {
+      const config = generateGrokHooks(scripted({ event: 'pre-tool-use', matcher: 'Edit' }));
+
+      expect(config['PreToolUse']![0]).toHaveProperty('matcher', 'Edit');
+    });
+
+    it('warns that the grok matcher is omitted', () => {
+      const messages = getHookCompatibilityWarnings(scripted({ matcher: 'Edit' }), 'grok').map(
+        (warning) => warning.message
+      );
+
+      expect(messages).toContain(
+        'Hook "remind" uses matcher with "user-prompt-submit", which PromptScript omits for grok.'
+      );
+    });
+
+    it.each(['claude', 'codex', 'cursor', 'factory', 'gemini'] as const)(
       'warns once that %s ignores a matcher',
       (target) => {
         const messages = getHookCompatibilityWarnings(scripted({ matcher: 'Edit' }), target).map(

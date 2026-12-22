@@ -196,12 +196,23 @@ function isHostCwdStrategy(
   return HOST_CWD_STRATEGIES[strategy];
 }
 
+/**
+ * Change into the hook cwd before the command runs.
+ *
+ * A failed `cd` exits 2 in dash, which would block the prompt on
+ * user-prompt-submit, so that event exits 1.
+ */
+function serializeChangeDirectory(hook: HookDefinition, directory: string): string {
+  if (hook.event === 'user-prompt-submit') return `cd ${directory} || exit 1; `;
+  return `cd ${directory} && `;
+}
+
 function projectCwdPrefix(hook: HookDefinition, target: EnvironmentRootTarget): string {
   if (!hook.cwd) return '';
 
   const root = projectRootExpression(target);
   const directory = hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`;
-  return `cd ${directory} && `;
+  return serializeChangeDirectory(hook, directory);
 }
 
 function serializeProjectScriptCommand(
@@ -236,7 +247,10 @@ function serializeGitRootScriptCommand(hook: HookDefinition, target: GitRootTarg
   const cwd =
     hook.cwd === undefined
       ? ''
-      : `cd ${hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`} && `;
+      : serializeChangeDirectory(
+          hook,
+          hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`
+        );
   if (!hook.script) {
     return serializeOwnedCommand(hook, quotePosixArgument, `${guard}${cwd}`);
   }
@@ -828,6 +842,14 @@ function hasMatcherLimits(event: PortableHookEvent, target: HookTarget): boolean
   return event === 'user-prompt-submit' && (target === 'claude' || target === 'factory');
 }
 
+function getUnusedMatcherMessage(hook: HookDefinition, target: HookTarget): string {
+  const prefix = `Hook "${hook.id}" uses matcher with "${hook.event}", which`;
+  if (target === 'grok' && hook.event === 'user-prompt-submit') {
+    return `${prefix} PromptScript omits for grok.`;
+  }
+  return `${prefix} ${target} ignores.`;
+}
+
 /** @internal */
 export function getHookCompatibilityWarnings(
   hooks: HookDefinition[],
@@ -946,7 +968,7 @@ export function getHookCompatibilityWarnings(
     ) {
       warnings.push({
         code: 'PS4002',
-        message: `Hook "${hook.id}" uses matcher with "${hook.event}", which ${target} ignores.`,
+        message: getUnusedMatcherMessage(hook, target),
       });
     }
 
@@ -1109,8 +1131,10 @@ export function generateGrokHooks(hooks: HookDefinition[]): Record<string, unkno
     if (!nativeEvent) continue;
 
     if (!result[nativeEvent]) result[nativeEvent] = [];
+    // Grok does not document a matcher for this event.
+    const matcher = hook.event === 'user-prompt-submit' ? undefined : hook.matcher;
     result[nativeEvent].push({
-      ...(hook.matcher ? { matcher: hook.matcher } : {}),
+      ...(matcher ? { matcher } : {}),
       hooks: [
         {
           type: 'command',

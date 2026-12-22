@@ -435,8 +435,9 @@ What happens with the hook output differs between hosts:
 | OpenCode       | -                     | Hook is omitted (`PS4002`) |
 
 Where the output does not reach the model, PromptScript still emits the hook, so
-you can use it for logging or other side effects. Gemini CLI reads only one JSON
-object from stdout, and plain text breaks its parsing:
+you can use it for logging or other side effects. A hook command that itself
+exits 2 blocks the prompt. Gemini CLI reads only one JSON object from stdout, and
+plain text is not passed to the model:
 
 ```json
 {
@@ -448,7 +449,8 @@ object from stdout, and plain text breaks its parsing:
 
 A target override can replace the script for Gemini CLI. Matchers have no effect
 on this event, and PromptScript reports `PS4002` when one is set. Cursor compares
-the matcher with the event name, so the Cursor output always uses `.*`.
+the matcher with the event name, so the Cursor output always uses `.*`. The Grok
+output has no matcher.
 
 ### Terminal command semantics
 
