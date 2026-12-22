@@ -31,6 +31,8 @@ vi.mock('node:crypto', () => ({
 vi.mock('@promptscript/core', () => ({
   compareVersions: mocks.compareVersions,
   getLatestSyntaxVersion: () => '2.0.0',
+  getMinimumVersionForFeature: () => undefined,
+  SYNTAX_FEATURES: { PROMPT_DEFINITIONS: 'prompt-definitions' },
 }));
 
 vi.mock('@promptscript/parser', () => ({

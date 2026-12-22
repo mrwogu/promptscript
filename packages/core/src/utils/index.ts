@@ -1,4 +1,3 @@
-export * from './diagnostic.js';
 export * from './merge.js';
 export * from './package.js';
 export * from './path.js';

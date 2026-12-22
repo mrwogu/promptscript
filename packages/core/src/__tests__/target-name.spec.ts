@@ -409,6 +409,30 @@ describe('Target catalog integrity', () => {
     }
   });
 
+  it('should give every target a unique, non-blank display name', () => {
+    const names = KNOWN_TARGETS.map((target) => TARGET_DEFINITIONS[target].displayName);
+
+    for (const name of names) expect(name.trim()).not.toBe('');
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('should spell display names as the product names', () => {
+    expect(TARGET_DEFINITIONS.github.displayName).toBe('GitHub Copilot');
+    expect(TARGET_DEFINITIONS['deep-agents'].displayName).toBe('Deep Agents');
+    expect(TARGET_DEFINITIONS.grok.displayName).toBe('Grok Build');
+    expect(TARGET_DEFINITIONS.bundle.displayName).toBe('Prompt Bundle');
+    expect(TARGET_DEFINITIONS['prompt-text'].displayName).toBe('Prompt Text');
+  });
+
+  it('should report a blank display name', () => {
+    const blank = {
+      ...TARGET_DEFINITIONS,
+      github: { ...TARGET_DEFINITIONS.github, displayName: ' ' },
+    };
+
+    expect(validateTargetDefinitionConsistency(blank)).toContain('github: display name is missing');
+  });
+
   it('should register the bundle and prompt-text targets as opt-in prompt targets', () => {
     for (const target of ['bundle', 'prompt-text'] as const) {
       const definition = TARGET_DEFINITIONS[target];
