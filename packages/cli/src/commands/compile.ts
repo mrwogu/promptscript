@@ -48,7 +48,6 @@ import {
   buildGeneratedManifest,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
-  isOwnedByManifest,
   readGeneratedManifest,
   renderGeneratedManifest,
   type GeneratedManifest,
@@ -61,7 +60,7 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
+import { createOwnershipCheck } from '../utils/output-ownership.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 import { filterOutputsByResources, parseResourceSelection } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
@@ -412,31 +411,6 @@ async function syncGeneratedManifest(
   return { drift, incomplete: removal.unresolvedSelfInvocation === true };
 }
 
-/**
- * Skill files whose current content on disk belongs to PromptScript: marked,
- * listed unchanged in the manifest, or already equal to the planned content.
- */
-async function findOwnedSkillFiles(
-  skillFiles: ReadonlySet<string>,
-  outputs: Map<string, FormatterOutput>,
-  outputRoot: string | undefined,
-  manifest: GeneratedManifest | undefined
-): Promise<Set<string>> {
-  const owned = await Promise.all(
-    [...skillFiles].map(async (skillFile) => {
-      const path = outputRoot ? resolve(outputRoot, skillFile) : resolve(skillFile);
-      const content = await readFileOrUndefined(path);
-      if (content === undefined) return undefined;
-      const isOwned =
-        content === outputs.get(skillFile)?.content ||
-        isPromptScriptOwnedOutput(skillFile, content) ||
-        isOwnedByManifest(manifest, skillFile, content);
-      return isOwned ? skillFile : undefined;
-    })
-  );
-  return new Set(owned.filter((file): file is string => file !== undefined));
-}
-
 /** What decides whether an existing file may be overwritten. */
 interface WriteOwnership {
   /** Marker mode, which decides how files are compared */
@@ -476,25 +450,11 @@ async function writeOutputs(
       resource: skillResources.has(output.path),
     });
 
-  // Resource files carry no marker, so they belong to PromptScript when the
-  // skill file next to them does.
-  const ownedSkillFiles = await findOwnedSkillFiles(
-    new Set(skillResources.values()),
+  const isOwned = await createOwnershipCheck(
     outputs,
-    options.output,
+    options.output ?? process.cwd(),
     ownership.manifest
   );
-
-  /**
-   * Whether an existing file belongs to PromptScript: it has a marker, the
-   * manifest lists it unchanged, or it is a resource of an owned skill.
-   */
-  const isOwned = (path: string, existing: string): boolean => {
-    if (isPromptScriptOwnedOutput(path, existing)) return true;
-    if (isOwnedByManifest(ownership.manifest, path, existing)) return true;
-    const skillFile = skillResources.get(path);
-    return skillFile !== undefined && ownedSkillFiles.has(skillFile);
-  };
 
   // Pre-flight: a target `output` comes from the config file, so a checked-in
   // path may point anywhere the user can write. Reject the whole run before

@@ -18,7 +18,8 @@ import {
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
-import { isPromptScriptOwnedOutput } from './output-ownership.js';
+import { readGeneratedManifest } from './generated-manifest.js';
+import { createOwnershipCheck, isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
 export const DIFF_SCHEMA_URL = 'https://getpromptscript.dev/schema/diff/v1.json';
@@ -230,10 +231,6 @@ function outputIdentity(
   };
 }
 
-function isOwnedOutput(path: string, content: string): boolean {
-  return isPromptScriptOwnedOutput(path, content);
-}
-
 /**
  * Reproduce compile's safe merge decision without writing the merged result.
  *
@@ -267,7 +264,7 @@ export function getPlannedContent(
     safelyWritable:
       existingHookOutputOwned ||
       mergedHookContent !== undefined ||
-      isOwnedOutput(output.path, existingContent),
+      isPromptScriptOwnedOutput(output.path, existingContent),
   };
 }
 
@@ -436,6 +433,11 @@ export async function buildCompilationDiff(
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
+  const isOwned = await createOwnershipCheck(
+    options.outputs,
+    outputRoot,
+    await readGeneratedManifest(outputRoot)
+  );
   let unchanged = 0;
 
   for (const output of options.outputs.values()) {
@@ -493,11 +495,12 @@ export async function buildCompilationDiff(
       if (contentMatches && !modeChanged) {
         unchanged++;
       } else if (existingContent !== undefined) {
-        const owned = planned.safelyWritable || (contentMatches && modeChanged);
+        const ownFile = isOwned(output.path, existingContent);
+        const owned = ownFile || planned.safelyWritable || (contentMatches && modeChanged);
         changes.push({
           ...common,
           kind: owned ? 'changed' : 'user-owned',
-          ownership: owned && isOwnedOutput(output.path, existingContent) ? 'promptscript' : 'user',
+          ownership: ownFile ? 'promptscript' : 'user',
         });
       }
     }

@@ -847,6 +847,10 @@ direct automation. `success: false` with `errors` means compilation or report ge
 `success: true` with `hasChanges: true` is a valid diff report. Without `--check` the command exits 1
 for errors and 0 for valid reports, including reports with changes.
 
+`ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
+by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
+resource of a generated skill.
+
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by
 PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no

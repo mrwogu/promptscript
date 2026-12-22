@@ -10,6 +10,11 @@ import {
   DIFF_SCHEMA_URL,
   getOutdatedChanges,
 } from '../diff-report.js';
+import {
+  GENERATED_MANIFEST_FILE,
+  hashContent,
+  renderGeneratedManifest,
+} from '../generated-manifest.js';
 
 const MARKER = (timestamp: string, target: string): string =>
   `<!-- PromptScript ${timestamp} | source: .promptscript/project.prs | target: ${target} - do not edit -->`;
@@ -836,5 +841,74 @@ describe('createCompilationDiffErrorReport', () => {
     } finally {
       await rm(projectRoot, { recursive: true });
     }
+  });
+});
+
+describe('buildCompilationDiff ownership', () => {
+  const temporaryDirectories: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(
+      temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true }))
+    );
+  });
+
+  async function diffOf(
+    files: Record<string, string>,
+    planned: Record<string, string>,
+    manifest?: string[]
+  ): Promise<Record<string, string>> {
+    const root = await mkdtemp(join(tmpdir(), 'promptscript-diff-owner-'));
+    temporaryDirectories.push(root);
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(join(root, path, '..'), { recursive: true });
+      await writeFile(join(root, path), content);
+    }
+    if (manifest) {
+      const entries = manifest.map((path) => [path, { sha256: hashContent(files[path]!) }]);
+      await writeFile(
+        join(root, GENERATED_MANIFEST_FILE),
+        renderGeneratedManifest(Object.fromEntries(entries))
+      );
+    }
+    const report = await buildCompilationDiff({
+      projectRoot: root,
+      outputRoot: root,
+      entryPath: join(root, '.promptscript/project.prs'),
+      outputs: new Map(
+        Object.entries(planned).map(([path, content]) => [path, createOutput(path, content)])
+      ),
+      warnings: [],
+    });
+    return Object.fromEntries(
+      report.changes.map((change) => [change.path, `${change.kind} ${change.ownership}`])
+    );
+  }
+
+  const skill = '.claude/skills/alpha/SKILL.md';
+  const resource = '.claude/skills/alpha/references/r.md';
+
+  it('owns a changed resource of a generated skill', async () => {
+    const marked = `${MARKER('2026-01-01T00:00:00.000Z', 'claude')}\nskill\n`;
+
+    const changes = await diffOf(
+      { [skill]: marked, [resource]: 'old\n' },
+      { [skill]: marked, [resource]: 'new\n' }
+    );
+
+    expect(changes).toEqual({ [resource]: 'changed promptscript' });
+  });
+
+  it('owns a file the generated manifest lists unchanged', async () => {
+    const changes = await diffOf(
+      { 'CLAUDE.md': 'old\n', 'mine.md': 'old\n' },
+      { 'CLAUDE.md': 'new\n', 'mine.md': 'new\n' },
+      ['CLAUDE.md']
+    );
+
+    expect(changes).toEqual({
+      'CLAUDE.md': 'changed promptscript',
+      'mine.md': 'user-owned user',
+    });
   });
 });

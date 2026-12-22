@@ -1,3 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import type { FormatterOutput } from '@promptscript/compiler';
+import { collectSkillResourcePaths } from '@promptscript/core';
+import { isOwnedByManifest, type GeneratedManifest } from './generated-manifest.js';
 import { isHookOutputPath, isPromptScriptOwnedHookOutput } from './managed-output-cleanup.js';
 import { hasPromptBundleSchemaLine } from './prompt-bundle-ownership.js';
 
@@ -24,4 +29,41 @@ export function isPromptScriptOwnedOutput(path: string, content: string): boolea
   }
   if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
   return hasPromptScriptMarker(content);
+}
+
+/**
+ * The rule that says whether compile may overwrite an existing file. `compile`
+ * and `diff` share it. A file belongs to PromptScript when it has a marker, the
+ * manifest lists it unchanged, or it is a resource of an owned skill. Resource
+ * files carry no marker, so the skill file next to them decides.
+ *
+ * @param outputs - Planned outputs by path
+ * @param outputRoot - Output directory
+ * @param manifest - Generated files manifest of the previous run
+ */
+export async function createOwnershipCheck(
+  outputs: Map<string, FormatterOutput>,
+  outputRoot: string,
+  manifest: GeneratedManifest | undefined
+): Promise<(path: string, content: string) => boolean> {
+  const isOwnFile = (path: string, content: string): boolean =>
+    isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
+  const skillResources = collectSkillResourcePaths(outputs.keys());
+  const ownedSkillFiles = new Set<string>();
+  await Promise.all(
+    [...new Set(skillResources.values())].map(async (skillFile) => {
+      const content = await readFile(resolve(outputRoot, skillFile), 'utf-8').catch(
+        () => undefined
+      );
+      if (content === undefined) return;
+      if (content === outputs.get(skillFile)?.content || isOwnFile(skillFile, content)) {
+        ownedSkillFiles.add(skillFile);
+      }
+    })
+  );
+  return (path, content) => {
+    if (isOwnFile(path, content)) return true;
+    const skillFile = skillResources.get(path);
+    return skillFile !== undefined && ownedSkillFiles.has(skillFile);
+  };
 }
