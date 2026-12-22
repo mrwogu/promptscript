@@ -304,7 +304,8 @@ describe('parseVersion', () => {
 - Update README.md when adding features
 - Add JSDoc comments to public APIs
 - Include examples for complex functionality
-- Update CHANGELOG.md following Keep a Changelog format
+- Do not edit CHANGELOG.md, release-please writes it from the commit messages, see
+  [Release Process](#release-process)
 
 ### Docs Site
 
@@ -462,7 +463,7 @@ Checklist for the PR that really publishes them:
 - Mark the old API with a TSDoc `@deprecated` tag that names the replacement.
 - Keep it for at least one minor release and at least 90 days. Both must pass before removal.
 - Remove it only in a major release.
-- Mention the deprecation in the changelog.
+- Mention the deprecation in the commit message, so it reaches the changelog.
 
 JSON schemas follow their own rules, see [Schema versioning](docs/reference/json-output.md#schema-versioning).
 
