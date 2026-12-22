@@ -1,4 +1,5 @@
 import { ConfidenceLevel, type ScoredSection } from './confidence.js';
+import { splitMarkdownItems } from './markdown-items.js';
 import type { MergedBlock } from './merger.js';
 
 export interface EmitOptions {
@@ -17,41 +18,6 @@ function quoteStringLiteral(value: string): string {
   return `"${value.replace(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
 }
 
-function hasCodeFence(content: string): boolean {
-  return /^\s*```/m.test(content);
-}
-
-function extractBulletItems(content: string): string[] | null {
-  if (hasCodeFence(content)) return null;
-  const items: string[] = [];
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    const bulletMatch = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/.exec(line);
-    if (bulletMatch) {
-      items.push(bulletMatch[1]!.trim());
-      continue;
-    }
-    if (items.length > 0 && /^\s{2,}\S/.test(line)) {
-      items[items.length - 1] = `${items[items.length - 1]!} ${trimmed}`;
-      continue;
-    }
-    return null;
-  }
-  return items.length > 0 ? items : null;
-}
-
-function extractRestrictionItems(content: string): string[] | null {
-  const bullets = extractBulletItems(content);
-  if (bullets) return bullets;
-  if (hasCodeFence(content)) return null;
-  const lines = content
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  return lines.length > 0 ? lines : null;
-}
-
 /** A text block cannot hold a bare `"""`, so it is written as `\\"""`. */
 function appendTextBlockLines(lines: string[], content: string, opener = '  '): void {
   const closer = ' '.repeat(opener.length - opener.trimStart().length);
@@ -62,32 +28,37 @@ function appendTextBlockLines(lines: string[], content: string, opener = '  '): 
   lines.push(`${closer}"""`);
 }
 
-function appendBlockLines(lines: string[], blockName: string, content: string): void {
-  lines.push(`@${blockName} {`);
+function itemsOf(contents: string[]): string[] {
+  return contents.flatMap(splitMarkdownItems).filter((item) => item !== null);
+}
+
+function standardsLines(items: string[]): string[] {
+  const entries = items.map((item, index) => {
+    const suffix = index < items.length - 1 ? ',' : '';
+    return `    ${quoteStringLiteral(item)}${suffix}`;
+  });
+  return ['  code: [', ...entries, '  ]'];
+}
+
+function blockBody(blockName: string, contents: string[]): string[] {
   if (blockName === 'restrictions') {
-    const items = extractRestrictionItems(content);
-    if (items) {
-      for (const item of items) {
-        lines.push(`  - ${quoteStringLiteral(item)}`);
-      }
-      lines.push('}');
-      return;
-    }
-  } else if (blockName === 'standards') {
-    const items = extractBulletItems(content);
-    if (items) {
-      lines.push('  code: [');
-      items.forEach((item, index) => {
-        const suffix = index < items.length - 1 ? ',' : '';
-        lines.push(`    ${quoteStringLiteral(item)}${suffix}`);
-      });
-      lines.push('  ]');
-      lines.push('}');
-      return;
-    }
+    return itemsOf(contents).map((item) => `  - ${quoteStringLiteral(item)}`);
   }
-  appendTextBlockLines(lines, content);
-  lines.push('}');
+  // Text @standards would be dropped by the compiler, so it is always a list.
+  if (blockName === 'standards') {
+    const items = itemsOf(contents);
+    return items.length > 0 ? standardsLines(items) : [];
+  }
+  const text = contents.filter((content) => content.trim() !== '').join('\n\n');
+  const lines: string[] = [];
+  if (text) appendTextBlockLines(lines, text);
+  return lines;
+}
+
+/** The lines of a block, or none when there is nothing to write. */
+function renderBlock(blockName: string, contents: string[]): string[] {
+  const body = blockBody(blockName, contents);
+  return body.length > 0 ? [`@${blockName} {`, ...body, '}'] : [];
 }
 
 export function emitPrs(sections: ScoredSection[], options: EmitOptions): string {
@@ -103,6 +74,15 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
   const grouped = groupByBlock(sections);
 
   for (const [block, blockSections] of grouped) {
+    const rendered =
+      block === 'guards'
+        ? []
+        : renderBlock(
+            block,
+            blockSections.map((s) => s.content)
+          );
+    if (block !== 'guards' && rendered.length === 0) continue;
+
     lines.push('');
 
     // Add REVIEW comments for non-HIGH confidence sections
@@ -134,8 +114,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
       continue;
     }
 
-    const mergedContent = blockSections.map((s) => s.content).join('\n\n');
-    appendBlockLines(lines, block, mergedContent);
+    lines.push(...rendered);
   }
 
   lines.push('');
@@ -183,15 +162,15 @@ export function emitModularFiles(
 
     const lines: string[] = [];
     for (const block of relevantBlocks) {
-      for (const comment of block.reviewComments) {
-        lines.push(comment);
-      }
+      const rendered = renderBlock(block.targetBlock, [block.content]);
+      if (rendered.length === 0) continue;
+      lines.push(...block.reviewComments);
       if (block.confidence < 0.5) {
         lines.push('# REVIEW: low confidence -- verify this mapping');
       }
-      appendBlockLines(lines, block.targetBlock, block.content);
-      lines.push('');
+      lines.push(...rendered, '');
     }
+    if (lines.length === 0) continue;
 
     const useName = filename.replace('.prs', '');
     useDirectives.push(`@use ./${useName}`);
@@ -209,7 +188,7 @@ export function emitModularFiles(
   }
 
   const identity = blocks.get('identity');
-  if (identity) {
+  if (identity?.content.trim()) {
     projectLines.push('');
     for (const comment of identity.reviewComments) {
       projectLines.push(comment);

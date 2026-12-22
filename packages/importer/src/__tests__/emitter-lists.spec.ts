@@ -1,0 +1,178 @@
+import { describe, it, expect } from 'vitest';
+import { blockBodyToContent } from '@promptscript/core';
+import { parseCanonical } from '@promptscript/parser';
+import { emitPrs, emitModularFiles } from '../emitter.js';
+import { ConfidenceLevel } from '../confidence.js';
+
+function parsedBlocks(source: string): unknown[] {
+  const result = parseCanonical(source, { filename: 'project.prs' });
+  expect(result.errors).toEqual([]);
+  return (result.ast?.blocks ?? []).map((block) => blockBodyToContent(block.body));
+}
+
+function emit(targetBlock: string, ...contents: string[]): string {
+  return emitPrs(
+    contents.map((content) => ({
+      heading: 'Test',
+      content,
+      targetBlock,
+      confidence: 0.9,
+      level: ConfidenceLevel.HIGH,
+    })),
+    { projectName: 'test' }
+  );
+}
+
+/** The items of the list block, read back with the real parser. */
+function itemsOf(targetBlock: 'restrictions' | 'standards', ...contents: string[]): unknown {
+  const [content] = parsedBlocks(emit(targetBlock, ...contents));
+  const block = content as { properties?: { items?: unknown; code?: unknown } };
+  return targetBlock === 'restrictions' ? block.properties?.items : block.properties?.code;
+}
+
+const CASES: [string, string, string[]][] = [
+  [
+    'an intro line',
+    'These rules are mandatory:\n\n- Never commit secrets\n- Do not skip tests',
+    ['These rules are mandatory:', 'Never commit secrets', 'Do not skip tests'],
+  ],
+  [
+    'thematic breaks',
+    '- Never push\n\n---\n\n* * *\n- Avoid any\n___',
+    ['Never push', 'Avoid any'],
+  ],
+  [
+    'lazy, indented and tab continuations',
+    '- Never push because\nit breaks CI\n- Never pull because\n  it breaks CI\n- Never merge because\n\tit breaks CI',
+    [
+      'Never push because it breaks CI',
+      'Never pull because it breaks CI',
+      'Never merge because it breaks CI',
+    ],
+  ],
+  ['a label above the list', '**Git**\n\n- Never push', ['**Git**', 'Never push']],
+  [
+    'nested bullets',
+    '- Never commit:\n  - API keys\n  - session\n    tokens\n- Avoid any',
+    ['Never commit:\n  - API keys\n  - session tokens', 'Avoid any'],
+  ],
+  [
+    'an indented list',
+    '  - Never push\n  - Avoid any\n    - really',
+    ['Never push', 'Avoid any\n  - really'],
+  ],
+  [
+    'ordered lists',
+    'In this order:\n\n1. Lint\n2) Test:\n   - unit\n10. Publish',
+    ['In this order:', '1. Lint', '2) Test:\n     - unit', '10. Publish'],
+  ],
+  [
+    'a second paragraph in a bullet',
+    '- Never commit secrets\n\n\n  Second paragraph of\n  the item.\n- Avoid any',
+    ['Never commit secrets\n\n  Second paragraph of the item.', 'Avoid any'],
+  ],
+  [
+    'soft-wrapped paragraphs',
+    'Never push directly, the pipeline\npublishes every commit.\n\nDo not bypass\nCI checks.',
+    ['Never push directly, the pipeline publishes every commit.', 'Do not bypass CI checks.'],
+  ],
+  [
+    'hard line breaks',
+    'First line\\\nsecond line  \nthird line',
+    ['First line\\\n  second line  \n  third line'],
+  ],
+  [
+    'a table in a bullet and after the list',
+    '- Use this mapping:\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |\n- Use tabs\n| C |\n| - |',
+    ['Use this mapping:\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |', 'Use tabs', '| C |\n  | - |'],
+  ],
+  [
+    'a table without outer pipes',
+    'A | B\n--|--\n1 | 2\nfree text',
+    ['A | B\n  --|--\n  1 | 2\n  free text'],
+  ],
+  [
+    'fences in a bullet, on the marker line and after a paragraph',
+    '- Run:\n\n  ~~~bash\n  pnpm i\n\n    - not a bullet\n  ---\n  ~~~\n- ```sh\n  ls\n  ```\nNever run:\n```bash\nrm -rf /\n```\nafter the fence',
+    [
+      'Run:\n\n  ~~~bash\n  pnpm i\n\n    - not a bullet\n  ---\n  ~~~',
+      '```sh\n  ls\n  ```',
+      'Never run:\n  ```bash\n  rm -rf /\n  ```\n  after the fence',
+    ],
+  ],
+  [
+    'indented code',
+    'Run:\n\n    pnpm i\n    pnpm t\ndone',
+    ['Run:\n\n      pnpm i\n      pnpm t\n  done'],
+  ],
+  [
+    'headings, quotes and tags',
+    '### Git\nnever force\n> quoted\n<rules>\ninside\n</rules>',
+    ['### Git\n  never force\n  > quoted\n  <rules>\n  inside\n  </rules>'],
+  ],
+  ['empty bullets', '-\n- Avoid any\n-\n  Never push', ['Avoid any', 'Never push']],
+  ['CRLF line endings', '- Never push\r\n- Avoid any\r\n', ['Never push', 'Avoid any']],
+];
+
+describe('list items of @restrictions and @standards', () => {
+  describe.each(['restrictions', 'standards'] as const)('@%s', (block) => {
+    it.each(CASES)('splits %s', (_name, content, expected) => {
+      expect(itemsOf(block, content)).toEqual(expected);
+    });
+
+    it('splits each section on its own', () => {
+      expect(itemsOf(block, '- a\n```\nopen', '- b')).toEqual(['a', '```\n  open', 'b']);
+    });
+  });
+
+  it('keeps every word of the input', () => {
+    const content = CASES.map(([, input]) => input).join('\n\n');
+    const words = (text: string): string[] =>
+      text.split(/\s+/).filter((word) => !/^(?:-|\*|_{3}|-{3})?$/.test(word));
+
+    const items = itemsOf('standards', content) as string[];
+
+    const kept = words(items.join('\n'));
+    for (const word of words(content)) {
+      const index = kept.indexOf(word);
+      expect(index, word).toBeGreaterThanOrEqual(0);
+      kept.splice(index, 1);
+    }
+    expect(kept).toEqual([]);
+  });
+
+  it.each(['restrictions', 'standards', 'context', 'knowledge', 'identity'])(
+    'writes no empty @%s block',
+    (block) => {
+      const source = emit(block, ' \n');
+
+      expect(source).not.toContain(`@${block}`);
+    }
+  );
+
+  it.each(['restrictions', 'standards'])('writes no @%s block without items', (block) => {
+    expect(emit(block, '---\n\n-')).not.toContain(`@${block}`);
+  });
+
+  it('writes no file and no @use for empty modular blocks', () => {
+    const block = (targetBlock: string, content: string) => ({
+      targetBlock,
+      content,
+      sources: ['CLAUDE.md'],
+      confidence: 0.3,
+      reviewComments: ['# REVIEW: empty'],
+    });
+
+    const files = emitModularFiles(
+      new Map([
+        ['restrictions', block('restrictions', '')],
+        ['standards', block('standards', '---')],
+        ['identity', block('identity', '')],
+      ]),
+      { projectName: 'test' }
+    );
+
+    expect([...files.keys()]).toEqual(['project.prs']);
+    expect(files.get('project.prs')).not.toMatch(/@use|@identity|REVIEW/);
+  });
+});

@@ -47,6 +47,14 @@ prs import CLAUDE.md --output ./my-project
 4. **Score** - Assigns a confidence score (0-100%) to each classification
 5. **Emit** - Generates `.prs` output with `# REVIEW:` comments on low-confidence sections
 
+## Emitted Shapes
+
+`@restrictions` becomes a list of strings and `@standards` becomes a `code` list, so a fresh
+import passes `prs validate --strict`. Bullets at the smallest indent and prose paragraphs start
+items. Nested bullets, tables, code blocks and further paragraphs stay in their item.
+Soft-wrapped lines are joined, ordered items keep their numbers, thematic breaks are dropped and
+empty sections are not written. Other blocks stay text blocks, where `"""` is written as `\"""`.
+
 ## Confidence Scoring
 
 Each section receives a confidence score:

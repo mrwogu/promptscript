@@ -267,7 +267,7 @@ describe('emitModularFiles', () => {
       '- "Never expose \\"secrets\\" or C:\\\\keys in logs or error messages"'
     );
     expect(restrictionsFile).toContain('- "Don\'t skip tests"');
-    expect(restrictionsFile).toContain('- "Avoid force-pushing to main"');
+    expect(restrictionsFile).toContain('- "1. Avoid force-pushing to main"');
 
     const single = emitPrs([scored({ targetBlock: 'restrictions', content: restrictionContent })], {
       projectName: 'test',
@@ -277,26 +277,23 @@ describe('emitModularFiles', () => {
     expect(parsedSingle.ast?.blocks[0]?.body.shape).toBe('array');
   });
 
-  it('emits plain-line @restrictions as canonical array items and falls back to text for code fences', () => {
-    const plainRestrictions = 'Never commit credentials.\nDo not bypass CI checks.';
-    const blocks = new Map<string, MergedBlock>([
-      ['restrictions', mergedBlock({ targetBlock: 'restrictions', content: plainRestrictions })],
-    ]);
-    const plainFile = emitModularFiles(blocks, { projectName: 'test' }).get('restrictions.prs')!;
-    const parsedPlain = parseCanonical(plainFile, { filename: 'restrictions.prs' });
-    expect(parsedPlain.errors).toEqual([]);
-    expect(parsedPlain.ast?.blocks[0]?.body.shape).toBe('array');
+  it('emits plain-line and fenced @restrictions as canonical array items', () => {
+    const itemsOf = (content: string): unknown => {
+      const blocks = new Map<string, MergedBlock>([
+        ['restrictions', mergedBlock({ targetBlock: 'restrictions', content })],
+      ]);
+      const file = emitModularFiles(blocks, { projectName: 'test' }).get('restrictions.prs')!;
+      const parsed = parseCanonical(file, { filename: 'restrictions.prs' });
+      expect(parsed.errors).toEqual([]);
+      return blockBodyToContent(parsed.ast!.blocks[0]!.body);
+    };
 
-    const fencedRestrictions = 'Never run:\n```bash\nrm -rf /\n```';
-    const fencedBlocks = new Map<string, MergedBlock>([
-      ['restrictions', mergedBlock({ targetBlock: 'restrictions', content: fencedRestrictions })],
-    ]);
-    const fencedFile = emitModularFiles(fencedBlocks, { projectName: 'test' }).get(
-      'restrictions.prs'
-    )!;
-    const parsedFenced = parseCanonical(fencedFile, { filename: 'restrictions.prs' });
-    expect(parsedFenced.errors).toEqual([]);
-    expect(parsedFenced.ast?.blocks[0]?.body.shape).toBe('text');
+    expect(itemsOf('Never commit credentials.\n\nDo not bypass CI checks.')).toMatchObject({
+      properties: { items: ['Never commit credentials.', 'Do not bypass CI checks.'] },
+    });
+    expect(itemsOf('Never run:\n```bash\nrm -rf /\n```')).toMatchObject({
+      properties: { items: ['Never run:\n  ```bash\n  rm -rf /\n  ```'] },
+    });
   });
 
   it('emits bullet-list @standards in canonical object shape for modular and single-file output', () => {

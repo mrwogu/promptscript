@@ -59,7 +59,11 @@ function buildSection(heading: string, level: number, rawLines: string[]): Markd
   return {
     heading,
     level,
-    content: rawLines.join('\n').trim(),
+    // Keep the indent of the first line, or an indented list would become nested.
+    content: rawLines
+      .join('\n')
+      .replace(/^\s*\n/, '')
+      .trimEnd(),
     rawLines,
   };
 }
