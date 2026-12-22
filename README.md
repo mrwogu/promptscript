@@ -406,9 +406,9 @@ the [security guide](https://getpromptscript.dev/guides/security/).
 PromptScript ships 50 coding agent targets and two prompt targets:
 
 - **9 rich native formatters** - Claude Code, GitHub Copilot, Cursor, Factory AI, Codex, Gemini CLI,
-  OpenCode, Antigravity, and Grok
-- **11 AGENTS.md targets** - Aider, Amazon Q, Warp, Zed, Jules, Devin, Kimi, Mimo, Deep Agents,
-  ForgeCode, and Hermes Agent
+  OpenCode, Antigravity, and Grok Build
+- **11 AGENTS.md targets** - Aider, Amazon Q, Warp, Zed, Jules, Devin, Kimi CLI, MiMo Code,
+  Deep Agents, ForgeCode, and Hermes Agent
 - **30 Markdown instruction targets** - Windsurf, Cline, Roo Code, Continue, Augment, Goose, Kilo
   Code, OpenHands, Qwen Code, and more
 
