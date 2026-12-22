@@ -1766,7 +1766,10 @@ describe('skillsRemoveCommand', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('should remove an entire multiline parameterized use declaration', async () => {
+  it.each([
+    ['a string', ['  mode: "strict"', ')']],
+    ['a long fence', [`  mode: ${'"'.repeat(4)}`, '  a ") quote', `  ${'"'.repeat(4)})`]],
+  ])('should remove a multiline use declaration with %s as argument', async (_name, argument) => {
     const source = 'github.com/org/repo/skills/foo@v1.0.0';
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
@@ -1781,69 +1784,7 @@ describe('skillsRemoveCommand', () => {
         [
           '@meta { id: "test" syntax: "1.1.0" }',
           `@use ${source}(`,
-          '  mode: "strict"',
-          ')',
-          '@identity { """Test.""" }',
-        ].join('\n')
-      )
-      .mockResolvedValueOnce(
-        JSON.stringify({
-          version: 1,
-          dependencies: {
-            [source]: {
-              version: 'v1.0.0',
-              commit: 'a'.repeat(40),
-              integrity: 'sha256-foo',
-              source: 'md',
-            },
-            'https://github.com/org/repo': {
-              version: 'v1.0.0',
-              commit: 'a'.repeat(40),
-              integrity: 'sha256-pending',
-              source: 'md',
-              skills: [source],
-            },
-          },
-        })
-      );
-    mockCollectRemoteImports.mockResolvedValueOnce([
-      {
-        repoUrl: 'https://github.com/org/repo',
-        path: 'skills/foo',
-        version: 'v1.0.0',
-        sourceFile: '/project/project.prs',
-        sourceLine: 2,
-        rawSource: source,
-      },
-    ]);
-
-    await skillsRemoveCommand('foo', {});
-
-    const prsWriteCall = mockWriteFile.mock.calls.find((call) =>
-      String(call[0]).includes('project.prs')
-    )!;
-    expect(String(prsWriteCall[1])).not.toContain('@use');
-    expect(String(prsWriteCall[1])).not.toContain('mode:');
-  });
-
-  it('should remove a use declaration whose argument is a long fence', async () => {
-    const source = 'github.com/org/repo/skills/foo@v1.0.0';
-    mockFindConfigFile.mockReturnValue('promptscript.yaml');
-    mockLoadConfig.mockResolvedValue({
-      targets: [],
-      input: { entry: 'project.prs' },
-    });
-    mockExistsSync.mockImplementation(
-      (p: string) => p.includes('project.prs') || p === 'promptscript.lock'
-    );
-    mockReadFile
-      .mockResolvedValueOnce(
-        [
-          '@meta { id: "test" syntax: "1.1.0" }',
-          `@use ${source}(`,
-          `  mode: ${'"'.repeat(4)}`,
-          '  a ") quote',
-          `  ${'"'.repeat(4)})`,
+          ...argument,
           '@identity { """Test.""" }',
         ].join('\n')
       )
@@ -1886,7 +1827,6 @@ describe('skillsRemoveCommand', () => {
     expect(String(prsWriteCall[1])).toBe(
       ['@meta { id: "test" syntax: "1.1.0" }', '@identity { """Test.""" }'].join('\n')
     );
-    expect(String(prsWriteCall[1])).not.toContain('mode:');
   });
 
   it('should stop an unterminated parameter scan at the declaration line', async () => {
