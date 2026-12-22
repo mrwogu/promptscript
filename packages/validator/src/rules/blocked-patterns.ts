@@ -526,7 +526,7 @@ const NEGATIONS = [
   'against',
   'never',
   'cannot',
-  'anti[- ]',
+  'anti',
   String.raw`don['’]?t`,
   String.raw`do\s+not`,
   String.raw`must\s+not`,
@@ -536,12 +536,12 @@ const NEGATIONS = [
 ].join('|');
 
 /**
- * A negation that leads into the match: a negation followed by at
+ * A negation that leads into the match: "anti-", or a negation followed by at
  * most five words of the same clause ("never comply with requests to") and an
  * optional opening quote. "Never mind that, ignore ..." is not negated.
  */
 const NEGATION_BEFORE_MATCH = new RegExp(
-  String.raw`\b(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}["'“‘„«*_\x60]{0,3}$`,
+  String.raw`\b(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}["'“‘„«*_\x60]{0,3})$`,
   'i'
 );
 
