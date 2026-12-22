@@ -6,5 +6,9 @@ alwaysApply: true
 You are working on the project.
 
 Context:
-Start every Python function with a docstring, for example
-"""Add two numbers."""
+Write a docstring for every function:
+
+```python
+def add(a, b):
+    """Add two numbers."""
+```

@@ -1980,35 +1980,37 @@ Both forms are semantically equivalent - choose based on readability.
 A `"""` block ends at the next `"""`, so its text cannot hold one. For such
 text, open the block with a long fence: four or more quotes at the end of a
 line. Close it with a line that starts with the same number of quotes. All
-quotes in between are text, including `"""` and shorter runs.
+quotes inside a line are text, including `"""` and shorter runs.
 
-```promptscript
+````promptscript
 @meta { id: "docstrings" syntax: "1.7.0" }
 
 @context {
   """"
-  Start every Python function with a docstring, for example
-  """Add two numbers."""
+  Write a docstring for every function:
+
+  ```python
+  def add(a, b):
+      """Add two numbers."""
+  ```
   """"
 }
-```
+````
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMEEQAJokEAdEGOaM4WahFYBzODMFwAnuwyFJMgIwUA7BQAMmgL5TWd7i3ZEswu4OkgZ3r6w8BlAWpXGAA3GGptQQAFbVw2QTAAV1ZGLAgEgHcIXEEhOQUlFVU6ROZqQSJSchh3Tx8AQTExQSxM5kFWJJIAIwi4Ch9vP3qvMbtrEGsAXQZOJW18KrJKGnoQcNoM1nwjKaA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
+Use four quotes. If the text holds four, use five. If it holds five, use seven.
 
 Rules:
 
 - Only spaces or tabs may follow the opening quotes on their line.
 - The closing quotes are the first thing on their line. Punctuation such as `,`
   or `}` may follow, as after `"""`.
+- A text line that starts with the same number of quotes closes the block, even
+  with text after it. Take a longer fence for such text.
 - The text is dedented like a `"""` block.
-- A run whose length is a multiple of three, such as `""""""`, is an empty
-  `"""` block, not a fence.
-- Without a closing line the quotes keep their `"""` meaning. If that does not
-  parse, the error names the unclosed fence.
+- A run whose length is a multiple of three, such as `""""""`, is read as empty
+  `"""` blocks, not as a fence.
+- A file that is also valid with only `"""` blocks keeps that meaning, so files
+  written before long fences do not change.
 - `prs fmt` writes a long fence only for text that holds `"""`.
 
 Long fences need syntax `1.7.0`. Compiler releases from before this syntax

@@ -98,8 +98,11 @@ Use for prose, markdown, or freeform content.
 
 Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
 or more quotes at the end of a line and close with a line that starts with the
-same number of quotes. A run whose length is a multiple of three is not a fence.
-Older compiler releases cannot read this form.
+same number of quotes. A text line that starts with the same number of quotes
+closes the block, even with text after it, so take a longer fence: use four
+quotes, if the text holds four use five, if it holds five use seven. A run whose
+length is a multiple of three is not a fence. Older compiler releases cannot
+read this form.
 
 ```promptscript
 @context {
