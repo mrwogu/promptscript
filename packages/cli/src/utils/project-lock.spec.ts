@@ -263,13 +263,16 @@ describe('acquireProjectLock', () => {
       Array.from({ length: 20 }, () => acquireProjectLock(path, BUSY))
     );
 
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const winners = results.filter((result) => result.status === 'fulfilled');
+    expect(winners).toHaveLength(1);
     for (const result of results) {
       if (result.status === 'rejected') {
         expect(result.reason).toBeInstanceOf(ProjectLockBusyError);
       }
     }
     expect(await readdir(dirname(path))).toEqual(['project.lock']);
+    // An open handle that is garbage collected fails the run on Node.js 25.
+    await winners[0]?.value.release();
   });
 
   it('treats a lock that is gone right after the failed open as held', async () => {
