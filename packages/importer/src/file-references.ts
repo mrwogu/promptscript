@@ -8,6 +8,30 @@ const REFERENCE_LINE = /^ {0,3}@(\S+)\s*$/;
 /** The marker of an opening or closing code fence. */
 const FENCE_MARKER = /^(`{3,}|~{3,})/;
 const HEADING_LINE = /^#{1,6}\s/;
+const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u;
+/** Words of a heading that only names a file. Any other word may be an instruction. */
+const TITLE_WORDS = new Set([
+  'agent',
+  'agents',
+  'ai',
+  'claude',
+  'code',
+  'codex',
+  'context',
+  'copilot',
+  'cursor',
+  'gemini',
+  'github',
+  'guidelines',
+  'instructions',
+  'local',
+  'md',
+  'memory',
+  'project',
+  'rules',
+  'see',
+  'shared',
+]);
 
 /** Content of one instruction file without the references to files of the same import. */
 export interface StrippedReferences {
@@ -37,10 +61,16 @@ function findFencedLines(lines: string[]): boolean[] {
   });
 }
 
+function isTitle(heading: string): boolean {
+  const words = heading.toLowerCase().split(WORD_SEPARATOR).filter(Boolean);
+  return words.every((word) => TITLE_WORDS.has(word));
+}
+
 /**
  * Remove `@path` import lines that point at another file of the same import. The content of
  * that file is imported on its own, so keeping the line would load it twice. References to
  * other files, references inside a sentence and lines in code blocks stay as they are.
+ * A file whose headings carry their own text above the references is left unchanged.
  */
 export function stripImportedReferences(
   content: string,
@@ -60,10 +90,10 @@ export function stripImportedReferences(
     references.push(path);
     return false;
   });
-  return {
-    content: kept.join('\n'),
-    references,
-    isPointer:
-      references.length > 0 && kept.every((line) => line.trim() === '' || HEADING_LINE.test(line)),
-  };
+  const rest = kept.filter((line) => line.trim() !== '');
+  const headingsOnly = references.length > 0 && rest.every((line) => HEADING_LINE.test(line));
+  if (headingsOnly && !rest.every(isTitle)) {
+    return { content, references: [], isPointer: false };
+  }
+  return { content: kept.join('\n'), references, isPointer: headingsOnly };
 }

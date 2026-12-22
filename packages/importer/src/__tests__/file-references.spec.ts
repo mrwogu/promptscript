@@ -20,6 +20,26 @@ describe('stripImportedReferences', () => {
     expect(result.isPointer).toBe(true);
   });
 
+  it.each(['# Claude', '## Shared rules', '# AGENTS.md', '# Project instructions'])(
+    'treats %s as a title of a pointer file',
+    (heading) => {
+      const result = stripImportedReferences(`${heading}\n@AGENTS.md`, own, imported);
+
+      expect(result.isPointer).toBe(true);
+    }
+  );
+
+  it.each(['# never push to main', '## Always run the linter', '# Только тесты'])(
+    'keeps the reference under %s',
+    (heading) => {
+      const content = `# Claude\n${heading}\n@AGENTS.md`;
+
+      const result = stripImportedReferences(content, own, imported);
+
+      expect(result).toEqual({ content, references: [], isPointer: false });
+    }
+  );
+
   it('resolves the path relative to the referencing file', () => {
     const nested = resolve('/repo/.claude/CLAUDE.md');
 

@@ -205,4 +205,92 @@ describe('importMultipleFiles with @path references', () => {
     expect(output).not.toContain('@../AGENTS.md');
     expect(occurrences(output, 'Use strict mode')).toBe(1);
   });
+
+  describe('identity of referenced files', () => {
+    const BACKEND =
+      '# Backend\n\nYou are a backend developer on the payments team, mostly Go.\n- Never log TOKCARD numbers\n';
+
+    it('keeps the identity text of a referenced file that loses to a longer one', async () => {
+      const { result, output } = await importSources({
+        'CLAUDE.md':
+          '# Claude\n\nYou are a careful senior engineer who works on the payments platform and answers briefly.\n\n## Shared rules\n\n@AGENTS.md\n',
+        'AGENTS.md': BACKEND,
+      });
+
+      expect(result.files.get('project.prs')).toContain('careful senior engineer');
+      expect(result.files.get('context.prs')).toContain('mostly Go');
+      expect(result.files.get('context.prs')).toContain('Never log TOKCARD numbers');
+      expect(output).not.toContain('REVIEW: alt from AGENTS.md');
+    });
+
+    it('keeps the preamble of a referenced file without headings', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md':
+          'You are a careful engineer on the payments platform and you answer briefly and precisely.\n\n@AGENTS.md\n',
+        'AGENTS.md': 'You are a Go developer.\nNever log TOKCARD numbers.\n',
+      });
+
+      expect(result.files.get('context.prs')).toContain('You are a Go developer.');
+      expect(result.files.get('context.prs')).toContain('Never log TOKCARD numbers.');
+    });
+
+    it('leaves the longest identity in place when it comes from a referenced file', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': 'You are brief.\n@AGENTS.md\n',
+        'AGENTS.md': BACKEND,
+      });
+
+      expect(result.files.get('project.prs')).toContain('mostly Go');
+      expect(result.files.has('context.prs')).toBe(false);
+    });
+
+    it('does not move the identity of a file that nothing references', async () => {
+      const { result, output } = await importSources({
+        'CLAUDE.md':
+          'You are a careful engineer on the payments platform and you answer briefly and precisely.\n\n@AGENTS.md\n',
+        'AGENTS.md': '- Use strict mode\n',
+        '.cursorrules': 'You are a Go developer.\n',
+      });
+
+      expect(result.files.get('context.prs')).not.toContain('Go developer');
+      expect(output).toContain('# REVIEW: alt from .cursorrules');
+    });
+  });
+
+  it('writes no empty block for a section that held only a reference', async () => {
+    const { result } = await importSources({
+      'CLAUDE.md': '## Shared\n\n@AGENTS.md\n\n## Rules\n\n- Never force push\n',
+      'AGENTS.md': RULES,
+    });
+
+    expect(result.files.has('context.prs')).toBe(false);
+    expect(result.perFileReports[0]!.sectionCount).toBe(1);
+  });
+
+  it.each([
+    ['holds only headings', 'AGENTS.md', '# never push to main\n## always lint\n'],
+    [
+      'becomes guards, which are not written',
+      '.github/instructions/ts.instructions.md',
+      '---\napplyTo:\n  - "**/*.ts"\n---\n- Never use any\n',
+    ],
+  ])('keeps a reference to a file that %s', async (_name, target, content) => {
+    const { result, output } = await importSources({
+      'CLAUDE.md': `@${target}\n`,
+      [target]: content,
+    });
+
+    expect(output).toContain(`@${target}`);
+    expect(result.perFileReports[0]!.pointsTo).toBeUndefined();
+  });
+
+  it('accepts a guards file that only references another file', async () => {
+    const { result } = await importSources({
+      '.github/instructions/ts.instructions.md':
+        '---\napplyTo:\n  - "**/*.ts"\n---\n@../../AGENTS.md\n',
+      'AGENTS.md': RULES,
+    });
+
+    expect(result.perFileReports[0]!.sectionCount).toBe(1);
+  });
 });

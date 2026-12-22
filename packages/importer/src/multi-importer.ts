@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
+import type { ScoredSection } from './confidence.js';
 import { stripImportedReferences } from './file-references.js';
 import { importContent } from './importer.js';
-import { mergeSections, type SourcedSection } from './merger.js';
+import { mergeSections, moveLosingIdentities, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
 export type MultiImportOptions = ModularEmitOptions;
@@ -33,6 +34,8 @@ export async function importMultipleFiles(
   const allSections: SourcedSection[] = [];
   const perFileReports: FileReport[] = [];
   const warnings: string[] = [];
+  const sectionPaths = new Map<SourcedSection, string>();
+  const references: string[] = [];
 
   const sources = await Promise.allSettled(
     filePaths.map((filePath) => readFile(filePath, 'utf-8'))
@@ -44,6 +47,7 @@ export async function importMultipleFiles(
       const read = sources[index]!;
       if (read.status === 'rejected') throw read.reason;
       const stripped = stripImportedReferences(read.value, filePath, importedPaths);
+      references.push(...stripped.references);
       if (stripped.isPointer) {
         perFileReports.push({
           file: filePath,
@@ -55,12 +59,15 @@ export async function importMultipleFiles(
       }
       const result = importContent(stripped.content, filePath);
       const source = basename(filePath);
-      for (const section of result.sections) {
-        allSections.push({ ...section, source });
+      const sections = dropEmptied(result.sections, stripped.references);
+      for (const section of sections) {
+        const sourced = { ...section, source };
+        sectionPaths.set(sourced, resolve(filePath));
+        allSections.push(sourced);
       }
       perFileReports.push({
         file: filePath,
-        sectionCount: result.sections.length,
+        sectionCount: sections.length,
         confidence: result.totalConfidence,
       });
       warnings.push(...result.warnings);
@@ -81,7 +88,10 @@ export async function importMultipleFiles(
     };
   }
 
-  const mergeResult = mergeSections(allSections);
+  const referenced = new Set(
+    allSections.filter((section) => references.includes(sectionPaths.get(section)!))
+  );
+  const mergeResult = mergeSections(moveLosingIdentities(allSections, referenced));
   const files = emitModularFiles(mergeResult.merged, options);
 
   return {
@@ -93,16 +103,32 @@ export async function importMultipleFiles(
   };
 }
 
-/** A reference to a file that cannot be imported must stay, so only readable files count. */
+/**
+ * A reference may only be removed when the text of its target reaches the output. Headings are
+ * never written and neither are guards, so such a file is still loaded through the reference.
+ */
 function collectImportablePaths(
   filePaths: string[],
   sources: PromiseSettledResult<string>[]
 ): Set<string> {
-  const readable = filePaths.filter((_, index) => {
+  const importable = filePaths.filter((filePath, index) => {
     const source = sources[index]!;
-    return source.status === 'fulfilled' && source.value.trim() !== '';
+    if (source.status === 'rejected' || source.value.trim() === '') return false;
+    const { sections } = importContent(source.value, filePath);
+    return (
+      sections.some((section) => section.content.trim() !== '') &&
+      sections.every((section) => section.targetBlock !== 'guards')
+    );
   });
-  return new Set(readable.map((filePath) => resolve(filePath)));
+  return new Set(importable.map((filePath) => resolve(filePath)));
+}
+
+/** A section that held only a reference would be written as an empty block. */
+function dropEmptied(sections: ScoredSection[], references: string[]): ScoredSection[] {
+  if (references.length === 0) return sections;
+  return sections.filter(
+    (section) => section.targetBlock === 'guards' || section.content.trim() !== ''
+  );
 }
 
 function emitEmptyProject(options: MultiImportOptions): string {

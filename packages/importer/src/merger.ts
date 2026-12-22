@@ -53,8 +53,28 @@ export function mergeSections(sections: SourcedSection[]): MergeResult {
   return { merged, deduplicatedCount: totalDeduped, overallConfidence };
 }
 
+/** Longest first. The first one is the identity that is kept. */
+function rankIdentity(sections: SourcedSection[]): SourcedSection[] {
+  return [...sections].sort((a, b) => b.content.trim().length - a.content.trim().length);
+}
+
+/**
+ * Only one identity is kept, so move the others to context when their text must not be lost.
+ */
+export function moveLosingIdentities(
+  sections: SourcedSection[],
+  mustKeep: ReadonlySet<SourcedSection>
+): SourcedSection[] {
+  const winner = rankIdentity(sections.filter((s) => s.targetBlock === 'identity'))[0];
+  return sections.map((s) =>
+    s.targetBlock === 'identity' && s !== winner && mustKeep.has(s)
+      ? { ...s, targetBlock: 'context' }
+      : s
+  );
+}
+
 function mergeIdentity(sections: SourcedSection[]): MergedBlock {
-  const sorted = [...sections].sort((a, b) => b.content.trim().length - a.content.trim().length);
+  const sorted = rankIdentity(sections);
   const winner = sorted[0]!;
   const others = sorted.slice(1);
 
