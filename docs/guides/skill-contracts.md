@@ -96,13 +96,16 @@ The contract is part of the skill's SKILL.md frontmatter. A target writes it onl
 | ------------------------------------------------- | ---------------------- |
 | Skill from a SKILL.md file, most targets          | Kept                   |
 | Skill from a SKILL.md file, Factory AI            | Dropped                |
+| Contract set only in `.prs` for a SKILL.md skill  | Dropped                |
 | Skill defined in a `.prs` file (no SKILL.md), any | Dropped                |
 
 **Factory AI does not carry the contract.** Factory fails to load a skill whose frontmatter has keys it does not know, so PromptScript keeps only `name`, `description`, `user-invocable` and `disable-model-invocation` there. `inputs` and `outputs` are removed from the generated `.factory/skills/<name>/SKILL.md`. If Factory agents need to know what a skill expects and returns, say so in the skill body.
 
 A skill defined in a `.prs` file has no frontmatter to copy, so its skill file holds only the fields the target generates.
 
-When a target drops a contract, compilation reports a `PS4005` warning that names the skill, the target and the dropped keys. The output is not changed. Targets that write no skill files at all are reported with `PS4002` instead.
+The same applies to a SKILL.md skill that gets `inputs` or `outputs` only from a `.prs` file: the copied frontmatter does not declare them. Declare the contract in the SKILL.md frontmatter.
+
+When a target drops a contract, compilation reports a `PS4005` warning that names the skill, the target and the dropped keys. The output is not changed. Skills that `includeSkills` excludes are not reported. Targets that write no skill files at all are reported with `PS4002` instead.
 
 ## See Also
 
