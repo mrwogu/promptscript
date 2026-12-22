@@ -2,8 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Logger, ObjectContent } from '@promptscript/core';
+import type { Logger, ObjectContent, Program } from '@promptscript/core';
+import { parse } from 'yaml';
 import { Resolver } from '../resolver.js';
+import { resolveNativeSkills } from '../skills.js';
 
 const META = (id: string): string => `@meta { id: "${id}" syntax: "1.6.0" }\n`;
 
@@ -113,5 +115,265 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
 
     expect(skills['x']?.['description']).toBe('X from md');
     expect(warnings).toEqual([]);
+  });
+
+  describe('inputs and outputs', () => {
+    const NATIVE = [
+      'name: x',
+      'description: X from md',
+      'inputs:',
+      '  log:',
+      '    description: from md',
+      '    type: string',
+      '  level: { description: Level, type: number, required: true }',
+      'license: MIT',
+    ].join('\n');
+
+    function rawFrontmatter(skills: Record<string, Record<string, unknown>>): string {
+      return skills['x']?.['__rawFrontmatter'] as string;
+    }
+
+    function project(skill: string): Record<string, string> {
+      return { 'project.prs': `${META('project')}@skills {\n  x: {\n${skill}\n  }\n}\n` };
+    }
+
+    it('should write the .prs inputs into the raw frontmatter and warn', async () => {
+      await writeSkill('x', NATIVE);
+      const { errors, skills } = await resolveProject(
+        project('inputs: { log: { description: "from prs", type: "string" } }')
+      );
+
+      expect(errors).toEqual([]);
+      expect(rawFrontmatter(skills)).toBe(
+        [
+          'name: x',
+          'description: X from md',
+          'inputs:',
+          '  log:',
+          '    description: "from prs"',
+          '    type: "string"',
+          'license: MIT',
+        ].join('\n')
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("Skill 'x': inputs in");
+      expect(warnings[0]).toContain('Using the .prs inputs.');
+    });
+
+    it('should write outputs at the end of the frontmatter', async () => {
+      await writeSkill('x', 'name: x\noutputs:\n  report:\n    description: from md');
+      const { skills } = await resolveProject(
+        project(`outputs: {
+          report: { description: """From "prs": yes""", type: "enum", options: ["a", "b"], default: "a" }
+        }`)
+      );
+
+      expect(parse(rawFrontmatter(skills))).toEqual({
+        name: 'x',
+        outputs: {
+          report: {
+            description: 'From "prs": yes',
+            type: 'enum',
+            options: ['a', 'b'],
+            default: 'a',
+          },
+        },
+      });
+    });
+
+    it('should keep the SKILL.md definition of a field that did not change', async () => {
+      await writeSkill('x', NATIVE);
+      const { skills } = await resolveProject(
+        project(`inputs: {
+          log: { description: "from prs", type: "string" }
+          level: { description: "Level", type: "number" }
+        }`)
+      );
+
+      expect(parse(rawFrontmatter(skills))).toMatchObject({
+        inputs: {
+          log: { description: 'from prs' },
+          level: { description: 'Level', type: 'number', required: true },
+        },
+        license: 'MIT',
+      });
+    });
+
+    it('should keep the raw text when both contracts are the same', async () => {
+      await writeSkill('x', NATIVE);
+      const { skills } = await resolveProject(
+        project(`inputs: {
+          level: { type: "number", description: "Level" }
+          log: { description: "from md" }
+        }`)
+      );
+
+      expect(rawFrontmatter(skills)).toBe(NATIVE);
+      expect(warnings).toEqual([]);
+    });
+
+    it('should add a contract that SKILL.md does not have without a warning', async () => {
+      const { skills } = await resolveProject(
+        project('inputs: { log: { description: "from prs", type: "string" } }')
+      );
+
+      expect(rawFrontmatter(skills)).toBe(
+        [
+          'name: x',
+          'description: X from md',
+          'inputs:',
+          '  log:',
+          '    description: "from prs"',
+          '    type: "string"',
+        ].join('\n')
+      );
+      expect(warnings).toEqual([]);
+    });
+
+    it('should warn once when an imported fragment sets the contract', async () => {
+      await writeSkill('x', NATIVE);
+      const { skills } = await resolveProject({
+        'a.prs': `${META('a')}@skills {\n  x: { inputs: { log: { description: "from a", type: "string" } } }\n}\n`,
+        'project.prs': `${META('project')}@use ./a\n`,
+      });
+
+      expect(parse(rawFrontmatter(skills))).toMatchObject({
+        inputs: { log: { description: 'from a' } },
+      });
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should write a contract changed by @extend', async () => {
+      await writeSkill('x', NATIVE);
+      const { errors, skills } = await resolveProject({
+        'a.prs': `${META('a')}@skills {\n  x: { description: "X from a" }\n}\n`,
+        'project.prs': `${META('project')}@use ./a as base\n@extend base.skills.x {\n  inputs: { log: { description: "extended", type: "string" } }\n}\n`,
+      });
+
+      expect(errors).toEqual([]);
+      expect(parse(rawFrontmatter(skills))).toMatchObject({
+        description: 'X from a',
+        inputs: { log: { description: 'extended' } },
+      });
+      expect(warnings.filter((w) => w.includes(': description in'))).toHaveLength(1);
+      expect(warnings.filter((w) => w.includes(': inputs in'))).toHaveLength(1);
+    });
+
+    it.each([
+      ['a flow mapping', '{ name: x, inputs: { log: { description: old } }, license: MIT }'],
+      ['a flow mapping without inputs', '{ name: x, license: MIT }'],
+      ['an empty value', 'name: x\ninputs:\nlicense: MIT'],
+      ['an empty value with a comment', 'name: x\ninputs: # todo\nlicense: MIT'],
+      ['a trailing comment', 'name: x\ninputs: { log: { description: old } } # note\nlicense: MIT'],
+      ['a quoted key', 'name: x\n"inputs":\n  log:\n    description: old\n\nlicense: MIT'],
+      ['an explicit key', 'name: x\n? inputs\n: log: { description: old }\nlicense: MIT'],
+      ['a document end marker', 'name: x\nlicense: MIT\n...'],
+      ['an indented mapping', '  name: x\n  inputs:\n    log:\n      type: number\n  license: MIT'],
+      ['an indented mapping without inputs', '  name: x\n  license: MIT'],
+      ['CRLF line ends', 'name: x\r\ninputs:\r\n  log:\r\n    type: number\r\nlicense: MIT'],
+    ])('should write valid YAML for %s', async (_name, frontmatter) => {
+      await writeSkill('x', frontmatter);
+      const { errors, skills } = await resolveProject(
+        project('inputs: { log: { description: "a: b # c", type: "string" } }')
+      );
+
+      expect(errors).toEqual([]);
+      expect(parse(rawFrontmatter(skills))).toEqual({
+        name: 'x',
+        inputs: { log: { description: 'a: b # c', type: 'string' } },
+        license: 'MIT',
+      });
+    });
+
+    it('should write a key PromptScript does not read when only that key changed', async () => {
+      await writeSkill('x', NATIVE);
+      const { skills } = await resolveProject(
+        project(`inputs: {
+          log: { description: "from md", type: "string" }
+          level: { description: "Level", type: "number", required: false }
+        }`)
+      );
+
+      expect(parse(rawFrontmatter(skills))).toMatchObject({
+        inputs: { level: { description: 'Level', type: 'number', required: false } },
+      });
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('should keep the SKILL.md contract when a .prs field is not an object', async () => {
+      await writeSkill('x', NATIVE);
+      const { skills } = await resolveProject(project('inputs: { log: "text" }'));
+
+      expect(rawFrontmatter(skills)).toBe(NATIVE);
+    });
+
+    it('should not write the contract of a registry SKILL.md into the local one', async () => {
+      await mkdir(join(root, '@skills', 'x'), { recursive: true });
+      await writeFile(
+        join(root, '@skills', 'x', 'SKILL.md'),
+        '---\nname: x\ndescription: X from md\ninputs:\n  reg: { description: registry }\n---\nRegistry body.'
+      );
+      await writeSkill('x', NATIVE);
+      const { errors, skills } = await resolveProject({
+        'project.prs': `${META('project')}@use @skills/x/SKILL.md\n`,
+      });
+
+      expect(errors).toEqual([]);
+      expect((skills['x']?.['content'] as { value: string }).value).toBe('Body of x.');
+      expect(rawFrontmatter(skills)).toBe(NATIVE);
+    });
+
+    it('should write a type expression and a template as plain text', async () => {
+      await writeSkill('x', NATIVE);
+      const loc = { file: join(local, 'project.prs'), line: 1, column: 1 };
+      const program: Program = {
+        type: 'Program',
+        uses: [],
+        extends: [],
+        loc,
+        blocks: [
+          {
+            type: 'Block',
+            name: 'skills',
+            loc,
+            content: {
+              type: 'ObjectContent',
+              loc,
+              properties: {
+                x: {
+                  inputs: {
+                    log: {
+                      description: { type: 'TemplateExpression', name: 'text', loc },
+                      type: { type: 'TypeExpression', kind: 'range', loc },
+                    },
+                    level: {
+                      type: {
+                        type: 'TypeExpression',
+                        kind: 'enum',
+                        constraints: { options: ['a', 'b'] },
+                        loc,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      };
+
+      const resolved = await resolveNativeSkills(program, root, loc.file, local);
+
+      const skills = (resolved.blocks[0]?.content as ObjectContent).properties as Record<
+        string,
+        Record<string, unknown>
+      >;
+      expect(parse(rawFrontmatter(skills))).toMatchObject({
+        inputs: {
+          log: { description: '{{text}}', type: 'number' },
+          level: { type: 'enum', options: ['a', 'b'] },
+        },
+      });
+    });
   });
 });

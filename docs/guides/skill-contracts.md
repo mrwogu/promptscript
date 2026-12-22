@@ -37,6 +37,32 @@ Scan the provided files for security issues.
 Report findings with at least {{severity}} severity.
 ```
 
+## Overriding a Contract in `.prs`
+
+A skill with a `SKILL.md` can also set `inputs` and `outputs` in `@skills`:
+
+```promptscript
+@skills {
+  security-scan: {
+    inputs: {
+      files: { description: "Changed files only", type: "string" }
+    }
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344AGtoKGVAq1kYRjdqE0cAWjhGDFYw6uDgiFY0N1MuuJ6VfTgu3ik2xrQsCDYUkABhHA71aTHYM1YoRwi6BUc0GCW4LEbWdQjeQprgu4effJB8gF0GTgvHfCJSchgVFoIAYADcYLQFqx8KlXkA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+The `.prs` contract is used instead of the `inputs` or `outputs` of the `SKILL.md`, also in the
+generated frontmatter, so list every field you want to keep. The compiler warns when the two differ.
+When a file you import or inherit also declares the skill, its fields, with the ones from the
+`SKILL.md`, are merged with yours first. Targets that filter the skill frontmatter, like Factory,
+still leave the contract out.
+
 ## Field Properties
 
 Each input or output field supports:
