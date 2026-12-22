@@ -1,3 +1,4 @@
+import { bulletList } from '../list-item.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -729,7 +730,7 @@ export class CursorFormatter extends BaseFormatter {
 
     const fields = this.knowledgeFields(ast, knowledge);
     if (fields) {
-      const list = fields.items.map((i) => '- ' + i).join('\n');
+      const list = bulletList(fields.items);
       sections.push(fields.title ? `${fields.title}:\n${list}` : list);
     }
 
@@ -957,7 +958,7 @@ ${fullText}`;
     }
 
     if (propertyItems.length > 0) {
-      const list = propertyItems.map((item) => `- ${item}`).join('\n');
+      const list = bulletList(propertyItems);
       body = body ? `${body}\n\n${list}` : list;
     }
 
@@ -967,9 +968,7 @@ ${body}`;
   }
 
   private codeStyle(ast: Program): string | null {
-    const list = this.extractCodeStyleItems(ast)
-      .map((i) => '- ' + i)
-      .join('\n');
+    const list = bulletList(this.extractCodeStyleItems(ast));
     const body = [this.standardsText(ast), list].filter(Boolean).join('\n\n');
     if (!body) return null;
     return `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:\n${body}`;
@@ -999,7 +998,7 @@ ${body}`;
       if (git && typeof git === 'object' && !Array.isArray(git)) {
         const items = this.extractGitItems(git as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${bulletList(items)}`;
         }
       }
     }
@@ -1011,7 +1010,7 @@ ${body}`;
       if (commits && typeof commits === 'object' && !Array.isArray(commits)) {
         const items = this.extractGitItems(commits as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${bulletList(items)}`;
         }
       }
     }
@@ -1045,7 +1044,7 @@ ${body}`;
   private configFiles(ast: Program): string | null {
     const items = this.extractConfigItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+    return `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:\n${bulletList(items)}`;
   }
 
   private extractConfigItems(ast: Program): string[] {
@@ -1133,7 +1132,7 @@ ${body}`;
   private documentation(ast: Program): string | null {
     const items = this.extractDocItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+    return `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:\n${bulletList(items)}`;
   }
 
   private extractDocItems(ast: Program): string[] {
@@ -1172,7 +1171,7 @@ ${body}`;
   private diagrams(ast: Program): string | null {
     const items = this.extractDiagramItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+    return `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:\n${bulletList(items)}`;
   }
 
   private extractDiagramItems(ast: Program): string[] {
@@ -1277,7 +1276,7 @@ ${body}`;
     const items = this.extractNeverItems(block);
     if (items.length === 0) return null;
 
-    return `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+    return `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:\n${bulletList(items)}`;
   }
 
   private extractNeverItems(block: Block): string[] {

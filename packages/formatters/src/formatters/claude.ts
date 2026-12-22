@@ -1,3 +1,4 @@
+import { bulletList } from '../list-item.js';
 import type { Block, BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { splitToolList } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
@@ -569,7 +570,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (entry) items.push(...entry.items);
     }
 
-    return items.map((item) => `- ${item}`).join('\n');
+    return bulletList(items);
   }
 
   /**

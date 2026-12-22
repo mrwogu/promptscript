@@ -1,3 +1,4 @@
+import { bulletList } from '../list-item.js';
 import type { BlockContent } from '@promptscript/core';
 import { StandardsExtractor } from './standards-extractor.js';
 import type { StandardsEntry } from './types.js';
@@ -125,7 +126,7 @@ export class GlobCategorizer {
       const entry = codeStandards.get(category);
       if (!entry || entry.items.length === 0) continue;
 
-      const content = entry.items.map((item) => `- ${item}`).join('\n');
+      const content = bulletList(entry.items);
       const title = getSectionTitle(category);
 
       results.push({

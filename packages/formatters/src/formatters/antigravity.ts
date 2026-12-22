@@ -1,3 +1,4 @@
+import { bulletList, listItem } from '../list-item.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import {
   BaseFormatter,
@@ -214,7 +215,7 @@ export class AntigravityFormatter extends BaseFormatter {
 
     const fields = this.knowledgeFields(ast, knowledge);
     if (fields) {
-      const list = fields.items.map((i) => '- ' + i).join('\n');
+      const list = bulletList(fields.items);
       sections.push(fields.title ? `## ${fields.title}\n\n${list}` : list);
     }
 
@@ -801,7 +802,7 @@ ${this.stripAllIndent(content)}`;
     }
 
     if (propertyItems.length > 0) {
-      const list = propertyItems.map((item) => `- ${item}`).join('\n');
+      const list = bulletList(propertyItems);
       body = body ? `${body}\n\n${list}` : list;
     }
 
@@ -826,7 +827,7 @@ ${body}`;
     // Dynamically iterate over ALL extracted code standards (not just hardcoded keys)
     for (const entry of entries) {
       if (entry.items.length > 0) {
-        subsections.push(`### ${entry.title}\n\n${entry.items.map((i) => '- ' + i).join('\n')}`);
+        subsections.push(`### ${entry.title}\n\n${bulletList(entry.items)}`);
       }
     }
 
@@ -896,7 +897,7 @@ ${body}`;
 
     return `## ${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**
@@ -915,7 +916,7 @@ ${items.map((i) => '- ' + i).join('\n')}`;
 
     const custom: string[] = [];
     this.appendGenericStandardItems(custom, configObj, new Set(['eslint', 'viteRoot']));
-    if (custom.length > 0) subsections.push(custom.map((i) => '- ' + i).join('\n'));
+    if (custom.length > 0) subsections.push(bulletList(custom));
 
     const eslint = configObj['eslint'];
     if (eslint) {
@@ -962,7 +963,7 @@ ${subsections.join('\n\n')}`;
           : this.valueToString(value);
       // Avoid trailing space when value is empty
       if (valueStr) {
-        lines.push(`- **${key}**: ${valueStr}`);
+        lines.push(listItem(`**${key}**: ${valueStr}`));
       } else {
         lines.push(`- **${key}**:`);
       }
@@ -1056,7 +1057,7 @@ ${this.stripAllIndent(content)}`;
 
     return `## ${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**
@@ -1090,13 +1091,13 @@ ${items.map((i) => '- ' + i).join('\n')}`;
     this.appendGenericStandardItems(items, diagObj, new Set(['format', 'types', 'example']));
     items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
     const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
-    items.push(`Example:\n  ${example.replaceAll('\n', '\n  ')}`);
+    items.push(`Example:\n${example}`);
 
     if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**
@@ -1147,7 +1148,7 @@ ${items.map((i) => '- ' + i).join('\n')}`;
 
     return `## ${resolveSectionTitle(ast, 'restrictions', { defaultTitle: "Don'ts" })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**

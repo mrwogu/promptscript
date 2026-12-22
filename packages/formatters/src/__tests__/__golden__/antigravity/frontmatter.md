@@ -116,16 +116,16 @@ flowchart TB
 
 - **/review**: Review code for quality, type safety, and best practices
 - **/test**: Write unit tests using:
-- Vitest as the test runner
-- AAA pattern (Arrange, Act, Assert)
-- Fixtures for parser tests
-- Target >90% coverage
+  - Vitest as the test runner
+  - AAA pattern (Arrange, Act, Assert)
+  - Fixtures for parser tests
+  - Target >90% coverage
 - **/build**: Run verification commands:
-- pnpm run format (Prettier)
-- pnpm run lint (ESLint)
-- pnpm run build (all packages)
-- pnpm run typecheck (TypeScript)
-- pnpm run test (all tests)
+  - pnpm run format (Prettier)
+  - pnpm run lint (ESLint)
+  - pnpm run build (all packages)
+  - pnpm run typecheck (TypeScript)
+  - pnpm run test (all tests)
 - **/newpkg**: Generate new package with Nx: pnpm nx g @nx/js:lib <name> --directory=packages/<name>
 
 ## Development Commands

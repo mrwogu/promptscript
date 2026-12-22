@@ -1,3 +1,4 @@
+import { listItem } from '../list-item.js';
 import type { Block, GithubVersion, Program, Value } from '@promptscript/core';
 import {
   BaseFormatter,
@@ -798,7 +799,7 @@ export class GitHubFormatter extends BaseFormatter {
         lines.push('## Restrictions');
         lines.push('');
         for (const item of items) {
-          lines.push(`- ${item}`);
+          lines.push(listItem(item));
         }
         // No trailing empty line - we add '\n' at the end
       }
@@ -1574,7 +1575,7 @@ export class GitHubFormatter extends BaseFormatter {
     this.appendGenericStandardItems(items, diagObj, new Set(['format', 'types', 'example']));
     items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
     const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
-    items.push(`Example:\n  ${example.replaceAll('\n', '\n  ')}`);
+    items.push(`Example:\n${example}`);
 
     if (items.length === 0) return null;
 

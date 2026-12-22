@@ -1,3 +1,4 @@
+import { listItem } from './list-item.js';
 import { createFenceTracker } from './code-fences.js';
 import type {
   OutputConvention,
@@ -141,7 +142,7 @@ export class ConventionRenderer {
    */
   renderList(items: string[]): string {
     const marker = this.getListMarker();
-    return items.map((item) => `${marker} ${item}`).join('\n');
+    return items.map((item) => listItem(item, marker)).join('\n');
   }
 
   /**
