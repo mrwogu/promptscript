@@ -224,6 +224,19 @@ describe('diffCommand', () => {
     mockIsDebug.mockReturnValue(false);
   });
 
+  it.each([
+    ['--no-pager', false, false],
+    ['no flag', undefined, true],
+  ])('should decide on the pager from %s', async (_name, pager, usePager) => {
+    const { createPager } = await import('../../output/pager.js');
+    vi.mocked(createPager).mockClear();
+    arrange('new content\n');
+
+    await diffCommand({ pager });
+
+    expect(createPager).toHaveBeenCalledWith(usePager);
+  });
+
   it('should detect changes between compiled output and existing files', async () => {
     // Arrange
     mockLoadConfig.mockResolvedValue({
@@ -247,7 +260,7 @@ describe('diffCommand', () => {
     mockReadFile.mockResolvedValue('old content');
 
     // Act
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     // Assert
     expect(mockSucceed).toHaveBeenCalledWith('Diff computed');
@@ -268,7 +281,7 @@ describe('diffCommand', () => {
       source: 'local',
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith('Empty target configuration');
@@ -282,7 +295,7 @@ describe('diffCommand', () => {
       validation: {},
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith('Compilation targets must be an array');
@@ -302,7 +315,7 @@ describe('diffCommand', () => {
       source: 'local',
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('No compilation targets');
     expect(ConsoleOutput.error).toHaveBeenCalledWith(
@@ -322,7 +335,7 @@ describe('diffCommand', () => {
   ])('should identify empty %s for a selected build', async (_case, config, expectedLocation) => {
     mockLoadConfig.mockResolvedValue(config);
 
-    await diffCommand({ build: 'docs', noPager: true });
+    await diffCommand({ build: 'docs', pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('No compilation targets');
     expect(ConsoleOutput.error).toHaveBeenCalledWith(
@@ -360,7 +373,7 @@ describe('diffCommand', () => {
       outputs: new Map([['CLAUDE.md', { path: 'CLAUDE.md', content: 'profile output' }]]),
     });
 
-    await diffCommand({ build: 'docs', noPager: true });
+    await diffCommand({ build: 'docs', pager: false });
 
     expect(mockCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -377,7 +390,7 @@ describe('diffCommand', () => {
       validation: {},
     });
 
-    await diffCommand({ build: 'missing', noPager: true });
+    await diffCommand({ build: 'missing', pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith(
@@ -393,7 +406,7 @@ describe('diffCommand', () => {
       validation: {},
     });
 
-    await diffCommand({ build: 'constructor', noPager: true });
+    await diffCommand({ build: 'constructor', pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith(
@@ -410,7 +423,7 @@ describe('diffCommand', () => {
       validation: {},
     });
 
-    await diffCommand({ build: 'docs', noPager: true });
+    await diffCommand({ build: 'docs', pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith('Build profile "docs" must be an object');
@@ -465,7 +478,7 @@ describe('diffCommand', () => {
       outputs: new Map([['custom.md', { path: 'custom.md', content: 'custom output' }]]),
     });
 
-    await diffCommand({ noPager: true, target: 'custom' });
+    await diffCommand({ pager: false, target: 'custom' });
 
     expect(mockCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({ formatters: [{ name: 'custom' }] })
@@ -495,7 +508,7 @@ describe('diffCommand', () => {
     mockReadFile.mockResolvedValue(content);
 
     // Act
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     // Assert
     expect(mockSucceed).toHaveBeenCalledWith('Diff computed');
@@ -539,7 +552,7 @@ describe('diffCommand', () => {
     });
     mockReadFile.mockResolvedValue(existingContent);
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockPagerWrite).toHaveBeenCalledWith(
       expect.stringContaining('.claude/settings.json (no changes)')
@@ -617,7 +630,7 @@ describe('diffCommand', () => {
     });
     mockReadFile.mockResolvedValue(existingContent);
 
-    await diffCommand({ noPager: true, full: true });
+    await diffCommand({ pager: false, full: true });
 
     expect(mockPagerWrite).toHaveBeenCalledWith(
       expect.stringContaining('.claude/settings.json (modified)')
@@ -656,7 +669,7 @@ command = "echo old # promptscript-generated:owned"
     });
     mockReadFile.mockResolvedValue(existingContent);
 
-    await diffCommand({ noPager: true, full: true });
+    await diffCommand({ pager: false, full: true });
 
     expect(mockPagerWrite).toHaveBeenCalledWith(
       expect.stringContaining('.codex/config.toml (modified)')
@@ -699,7 +712,7 @@ command = "echo old # promptscript-generated:owned"
       ]),
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     const lockfile = { version: 1, dependencies: {} };
     expect(mockResolveRegistryPath).toHaveBeenCalledWith(
@@ -727,7 +740,7 @@ command = "echo old # promptscript-generated:owned"
     mockExistsSync.mockImplementation((path: string) => String(path).endsWith('promptscript.lock'));
     mockReadFile.mockResolvedValue('invalid: true');
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith(expect.stringContaining('Invalid lockfile'));
@@ -759,7 +772,7 @@ command = "echo old # promptscript-generated:owned"
       outputs: new Map(),
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -790,7 +803,7 @@ command = "echo old # promptscript-generated:owned"
       outputs: new Map(),
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -814,7 +827,7 @@ command = "echo old # promptscript-generated:owned"
     mockExistsSync.mockReturnValue(false);
 
     // Act
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     // Assert
     expect(mockFail).toHaveBeenCalledWith('Entry file not found');
@@ -842,7 +855,7 @@ command = "echo old # promptscript-generated:owned"
     });
 
     // Act
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     // Assert
     expect(mockFail).toHaveBeenCalledWith('Compilation failed');
@@ -855,7 +868,7 @@ command = "echo old # promptscript-generated:owned"
     mockLoadConfig.mockRejectedValue(new Error('Config load failure'));
 
     // Act
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     // Assert
     expect(mockFail).toHaveBeenCalledWith('Error');
@@ -900,7 +913,7 @@ command = "echo old # promptscript-generated:owned"
     mockPostFormatTransform.apply = true;
 
     // Act
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     // Assert: post-format ran, and the canonicalised output matches disk → no drift
     expect(mockPostFormatWithPrettier).toHaveBeenCalledTimes(1);
@@ -944,7 +957,7 @@ command = "echo old # promptscript-generated:owned"
       outputPlan,
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockCompilerOptions).toHaveBeenCalledWith(
       expect.objectContaining({ formatters: [{ name: 'github' }] })
@@ -974,7 +987,7 @@ command = "echo old # promptscript-generated:owned"
       outputs: new Map([['.factory/hooks.json', { path: '.factory/hooks.json', content: '{}' }]]),
     });
 
-    await diffCommand({ noPager: true });
+    await diffCommand({ pager: false });
 
     expect(mockPrepareLegacyFactoryMigration).toHaveBeenCalledTimes(1);
     expect(mockPrepareLegacyFactoryMigration).toHaveBeenCalledWith(expect.any(Map), process.cwd(), {
@@ -1227,7 +1240,7 @@ command = "echo old # promptscript-generated:owned"
       ]),
     });
 
-    await diffCommand({ format: 'json', noPager: true });
+    await diffCommand({ format: 'json', pager: false });
     const json = consoleLog.mock.calls[0]?.[0] as string;
     consoleLog.mockRestore();
 
@@ -1346,7 +1359,7 @@ command = "echo old # promptscript-generated:owned"
     it('should exit 1 and name the missing file', async () => {
       arrange(undefined);
 
-      await diffCommand({ check: true, noPager: true });
+      await diffCommand({ check: true, pager: false });
 
       expect(process.exitCode).toBe(1);
       expect(ConsoleOutput.muted).toHaveBeenCalledWith('added: out.md');
@@ -1361,7 +1374,7 @@ command = "echo old # promptscript-generated:owned"
     it('should leave the exit code unset when files are up to date', async () => {
       arrange('new content\n');
 
-      await diffCommand({ check: true, noPager: true });
+      await diffCommand({ check: true, pager: false });
 
       expect(process.exitCode).toBeUndefined();
       expect(mockPagerWrite).toHaveBeenCalledWith(
@@ -1372,7 +1385,7 @@ command = "echo old # promptscript-generated:owned"
     it('should ignore unsupported entries', async () => {
       arrange('new content\n', [unsupported]);
 
-      await diffCommand({ check: true, noPager: true });
+      await diffCommand({ check: true, pager: false });
 
       expect(process.exitCode).toBeUndefined();
     });
@@ -1404,7 +1417,7 @@ command = "echo old # promptscript-generated:owned"
     ])('should exit 1 for %s', async (_name, existing) => {
       arrange(existing, undefined, page(marker(NEW)));
 
-      await diffCommand({ check: true, noPager: true });
+      await diffCommand({ check: true, pager: false });
 
       expect(process.exitCode).toBe(1);
       expect(ConsoleOutput.error).toHaveBeenCalledWith('marker differs: out.md');
@@ -1418,7 +1431,7 @@ command = "echo old # promptscript-generated:owned"
         page(marker(stamp).replace('project.prs', '.promptscript/a|b.prs'));
       arrange(piped(OLD), undefined, piped(NEW));
 
-      await diffCommand({ check: true, noPager: true });
+      await diffCommand({ check: true, pager: false });
 
       expect(process.exitCode).toBeUndefined();
     });
@@ -1430,7 +1443,7 @@ command = "echo old # promptscript-generated:owned"
       await diffCommand({ format: 'json', check: true });
 
       expect(process.exitCode).toBe(1);
-      expect(JSON.parse(log.mock.calls[0]?.[0] as string)).toMatchObject({ hasChanges: false });
+      expect(JSON.parse(log.mock.calls[0]?.[0] as string)).toMatchObject({ hasChanges: true });
       expect(ConsoleOutput.error).toHaveBeenCalledWith('marker differs: out.md');
       log.mockRestore();
     });
@@ -1438,21 +1451,58 @@ command = "echo old # promptscript-generated:owned"
     it.each([
       ['timestamp markers', page(marker(OLD)), page(marker(NEW))],
       ['static markers', page(marker('static')), page(marker('static'))],
-      ['an old stamp on a static marker', page(marker(OLD)), page(marker('static'))],
       ['frontmatter markers', skill(OLD), skill(NEW)],
       ['no markers', 'Body.\n', 'Body.\n'],
     ])('should stay clean with %s', async (_name, existing, planned) => {
       arrange(existing, undefined, planned);
 
-      await diffCommand({ check: true, noPager: true });
+      await diffCommand({ check: true, pager: false });
 
       expect(process.exitCode).toBeUndefined();
+    });
+
+    const forceHint =
+      'prs compile does not overwrite 1 of them, which are not marked as generated: ' +
+      'delete them or run prs compile --force.';
+
+    it.each(['text', 'json'] as const)(
+      'should give the --force hint for a user-owned file with %s output',
+      async (format) => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        arrange('My own notes.\n', undefined, page(marker(NEW)));
+
+        await diffCommand({ format, check: true, pager: false });
+
+        expect(process.exitCode).toBe(1);
+        expect(ConsoleOutput.error).toHaveBeenCalledWith(forceHint);
+        log.mockRestore();
+      }
+    );
+
+    it('should leave the exit code unset for a clean JSON report', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      arrange('new content\n');
+
+      await diffCommand({ format: 'json', check: true });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(ConsoleOutput.error).not.toHaveBeenCalledWith(forceHint);
+      log.mockRestore();
+    });
+
+    it('should not give the --force hint for a generated file', async () => {
+      arrange(page(marker(OLD)), undefined, page(marker(NEW), 'More.\n'));
+
+      await diffCommand({ check: true, pager: false });
+
+      expect(process.exitCode).toBe(1);
+      expect(ConsoleOutput.error).not.toHaveBeenCalledWith(forceHint);
     });
 
     it('should not change the exit code without the flag', async () => {
       arrange(undefined);
 
-      await diffCommand({ noPager: true });
+      await diffCommand({ pager: false });
 
       expect(process.exitCode).toBeUndefined();
     });

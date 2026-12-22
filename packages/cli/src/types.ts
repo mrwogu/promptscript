@@ -163,8 +163,8 @@ export interface DiffOptions {
   check?: boolean;
   /** Include canonical output content in JSON reports */
   includeContent?: boolean;
-  /** Disable pager (like git --no-pager) */
-  noPager?: boolean;
+  /** False with --no-pager (like git --no-pager) */
+  pager?: boolean;
   /** Force colored output */
   color?: boolean;
 }
