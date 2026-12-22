@@ -303,6 +303,9 @@ prs upgrade [--dry-run]
 Use `--dry-run` to preview changes without writing files. Each normal file
 write uses atomic replacement and preserves file permissions.
 
+When a file moves to `1.6.0` or later from an older version, the summary also says that PS045 now
+warns about `{{name}}` left in text.
+
 ### prs hooks
 
 Install or uninstall PromptScript integrations for supported AI tools.
@@ -789,17 +792,18 @@ prs diff [options]
 
 **Options:**
 
-| Option                  | Description                       |
-| ----------------------- | --------------------------------- |
-| `-b, --build <name>`    | Show diff for named build profile |
-| `-t, --target <target>` | Show diff for specific target     |
-| `--format <format>`     | Output format (`text`, `json`)    |
-| `-a, --all`             | Show diff for all targets         |
-| `--full`                | Show full diff without truncation |
-| `--include-content`     | Include canonical content in JSON |
-| `--no-pager`            | Disable pager output              |
-| `--color`               | Force colored output              |
-| `--no-color`            | Disable colored output            |
+| Option                  | Description                               |
+| ----------------------- | ----------------------------------------- |
+| `-b, --build <name>`    | Show diff for named build profile         |
+| `-t, --target <target>` | Show diff for specific target             |
+| `--format <format>`     | Output format (`text`, `json`)            |
+| `-a, --all`             | Show diff for all targets                 |
+| `--full`                | Show full diff without truncation         |
+| `--include-content`     | Include canonical content in JSON         |
+| `--check`               | Exit 1 if a generated file is out of date |
+| `--no-pager`            | Disable pager output                      |
+| `--color`               | Force colored output                      |
+| `--no-color`            | Disable colored output                    |
 
 **Examples:**
 
@@ -818,6 +822,9 @@ prs diff --format json
 
 # Include canonical generated content in the report
 prs diff --format json --include-content
+
+# Fail a CI job when a generated file is out of date
+prs diff --check
 ```
 
 JSON reports use the versioned
@@ -826,8 +833,22 @@ each output change includes a deterministic `sha256-<hex>` hash after generation
 removed. Change entries include target, output path, source provenance, change kind, ownership,
 and target compatibility warnings. `unsupported` repeats unsupported entries from `changes` for
 direct automation. `success: false` with `errors` means compilation or report generation failed;
-`success: true` with `hasChanges: true` is a valid diff report. The command exits 1 for errors and
-0 for valid reports, including reports with changes.
+`success: true` with `hasChanges: true` is a valid diff report. Without `--check` the command exits 1
+for errors and 0 for valid reports, including reports with changes.
+
+With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
+differs (content or mode), should be removed, or is in the way and is not managed by PromptScript.
+`unsupported` entries do not count, because a compile does not clear them. The text output then lists
+each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
+differs.
+
+`--check` ignores only the time in the generation marker. It compares every other byte, so it also
+fails for a changed marker source or target and for text that only looks like a marker. The command
+names such a file as `marker differs: path` on stderr, also with `--format json`. The common case is
+a renamed entry file, which changes the marker source. Run `prs compile`. If the file is still
+listed, delete it and compile again. When `output.markers` is `timestamp`, `prs diff` without
+`--check` and `prs compile` treat such a file as unchanged. `prs compile --check` ignores marker-like text when `output.markers` is
+`timestamp`, compares the bytes when it is `static` or `none`, and also checks `output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
@@ -937,7 +958,7 @@ prs serve
 # Custom port
 prs serve --port 8080
 
-# Expose on all interfaces (e.g. Docker, remote access)
+# Expose on all interfaces (e.g. inside Docker). No authentication, see Security
 prs serve --host 0.0.0.0
 
 # Read-only mode (safe for shared environments)
@@ -969,7 +990,13 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
-The server only accepts requests from `https://getpromptscript.dev` by default (CORS). Use `--cors-origin` to allow other origins. Use `--read-only` to prevent file modifications. The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+
+**Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
+
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
 :::
 
 ---
@@ -1974,7 +2001,7 @@ Plain `http://` sources are rejected to prevent MITM. Use `https://`, `git@`, or
 For SSH input, the lockfile retains the SSH clone URL so later skill updates do not require HTTPS access.
 `--skip-validation` skips only SKILL.md frontmatter checks. Remote access, cloning, commit pinning, file existence checks, and integrity hashing still run.
 The `.prs` file and lockfile are written transactionally from the command user's perspective. If the lockfile write fails after the `.prs` file changes, the original contents are restored when the lockfile still contains the command's update. Concurrent lockfile changes are left untouched and reported as rollback conflicts. If restoration also fails, the error reports the rollback failure.
-Concurrent runs are serialized through a `.promptscript-skills-add.lock` file in the project root. A second run fails fast instead of interleaving writes. A lock is reclaimed when its owning process is gone or when it is older than 30 minutes, so a recycled process ID cannot block the command permanently. Add `.promptscript-skills-add.lock` to `.gitignore`.
+Concurrent runs are serialized through a `.promptscript-skills-add.lock` file in the project root. A second run fails fast instead of interleaving writes. A lock is reclaimed when its owning process is gone or when it is older than 30 minutes, so a recycled process ID cannot block the command permanently. While a stale lock is reclaimed, `.promptscript-skills-add.lock.break` exists, and a crash at that moment can leave it behind. Add `.promptscript-skills-add.lock*` to `.gitignore`.
 
 **Examples:**
 

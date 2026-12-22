@@ -8,10 +8,15 @@ import { registerConfigRoute } from './routes/config.js';
 import { registerRoutes } from './routes/files.js';
 import { createFileWatcher, type FileWatchEvent } from './watcher.js';
 import { resolveWatchPaths } from './source-dirs.js';
+import { createHostGuard, isLoopbackHost } from './host-guard.js';
 import type { ServerOptions } from './types.js';
 
 export async function createServer(options: ServerOptions): Promise<FastifyInstance> {
   const app = Fastify({ bodyLimit: 1_048_576 });
+
+  // Registered before the plugins, so it also covers preflight requests and
+  // WebSocket upgrades.
+  app.addHook('onRequest', createHostGuard(options.host));
 
   await app.register(fastifyCors, {
     origin: options.corsOrigin,
@@ -98,6 +103,17 @@ export async function startServer(options: ServerOptions): Promise<void> {
       process.exit(1);
     }
     throw err;
+  }
+
+  if (!isLoopbackHost(options.host)) {
+    const access = options.readOnly ? 'can read' : 'can read and change';
+    const advice = options.readOnly
+      ? 'Bind to 127.0.0.1 if you do not need remote access.'
+      : 'Use --read-only or bind to 127.0.0.1.';
+    console.warn(
+      `\nWARNING: prs serve has no authentication. Anyone who can reach ` +
+        `${options.host}:${options.port} ${access} your source files. ${advice}`
+    );
   }
 
   const displayHost = options.host === '0.0.0.0' ? 'localhost' : options.host;

@@ -45,6 +45,7 @@ flowchart LR
 | `prs check`                         | Check config and dependencies                 | 0=healthy, 1=issues                                                                              |
 | `prs diff --all`                    | Show uncommitted changes                      | 0=shown, 1=error                                                                                 |
 | `prs diff --format json`            | Machine-readable diff report                  | 0=report produced, 1=error                                                                       |
+| `prs diff --check`                  | Fail on out of date generated files           | 0=up to date, 1=out of date or error                                                             |
 | `prs release status --check-models` | Check the models of labelled prompts          | 0=ok, 1=`PS5011` or any other release error (a missing or corrupt bundle)                        |
 | `prs eval run --label <env>`        | Run eval suites on what an environment serves | 0=passed, 1=failed, regression, budget or error, 2=warnings (with `--strict`)                    |
 | `prs eval run`                      | Replay eval suites from the committed cache   | 0=passed, 1=failed, regression or error (a cache miss is `PS6402`), 2=warnings (with `--strict`) |
@@ -141,26 +142,17 @@ jobs:
 
 ### Drift Check Without Writing Files
 
-`prs diff --format json` reports the same drift without touching the working tree, which suits
-required checks on protected branches and jobs that post their findings elsewhere:
+`prs diff --check` finds the same drift without touching the working tree, which suits required
+checks on protected branches. It exits 1 when a generated file is out of date or the compile fails:
 
 ```yaml
 - name: Check for drift
-  run: |
-    prs diff --all --format json > diff.json
-    if [ "$(jq -r '.success' diff.json)" != "true" ]; then
-      jq -r '.errors[].message' diff.json
-      exit 1
-    fi
-    if [ "$(jq -r '.hasChanges' diff.json)" = "true" ]; then
-      echo "::error::Compiled files are out of sync with source."
-      jq -r '.changes[] | "\(.kind) \(.path) (\(.target))"' diff.json
-      exit 1
-    fi
+  run: prs diff --check
 ```
 
-The command exits 0 for any valid report, including one with changes, so the job decides what counts
-as a failure. Reports follow the versioned
+With `builds`, run the check once per `--build <name>`.
+
+Add `--format json` for jobs that post their findings elsewhere. Reports follow the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json): `changes[]` carries target, output
 path, change kind, ownership, and a `sha256-<hex>` content hash, `unsupported[]` repeats entries
 that the target cannot represent, and `--include-content` adds the generated content itself.

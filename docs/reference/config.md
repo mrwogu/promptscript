@@ -1214,6 +1214,10 @@ written, and resource-only runs skip managed cleanup.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
   so `none` turns `manifest` on. `header` needs a marker, so it is not added.
 
+The `source` in the marker is the entry path relative to the current directory.
+For an entry outside it, the path is relative to the project root, or only the
+file name.
+
 With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.
 Skill resource files (everything next to a generated `SKILL.md`, like
@@ -1456,6 +1460,26 @@ targets:
 | ----------------- | --------------------- |
 | `${VAR}`          | Required variable     |
 | `${VAR:-default}` | Variable with default |
+
+Values from the environment are put in after the YAML is parsed, in keys and
+values:
+
+- A value is taken as written, including newlines, `: `, `#`, brackets and
+  quotes. It cannot add keys or lists to the config. One variable gives one
+  value, so `targets: ${TARGETS}` with the value `[claude, cursor]` is a string,
+  not a list.
+- An unquoted value keeps its YAML type, so `${VAR}` can give a number, a
+  boolean or null. Quote it (`"${VAR}"`) to always get a string.
+- A default is part of the config file and is read as YAML. So
+  `targets: ${TARGETS:-[claude, cursor]}` is a list and `${VAR:-""}` is an empty
+  string.
+- An unquoted item of a `[...]` list that ends up empty is removed, so
+  `targets: [claude, ${EXTRA_TARGET}]` has one item when `EXTRA_TARGET` is not set.
+- A default ends at the first `}`, and an expression cannot span lines.
+- Comments are ignored.
+
+A variable that is not set and has no default is replaced with an empty string
+and a warning.
 
 ## Minimal Configuration
 
