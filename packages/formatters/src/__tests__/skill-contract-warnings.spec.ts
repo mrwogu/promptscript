@@ -292,6 +292,57 @@ describe('skill contract warnings', () => {
     expect(warnings).toEqual([]);
   });
 
+  it.each([
+    ['adds', { query: { description: 'The query', type: 'string' } }, 'inputs.query'],
+    ['changes', { log: { description: 'Another log', type: 'string' } }, 'inputs.log'],
+  ])('names a contract field that a .prs file %s', (_name, fields, part) => {
+    // Arrange
+    const skill = FROM_FILE_SKILL as Record<string, Value>;
+    const ast = createProgram({
+      'from-file': { ...skill, inputs: { ...(skill['inputs'] as object), ...fields } },
+    });
+
+    // Act
+    const output = formatProgram(new BUILTIN_FORMATTERS.claude(), ast, undefined);
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(collectContent(output)).not.toContain(Object.values(fields)[0]!.description);
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      `Target "claude" does not write ${part} of skill "from-file" to its skill file and will omit that part of the contract.`,
+    ]);
+  });
+
+  it('accepts a SKILL.md field that relies on the default type and description', () => {
+    // Arrange
+    const ast = createProgram({
+      reporter: {
+        description: 'Reports',
+        content: 'body',
+        inputs: { log: { description: '', type: 'string' } },
+        __rawFrontmatter: 'name: reporter\ninputs:\n  log: {}',
+      },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns for a skill whose name starts with two underscores', () => {
+    // Arrange
+    const ast = createProgram({ __review: INLINE_SKILL });
+
+    // Act
+    const output = formatProgram(new BUILTIN_FORMATTERS.claude(), ast, undefined);
+
+    // Assert
+    expect(collectContent(output)).toContain('__review');
+    expect(contractWarnings(output)).toHaveLength(1);
+  });
+
   it('counts a contract field whose name starts with two underscores', () => {
     // Arrange
     const ast = createProgram({

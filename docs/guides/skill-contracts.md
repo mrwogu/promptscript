@@ -103,7 +103,7 @@ The contract is part of the skill's SKILL.md frontmatter. A target writes it onl
 
 A skill defined in a `.prs` file has no frontmatter to copy, so its skill file holds only the fields the target generates.
 
-The same applies to a SKILL.md skill that gets `inputs` or `outputs` only from a `.prs` file: the copied frontmatter does not declare them. Declare the contract in the SKILL.md frontmatter.
+The same applies to a SKILL.md skill that gets `inputs` or `outputs` only from a `.prs` file: the copied frontmatter does not declare them. This is also true for a single field that a `.prs` file adds or changes: the warning names it, for example `inputs.query`. Declare the contract in the SKILL.md frontmatter.
 
 When a target drops a contract, compilation reports a `PS4005` warning that names the skill, the target and the dropped keys. The output is not changed. Skills that `includeSkills` excludes are not reported. Targets that write no skill files at all are reported with `PS4002` instead.
 

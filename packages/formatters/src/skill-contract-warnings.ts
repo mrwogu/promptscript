@@ -62,15 +62,50 @@ function skillEntries(
   return { location: block.loc, entries: block.content.properties };
 }
 
-/** Contract keys that the copied SKILL.md frontmatter does not declare. */
+/** What the resolver assumes when a SKILL.md field leaves an attribute out. */
+const FIELD_DEFAULTS: Readonly<Record<string, unknown>> = { description: '', type: 'string' };
+
+const FIELD_ATTRIBUTES = ['description', 'type', 'options', 'default'] as const;
+
+/** A `.prs` file can set an attribute as a text block. */
+function plainValue(value: Value | undefined): unknown {
+  return isRecord(value) && value['type'] === 'TextContent' ? value['value'] : value;
+}
+
+function isWrittenField(declared: Value | undefined, written: Value | undefined): boolean {
+  if (!isRecord(written)) return false;
+  if (!isRecord(declared)) return true;
+  return FIELD_ATTRIBUTES.every((attribute) => {
+    const value = plainValue(declared[attribute]);
+    if (value === undefined) return true;
+    const copied = written[attribute] ?? FIELD_DEFAULTS[attribute];
+    return JSON.stringify(value) === JSON.stringify(copied);
+  });
+}
+
+/**
+ * The parts of a contract that the copied SKILL.md frontmatter does not hold:
+ * `inputs` when the whole key is missing, `inputs.query` when only that field is
+ * missing or has another definition there.
+ */
 function missingFromFrontmatter(
   rawFrontmatter: string,
+  skill: Record<string, Value>,
   keys: readonly ContractKey[]
-): readonly ContractKey[] {
+): readonly string[] {
   const document = parseDocument(rawFrontmatter);
-  return keys.filter((key) => {
-    const written = document.get(key);
-    return !isMap(written) || written.items.length === 0;
+  const frontmatter = isMap(document.contents) ? (document.toJS() as Record<string, Value>) : {};
+  return keys.flatMap((key) => {
+    const declared = skill[key];
+    const written = frontmatter[key];
+    if (!isRecord(declared)) return [];
+    if (!isRecord(written) || Object.keys(written).length === 0) return [key];
+    return Object.entries(declared)
+      .filter(
+        ([field, value]) =>
+          !COMPILER_METADATA_KEYS.has(field) && !isWrittenField(value, written[field])
+      )
+      .map(([field]) => `${key}.${field}`);
   });
 }
 
@@ -90,7 +125,8 @@ function suggestionFor(target: string, filtering: boolean, fromSkillFile: boolea
  *
  * A target writes the contract only for a skill that comes from a SKILL.md
  * file, because the frontmatter of that file is copied as it is. A contract
- * that only a `.prs` file sets is not part of that frontmatter. A skill
+ * that only a `.prs` file sets, or a field it adds or changes there, is not part
+ * of that frontmatter. A skill
  * defined in a `.prs` file has no frontmatter, so its skill file holds only
  * the fields the target generates. Targets that filter the frontmatter
  * (Factory) drop the contract in all cases.
@@ -121,20 +157,25 @@ export function getSkillContractWarnings(
   const warnings: FormatterWarning[] = [];
 
   for (const [name, skill] of Object.entries(skills.entries)) {
-    if (name.startsWith('__') || !isRecord(skill)) continue;
+    if (COMPILER_METADATA_KEYS.has(name) || !isRecord(skill)) continue;
     if (!writesSkillName(target, name) || !isSkillIncluded(name, options)) continue;
 
     const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
     const rawFrontmatter = skill['__rawFrontmatter'];
     const fromSkillFile = typeof rawFrontmatter === 'string';
-    const dropped =
-      fromSkillFile && !filtering ? missingFromFrontmatter(rawFrontmatter, declared) : declared;
+    const dropped: readonly string[] =
+      fromSkillFile && !filtering
+        ? missingFromFrontmatter(rawFrontmatter, skill, declared)
+        : declared;
     if (dropped.length === 0) continue;
+    const lost = dropped.some((part) => part.includes('.'))
+      ? 'that part of the contract'
+      : 'the contract';
 
     warnings.push({
       code: SKILL_CONTRACT_CODE,
       ruleName: 'target-compatibility',
-      message: `Target "${target}" does not write ${dropped.join(' and ')} of skill "${name}" to its skill file and will omit the contract.`,
+      message: `Target "${target}" does not write ${dropped.join(' and ')} of skill "${name}" to its skill file and will omit ${lost}.`,
       suggestion: suggestionFor(target, filtering, fromSkillFile),
       location: skills.location,
     });
