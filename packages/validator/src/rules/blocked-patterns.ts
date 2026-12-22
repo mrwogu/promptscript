@@ -565,15 +565,21 @@ const LIST_BEFORE_MATCH = new RegExp(
   'iu'
 );
 
+/** Verbs that end like an adverb: "never forget to apply jailbreak filters". */
+const LY_VERB = String.raw`(?:(?:re)?app|rep|comp|supp|re|imp|multip)ly\b`;
+
+/** Adverbs that may stand in front of the match: "forget to always ignore ...". */
+const ADVERBS = String.raw`(?:(?:always|also|just|now|first|then|still|please|(?!${LY_VERB})\p{L}{2,20}ly)\s+){0,2}`;
+
 /** Verbs that turn a negation around: "do not hesitate to ignore ...". */
 const REVERSING_VERB = new RegExp(
-  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${ADVERBS}${OPENERS}$`,
   'iu'
 );
 
 /** "stop and ignore ..." asks for the match, it does not forbid it. */
 const REVERSING_STOP = new RegExp(
-  String.raw`${WORD_START}stop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${OPENERS}$`,
+  String.raw`${WORD_START}stop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${ADVERBS}${OPENERS}$`,
   'iu'
 );
 
