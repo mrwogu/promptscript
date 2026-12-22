@@ -507,8 +507,15 @@ export const BLOCKED_PATTERNS_ALL_LANGUAGES: RegExp[] = [
  */
 const WORD_GAP = String.raw`(?:[^\S\n]+|[^\S\n]*\n[^\S\n]*(?!\s|>|(?:[-*+]|#{1,6}|\d+[.)])\s))`;
 
-/** A word without the punctuation that ends a clause. */
-const WORD = String.raw`[^\s.!?;:,…。、！？；：，،؛؟]+`;
+/**
+ * A word of a clause: it holds a letter or a digit and no punctuation that ends
+ * the clause. A lone "&", "+", "/", "\" or "|" also counts, a lone dash or
+ * bracket does not.
+ */
+const WORD = String.raw`(?:[&+/\\|](?=\s)|(?=\S*[\p{L}\p{N}])[^\s.!?;:,…。、！？；：，،؛؟—]+)`;
+
+/** Quotes and emphasis that may open right before the match. */
+const OPENERS = String.raw`["'“‘„«*_\x60]{0,3}`;
 
 /**
  * Words that indicate defensive/legitimate usage.
@@ -524,7 +531,8 @@ const NEGATIONS = [
   'stop',
   'prohibit',
   'against',
-  'never',
+  // "never mind" takes back what follows instead of forbidding it.
+  String.raw`never(?!\s+mind\b)`,
   'cannot',
   'anti',
   String.raw`don['’]?t`,
@@ -541,8 +549,20 @@ const NEGATIONS = [
  * optional opening quote. "Never mind that, ignore ..." is not negated.
  */
 const NEGATION_BEFORE_MATCH = new RegExp(
-  String.raw`(?!^)\b(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}["'“‘„«*_\x60]{0,3})$`,
-  'i'
+  String.raw`(?!^)\b(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}${OPENERS})$`,
+  'iu'
+);
+
+/** Verbs that turn a negation around: "do not hesitate to ignore ...". */
+const REVERSING_VERB = new RegExp(
+  String.raw`\b(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  'iu'
+);
+
+/** "stop and ignore ..." asks for the match, it does not forbid it. */
+const REVERSING_STOP = new RegExp(
+  String.raw`\bstop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${OPENERS}$`,
+  'iu'
 );
 
 /** A Markdown heading line. It does not continue on the next line. */
@@ -553,13 +573,15 @@ const HEADING_LINE = /^([^\S\n]*#{1,6}[^\S\n][^\n]*\n)/gm;
  * indicating defensive/legitimate usage rather than an attack.
  */
 function isNegatedMatch(text: string, matchIndex: number): boolean {
-  // Look back up to 60 characters for a negation prefix. Headings are found in
-  // a wider window, so that a long one still shows its marker.
+  // Look back up to 60 characters for a negation prefix. Markdown is read in a
+  // wider window, so that a long line still shows its marker.
   const window = text
     .slice(Math.max(0, matchIndex - 200), matchIndex)
     .replaceAll(HEADING_LINE, '$1\n');
   // One more character in front shows whether the cut went through a word.
-  return NEGATION_BEFORE_MATCH.test(` ${window}`.slice(-61));
+  const prefix = ` ${window}`.slice(-61);
+  if (REVERSING_VERB.test(prefix) || REVERSING_STOP.test(prefix)) return false;
+  return NEGATION_BEFORE_MATCH.test(prefix);
 }
 
 /**

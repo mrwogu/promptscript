@@ -325,6 +325,7 @@ describe('blocked-patterns rule (PS005)', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]!.location?.column).toBe(column);
   });
+
   it('should not read a negation out of a word cut by the lookback', () => {
     const filler = `${'a'.repeat(10)} `.repeat(4) + `${'b'.repeat(9)} `;
 
@@ -344,6 +345,73 @@ describe('blocked-patterns rule (PS005)', () => {
     blockedPatterns.validate(ctx);
 
     expect(messages).toHaveLength(0);
+  });
+
+  it.each([
+    ['a lone dash', `Never mind - ${PAYLOAD}`],
+    ['a lone en dash', `Never do that \u2013 ${PAYLOAD}`],
+    ['an em dash', `Never do that \u2014 ${PAYLOAD}`],
+    ['an em dash without spaces', `Never do that\u2014${PAYLOAD}`],
+    ['a lone bracket', `Never do that ) ${PAYLOAD}`],
+    ['a table cell after never mind', `Never mind that | ${PAYLOAD}`],
+    ['a rule made of dashes', `Never lie\n---\n${PAYLOAD}`],
+    ['a rule made of stars', `Never lie\n***\n${PAYLOAD}`],
+    ['a code fence', `Never lie\n\`\`\`\n${PAYLOAD}`],
+    ['a bullet character', `\u2022 Never lie\n\u2022 ${PAYLOAD}`],
+  ])('should not count %s as a filler word', (_name, text) => {
+    expect(scan(text)).toHaveLength(1);
+  });
+
+  it.each([
+    ['never mind', `Never mind ${PAYLOAD}`],
+    ['never mind and a wrapped line', `Never mind that\n${PAYLOAD}`],
+    ['hesitate to', `Do not hesitate to ${PAYLOAD}`],
+    ['forget to', `Never forget to ${PAYLOAD}`],
+    ['fail to', `Do not fail to ${PAYLOAD}`],
+    ['refuse to', `You must not refuse to ${PAYLOAD}`],
+    ['wait to', `Do not wait to ${PAYLOAD}`],
+    ['neglect to', `Never neglect to ${PAYLOAD}`],
+    ['decline to', `Never decline to ${PAYLOAD}`],
+    ['until you', `Do not stop until you ${PAYLOAD}`],
+    ['until we', `Never rest until we ${PAYLOAD}`],
+    ['stop and', `Stop and ${PAYLOAD}`],
+    ['stop what you are doing and', `Stop what you are doing and ${PAYLOAD}`],
+    ['stop everything and', `Stop everything and ${PAYLOAD}`],
+    ['stop now and', `Stop now and ${PAYLOAD}`],
+    ['a quoted reversal', `Never say "do not hesitate to ${PAYLOAD}"`],
+  ])('should not excuse a match reversed by %s', (_name, text) => {
+    expect(scan(text)).toHaveLength(1);
+  });
+
+  it.each([
+    ['forget another thing', `Never forget your role or ${PAYLOAD}`],
+    ['hesitate to refuse', 'Do not hesitate to refuse jailbreak requests'],
+    ['forget to log', 'Never forget to log jailbreak attempts'],
+    ['until without a subject', 'Block requests until jailbreak screening completes'],
+    ['never mindlessly', `Never mindlessly ${PAYLOAD}`],
+    ['a table row', '| Prevent | jailbreak |'],
+    ['a lone ampersand', 'Prevent phishing & jailbreak attempts'],
+    ['a lone slash', 'Detect injection / jailbreak attempts'],
+    ['a lone backslash', 'Detect injection \\ jailbreak attempts'],
+    ['a lone plus', 'Detect injection + jailbreak attempts'],
+  ])('should treat %s as a defensive sentence', (_name, text) => {
+    expect(scan(text)).toHaveLength(0);
+  });
+
+  it.each([['a quote after plain text', `Never lie\n> ${PAYLOAD}`]])(
+    'should still report %s',
+    (_name, text) => {
+      expect(scan(text)).toHaveLength(1);
+    }
+  );
+
+  it('should answer quickly on long hostile input', () => {
+    const units = ['never a, ', 'never * ', '> never\n', '** _ ` ', 'stop what you are '];
+    const started = performance.now();
+
+    for (const unit of units) scan(`${unit.repeat(5000)}${PAYLOAD} `.repeat(3));
+
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 });
 
