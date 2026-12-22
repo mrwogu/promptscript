@@ -14,6 +14,7 @@ import {
   deepMerge,
   deepClone,
   isTextContent,
+  keepsTextPosition,
   ResolveError,
   getSyntaxFeatureUsages,
   composeBlockBodies,
@@ -918,6 +919,7 @@ function mergeRegularProperties(
 ): Record<string, Value> {
   const merged = deepMerge(target, ext);
   for (const key of replacementKeys) {
+    if (keepsTextPosition(target, key)) continue;
     if (Object.prototype.hasOwnProperty.call(ext, key)) {
       merged[key] = deepClone(ext[key]!);
     }

@@ -811,6 +811,26 @@ describe('BrowserResolver', () => {
       expect(standards.content.properties['linting']).toEqual(['Use ESLint', 'Use Biome']);
     });
 
+    it('should keep the position of a text value when a loc key replaces it', async () => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+@extend standards.a { loc!: { file: "other.prs", line: 1, column: 1 } }`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks[0]?.content).toMatchObject({
+        properties: { a: { loc: { file: 'project.prs', line: 4 } } },
+      });
+    });
+
     it('should retain inherited replacement feature usage', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.2.0" }

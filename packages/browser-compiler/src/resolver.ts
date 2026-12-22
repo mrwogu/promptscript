@@ -24,6 +24,7 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
+  keepsTextPosition,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
   bindParams,
@@ -1855,6 +1856,7 @@ export class BrowserResolver {
   ): Record<string, Value> {
     const merged = deepMerge(target, ext);
     for (const key of replacementKeys) {
+      if (keepsTextPosition(target, key)) continue;
       if (Object.prototype.hasOwnProperty.call(ext, key)) {
         merged[key] = this.deepCloneValue(ext[key]!);
       }

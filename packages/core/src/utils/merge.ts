@@ -81,11 +81,8 @@ function mergeObjects(
   // Spread copies own properties only; every key that can reach it is checked above.
   const result: Record<string, unknown> = { ...parent };
 
-  // The position of a text node is not a field an author can set.
-  const keepsPosition = isTextContent(parent) && isSourceLocation(parent.loc);
-
   for (const key of Object.keys(child)) {
-    if (key === 'loc' && keepsPosition) continue;
+    if (keepsTextPosition(parent, key)) continue;
     const childVal = child[key];
 
     // Skip undefined child values
@@ -99,6 +96,15 @@ function mergeObjects(
   }
 
   return result;
+}
+
+/**
+ * Whether `key` holds the position of a text node. That is not a field an author can set.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function keepsTextPosition(target: unknown, key: string): boolean {
+  return key === 'loc' && isTextContent(target) && isSourceLocation(target.loc);
 }
 
 /**

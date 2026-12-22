@@ -264,6 +264,7 @@ describe('text rule locations through the parser and resolver', () => {
     const forms: Array<[string, (loc: string) => string]> = [
       ['a loc added to the value', (loc) => `@extend standards.a { loc: ${loc} }`],
       ['a loc added through the block', (loc) => `@extend standards { a: { loc: ${loc} } }`],
+      ['a loc replacing the one of the value', (loc) => `@extend standards.a { loc!: ${loc} }`],
       ['a literal merged into the value', (loc) => `@extend standards.a { ${textLiteral(loc)} }`],
       ['a literal replacing the value', (loc) => `@override standards.a { ${textLiteral(loc)} }`],
       [
@@ -294,7 +295,7 @@ describe('text rule locations through the parser and resolver', () => {
       expect(found || !shipped.includes(marker)).toBe(true);
     });
 
-    it.each(forms.slice(0, 2))('should ignore %s', async (_name, form) => {
+    it.each(forms.slice(0, 3))('should ignore %s', async (_name, form) => {
       const { shipped } = await compileExcluded(form, 'ignored-marker');
 
       expect(shipped).not.toContain('ignored-marker');
