@@ -87,6 +87,7 @@ const {
   };
 });
 
+import { ConsoleOutput, isDebug } from '../../output/console.js';
 vi.mock('@promptscript/compiler', () => ({
   Compiler: class {
     constructor(opts: { logger?: Logger } & Record<string, unknown>) {
@@ -371,6 +372,37 @@ describe('compile command - createCliLogger warn path', () => {
 
     // Assert: ConsoleOutput.warn was called with the message
     expect(mockWarn).toHaveBeenCalledWith('test warning message');
+  });
+
+  it('keeps credentials out of the config that --debug prints', async () => {
+    mockLoadConfig.mockResolvedValue({
+      targets: ['claude'],
+      registry: {
+        git: { url: 'bot:pwsecret@host.example/org/r', auth: { token: 'dummytoken' } },
+        auth: { type: 'basic', password: 'dummypass', tokenEnvVar: 'MY_TOKEN_VAR' },
+      },
+      registries: {
+        '@x': { url: 'http://bot:pwsecret@host.example/org/r' },
+        '@y': 'bot:pwsecret =,"@host.example/org/r',
+      },
+    });
+
+    vi.mocked(isDebug).mockReturnValue(true);
+
+    await compileCommand({}, mockServices);
+    vi.mocked(isDebug).mockReturnValue(false);
+
+    const printed = vi
+      .mocked(ConsoleOutput.debug)
+      .mock.calls.map(([message]) => message)
+      .join('\n');
+    expect(printed).toContain('http://host.example/org/r');
+    expect(printed).toContain('MY_TOKEN_VAR');
+    expect(printed).toContain('"token": "***"');
+    expect(printed).toContain('"password": "***"');
+    for (const secret of ['pwsecret', 'dummytoken', 'dummypass']) {
+      expect(printed).not.toContain(secret);
+    }
   });
 
   it('should derive writes and cleanup from the shared output plan', async () => {

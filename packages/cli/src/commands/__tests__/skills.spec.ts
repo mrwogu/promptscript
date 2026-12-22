@@ -142,6 +142,8 @@ const {
 
 import type { LockfileDependency } from '@promptscript/core';
 
+import { ConsoleOutput } from '../../output/console.js';
+
 vi.mock('../../output/console.js', () => ({
   createSpinner: vi.fn(() => mockSpinner),
   ConsoleOutput: {
@@ -197,7 +199,9 @@ vi.mock('yaml', () => ({
   stringify: (o: unknown) => JSON.stringify(o),
 }));
 
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   validateRemoteAccess: mockValidateRemoteAccess,
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,
@@ -732,6 +736,21 @@ describe('skillsAddCommand', () => {
 
     expect(mockFail).toHaveBeenCalledWith('Path not found: ../sibling.md');
     expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    'bot:pwsecret@gitlab/org/repo/SKILL.md',
+    'bot:pwsecret@git.example/org/repo/SKILL.md@v1',
+    'bot:pwsecret@gitlab/org/repo/tree/main/SKILL.md',
+    'bot:pwsecret@git.example/org',
+  ])('keeps the password of a rejected source out of the output, %s', async (source) => {
+    await skillsAddCommand(source, {});
+
+    const output = [mockFail, ConsoleOutput.error, ConsoleOutput.muted]
+      .flatMap((mock) => vi.mocked(mock).mock.calls)
+      .join('\n');
+    expect(process.exitCode).toBe(1);
+    expect(output).not.toContain('pwsecret');
   });
 
   it('should reject invalid source strings', async () => {
@@ -2090,6 +2109,28 @@ describe('skillsListCommand', () => {
     expect(mockSucceed).toHaveBeenCalledWith('Found 2 skill(s)');
   });
 
+  it('keeps URL passwords of @use lines out of the list', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue('@use bot:pwsecret@gitlab/org/repo/SKILL.md\n');
+
+    await skillsListCommand();
+
+    expect(ConsoleOutput.info).toHaveBeenCalledWith('gitlab/org/repo/SKILL.md');
+  });
+
+  it('reports a failure that is not an Error', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockRejectedValue('read of bot:pwsecret@git.example/r failed');
+
+    await skillsListCommand();
+
+    expect(ConsoleOutput.error).toHaveBeenCalledWith('read of git.example/r failed');
+  });
+
   it('should show message when no skills found', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
@@ -2570,6 +2611,30 @@ describe('skillsUpdateCommand', () => {
       expect.stringContaining('Skipped github.com/org/repo/SKILL.md')
     );
     expect(process.exitCode).toBe(1);
+  });
+
+  it('keeps URL passwords of lock keys out of a dry-run update', async () => {
+    mockExistsSync.mockImplementation((p: string) => p === 'promptscript.lock');
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: {
+          'bot:pwsecret@gitlab/org/repo/SKILL.md': {
+            version: 'v1.0.0',
+            commit: 'abc123',
+            integrity: 'sha256-xyz',
+            source: 'md',
+          },
+        },
+      })
+    );
+    mockResolveRemoteDependency.mockRejectedValueOnce(new Error('network failure'));
+
+    await skillsUpdateCommand(undefined, { dryRun: true });
+
+    const warned = mockConsoleWarn.mock.calls.join('\n');
+    expect(warned).toContain('Would skip gitlab/org/repo/SKILL.md');
+    expect(warned).not.toContain('pwsecret');
   });
 
   it('should report skipped skills and fail a dry-run update', async () => {
