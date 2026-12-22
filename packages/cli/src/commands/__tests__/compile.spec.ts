@@ -1724,42 +1724,52 @@ describe('compile command - createCliLogger warn path', () => {
     );
   });
 
-  it('should restore non-executable mode when output content is unchanged', async () => {
-    const content = '#!/bin/sh\necho report\n';
-    mockExistsSync.mockImplementation((path: string) => {
-      const value = String(path);
-      return (
-        value.includes('project.prs') ||
-        value.endsWith('report.sh') ||
-        value.endsWith('promptscript.yaml')
+  it.skipIf(process.platform === 'win32')(
+    'should restore non-executable mode when output content is unchanged',
+    async () => {
+      const content = '#!/bin/sh\necho report\n';
+      mockExistsSync.mockImplementation((path: string) => {
+        const value = String(path);
+        return (
+          value.includes('project.prs') ||
+          value.endsWith('report.sh') ||
+          value.endsWith('promptscript.yaml')
+        );
+      });
+      mockReadFile.mockResolvedValue(content);
+      const missing = mockLstatSync.getMockImplementation()!;
+      mockLstatSync.mockImplementation((path: string, options?: object) =>
+        // Only the mode check asks for a missing file without an error.
+        options && path.endsWith('report.sh')
+          ? { isFile: () => true, mode: 0o100755 }
+          : missing(path)
       );
-    });
-    mockReadFile.mockResolvedValue(content);
-    mockCompile.mockResolvedValue({
-      success: true,
-      outputs: new Map([
-        [
-          '.factory/skills/review/scripts/report.sh',
-          {
-            path: '.factory/skills/review/scripts/report.sh',
-            content,
-            mode: 0o644,
-          },
-        ],
-      ]),
-      stats: { totalTime: 10, resolveTime: 5, validateTime: 3, formatTime: 2 },
-      warnings: [],
-      errors: [],
-    });
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs: new Map([
+          [
+            '.factory/skills/review/scripts/report.sh',
+            {
+              path: '.factory/skills/review/scripts/report.sh',
+              content,
+              mode: 0o644,
+            },
+          ],
+        ]),
+        stats: { totalTime: 10, resolveTime: 5, validateTime: 3, formatTime: 2 },
+        warnings: [],
+        errors: [],
+      });
 
-    await compileCommand({ cwd: '/mock/project' }, mockServices);
+      await compileCommand({ cwd: '/mock/project' }, mockServices);
 
-    expect(mockWriteFile).not.toHaveBeenCalled();
-    expect(mockChmod).toHaveBeenCalledWith(
-      '/mock/project/.factory/skills/review/scripts/report.sh',
-      0o644
-    );
-  });
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mockChmod).toHaveBeenCalledWith(
+        '/mock/project/.factory/skills/review/scripts/report.sh',
+        0o644
+      );
+    }
+  );
 
   it('should fail for an unknown build profile', async () => {
     mockLoadConfig.mockResolvedValue({
