@@ -423,3 +423,86 @@ output:
     expect(await compile(directory, { check: true })).toBeUndefined();
   });
 });
+
+describe('prs compile --check with timestamp markers', () => {
+  const HTML = /^<!-- PromptScript .+ -->\n/m;
+  const YAML = /^# promptscript-generated: .+\n/m;
+  const files = ['CLAUDE.md', '.claude/skills/alpha/SKILL.md'];
+
+  async function compiledAt(epoch: string): Promise<string> {
+    vi.stubEnv('SOURCE_DATE_EPOCH', epoch);
+    const directory = await project('');
+    await compile(directory);
+    return directory;
+  }
+
+  async function edit(path: string, change: (text: string) => string): Promise<string> {
+    const before = await readFile(path, 'utf-8');
+    const after = change(before);
+    expect(after).not.toBe(before);
+    await writeFile(path, after);
+    return after;
+  }
+
+  it('passes and keeps the files when only the timestamp differs', async () => {
+    const directory = await compiledAt('1700000000');
+    const before = await snapshot(directory);
+    vi.stubEnv('SOURCE_DATE_EPOCH', '1800000000');
+
+    expect(await compile(directory, { check: true })).toBeUndefined();
+    expect(await compile(directory)).toBeUndefined();
+
+    expect(await snapshot(directory)).toEqual(before);
+  });
+
+  it('passes when a marker names the source with backslashes', async () => {
+    const directory = await compiledAt('1700000000');
+    for (const file of files) {
+      await edit(join(directory, file), (text) =>
+        text.replace(/(source: )([^|]+)/, (_match, key: string, path: string) => {
+          return `${key}${path.replaceAll('/', '\\')}`;
+        })
+      );
+    }
+
+    expect(await compile(directory, { check: true })).toBeUndefined();
+  });
+
+  it.each([
+    ['a removed marker', (text: string) => text.replace(HTML, '').replace(YAML, '')],
+    [
+      'an extra marker',
+      (text: string) =>
+        text.replace(HTML, (line) => line + line).replace(YAML, (line) => line + line),
+    ],
+    ['a changed source', (text: string) => text.replace(/source: [^|]+/, 'source: other.prs ')],
+    ['a changed target', (text: string) => text.replace(/target: \w+/, 'target: other')],
+    [
+      'a timestamp that is no time',
+      (text: string) => text.replace('2023-11-14T22:13:20.000Z', 'static'),
+    ],
+  ])('fails on %s and writes nothing', async (_name, change) => {
+    const directory = await compiledAt('1700000000');
+
+    for (const file of files) {
+      const path = join(directory, file);
+      const original = await readFile(path, 'utf-8');
+      const edited = await edit(path, change);
+
+      expect(await compile(directory, { check: true }), file).toBe(1);
+      expect(await readFile(path, 'utf-8')).toBe(edited);
+      await writeFile(path, original);
+    }
+  });
+
+  it('writes the marker again after a hand edit', async () => {
+    const directory = await compiledAt('1700000000');
+    const path = join(directory, 'CLAUDE.md');
+    const original = await readFile(path, 'utf-8');
+    await edit(path, (text) => text.replace(/target: \w+/, 'target: other'));
+
+    expect(await compile(directory)).toBeUndefined();
+
+    expect(await readFile(path, 'utf-8')).toBe(original);
+  });
+});

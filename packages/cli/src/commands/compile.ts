@@ -12,7 +12,13 @@ import type {
   TargetConfig,
   Lockfile,
 } from '@promptscript/core';
-import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
+import {
+  collectSkillResourcePaths,
+  ErrorCode,
+  isValidLockfile,
+  maskMarkerTimestamp,
+  PSError,
+} from '@promptscript/core';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
 import { loadEffectiveConfig } from '../config/loader.js';
@@ -23,7 +29,6 @@ import { isTTY } from '../output/pager.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { parse as parseYaml } from 'yaml';
-import { stripMarkers } from '../utils/markers.js';
 import {
   detectOutputConflicts,
   isPathInsideDir,
@@ -435,7 +440,7 @@ async function findOwnedSkillFiles(
 
 /** What decides whether an existing file may be overwritten. */
 interface WriteOwnership {
-  /** Compare byte for byte instead of ignoring marker lines */
+  /** Compare byte for byte instead of ignoring the marker time */
   exactCompare?: boolean;
   /** Generated files manifest from the previous run */
   manifest?: GeneratedManifest;
@@ -461,12 +466,12 @@ async function writeOutputs(
   const plannedOutputs = [...outputs.values()];
   const skillResources = collectSkillResourcePaths(outputs.keys());
   // A timestamp marker changes on every run, so such files are compared
-  // without markers. Static and missing markers are compared byte for byte,
-  // so switching the marker mode rewrites the old markers.
+  // without the time in it. Static and missing markers are compared byte for
+  // byte, so switching the marker mode rewrites the old markers.
   const sameContent = (existing: string, desired: string): boolean =>
     ownership.exactCompare
       ? existing === desired
-      : stripMarkers(existing) === stripMarkers(desired);
+      : maskMarkerTimestamp(existing) === maskMarkerTimestamp(desired);
 
   // Resource files carry no marker, so they belong to PromptScript when the
   // skill file next to them does.
@@ -637,8 +642,8 @@ async function writeOutputs(
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
 
     // A file is up to date when it differs from the new output only by the
-    // generation marker. Rewriting such a file would change nothing but the
-    // marker timestamp, so it is skipped in every mode, including --force.
+    // marker time. Rewriting such a file would change nothing else, so it is
+    // skipped in every mode, including --force.
     const contentMatches =
       existingContent !== undefined && sameContent(existingContent, desiredContent);
 
@@ -673,7 +678,7 @@ async function writeOutputs(
       continue;
     }
 
-    // Nothing but the marker would change - keep the file (and its timestamp)
+    // Nothing but the marker time would change - keep the file (and its timestamp)
     if (contentMatches) {
       if (output.mode !== undefined && existingContent !== undefined) {
         const modeUpdated = await rewriteHookOutputIfUnchanged(

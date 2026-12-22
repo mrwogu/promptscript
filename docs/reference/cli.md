@@ -414,9 +414,13 @@ is meant for CI:
 prs compile --check
 ```
 
-With the default `timestamp` markers a file that differs only in its marker
-counts as up to date. With `output.markers: static` or `none` the check
-compares bytes.
+With the default `timestamp` markers the check ignores the generation time in
+the marker, and `/` or `\` in its source path. Everything else counts: a
+removed, added or edited marker makes the file out of date. A file with no
+PromptScript marker left is not owned any more, so `prs compile` reports a
+conflict for it unless the manifest lists its content. Delete the file or use
+`--force` to generate it again. With `output.markers: static` or `none` the
+check compares bytes.
 
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are

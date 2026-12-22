@@ -3056,6 +3056,9 @@ export type MarkerMode = 'timestamp' | 'static' | 'none';
 // @internal
 export function markerStamp(mode: MarkerMode, sourceDateEpoch?: string): string;
 
+// @internal
+export function maskMarkerTimestamp(content: string): string;
+
 // @public
 export const MAX_APPROVER_LENGTH = 101;
 
