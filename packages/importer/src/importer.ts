@@ -17,6 +17,8 @@ export interface ImportResult {
   sections: ScoredSection[];
   totalConfidence: number;
   warnings: string[];
+  /** Changes to the text of `prsContent` that need a look. */
+  emitWarnings: string[];
 }
 
 export async function importFile(
@@ -38,7 +40,15 @@ export async function importFile(
     sections.length > 0 ? sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length : 0;
 
   const projectName = deriveProjectName(filepath);
-  const prsContent = emitPrs(sections, { projectName });
+  const emitWarnings: string[] = [];
+  const prsContent = emitPrs(sections, {
+    projectName,
+    onReplacedQuotes: (block) =>
+      emitWarnings.push(
+        `@${block} from ${basename(filepath)} held three or more double quotes in a row. ` +
+          'They were written as single quotes, check that block.'
+      ),
+  });
   const yamlConfig = generateYamlConfig(projectName, format);
 
   const warnings: string[] = [];
@@ -56,6 +66,7 @@ export async function importFile(
     sections,
     totalConfidence,
     warnings,
+    emitWarnings,
   };
 }
 

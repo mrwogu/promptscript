@@ -61,7 +61,11 @@ function mergeIdentity(sections: SourcedSection[]): MergedBlock {
   const others = sorted.slice(1);
 
   const reviewComments = others.map(
-    (s) => `# REVIEW: alt from ${s.source}: "${s.content.trim().slice(0, 60)}..."`
+    // A line break would end the comment, and the rest would be read as PromptScript.
+    (s) => {
+      const start = s.content.trim().replaceAll(/\s+/g, ' ').slice(0, 60);
+      return `# REVIEW: alt from ${s.source}: "${start}..."`;
+    }
   );
 
   return {

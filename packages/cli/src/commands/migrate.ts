@@ -382,6 +382,10 @@ async function createStaticMigrationWrites(
     throw new Error(`Not all selected instruction files could be imported.${details}`);
   }
 
+  for (const warning of result.warnings) {
+    ConsoleOutput.warn(warning);
+  }
+
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
   }

@@ -49,11 +49,18 @@ prs import CLAUDE.md --output ./my-project
 
 ## Emitted Shapes
 
-`@restrictions` becomes a list of strings and `@standards` becomes a `code` list, so a fresh
-import passes `prs validate --strict`. Bullets at the smallest indent and prose paragraphs start
-items. Nested bullets, tables, code blocks and further paragraphs stay in their item.
-Soft-wrapped lines are joined, ordered items keep their numbers, thematic breaks are dropped and
-empty sections are not written. Other blocks stay text blocks, where `"""` is written as `\"""`.
+`@restrictions` becomes a list of strings and `@standards` becomes a `code` list, which are the
+shapes `prs validate --strict` expects. Other rules still apply to the text itself. For example,
+a literal `{{name}}` in imported text is reported as an unresolved parameter (PS045).
+
+Bullets and prose paragraphs start items. Nested bullets, tables, code blocks, HTML comments and
+further paragraphs stay in their item. Soft-wrapped lines are joined, ordered items keep their
+numbers, thematic breaks are dropped and empty sections are not written.
+
+`@identity`, `@context` and `@knowledge` are text blocks, which cannot hold `"""`. A run of three
+or more double quotes is written there as the same number of single quotes. The block gets a
+`# REVIEW:` comment and import, init and migrate print a warning with the file and block.
+`@restrictions`, `@standards` and `@guards` keep such text as it is.
 
 ## Confidence Scoring
 

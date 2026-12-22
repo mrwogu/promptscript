@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { compileCommand } from '../commands/compile.js';
 import { importCommand } from '../commands/import.js';
 import { initCommand } from '../commands/init.js';
+import { migrateCommand } from '../commands/migrate.js';
 import { validateCommand } from '../commands/validate.js';
 
 vi.mock('ora', () => ({
@@ -43,13 +44,9 @@ const CASES: [string, string, string[]][] = [
     ['| push   | no      |', 'rm -rf /\n    indented', 'pnpm i'],
   ],
   [
-    'quotes, templates and triple quotes',
-    '## Project\n\nWrite `"""` docstrings.\n\n## Rules\n\n- Never use `{{x}}` or \\d+ "quotes"\n\n## Style\n\n- Use """ docstrings or zażółć 🚀',
-    [
-      'Write `"""` docstrings.',
-      '- Don\'t use `{{x}}` or \\d+ "quotes"',
-      '- Use """ docstrings or zażółć 🚀',
-    ],
+    'quotes, templates and triple quotes in lists',
+    '## Rules\n\n- Never use `{{x}}` or \\d+ "quotes"\n\n## Style\n\n- Use """ docstrings or zażółć 🚀',
+    ['- Don\'t use `{{x}}` or \\d+ "quotes"', '- Use """ docstrings or zażółć 🚀'],
   ],
   ['an empty section', '## Rules\n\n## Style\n\n- Use tabs', ['- Use tabs']],
 ];
@@ -63,6 +60,7 @@ describe('fresh import', () => {
     projectDir = await mkdtemp(join(tmpdir(), 'promptscript-import-canonical-'));
     process.chdir(projectDir);
     vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(async () => {
@@ -97,5 +95,30 @@ describe('fresh import', () => {
     await validateCommand({ strict: true });
 
     expect(process.exitCode ?? 0).toBe(0);
+  });
+
+  it.each([
+    ['init', () => initCommand({ yes: true, autoImport: true, targets: ['claude'], hooks: false })],
+    ['prs import', () => importCommand('CLAUDE.md', {})],
+    ['migrate', () => migrateCommand({ static: true })],
+  ])('%s warns about replaced quotes and writes a valid project', async (name, run) => {
+    await writeFile('CLAUDE.md', 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
+    if (name === 'migrate') {
+      await mkdir('.promptscript', { recursive: true });
+      await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
+      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+    }
+
+    await run();
+
+    const printed = [console.log, console.error]
+      .flatMap((write) => vi.mocked(write).mock.calls.flat())
+      .join('\n');
+    expect(printed).toMatch(/@context.*three or more double quotes/);
+    process.exitCode = undefined;
+    if (name === 'init') {
+      await validateCommand({ strict: true });
+      expect(process.exitCode ?? 0).toBe(0);
+    }
   });
 });

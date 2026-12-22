@@ -4,7 +4,13 @@ import type { MergedBlock } from './merger.js';
 
 export interface EmitOptions {
   projectName: string;
+  /** Called for a text block where runs of double quotes were replaced. */
+  onReplacedQuotes?: (block: string, file?: string) => void;
 }
+
+/** A text block has no escape, so three double quotes would close it early. */
+const QUOTE_RUN = /"{3,}/g;
+const QUOTE_COMMENT = '# REVIEW: runs of three or more double quotes were written as single quotes';
 
 const STRING_ESCAPES: Record<string, string> = {
   '\\': '\\\\',
@@ -18,14 +24,24 @@ function quoteStringLiteral(value: string): string {
   return `"${value.replace(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
 }
 
-/** A text block cannot hold a bare `"""`, so it is written as `\\"""`. */
-function appendTextBlockLines(lines: string[], content: string, opener = '  '): void {
-  const closer = ' '.repeat(opener.length - opener.trimStart().length);
-  lines.push(`${opener}"""`);
-  for (const contentLine of content.replaceAll('"""', String.raw`\"""`).split('\n')) {
+function appendTextBlockLines(lines: string[], content: string, indent = '  '): void {
+  const safe = content.replaceAll(QUOTE_RUN, (run) => "'".repeat(run.length));
+  lines.push(`${indent}"""`);
+  for (const contentLine of safe.split('\n')) {
     lines.push(`    ${contentLine}`);
   }
-  lines.push(`${closer}"""`);
+  lines.push(`${indent}"""`);
+}
+
+/** A guard body is a property, so a string can hold what a text block cannot. */
+function guardContentLines(content: string): string[] {
+  if (content.includes('"""')) {
+    return [`    content: ${quoteStringLiteral(content.trim())}`];
+  }
+  const lines: string[] = [];
+  appendTextBlockLines(lines, content, '    ');
+  lines[0] = '    content: """';
+  return lines;
 }
 
 function itemsOf(contents: string[]): string[] {
@@ -55,6 +71,11 @@ function blockBody(blockName: string, contents: string[]): string[] {
   return lines;
 }
 
+function replacesQuotes(blockName: string, contents: string[]): boolean {
+  const isText = blockName !== 'restrictions' && blockName !== 'standards';
+  return isText && contents.some((content) => content.includes('"""'));
+}
+
 /** The lines of a block, or none when there is nothing to write. */
 function renderBlock(blockName: string, contents: string[]): string[] {
   const body = blockBody(blockName, contents);
@@ -66,7 +87,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
 
   // Emit @meta block
   lines.push('@meta {');
-  lines.push(`  id: "${options.projectName}"`);
+  lines.push(`  id: ${quoteStringLiteral(options.projectName)}`);
   lines.push('  syntax: "1.0.0"');
   lines.push('}');
 
@@ -106,7 +127,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
         lines.push(`  ${entryName}: {`);
         lines.push(`    applyTo: [${applyToStr}]`);
         lines.push(`    description: ${quoteStringLiteral(description)}`);
-        appendTextBlockLines(lines, section.content, '    content: ');
+        lines.push(...guardContentLines(section.content));
         lines.push(`  }`);
       }
       lines.push(`}`);
@@ -114,6 +135,15 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
       continue;
     }
 
+    if (
+      replacesQuotes(
+        block,
+        blockSections.map((s) => s.content)
+      )
+    ) {
+      lines.push(QUOTE_COMMENT);
+      options.onReplacedQuotes?.(block);
+    }
     lines.push(...rendered);
   }
 
@@ -134,8 +164,7 @@ function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
   return grouped;
 }
 
-export interface ModularEmitOptions {
-  projectName: string;
+export interface ModularEmitOptions extends EmitOptions {
   syntaxVersion?: string;
 }
 
@@ -164,6 +193,10 @@ export function emitModularFiles(
     for (const block of relevantBlocks) {
       const rendered = renderBlock(block.targetBlock, [block.content]);
       if (rendered.length === 0) continue;
+      if (replacesQuotes(block.targetBlock, [block.content])) {
+        lines.push(QUOTE_COMMENT);
+        options.onReplacedQuotes?.(block.targetBlock, filename);
+      }
       lines.push(...block.reviewComments);
       if (block.confidence < 0.5) {
         lines.push('# REVIEW: low confidence -- verify this mapping');
@@ -179,7 +212,7 @@ export function emitModularFiles(
 
   const projectLines: string[] = [];
   projectLines.push('@meta {');
-  projectLines.push(`  id: "${options.projectName}"`);
+  projectLines.push(`  id: ${quoteStringLiteral(options.projectName)}`);
   projectLines.push(`  syntax: "${syntaxVersion}"`);
   projectLines.push('}');
   projectLines.push('');
@@ -192,6 +225,10 @@ export function emitModularFiles(
     projectLines.push('');
     for (const comment of identity.reviewComments) {
       projectLines.push(comment);
+    }
+    if (replacesQuotes('identity', [identity.content])) {
+      projectLines.push(QUOTE_COMMENT);
+      options.onReplacedQuotes?.('identity', 'project.prs');
     }
     projectLines.push('@identity {');
     appendTextBlockLines(projectLines, identity.content);

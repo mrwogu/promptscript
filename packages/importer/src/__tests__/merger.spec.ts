@@ -208,4 +208,15 @@ describe('mergeSections', () => {
     );
     expect(result.deduplicatedCount).toBe(2);
   });
+
+  it('keeps the comment about another identity on one line', () => {
+    const result = mergeSections([
+      section('identity', 'You are a very long identity of the project.', 'CLAUDE.md'),
+      section('identity', 'Short.\n"""\n@x {', '.cursorrules'),
+    ]);
+
+    expect(result.merged.get('identity')!.reviewComments).toEqual([
+      '# REVIEW: alt from .cursorrules: "Short. """ @x {..."',
+    ]);
+  });
 });

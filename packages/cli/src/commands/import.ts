@@ -126,7 +126,7 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.info(`Overall confidence: ${pct}%`);
 
     // Show warnings
-    for (const warning of result.warnings) {
+    for (const warning of [...result.warnings, ...result.emitWarnings]) {
       ConsoleOutput.warning(warning);
     }
 
