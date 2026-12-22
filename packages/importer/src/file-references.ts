@@ -7,31 +7,6 @@ import { openAfterLines } from './markdown-fence.js';
  */
 const REFERENCE_LINE = /^ {0,3}@(\S+)\s*$/;
 const HEADING_LINE = /^#{1,6}\s/;
-const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u;
-/** Words of a heading that only names a file. Any other word may be an instruction. */
-const TITLE_WORDS = new Set([
-  'agent',
-  'agents',
-  'ai',
-  'claude',
-  'code',
-  'codex',
-  'context',
-  'copilot',
-  'cursor',
-  'gemini',
-  'github',
-  'guidelines',
-  'instructions',
-  'local',
-  'md',
-  'memory',
-  'project',
-  'rules',
-  'see',
-  'shared',
-]);
-
 /** Content of one instruction file without the references to files of the same import. */
 export interface StrippedReferences {
   content: string;
@@ -39,18 +14,21 @@ export interface StrippedReferences {
   references: string[];
   /** True when references were removed and only headings and blank lines are left. */
   isPointer: boolean;
+  /** Heading text of a pointer file that is not imported. */
+  lostHeadings: string[];
 }
 
-function isTitle(heading: string): boolean {
-  const words = heading.toLowerCase().split(WORD_SEPARATOR).filter(Boolean);
-  return words.every((word) => TITLE_WORDS.has(word));
+/** The only H1 of a file is its title. The text of any other heading may say something. */
+function findLostHeadings(headings: string[]): string[] {
+  const titles = headings.filter((line) => line.startsWith('# '));
+  const title = titles.length === 1 ? titles[0] : undefined;
+  return headings.filter((line) => line !== title).map((line) => line.replace(/^#+/, '').trim());
 }
 
 /**
  * Remove `@path` import lines that point at another file of the same import. The content of
  * that file is imported on its own, so keeping the line would load it twice. References to
  * other files, references inside a sentence and lines in code blocks or comments stay as they are.
- * A file whose headings carry their own text above the references is left unchanged.
  */
 export function stripImportedReferences(
   content: string,
@@ -72,9 +50,7 @@ export function stripImportedReferences(
     return false;
   });
   const rest = kept.filter((line) => line.trim() !== '');
-  const headingsOnly = references.length > 0 && rest.every((line) => HEADING_LINE.test(line));
-  if (headingsOnly && !rest.every(isTitle)) {
-    return { content, references: [], isPointer: false };
-  }
-  return { content: kept.join('\n'), references, isPointer: headingsOnly };
+  const isPointer = references.length > 0 && rest.every((line) => HEADING_LINE.test(line));
+  const lostHeadings = isPointer ? findLostHeadings(rest) : [];
+  return { content: kept.join('\n'), references, isPointer, lostHeadings };
 }

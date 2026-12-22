@@ -10,7 +10,12 @@ describe('stripImportedReferences', () => {
   it('reports a file with only a reference as a pointer', () => {
     const result = stripImportedReferences('@AGENTS.md\n', own, imported);
 
-    expect(result).toEqual({ content: '', references: [agents], isPointer: true });
+    expect(result).toEqual({
+      content: '',
+      references: [agents],
+      isPointer: true,
+      lostHeadings: [],
+    });
   });
 
   it('accepts ./ paths, CRLF line endings and a heading above the reference', () => {
@@ -20,25 +25,28 @@ describe('stripImportedReferences', () => {
     expect(result.isPointer).toBe(true);
   });
 
-  it.each(['# Claude', '## Shared rules', '# AGENTS.md', '# Project instructions'])(
-    'treats %s as a title of a pointer file',
+  it.each(['# Acme Web App', '# Claude', '# Только тесты'])(
+    'treats %s as the title of a pointer file',
     (heading) => {
-      const result = stripImportedReferences(`${heading}\n@AGENTS.md`, own, imported);
+      const result = stripImportedReferences(`${heading}\n\n@AGENTS.md`, own, imported);
 
-      expect(result.isPointer).toBe(true);
+      expect(result).toMatchObject({ isPointer: true, lostHeadings: [] });
     }
   );
 
-  it.each(['# never push to main', '## Always run the linter', '# Только тесты'])(
-    'keeps the reference under %s',
-    (heading) => {
-      const content = `# Claude\n${heading}\n@AGENTS.md`;
+  it.each([
+    [
+      'a heading below the title',
+      '# Acme\n## Never push to main\n@AGENTS.md',
+      ['Never push to main'],
+    ],
+    ['a heading that is not an H1', '## Always lint\n@AGENTS.md', ['Always lint']],
+    ['two H1 headings', '# Acme\n# Never push\n@AGENTS.md', ['Acme', 'Never push']],
+  ])('is a pointer with %s and reports the lost text', (_name, content, lostHeadings) => {
+    const result = stripImportedReferences(content, own, imported);
 
-      const result = stripImportedReferences(content, own, imported);
-
-      expect(result).toEqual({ content, references: [], isPointer: false });
-    }
-  );
+    expect(result).toMatchObject({ isPointer: true, lostHeadings });
+  });
 
   it('resolves the path relative to the referencing file', () => {
     const nested = resolve('/repo/.claude/CLAUDE.md');
@@ -62,7 +70,7 @@ describe('stripImportedReferences', () => {
   ])('keeps %s', (_name, content) => {
     const result = stripImportedReferences(content, own, imported);
 
-    expect(result).toEqual({ content, references: [], isPointer: false });
+    expect(result).toEqual({ content, references: [], isPointer: false, lostHeadings: [] });
   });
 
   it('strips a reference after a closed fence', () => {

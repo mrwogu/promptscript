@@ -118,6 +118,7 @@ describe('importMultipleFiles with @path references', () => {
   it.each([
     ['a bare reference', '@AGENTS.md\n'],
     ['a heading and a reference', '# CLAUDE.md\n\n@AGENTS.md\n'],
+    ['a project title and a reference', '# Acme Web App\n\n@AGENTS.md\n'],
   ])('imports the rules once when a file holds only %s', async (_name, pointer) => {
     const { result, output } = await importSources({ 'CLAUDE.md': pointer, 'AGENTS.md': RULES });
 
@@ -128,6 +129,17 @@ describe('importMultipleFiles with @path references', () => {
       pointsTo: [join(dir, 'AGENTS.md')],
     });
     expect(result.warnings.join(' ')).not.toContain('CLAUDE');
+  });
+
+  it('warns about heading text of a pointer file that is not imported', async () => {
+    const { result } = await importSources({
+      'CLAUDE.md': '# Acme Web App\n\n## Never push to main\n\n@AGENTS.md\n',
+      'AGENTS.md': RULES,
+    });
+
+    expect(result.warnings).toContain(
+      `${join(dir, 'CLAUDE.md')}: heading text was not imported: "Never push to main"`
+    );
   });
 
   it('does not depend on the file order', async () => {

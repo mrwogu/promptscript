@@ -51,6 +51,7 @@ export async function importMultipleFiles(
           confidence: 1,
           pointsTo: stripped.references,
         });
+        warnings.push(...lostHeadingWarnings(filePath, stripped.lostHeadings));
         continue;
       }
       const result = importContent(stripped.content, filePath);
@@ -121,6 +122,11 @@ function collectImportablePaths(
     );
   });
   return new Set(importable.map((filePath) => resolve(filePath)));
+}
+
+function lostHeadingWarnings(filePath: string, headings: string[]): string[] {
+  const texts = headings.map((heading) => JSON.stringify(heading)).join(', ');
+  return headings.length > 0 ? [`${filePath}: heading text was not imported: ${texts}`] : [];
 }
 
 /** A section that held only a reference has nothing to write and must not count. */

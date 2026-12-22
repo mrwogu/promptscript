@@ -27,6 +27,11 @@ const CASES: [string, Record<string, string>, Record<string, number>][] = [
     { '@AGENTS.md': 0, 'Use strict mode': 1, 'commit secrets': 1 },
   ],
   [
+    'a pointer file under a project title',
+    { 'CLAUDE.md': '# Acme Web App\n\n@AGENTS.md\n', 'AGENTS.md': AGENTS },
+    { '@AGENTS.md': 0, 'Use strict mode': 1, 'commit secrets': 1 },
+  ],
+  [
     'two identities next to a reference',
     {
       'CLAUDE.md':

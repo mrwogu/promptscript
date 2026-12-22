@@ -286,8 +286,8 @@ For an initialized project:
 
 Static import does not copy the same rules twice. A line that holds only an `@path` reference to
 another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
-imported on its own. A file that holds only such references (and a title such as `# CLAUDE.md`)
-is skipped.
+imported on its own. A file that holds only such references and headings is skipped. Heading text
+is not imported, so a warning names each heading of a skipped file except its only H1 title.
 
 The reference stays in these cases:
 
@@ -296,7 +296,6 @@ The reference stays in these cases:
 - The target holds only headings.
 - The target is an instructions file that becomes `@guards`, because guards load only for
   matching paths.
-- The file holds only references under a heading with other text.
 
 Files that only reference each other are an error. `prs init` uses the same rules.
 
