@@ -312,6 +312,7 @@ class PromptScriptVisitor extends BaseVisitor {
   private diagnostics: VisitorDiagnostic[] = [];
   private fieldCache = new Map<string, ParsedField>();
   private directBlockFields = new Set<string>();
+  private useAliases = new Set<string>();
   private syntaxFeatures: SyntaxFeatureUsage[] = [];
   private syntaxVersion: string | undefined;
 
@@ -396,6 +397,7 @@ class PromptScriptVisitor extends BaseVisitor {
     this.filename = filename;
     this.fieldCache.clear();
     this.directBlockFields.clear();
+    this.useAliases.clear();
     this.syntaxFeatures = [];
     const meta = ctx.metaBlock ? (this.visit(ctx.metaBlock[0]!) as MetaBlock) : undefined;
     this.syntaxVersion =
@@ -541,6 +543,7 @@ class PromptScriptVisitor extends BaseVisitor {
 
     if (ctx.Identifier) {
       use.alias = ctx.Identifier[0]!.image;
+      this.useAliases.add(use.alias);
     }
 
     if (ctx.StringLiteral) {
@@ -938,7 +941,8 @@ class PromptScriptVisitor extends BaseVisitor {
   /**
    * An @extend or @override path can reach under a `loc` field without writing
    * `loc` itself, so the keys it would create there are checked too. The first
-   * path segment is a block name, not a field.
+   * path segment is a block name, not a field. After a `@use` alias the second
+   * one is the block name.
    */
   private rejectPositionPath(
     targetPath: string,
@@ -946,9 +950,10 @@ class PromptScriptVisitor extends BaseVisitor {
     loc: SourceLocation
   ): void {
     const segments = targetPath.split('.');
+    const blockIndex = this.useAliases.has(segments[0]!) ? 1 : 0;
     // What sits under each `loc`: the next segment, or the written keys after the last one.
     const keys = segments.flatMap((segment, index) => {
-      if (index === 0 || segment !== 'loc') return [];
+      if (index <= blockIndex || segment !== 'loc') return [];
       const next = segments[index + 1];
       return next === undefined ? written : [next];
     });
