@@ -13,6 +13,7 @@ import { registerEvalCommands } from './register.js';
 import { evalRunCommand } from './run.js';
 import { evalImportCommand } from './import.js';
 import { compileBundles, loadEvalProject } from './project.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test compiles a project, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -79,7 +80,7 @@ async function project(samples: string[] = []): Promise<string> {
   await writeFile(join(root, 'promptscript.yaml'), CONFIG);
   await writeFile(join(root, '.promptscript', 'project.prs'), SOURCE);
   await writeFile(join(root, '.promptscript', 'evals', 'refund.eval.yaml'), SUITE);
-  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['init', '-q'], { ...GIT_SPEC_LIMITS, cwd: root });
   await writeFile(join(root, 'samples.jsonl'), `${samples.join('\n')}\n`);
   return root;
 }
@@ -229,7 +230,7 @@ describe('prs eval import', () => {
 
   it('refuses a sample file that Git tracks, before it reads any sample', async () => {
     const root = await project([line(`Mail ${EMAIL}`)]);
-    execFileSync('git', ['add', 'samples.jsonl'], { cwd: root });
+    execFileSync('git', ['add', 'samples.jsonl'], { ...GIT_SPEC_LIMITS, cwd: root });
 
     const result = await run(root, 'samples.jsonl');
 
@@ -240,7 +241,7 @@ describe('prs eval import', () => {
 
   it('refuses a tracked file reached through a link', async () => {
     const root = await project([line('x')]);
-    execFileSync('git', ['add', 'samples.jsonl'], { cwd: root });
+    execFileSync('git', ['add', 'samples.jsonl'], { ...GIT_SPEC_LIMITS, cwd: root });
     await symlink(join(root, 'samples.jsonl'), join(root, 'alias.jsonl'));
 
     const result = await run(root, 'alias.jsonl');
@@ -283,7 +284,7 @@ describe('prs eval import', () => {
     const root = await project();
     await writeFile(join(root, 'Samples.jsonl'), `${line('x')}\n`);
     if (existsSync(join(root, 'SAMPLES.JSONL'))) {
-      execFileSync('git', ['add', 'Samples.jsonl'], { cwd: root });
+      execFileSync('git', ['add', 'Samples.jsonl'], { ...GIT_SPEC_LIMITS, cwd: root });
     } else {
       context.skip();
     }

@@ -44,7 +44,7 @@ vi.mock('@promptscript/resolver', () => ({
     }
   },
   getVendorRepositoryRelativePath: (repoUrl: string): string => {
-    if (repoUrl.startsWith('file:')) {
+    if (repoUrl === 'file:///') {
       throw new Error('Unsupported vendor URL');
     }
     return repoUrl;
@@ -4425,7 +4425,7 @@ describe('Stage 1.5: Reference Integrity', () => {
   });
 
   it('should use configured roots when a repository cannot be vendored', async () => {
-    const repoUrl = 'file:///tmp/registry';
+    const repoUrl = 'file:///';
     const version = 'main';
     const repositoryPath = '/custom/default-registry';
     const loc: SourceLocation = {

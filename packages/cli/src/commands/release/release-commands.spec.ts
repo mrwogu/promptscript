@@ -19,6 +19,7 @@ import { registerReleaseCommands } from './index.js';
 import { releasePromoteCommand } from './promote.js';
 import { releaseRollbackCommand } from './rollback.js';
 import { releaseStatusCommand } from './status.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test compiles a project, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -95,7 +96,7 @@ function git(root: string, ...args: string[]): string {
       'commit.gpgsign=false',
       ...args,
     ],
-    { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+    { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
 }
 
