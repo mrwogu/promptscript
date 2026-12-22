@@ -207,10 +207,9 @@ function serializeChangeDirectory(hook: HookDefinition, directory: string): stri
   return `cd ${directory} && `;
 }
 
-function projectCwdPrefix(hook: HookDefinition, target: EnvironmentRootTarget): string {
+function posixCwdPrefix(hook: HookDefinition, root: string): string {
   if (!hook.cwd) return '';
 
-  const root = projectRootExpression(target);
   const directory = hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`;
   return serializeChangeDirectory(hook, directory);
 }
@@ -221,7 +220,7 @@ function serializeProjectScriptCommand(
 ): string {
   const prefix =
     hook.script || hook.cwd
-      ? `${serializeRequiredEnvRootGuard(target, rootGuardExitCode(hook, target))}${projectCwdPrefix(hook, target)}`
+      ? `${serializeRequiredEnvRootGuard(target, rootGuardExitCode(hook, target))}${posixCwdPrefix(hook, projectRootExpression(target))}`
       : '';
   if (!hook.script) {
     return serializeOwnedCommand(hook, quotePosixArgument, prefix);
@@ -244,13 +243,7 @@ function serializeGitRootScriptCommand(hook: HookDefinition, target: GitRootTarg
 
   const root = '"$PROMPTSCRIPT_PROJECT_ROOT"';
   const guard = serializeGitRootGuard(target, rootGuardExitCode(hook, target));
-  const cwd =
-    hook.cwd === undefined
-      ? ''
-      : serializeChangeDirectory(
-          hook,
-          hook.cwd === 'project' ? root : `${root}/${quotePosixArgument(hook.cwd)}`
-        );
+  const cwd = posixCwdPrefix(hook, root);
   if (!hook.script) {
     return serializeOwnedCommand(hook, quotePosixArgument, `${guard}${cwd}`);
   }
