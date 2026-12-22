@@ -137,7 +137,7 @@ PromptScript includes built-in validation rules to detect potential prompt injec
 | PS013   | `path-traversal`      | Detects path traversal attacks in use declarations           | error            |
 | PS014   | `unicode-security`    | Detects RTL override, invisible chars, homoglyphs            | error            |
 
-The text rules (PS005, PS010, PS011, PS012, PS014) scan every block, including values under a key named `resources`. They skip only the `resources` entries of `@skills.<name>`, also when that path is reached through `@extend` or `@override`. Only reference files (under `references/`) are checked, by PS026, for PromptScript directives.
+The text rules (PS005, PS010, PS011, PS012, PS014) scan every block, including values under a key named `resources` and dash list items, also next to an `items` field. They skip only the `resources` entries of `@skills.<name>`, also when that path is reached through `@extend` or `@override`. Only reference files (under `references/`) are checked, by PS026, for PromptScript directives.
 
 The same five text rules scan `@prompts` entries: the `system` and `user` text and the descriptions of inputs and outputs. They check authored text only. Runtime input values do not exist at validation time and are never scanned, so a prompt that takes user input has to treat those values as untrusted. PS043 rejects malformed or undeclared slots, and PS046 warns when a slot sits in the system message.
 

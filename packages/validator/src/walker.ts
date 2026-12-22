@@ -241,6 +241,7 @@ function walkBlockContent(
       break;
     case 'ObjectContent':
       walkObjectProperties(content.properties, content.loc ?? fallbackLoc, callback, exclude);
+      walkArrayElements(content.listItems ?? [], content.loc ?? fallbackLoc, callback, exclude);
       break;
     case 'ArrayContent':
       walkArrayElements(content.elements, content.loc ?? fallbackLoc, callback, exclude);
@@ -250,6 +251,7 @@ function walkBlockContent(
         callback(content.text.value, content.text.loc ?? fallbackLoc);
       }
       walkObjectProperties(content.properties, content.loc ?? fallbackLoc, callback, exclude);
+      walkArrayElements(content.listItems ?? [], content.loc ?? fallbackLoc, callback, exclude);
       break;
   }
 }
