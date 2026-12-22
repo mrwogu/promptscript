@@ -265,6 +265,11 @@ describe('text rule locations through the parser and resolver', () => {
       ['a loc added to the value', (loc) => `@extend standards.a { loc: ${loc} }`],
       ['a loc added through the block', (loc) => `@extend standards { a: { loc: ${loc} } }`],
       ['a loc replacing the one of the value', (loc) => `@extend standards.a { loc!: ${loc} }`],
+      ['an extend on the loc path', (loc) => `@extend standards.a.loc ${loc.replaceAll(',', ' ')}`],
+      [
+        'an extend on the file path of the loc',
+        (loc) => `@extend standards.a.loc.file { """${/file: "([^"]*)"/.exec(loc)![1]}""" }`,
+      ],
       ['a literal merged into the value', (loc) => `@extend standards.a { ${textLiteral(loc)} }`],
       ['a literal replacing the value', (loc) => `@override standards.a { ${textLiteral(loc)} }`],
       [
@@ -295,11 +300,34 @@ describe('text rule locations through the parser and resolver', () => {
       expect(found || !shipped.includes(marker)).toBe(true);
     });
 
-    it.each(forms.slice(0, 3))('should ignore %s', async (_name, form) => {
+    it.each(forms.slice(0, 5))('should ignore %s', async (_name, form) => {
       const { shipped } = await compileExcluded(form, 'ignored-marker');
 
       expect(shipped).not.toContain('ignored-marker');
     });
+
+    it.each(['standards.a.loc', 'standards.a.loc.file'])(
+      'should refuse @override %s like an unknown path',
+      async (path) => {
+        const files = project(
+          '@standards {',
+          '  a: """',
+          'plain',
+          '  """',
+          '}',
+          `@override ${path} { """other.prs""" }`
+        );
+        const root = createTempProject(files);
+
+        const result = await createProjectCompiler(root, ['claude']).compile(
+          join(root, 'project.prs')
+        );
+
+        expect(result.errors.map((error) => error.message).join()).toContain(
+          'does not exist at segment "loc"'
+        );
+      }
+    );
   });
 
   describe('a project in a directory with a blocked name', () => {

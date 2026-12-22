@@ -811,7 +811,11 @@ describe('BrowserResolver', () => {
       expect(standards.content.properties['linting']).toEqual(['Use ESLint', 'Use Biome']);
     });
 
-    it('should keep the position of a text value when a loc key replaces it', async () => {
+    it.each([
+      '@extend standards.a { loc!: { file: "other.prs", line: 1, column: 1 } }',
+      '@extend standards.a.loc { file: "other.prs" line: 1 column: 1 }',
+      '@extend standards.a.loc.file { """other.prs""" }',
+    ])('should keep the position of a text value with %s', async (extension) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
 @standards {
@@ -819,7 +823,7 @@ describe('BrowserResolver', () => {
 plain
   """
 }
-@extend standards.a { loc!: { file: "other.prs", line: 1, column: 1 } }`,
+${extension}`,
       });
       const resolver = new BrowserResolver({ fs });
 
@@ -829,6 +833,25 @@ plain
       expect(result.ast?.blocks[0]?.content).toMatchObject({
         properties: { a: { loc: { file: 'project.prs', line: 4 } } },
       });
+    });
+
+    it('should refuse an override of the loc of a text value', async () => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+@override standards.a.loc { """other.prs""" }`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors.map((error) => error.message).join()).toContain(
+        'does not exist at segment "loc"'
+      );
     });
 
     it('should retain inherited replacement feature usage', async () => {

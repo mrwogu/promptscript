@@ -503,6 +503,9 @@ function mergeAtPathValue(
     return mergeValue(value, extContent, replacementKeys, skillContext, logger);
   }
 
+  // The position of a text node is not a path an author can target.
+  if (keepsTextPosition(value, currentKey)) return value;
+
   const rest = path.slice(1);
   const obj = value as Record<string, Value>;
   const existing = obj[currentKey];

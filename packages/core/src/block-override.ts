@@ -21,6 +21,7 @@ import {
   valueNodeToValue,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
+import { keepsTextPosition } from './utils/merge.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 
@@ -368,7 +369,8 @@ function replaceNestedValue(
       location
     );
   }
-  if (!Object.hasOwn(record, segment)) {
+  // The position of a text node is not a path an author can target.
+  if (!Object.hasOwn(record, segment) || keepsTextPosition(record, segment)) {
     throw missingPathError(targetPath, segment, location);
   }
 

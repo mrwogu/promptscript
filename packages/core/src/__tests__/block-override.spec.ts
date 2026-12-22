@@ -297,6 +297,16 @@ describe('block override', () => {
     });
   });
 
+  it('refuses the position of a text value as an unknown path', () => {
+    const ast = program([
+      block('standards', { a: { type: 'TextContent', value: 'old', loc: LOC } }),
+    ]);
+
+    expect(() => applyOverride(ast, valueOverride('standards.a.loc', 'x'))).toThrow(
+      'does not exist at segment "loc"'
+    );
+  });
+
   it('keeps the fields of a literal shaped like a text node', () => {
     const written = { file: 'other.prs', line: 9, column: 9 };
     const literal = { type: 'TextContent', value: 'written', loc: written };
