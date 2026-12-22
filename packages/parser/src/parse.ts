@@ -7,7 +7,14 @@ import { collectComments, type Comment } from './comments.js';
 import { acquireParser, releaseParser } from './grammar/parser-pool.js';
 import { createVisitor, type EnvProvider } from './grammar/visitor.js';
 import type { CanonicalProgram, Program } from '@promptscript/core';
-import { ParseError, toLegacyProgram } from '@promptscript/core';
+import {
+  ParseError,
+  SYNTAX_FEATURES,
+  compareVersions,
+  getMinimumVersionForFeature,
+  isValidVersion,
+  toLegacyProgram,
+} from '@promptscript/core';
 
 /**
  * Options for parsing PromptScript source code.
@@ -100,20 +107,37 @@ const MAY_HOLD_FENCE = /"{4}[ \t]*\r?\n/;
 
 /**
  * Parse with long fences. A source that is also valid with only `"""` blocks was
- * written before long fences, and keeps that meaning.
+ * written before long fences and keeps that meaning, unless it declares a syntax
+ * version that has them.
  */
 function readSource(
   source: string,
   options: ParseOptions
 ): { result: CanonicalParseResult; tripleQuotesOnly: boolean } {
-  if (MAY_HOLD_FENCE.test(source)) {
-    const older = parseSource(source, options, TripleQuoteLexer);
-    if (older.errors.length === 0) return { result: older, tripleQuotesOnly: true };
-  }
   const result = parseSource(source, options, PSLexer);
-  const hinted =
-    result.errors.length > 0 ? withQuoteHint(result, source, options.filename) : result;
-  return { result: hinted, tripleQuotesOnly: false };
+  const failed = result.errors.length > 0;
+  if (!MAY_HOLD_FENCE.test(source)) {
+    return {
+      result: failed ? withQuoteHint(result, source, options.filename) : result,
+      tripleQuotesOnly: false,
+    };
+  }
+  // The declared version is taken from the long fence reading, the one it would select.
+  if (!failed && declaresLongFences(result.ast)) return { result, tripleQuotesOnly: false };
+  const older = parseSource(source, options, TripleQuoteLexer);
+  if (older.errors.length === 0) return { result: older, tripleQuotesOnly: true };
+  return {
+    result: failed ? withQuoteHint(result, source, options.filename) : result,
+    tripleQuotesOnly: false,
+  };
+}
+
+function declaresLongFences(program: CanonicalProgram | null): boolean {
+  const version = program?.meta?.fields['syntax'];
+  const minimum = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  return (
+    typeof version === 'string' && isValidVersion(version) && compareVersions(version, minimum) >= 0
+  );
 }
 
 /** Quote mistakes surface as errors far from the cause, so name the cause too. */

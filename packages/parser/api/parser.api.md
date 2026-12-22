@@ -474,6 +474,9 @@ interface ProgramCstCtx {
 }
 
 // @public
+export function programKey(program: unknown): string;
+
+// @public
 export class PromptScriptParser extends CstParser {
     constructor();
     program: ParserMethod<[], CstNode>;

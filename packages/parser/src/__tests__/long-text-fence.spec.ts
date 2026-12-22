@@ -1,3 +1,4 @@
+import { PSError } from '@promptscript/core';
 import { describe, it, expect } from 'vitest';
 import type { CanonicalProgram, TextContent } from '@promptscript/core';
 import { tokenize } from '../lexer/index.js';
@@ -285,5 +286,60 @@ describe('printing text that needs a long fence', () => {
       expect(entryOf(again.ast!).text, JSON.stringify(raw)).toBe(value);
       expect(printProgram(again.ast!)).toBe(printed);
     }
+  }, 30_000);
+});
+
+describe('a source that both readings accept', () => {
+  const body = `@identity {\n  ${Q4}\n  a ${Q3}\n  k: 'b\n  ${Q4}\n  # c'\n}\n`;
+  const declared = (version: string): string => `@meta { id: "a" syntax: "${version}" }\n\n${body}`;
+  const identityText = (source: string): string => entryOf(parseCanonical(source).ast!).text;
+
+  it.each([
+    ['no declared syntax', body],
+    ['syntax 1.6.0', declared('1.6.0')],
+    ['an unreadable syntax', declared('next')],
+  ])('keeps the triple quote meaning with %s', (_name, source) => {
+    expect(identityText(source)).toBe('"\n  a');
+    expect(maskLongFences(source)).toBe(source);
+  });
+
+  it.each(['1.7.0', '1.8.0'])('uses the long fence with syntax %s', (version) => {
+    const source = declared(version);
+
+    expect(identityText(source)).toBe(`a ${Q3}\nk: 'b`);
+    expect(maskLongFences(source)).not.toBe(source);
+  });
+});
+
+describe('reading printed long fences back', () => {
+  it.each([
+    ['a quote in the text and in a comment', `Hi ${Q3}\nk: 'b`, "# c'", 7],
+    ['triple quotes before a hash', `${Q3} ${Q3} #`, '# x": 1', undefined],
+  ])('takes a longer fence for %s', (_name, text, comment, length) => {
+    const { comments } = parseCanonical(identity(`  ${Q3}x${Q3}\n  ${comment}`));
+    const program = programWith(text);
+
+    const printed = printProgram(program, comments);
+
+    const reread = parseCanonical(printed);
+    expect(reread.errors).toEqual([]);
+    expect(entryOf(reread.ast!).text).toBe(text);
+    expect(reread.ast!.operations).toHaveLength(1);
+    if (length) expect(printed).toContain(`  ${'"'.repeat(length)}\n`);
+  });
+
+  it('ignores where the @meta fields stood', () => {
+    const source = `@meta{id:"a" syntax:"1.7.0"}\n${identity(`  ${Q4}\n  ${Q3}\n  ${Q4}`)}`;
+
+    const printed = printProgram(parseCanonical(source, { filename: 'a.prs' }).ast!);
+
+    expect(entryOf(parseCanonical(printed).ast!).text).toBe(Q3);
+  });
+
+  it('refuses text that no fence can write', () => {
+    const program = programWith(`  a ${Q3}\n  b`);
+
+    expect(() => printProgram(program)).toThrow(PSError);
+    expect(() => printProgram(program)).toThrow('does not read back');
   });
 });

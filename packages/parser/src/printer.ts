@@ -1,4 +1,9 @@
-import { SYNTAX_FEATURES } from '@promptscript/core';
+import { ErrorCode, PSError, SYNTAX_FEATURES } from '@promptscript/core';
+import { tokenize } from './lexer/lexer.js';
+import { longFenceLength } from './lexer/text-block.js';
+import { TextBlock } from './lexer/tokens.js';
+import { parseCanonical } from './parse.js';
+import { programKey } from './program-key.js';
 import type { Comment } from './comments.js';
 import type {
   BlockBody,
@@ -41,6 +46,14 @@ const KEYWORDS = new Set([
   'range',
   'enum',
 ]);
+
+/**
+ * How many valid lengths each long fence skips. Only raised while `printProgram`
+ * retries, which is synchronous.
+ */
+let longerFences = 0;
+/** Fence lengths tried before giving up. */
+const FENCE_ATTEMPTS = 8;
 
 interface PrintContext {
   /** Print `${VAR}` strings bare; only safe when the source already used the env-var-value feature. */
@@ -94,10 +107,13 @@ function printScalar(value: PrimitiveValue, ctx: PrintContext): string {
  */
 function textFence(text: string): string {
   if (!text.includes('"""')) return '"""';
-  let longest = 0;
-  for (const [run] of text.matchAll(/"+/g)) longest = Math.max(longest, run.length);
-  const length = longest + 1;
-  return '"'.repeat(length % 3 === 0 ? length + 1 : length);
+  let length = 0;
+  for (const [run] of text.matchAll(/"+/g)) length = Math.max(length, run.length);
+  for (let fence = 0; fence <= longerFences; fence++) {
+    do length++;
+    while (length % 3 === 0);
+  }
+  return '"'.repeat(length);
 }
 
 /** Text block; the parser strips the common indent and trims, so any indent is safe. */
@@ -746,6 +762,50 @@ function printOperation(
 export function printProgram(
   program: DeepReadonly<CanonicalProgram>,
   comments: readonly Comment[] = []
+): string {
+  try {
+    for (longerFences = 0; longerFences < FENCE_ATTEMPTS; longerFences++) {
+      const printed = renderProgram(program, comments);
+      if (readsBack(printed, program)) return printed;
+    }
+  } finally {
+    longerFences = 0;
+  }
+  throw new PSError(
+    'The printed text does not read back as the same program with any long fence. ' +
+      'Declare syntax "1.7.0" in @meta, or remove the triple quotes from the text.',
+    ErrorCode.PARSE_ERROR,
+    { location: program.loc }
+  );
+}
+
+/**
+ * A long fence can be read another way, so output that holds one is parsed and
+ * compared. Only what gets printed is compared, a hand built program may lack the rest.
+ */
+function readsBack(printed: string, program: DeepReadonly<CanonicalProgram>): boolean {
+  const holdsLongFence = tokenize(printed).tokens.some(
+    (token) => token.tokenType === TextBlock && longFenceLength(token.image) !== undefined
+  );
+  if (!holdsLongFence) return true;
+  const { ast, errors } = parseCanonical(printed);
+  return errors.length === 0 && printedMeaning(ast!) === printedMeaning(program);
+}
+
+/**
+ * `content` of a block is derived from its `body`, which is what gets printed.
+ * `sourceLayerId` is the name of the parsed file.
+ */
+function printedMeaning({ meta, operations }: DeepReadonly<CanonicalProgram>): string {
+  const printed = JSON.stringify([meta, operations], function (this: object, key, value: unknown) {
+    return key === 'sourceLayerId' || (key === 'content' && 'body' in this) ? undefined : value;
+  });
+  return programKey(JSON.parse(printed) as unknown);
+}
+
+function renderProgram(
+  program: DeepReadonly<CanonicalProgram>,
+  comments: readonly Comment[]
 ): string {
   // A quoted "${VAR}" must stay quoted unless the source already used the env-var-value feature,
   // otherwise the round trip would add that feature to the program.
