@@ -303,6 +303,9 @@ prs upgrade [--dry-run]
 Use `--dry-run` to preview changes without writing files. Each normal file
 write uses atomic replacement and preserves file permissions.
 
+When a file moves to `1.6.0` or later from an older version, the summary also says that PS045 now
+warns about `{{name}}` left in text.
+
 ### prs hooks
 
 Install or uninstall PromptScript integrations for supported AI tools.
