@@ -196,6 +196,25 @@ describe('emitPrs', () => {
       },
     });
   });
+
+  it('escapes quotes in the description and globs of a guard', () => {
+    const sections = [
+      scored({
+        targetBlock: 'guards',
+        content: 'Rules.',
+        metadata: { entryName: 'api', applyTo: ['src/"a"/**'], description: 'The "api" layer' },
+      }),
+    ];
+
+    const result = parseCanonical(emitPrs(sections, { projectName: 'test' }), {
+      filename: 'project.prs',
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(blockBodyToContent(result.ast!.blocks[0]!.body)).toMatchObject({
+      properties: { api: { applyTo: ['src/"a"/**'], description: 'The "api" layer' } },
+    });
+  });
 });
 
 describe('emitModularFiles', () => {

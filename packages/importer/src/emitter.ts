@@ -122,10 +122,10 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
         const entryName = (meta?.['entryName'] as string) ?? section.heading;
         const applyTo = (meta?.['applyTo'] as string[]) ?? [];
         const description = (meta?.['description'] as string) ?? `${entryName} rules`;
-        const applyToStr = applyTo.map((p) => `"${p}"`).join(', ');
+        const applyToStr = applyTo.map(quoteStringLiteral).join(', ');
         lines.push(`  ${entryName}: {`);
         lines.push(`    applyTo: [${applyToStr}]`);
-        lines.push(`    description: "${description}"`);
+        lines.push(`    description: ${quoteStringLiteral(description)}`);
         appendTextBlockLines(lines, section.content, '    content: ');
         lines.push(`  }`);
       }
