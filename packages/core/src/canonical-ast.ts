@@ -529,18 +529,22 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     return deepFreeze<TextValueNode>({
       ...deepClone(node),
       value: value.value,
+      // A merge that writes into the value moves it, and the node moves with it.
+      loc: deepClone(value.loc ?? node.loc),
     });
   }
   if (node.type === 'TemplateValueNode' && isTemplateExpression(value)) {
     return deepFreeze<TemplateValueNode>({
       ...deepClone(node),
       name: value.name,
+      loc: deepClone(value.loc ?? node.loc),
     });
   }
   if (node.type === 'TypeExpressionValueNode' && isTypeExpression(value)) {
     return deepFreeze<TypeExpressionValueNode>({
       ...deepClone(node),
       expression: deepClone(value),
+      loc: deepClone(value.loc ?? node.loc),
     });
   }
   return createValueNode(value, node.loc);

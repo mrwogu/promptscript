@@ -15,8 +15,8 @@ import {
   deepMerge,
   deepClone,
   isTextContent,
-  isFixedTextField,
-  repositionText,
+  isFixedNodeField,
+  repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
   composeBlockBodies,
@@ -505,8 +505,8 @@ function mergeAtPathValue(
     return mergeValue(value, extContent, replacementKeys, skillContext, logger);
   }
 
-  // The position of a text node is not a path an author can target.
-  if (isFixedTextField(value, currentKey)) return value;
+  // The position of a parsed node is not a path an author can target.
+  if (isFixedNodeField(value, currentKey)) return value;
 
   const rest = path.slice(1);
   const obj = value as Record<string, Value>;
@@ -514,11 +514,11 @@ function mergeAtPathValue(
 
   if (rest.length === 0) {
     const merged = mergeValue(existing, extContent, replacementKeys, skillContext, logger);
-    return repositionText(obj, { ...obj, [currentKey]: merged }, extContent.loc);
+    return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
   }
 
   if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-    return {
+    const next = {
       ...obj,
       [currentKey]: mergeAtPathValue(
         existing as Value,
@@ -529,10 +529,11 @@ function mergeAtPathValue(
         logger
       ),
     };
+    return repositionNode(obj, next, extContent.loc);
   }
 
   const built = { ...obj, [currentKey]: buildPathValue(rest, extContent) };
-  return repositionText(obj, built, extContent.loc);
+  return repositionNode(obj, built, extContent.loc);
 }
 
 /**
@@ -926,12 +927,12 @@ function mergeRegularProperties(
 ): Record<string, Value> {
   const merged = deepMerge(target, ext, { childLoc: source });
   for (const key of replacementKeys) {
-    if (isFixedTextField(target, key)) continue;
+    if (isFixedNodeField(target, key)) continue;
     if (Object.prototype.hasOwnProperty.call(ext, key)) {
       merged[key] = deepClone(ext[key]!);
     }
   }
-  return repositionText(target, merged, source);
+  return repositionNode(target, merged, source);
 }
 
 /**

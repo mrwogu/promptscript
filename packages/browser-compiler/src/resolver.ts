@@ -24,8 +24,8 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
-  isFixedTextField,
-  repositionText,
+  isFixedNodeField,
+  repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
   bindParams,
@@ -1557,8 +1557,8 @@ export class BrowserResolver {
     }
 
     const currentKey = path[0]!;
-    // The position of a text node is not a path an author can target.
-    if (isFixedTextField(value, currentKey)) return value;
+    // The position of a parsed node is not a path an author can target.
+    if (isFixedNodeField(value, currentKey)) return value;
 
     const rest = path.slice(1);
     const obj = value as Record<string, Value>;
@@ -1566,11 +1566,11 @@ export class BrowserResolver {
 
     if (rest.length === 0) {
       const merged = this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
-      return repositionText(obj, { ...obj, [currentKey]: merged }, extContent.loc);
+      return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
     }
 
     if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-      return {
+      const next = {
         ...obj,
         [currentKey]: this.mergeAtPathValue(
           existing as Value,
@@ -1580,10 +1580,11 @@ export class BrowserResolver {
           skillContext
         ),
       };
+      return repositionNode(obj, next, extContent.loc);
     }
 
     const built = { ...obj, [currentKey]: this.buildPathValue(rest, extContent) };
-    return repositionText(obj, built, extContent.loc);
+    return repositionNode(obj, built, extContent.loc);
   }
 
   /**
@@ -1862,12 +1863,12 @@ export class BrowserResolver {
   ): Record<string, Value> {
     const merged = deepMerge(target, ext, { childLoc: source });
     for (const key of replacementKeys) {
-      if (isFixedTextField(target, key)) continue;
+      if (isFixedNodeField(target, key)) continue;
       if (Object.prototype.hasOwnProperty.call(ext, key)) {
         merged[key] = this.deepCloneValue(ext[key]!);
       }
     }
-    return repositionText(target, merged, source);
+    return repositionNode(target, merged, source);
   }
 
   /**

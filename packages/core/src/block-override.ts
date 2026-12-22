@@ -21,7 +21,7 @@ import {
   valueNodeToValue,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
-import { isFixedTextField, repositionText } from './utils/merge.js';
+import { isFixedNodeField, repositionNode } from './utils/merge.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 
@@ -354,10 +354,10 @@ function replaceNestedValue(
       location
     );
   }
-  if (isFixedTextField(record, segment)) {
+  if (isFixedNodeField(record, segment)) {
     throw new ResolveError(
       `@override target "${targetPath}" cannot be changed at segment "${segment}". ` +
-        'The type and the location of a text value are fixed.',
+        'The type and the location of this value are fixed.',
       location
     );
   }
@@ -375,7 +375,7 @@ function replaceNestedValue(
       location
     ),
   };
-  return repositionText(record, next, location);
+  return repositionNode(record, next, location);
 }
 
 function assertSealedSkillReplacement(

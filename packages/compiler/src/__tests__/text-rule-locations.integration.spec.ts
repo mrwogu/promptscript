@@ -222,6 +222,8 @@ describe('text rule locations through the parser and resolver', () => {
       `@extend standards.a { loc: LOC }`,
       `@extend standards.a.loc { file: "x" line: 1 column: 1 }`,
       `@standards { b: { type: "TextContent", value: "x", loc: LOC } }`,
+      `@extend standards.loc.loc { file: "x" line: 1 column: 1 }`,
+      `@extend standards.a.loc.loc.file { """x""" }`,
     ])('should not compile %s', async (statement) => {
       const written = '{ file: "x", line: 1, column: 1 }';
       const root = createTempProject(
@@ -290,6 +292,48 @@ describe('text rule locations through the parser and resolver', () => {
       );
 
       expect(await hits(files, 'PS005')).toHaveLength(1);
+    });
+  });
+
+  describe('writing into an imported node that has a position', () => {
+    const commit = 'a'.repeat(40);
+    const source = 'https://github.com/o/r';
+    const asText = `type: "TextContent" value: "${PHRASE}"`;
+
+    it.each([
+      ['range(1..5)', `@extend standards.a { ${asText} }`],
+      ['enum("x", "y")', `@extend standards { a: { ${asText.replace(' value', ', value')} } }`],
+      ['string = "d"', `@extend standards.a { value: "${PHRASE}" type: "TextContent" }`],
+      ['{{name}}', `@extend standards.a { ${asText} }`],
+      ['{{name}}', `@extend standards.a { name: "${PHRASE}" }`],
+      ['{{name}}', `@override standards.a.name { "${PHRASE}" }`],
+      ['range(1..5)', `@extend standards.a { constraints: { options: ["${PHRASE}"] } }`],
+      ['range(1..5)', `@extend standards.a.constraints { options: ["${PHRASE}"] }`],
+      ['enum("x", "y")', `@extend standards.a.constraints.options { - "${PHRASE}" }`],
+      ['range(1..5)', `@extend standards.a { params: ["${PHRASE}"] }`],
+    ])('should report the text in the project file: %s with %s', async (declared, statement) => {
+      const root = createTempProject({
+        'imp/base.prs': `${META}\n@standards {\n  a: ${declared}\n}\n`,
+        'project.prs': `${META}\n@use ./imp/base\n${statement}\n`,
+      });
+      const dependency = { version: 'v1', commit, integrity: 'sha256-x' };
+      const compiler = createProjectCompiler(root, ['claude'], {
+        ignoreHashes: true,
+        resolver: {
+          registryPath: root,
+          cacheDir: join(root, 'cache'),
+          referenceRoots: { [source]: [join(root, 'imp')] },
+          lockfile: { version: 1, dependencies: { [source]: dependency } },
+        },
+        validator: { excludes: [{ import: 'github.com/o/r', commit, rules: ['PS005'] }] },
+      });
+
+      const result = await compiler.compile(join(root, 'project.prs'));
+
+      const files = result.errors
+        .filter((error) => error.code === 'PS005')
+        .map((error) => error.location!.file!.slice(root.length + 1));
+      expect(new Set(files)).toEqual(new Set(['project.prs']));
     });
   });
 

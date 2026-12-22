@@ -1279,6 +1279,9 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
     distance: number;
 } | undefined;
 
+// @internal
+export function findPositionKey(value: unknown): string | undefined;
+
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
@@ -1478,9 +1481,6 @@ export type GovernanceRoleOwners = GovernanceOwner[];
 
 // @public
 export function hashPromptBundle(bundle: object): string;
-
-// @internal
-export function hasWrittenLocField(node: ValueNode | undefined): boolean;
 
 // @public
 export const HOOK_CAPABILITIES: {
@@ -2905,6 +2905,9 @@ export function isPortableHookScriptPath(value: string): boolean;
 // @internal
 export function isPortablePathSegment(segment: string): boolean;
 
+// @internal
+export function isPositionKey(key: string): boolean;
+
 // @public
 export function isPromptId(value: string): boolean;
 
@@ -2931,9 +2934,6 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 
 // @internal
 export function isValidVersion(version: string): boolean;
-
-// @internal
-export function keepLiteralFields(body: BlockBody, content: BlockContent, node: ValueNode): ValueNode;
 
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];

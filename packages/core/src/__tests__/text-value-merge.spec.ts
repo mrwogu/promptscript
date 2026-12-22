@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createValueNode, isSourceLocation } from '../canonical-ast.js';
+import { createValueNode, isSourceLocation, reconcileValueNode } from '../canonical-ast.js';
 import type { SourceLocation } from '../types/index.js';
 import { deepMerge } from '../utils/merge.js';
 
@@ -64,5 +64,30 @@ describe('merging new text into a text value', () => {
 
   it('ignores a written type', () => {
     expect(merge({ type: 'other' })).toEqual(text);
+  });
+});
+
+describe('merging into a parsed node that is not text', () => {
+  const node = { type: 'TypeExpression', kind: 'range', loc: at(2) };
+  const merge = (child: Record<string, unknown>) =>
+    deepMerge({ a: node }, { a: child as never }, { childLoc: at(9) }).a;
+
+  it('moves the node to where it was written into', () => {
+    expect(merge({ kind: 'enum' })).toEqual({ ...node, kind: 'enum', loc: at(9) });
+  });
+
+  it('keeps the position when nothing changes', () => {
+    expect(merge({ type: 'other', loc: 'here' })).toEqual(node);
+  });
+
+  it('gives the canonical node the position of the value', () => {
+    const value = { ...node, loc: at(2) } as never;
+
+    const result = reconcileValueNode(createValueNode(value, at(1)), {
+      ...node,
+      loc: at(9),
+    } as never);
+
+    expect(result.loc).toEqual(at(9));
   });
 });

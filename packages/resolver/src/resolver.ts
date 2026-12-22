@@ -1765,6 +1765,7 @@ export class Resolver {
     }
 
     context.resolving.add(marker);
+    const firstDiagnostic = errors.length;
 
     try {
       // Check lockfile for pinned commit
@@ -2102,8 +2103,9 @@ export class Resolver {
         result.dependencies = [...dependencies];
       }
 
+      // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled) {
-        this.cache.set(marker, result);
+        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
       return result;

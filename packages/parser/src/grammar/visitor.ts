@@ -942,10 +942,12 @@ class PromptScriptVisitor extends BaseVisitor {
     loc: SourceLocation
   ): void {
     const segments = targetPath.split('.');
-    const at = segments.indexOf('loc', 1);
-    if (at === -1) return;
-    const next = segments[at + 1];
-    const keys = next === undefined ? written : [next];
+    // What sits under each `loc`: the next segment, or the written keys after the last one.
+    const keys = segments.flatMap((segment, index) => {
+      if (index === 0 || segment !== 'loc') return [];
+      const next = segments[index + 1];
+      return next === undefined ? written : [next];
+    });
     this.rejectPositionKey(keys.find(isPositionKey), LOC_FIELD, loc);
   }
 
