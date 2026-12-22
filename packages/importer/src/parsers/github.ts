@@ -8,17 +8,33 @@ const GITHUB_PATHS = ['copilot-instructions.md', '.github/copilot-instructions.m
 
 interface FrontmatterResult {
   applyTo: string[];
+  description: string | undefined;
   body: string;
+  /** What the import leaves out, for the user to see. */
+  warnings: string[];
 }
 
 function parseApplyToFrontmatter(content: string): FrontmatterResult | undefined {
   const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
   if (!match) return undefined;
 
-  const applyTo = parseGlobs(readMapping(match[1]!)?.['applyTo']);
+  const data = readMapping(match[1]!) ?? {};
+  const applyTo = parseGlobs(data['applyTo']);
   if (applyTo.length === 0) return undefined;
 
-  return { applyTo, body: match[2]! };
+  const description = textOf(data['description']);
+  const dropped = Object.keys(data).filter(
+    (key) => key !== 'applyTo' && (key !== 'description' || description === undefined)
+  );
+  const warnings = dropped.map((key) => `frontmatter key "${key}" was not imported`);
+
+  return { applyTo, description, body: match[2]!, warnings };
+}
+
+/** Trimmed text, an empty string for no value, or undefined for another type. */
+function textOf(value: unknown): string | undefined {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'string' ? value.trim() : undefined;
 }
 
 /** The frontmatter as a mapping, or undefined when it is not one. */
@@ -77,7 +93,8 @@ export const githubParser: FormatParser = {
 
     if (frontmatter && filename) {
       const entryName = deriveEntryName(filename);
-      const description = extractDescription(frontmatter.body, entryName);
+      const description =
+        frontmatter.description || extractDescription(frontmatter.body, entryName);
       const bodyContent = frontmatter.body.trim();
 
       return [
@@ -91,6 +108,7 @@ export const githubParser: FormatParser = {
             applyTo: frontmatter.applyTo,
             description,
             entryName,
+            warnings: frontmatter.warnings,
           },
         },
       ];

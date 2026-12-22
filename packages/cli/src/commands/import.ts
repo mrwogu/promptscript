@@ -6,11 +6,15 @@ import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 
 /** A file without a usable `applyTo` is kept for every file, under a REVIEW comment. */
-async function readInstructionSections(filePath: string): Promise<ScoredSection[]> {
+async function readInstructionSections(
+  filePath: string,
+  warnings: string[]
+): Promise<ScoredSection[]> {
   const content = await readFile(filePath, 'utf-8');
   if (content.trim() === '') return [];
 
-  const { sections } = await importFile(filePath, { format: 'github' });
+  const { sections, warnings: found } = await importFile(filePath, { format: 'github' });
+  warnings.push(...found);
   if (sections[0]?.metadata?.['type'] === 'instruction') return sections;
 
   const entryName = basename(filePath).replace(/\.instructions\.md$/i, '');
@@ -26,7 +30,7 @@ async function readInstructionSections(filePath: string): Promise<ScoredSection[
   ];
 }
 
-export async function importDirectory(dirPath: string): Promise<string> {
+export async function importDirectory(dirPath: string, warnings: string[] = []): Promise<string> {
   const allFiles = await readdir(dirPath);
   const instructionFiles = allFiles
     .filter((f) => f.endsWith('.instructions.md'))
@@ -38,7 +42,7 @@ export async function importDirectory(dirPath: string): Promise<string> {
 
   const sections: ScoredSection[] = [];
   for (const filename of instructionFiles) {
-    sections.push(...(await readInstructionSections(join(dirPath, filename))));
+    sections.push(...(await readInstructionSections(join(dirPath, filename), warnings)));
   }
 
   return emitPrs(sections, { projectName: 'instructions' });
@@ -58,7 +62,11 @@ export async function importCommand(file: string, options: ImportCommandOptions)
   const inputStat = await stat(filepath).catch(() => null);
   if (inputStat?.isDirectory()) {
     try {
-      const prsContent = await importDirectory(filepath);
+      const warnings: string[] = [];
+      const prsContent = await importDirectory(filepath, warnings);
+      for (const warning of warnings) {
+        ConsoleOutput.warning(warning);
+      }
       if (options.dryRun) {
         console.log(prsContent);
         return;

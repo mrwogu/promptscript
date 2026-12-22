@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blockBodyToContent } from '@promptscript/core';
 import { parseCanonical } from '@promptscript/parser';
+import { importFile } from '../importer.js';
 import { importMultipleFiles } from '../multi-importer.js';
 import { githubParser } from '../parsers/github.js';
 
@@ -119,6 +120,33 @@ describe('instruction files and line endings', () => {
     });
 
     expect(Object.keys((guards as { properties: object }).properties)).toEqual([expected]);
+  });
+
+  it.each([
+    ['the frontmatter', 'description: Rules for the API\napplyTo: a', 'Rules for the API'],
+    ['the heading', 'description: ""\napplyTo: a', 'API'],
+  ])('takes the guard description from %s', async (_name, frontmatter, expected) => {
+    const guards = await guardsOf({
+      '.github/instructions/api.instructions.md': instruction(frontmatter),
+    });
+
+    expect(guards).toMatchObject({ properties: { api: { description: expected } } });
+  });
+
+  it.each([
+    ['another key', 'applyTo: a\nexcludeAgent: "code-review"', '"excludeAgent"'],
+    ['a description that is not text', 'applyTo: a\ndescription: [x]', '"description"'],
+  ])('warns about %s, with the file', async (_name, frontmatter, expected) => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(file, instruction(frontmatter));
+
+    const single = await importFile(file);
+    const multi = await importMultipleFiles([file], { projectName: 'test' });
+
+    for (const warnings of [single.warnings, multi.warnings]) {
+      expect(warnings).toEqual([expect.stringContaining(expected)]);
+      expect(warnings[0]).toContain(file);
+    }
   });
 
   it('reads headings of a file with CRLF line endings', async () => {

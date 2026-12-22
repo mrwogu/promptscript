@@ -160,4 +160,20 @@ describe('fresh import', () => {
     expect(imported).toContain('No frontmatter.');
     expect(imported).toContain('applyTo: ["**"]');
   });
+
+  it('warns about dropped frontmatter keys on a directory import', async () => {
+    await mkdir('rules', { recursive: true });
+    await writeFile(
+      'rules/api.instructions.md',
+      '---\napplyTo: a\nexcludeAgent: x\n---\n\nUse REST.\n'
+    );
+    const printed: string[] = [];
+    for (const method of ['log', 'error'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args) => printed.push(args.join(' ')));
+    }
+
+    await importCommand('rules', { dryRun: true });
+
+    expect(printed.join('\n')).toMatch(/api\.instructions\.md.*"excludeAgent"/);
+  });
 });

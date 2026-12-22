@@ -54,6 +54,9 @@ export async function importFile(
 
   const warnings: string[] = [];
   for (const section of sections) {
+    const dropped = (section.metadata?.['warnings'] as string[] | undefined) ?? [];
+    warnings.push(...dropped.map((warning) => `${filepath}: ${warning}`));
+
     if (section.confidence < 0.5) {
       warnings.push(
         `Low confidence for "${section.heading}" (${Math.round(section.confidence * 100)}%) — review suggested`
