@@ -285,10 +285,13 @@ describe('pullCommand', () => {
     expect(mockSucceed).toHaveBeenCalledWith('Pulled from registry');
   });
 
-  it('should not show the password of an HTTP registry URL', async () => {
+  it.each([
+    ['HTTP', { url: 'https://bot:dummy@registry.example.com' }],
+    ['Git', { git: { url: 'https://bot:dummy@registry.example.com/team/repo.git' } }],
+  ])('should not show the credentials of the %s registry URL', async (kind, registry) => {
     mockLoadConfig.mockResolvedValue({
       inherit: '@team/base',
-      registry: { url: 'https://bot:dummy@registry.example.com' },
+      registry,
       targets: [],
     });
     mockExists.mockResolvedValue(false);
@@ -306,9 +309,9 @@ describe('pullCommand', () => {
     await pullCommand({});
 
     expect(shown).toContainEqual(
-      expect.stringMatching(/^Connecting to HTTP registry: .*registry\.example\.com/)
+      expect.stringContaining(`Connecting to ${kind} registry: https://registry.example.com`)
     );
-    expect(shown.join('\n')).not.toContain('dummy');
+    expect(shown.join('\n')).not.toMatch(/bot|dummy/);
   });
 
   it('should set exitCode on error', async () => {
