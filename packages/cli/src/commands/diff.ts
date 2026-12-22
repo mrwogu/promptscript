@@ -13,7 +13,9 @@ import { resolvePrettierOptions } from '../prettier/loader.js';
 import {
   buildCompilationDiff,
   createCompilationDiffErrorReport,
+  getOutdatedChanges,
   getPlannedContent,
+  type CompilationDiffReport,
 } from '../utils/diff-report.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
@@ -299,8 +301,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       postFormat: config.formatting?.postFormat,
     });
 
-    if (isJsonFormat) {
-      const report = await buildCompilationDiff({
+    const check = options.check === true;
+    const buildReport = (): Promise<CompilationDiffReport> =>
+      buildCompilationDiff({
         projectRoot,
         outputRoot,
         entryPath,
@@ -317,7 +320,11 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
       });
+
+    if (isJsonFormat) {
+      const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
+      if (check && getOutdatedChanges(report).length > 0) process.exitCode = 1;
       return;
     }
 
@@ -336,13 +343,26 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       }
     }
 
-    if (!hasDiff) {
+    const outdated = check ? getOutdatedChanges(await buildReport()) : [];
+
+    if (!hasDiff && outdated.length === 0) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
 
     // Flush output through pager
     await pager.flush();
+
+    if (outdated.length > 0) {
+      for (const change of outdated) {
+        ConsoleOutput.muted(`${change.kind}: ${change.path}`);
+      }
+      const count = new Set(outdated.map((change) => change.path)).size;
+      ConsoleOutput.error(
+        `${count} generated file(s) out of date. Run prs compile to update them.`
+      );
+      process.exitCode = 1;
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isJsonFormat) {

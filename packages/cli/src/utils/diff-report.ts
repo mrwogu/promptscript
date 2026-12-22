@@ -409,6 +409,14 @@ export function createCompilationDiffErrorReport(
   );
 }
 
+/**
+ * The changes that make generated files out of date. An `unsupported` entry reports a target
+ * limit, which stays after every compile, so it does not count.
+ */
+export function getOutdatedChanges(report: CompilationDiffReport): CompilationDiffChange[] {
+  return report.changes.filter((change) => change.kind !== 'unsupported');
+}
+
 export async function buildCompilationDiff(
   options: BuildCompilationDiffOptions
 ): Promise<CompilationDiffReport> {

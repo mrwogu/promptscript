@@ -789,17 +789,18 @@ prs diff [options]
 
 **Options:**
 
-| Option                  | Description                       |
-| ----------------------- | --------------------------------- |
-| `-b, --build <name>`    | Show diff for named build profile |
-| `-t, --target <target>` | Show diff for specific target     |
-| `--format <format>`     | Output format (`text`, `json`)    |
-| `-a, --all`             | Show diff for all targets         |
-| `--full`                | Show full diff without truncation |
-| `--include-content`     | Include canonical content in JSON |
-| `--no-pager`            | Disable pager output              |
-| `--color`               | Force colored output              |
-| `--no-color`            | Disable colored output            |
+| Option                  | Description                               |
+| ----------------------- | ----------------------------------------- |
+| `-b, --build <name>`    | Show diff for named build profile         |
+| `-t, --target <target>` | Show diff for specific target             |
+| `--format <format>`     | Output format (`text`, `json`)            |
+| `-a, --all`             | Show diff for all targets                 |
+| `--full`                | Show full diff without truncation         |
+| `--include-content`     | Include canonical content in JSON         |
+| `--check`               | Exit 1 if a generated file is out of date |
+| `--no-pager`            | Disable pager output                      |
+| `--color`               | Force colored output                      |
+| `--no-color`            | Disable colored output                    |
 
 **Examples:**
 
@@ -818,6 +819,9 @@ prs diff --format json
 
 # Include canonical generated content in the report
 prs diff --format json --include-content
+
+# Fail a CI job when a generated file is out of date
+prs diff --check
 ```
 
 JSON reports use the versioned
@@ -826,8 +830,15 @@ each output change includes a deterministic `sha256-<hex>` hash after generation
 removed. Change entries include target, output path, source provenance, change kind, ownership,
 and target compatibility warnings. `unsupported` repeats unsupported entries from `changes` for
 direct automation. `success: false` with `errors` means compilation or report generation failed;
-`success: true` with `hasChanges: true` is a valid diff report. The command exits 1 for errors and
-0 for valid reports, including reports with changes.
+`success: true` with `hasChanges: true` is a valid diff report. Without `--check` the command exits 1
+for errors and 0 for valid reports, including reports with changes.
+
+With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
+differs (content or mode), should be removed, or is in the way and is not managed by PromptScript.
+`unsupported` entries do not count, because a compile does not clear them. The text output then lists
+each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
+differs. `--check` ignores generation markers, like the rest of `prs diff`. `prs compile --check`
+compares the bytes when `output.header` is `static` or `none`, and also checks `output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
