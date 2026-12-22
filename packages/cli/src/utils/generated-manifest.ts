@@ -187,9 +187,14 @@ export async function buildGeneratedManifest(
   tracked.forEach((output, index) => {
     const sha256 = hashes[index];
     if (sha256 === undefined) return;
+    // The bundled skill of the last run can be found on disk as a skill of a target.
+    // While its bytes are the same it stays the bundled one, so the manifest is stable.
+    const last = previous?.files[output.path];
+    const bundled = last?.target === 'promptscript' && last.sha256 === sha256;
+    const target = bundled ? last.target : output.target;
     files[output.path] = {
       sha256,
-      ...(output.target !== undefined ? { target: output.target } : {}),
+      ...(target !== undefined ? { target } : {}),
       ...(scope.build !== undefined ? { build: scope.build } : {}),
     };
   });

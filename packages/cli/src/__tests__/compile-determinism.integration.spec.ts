@@ -675,3 +675,26 @@ describe('compile --check and diff --check', () => {
     }
   );
 });
+
+describe('bundled skill with markers none', () => {
+  it('keeps the manifest after the second compile', async () => {
+    const directory = await project('output:\n  markers: none\n');
+    const config = join(directory, 'promptscript.yaml');
+    const text = await readFile(config, 'utf-8');
+    await writeFile(
+      config,
+      text
+        .replace('  - claude\n  - factory\n', '  - codex\n')
+        .replace('includePromptScriptSkill: false\n', '')
+    );
+    await compile(directory);
+    const manifest = join(directory, '.promptscript-generated.json');
+    const first = await readFile(manifest, 'utf-8');
+    expect(first).toContain('.agents/skills/promptscript/SKILL.md');
+
+    expect(await compile(directory, { check: true })).toBeUndefined();
+    await compile(directory);
+
+    expect(await readFile(manifest, 'utf-8')).toBe(first);
+  });
+});
