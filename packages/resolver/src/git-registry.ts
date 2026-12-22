@@ -23,7 +23,7 @@ import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
-import { parseVersionedPath, normalizeGitUrl } from './git-url-utils.js';
+import { parseVersionedPath, normalizeGitUrl, redactUrl, redactRepoUrl } from './git-url-utils.js';
 
 /** 24-hour TTL for cached tag lists */
 const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -141,6 +141,19 @@ export interface GitRegistryOptions {
 }
 
 /**
+ * A message without the credentials of the URLs it is about, such as Git's own
+ * error text. Each of them is removed exactly, then every other URL.
+ */
+function redactAbout(message: string, ...urls: string[]): string {
+  return redactUrl(
+    urls.reduce(
+      (text, url) => (url ? text.replaceAll(url, () => redactRepoUrl(url)) : text),
+      message
+    )
+  );
+}
+
+/**
  * Git clone error.
  */
 export class GitCloneError extends Error {
@@ -151,7 +164,8 @@ export class GitCloneError extends Error {
     public readonly url: string,
     cause?: Error
   ) {
-    super(message, { cause });
+    super(redactAbout(message, url), { cause });
+    this.url = redactRepoUrl(url);
     this.name = 'GitCloneError';
     this.cause = cause;
   }
@@ -168,7 +182,8 @@ export class GitAuthError extends Error {
     public readonly url: string,
     cause?: Error
   ) {
-    super(message, { cause });
+    super(redactAbout(message, url), { cause });
+    this.url = redactRepoUrl(url);
     this.name = 'GitAuthError';
     this.cause = cause;
   }
@@ -182,7 +197,8 @@ export class GitRefNotFoundError extends Error {
     public readonly ref: string,
     public readonly url: string
   ) {
-    super(`Git ref not found: ${ref} in ${url}`);
+    super(`Git ref not found: ${ref} in ${redactRepoUrl(url)}`);
+    this.url = redactRepoUrl(url);
     this.name = 'GitRefNotFoundError';
   }
 }
@@ -198,6 +214,60 @@ function useAbsoluteGit(options: Partial<SimpleGitOptions>): void {
   }
   options.binary = getGitCommand();
   options.unsafe = { ...options.unsafe, allowUnsafeCustomBinary: true };
+}
+
+/** Part of every error for a redirect that was not followed. */
+const REDIRECT_MARKER = 'answers with a redirect (HTTP ';
+
+function isRedirectError(error: unknown): error is Error {
+  return error instanceof Error && error.message.includes(REDIRECT_MARKER);
+}
+
+function isMissingRepository(error: unknown): boolean {
+  return error instanceof Error && /repository .* not found/i.test(error.message);
+}
+
+/**
+ * Whether Git failed because of missing or wrong credentials. Words with a slash
+ * are URLs and paths. They are left out, because a name or a port there can hold
+ * "403" or "authentication" too.
+ */
+function isAuthFailure(error: Error): boolean {
+  const message = error.message
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => !word.includes('/'))
+    .join(' ');
+  return (
+    message.includes('authentication') ||
+    message.includes('could not read from remote') ||
+    // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
+    message.includes('could not read username') ||
+    message.includes('could not read password') ||
+    // Azure DevOps: no such repository, or no access to it
+    message.includes('tf401019') ||
+    // Not the time in "after 403 ms"
+    /\b40[13]\b(?! ms)/.test(message)
+  );
+}
+
+/**
+ * The same HTTP URL with `.git`, or `undefined` when there is nothing to add.
+ * Without a path, ".git" would end up in the host name, which is another host.
+ */
+export function dotGitUrl(url: string): string | undefined {
+  let end = url.length;
+  while (url[end - 1] === '/') end--;
+  const path = url.slice(0, end);
+  const hasPath = /^https?:\/\/[^/?#]+\/[^?#]+$/i.test(path);
+  return !hasPath || path.endsWith('.git') ? undefined : `${path}.git`;
+}
+
+/** Tell that the fallback URL gave the content. */
+export function warnFallbackUsed(url: string, fallbackUrl: string): void {
+  console.warn(
+    `Warning: access to ${redactRepoUrl(url)} failed, using fallback ${redactRepoUrl(fallbackUrl)}.`
+  );
 }
 
 /**
@@ -283,6 +353,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
+      if (isRedirectError(error)) throw error;
       return false;
     }
   }
@@ -312,6 +383,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
+      if (isRedirectError(error)) throw error;
       return [];
     }
   }
@@ -456,7 +528,9 @@ export class GitRegistry implements Registry {
     const git = this.createGit();
     const cloneUrl = this.auth ? this.transportUrl : repoUrl;
     try {
-      await this.performClone(git, cloneUrl, targetDir, tag, sparsePath);
+      await this.atRemote(cloneUrl, (url) =>
+        this.performClone(git, url, targetDir, tag, sparsePath)
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -469,6 +543,7 @@ export class GitRegistry implements Registry {
         if (fallbackRepoUrl) {
           try {
             await this.performClone(git, fallbackRepoUrl, targetDir, tag, sparsePath);
+            warnFallbackUsed(repoUrl, fallbackRepoUrl);
             return;
           } catch (fallbackErr) {
             throw this.classifyFallbackCloneError(
@@ -480,10 +555,14 @@ export class GitRegistry implements Registry {
             );
           }
         }
-        throw new GitAuthError(`Authentication failed for ${repoUrl}`, repoUrl, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
+          repoUrl,
+          error
+        );
       }
       throw new GitCloneError(
-        `Failed to clone ${repoUrl} at ${tag ?? 'default branch'}: ${error.message}`,
+        `Failed to clone ${redactRepoUrl(repoUrl)} at ${tag ?? 'default branch'}: ${redactAbout(error.message, repoUrl)}`,
         repoUrl,
         error
       );
@@ -615,7 +694,9 @@ export class GitRegistry implements Registry {
     const git = this.createGit();
     let raw: string;
     try {
-      raw = await git.listRemote(['--tags', this.auth ? this.transportUrl : repoUrl]);
+      raw = await this.atRemote(this.auth ? this.transportUrl : repoUrl, (url) =>
+        git.listRemote(['--tags', url])
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -686,7 +767,9 @@ export class GitRegistry implements Registry {
     const git = this.createGit();
     const cloneUrl = this.auth ? this.transportUrl : repoUrl;
     try {
-      await this.performClone(git, cloneUrl, targetDir, ref, sparsePath);
+      await this.atRemote(cloneUrl, (url) =>
+        this.performClone(git, url, targetDir, ref, sparsePath)
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -695,6 +778,7 @@ export class GitRegistry implements Registry {
       if (this.isAccessError(error) && fallbackRepoUrl) {
         try {
           await this.performClone(git, fallbackRepoUrl, targetDir, ref, sparsePath);
+          warnFallbackUsed(repoUrl, fallbackRepoUrl);
           return;
         } catch (fallbackErr) {
           throw this.classifyFallbackCloneError(
@@ -710,10 +794,14 @@ export class GitRegistry implements Registry {
         throw new GitRefNotFoundError(ref, repoUrl);
       }
       if (this.isAuthError(error)) {
-        throw new GitAuthError(`Authentication failed for ${repoUrl}`, repoUrl, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
+          repoUrl,
+          error
+        );
       }
       throw new GitCloneError(
-        `Failed to sparse-clone ${repoUrl} at ${ref}: ${error.message}`,
+        `Failed to sparse-clone ${redactRepoUrl(repoUrl)} at ${ref}: ${redactAbout(error.message, repoUrl)}`,
         repoUrl,
         error
       );
@@ -737,13 +825,13 @@ export class GitRegistry implements Registry {
     }
     if (this.isAccessError(fbError)) {
       return new GitAuthError(
-        `Authentication failed for both ${repoUrl} and fallback ${fallbackRepoUrl}`,
+        `Authentication failed for both ${redactRepoUrl(repoUrl)} and fallback ${redactRepoUrl(fallbackRepoUrl)}`,
         fallbackRepoUrl,
         fbError
       );
     }
     return new GitCloneError(
-      `Failed to ${action} ${fallbackRepoUrl} at ${ref ?? 'default branch'}: ${fbError.message}`,
+      `Failed to ${action} ${redactRepoUrl(fallbackRepoUrl)} at ${ref ?? 'default branch'}: ${redactAbout(fbError.message, repoUrl, fallbackRepoUrl)}`,
       fallbackRepoUrl,
       fbError
     );
@@ -808,7 +896,9 @@ export class GitRegistry implements Registry {
 
     try {
       // Clone with shallow depth for efficiency
-      await git.clone(cloneUrl, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch']);
+      await this.atRemote(cloneUrl, (url) =>
+        git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch'])
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
 
@@ -821,7 +911,7 @@ export class GitRegistry implements Registry {
       if (this.isRefError(error)) {
         // Try cloning without branch specification and checkout afterward
         try {
-          await git.clone(cloneUrl, targetPath, ['--depth=1']);
+          await this.atRemote(cloneUrl, (url) => git.clone(url, targetPath, ['--depth=1']));
           const repoGit = this.createGit(targetPath);
           await repoGit.fetch(['origin', ref, '--depth=1']);
           await repoGit.checkout(ref);
@@ -834,7 +924,7 @@ export class GitRegistry implements Registry {
             throw new GitRefNotFoundError(ref, this.url);
           }
           throw new GitCloneError(
-            `Failed to clone repository: ${fetchError.message}`,
+            `Failed to clone repository: ${redactAbout(fetchError.message, this.url, this.transportUrl)}`,
             this.url,
             fetchError
           );
@@ -847,6 +937,7 @@ export class GitRegistry implements Registry {
         if (this.fallbackUrl) {
           try {
             await this.cloneWithUrl(this.fallbackUrl, targetPath, ref, git);
+            warnFallbackUsed(this.url, this.fallbackUrl);
             return;
           } catch (fallbackErr) {
             const fbError =
@@ -854,7 +945,7 @@ export class GitRegistry implements Registry {
             // If fallback also fails with auth error, throw combined message
             if (this.isAccessError(fbError)) {
               throw new GitAuthError(
-                `Authentication failed for both ${this.url} and fallback ${this.fallbackUrl}`,
+                `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(this.fallbackUrl)}`,
                 this.fallbackUrl,
                 fbError
               );
@@ -863,10 +954,18 @@ export class GitRegistry implements Registry {
             throw fbError;
           }
         }
-        throw new GitAuthError(`Authentication failed for ${this.url}`, this.url, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(this.url)}`,
+          this.url,
+          error
+        );
       }
 
-      throw new GitCloneError(`Failed to clone repository: ${error.message}`, this.url, error);
+      throw new GitCloneError(
+        `Failed to clone repository: ${redactAbout(error.message, this.url, this.transportUrl)}`,
+        this.url,
+        error
+      );
     }
   }
 
@@ -907,14 +1006,18 @@ export class GitRegistry implements Registry {
             throw new GitRefNotFoundError(ref, url);
           }
           throw new GitCloneError(
-            `Failed to clone repository: ${fetchError.message}`,
+            `Failed to clone repository: ${redactAbout(fetchError.message, url, this.transportUrl)}`,
             url,
             fetchError
           );
         }
         return;
       }
-      throw new GitCloneError(`Failed to clone repository: ${error.message}`, url, error);
+      throw new GitCloneError(
+        `Failed to clone repository: ${redactAbout(error.message, url, this.transportUrl)}`,
+        url,
+        error
+      );
     }
   }
 
@@ -1008,18 +1111,7 @@ export class GitRegistry implements Registry {
     // clone made from it, can be SSH. Git ignores the command over HTTPS.
     const sshKeyPath = this.auth?.type === 'ssh' ? this.auth.sshKeyPath : undefined;
 
-    const overrides: Record<string, string> = {};
-    if (token) {
-      const header = `http.${this.url}.extraHeader`;
-      const credentials = Buffer.from(`${token}:`).toString('base64');
-      overrides['GIT_CONFIG_COUNT'] = '2';
-      // The empty value drops the headers of the user's config for this URL, so
-      // that only one Authorization header is sent.
-      overrides['GIT_CONFIG_KEY_0'] = header;
-      overrides['GIT_CONFIG_VALUE_0'] = '';
-      overrides['GIT_CONFIG_KEY_1'] = header;
-      overrides['GIT_CONFIG_VALUE_1'] = `Authorization: Basic ${credentials}`;
-    }
+    const overrides: Record<string, string> = token ? this.tokenConfig(token) : {};
     if (sshKeyPath) {
       const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
       // IdentitiesOnly: otherwise ssh offers every agent key before this one.
@@ -1041,12 +1133,79 @@ export class GitRegistry implements Registry {
       allowUnsafeConfigEnvCount: Boolean(token),
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
+    if (token) {
+      // Else simple-git warns about the key of tokenConfig, and prints its URL
+      options.allowConfig = [...ALLOWED_CONFIG, 'http.*.followRedirects'];
+      options.errors = (error, result) => this.explainRedirect(result.stdErr) ?? error;
+    }
     useAbsoluteGit(options);
 
     const git = simpleGit(options);
     git.env(env);
 
     return git;
+  }
+
+  /**
+   * Git config, passed in the environment, that sends the token to the registry
+   * URL only. Redirects are off: Git would send the header to the new address.
+   */
+  private tokenConfig(token: string): Record<string, string> {
+    const credentials = Buffer.from(`${token}:`).toString('base64');
+    const header = `Authorization: Basic ${credentials}`;
+    // Git requests the transport URL, which can lack the ".git" of the normalized
+    // one. A plain http URL that normalizes to https keeps getting no header.
+    const written = /^https:\/\//i.test(this.transportUrl)
+      ? [this.url, this.transportUrl]
+      : [this.url];
+    // And the ".git" form, for the retry after a redirect
+    const urls = new Set([...written, ...written.map((url) => dotGitUrl(url) ?? url)]);
+    const entries = [...urls].flatMap((url): [string, string][] => [
+      // The empty value drops the headers of the user's config for this URL, so
+      // that only one Authorization header is sent.
+      [`http.${url}.extraHeader`, ''],
+      [`http.${url}.extraHeader`, header],
+      [`http.${url}.followRedirects`, 'false'],
+    ]);
+    const config: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
+    for (const [index, [key, value]] of entries.entries()) {
+      config[`GIT_CONFIG_KEY_${index}`] = key;
+      config[`GIT_CONFIG_VALUE_${index}`] = value;
+    }
+    return config;
+  }
+
+  /**
+   * Run a Git command against `url`. GitLab redirects a URL without `.git`, so a
+   * redirected one is tried once more with it, on the same host. Anything else
+   * fails with the redirect error.
+   */
+  private async atRemote<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
+    try {
+      return await run(url);
+    } catch (error) {
+      const retryUrl = dotGitUrl(url);
+      if (!retryUrl || !isRedirectError(error)) throw error;
+      try {
+        return await run(retryUrl);
+      } catch (retryError) {
+        if (isRedirectError(retryError) || isMissingRepository(retryError)) throw error;
+        throw retryError;
+      }
+    }
+  }
+
+  /** A clear error for a redirect that Git did not follow, else `undefined`. */
+  private explainRedirect(stdErr: Buffer[]): Buffer | undefined {
+    const status = /(?:returned error: |RPC failed; HTTP )(30[12378])\b/.exec(
+      Buffer.concat(stdErr).toString('utf-8')
+    )?.[1];
+    if (!status) return undefined;
+    return Buffer.from(
+      `The registry URL ${redactRepoUrl(this.transportUrl)} ${REDIRECT_MARKER}${status}). Redirects are not ` +
+        'followed, so that the token stays on this URL. Set the registry URL to the address ' +
+        'it redirects to.'
+    );
   }
 
   /**
@@ -1092,12 +1251,9 @@ export class GitRegistry implements Registry {
   private isAuthError(error: Error): boolean {
     const message = error.message.toLowerCase();
     return (
-      message.includes('authentication') ||
+      isAuthFailure(error) ||
       message.includes('permission denied') ||
-      message.includes('could not read from remote') ||
-      message.includes('invalid credentials') ||
-      message.includes('401') ||
-      message.includes('403')
+      message.includes('invalid credentials')
     );
   }
 
@@ -1345,7 +1501,7 @@ function createGitTimeoutError(url: string, timeout: number, cause: Error): GitC
     return cause;
   }
   return new GitCloneError(
-    `Git operation timed out after ${timeout}ms while contacting ${url}. ` +
+    `Git operation timed out after ${timeout}ms while contacting ${redactRepoUrl(url)}. ` +
       `Raise the limit with the 'timeout' field on the registry entry ` +
       `or the ${GIT_TIMEOUT_ENV_VAR} environment variable.`,
     url,
@@ -1410,30 +1566,24 @@ export async function validateRemoteAccess(
     };
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
-    const msg = error.message.toLowerCase();
 
     if (isGitTimeoutError(error)) {
       return {
         accessible: false,
-        error: `Timed out after ${timeout}ms while contacting ${repoUrl}. Check your network connection and VPN settings.`,
+        error: `Timed out after ${timeout}ms while contacting ${redactRepoUrl(repoUrl)}. Check your network connection and VPN settings.`,
       };
     }
 
-    if (
-      msg.includes('authentication') ||
-      msg.includes('could not read from remote') ||
-      msg.includes('403') ||
-      msg.includes('401')
-    ) {
+    if (isAuthFailure(error)) {
       return {
         accessible: false,
-        error: `Authentication failed for ${repoUrl}. If behind a firewall/VPN, configure a GitHub personal access token.`,
+        error: `Authentication failed for ${redactRepoUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
       };
     }
 
     return {
       accessible: false,
-      error: `Failed to reach ${repoUrl}: ${error.message}. Check your network connection and VPN settings.`,
+      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
     };
   }
 }
