@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, BlockContent, Program, Value } from '@promptscript/core';
 import { createBlockBody } from '@promptscript/core';
+import { listItem } from '../list-item.js';
 import { createAstBuilders } from './ast-builders.js';
 import { renderTarget, TARGET_CASES } from './render-targets.js';
 
@@ -178,5 +179,24 @@ describe('list values', () => {
     );
 
     expect(output).toContain('- format: FMT_MARKER');
+  });
+});
+
+describe('a white space line in a list value', () => {
+  const code = "```python\ns = '''\n  \n\n'''\n```";
+
+  it.each(['claude', 'cursor', 'github', 'factory', 'antigravity'])(
+    '%s keeps it in code',
+    (name) => {
+      const ast = program(block('standards', { api: { usage: text(code) } }));
+
+      const output = renderTarget(name, ast, {});
+
+      expect(output).toContain("  s = '''\n    \n\n  '''\n");
+    }
+  );
+
+  it('is empty outside code', () => {
+    expect(listItem('a\n  \nb')).toBe('- a\n\n  b');
   });
 });

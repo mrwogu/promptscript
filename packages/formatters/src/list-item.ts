@@ -1,3 +1,5 @@
+import { createFenceTracker } from './code-fences.js';
+
 /** Whether the text is a fence run with no backtick behind it. */
 function isFenceLine(text: string): boolean {
   const run = /^(?:`{3,}|~{3,})/.exec(text)?.[0];
@@ -18,13 +20,19 @@ function splitLabelledFence(line: string): [string, ...string[]] {
 /**
  * One list entry. Continuation lines are indented by the marker width, so a
  * multi-line value stays inside its item. A fence after a label moves to its
- * own line, where it opens a code block.
+ * own line, where it opens a code block. White space alone on a line is kept
+ * in code only.
  */
 export function listItem(item: string, marker = '-'): string {
   const [first = '', ...rest] = item.split('\n');
   const [head, ...fence] = splitLabelledFence(first);
   const pad = ' '.repeat(marker.length + 1);
-  const tail = [...fence, ...rest].map((line) => (line.trim() ? `${pad}${line}` : ''));
+  const track = createFenceTracker();
+  track(head);
+  const tail = [...fence, ...rest].map((line) => {
+    const isCode = track(line) === 'code';
+    return line.trim() || (isCode && line) ? `${pad}${line}` : '';
+  });
   return [`${marker} ${head}`, ...tail].join('\n');
 }
 
