@@ -4,7 +4,7 @@ import type { CompileResult } from '@promptscript/browser-compiler';
 import { TARGET_DEFINITIONS, isPromptTarget } from '@promptscript/core';
 import type { KnownTarget } from '@promptscript/core';
 import { EXAMPLES } from '../components/ExampleGallery';
-import { usePlaygroundStore, selectOutputsForFormatter } from '../store';
+import { usePlaygroundStore, selectOutputsForFormatter, findReplacedOutputs } from '../store';
 import { primary, showPlanned } from './planned-result';
 
 function pathsFor(formatter: KnownTarget): string[] {
@@ -110,6 +110,55 @@ describe('Output tabs show what a formatter emitted', () => {
     ]);
 
     expect(pathsFor('grok')).toEqual(['CLAUDE.md', '.grok/a.json']);
+  });
+});
+
+function replacedFor(formatter: KnownTarget): ReturnType<typeof findReplacedOutputs> {
+  return findReplacedOutputs(usePlaygroundStore.getState(), formatter);
+}
+
+describe('Output tabs report files another target replaced', () => {
+  beforeEach(() => {
+    usePlaygroundStore.getState().setCompileResult(null);
+  });
+
+  it('reports the winner to every target that shared the replaced file', () => {
+    showPlanned([
+      primary('aider', 'AGENTS.md', 'same'),
+      primary('zed', 'AGENTS.md', 'same'),
+      primary('grok', 'AGENTS.md', 'different'),
+    ]);
+
+    expect(replacedFor('aider')).toEqual([{ path: 'AGENTS.md', owner: 'grok' }]);
+    expect(replacedFor('zed')).toEqual([{ path: 'AGENTS.md', owner: 'grok' }]);
+    expect(replacedFor('grok')).toEqual([]);
+  });
+
+  it('reports a resource file that lost to an earlier file', () => {
+    showPlanned([
+      primary('claude', 'CLAUDE.md', 'claude'),
+      primary('grok', 'AGENTS.md', 'grok', ['CLAUDE.md']),
+    ]);
+
+    expect(replacedFor('grok')).toEqual([{ path: 'CLAUDE.md', owner: 'claude' }]);
+    expect(replacedFor('claude')).toEqual([]);
+  });
+
+  it('reports nothing for identical content', () => {
+    showPlanned([primary('aider', 'AGENTS.md', 'same'), primary('zed', 'AGENTS.md', 'same')]);
+
+    expect(replacedFor('aider')).toEqual([]);
+    expect(replacedFor('zed')).toEqual([]);
+  });
+
+  it('matches paths that differ in case only', () => {
+    showPlanned([primary('aider', 'agents.md', 'one'), primary('grok', 'AGENTS.md', 'two')]);
+
+    expect(replacedFor('aider')).toEqual([{ path: 'AGENTS.md', owner: 'grok' }]);
+  });
+
+  it('reports nothing without a compile result', () => {
+    expect(replacedFor('aider')).toEqual([]);
   });
 });
 

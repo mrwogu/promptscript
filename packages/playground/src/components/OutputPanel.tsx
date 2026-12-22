@@ -5,6 +5,8 @@ import {
   selectOutputsForFormatter,
   selectEnabledTargets,
   selectWarnings,
+  findReplacedOutputs,
+  type ReplacedOutput,
 } from '../store';
 import { TARGET_DEFINITIONS, type KnownTarget } from '@promptscript/core';
 import { TARGET_LABELS } from '../utils/target-labels';
@@ -174,6 +176,23 @@ function WarningPanel({ warnings }: { warnings: CompileWarning[] }) {
   );
 }
 
+function ReplacedNote({ replaced }: Readonly<{ replaced: ReplacedOutput[] }>) {
+  return (
+    <div
+      role="note"
+      className="max-h-32 overflow-auto flex-shrink-0 px-3 py-2 text-xs text-gray-300 border-b border-ps-border bg-ps-bg"
+    >
+      {replaced.map(({ path, owner }) => (
+        <div key={path}>
+          <code className="text-yellow-400">{path}</code> is written by {TARGET_LABELS[owner]} with
+          different content, so the version of this target is not in the output.
+        </div>
+      ))}
+      <div className="text-gray-500">See the PS4001 warnings.</div>
+    </div>
+  );
+}
+
 function ErrorList({ errors, className }: Readonly<{ errors: CompileError[]; className: string }>) {
   return (
     <div className={className}>
@@ -209,6 +228,11 @@ export function OutputPanel() {
 
   const outputs = usePlaygroundStore(
     useShallow((state) => selectOutputsForFormatter(state, activeFormatter))
+  );
+
+  const replaced = useMemo(
+    () => findReplacedOutputs({ compileResult }, activeFormatter),
+    [compileResult, activeFormatter]
   );
 
   // Track active output file index per formatter
@@ -323,7 +347,7 @@ export function OutputPanel() {
         </div>
       </div>
     );
-  } else {
+  } else if (replaced.length === 0) {
     content = (
       <div className="flex items-center justify-center h-full text-gray-500">
         No output available
@@ -361,6 +385,8 @@ export function OutputPanel() {
       </div>
 
       {!isCompiling && warnings.length > 0 && <WarningPanel warnings={warnings} />}
+
+      {!isCompiling && replaced.length > 0 && <ReplacedNote replaced={replaced} />}
 
       {/* Output content */}
       <div className="flex-1 flex flex-col overflow-hidden bg-ps-surface">{content}</div>

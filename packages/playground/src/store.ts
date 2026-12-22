@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { CompileResult, CompileError, CompileWarning } from '@promptscript/browser-compiler';
 import type { FormatterOutput } from '@promptscript/formatters';
 import type { KnownTarget } from '@promptscript/core';
-import { TARGET_DEFINITIONS, normalizeOutputCollisionKey } from '@promptscript/core';
+import { TARGET_DEFINITIONS, isKnownTarget, normalizeOutputCollisionKey } from '@promptscript/core';
 
 /**
  * Target/formatter name.
@@ -396,7 +396,7 @@ export const selectFilesAsMap = (state: PlaygroundState) => {
  * Which file belongs to which formatter comes from the compile result only.
  */
 export const selectOutputsForFormatter = (
-  state: PlaygroundState,
+  state: Pick<PlaygroundState, 'compileResult'>,
   formatter: FormatterName
 ): FormatterOutput[] => {
   if (!state.compileResult?.outputs) return [];
@@ -460,6 +460,45 @@ export const selectOutputsForFormatter = (
 
   return results;
 };
+
+/** A file the formatter emitted, but another target wrote different content to. */
+export interface ReplacedOutput {
+  path: string;
+  owner: KnownTarget;
+}
+
+/**
+ * Find the files a formatter emitted that are missing from its output because
+ * another target owns the path. Returns new objects on every call, so do not
+ * pass it to a `useShallow` store selector.
+ */
+export function findReplacedOutputs(
+  state: Pick<PlaygroundState, 'compileResult'>,
+  formatter: KnownTarget
+): ReplacedOutput[] {
+  const owners = state.compileResult?.outputOwners;
+  if (!owners) return [];
+
+  const emitted = new Set(
+    (state.compileResult?.outputPlan?.collisions ?? [])
+      .filter(
+        (collision) =>
+          collision.existingOwner === formatter || collision.incomingOwner === formatter
+      )
+      .map((collision) => normalizeOutputCollisionKey(collision.path))
+  );
+  for (const output of selectOutputsForFormatter(state, formatter)) {
+    emitted.delete(normalizeOutputCollisionKey(output.path));
+  }
+
+  const replaced: ReplacedOutput[] = [];
+  for (const [path, owner] of owners) {
+    if (!emitted.has(normalizeOutputCollisionKey(path))) continue;
+    if (owner !== formatter && isKnownTarget(owner)) replaced.push({ path, owner });
+  }
+  replaced.sort((a, b) => a.path.localeCompare(b.path));
+  return replaced;
+}
 
 /**
  * Get single output for a formatter (legacy selector for compatibility).
