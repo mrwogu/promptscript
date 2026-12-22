@@ -77,9 +77,13 @@ function replacesQuotes(blockName: string, contents: string[]): boolean {
   return isText && contents.some((content) => content.includes('"""'));
 }
 
+/** Keys of `@guards` that the formatters read as settings, not as a named entry. */
+const RESERVED_GUARD_NAMES = new Set(['globs', 'glob', 'files', 'activation']);
+
 /** The parser refuses `__proto__` as a key, and an empty name says nothing. */
 function guardName(name: string): string {
   if (name === '__proto__') return 'proto';
+  if (RESERVED_GUARD_NAMES.has(name)) return `${name}-rules`;
   return name || 'rules';
 }
 

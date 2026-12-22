@@ -130,6 +130,8 @@ describe('instruction files and line endings', () => {
   it.each([
     ['__proto__', 'proto'],
     ['', 'rules'],
+    ['globs', 'globs-rules'],
+    ['activation', 'activation-rules'],
   ])('gives a file named "%s" another guard name', async (name, expected) => {
     const guards = await guardsOf({
       [`.github/instructions/${name}.instructions.md`]: instruction('applyTo: a'),

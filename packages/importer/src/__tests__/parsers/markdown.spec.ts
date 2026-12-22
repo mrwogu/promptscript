@@ -157,6 +157,12 @@ describe('parseMarkdownSections containers', () => {
 
   it.each([
     ['a fence in a list item that ends', '- ~~~md\n  example\n\n## Next'],
+    [
+      'an unindented fence that holds a shorter one',
+      '- ````md\n# example\n```\n# example\n```\n````\n\n## Next',
+    ],
+    ['an ended list fence before a closer that is code', '- ~~~\n  code\n\n## Next\n      ~~~'],
+    ['an ended list fence before another one', '- ```md\n  a\n\n## Next\n\n- ```\n  b\n  ```'],
     ['a fence under a list item that ends', '- Run:\n\n  ```sh\n  make\n## Next'],
     ['a comment in a list item that ends', '- <!-- off\n## Next'],
     ['a terminator in backticks', '<!-- `-->`\n## Next'],

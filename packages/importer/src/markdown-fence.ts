@@ -63,6 +63,17 @@ function openedComment(
   return endsLater ? { marker: COMMENT_START, column: 0 } : null;
 }
 
+/** A closer has only marker characters, and is not indented like code. */
+function closesFence(block: OpenBlock, line: string): boolean {
+  const text = line.trim();
+  const indent = indentOf(line);
+  return (
+    (indent - block.column < CODE_INDENT || indent <= (block.indent ?? 0)) &&
+    text.startsWith(block.marker) &&
+    text.replaceAll(block.marker.charAt(0), '') === ''
+  );
+}
+
 /** The block after a line that continues it. */
 function continued(block: OpenBlock, line: string, endsLater: boolean): OpenBlock | null {
   if (block.marker === COMMENT_START) {
@@ -70,13 +81,7 @@ function continued(block: OpenBlock, line: string, endsLater: boolean): OpenBloc
     if (end < 0) return block;
     return openedComment(line, end + COMMENT_END.length, block.column, endsLater);
   }
-  const text = line.trim();
-  const indent = indentOf(line);
-  const closes =
-    (indent - block.column < CODE_INDENT || indent <= (block.indent ?? 0)) &&
-    text.startsWith(block.marker) &&
-    text.replaceAll(block.marker.charAt(0), '') === '';
-  return closes ? null : block;
+  return closesFence(block, line) ? null : block;
 }
 
 /** For each line, whether a `-->` follows before the paragraph ends. */
@@ -110,11 +115,14 @@ function markerEnd(indent: number, marker: string): number {
 function closerFollows(lines: string[], from: number, block: OpenBlock): boolean {
   let blank = false;
   for (let index = from; index < lines.length; index++) {
-    const text = lines[index]!.trim();
+    const line = lines[index]!;
+    const text = line.trim();
     blank ||= text === '';
-    if (!FENCE_LIKE.test(text.replace(LIST_MARKER, ''))) continue;
-    const closes = text.startsWith(block.marker) && text.replaceAll(block.marker[0]!, '') === '';
-    return closes && (!blank || indentOf(lines[index]!) >= block.column);
+    if (closesFence(block, line)) return !blank || indentOf(line) >= block.column;
+    // Shorter or other markers are code. The same marker with more text opens a new fence.
+    const rest = text.replace(LIST_MARKER, '');
+    const isBare = rest.replaceAll(block.marker.charAt(0), '') === '';
+    if (rest.startsWith(block.marker) && (rest !== text || !isBare)) return false;
   }
   return false;
 }
