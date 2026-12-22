@@ -3,6 +3,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import type { CompileResult, CompileWarning } from '@promptscript/browser-compiler';
 import { OutputPanel } from '../OutputPanel';
 import { usePlaygroundStore } from '../../store';
+import { primary, showPlanned } from '../../__tests__/planned-result';
 
 function buildResult(warnings: CompileWarning[]): CompileResult {
   return {
@@ -137,6 +138,23 @@ describe('OutputPanel target tabs', () => {
     expect(screen.getByRole('tab', { name: /Aider/ })).toBeInTheDocument();
   });
 
+  it('labels a tab with the catalog display name', () => {
+    arrange('claude', {});
+
+    render(<OutputPanel />);
+
+    expect(screen.getByRole('tab', { name: /Claude Code/ })).toBeInTheDocument();
+  });
+
+  it('shows the tab icon, or a bullet for a target without one', () => {
+    arrange('aider');
+
+    render(<OutputPanel />);
+
+    expect(screen.getByRole('tab', { name: /Claude Code/ })).toHaveTextContent('🤖');
+    expect(screen.getByRole('tab', { name: /Aider/ })).toHaveTextContent('•');
+  });
+
   it('switches the active formatter when a tab is clicked', () => {
     arrange('aider');
     act(() => usePlaygroundStore.setState({ activeFormatter: 'claude' }));
@@ -194,5 +212,80 @@ describe('OutputPanel failed compiles', () => {
 
     expect(screen.getByText(/all broke/)).toBeInTheDocument();
     expect(screen.queryByText('# CLAUDE.md')).toBeNull();
+  });
+});
+
+/** Make aider the active tab and let grok replace its AGENTS.md. */
+function replacedByGrok(aiderExtras: string[] = []): void {
+  arrange('aider');
+  act(() =>
+    showPlanned([
+      primary('aider', 'AGENTS.md', 'aider text', aiderExtras),
+      primary('grok', 'AGENTS.md', 'grok text'),
+    ])
+  );
+}
+
+describe('OutputPanel replaced files', () => {
+  afterEach(() => {
+    act(() => {
+      usePlaygroundStore.getState().setTargetEnabled('aider', false);
+    });
+  });
+
+  it('explains an empty tab instead of saying there is no output', () => {
+    replacedByGrok();
+
+    render(<OutputPanel />);
+
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent('AGENTS.md in the output comes from Grok Build.');
+    expect(note).toHaveTextContent('Targets that write this file do not agree on its content.');
+    expect(note).toHaveTextContent('See the PS4001 warnings.');
+    expect(screen.queryByText('No output available')).toBeNull();
+  });
+
+  it('does not claim different content when the last writer matches this target', () => {
+    arrange('aider');
+    act(() =>
+      showPlanned([
+        primary('aider', 'AGENTS.md', 'same'),
+        primary('grok', 'AGENTS.md', 'different'),
+        primary('zed', 'AGENTS.md', 'same'),
+      ])
+    );
+
+    render(<OutputPanel />);
+
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent('AGENTS.md in the output comes from Zed.');
+    expect(note).not.toHaveTextContent('different content');
+    expect(note).not.toHaveTextContent('version of this target');
+  });
+
+  it('shows the note next to the files the target still has', () => {
+    replacedByGrok(['.aider/conventions.md']);
+
+    render(<OutputPanel />);
+
+    expect(screen.getByRole('note')).toHaveTextContent('AGENTS.md');
+    expect(screen.getByText('.aider/conventions.md', { selector: 'span' })).toBeInTheDocument();
+  });
+
+  it('hides the note while a compilation is running', () => {
+    replacedByGrok();
+    act(() => usePlaygroundStore.setState({ isCompiling: true }));
+
+    render(<OutputPanel />);
+
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('shows no note when nothing was replaced', () => {
+    arrange('claude', {});
+
+    render(<OutputPanel />);
+
+    expect(screen.queryByRole('note')).toBeNull();
   });
 });

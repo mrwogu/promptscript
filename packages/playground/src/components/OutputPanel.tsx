@@ -5,54 +5,55 @@ import {
   selectOutputsForFormatter,
   selectEnabledTargets,
   selectWarnings,
+  findReplacedOutputs,
+  type ReplacedOutput,
 } from '../store';
 import { TARGET_DEFINITIONS, type KnownTarget } from '@promptscript/core';
-import { TARGET_LABELS } from '../utils/target-labels';
 import type { CompileError, CompileWarning } from '@promptscript/browser-compiler';
 
-/** Tab labels and icons. A target without an entry shows its catalog name. */
-const TAB_DISPLAY: Partial<Record<KnownTarget, { label: string; icon: string }>> = {
-  github: { label: 'GitHub', icon: '🐙' },
-  claude: { label: 'Claude', icon: '🤖' },
-  cursor: { label: 'Cursor', icon: '↗' },
-  antigravity: { label: 'Antigravity', icon: '🚀' },
-  factory: { label: 'Factory', icon: '🏭' },
-  opencode: { label: 'OpenCode', icon: '💻' },
-  gemini: { label: 'Gemini', icon: '♊' },
-  windsurf: { label: 'Windsurf', icon: '🏄' },
-  cline: { label: 'Cline', icon: '⌨' },
-  roo: { label: 'Roo Code', icon: '🦘' },
-  codex: { label: 'Codex', icon: '📜' },
-  continue: { label: 'Continue', icon: '▶' },
-  augment: { label: 'Augment', icon: '➕' },
-  goose: { label: 'Goose', icon: '🪿' },
-  kilo: { label: 'Kilo Code', icon: '⚖' },
-  amp: { label: 'Amp', icon: '⚡' },
-  trae: { label: 'Trae', icon: '🌲' },
-  junie: { label: 'Junie', icon: '🌸' },
-  kiro: { label: 'Kiro CLI', icon: '🔮' },
-  cortex: { label: 'Cortex Code', icon: '🧠' },
-  crush: { label: 'Crush', icon: '💎' },
-  'command-code': { label: 'Command Code', icon: '⌘' },
-  kode: { label: 'Kode', icon: '🔷' },
-  mcpjam: { label: 'MCPJam', icon: '🎵' },
-  'mistral-vibe': { label: 'Mistral Vibe', icon: '🌊' },
-  mux: { label: 'Mux', icon: '🔀' },
-  openhands: { label: 'OpenHands', icon: '🤲' },
-  pi: { label: 'Pi', icon: '🥧' },
-  qoder: { label: 'Qoder', icon: '🔢' },
-  'qwen-code': { label: 'Qwen Code', icon: '🐦' },
-  zencoder: { label: 'Zencoder', icon: '🧘' },
-  neovate: { label: 'Neovate', icon: '✨' },
-  pochi: { label: 'Pochi', icon: '🐕' },
-  adal: { label: 'AdaL', icon: '🔬' },
-  iflow: { label: 'iFlow CLI', icon: '🌀' },
-  openclaw: { label: 'OpenClaw', icon: '🦀' },
-  codebuddy: { label: 'CodeBuddy', icon: '👥' },
-  hermes: { label: 'Hermes Agent', icon: 'H' },
-  'gitlab-duo': { label: 'GitLab Duo', icon: '🦊' },
-  bundle: { label: 'Bundle', icon: '📦' },
-  'prompt-text': { label: 'Prompt text', icon: '📝' },
+/** Tab icons. A target without an entry shows a bullet. */
+const TAB_DISPLAY: Partial<Record<KnownTarget, { icon: string }>> = {
+  github: { icon: '🐙' },
+  claude: { icon: '🤖' },
+  cursor: { icon: '↗' },
+  antigravity: { icon: '🚀' },
+  factory: { icon: '🏭' },
+  opencode: { icon: '💻' },
+  gemini: { icon: '♊' },
+  windsurf: { icon: '🏄' },
+  cline: { icon: '⌨' },
+  roo: { icon: '🦘' },
+  codex: { icon: '📜' },
+  continue: { icon: '▶' },
+  augment: { icon: '➕' },
+  goose: { icon: '🪿' },
+  kilo: { icon: '⚖' },
+  amp: { icon: '⚡' },
+  trae: { icon: '🌲' },
+  junie: { icon: '🌸' },
+  kiro: { icon: '🔮' },
+  cortex: { icon: '🧠' },
+  crush: { icon: '💎' },
+  'command-code': { icon: '⌘' },
+  kode: { icon: '🔷' },
+  mcpjam: { icon: '🎵' },
+  'mistral-vibe': { icon: '🌊' },
+  mux: { icon: '🔀' },
+  openhands: { icon: '🤲' },
+  pi: { icon: '🥧' },
+  qoder: { icon: '🔢' },
+  'qwen-code': { icon: '🐦' },
+  zencoder: { icon: '🧘' },
+  neovate: { icon: '✨' },
+  pochi: { icon: '🐕' },
+  adal: { icon: '🔬' },
+  iflow: { icon: '🌀' },
+  openclaw: { icon: '🦀' },
+  codebuddy: { icon: '👥' },
+  hermes: { icon: 'H' },
+  'gitlab-duo': { icon: '🦊' },
+  bundle: { icon: '📦' },
+  'prompt-text': { icon: '📝' },
 };
 
 const TAB_TARGETS = Object.keys(TARGET_DEFINITIONS) as KnownTarget[];
@@ -174,6 +175,24 @@ function WarningPanel({ warnings }: { warnings: CompileWarning[] }) {
   );
 }
 
+function ReplacedNote({ replaced }: Readonly<{ replaced: ReplacedOutput[] }>) {
+  return (
+    <div
+      role="note"
+      className="max-h-32 overflow-auto flex-shrink-0 px-3 py-2 text-xs text-gray-300 border-b border-ps-border bg-ps-bg"
+    >
+      {replaced.map(({ path, owner }) => (
+        <div key={path}>
+          <code className="text-yellow-400">{path}</code> in the output comes from{' '}
+          {TARGET_DEFINITIONS[owner].displayName}. Targets that write this file do not agree on its
+          content.
+        </div>
+      ))}
+      <div className="text-gray-400">See the PS4001 warnings.</div>
+    </div>
+  );
+}
+
 function ErrorList({ errors, className }: Readonly<{ errors: CompileError[]; className: string }>) {
   return (
     <div className={className}>
@@ -209,6 +228,11 @@ export function OutputPanel() {
 
   const outputs = usePlaygroundStore(
     useShallow((state) => selectOutputsForFormatter(state, activeFormatter))
+  );
+
+  const replaced = useMemo(
+    () => findReplacedOutputs({ compileResult }, activeFormatter),
+    [compileResult, activeFormatter]
   );
 
   // Track active output file index per formatter
@@ -323,7 +347,7 @@ export function OutputPanel() {
         </div>
       </div>
     );
-  } else {
+  } else if (replaced.length === 0) {
     content = (
       <div className="flex items-center justify-center h-full text-gray-500">
         No output available
@@ -341,7 +365,6 @@ export function OutputPanel() {
       >
         {TAB_TARGETS.filter((name) => enabledTargets.includes(name)).map((name) => {
           const isActive = activeFormatter === name;
-          const display = TAB_DISPLAY[name];
 
           return (
             <button
@@ -353,14 +376,16 @@ export function OutputPanel() {
                 isActive ? 'tab-active text-white' : 'tab-inactive text-gray-400'
               }`}
             >
-              <span>{display?.icon ?? '•'}</span>
-              <span>{display?.label ?? TARGET_LABELS[name]}</span>
+              <span>{TAB_DISPLAY[name]?.icon ?? '•'}</span>
+              <span>{TARGET_DEFINITIONS[name].displayName}</span>
             </button>
           );
         })}
       </div>
 
       {!isCompiling && warnings.length > 0 && <WarningPanel warnings={warnings} />}
+
+      {!isCompiling && replaced.length > 0 && <ReplacedNote replaced={replaced} />}
 
       {/* Output content */}
       <div className="flex-1 flex flex-col overflow-hidden bg-ps-surface">{content}</div>

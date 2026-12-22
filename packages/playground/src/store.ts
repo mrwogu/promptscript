@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { CompileResult, CompileError, CompileWarning } from '@promptscript/browser-compiler';
 import type { FormatterOutput } from '@promptscript/formatters';
 import type { KnownTarget } from '@promptscript/core';
-import { TARGET_DEFINITIONS, normalizeOutputCollisionKey } from '@promptscript/core';
+import { TARGET_DEFINITIONS, isKnownTarget, normalizeOutputCollisionKey } from '@promptscript/core';
 
 /**
  * Target/formatter name.
@@ -393,116 +393,16 @@ export const selectFilesAsMap = (state: PlaygroundState) => {
 /**
  * Get all output files for a formatter.
  * Each formatter can produce multiple files (main + additional).
+ * Which file belongs to which formatter comes from the compile result only.
  */
 export const selectOutputsForFormatter = (
-  state: PlaygroundState,
+  state: Pick<PlaygroundState, 'compileResult'>,
   formatter: FormatterName
 ): FormatterOutput[] => {
   if (!state.compileResult?.outputs) return [];
 
-  const outputMap = state.compileResult.outputs;
-  const results: FormatterOutput[] = [];
-
-  // Patterns to identify which formatter produced each file
-  const formatterPatterns: Record<FormatterName, RegExp[]> = {
-    claude: [
-      /CLAUDE\.md$/,
-      /\.claude\/rules\/.*\.md$/,
-      /\.claude\/skills\/.*\.md$/,
-      /\.claude\/memories\/.*\.md$/,
-      /\.claude\/settings\.json$/,
-    ],
-    github: [
-      /\.github\/copilot-instructions\.md$/,
-      /copilot-instructions\.md$/,
-      /\.github\/instructions\/.*\.instructions\.md$/,
-      /\.github\/prompts\/.*\.prompt\.md$/,
-      /\.github\/skills\/.*\/SKILL\.md$/,
-      /\.github\/agents\/.*\.md$/,
-      /\.github\/hooks\/.*\.json$/,
-      /^AGENTS\.md$/,
-    ],
-    cursor: [/\.cursor\/rules\/.*\.mdc$/, /\.cursorrules$/, /\.cursor\/hooks\.json$/],
-    antigravity: [/\.agent\/rules\/.*\.md$/, /\.agent\/workflows\/.*\.md$/],
-    factory: [
-      /^AGENTS\.md$/,
-      /\.factory\/rules\/.*\.md$/,
-      /\.factory\/skills\/.*\/SKILL\.md$/,
-      /\.factory\/droids\/.*\.md$/,
-      /\.factory\/hooks\.json$/,
-    ],
-    opencode: [
-      /^OPENCODE\.md$/,
-      /\.opencode\/commands\/.*\.md$/,
-      /\.opencode\/skills\/.*\/SKILL\.md$/,
-      /\.opencode\/agents\/.*\.md$/,
-      /^\.opencode\/plugins\/.*\.ts$/,
-    ],
-    gemini: [
-      /^GEMINI\.md$/,
-      /\.gemini\/commands\/.*\.toml$/,
-      /\.gemini\/skills\/.*\/skill\.md$/,
-      /\.gemini\/settings\.json$/,
-    ],
-    windsurf: [
-      /^\.windsurf\/rules\/.*\.md$/,
-      /^\.windsurf\/skills\/.*\.md$/,
-      /^\.windsurf\/hooks\.json$/,
-    ],
-    cline: [/^\.clinerules$/, /^\.agents\/skills\/.*\.md$/],
-    roo: [/^\.roorules$/, /^\.roo\/skills\/.*\.md$/],
-    codex: [/^AGENTS\.md$/, /^\.agents\/skills\/.*\.md$/, /^\.codex\/hooks\.json$/],
-    continue: [/^\.continue\/rules\/.*\.md$/, /^\.continue\/skills\/.*\.md$/],
-    augment: [/^\.augment\/rules\/.*\.md$/, /^\.augment\/skills\/.*\.md$/],
-    goose: [/^\.goose\/rules\/.*\.md$/, /^\.goose\/skills\/.*\.md$/],
-    kilo: [/^\.kilocode\/rules\/.*\.md$/, /^\.kilocode\/skills\/.*\.md$/],
-    amp: [/^AGENTS\.md$/, /^\.agents\/skills\/.*\.md$/],
-    trae: [/^\.trae\/rules\/.*\.md$/, /^\.trae\/skills\/.*\.md$/],
-    junie: [/^\.junie\/rules\/.*\.md$/, /^\.junie\/skills\/.*\.md$/],
-    kiro: [/^\.kiro\/rules\/.*\.md$/, /^\.kiro\/skills\/.*\.md$/],
-    cortex: [/^\.cortex\/rules\/.*\.md$/, /^\.cortex\/skills\/.*\.md$/],
-    crush: [/^\.crush\/rules\/.*\.md$/, /^\.crush\/skills\/.*\.md$/],
-    'command-code': [/^\.commandcode\/rules\/.*\.md$/, /^\.commandcode\/skills\/.*\.md$/],
-    kode: [/^\.kode\/rules\/.*\.md$/, /^\.kode\/skills\/.*\.md$/],
-    mcpjam: [/^\.mcpjam\/rules\/.*\.md$/, /^\.mcpjam\/skills\/.*\.md$/],
-    'mistral-vibe': [/^\.vibe\/rules\/.*\.md$/, /^\.vibe\/skills\/.*\.md$/],
-    mux: [/^\.mux\/rules\/.*\.md$/, /^\.mux\/skills\/.*\.md$/],
-    openhands: [/^\.openhands\/rules\/.*\.md$/, /^\.openhands\/skills\/.*\.md$/],
-    pi: [/^\.pi\/rules\/.*\.md$/, /^\.pi\/skills\/.*\.md$/],
-    qoder: [/^\.qoder\/rules\/.*\.md$/, /^\.qoder\/skills\/.*\.md$/],
-    'qwen-code': [/^\.qwen\/rules\/.*\.md$/, /^\.qwen\/skills\/.*\.md$/],
-    zencoder: [/^\.zencoder\/rules\/.*\.md$/, /^\.zencoder\/skills\/.*\.md$/],
-    neovate: [/^\.neovate\/rules\/.*\.md$/, /^\.neovate\/skills\/.*\.md$/],
-    pochi: [/^\.pochi\/rules\/.*\.md$/, /^\.pochi\/skills\/.*\.md$/],
-    adal: [/^\.adal\/rules\/.*\.md$/, /^\.adal\/skills\/.*\.md$/],
-    iflow: [/^\.iflow\/rules\/.*\.md$/, /^\.iflow\/skills\/.*\.md$/],
-    openclaw: [/^INSTRUCTIONS\.md$/, /^\.openclaw\/skills\/.*\.md$/],
-    codebuddy: [/^\.codebuddy\/rules\/.*\.md$/, /^\.codebuddy\/skills\/.*\.md$/],
-    // AGENTS.md-only targets
-    aider: [/^AGENTS\.md$/],
-    'amazon-q': [/^AGENTS\.md$/],
-    warp: [/^AGENTS\.md$/],
-    zed: [/^AGENTS\.md$/],
-    jules: [/^AGENTS\.md$/],
-    devin: [/^AGENTS\.md$/],
-    grok: [/^AGENTS\.md$/, /^CLAUDE\.md$/, /\.claude\//, /^\.grok\/hooks\/promptscript\.json$/],
-    kimi: [/^AGENTS\.md$/],
-    mimo: [/^AGENTS\.md$/],
-    'deep-agents': [/^AGENTS\.md$/],
-    forgecode: [/^AGENTS\.md$/],
-    hermes: [/^AGENTS\.md$/],
-    'gitlab-duo': [/^AGENTS\.md$/, /^skills\/.*\.md$/],
-    bundle: [/^prompts\/.*\.json$/],
-    'prompt-text': [/^prompts\/.*\.md$/],
-  };
-
-  const patterns = formatterPatterns[formatter];
-  // outputOwners records the formatter that actually emitted each file, so it
-  // decides which tab shows it. Matching on paths only is not enough: every new
-  // file a formatter emits (mcp config, commands, agents, skill resources)
-  // would silently vanish until someone adds a regex. The patterns are only a
-  // fallback for results that carry no owner information.
   const owners = state.compileResult.outputOwners;
+  const plan = state.compileResult.outputPlan;
   // When two targets emit the very same file (AGENTS.md, CLAUDE.md), the plan
   // keeps the first owner only. The other target still emitted it, so its tab
   // has to show it too.
@@ -510,7 +410,7 @@ export const selectOutputsForFormatter = (
   // the path, so everybody who shared the earlier content no longer has it.
   // The planner compares paths case-insensitively, so the keys do the same.
   const sharers = new Map<string, Set<string>>();
-  for (const collision of state.compileResult.outputPlan?.collisions ?? []) {
+  for (const collision of plan?.collisions ?? []) {
     const key = normalizeOutputCollisionKey(collision.path);
     if (collision.identical) {
       const sharing = sharers.get(key) ?? new Set<string>();
@@ -520,39 +420,36 @@ export const selectOutputsForFormatter = (
       sharers.delete(key);
     }
   }
-  for (const [path, output] of outputMap) {
+  const isShared = (path: string): boolean =>
+    sharers.get(normalizeOutputCollisionKey(path))?.has(formatter) ?? false;
+
+  const results: FormatterOutput[] = [];
+  for (const [path, output] of state.compileResult.outputs) {
     const owner = owners?.get(path);
-    if (owner === undefined) {
-      if (patterns.some((pattern) => pattern.test(path))) results.push(output);
-      continue;
-    }
-    if (owner === formatter || sharers.get(normalizeOutputCollisionKey(path))?.has(formatter))
-      results.push(output);
+    if (owner === undefined) continue;
+    if (owner === formatter || isShared(path)) results.push(output);
   }
 
-  // Sort: main file first, then alphabetically.
-  // The main file is the file name of the target's default output path,
-  // except where the Playground convention differs.
-  const mainFileOverrides: Partial<Record<KnownTarget, string>> = {
-    cursor: 'instructions.mdc',
-    goose: 'project.md',
-    trae: 'project.md',
-    junie: 'project.md',
-    crush: 'project.md',
-  };
-  const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-
-  const mainPattern =
-    mainFileOverrides[formatter] ?? baseName(TARGET_DEFINITIONS[formatter].outputPath);
-  // The plan knows which file each formatter emitted as its primary one, which
-  // is more reliable than guessing from the file name.
-  const plannedMain = new Set(
-    (state.compileResult.outputPlan?.files ?? [])
+  // Sort: main file first, then alphabetically. A primary file shared with an
+  // earlier target is known from the collision only.
+  const plannedMain = new Set([
+    ...(plan?.files ?? [])
       .filter((file) => file.role === 'primary' && file.owner === formatter)
-      .map((file) => file.path)
-  );
+      .map((file) => normalizeOutputCollisionKey(file.path)),
+    ...(plan?.collisions ?? [])
+      .filter(
+        (collision) =>
+          collision.identical &&
+          collision.incomingRole === 'primary' &&
+          collision.incomingOwner === formatter &&
+          isShared(collision.path)
+      )
+      .map((collision) => normalizeOutputCollisionKey(collision.path)),
+  ]);
   const isMain = (path: string): boolean =>
-    plannedMain.size > 0 ? plannedMain.has(path) : path.endsWith(mainPattern);
+    plannedMain.size > 0
+      ? plannedMain.has(normalizeOutputCollisionKey(path))
+      : path === TARGET_DEFINITIONS[formatter].outputPath;
   results.sort((a, b) => {
     const aIsMain = isMain(a.path);
     const bIsMain = isMain(b.path);
@@ -563,6 +460,45 @@ export const selectOutputsForFormatter = (
 
   return results;
 };
+
+/** A file the formatter emitted that is not in its output, because another target owns it. */
+export interface ReplacedOutput {
+  path: string;
+  owner: KnownTarget;
+}
+
+/**
+ * Find the files a formatter emitted that are missing from its output because
+ * another target owns the path. Returns new objects on every call, so do not
+ * pass it to a `useShallow` store selector.
+ */
+export function findReplacedOutputs(
+  state: Pick<PlaygroundState, 'compileResult'>,
+  formatter: KnownTarget
+): ReplacedOutput[] {
+  const owners = state.compileResult?.outputOwners;
+  if (!owners) return [];
+
+  const emitted = new Set(
+    (state.compileResult?.outputPlan?.collisions ?? [])
+      .filter(
+        (collision) =>
+          collision.existingOwner === formatter || collision.incomingOwner === formatter
+      )
+      .map((collision) => normalizeOutputCollisionKey(collision.path))
+  );
+  for (const output of selectOutputsForFormatter(state, formatter)) {
+    emitted.delete(normalizeOutputCollisionKey(output.path));
+  }
+
+  const replaced: ReplacedOutput[] = [];
+  for (const [path, owner] of owners) {
+    if (!emitted.has(normalizeOutputCollisionKey(path))) continue;
+    if (owner !== formatter && isKnownTarget(owner)) replaced.push({ path, owner });
+  }
+  replaced.sort((a, b) => a.path.localeCompare(b.path));
+  return replaced;
+}
 
 /**
  * Get single output for a formatter (legacy selector for compatibility).

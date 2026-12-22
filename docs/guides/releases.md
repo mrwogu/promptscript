@@ -421,7 +421,9 @@ new promotion under the promote rules.
 
 Promote, split, build and rollback take a project lock, `.promptscript-release.lock`. Another release
 command that holds it fails with `PS5007`. A stale lock is broken after its process is gone or after
-30 minutes. Dry runs take no lock. Add the lock file to `.gitignore`.
+30 minutes. Dry runs take no lock. While a stale lock is broken, `.promptscript-release.lock.break`
+exists, and a crash at that moment can leave it behind. Add `.promptscript-release.lock*` to
+`.gitignore`.
 
 ## Approvals
 

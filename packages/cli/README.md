@@ -294,11 +294,11 @@ PromptScript ships 50 coding agent targets and two prompt targets.
 | OpenCode       | `OPENCODE.md`, agents, skills and commands                       |
 | Gemini CLI     | `GEMINI.md`, commands and interoperable skills                   |
 | Antigravity    | `.agent/rules/`, workflows and MCP configuration                 |
-| Grok           | `AGENTS.md`, agents, skills, commands and integrations           |
+| Grok Build     | `AGENTS.md`, agents, skills, commands and integrations           |
 
 PromptScript also supports 11 AGENTS.md targets and 30 Markdown instruction targets, including
-Windsurf, Cline, Roo Code, Continue, Aider, Amazon Q, Warp, Zed, OpenHands, Qwen Code, Kimi, Mimo,
-Deep Agents, ForgeCode, and Hermes Agent.
+Windsurf, Cline, Roo Code, Continue, Aider, Amazon Q, Warp, Zed, OpenHands, Qwen Code, Kimi CLI,
+MiMo Code, Deep Agents, ForgeCode, and Hermes Agent.
 
 See the [complete target and capability matrix](https://getpromptscript.dev/reference/formatters/).
 
@@ -495,12 +495,15 @@ Preview before writing:
 prs compile --dry-run
 prs diff --all
 prs diff --format json
+prs diff --check # exit 1 if a generated file is out of date
 ```
 
 `prs diff --format json` emits a versioned report with target, path, source provenance, ownership,
 change kind, deterministic content hashes, warnings, and unsupported capability entries. Content is
 omitted by default; add `--include-content` when automation needs canonical output text. Reports
-with changes exit 0; compilation and report errors emit `success: false` and exit 1. See the
+with changes exit 0; compilation and report errors emit `success: false` and exit 1. With `--check`,
+like `prs fmt --check` for sources, the command also exits 1 when a generated file is out of date.
+See the
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). The JSON output of `prs diff`,
 `prs release`, `prs approve`, `prs audit log`, `prs eval run`, `prs eval compare` and `prs validate` is stable; the rules are on the
 [JSON Output](https://getpromptscript.dev/reference/json-output/) page. Diff uses the complete configured
@@ -534,7 +537,7 @@ $ prs validate --strict
 | PS011 | Fake authority overrides and "bypass all safety checks" instructions           |
 | PS012 | Payloads hidden in Base64, hex, URL encoding, HTML entities, ROT13, and 4 more |
 | PS013 | Path traversal in `@use` declarations                                          |
-| PS014 | Right-to-left overrides, zero-width characters, and homoglyphs                 |
+| PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs             |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                     |
 
 `--strict` turns warnings into errors. Run `prs validate --strict` in CI so a poisoned skill fails
@@ -588,9 +591,10 @@ diagnostics keep exit status 0.
 `prs fmt` rewrites `.prs` files atomically and keeps comments and declaration order. A
 blank line between entries is kept, several become one, and blank lines at the start or
 end of a block, object, array or file are dropped. Arrays that do not fit in 100 characters
-print one element per line. Blank lines inside `@meta` and inside `@use` and `@inherit`
-parameter lists are dropped. Comments inside `@meta` move before its closing brace, and
-comments in `@use` and `@inherit` parameter lists move to their own line. Directory walks skip
+print one element per line. Comments and blank lines inside `@meta` stay in place. A comment
+inside an array, object or enum value of a `@meta` field moves after that field, and blank
+lines there are dropped. Blank lines inside `@use` and `@inherit` parameter lists are dropped,
+and comments there move to their own line. Directory walks skip
 `node_modules`, `vendor` and `.cache`. Files without the `.prs` extension and symbolic
 links (to files or directories) are skipped, and read-only files are reported and not written. It exits 1 for a
 missing path, a named path that is not a regular file, a directory or file that cannot

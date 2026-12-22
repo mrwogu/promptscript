@@ -23,7 +23,7 @@ Hand-written formatters model platform-specific capabilities:
 - Gemini CLI
 - OpenCode
 - Antigravity
-- Grok
+- Grok Build
 
 ### AGENTS.md Targets
 
@@ -35,8 +35,8 @@ Targets using the shared AGENTS.md instruction contract:
 - Zed
 - Jules
 - Devin
-- Kimi
-- Mimo
+- Kimi CLI
+- MiMo Code
 - Deep Agents
 - ForgeCode
 - Hermes Agent
@@ -56,7 +56,7 @@ Targets using platform-specific instruction paths with shared rendering:
 - Trae
 - Junie
 - Kiro CLI
-- Cortex
+- Cortex Code
 - Crush
 - Command Code
 - Kode
@@ -70,8 +70,8 @@ Targets using platform-specific instruction paths with shared rendering:
 - Zencoder
 - Neovate
 - Pochi
-- Adal
-- iFlow
+- AdaL
+- iFlow CLI
 - OpenClaw
 - CodeBuddy
 - GitLab Duo

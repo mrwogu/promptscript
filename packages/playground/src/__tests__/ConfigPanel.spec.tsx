@@ -303,8 +303,8 @@ describe('ConfigPanel prompt targets', () => {
     render(<ConfigPanel />);
     fireEvent.click(screen.getByText(/^All \(/));
 
-    const bundle = screen.getByLabelText('Prompt bundle');
-    const text = screen.getByLabelText('Prompt text');
+    const bundle = screen.getByLabelText('Prompt Bundle');
+    const text = screen.getByLabelText('Prompt Text');
     fireEvent.click(bundle);
     fireEvent.click(text);
 
