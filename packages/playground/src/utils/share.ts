@@ -4,10 +4,10 @@
  */
 
 import LZString from 'lz-string';
+import type { KnownTarget } from '@promptscript/core';
 import {
   DEFAULT_CONFIG,
   type FileState,
-  type FormatterName,
   type PlaygroundConfig,
   type TargetSettings,
 } from '../store';
@@ -16,7 +16,7 @@ import {
  * Partial config for URL - only stores non-default values.
  */
 export interface PartialConfig {
-  targets?: Partial<Record<FormatterName, Partial<TargetSettings>>>;
+  targets?: Partial<Record<KnownTarget, Partial<TargetSettings>>>;
   formatting?: Partial<PlaygroundConfig['formatting']>;
   envVars?: Record<string, string>;
 }
@@ -30,7 +30,7 @@ export interface ShareableState {
   /** Entry file path */
   entry?: string;
   /** Active formatter */
-  formatter?: FormatterName;
+  formatter?: KnownTarget;
   /** Non-default config settings */
   config?: PartialConfig;
   /** Version for future compatibility */
@@ -48,7 +48,7 @@ function getConfigDiff(config: PlaygroundConfig): PartialConfig | undefined {
   // Check targets
   const targetsDiff: PartialConfig['targets'] = {};
   for (const [name, settings] of Object.entries(config.targets) as [
-    FormatterName,
+    KnownTarget,
     TargetSettings,
   ][]) {
     const defaultSettings = DEFAULT_CONFIG.targets[name];
@@ -113,7 +113,7 @@ export function mergeConfigWithDefaults(partial?: PartialConfig): PlaygroundConf
   // Merge targets
   if (partial.targets) {
     for (const [name, settings] of Object.entries(partial.targets) as [
-      FormatterName,
+      KnownTarget,
       Partial<TargetSettings>,
     ][]) {
       config.targets[name] = {
@@ -144,7 +144,7 @@ export function mergeConfigWithDefaults(partial?: PartialConfig): PlaygroundConf
  */
 export function encodeState(
   files: FileState[],
-  formatter?: FormatterName,
+  formatter?: KnownTarget,
   entry?: string,
   config?: PlaygroundConfig
 ): string {
@@ -194,7 +194,7 @@ export function decodeState(encoded: string): ShareableState | null {
  */
 export function generateShareUrl(
   files: FileState[],
-  formatter?: FormatterName,
+  formatter?: KnownTarget,
   entry?: string,
   config?: PlaygroundConfig
 ): string {
@@ -228,7 +228,7 @@ export function loadStateFromUrl(): ShareableState | null {
   // Override formatter if specified in URL and it's a known formatter
   const formatter = url.searchParams.get('f');
   if (formatter && VALID_FORMATTERS.has(formatter)) {
-    state.formatter = formatter as FormatterName;
+    state.formatter = formatter as KnownTarget;
   }
 
   return state;
@@ -247,7 +247,7 @@ export function getExampleIdFromUrl(): string | null {
  */
 export function updateUrlState(
   files: FileState[],
-  formatter?: FormatterName,
+  formatter?: KnownTarget,
   entry?: string,
   config?: PlaygroundConfig
 ): void {
@@ -279,7 +279,7 @@ export function clearUrlState(): void {
  */
 export async function copyShareUrl(
   files: FileState[],
-  formatter?: FormatterName,
+  formatter?: KnownTarget,
   entry?: string,
   config?: PlaygroundConfig
 ): Promise<boolean> {
