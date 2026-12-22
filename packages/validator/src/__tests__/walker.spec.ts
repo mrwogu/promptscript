@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  blockBodyToContent,
   createBlockBody,
   createValueNode,
+  type BlockBody,
+  type ArrayElementNode,
+  type BlockContent,
+  type ValueNode,
   type Program,
   type SourceLocation,
 } from '@promptscript/core';
@@ -753,5 +758,161 @@ describe('offsetLocation', () => {
     const result = offsetLocation(base, 'hello', 3);
 
     expect(result.offset).toBeUndefined();
+  });
+});
+
+describe('walkText locations', () => {
+  const at = (line: number): SourceLocation => ({ file: 'test.prs', line, column: 3 });
+  const field = (name: string, value: Parameters<typeof createValueNode>[0], line: number) => ({
+    type: 'FieldEntry' as const,
+    name,
+    value: createValueNode(value, at(line)),
+    loc: at(line),
+  });
+  const item = (value: string, line: number) => ({
+    type: 'ListEntry' as const,
+    value: createValueNode(value, at(line)),
+    loc: at(line),
+  });
+
+  function visit(ast: Program, options?: Parameters<typeof walkText>[2]): Array<[string, number]> {
+    const visited: Array<[string, number]> = [];
+    walkText(ast, (text, loc) => visited.push([text, loc.line]), options);
+    return visited;
+  }
+
+  function blockProgram(content: BlockContent, canonicalBody?: BlockBody): Program {
+    return createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'restrictions',
+          loc: at(1),
+          content,
+          ...(canonicalBody ? { canonicalBody } : {}),
+        },
+      ],
+    });
+  }
+
+  const bodyProgram = (body: BlockBody): Program => blockProgram(blockBodyToContent(body), body);
+
+  it.each(['ObjectContent', 'MixedContent'] as const)(
+    'should walk the dash list items of %s',
+    (type) => {
+      const text = { type: 'TextEntry' as const, text: 'Intro', loc: at(5) };
+      const entries = [field('items', 'first', 2), item('second', 3), item('third', 4)];
+      const body = createBlockBody(type === 'MixedContent' ? [...entries, text] : entries, at(2));
+
+      expect(blockBodyToContent(body).type).toBe(type);
+      expect(visit(bodyProgram(body))).toEqual([
+        ...(type === 'MixedContent' ? [['Intro', 5]] : []),
+        ['first', 2],
+        ['second', 3],
+        ['third', 4],
+      ]);
+    }
+  );
+
+  it('should locate dash items projected onto items', () => {
+    const body = createBlockBody([item('first', 3), item('second', 4)], at(2));
+
+    expect(visit(bodyProgram(body))).toEqual([
+      ['first', 3],
+      ['second', 4],
+    ]);
+  });
+
+  it('should locate nested object fields and array elements', () => {
+    const element: ArrayElementNode = {
+      type: 'ArrayElementNode',
+      value: createValueNode('y', at(12)),
+      loc: at(12),
+    };
+    const value: ValueNode = {
+      type: 'ObjectValueNode',
+      fields: [
+        { type: 'ObjectFieldNode', name: 'a', value: createValueNode('x', at(10)), loc: at(10) },
+        {
+          type: 'ObjectFieldNode',
+          name: 'b',
+          value: { type: 'ArrayValueNode', elements: [element], loc: at(11) },
+          loc: at(11),
+        },
+      ],
+      loc: at(9),
+    };
+    const body = createBlockBody([{ type: 'FieldEntry', name: 'code', value, loc: at(9) }], at(8));
+
+    expect(visit(bodyProgram(body))).toEqual([
+      ['x', 10],
+      ['y', 12],
+    ]);
+  });
+
+  it('should use the block location without a canonical body', () => {
+    const content: BlockContent = {
+      type: 'ObjectContent',
+      properties: { items: 'first' },
+      listItems: ['second'],
+      loc: at(7),
+    };
+
+    expect(visit(blockProgram(content))).toEqual([
+      ['first', 7],
+      ['second', 7],
+    ]);
+  });
+
+  it('should not borrow item locations when the lengths differ', () => {
+    const body = createBlockBody([item('first', 3)], at(2));
+    const content: BlockContent = {
+      type: 'ArrayContent',
+      elements: ['added', 'first'],
+      loc: at(7),
+    };
+
+    expect(visit(blockProgram(content, body))).toEqual([
+      ['added', 7],
+      ['first', 7],
+    ]);
+  });
+
+  it('should locate override replacement values', () => {
+    const ast = createTestProgram({
+      overrides: [
+        {
+          type: 'OverrideBlock',
+          targetPath: 'standards.code',
+          loc: at(1),
+          replacement: {
+            type: 'ValueReplacement',
+            loc: at(2),
+            value: createValueNode({ style: 'x' }, at(6)),
+          },
+        },
+      ],
+    });
+
+    expect(visit(ast)).toEqual([['x', 6]]);
+  });
+
+  it('should locate fields of an override block replacement', () => {
+    const ast = createTestProgram({
+      overrides: [
+        {
+          type: 'OverrideBlock',
+          targetPath: 'standards',
+          loc: at(1),
+          replacement: {
+            type: 'BlockReplacement',
+            loc: at(2),
+            body: createBlockBody([field('testing', 'x', 4)], at(2)),
+          },
+        },
+      ],
+    });
+
+    expect(visit(ast)).toEqual([['x', 4]]);
   });
 });

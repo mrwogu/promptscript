@@ -2945,6 +2945,6 @@ describe('dash items next to an items field', () => {
     rule.validate(ctx);
 
     expect(rule.id).toBe(id);
-    expect(messages).toHaveLength(1);
+    expect(messages.map((message) => message.location?.line)).toEqual([3]);
   });
 });

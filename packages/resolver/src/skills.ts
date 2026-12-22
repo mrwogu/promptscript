@@ -20,6 +20,7 @@ import type {
   SkillContractField,
   SourceLocation,
 } from '@promptscript/core';
+import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2164,7 +2165,7 @@ export async function resolveNativeSkills(
           updatedSkill['content'] = {
             type: 'TextContent',
             value: interpolated,
-            loc: { file: skillMdPath, line: 1, column: 1, offset: 0 },
+            loc: bodyLoc(rawContent, parsed.content, skillMdPath),
           } as TextContent;
         }
 
@@ -2352,7 +2353,7 @@ export function commandValueFromFile(
   logger?: Logger,
   parsed: MarkdownFrontmatter | null = parseMarkdownFrontmatter(content, sourceFile, logger)
 ): Value {
-  const loc = { file: sourceFile, line: 1, column: 1, offset: 0 };
+  const loc = bodyLoc(content, parsed ? parsed.body : content.trim(), sourceFile);
   if (!parsed) {
     return { type: 'TextContent', value: content.trim(), loc } as TextContent;
   }
@@ -2678,7 +2679,7 @@ async function discoverAgentFiles(
           agentProps['content'] = {
             type: 'TextContent',
             value: agentBody,
-            loc: { file: fullPath, line: 1, column: 1, offset: 0 },
+            loc: bodyLoc(fileContent, agentBody, fullPath),
           } as TextContent;
         }
 

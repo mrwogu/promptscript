@@ -1,4 +1,4 @@
-import type { BlockEntry, PresentationEntry } from './types/index.js';
+import type { SourceLocation, BlockEntry, PresentationEntry } from './types/index.js';
 import { getPrimarySectionForBlock, getSectionContract } from './section-registry.js';
 import { compareVersions, isValidVersion } from './utils/version.js';
 
@@ -84,6 +84,18 @@ export function selectPresentationEntries(
   };
 }
 
+/** Location of the character that follows `skipped`, which starts at `loc`. */
+function advanceLocation(loc: SourceLocation, skipped: string): SourceLocation {
+  const lines = skipped.split('\n');
+  const last = lines.at(-1)!;
+  return {
+    ...loc,
+    line: loc.line + lines.length - 1,
+    column: lines.length === 1 ? loc.column + last.length : last.length + 1,
+    ...(loc.offset === undefined ? {} : { offset: loc.offset + skipped.length }),
+  };
+}
+
 /**
  * Promote an initial text heading for opted-in blocks in syntax 1.5.0+.
  * Blocks with an explicit `@header` for their primary section keep the
@@ -138,7 +150,15 @@ export function normalizeLegacyHeadingEntries(
   return [
     ...entries.slice(0, textIndex),
     presentation,
-    ...(remainder ? [{ ...textEntry, text: remainder }] : []),
+    ...(remainder
+      ? [
+          {
+            ...textEntry,
+            text: remainder,
+            loc: advanceLocation(textEntry.loc, textEntry.text.slice(0, heading.end)),
+          },
+        ]
+      : []),
     ...entries.slice(textIndex + 1),
   ];
 }

@@ -101,3 +101,17 @@ describe('presentation metadata', () => {
     expect(normalizeLegacyHeadingEntries('identity', entries, '1.5.0')).toBe(entries);
   });
 });
+
+describe('legacy heading remainder location', () => {
+  it('moves the text location past the heading', () => {
+    const entries: BlockEntry[] = [{ type: 'TextEntry', text: '## A\n\nText a.', loc: LOC }];
+
+    const [heading, text] = normalizeLegacyHeadingEntries('identity', entries, '1.5.0');
+
+    expect(heading).toMatchObject({ titleLoc: LOC });
+    expect(text).toMatchObject({
+      text: '\nText a.',
+      loc: { file: LOC.file, line: 4, column: 1, offset: 47 },
+    });
+  });
+});

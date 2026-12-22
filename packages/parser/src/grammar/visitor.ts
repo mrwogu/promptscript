@@ -715,7 +715,7 @@ class PromptScriptVisitor extends BaseVisitor {
         entry: {
           type: 'TextEntry',
           text: this.parseTextBlock(token),
-          loc: this.loc(token),
+          loc: this.textBlockLoc(token),
         },
       });
     }
@@ -946,7 +946,7 @@ class PromptScriptVisitor extends BaseVisitor {
       return {
         type: 'TextContent',
         value: this.parseTextBlock(token),
-        loc: this.loc(token),
+        loc: this.textBlockLoc(token),
       } as TextContent;
     }
 
@@ -1239,12 +1239,28 @@ class PromptScriptVisitor extends BaseVisitor {
       ctx.Null?.[0] ??
       ctx.TextBlock?.[0] ??
       ctx.Identifier?.[0];
-    if (token) return this.loc(token);
+    if (token) return token === ctx.TextBlock?.[0] ? this.textBlockLoc(token) : this.loc(token);
 
     // Both expression kinds locate themselves by their first token. Reading it from the CST
     // avoids visiting the expression a second time, which would repeat its diagnostics.
     const nested = ctx.typeExpr?.[0] ?? ctx.templateExpr?.[0];
     return nested ? this.loc(firstToken(nested)) : fallbackLoc;
+  }
+
+  /** Location of the first text character after the opening quotes, or of the quotes when empty. */
+  private textBlockLoc(token: IToken): SourceLocation {
+    const loc = this.loc(token);
+    const body = token.image.slice(3, -3);
+    if (body.trim() === '') return loc;
+    const before = token.image.slice(0, 3 + body.length - body.trimStart().length);
+    const breaks = before.split('\n');
+    const last = breaks.at(-1)!;
+    return {
+      ...loc,
+      line: loc.line + breaks.length - 1,
+      column: breaks.length === 1 ? loc.column + before.length : last.length + 1,
+      ...(loc.offset === undefined ? {} : { offset: loc.offset + before.length }),
+    };
   }
 
   private parseTextBlock(token: IToken): string {

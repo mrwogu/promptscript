@@ -1360,7 +1360,7 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, absPath);
+      skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
 
@@ -2339,7 +2339,7 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, skillMdPath);
+      skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
     skillProps['__baseSource'] = skillMdPath;

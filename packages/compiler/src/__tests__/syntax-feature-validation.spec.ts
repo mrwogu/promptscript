@@ -352,7 +352,7 @@ describe('syntax feature validation after resolution', () => {
           location: expect.objectContaining({
             file: basePath,
             line: 3,
-            column: 3,
+            column: 6,
           }),
         }),
       ])

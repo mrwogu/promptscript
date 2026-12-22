@@ -24,6 +24,20 @@ export function fileLoc(file: string): SourceLocation {
   return { file, line: 1, column: 1, offset: 0 };
 }
 
+/** Location of `body`, the trimmed end of `source` a parser left after frontmatter and marker. */
+export function bodyLoc(source: string, body: string, file: string): SourceLocation {
+  const end = source.trimEnd();
+  const lineBreaks = (text: string): number => text.split('\n').length - 1;
+  const line = lineBreaks(end) - lineBreaks(body) + 1;
+  const offset = end.length - body.length;
+  // The line parser for invalid YAML normalizes CRLF, so the body is not always verbatim.
+  if (!end.endsWith(body)) return { file, line, column: 1 };
+  const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
+  // Editors do not count a byte order mark as a column.
+  const column = source.slice(lineStart, offset).replaceAll('\uFEFF', '').length + 1;
+  return { file, line, column, offset };
+}
+
 /**
  * Synthesize an ObjectContent node from a properties record.
  *
@@ -48,12 +62,10 @@ export function makeObjectContent(properties: Record<string, Value>, file?: stri
  *
  * @internal
  */
-export function makeTextContent(value: string, file?: string): TextContent {
-  return {
-    type: 'TextContent',
-    value,
-    loc: file ? fileLoc(file) : VIRTUAL_LOC,
-  };
+export function makeTextContent(value: string, file?: string, source?: string): TextContent {
+  let loc = VIRTUAL_LOC;
+  if (file) loc = source === undefined ? fileLoc(file) : bodyLoc(source, value, file);
+  return { type: 'TextContent', value, loc };
 }
 
 /**
