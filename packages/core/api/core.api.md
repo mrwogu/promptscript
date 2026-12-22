@@ -3088,6 +3088,7 @@ export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: V
 
 // @public
 export interface MetaBlock extends BaseNode {
+    fieldLocs?: Record<string, SourceLocation>;
     fields: Record<string, Value>;
     params?: ParamDefinition[];
     // (undocumented)
