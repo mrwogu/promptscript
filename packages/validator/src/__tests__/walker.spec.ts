@@ -12,6 +12,7 @@ import {
 } from '@promptscript/core';
 import { createTestProgram } from './object-block-helper.js';
 import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
+import { Validator } from '../validator.js';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
@@ -946,5 +947,140 @@ describe('walkText on TextContent shaped values', () => {
     walkText(ast, (text, at) => visited.push([text, at]));
 
     expect(visited).toEqual(expected.map((text) => [text, blockLoc]));
+  });
+});
+
+describe('walkText on text content nodes', () => {
+  const at = (line: number): SourceLocation => ({ file: 'test.prs', line, column: 1 });
+
+  function visit(content: BlockContent, canonicalBody?: BlockBody): Array<[string, number]> {
+    const visited: Array<[string, number]> = [];
+    const ast = createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
+          loc: at(1),
+          content,
+          ...(canonicalBody ? { canonicalBody } : {}),
+        },
+      ],
+    });
+    walkText(ast, (text, loc) => visited.push([text, loc.line]), {
+      excludeProperties: ['skipped'],
+    });
+    return visited;
+  }
+
+  const field = (name: string, value: string, line: number) => ({
+    type: 'ObjectFieldNode' as const,
+    name,
+    value: createValueNode(value, at(line)),
+    loc: at(line),
+  });
+
+  it('should locate a written literal at its own keys', () => {
+    const node: ValueNode = {
+      type: 'ObjectValueNode',
+      fields: [
+        field('type', 'TextContent', 3),
+        field('value', 'text', 4),
+        field('loc', 'other', 5),
+      ],
+      loc: at(2),
+    };
+    const body = createBlockBody(
+      [{ type: 'FieldEntry', name: 'a', value: node, loc: at(2) }],
+      at(1)
+    );
+    const content: BlockContent = {
+      type: 'ObjectContent',
+      loc: at(1),
+      properties: { a: { type: 'TextContent', value: 'text', loc: at(9) } },
+    };
+
+    expect(visit(content, body).slice(0, 2)).toEqual([
+      ['text', 4],
+      [at(9).file, 5],
+    ]);
+  });
+
+  it('should walk a text content value without a loc', () => {
+    const content: BlockContent = {
+      type: 'ObjectContent',
+      loc: at(7),
+      properties: { a: { type: 'TextContent', value: 'text', skipped: 'no', rule: 'yes' } },
+    };
+
+    expect(visit(content)).toEqual([
+      ['text', 7],
+      ['yes', 7],
+    ]);
+  });
+
+  it('should walk mixed content that has no text', () => {
+    const content = {
+      type: 'MixedContent',
+      properties: { a: 'field' },
+      loc: at(7),
+    } as unknown as BlockContent;
+
+    expect(visit(content)).toEqual([['field', 7]]);
+  });
+
+  it('should use the block location for mixed text without its own', () => {
+    const content = {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'intro' },
+      properties: {},
+      loc: at(7),
+    } as unknown as BlockContent;
+
+    expect(visit(content)).toEqual([['intro', 1]]);
+  });
+});
+
+describe('walkText location files', () => {
+  const blockLoc: SourceLocation = { file: 'test.prs', line: 7, column: 1 };
+  const file = '/home/u/.promptscript/cache/git/db3defda18fafc0c197740438051c690d98b551a/SKILL.md';
+  const ast = createTestProgram({
+    blocks: [
+      {
+        type: 'Block',
+        name: 'standards',
+        loc: blockLoc,
+        content: { type: 'TextContent', value: 'text', loc: blockLoc },
+      },
+      {
+        type: 'Block',
+        name: 'context',
+        loc: blockLoc,
+        content: {
+          type: 'ObjectContent',
+          loc: blockLoc,
+          properties: {
+            a: { type: 'TextContent', value: 'skill', loc: { file, line: 3, column: 1 } },
+          },
+        },
+      },
+    ],
+  });
+
+  it.each([
+    [false, ['text', 'skill']],
+    [true, ['text', 'skill', file]],
+  ])('should visit them only on request (%s)', (includeLocationFiles, expected) => {
+    const visited: string[] = [];
+
+    walkText(ast, (text) => visited.push(text), { includeLocationFiles });
+
+    expect(visited).toEqual(expected);
+  });
+
+  it('should give no finding for a long registry cache path', () => {
+    const result = new Validator().validate(ast);
+
+    expect(result.all.map((message) => message.ruleId)).not.toContain('PS012');
+    expect(result.all.filter((message) => message.message.includes(file))).toEqual([]);
   });
 });

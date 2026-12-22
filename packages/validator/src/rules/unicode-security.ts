@@ -302,7 +302,7 @@ export const unicodeSecurity: ValidationRule = {
           });
         }
       },
-      { skipSkillResources: true }
+      { skipSkillResources: true, includeLocationFiles: true }
     );
   },
 };

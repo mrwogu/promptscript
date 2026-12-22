@@ -391,7 +391,7 @@ export const suspiciousUrls: ValidationRule = {
           }
         }
       },
-      { skipSkillResources: true }
+      { skipSkillResources: true, includeLocationFiles: true }
     );
   },
 };

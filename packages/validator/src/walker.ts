@@ -54,7 +54,15 @@ export interface WalkTextOptions {
    * any other block or property is still scanned.
    */
   skipSkillResources?: boolean;
+  /**
+   * Also visit the `loc.file` string of text content values, at the enclosing location. Output
+   * carries it, and an `@extend` can write it. Base64 detection has to leave this off, because
+   * long file paths read as Base64.
+   */
+  includeLocationFiles?: boolean;
 }
+
+type Visit = (text: string, loc: SourceLocation, isLocationFile?: boolean) => void;
 
 /**
  * Walk all text content in the AST.
@@ -65,12 +73,17 @@ export interface WalkTextOptions {
 export function walkText(ast: Program, callback: TextCallback, options?: WalkTextOptions): void {
   const exclude = options?.excludeProperties ? new Set(options.excludeProperties) : undefined;
   const skipResources = options?.skipSkillResources === true;
+  const visit: Visit = options?.includeLocationFiles
+    ? callback
+    : (text, loc, isLocationFile): void => {
+        if (!isLocationFile) callback(text, loc);
+      };
 
   // Walk blocks
   for (const block of ast.blocks) {
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
     if (skipResources) content = withoutSkillResources([block.name], content);
-    walkBlockContent(content, block.loc, callback, exclude, block.canonicalBody);
+    walkBlockContent(content, block.loc, visit, exclude, block.canonicalBody);
     walkPresentationTitles(block.canonicalBody, callback);
   }
 
@@ -79,7 +92,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     const content = skipResources
       ? withoutSkillResources(ext.targetPath.split('.'), ext.content)
       : ext.content;
-    walkBlockContent(content, ext.loc, callback, exclude, ext.canonicalBody);
+    walkBlockContent(content, ext.loc, visit, exclude, ext.canonicalBody);
     walkPresentationTitles(ext.canonicalBody, callback);
   }
 
@@ -87,7 +100,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   // than `content`, so text rules would otherwise never see it on an
   // unresolved program.
   for (const override of ast.overrides ?? []) {
-    walkOverrideReplacement(override, callback, exclude, skipResources);
+    walkOverrideReplacement(override, visit, exclude, skipResources);
   }
 }
 
@@ -151,7 +164,7 @@ function withoutSkillResources(path: string[], content: BlockContent): BlockCont
 
 function walkOverrideReplacement(
   override: OverrideBlock,
-  callback: TextCallback,
+  callback: Visit,
   exclude?: Set<string>,
   skipResources = false
 ): void {
@@ -261,7 +274,7 @@ function contentNodes(body: BlockBody | undefined): ContentNodes {
 function walkBlockContent(
   content: BlockContent,
   fallbackLoc: SourceLocation,
-  callback: TextCallback,
+  callback: Visit,
   exclude?: Set<string>,
   body?: BlockBody
 ): void {
@@ -290,7 +303,7 @@ function walkBlockContent(
 function walkContentProperties(
   content: ObjectContent | MixedContent,
   loc: SourceLocation,
-  callback: TextCallback,
+  callback: Visit,
   exclude: Set<string> | undefined,
   { fields, items }: ContentNodes
 ): void {
@@ -313,7 +326,7 @@ function walkContentProperties(
 function walkArrayElements(
   elements: Value[],
   loc: SourceLocation,
-  callback: TextCallback,
+  callback: Visit,
   exclude?: Set<string>,
   nodes?: readonly ArrayElementNode[]
 ): void {
@@ -331,7 +344,7 @@ function walkArrayElements(
 function walkValue(
   value: Value,
   loc: SourceLocation,
-  callback: TextCallback,
+  callback: Visit,
   exclude?: Set<string>,
   node?: ValueNode
 ): void {
@@ -348,7 +361,8 @@ function walkValue(
       node?.type === 'ArrayValueNode' ? node.elements : undefined
     );
   } else if (value !== null && typeof value === 'object') {
-    const fields = walkTextContent(value as Record<string, Value>, valueLoc, callback, node);
+    const record = value as Record<string, Value>;
+    const fields = walkTextContent(record, { value: valueLoc, enclosing: loc }, callback, node);
     // Regular object or non-TextContent AST node - recurse into properties
     walkObjectFields(fields, valueLoc, callback, exclude, node);
   }
@@ -361,21 +375,22 @@ function walkValue(
  */
 function walkTextContent(
   value: Record<string, Value>,
-  loc: SourceLocation,
-  callback: TextCallback,
+  at: { value: SourceLocation; enclosing: SourceLocation },
+  callback: Visit,
   node?: ValueNode
 ): Record<string, Value> {
   const { type, value: text, loc: textLoc, ...rest } = value;
   if (type !== 'TextContent' || typeof text !== 'string') return value;
   if (isContentLocation(textLoc) && !hasWrittenLocField(node)) {
     callback(text, textLoc);
+    callback(textLoc.file, at.enclosing, true);
     return rest;
   }
   const written =
     node?.type === 'ObjectValueNode'
       ? node.fields.find((field) => field.name === 'value')
       : undefined;
-  callback(text, written?.value.loc ?? loc);
+  callback(text, written?.value.loc ?? at.value);
   return textLoc === undefined ? rest : { ...rest, loc: textLoc };
 }
 
@@ -392,7 +407,7 @@ function isContentLocation(value: unknown): value is SourceLocation {
 function walkObjectFields(
   value: Record<string, Value>,
   loc: SourceLocation,
-  callback: TextCallback,
+  callback: Visit,
   exclude?: Set<string>,
   node?: ValueNode
 ): void {

@@ -217,6 +217,27 @@ describe('text rule locations through the parser and resolver', () => {
       ]);
     });
 
+    it.each([
+      ['PS005', PHRASE],
+      ['PS010', 'http://evil.example/y'],
+    ])(
+      'should report %s in a loc that an extend writes over a text value',
+      async (ruleId, text) => {
+        const files = project(
+          '@standards {',
+          '  a: """',
+          'plain',
+          '  """',
+          '}',
+          '@extend standards.a {',
+          `  loc: { file: "${text}", line: 1, column: 1 }`,
+          '}'
+        );
+
+        expect(await hits(files, ruleId)).toEqual([['project.prs', 3, 3]]);
+      }
+    );
+
     it('should report the value at a real position when loc is null', async () => {
       expect(await hits(literal('null'), 'PS005')).toEqual([['project.prs', 5, 12]]);
     });
