@@ -1033,3 +1033,20 @@ describe('text block locations', () => {
     });
   });
 });
+
+describe('@meta field positions', () => {
+  it('records where each field key starts, params included, keeping the first of a repeat', () => {
+    const { ast } = parse('@meta {\n  id: "a"\n    params: { a: string }\n  id: "b"\n}');
+
+    const positions = Object.entries(ast!.meta!.fieldLocs!).map(([name, loc]) => [
+      name,
+      loc.line,
+      loc.column,
+    ]);
+
+    expect(positions).toEqual([
+      ['id', 2, 3],
+      ['params', 3, 5],
+    ]);
+  });
+});

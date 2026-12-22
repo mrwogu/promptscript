@@ -595,9 +595,6 @@ export function createCanonicalOverrideBlock(targetPath: string, replacement: Ov
 // @public (undocumented)
 export function createCanonicalProgram(options: CanonicalProgramOptions): CanonicalProgram;
 
-// @internal
-export function createLocation(file: string, line: number, column: number, offset?: number): SourceLocation;
-
 // @public
 export function createLogger(options: {
     verbose?: (message: string) => void;
@@ -674,18 +671,6 @@ export interface DetectionHints {
 
 // @internal
 export function detectModelDrift(entries: readonly OpenRouterModelEntry[], profiles: readonly ModelProfile[]): ModelDriftReport;
-
-// @internal
-export interface Diagnostic {
-    code?: string;
-    location?: SourceLocation;
-    message: string;
-    severity: DiagnosticSeverity;
-    source?: string;
-}
-
-// @internal
-export type DiagnosticSeverity = 'error' | 'warning' | 'info' | 'hint';
 
 // @internal
 export function displacedProfile(candidate: ModelDriftCandidate, profiles: readonly ModelProfile[]): ModelProfile | undefined;
@@ -1301,19 +1286,6 @@ export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 export const FLOATING_MODEL_ALIASES: Readonly<Record<string, string>>;
 
 // @internal
-export function formatDiagnostic(diagnostic: Diagnostic, options?: FormatDiagnosticOptions): string;
-
-// @internal
-export interface FormatDiagnosticOptions {
-    color?: boolean;
-    context?: boolean;
-    contextLines?: number;
-}
-
-// @internal
-export function formatDiagnostics(diagnostics: Diagnostic[], options?: FormatDiagnosticOptions): string;
-
-// @internal
 export function formatPath(ref: PathReference | ParsedPath): string;
 
 // @internal
@@ -1515,7 +1487,7 @@ export const HOOK_CAPABILITIES: {
     readonly github: {
         readonly status: "native";
         readonly configPath: ".github/hooks/promptscript.json";
-        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "notification", "stop"];
+        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "notification", "stop"];
         readonly commandFormat: "versioned JSON with bash and powershell commands";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "native-cwd";
@@ -1532,7 +1504,7 @@ export const HOOK_CAPABILITIES: {
     readonly claude: {
         readonly status: "native";
         readonly configPath: ".claude/settings.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "notification", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "notification", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "environment";
@@ -1549,7 +1521,7 @@ export const HOOK_CAPABILITIES: {
     readonly cursor: {
         readonly status: "native";
         readonly configPath: ".cursor/hooks.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "stop"];
         readonly commandFormat: "versioned JSON command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "git-root";
@@ -1577,7 +1549,7 @@ export const HOOK_CAPABILITIES: {
     readonly factory: {
         readonly status: "native";
         readonly configPath: ".factory/hooks.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "notification", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "notification", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "environment";
@@ -1611,7 +1583,7 @@ export const HOOK_CAPABILITIES: {
     readonly gemini: {
         readonly status: "native";
         readonly configPath: ".gemini/settings.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "milliseconds";
         readonly projectRootStrategy: "environment";
@@ -1667,7 +1639,7 @@ export const HOOK_CAPABILITIES: {
     readonly codex: {
         readonly status: "native";
         readonly configPath: ".codex/hooks.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "stop"];
         readonly commandFormat: "nested command and commandWindows hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "git-root";
@@ -2036,7 +2008,7 @@ export const HOOK_CAPABILITIES: {
     readonly grok: {
         readonly status: "native";
         readonly configPath: ".grok/hooks/promptscript.json";
-        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "notification", "stop"];
+        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "notification", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "environment";
@@ -2141,7 +2113,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly github: {
         readonly status: "native";
         readonly configPath: ".github/hooks/promptscript.json";
-        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "notification", "stop"];
+        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "notification", "stop"];
         readonly commandFormat: "versioned JSON with bash and powershell commands";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "native-cwd";
@@ -2158,7 +2130,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly claude: {
         readonly status: "native";
         readonly configPath: ".claude/settings.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "notification", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "notification", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "environment";
@@ -2175,7 +2147,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly cursor: {
         readonly status: "native";
         readonly configPath: ".cursor/hooks.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "stop"];
         readonly commandFormat: "versioned JSON command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "git-root";
@@ -2203,7 +2175,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly factory: {
         readonly status: "native";
         readonly configPath: ".factory/hooks.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "notification", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "notification", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "environment";
@@ -2237,7 +2209,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly gemini: {
         readonly status: "native";
         readonly configPath: ".gemini/settings.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "milliseconds";
         readonly projectRootStrategy: "environment";
@@ -2293,7 +2265,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly codex: {
         readonly status: "native";
         readonly configPath: ".codex/hooks.json";
-        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "stop"];
+        readonly events: readonly ["pre-terminal-command", "pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "stop"];
         readonly commandFormat: "nested command and commandWindows hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "git-root";
@@ -2662,7 +2634,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
     readonly grok: {
         readonly status: "native";
         readonly configPath: ".grok/hooks/promptscript.json";
-        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "subagent-start", "notification", "stop"];
+        readonly events: readonly ["pre-tool-use", "post-tool-use", "session-start", "setup", "user-prompt-submit", "subagent-start", "notification", "stop"];
         readonly commandFormat: "nested command hooks";
         readonly timeoutUnit: "seconds";
         readonly projectRootStrategy: "environment";
@@ -3098,6 +3070,7 @@ export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: V
 
 // @public
 export interface MetaBlock extends BaseNode {
+    fieldLocs?: Record<string, SourceLocation>;
     fields: Record<string, Value>;
     params?: ParamDefinition[];
     // (undocumented)
@@ -4643,6 +4616,7 @@ export interface TargetConfig {
 
 // @public
 export interface TargetDefinition extends TargetCapability {
+    displayName: string;
     family: TargetFamily;
     features: DefaultFeatureProfile;
     name: KnownTarget;
