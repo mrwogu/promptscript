@@ -84,7 +84,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 import { pullCommand } from '../pull.js';
-import { ConsoleOutput } from '../../output/console.js';
+import { ConsoleOutput, createSpinner } from '../../output/console.js';
 import { createGitRegistry } from '@promptscript/resolver';
 
 describe('pullCommand', () => {
@@ -292,10 +292,23 @@ describe('pullCommand', () => {
       targets: [],
     });
     mockExists.mockResolvedValue(false);
+    const shown: string[] = [];
+    const spinner = {
+      ...mockSpinner,
+      set text(value: string) {
+        shown.push(value);
+      },
+    };
+    vi.mocked(createSpinner).mockReturnValueOnce(
+      spinner as unknown as ReturnType<typeof createSpinner>
+    );
 
     await pullCommand({});
 
-    expect(mockSpinner.text).not.toContain('dummy');
+    expect(shown).toContainEqual(
+      expect.stringMatching(/^Connecting to HTTP registry: .*registry\.example\.com/)
+    );
+    expect(shown.join('\n')).not.toContain('dummy');
   });
 
   it('should set exitCode on error', async () => {
