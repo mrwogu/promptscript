@@ -1264,7 +1264,9 @@ async function compileCommandWithResult(
     if (useManifest) {
       const manifestResult = await syncGeneratedManifest({
         previous: previousManifest,
-        outputs: finalized.outputs,
+        // Only what this run wrote or left unchanged can be listed. A resource compile
+        // plans more than it writes, and the rest can hold files of the user.
+        outputs: effectiveOutputs,
         skipped: new Set(writeResult.skipped),
         displacedSkills: new Set(
           result.outputPlan?.collisions

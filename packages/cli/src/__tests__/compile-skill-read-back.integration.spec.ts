@@ -260,6 +260,28 @@ describe('a skill written by hand in the universal directory', () => {
   );
 });
 
+describe('a file that a resource compile did not write', () => {
+  it.each([{}, { target: 'claude' }])('stays a file of the user %j', async (options) => {
+    await createProject('Text.');
+    await write('CLAUDE.md', 'Mine.\n');
+
+    await compile({ resources: ['skills'], ...options });
+    const listed = Object.keys(
+      (JSON.parse(await manifest()) as { files: Record<string, unknown> }).files
+    );
+    expect(listed).not.toContain('CLAUDE.md');
+    expect(listed).not.toContain('AGENTS.md');
+
+    expect(await compile({ check: true })).toBe(1);
+    const error = vi.mocked(console.error);
+    error.mockClear();
+    await diffCommand({ check: true, pager: false });
+    expect(error.mock.calls.join('\n')).toContain('--force');
+    expect(await compile()).toBe(1);
+    expect(await read('CLAUDE.md')).toBe('Mine.\n');
+  });
+});
+
 describe('a generated copy in the universal directory', () => {
   it('is listed as a removal by diff --check', async () => {
     await createProject('Text.');
