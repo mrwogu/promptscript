@@ -86,7 +86,8 @@ targets:
 ```
 
 `sshKeyPath` is optional. Without it, SSH uses your agent and `~/.ssh/config`. With it, SSH runs
-with `IdentitiesOnly=yes`, so the other keys of the agent are not offered.
+with `IdentitiesOnly=yes`: it offers this key and the keys named by `IdentityFile` in
+`~/.ssh/config`, but no other key of the agent.
 
 ## Self-Hosted Git Servers
 
