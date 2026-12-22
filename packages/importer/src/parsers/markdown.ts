@@ -1,3 +1,5 @@
+import { scanLines } from '../markdown-fence.js';
+
 export interface MarkdownSection {
   heading: string;
   level: number;
@@ -17,18 +19,11 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
   let currentHeading = '';
   let currentLevel = 0;
   let currentLines: string[] = [];
-  let inCodeBlock = false;
+  const states = scanLines(lines);
 
-  for (const line of lines) {
-    // Track code block boundaries
-    if (line.trimStart().startsWith('```')) {
-      inCodeBlock = !inCodeBlock;
-      currentLines.push(line);
-      continue;
-    }
-
-    // Only detect headings outside code blocks
-    if (!inCodeBlock) {
+  for (const [index, line] of lines.entries()) {
+    // A # line inside a code fence or a comment is not a heading
+    if (!states[index]!.inside && !states[index]!.open) {
       const match = HEADING_REGEX.exec(line);
       if (match) {
         // Save previous section if it has content
@@ -62,7 +57,11 @@ function buildSection(heading: string, level: number, rawLines: string[]): Markd
   return {
     heading,
     level,
-    content: rawLines.join('\n').trim(),
+    // Keep the indent of the first line, or an indented list would become nested.
+    content: rawLines
+      .join('\n')
+      .replace(/^(?:[ \t\r]*\n)+/, '')
+      .trimEnd(),
     rawLines,
   };
 }

@@ -1,77 +1,30 @@
-import { resolve, join, basename } from 'node:path';
+import { resolve, join } from 'node:path';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { importFile, validateRoundtrip } from '@promptscript/importer';
-import type { DetectedFormat } from '@promptscript/importer';
+import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
+import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 
-interface InstructionFrontmatter {
-  applyTo: string[];
-  body: string;
-}
-
-function parseInstructionFrontmatter(content: string): InstructionFrontmatter | undefined {
-  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
-  if (!match) return undefined;
-
-  const yaml = match[1]!;
-  const body = match[2]!;
-
-  const applyToMatch = /applyTo:\s*\n((?:\s+-\s+.*\n?)+)/m.exec(yaml);
-  if (!applyToMatch) return undefined;
-
-  const items = applyToMatch[1]!;
-  const applyTo: string[] = [];
-  for (const line of items.split('\n')) {
-    const itemMatch = /^\s+-\s+"?([^"\n]+)"?\s*$/.exec(line);
-    if (itemMatch) {
-      applyTo.push(itemMatch[1]!.trim());
-    }
-  }
-
-  if (applyTo.length === 0) return undefined;
-
-  return { applyTo, body };
-}
-
-export async function importDirectory(dirPath: string): Promise<string> {
+export async function importDirectory(dirPath: string, warnings: string[] = []): Promise<string> {
   const allFiles = await readdir(dirPath);
-  const instructionFiles = allFiles.filter((f) => f.endsWith('.instructions.md')).sort();
+  const instructionFiles = allFiles
+    .filter((f) => f.endsWith('.instructions.md'))
+    .sort((left, right) => left.localeCompare(right));
 
   if (instructionFiles.length === 0) {
     throw new Error(`No .instructions.md files found in ${dirPath}`);
   }
 
-  const lines: string[] = ['@meta {', '  version: "1.0"', '}', '', '@guards {'];
-
+  const sections: ScoredSection[] = [];
   for (const filename of instructionFiles) {
     const filePath = join(dirPath, filename);
-    const content = await readFile(filePath, 'utf-8');
-    const frontmatter = parseInstructionFrontmatter(content);
-    const entryName = basename(filename).replace(/\.instructions\.md$/i, '');
-
-    if (frontmatter) {
-      const globPatterns = frontmatter.applyTo.map((p) => `"${p}"`).join(', ');
-      lines.push(`  ${entryName}(${globPatterns}) {`);
-      const bodyLines = frontmatter.body.trim().split('\n');
-      for (const line of bodyLines) {
-        lines.push(`    ${line}`);
-      }
-      lines.push(`  }`);
-    } else {
-      lines.push(`  ${entryName} {`);
-      const bodyLines = content.trim().split('\n');
-      for (const line of bodyLines) {
-        lines.push(`    ${line}`);
-      }
-      lines.push(`  }`);
-    }
+    if ((await readFile(filePath, 'utf-8')).trim() === '') continue;
+    const result = await importFile(filePath, { format: 'github' });
+    sections.push(...result.sections);
+    warnings.push(...result.warnings);
   }
 
-  lines.push('}');
-  lines.push('');
-
-  return lines.join('\n');
+  return emitPrs(sections, { projectName: 'instructions' });
 }
 
 export interface ImportCommandOptions {
@@ -82,32 +35,45 @@ export interface ImportCommandOptions {
   force?: boolean;
 }
 
+function printWarnings(warnings: string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warning(warning);
+  }
+}
+
+async function importDirectoryCommand(
+  dirPath: string,
+  options: ImportCommandOptions
+): Promise<void> {
+  try {
+    const warnings: string[] = [];
+    const prsContent = await importDirectory(dirPath, warnings);
+    printWarnings(warnings);
+    if (options.dryRun) {
+      console.log(prsContent);
+      return;
+    }
+    const outputDir = resolve(options.output ?? '.promptscript');
+    const outputPath = join(outputDir, 'imported.prs');
+    if (existsSync(outputPath) && !options.force) {
+      reportOutputConflict(outputPath);
+      return;
+    }
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(outputPath, prsContent);
+    console.log(`✔ Imported directory to ${outputPath}`);
+  } catch (error) {
+    ConsoleOutput.error(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
+
 export async function importCommand(file: string, options: ImportCommandOptions): Promise<void> {
   const filepath = resolve(file);
 
   const inputStat = await stat(filepath).catch(() => null);
   if (inputStat?.isDirectory()) {
-    try {
-      const prsContent = await importDirectory(filepath);
-      if (options.dryRun) {
-        console.log(prsContent);
-        return;
-      }
-      const outputDir = resolve(options.output ?? '.promptscript');
-      const outputPath = join(outputDir, 'imported.prs');
-      if (existsSync(outputPath) && !options.force) {
-        reportOutputConflict(outputPath);
-        return;
-      }
-      await mkdir(outputDir, { recursive: true });
-      await writeFile(outputPath, prsContent);
-      console.log(`✔ Imported directory to ${outputPath}`);
-    } catch (error) {
-      ConsoleOutput.error(
-        `Import failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-      process.exitCode = 1;
-    }
+    await importDirectoryCommand(filepath, options);
     return;
   }
 
@@ -126,9 +92,7 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.info(`Overall confidence: ${pct}%`);
 
     // Show warnings
-    for (const warning of result.warnings) {
-      ConsoleOutput.warning(warning);
-    }
+    printWarnings([...result.warnings, ...result.emitWarnings]);
 
     if (options.dryRun) {
       ConsoleOutput.newline();
