@@ -500,6 +500,12 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 export function parseVersionedPath(path: string): ParsedVersionedPath;
 
 // @public
+export function redactRepoUrl(url: string): string;
+
+// @public
+export function redactUrl(text: string): string;
+
+// @public
 export interface RegistriesValidationResult {
     errors: string[];
     valid: boolean;
@@ -768,5 +774,8 @@ export function versionSatisfiesRange(version: string, range: string): boolean;
 
 // @internal
 export const VIRTUAL_LOC: SourceLocation;
+
+// @public
+export function warnFallbackUsed(url: string, fallbackUrl: string): void;
 
 ```
