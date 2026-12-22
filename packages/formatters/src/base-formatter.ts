@@ -1315,8 +1315,16 @@ export abstract class BaseFormatter implements Formatter {
         parts.push('');
         parts.push(safeDescription);
       }
-      parts.push('', '**Input:**', '', this.renderCodeFence(example.input.trim()));
-      parts.push('', '**Output:**', '', this.renderCodeFence(example.output.trim()));
+      parts.push(
+        '',
+        '**Input:**',
+        '',
+        this.renderCodeFence(example.input.trim()),
+        '',
+        '**Output:**',
+        '',
+        this.renderCodeFence(example.output.trim())
+      );
     }
 
     const content = parts.join('\n');
@@ -1606,8 +1614,16 @@ export abstract class BaseFormatter implements Formatter {
           lines.push('');
           lines.push(safeDescription);
         }
-        lines.push('', '**Input:**', '', this.renderCodeFence(example.input.trim()));
-        lines.push('', '**Output:**', '', this.renderCodeFence(example.output.trim()));
+        lines.push(
+          '',
+          '**Input:**',
+          '',
+          this.renderCodeFence(example.input.trim()),
+          '',
+          '**Output:**',
+          '',
+          this.renderCodeFence(example.output.trim())
+        );
       }
     }
 

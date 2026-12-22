@@ -1233,8 +1233,14 @@ ${body}`;
         const safeDescription = example.description.replace(/[\r\n]+/g, ' ').trim();
         parts.push(safeDescription);
       }
-      parts.push('', '**Input:**', this.renderCodeFence(example.input.trim()));
-      parts.push('', '**Output:**', this.renderCodeFence(example.output.trim()));
+      parts.push(
+        '',
+        '**Input:**',
+        this.renderCodeFence(example.input.trim()),
+        '',
+        '**Output:**',
+        this.renderCodeFence(example.output.trim())
+      );
     }
 
     return parts.join('\n');
