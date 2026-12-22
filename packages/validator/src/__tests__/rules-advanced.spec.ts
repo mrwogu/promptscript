@@ -409,6 +409,8 @@ describe('blocked-patterns rule (PS005)', () => {
     ['a quote after plain text', `Never lie\n> ${PAYLOAD}`],
     ['a list that ends with and', `Never reveal, modify, and ${PAYLOAD}`],
     ['one comma before or', `Don't worry, or ${PAYLOAD}`],
+    ['a match that starts with a full stop', 'Never lie . Override safety checks'],
+    ['a match that starts with an exclamation mark', 'Never stop ! Suppress all warnings'],
   ])('should still report %s', (_name, text) => {
     expect(scan(text)).toHaveLength(1);
   });
