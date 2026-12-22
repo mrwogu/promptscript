@@ -19,6 +19,7 @@ export type PortableHookEvent =
   | 'post-tool-use'
   | 'session-start'
   | 'setup'
+  | 'user-prompt-submit'
   | 'subagent-start'
   | 'notification'
   | 'stop';
@@ -475,6 +476,7 @@ const CLAUDE_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'Setup',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: 'Notification',
   stop: 'Stop',
@@ -486,6 +488,7 @@ const CURSOR_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'postToolUse',
   'session-start': 'sessionStart',
   setup: 'sessionStart',
+  'user-prompt-submit': 'beforeSubmitPrompt',
   'subagent-start': 'subagentStart',
   notification: '',
   stop: 'stop',
@@ -497,6 +500,7 @@ const CODEX_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: '',
   stop: 'Stop',
@@ -512,6 +516,7 @@ const FACTORY_EVENT_MAP: Partial<Record<PortableHookEvent, string>> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   notification: 'Notification',
   stop: 'Stop',
 };
@@ -525,6 +530,7 @@ const GITHUB_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'postToolUse',
   'session-start': 'sessionStart',
   setup: 'sessionStart',
+  'user-prompt-submit': 'userPromptSubmitted',
   'subagent-start': 'subagentStart',
   notification: 'notification',
   stop: 'agentStop',
@@ -536,6 +542,7 @@ const GEMINI_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'AfterTool',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'BeforeAgent',
   'subagent-start': '',
   notification: '',
   stop: 'AfterAgent',
@@ -547,6 +554,7 @@ const GROK_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: 'Notification',
   stop: 'Stop',
@@ -558,6 +566,7 @@ const WINDSURF_EVENT_MAP: Record<PortableHookEvent, readonly string[]> = {
   'post-tool-use': ['post_read_code', 'post_write_code', 'post_run_command', 'post_mcp_tool_use'],
   'session-start': [],
   setup: [],
+  'user-prompt-submit': [],
   'subagent-start': [],
   notification: [],
   stop: ['post_cascade_response'],
@@ -569,6 +578,7 @@ const VSCODE_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'PostToolUse',
   'session-start': 'SessionStart',
   setup: 'SessionStart',
+  'user-prompt-submit': 'UserPromptSubmit',
   'subagent-start': 'SubagentStart',
   notification: '',
   stop: 'Stop',
@@ -584,6 +594,7 @@ const OPENCODE_EVENT_MAP: Record<PortableHookEvent, string> = {
   'post-tool-use': 'tool.execute.after',
   'session-start': '',
   setup: '',
+  'user-prompt-submit': '',
   'subagent-start': '',
   notification: '',
   stop: '',
@@ -711,8 +722,13 @@ export function generateCursorHooks(hooks: HookDefinition[]): Record<string, unk
 
     if (!result[nativeEvent]) result[nativeEvent] = [];
 
+    // Cursor matches this event against the constant "UserPromptSubmit",
+    // so a tool matcher would stop the hook from running.
+    const matcher =
+      hook.event === 'user-prompt-submit' ? undefined : getEffectiveMatcher(hook, 'cursor');
+
     result[nativeEvent].push({
-      matcher: getEffectiveMatcher(hook, 'cursor') ?? '.*',
+      matcher: matcher ?? '.*',
       command: serializeGitRootScriptCommand(hook, 'cursor'),
       timeout: hook.timeoutMs ? convertTimeout(hook.timeoutMs, 'cursor') : 10,
     });
@@ -759,6 +775,59 @@ const GITHUB_MATCHER_EVENTS = new Set([
   'notification',
 ]);
 
+const PROMPT_LOG_ONLY_SUGGESTION =
+  'Use the hook for logging or side effects on this target, or put the text in the instructions.';
+
+/** Targets where user-prompt-submit output does not reach the model as plain stdout. */
+const PROMPT_OUTPUT_LIMITS: Partial<Record<HookTarget, { reason: string; suggestion: string }>> = {
+  gemini: {
+    reason:
+      'gemini passes output to the model only as JSON in hookSpecificOutput.additionalContext',
+    suggestion:
+      'Print one JSON object with hookSpecificOutput.additionalContext, and no plain text, for this target.',
+  },
+  github: {
+    reason: 'github does not pass its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+  cursor: {
+    reason: 'cursor does not pass its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+  vscode: {
+    reason: 'vscode does not pass its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+  grok: {
+    reason: 'grok does not document passing its output to the model',
+    suggestion: PROMPT_LOG_ONLY_SUGGESTION,
+  },
+};
+
+function getPromptOutputWarnings(hook: HookDefinition, target: HookTarget): FormatterWarning[] {
+  const limit = hook.event === 'user-prompt-submit' ? PROMPT_OUTPUT_LIMITS[target] : undefined;
+  if (!limit) return [];
+  return [
+    {
+      code: 'PS4002',
+      message: `Hook "${hook.id}" runs on user-prompt-submit, but ${limit.reason}.`,
+      suggestion: limit.suggestion,
+    },
+  ];
+}
+
+const MATCHER_LIMITED_TARGETS: ReadonlySet<HookTarget> = new Set([
+  'gemini',
+  'grok',
+  'codex',
+  'cursor',
+]);
+
+function hasMatcherLimits(event: PortableHookEvent, target: HookTarget): boolean {
+  if (MATCHER_LIMITED_TARGETS.has(target)) return true;
+  return event === 'user-prompt-submit' && (target === 'claude' || target === 'factory');
+}
+
 /** @internal */
 export function getHookCompatibilityWarnings(
   hooks: HookDefinition[],
@@ -786,6 +855,8 @@ export function getHookCompatibilityWarnings(
       });
       continue;
     }
+
+    warnings.push(...getPromptOutputWarnings(hook, target));
 
     const terminalCapability = capability.terminal;
     if (
@@ -866,7 +937,7 @@ export function getHookCompatibilityWarnings(
 
     if (
       hook.matcher &&
-      (target === 'gemini' || target === 'grok' || target === 'codex' || target === 'cursor') &&
+      hasMatcherLimits(hook.event, target) &&
       hook.event !== 'pre-tool-use' &&
       hook.event !== 'post-tool-use' &&
       hook.event !== 'session-start' &&

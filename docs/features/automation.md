@@ -88,6 +88,7 @@ override emits no hook.
 | `post-tool-use`        | Run after a tool invocation          |
 | `session-start`        | Initialize an agent session          |
 | `setup`                | Run setup behavior at session start  |
+| `user-prompt-submit`   | React to a message from the user     |
 | `subagent-start`       | Prepare delegated agent work         |
 | `notification`         | React to target notifications        |
 | `stop`                 | Run final checks when an agent stops |
@@ -317,7 +318,8 @@ know the check was skipped. Codex, Cursor, Gemini CLI, and Grok Build keep `1`
 for `post-tool-use`.
 
 All other events exit `1` as shown above. On `stop` exit 2 would keep the agent
-running instead of stopping, so it stays `1` there too.
+running instead of stopping, and on `user-prompt-submit` it would block the
+user prompt, so both stay `1`.
 
 The same guards apply to a `command` array when it declares `cwd`. A command
 without `cwd` remains target-native and does not perform an unnecessary root
@@ -339,66 +341,114 @@ silently incomplete Windows command.
 
 All 50 coding agent targets have an explicit lifecycle-hook classification. The two prompt
 targets write no hooks. `All`
-means all eight portable events; `watch` means `prs compile --watch`.
+means all nine portable events; `watch` means `prs compile --watch`.
 
-| Target         | Status       | Config path                         | Portable events                                  | Command format                 | Timeout       | Project root               | Fallback                  |
-| -------------- | ------------ | ----------------------------------- | ------------------------------------------------ | ------------------------------ | ------------- | -------------------------- | ------------------------- |
-| `github`       | Native       | `.github/hooks/promptscript.json`   | All except terminal                              | JSON with Bash and PowerShell  | seconds       | Native `cwd`               | Use `multifile` or `full` |
-| `claude`       | Native       | `.claude/settings.json`             | All                                              | Nested command hooks           | seconds       | Environment                | Use `full`                |
-| `cursor`       | Native       | `.cursor/hooks.json`                | Terminal/tool, session/setup, subagent, stop     | Versioned JSON commands        | seconds       | Git root                   | Use `full`                |
-| `antigravity`  | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `factory`      | Native       | `.factory/hooks.json`               | Terminal/tool, session/setup, notification, stop | Nested command hooks           | seconds       | Environment                | Use `multifile` or `full` |
-| `opencode`     | Native       | `.opencode/plugins/promptscript.ts` | Pre and post tool use                            | Generated TypeScript plugin    | milliseconds  | Plugin context             | Use `multifile` or `full` |
-| `gemini`       | Native       | `.gemini/settings.json`             | Terminal/tool, session/setup, stop               | Nested command hooks           | milliseconds  | Environment                | Use `multifile` or `full` |
-| `windsurf`     | Native       | `.windsurf/hooks.json`              | Terminal/tool, stop                              | Unix and PowerShell entries    | -             | Native `working_directory` | Use `multifile` or `full` |
-| `cline`        | Plugin-only  | -                                   | -                                                | SDK plugin                     | -             | -                          | Plugin or watch           |
-| `roo`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `codex`        | Native       | `.codex/hooks.json`                 | Terminal/tool, session/setup, subagent, stop     | JSON Unix and Windows commands | seconds       | Git root                   | Use `multifile` or `full` |
-| `continue`     | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `augment`      | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `goose`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `kilo`         | Plugin-only  | -                                   | -                                                | CLI plugin                     | -             | -                          | Plugin or watch           |
-| `amp`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `trae`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `junie`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `kiro`         | Agent-scoped | `.kiro/agents/*.json`               | Custom-agent events                              | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
-| `cortex`       | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `crush`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `command-code` | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `kode`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mcpjam`       | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mistral-vibe` | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mux`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `openhands`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `pi`           | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `qoder`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `qwen-code`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `zencoder`     | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `neovate`      | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `pochi`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `adal`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `iflow`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `openclaw`     | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `codebuddy`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `gitlab-duo`   | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `aider`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `amazon-q`     | Agent-scoped | Custom agent file                   | Custom-agent events                              | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
-| `warp`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `zed`          | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `jules`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `devin`        | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `grok`         | Native       | `.grok/hooks/promptscript.json`     | All except terminal                              | Nested command hooks           | seconds       | Environment                | Use `full`                |
-| `kimi`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `mimo`         | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `deep-agents`  | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `forgecode`    | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
-| `hermes`       | Unsupported  | -                                   | -                                                | -                              | -             | -                          | watch                     |
+| Target         | Status       | Config path                         | Portable events                                                 | Command format                 | Timeout       | Project root               | Fallback                  |
+| -------------- | ------------ | ----------------------------------- | --------------------------------------------------------------- | ------------------------------ | ------------- | -------------------------- | ------------------------- |
+| `github`       | Native       | `.github/hooks/promptscript.json`   | All except terminal                                             | JSON with Bash and PowerShell  | seconds       | Native `cwd`               | Use `multifile` or `full` |
+| `claude`       | Native       | `.claude/settings.json`             | All                                                             | Nested command hooks           | seconds       | Environment                | Use `full`                |
+| `cursor`       | Native       | `.cursor/hooks.json`                | Terminal/tool, session/setup, prompt submit, subagent, stop     | Versioned JSON commands        | seconds       | Git root                   | Use `full`                |
+| `antigravity`  | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `factory`      | Native       | `.factory/hooks.json`               | Terminal/tool, session/setup, prompt submit, notification, stop | Nested command hooks           | seconds       | Environment                | Use `multifile` or `full` |
+| `opencode`     | Native       | `.opencode/plugins/promptscript.ts` | Pre and post tool use                                           | Generated TypeScript plugin    | milliseconds  | Plugin context             | Use `multifile` or `full` |
+| `gemini`       | Native       | `.gemini/settings.json`             | Terminal/tool, session/setup, prompt submit, stop               | Nested command hooks           | milliseconds  | Environment                | Use `multifile` or `full` |
+| `windsurf`     | Native       | `.windsurf/hooks.json`              | Terminal/tool, stop                                             | Unix and PowerShell entries    | -             | Native `working_directory` | Use `multifile` or `full` |
+| `cline`        | Plugin-only  | -                                   | -                                                               | SDK plugin                     | -             | -                          | Plugin or watch           |
+| `roo`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `codex`        | Native       | `.codex/hooks.json`                 | Terminal/tool, session/setup, prompt submit, subagent, stop     | JSON Unix and Windows commands | seconds       | Git root                   | Use `multifile` or `full` |
+| `continue`     | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `augment`      | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `goose`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `kilo`         | Plugin-only  | -                                   | -                                                               | CLI plugin                     | -             | -                          | Plugin or watch           |
+| `amp`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `trae`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `junie`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `kiro`         | Agent-scoped | `.kiro/agents/*.json`               | Custom-agent events                                             | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
+| `cortex`       | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `crush`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `command-code` | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `kode`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mcpjam`       | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mistral-vibe` | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mux`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `openhands`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `pi`           | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `qoder`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `qwen-code`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `zencoder`     | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `neovate`      | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `pochi`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `adal`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `iflow`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `openclaw`     | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `codebuddy`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `gitlab-duo`   | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `aider`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `amazon-q`     | Agent-scoped | Custom agent file                   | Custom-agent events                                             | Agent hook object              | target-native | Agent workspace            | Custom agent or watch     |
+| `warp`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `zed`          | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `jules`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `devin`        | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `grok`         | Native       | `.grok/hooks/promptscript.json`     | All except terminal                                             | Nested command hooks           | seconds       | Environment                | Use `full`                |
+| `kimi`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `mimo`         | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `deep-agents`  | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `forgecode`    | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
+| `hermes`       | Unsupported  | -                                   | -                                                               | -                              | -             | -                          | watch                     |
 
 Plugin-only and custom-agent APIs are not emitted as universal project hooks
 because they require runtime plugin code or selecting a non-default agent.
 Every non-native target and every unsupported output mode reports `PS4002` with
 the target-specific fallback. PromptScript never silently omits an enabled
 `@hooks` block.
+
+### User prompt hooks
+
+`user-prompt-submit` runs each time the user sends a message. A common use is to
+repeat the current goal so that the agent does not lose it in a long session:
+
+```promptscript
+@hooks {
+  remind: {
+    event: "user-prompt-submit"
+    script: {
+      path: ".promptscript/scripts/remind.mjs"
+      interpreter: "node"
+    }
+  }
+}
+```
+
+What happens with the hook output differs between hosts:
+
+| Target         | Native event          | Output reaches the model   |
+| -------------- | --------------------- | -------------------------- |
+| Claude Code    | `UserPromptSubmit`    | Yes, plain stdout          |
+| Factory Droid  | `UserPromptSubmit`    | Yes, plain stdout          |
+| Codex          | `UserPromptSubmit`    | Yes, plain stdout          |
+| Gemini CLI     | `BeforeAgent`         | Only as JSON (`PS4002`)    |
+| GitHub Copilot | `userPromptSubmitted` | No (`PS4002`)              |
+| Cursor         | `beforeSubmitPrompt`  | No (`PS4002`)              |
+| VS Code Agent  | `UserPromptSubmit`    | No (`PS4002`)              |
+| Grok Build     | `UserPromptSubmit`    | Not documented (`PS4002`)  |
+| Windsurf       | -                     | Hook is omitted (`PS4002`) |
+| OpenCode       | -                     | Hook is omitted (`PS4002`) |
+
+Where the output does not reach the model, PromptScript still emits the hook, so
+you can use it for logging or other side effects. Gemini CLI reads only one JSON
+object from stdout, and plain text breaks its parsing:
+
+```json
+{
+  "hookSpecificOutput": {
+    "additionalContext": "Current goal: finish the release notes."
+  }
+}
+```
+
+A target override can replace the script for Gemini CLI. Matchers have no effect
+on this event, and PromptScript reports `PS4002` when one is set. Cursor compares
+the matcher with the event name, so the Cursor output always uses `.*`.
 
 ### Terminal command semantics
 

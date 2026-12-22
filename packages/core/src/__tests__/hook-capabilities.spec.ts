@@ -42,6 +42,26 @@ describe('hook capabilities', () => {
     }
   });
 
+  it('lists user-prompt-submit for targets with a prompt event', () => {
+    const supported = Object.entries(HOOK_RUNTIME_CAPABILITIES)
+      .filter(([, capability]: [string, HookCapability]) =>
+        capability.events.includes('user-prompt-submit')
+      )
+      .map(([target]) => target)
+      .sort((a, b) => a.localeCompare(b));
+
+    expect(supported).toEqual([
+      'claude',
+      'codex',
+      'cursor',
+      'factory',
+      'gemini',
+      'github',
+      'grok',
+      'vscode',
+    ]);
+  });
+
   it('validates portable script paths and interpreters', () => {
     expect(isPortableHookScriptPath('.promptscript/scripts/check.py')).toBe(true);
     expect(isPortableHookScriptPath('.promptscript/scripts/check scripts/check.py')).toBe(true);
