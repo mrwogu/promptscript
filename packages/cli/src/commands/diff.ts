@@ -19,7 +19,7 @@ import {
   type CompilationDiffReport,
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
-import { findBundledSkillCopies } from '../utils/generated-manifest.js';
+import { findGeneratedSkillCopies } from '../utils/generated-manifest.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
@@ -262,7 +262,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       logger,
       prettier: prettierOptions,
       skillContent,
-      isGeneratedCopy: await findBundledSkillCopies(outputRoot),
+      isGeneratedCopy: await findGeneratedSkillCopies(outputRoot),
     });
 
     const entryPath = resolve(

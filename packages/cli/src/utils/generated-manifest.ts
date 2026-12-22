@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstat, readFile, realpath } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { collectSkillResourcePaths, compareCodeUnits } from '@promptscript/core';
 import { isHookOutputPath } from './managed-output-cleanup.js';
@@ -17,6 +17,25 @@ export interface GeneratedManifestEntry {
   target?: string;
   /** Build profile that generated the file */
   build?: string;
+  /**
+   * Set for a skill file in the universal directory of a project without markers.
+   * `project` says that it was generated from another source, so it is not read back.
+   * `file` says that it is its own source.
+   */
+  origin?: SkillOrigin;
+}
+
+/** Where the content of a skill file in the universal directory came from. */
+export type SkillOrigin = 'file' | 'project';
+
+/** What one compile run knows about the sources of skill files. */
+export interface SkillSources {
+  /** Skill directory of the universal directory, relative to the output directory */
+  directory: string;
+  /** Skill files that were read as sources */
+  read: readonly string[];
+  /** Absolute paths of the files this run wrote */
+  written: ReadonlySet<string>;
 }
 
 /** Manifest of the files PromptScript generated in one output directory. */
@@ -72,6 +91,7 @@ export async function readGeneratedManifest(
         sha256: value['sha256'],
         ...(typeof value['target'] === 'string' ? { target: value['target'] } : {}),
         ...(typeof value['build'] === 'string' ? { build: value['build'] } : {}),
+        ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
       };
     }
     return { version: 1, files };
@@ -89,6 +109,7 @@ export function renderGeneratedManifest(files: Record<string, GeneratedManifestE
       sha256: entry.sha256,
       ...(entry.target !== undefined ? { target: entry.target } : {}),
       ...(entry.build !== undefined ? { build: entry.build } : {}),
+      ...(entry.origin === undefined ? {} : { origin: entry.origin }),
     };
   }
   return `${JSON.stringify({ version: 1, files: sorted }, null, 2)}\n`;
@@ -116,28 +137,75 @@ export function isOwnedByManifest(
   return manifest?.files[path]?.sha256 === hashContent(content);
 }
 
+/** The key of a file in the manifest of an output directory. */
+function manifestKey(root: string, path: string): string {
+  return relative(root, path).replaceAll('\\', '/');
+}
+
 /**
- * Recognize the bundled skill that an earlier compile wrote. Without a marker it
- * looks like a skill of the user when a target shares the universal directory, so
- * the manifest decides. An edited file or a file the manifest lists for another
- * owner stays a skill of the user.
+ * Recognize the skill files that an earlier compile generated from another
+ * source. Without a marker such a copy looks like a skill of the user when a
+ * target writes into the universal directory, so the manifest decides. A skill
+ * directory with an edited or added file stays a source, and so does a file of a
+ * manifest that records no origin, except for the bundled skill.
  *
  * @param outputRoot - Output directory that holds the manifest
  * @returns A test for a skill file, or undefined without a manifest
  */
-export async function findBundledSkillCopies(
+export async function findGeneratedSkillCopies(
   outputRoot: string
 ): Promise<((path: string, content: string) => boolean) | undefined> {
   const manifest = await readGeneratedManifest(outputRoot);
   if (!manifest) return undefined;
   // Discovery reports resolved paths, so the root must be resolved too.
   const root = await realpath(outputRoot);
+  const edited = new Set<string>();
+  await Promise.all(
+    Object.entries(manifest.files)
+      .filter(([, entry]) => entry.origin === 'project')
+      .map(async ([key]) => {
+        if (!(await isUntouchedDirectory(manifest, root, dirname(resolve(root, key))))) {
+          edited.add(key);
+        }
+      })
+  );
   return (path, content) => {
-    const key = relative(root, path).replaceAll('\\', '/');
-    return (
-      manifest.files[key]?.target === 'promptscript' && isOwnedByManifest(manifest, key, content)
-    );
+    const key = manifestKey(root, path);
+    const entry = manifest.files[key];
+    const generated = entry?.target === 'promptscript' || entry?.origin === 'project';
+    return generated && !edited.has(key) && isOwnedByManifest(manifest, key, content);
   };
+}
+
+/** Whether every file in a directory is one the manifest lists unchanged. */
+async function isUntouchedDirectory(
+  manifest: GeneratedManifest,
+  root: string,
+  directory: string
+): Promise<boolean> {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch(
+    () => []
+  );
+  const untouched = await Promise.all(
+    entries
+      // Dot files come from the OS or an editor and are never skill resources.
+      .filter((entry) => !entry.isDirectory() && !entry.name.startsWith('.'))
+      .map(async (entry) => {
+        const path = join(entry.parentPath, entry.name);
+        const listed = manifest.files[manifestKey(root, path)]?.sha256;
+        return listed !== undefined && listed === (await hashFileOnDisk(path));
+      })
+  );
+  return untouched.every(Boolean);
+}
+
+/**
+ * The manifest directory of universal skills, for {@link SkillSources}.
+ *
+ * @param universalDir - Universal directory as configured
+ */
+export function universalSkillsKey(universalDir: string): string {
+  return `${posix.join(universalDir.replaceAll('\\', '/'), 'skills')}/`;
 }
 
 /**
@@ -246,6 +314,8 @@ export async function findStaleManifestFiles(
  * @param outputRoot - Absolute output directory
  * @param scope - Build and targets of this run
  * @param keptStale - Stale paths that were kept because they were edited
+ * @param displacedSkills - Paths where a file on disk replaced the injected skill
+ * @param sources - Skill sources of this run, for a project without markers
  */
 export async function buildGeneratedManifest(
   previous: GeneratedManifest | undefined,
@@ -253,7 +323,8 @@ export async function buildGeneratedManifest(
   outputRoot: string,
   scope: ManifestScope,
   keptStale: readonly string[],
-  displacedSkills: ReadonlySet<string> = new Set()
+  displacedSkills: ReadonlySet<string> = new Set(),
+  sources?: SkillSources
 ): Promise<Record<string, GeneratedManifestEntry>> {
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
@@ -266,6 +337,7 @@ export async function buildGeneratedManifest(
   const hashes = await Promise.all(
     tracked.map((output) => hashFileOnDisk(resolve(outputRoot, output.path)))
   );
+  const originOf = await skillOriginRule(sources, outputRoot);
   tracked.forEach((output, index) => {
     const sha256 = hashes[index];
     if (sha256 === undefined) return;
@@ -276,13 +348,39 @@ export async function buildGeneratedManifest(
     const bundled =
       displacedSkills.has(output.path) && last?.target === 'promptscript' && last.sha256 === sha256;
     const target = bundled ? last.target : output.target;
+    const origin = originOf(output.path, sha256, last);
     files[output.path] = {
       sha256,
       ...(target === undefined ? {} : { target }),
       ...(scope.build !== undefined ? { build: scope.build } : {}),
+      ...(origin === undefined ? {} : { origin }),
     };
   });
   return files;
+}
+
+/**
+ * The origin of each file this run lists. Only PromptScript writing a file that
+ * it did not read makes it a copy, so a skill of the user is never taken for one.
+ * An unchanged file of a manifest without origins becomes a copy when this run
+ * found its source elsewhere.
+ */
+async function skillOriginRule(
+  sources: SkillSources | undefined,
+  outputRoot: string
+): Promise<
+  (path: string, sha256: string, last?: GeneratedManifestEntry) => SkillOrigin | undefined
+> {
+  if (!sources) return () => undefined;
+  const root = await realpath(outputRoot).catch(() => outputRoot);
+  const read = new Set(sources.read.map((path) => manifestKey(root, path)));
+  return (path, sha256, last) => {
+    if (!path.startsWith(sources.directory) || !path.endsWith('/SKILL.md')) return undefined;
+    if (read.has(path)) return 'file';
+    if (sources.written.has(resolve(outputRoot, path))) return 'project';
+    if (last?.sha256 !== sha256) return 'file';
+    return last.origin ?? 'project';
+  };
 }
 
 /** Hash of a regular file, or undefined when there is none. */
@@ -290,6 +388,10 @@ async function hashFileOnDisk(path: string): Promise<string | undefined> {
   const stat = await lstat(path).catch(() => undefined);
   if (!stat?.isFile()) return undefined;
   return hashContent(await readFile(path));
+}
+
+function isSkillOrigin(value: unknown): value is SkillOrigin {
+  return value === 'file' || value === 'project';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

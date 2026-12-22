@@ -47,7 +47,9 @@ import {
 import {
   buildGeneratedManifest,
   createOwnershipCheck,
-  findBundledSkillCopies,
+  findGeneratedSkillCopies,
+  universalSkillsKey,
+  type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readGeneratedManifest,
@@ -343,6 +345,8 @@ interface ManifestSyncOptions {
   outputRoot: string;
   scope: ManifestScope;
   dryRun: boolean;
+  /** Skill sources, for a project without markers */
+  sources?: SkillSources;
 }
 
 /**
@@ -397,7 +401,8 @@ async function syncGeneratedManifest(
     outputRoot,
     scope,
     kept,
-    options.displacedSkills
+    options.displacedSkills,
+    options.sources
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);
@@ -1018,6 +1023,11 @@ async function compileCommandWithResult(
     const outputBase = resolveOutputBase(projectRoot, configuredOutput);
 
     const localPath = resolve(projectRoot, '.promptscript');
+    const skillSources: string[] = [];
+    const universal = resolveUniversalDir(config.universalDir, {
+      isGeneratedCopy: await findGeneratedSkillCopies(outputBase),
+      onSkillSource: (path) => skillSources.push(path),
+    });
     const compiler = new Compiler({
       resolver: {
         registryPath,
@@ -1025,7 +1035,7 @@ async function compileCommandWithResult(
         projectRoot,
         vendorDir,
         referenceRoots,
-        skills: resolveUniversalDir(config.universalDir, await findBundledSkillCopies(outputBase)),
+        skills: universal,
         registries: config.registries,
         lockfile,
         skillTargets: config.skillTargets,
@@ -1251,6 +1261,16 @@ async function compileCommandWithResult(
           ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
         },
         dryRun: effectiveOptions.dryRun,
+        // A marker already tells a generated skill file from a source.
+        ...(markerMode === 'none' && universal?.universalDir
+          ? {
+              sources: {
+                directory: universalSkillsKey(universal.universalDir),
+                read: skillSources,
+                written: new Set(writeResult.written),
+              },
+            }
+          : {}),
       });
       drift.push(...manifestResult.drift);
       if (manifestResult.incomplete) {

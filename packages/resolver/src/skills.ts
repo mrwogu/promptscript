@@ -1829,6 +1829,8 @@ export interface NativeSkillOptions {
    * one a generated files manifest lists. Such a file is never a source.
    */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+  /** Called with each SKILL.md that is read as the source of a skill. */
+  onSkillSource?: (skillMdPath: string) => void;
 }
 
 /**
@@ -2167,6 +2169,7 @@ export async function resolveNativeSkills(
           continue;
         }
 
+        options?.onSkillSource?.(skillMdPath);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
