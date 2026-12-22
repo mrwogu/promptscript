@@ -35,7 +35,7 @@
     "promptscript": "./bin/prs.js"
   },
   "dependencies": {
-    "@inquirer/prompts": "^8.7.5",
+    "@inquirer/prompts": "^8.8.2",
     "@promptscript/browser-compiler": "workspace:^",
     "@promptscript/compiler": "workspace:^",
     "@promptscript/eval": "workspace:^",
@@ -50,15 +50,15 @@
     "@promptscript/validator": "workspace:^",
     "ajv": "^8.20.0",
     "chalk": "^6.0.1",
-    "chokidar": "^6.0.0",
-    "commander": "^15.0.0",
-    "minimatch": "^11.0.3",
+    "chokidar": "^6.0.1",
+    "commander": "^15.1.0",
+    "minimatch": "^11.0.19",
     "ora": "^10.0.0",
-    "prettier": "^3.9.10",
+    "prettier": "^3.10.3",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@codecov/bundle-analyzer": "^2.0.1",
-    "memfs": "^4.80.0"
+    "memfs": "^4.80.1"
   }
 }

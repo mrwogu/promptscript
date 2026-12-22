@@ -452,6 +452,18 @@ Setting aliases in user config makes them available in every project on the mach
 them to individual `promptscript.yaml` files. Alias entries do not contain credentials. Use
 `registry.git.auth`, SSH configuration, or the Git credential helper for authentication.
 
+Registry Git uses your own Git and SSH setup: the SSH agent, `~/.ssh/config`, `~/.gitconfig`
+(including `url.<base>.insteadOf` and credential helpers) and the proxy and CA variables. It never
+prompts for HTTPS credentials. Of the `GIT_*` variables, only `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_SSH_VARIANT`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `GIT_SSL_CERT`, `GIT_SSL_KEY`,
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` are passed on. The others are
+ignored, among them `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT` and `GIT_SSL_NO_VERIFY`.
+`EDITOR`, `VISUAL`, `PAGER` and `PREFIX` are not passed on either.
+
+Hooks and `core.fsmonitor` are disabled for registry git, relative and empty `PATH` entries are
+ignored (on Windows also entries without a drive or UNC host), and messages are in English. A token replaces the `http.extraHeader` values of your config
+for that registry. Global smudge filters still apply and can make vendored files fail the hash check.
+
 #### Usage in .prs Files
 
 Once aliases are configured, use them in any import path:
@@ -1081,19 +1093,20 @@ custom profile, so a team can use a model before PromptScript ships it. Unset
 fields of a custom profile default to the key (`family`, `displayName`, and
 `apiId`), `provider: custom`, and `status: current`.
 
-| Field            | Description                                                                                          |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `provider`       | Model provider, such as `anthropic`, `openai`, `google`, or `xai`                                    |
-| `family`         | Model line that groups versions, such as `claude-opus`                                               |
-| `version`        | Version inside the family, such as `5.5`                                                             |
-| `displayName`    | Human-readable name, also the GitHub Copilot model name                                              |
-| `apiId`          | Provider API model id                                                                                |
-| `aliases`        | Additional names that resolve to the profile                                                         |
-| `status`         | `current`, `legacy` (superseded but still served), `deprecated` (retirement announced), or `retired` |
-| `successor`      | Profile id of the recommended replacement                                                            |
-| `releaseDate`    | Release date in `YYYY-MM-DD` format                                                                  |
-| `retirementDate` | Date the provider stops serving the model, in `YYYY-MM-DD` format                                    |
-| `targets`        | Native model name per target, such as `github: Claude Opus 9`                                        |
+| Field             | Description                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `provider`        | Model provider, such as `anthropic`, `openai`, `google`, or `xai`                                        |
+| `family`          | Model line that groups versions, such as `claude-opus`                                                   |
+| `version`         | Version inside the family, such as `5.5`                                                                 |
+| `displayName`     | Human-readable name, also the GitHub Copilot model name                                                  |
+| `apiId`           | Provider API model id                                                                                    |
+| `aliases`         | Additional names that resolve to the profile                                                             |
+| `status`          | `current`, `legacy` (superseded but still served), `deprecated` (retirement announced), or `retired`     |
+| `successor`       | Profile id of the recommended replacement                                                                |
+| `releaseDate`     | Release date in `YYYY-MM-DD` format                                                                      |
+| `retirementDate`  | Date the provider stops serving the model, in `YYYY-MM-DD` format                                        |
+| `targets`         | Native model name per target, such as `github: Claude Opus 9`                                            |
+| `rejectsSampling` | Whether the provider rejects `temperature`, `topP`, and `topK`. PS042 warns about a prompt that sets one |
 
 A custom profile that joins a Claude family with a higher version also moves
 the floating alias. With the example above, `opus` resolves to Claude Opus 9,

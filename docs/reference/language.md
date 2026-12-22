@@ -1692,7 +1692,7 @@ compile the entries, see [Application Prompts](../guides/application-prompts.md)
     risk: "high"
     dataClasses: ["pii"]
     compose: [identity, restrictions]
-    model: { ref: "claude-sonnet-5-5", temperature: 0.2, maxTokens: 800 }
+    model: { ref: "claude-sonnet-5-5", maxTokens: 800 }
     inputs: { message: { type: "string", description: "Customer message" } }
     output: {
       decision: { type: "enum", options: ["approve", "escalate"] }
@@ -1707,7 +1707,7 @@ compile the entries, see [Application Prompts](../guides/application-prompts.md)
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgMjPgFo4AVzRpm1LPLES4AT3YZCs+QEYKANgoAGPeMHMA7qxjVzIDqVUatOo4S1BBwANZefFIQaiSOAL5iYtzSnFgQWIbC+nIgenlOAJrMaoIu2mGCYNqCuDCCAIJK9eqa2li1MKQUOfkJSazc1PBYIYzpbHDZTsq5AHIwAG4egjTMJKH1QsNgaqxSggBGMNXDkh2hghia1MzLUj0FiazJa2RYU6JOO3tSysPkQyyL4SCRSeCMEJoCasLwNVhwFwrISMNRwLDrFY-faCYYARzUIyCoJC4S8OAgAHMcMSwdgMABhKAYOBweCyZDyNAQCDyAC6OQkLDIzDZHNS7AyhjouJGYxhcAFTgkJGY4KgwNlYC8jGZanBqjY7iwygArGb5DKOGQPNg1MNZHYKAAmGUkUwAFWYYU4cFkAA47HZBM9QZJWGg1B9NXxWRhKTBNZk0IncuiQqxKZbBOC4JCINCIGwvAy0Ri+NRBLG4PGYPIQyHBc4o5GsMCm2CYIxQkXYcJaoYU15OLFs8xC5MOfJrmtltn5BCMMyOPzG8rQd2BAqk4PU-IoKFdCAZRkYCQ-f3k3uQOmIJn6-E12HQ6CjOiz15iqUMAikZXsQc+KEuiUynI0zSCKi6KYrQjxNmiHheH064SKW0EVmUtwcMCwB3q2FDVrW8QvhIfQFBIzzxCA8R8gwaTUIY+BEKQ5AwFQtDHiAyy0L2+AWNRQA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgMjPgFo4AVzRpm1LPLES4AT3YZCs+QEYKANgoAGPeMHMA7qxjVzIDqVUatOo4S1BBwANZefFIQaiSOAL5iYtzSnFgQWIbC+nIgenlOAJrMaoIu2mGCYNqCuDCCAIJK9eqa2li1MKQUOfkJSazc1PBYIYzpbHDZTsq5AHIwAG4egjTMJKH1QsNgaqxSggBGMNXDkh2hghia1MzLUj0FiazJa2RYU6JOO3tSysPkQyyL4SCRSeCMEJoCasLwNVhwFwrISMNRwLDrFY-faCYYARzUIyCoJC4S8OAgAHMcMSwdgMABhKAYOBweCyZDyNAQCDyAC6OQkLDIzDZHNS7AyhjouJGYxhcAFTgkJGY4KgwNlYC8jGZanBqjY7iwygArGb5DKSKYACrMMKcOCyAAcdjsgmeoMkrDQag+mr4rIwlJgmsyaFDuXRIVYlMtgnBcEhEGhEDYXgZaIxfGogkDcGDMHkHo9gucft9WGBZbBMEYoTTsOEtUMEa8nFi8eYqcmHPk1zWy3j8ghGGZHH5peVoPrAgVYdbkfkUFCuhAMoyMBITub4aXIGjEFjxfiU69ntBRnRW68xVKGARSNz2IO+MJ6Kmp0azUEqPRmNoR4yzRDwvD6acJEzf8czKW4OGBYAj0rCh80LeILwkPoCgkZ54hAeI+QYNJqEMfAiFIcgYCoWh1xAZZaEbfALHwoA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -1753,12 +1753,12 @@ themselves.
 
 **Diagnostics.**
 
-| Code  | Severity | Checks                                                                                                                 |
-| ----- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| PS042 | error    | Keys, fields, parameters, contracts, `compose`, governance values, the `@meta.id`, floating model aliases at high risk |
-| PS043 | error    | Undeclared or malformed slots, and slots or dotted names in composed blocks                                            |
-| PS044 | warning  | Declared inputs that no slot uses                                                                                      |
-| PS046 | warning  | Slots in the system message                                                                                            |
+| Code  | Severity | Checks                                                                                                                                                                  |
+| ----- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS042 | error    | Keys, fields, parameters, contracts, `compose`, governance values, the `@meta.id`, floating model aliases at high risk, sampling parameters the model rejects (warning) |
+| PS043 | error    | Undeclared or malformed slots, and slots or dotted names in composed blocks                                                                                             |
+| PS044 | warning  | Declared inputs that no slot uses                                                                                                                                       |
+| PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
 PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
