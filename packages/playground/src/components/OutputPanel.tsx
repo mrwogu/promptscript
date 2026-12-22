@@ -11,29 +11,50 @@ import {
 import { TARGET_DEFINITIONS, type KnownTarget } from '@promptscript/core';
 import type { CompileError, CompileWarning } from '@promptscript/browser-compiler';
 
-/**
- * Tab icons as `target=icon` pairs. A target without a pair shows a bullet.
- * Kept as one text block: Sonar reports a literal keyed by the targets as a
- * copy of the output path map in core.
- */
-const ICON_PAIRS = `
-github=🐙 claude=🤖 cursor=↗ antigravity=🚀 factory=🏭 opencode=💻
-gemini=♊ windsurf=🏄 cline=⌨ roo=🦘 codex=📜 continue=▶
-augment=➕ goose=🪿 kilo=⚖ amp=⚡ trae=🌲 junie=🌸
-kiro=🔮 cortex=🧠 crush=💎 command-code=⌘ kode=🔷 mcpjam=🎵
-mistral-vibe=🌊 mux=🔀 openhands=🤲 pi=🥧 qoder=🔢 qwen-code=🐦
-zencoder=🧘 neovate=✨ pochi=🐕 adal=🔬 iflow=🌀 openclaw=🦀
-codebuddy=👥 hermes=H gitlab-duo=🦊 bundle=📦 prompt-text=📝
-`;
-
-const TAB_ICONS = new Map(
-  ICON_PAIRS.trim()
-    .split(/\s+/)
-    .map((pair) => {
-      const [name, icon] = pair.split('=');
-      return [name, icon] as const;
-    })
-);
+/** Tab icons. A target without an entry shows a bullet. */
+const TAB_DISPLAY: Partial<Record<KnownTarget, { icon: string }>> = {
+  github: { icon: '🐙' },
+  claude: { icon: '🤖' },
+  cursor: { icon: '↗' },
+  antigravity: { icon: '🚀' },
+  factory: { icon: '🏭' },
+  opencode: { icon: '💻' },
+  gemini: { icon: '♊' },
+  windsurf: { icon: '🏄' },
+  cline: { icon: '⌨' },
+  roo: { icon: '🦘' },
+  codex: { icon: '📜' },
+  continue: { icon: '▶' },
+  augment: { icon: '➕' },
+  goose: { icon: '🪿' },
+  kilo: { icon: '⚖' },
+  amp: { icon: '⚡' },
+  trae: { icon: '🌲' },
+  junie: { icon: '🌸' },
+  kiro: { icon: '🔮' },
+  cortex: { icon: '🧠' },
+  crush: { icon: '💎' },
+  'command-code': { icon: '⌘' },
+  kode: { icon: '🔷' },
+  mcpjam: { icon: '🎵' },
+  'mistral-vibe': { icon: '🌊' },
+  mux: { icon: '🔀' },
+  openhands: { icon: '🤲' },
+  pi: { icon: '🥧' },
+  qoder: { icon: '🔢' },
+  'qwen-code': { icon: '🐦' },
+  zencoder: { icon: '🧘' },
+  neovate: { icon: '✨' },
+  pochi: { icon: '🐕' },
+  adal: { icon: '🔬' },
+  iflow: { icon: '🌀' },
+  openclaw: { icon: '🦀' },
+  codebuddy: { icon: '👥' },
+  hermes: { icon: 'H' },
+  'gitlab-duo': { icon: '🦊' },
+  bundle: { icon: '📦' },
+  'prompt-text': { icon: '📝' },
+};
 
 const TAB_TARGETS = Object.keys(TARGET_DEFINITIONS) as KnownTarget[];
 
@@ -355,7 +376,7 @@ export function OutputPanel() {
                 isActive ? 'tab-active text-white' : 'tab-inactive text-gray-400'
               }`}
             >
-              <span>{TAB_ICONS.get(name) ?? '•'}</span>
+              <span>{TAB_DISPLAY[name]?.icon ?? '•'}</span>
               <span>{TARGET_DEFINITIONS[name].displayName}</span>
             </button>
           );
