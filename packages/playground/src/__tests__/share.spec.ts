@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import LZString from 'lz-string';
+import { TARGET_DEFINITIONS } from '@promptscript/core';
 import {
   encodeState,
   decodeState,
@@ -169,7 +170,7 @@ describe('share utilities', () => {
         github: { enabled: true, version: 'full' },
         claude: { enabled: true, version: 'full' },
         cursor: { enabled: true, version: 'standard' },
-        antigravity: { enabled: true, version: 'frontmatter' },
+        antigravity: { enabled: true, version: 'simple' },
         factory: { enabled: false, version: 'full' },
         opencode: { enabled: false, version: 'full' },
         gemini: { enabled: false, version: 'full' },
@@ -306,6 +307,22 @@ describe('share utilities', () => {
 
       expect(merged.targets.github.enabled).toBe(true);
       expect(merged.formatting.tabWidth).toBe(2);
+    });
+
+    it('uses the catalog default version for every target', () => {
+      // Arrange
+      const catalogVersions = Object.fromEntries(
+        Object.entries(TARGET_DEFINITIONS).map(([name, def]) => [name, def.features.defaultVersion])
+      );
+
+      // Act
+      const { targets } = mergeConfigWithDefaults(undefined);
+      const shareVersions = Object.fromEntries(
+        Object.entries(targets).map(([name, settings]) => [name, settings.version])
+      );
+
+      // Assert
+      expect(shareVersions).toEqual(catalogVersions);
     });
 
     it('should include non-default version in target settings', () => {

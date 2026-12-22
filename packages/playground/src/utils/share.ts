@@ -41,7 +41,7 @@ const DEFAULT_CONFIG: PlaygroundConfig = {
     github: { enabled: true, version: 'full' },
     claude: { enabled: true, version: 'full' },
     cursor: { enabled: true, version: 'standard' },
-    antigravity: { enabled: true, version: 'frontmatter' },
+    antigravity: { enabled: true, version: 'simple' },
     factory: { enabled: false, version: 'full' },
     opencode: { enabled: false, version: 'full' },
     gemini: { enabled: false, version: 'full' },
