@@ -87,4 +87,27 @@ describe('type names in nested values', () => {
       JSON.stringify(parse(source).ast, WITHOUT_LOCATIONS)
     );
   });
+
+  it('keeps the optional mark and the default of a nested field when printing', () => {
+    const source = `${META}@standards {
+  a: {
+    x?: string = "d"
+    y?: number
+    z: [{ w?: "b" = "c" }]
+  }
+  b: {
+    # note
+    v?: boolean = true
+  }
+}
+`;
+    const first = parseCanonical(source);
+    const printed = printProgram(first.ast!, first.comments);
+
+    expect(printed).toContain('x?: string = "d"\n');
+    expect(printed).toContain('y?: number\n');
+    expect(printed).toContain('w?: "b" = "c"\n');
+    expect(printed).toContain('# note\n');
+    expect(printed).toContain('v?: boolean = true\n');
+  });
 });

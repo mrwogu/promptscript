@@ -559,6 +559,10 @@ export interface ObjectFieldNode extends CanonicalNode {
   readonly type: 'ObjectFieldNode';
   readonly name: string;
   readonly value: ValueNode;
+  /** Set when the source marks the field with `?`. */
+  readonly optional?: boolean;
+  /** Value after `=` in the source. */
+  readonly defaultValue?: ValueNode;
 }
 
 /**

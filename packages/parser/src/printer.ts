@@ -253,14 +253,11 @@ function printValueNode(
     case 'ObjectValueNode': {
       if (comments.length > 0) {
         const items = node.fields.map<Placed>((field) => {
-          const head = `${inner}${printKey(field.name)}: `;
+          const head = `${inner}${printKey(field.name)}${field.optional ? '?' : ''}: `;
           return {
             loc: field.loc,
             holds: isContainer(field.value),
-            print: (own) => [
-              head +
-                printValueNode(field.value, inner, ctx, PRINT_WIDTH - head.length, own, depth + 1),
-            ],
+            print: (own) => [printField(head, field, inner, ctx, own, depth + 1)],
           };
         });
         const laidOut = closeList(
@@ -273,10 +270,9 @@ function printValueNode(
       }
       return printList(
         node.fields.map((field) => {
-          const head = `${printKey(field.name)}: `;
-          return (
-            head + printValueNode(field.value, inner, ctx, PRINT_WIDTH - inner.length - head.length)
-          );
+          const head = `${printKey(field.name)}${field.optional ? '?' : ''}: `;
+          const column = inner.length + head.length;
+          return printField(head, field, inner, ctx, [], BLOCK_DEPTH, column);
         }),
         '{',
         '}',
@@ -521,6 +517,40 @@ function printMeta(
   return printBracedBody('@meta', items, comments);
 }
 
+/** Print a field after its key: the value and, if there is one, the `= default`. */
+function printField(
+  head: string,
+  field: Pick<FieldEntry, 'value' | 'defaultValue'>,
+  indent: string,
+  ctx: PrintContext,
+  comments: readonly Comment[],
+  depth = BLOCK_DEPTH,
+  column = head.length
+): string {
+  // A default that fits on one line follows the value, so the value must leave room for it.
+  const flatDefault = field.defaultValue
+    ? printValueNode(field.defaultValue, indent, ctx, Infinity)
+    : '';
+  // A default that can wrap only needs its opening token on the value's line.
+  const reserve = flatDefault === '' ? 0 : headWidth(flatDefault) + 3;
+  const value = printValueNode(
+    field.value,
+    indent,
+    ctx,
+    PRINT_WIDTH - column - reserve,
+    comments,
+    depth
+  );
+  // The default value follows the last line of the first value.
+  const used = value.includes('\n')
+    ? value.length - value.lastIndexOf('\n') - 1
+    : column + value.length;
+  const fallback = field.defaultValue
+    ? ` = ${printValueNode(field.defaultValue, indent, ctx, PRINT_WIDTH - used - 3)}`
+    : '';
+  return `${head}${value}${fallback}`;
+}
+
 function fieldMarker(entry: FieldEntry, replaced: ReadonlySet<string>): string {
   if (entry.optional) return '?';
   if (replaced.has(entry.name)) return '!';
@@ -540,27 +570,7 @@ function printEntry(
       return [indent + printText(entry.text, indent)];
     case 'FieldEntry': {
       const head = `${indent}${printKey(entry.name)}${fieldMarker(entry, replaced)}: `;
-      // A default that fits on one line follows the value, so the value must leave room for it.
-      const flatDefault = entry.defaultValue
-        ? printValueNode(entry.defaultValue, indent, ctx, Infinity)
-        : '';
-      // A default that can wrap only needs its opening token on the value's line.
-      const reserve = flatDefault === '' ? 0 : headWidth(flatDefault) + 3;
-      const value = printValueNode(
-        entry.value,
-        indent,
-        ctx,
-        PRINT_WIDTH - head.length - reserve,
-        comments
-      );
-      // The default value follows the last line of the first value.
-      const used = value.includes('\n')
-        ? value.length - value.lastIndexOf('\n') - 1
-        : head.length + value.length;
-      const fallback = entry.defaultValue
-        ? ` = ${printValueNode(entry.defaultValue, indent, ctx, PRINT_WIDTH - used - 3)}`
-        : '';
-      return [`${head}${value}${fallback}`];
+      return [printField(head, entry, indent, ctx, comments)];
     }
     case 'ListEntry': {
       const { value } = entry;

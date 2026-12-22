@@ -3291,8 +3291,10 @@ export interface ObjectContent extends BaseNode {
 
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
+    readonly defaultValue?: ValueNode;
     // (undocumented)
     readonly name: string;
+    readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
     // (undocumented)
