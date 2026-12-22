@@ -104,10 +104,10 @@ abstract class BaseFormatter {
 }
 ```
 
-The parser already removes the common indentation of every text block. Do not call
-`dedent()` on block text or field values: it ignores the first line, so it would remove
-indentation that has a meaning. It is for skill and agent bodies, which can come from
-other files.
+The parser already removes the common indentation of every text block, also when the text
+starts on the line of the opening quotes. Do not call `dedent()` on block text or field
+values: it ignores the first line, so it would remove indentation that has a meaning. It
+is for skill and agent bodies, which can come from other files.
 
 ### StandardsExtractor
 

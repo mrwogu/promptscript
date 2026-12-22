@@ -1265,10 +1265,14 @@ class PromptScriptVisitor extends BaseVisitor {
    * column 0 while every following line keeps its source indentation, so
    * markdown consumers read the block body indent as list nesting. Stripping
    * the common indent keeps relative (nested) indentation intact.
+   *
+   * Text on the line of the opening quotes has no indentation of its own, so
+   * only the lines below it are measured and stripped.
    */
   private normalizeTextBlockIndent(raw: string): string {
+    const [first = '', ...rest] = raw.split('\n');
     let minIndent = Infinity;
-    for (const line of raw.split('\n')) {
+    for (const line of rest) {
       if (line.trim().length === 0) continue;
       const match = /^([ \t]*)/.exec(line);
       const indent = match?.[1]?.length ?? 0;
@@ -1280,11 +1284,7 @@ class PromptScriptVisitor extends BaseVisitor {
     if (minIndent === Infinity || minIndent === 0) {
       return raw.trim();
     }
-    return raw
-      .split('\n')
-      .map((line) => line.slice(minIndent))
-      .join('\n')
-      .trim();
+    return [first, ...rest.map((line) => line.slice(minIndent))].join('\n').trim();
   }
 
   /**

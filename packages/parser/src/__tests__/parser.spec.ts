@@ -484,11 +484,11 @@ describe('parse', () => {
           title: 'Localized Project',
           source: 'legacy',
         },
-        { type: 'TextEntry', text: '          Project details' },
+        { type: 'TextEntry', text: 'Project details' },
       ]);
       expect(current.ast?.blocks[0]?.content).toMatchObject({
         type: 'TextContent',
-        value: '          Project details',
+        value: 'Project details',
       });
       expect(current.ast?.syntaxFeatures).toContainEqual(
         expect.objectContaining({
@@ -498,7 +498,7 @@ describe('parse', () => {
       expect(legacy.ast?.blocks[0]?.canonicalBody?.entries).toMatchObject([
         {
           type: 'TextEntry',
-          text: '## Localized Project\n          Project details',
+          text: '## Localized Project\nProject details',
         },
       ]);
     });
@@ -516,7 +516,7 @@ describe('parse', () => {
       expect(result.errors).toHaveLength(0);
       expect(result.ast?.blocks[0]?.canonicalBody?.entries).toMatchObject([
         { type: 'PresentationEntry', title: 'Background', source: 'explicit' },
-        { type: 'TextEntry', text: '## A\n          Text a.' },
+        { type: 'TextEntry', text: '## A\nText a.' },
       ]);
     });
 
@@ -533,7 +533,7 @@ describe('parse', () => {
       expect(result.ast?.blocks[0]?.canonicalBody?.entries).toMatchObject([
         {
           type: 'TextEntry',
-          text: '## Domain Heading\n          Domain details',
+          text: '## Domain Heading\nDomain details',
         },
       ]);
     });

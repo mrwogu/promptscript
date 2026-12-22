@@ -63,13 +63,55 @@ const SOURCE = `@meta {
 }
 `;
 
-async function compile(name: string): Promise<string> {
+/** Text that starts on the line of the opening quotes. */
+const INLINE_SOURCE = `@meta {
+  id: "text-block-inline-start"
+  syntax: "1.4.0"
+}
+
+@identity {
+  """## Localized Project
+    Project details
+      - nested
+  """
+}
+
+@standards {
+  """Rule one.
+    Rule two.
+  """
+}
+
+@examples {
+  git: {
+    input: """git add .
+    git commit"""
+    output: "done"
+  }
+}
+
+@skills {
+  demo: {
+    description: "Demo"
+    content: "Body"
+    examples: {
+      nested: {
+        input: """skill add .
+          skill commit"""
+        output: "done"
+      }
+    }
+  }
+}
+`;
+
+async function compile(name: string, source = SOURCE): Promise<string> {
   const directory = mkdtempSync(join(tmpdir(), 'prs-text-indent-'));
   directories.push(directory);
   const registryPath = join(directory, 'registry');
   mkdirSync(registryPath);
   const entry = join(directory, 'project.prs');
-  writeFileSync(entry, SOURCE);
+  writeFileSync(entry, source);
 
   const compiler = new Compiler({
     resolver: { registryPath, projectRoot: directory, cache: false },
@@ -104,5 +146,22 @@ describe('indentation inside a text block', () => {
 
   it('cursor keeps it in the identity', async () => {
     expect(await compile('cursor')).toContain('Identity:\n    identity code\n      deeper');
+  });
+});
+
+describe('text on the line of the opening quotes', () => {
+  it.each(['claude', 'cursor', 'github', 'factory', 'codex', 'gemini', 'antigravity'])(
+    '%s prints no source indentation of the lines below',
+    async (name) => {
+      const output = await compile(name, INLINE_SOURCE);
+
+      expect(output).toContain('\nProject details\n');
+      expect(output).toContain('Rule one.\nRule two.');
+      expect(output).toContain('git add .\ngit commit\n');
+    }
+  );
+
+  it('gemini prints none in the examples of a skill', async () => {
+    expect(await compile('gemini', INLINE_SOURCE)).toContain('skill add .\nskill commit\n');
   });
 });
