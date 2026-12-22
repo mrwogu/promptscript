@@ -175,6 +175,24 @@ const CASES: [string, string, string[]][] = [
     '- a\n - b\n  - nested\n\n1. c\n 2. d',
     ['a', 'b\n  - nested', '1. c', '2. d'],
   ],
+  [
+    'tabs inside indented code',
+    '- Use this Makefile:\n\n      target:\n      \tgo build',
+    ['Use this Makefile:\n\n      target:\n      \tgo build'],
+  ],
+  [
+    'two blank lines inside indented code',
+    '- Use:\n\n      a\n\n\n      b',
+    ['Use:\n\n      a\n\n\n      b'],
+  ],
+  [
+    'a rule line inside indented code',
+    '- Use this YAML:\n\n      ---\n      name: test',
+    ['Use this YAML:\n\n      ---\n      name: test'],
+  ],
+  ['a pipe on the last line', 'Choose a | b', ['Choose a | b']],
+  ['a rule line that follows code', '- Use:\n\n      a\n      ---', ['Use:\n\n      a\n      ---']],
+  ['a rule line inside an item', '- a\n\n  ---\n\n- b', ['a', 'b']],
 ];
 
 describe('list items of @restrictions and @standards', () => {

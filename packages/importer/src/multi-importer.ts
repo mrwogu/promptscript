@@ -32,7 +32,7 @@ export async function importMultipleFiles(
       const result = await importFile(filePath);
       const source = basename(filePath);
       for (const section of result.sections) {
-        allSections.push({ ...section, source });
+        allSections.push({ ...section, source, path: filePath });
       }
       perFileReports.push({
         file: filePath,

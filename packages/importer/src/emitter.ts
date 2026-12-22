@@ -22,7 +22,7 @@ const STRING_ESCAPES: Record<string, string> = {
 };
 
 function quoteStringLiteral(value: string): string {
-  return `"${value.replaceAll(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
+  return `"${value.replaceAll(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch]!)}"`;
 }
 
 function appendTextBlockLines(lines: string[], content: string, indent = '  '): void {

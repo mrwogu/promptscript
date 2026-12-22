@@ -1,55 +1,113 @@
+/**
+ * Tracks which lines are inside a code fence or an HTML comment. It knows only as much
+ * about containers as needed: the list item that a fence or a comment belongs to.
+ */
+
 const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const OPENING_FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
 
 const COMMENT_START = '<!--';
 const COMMENT_END = '-->';
 const CODE_SPAN = /`[^`]*`/g;
+/** A fence may be indented by less than this, in its container. */
+const CODE_INDENT = 4;
+
+export interface LineState {
+  /** The line continues a fence or a comment of an earlier line. */
+  inside: boolean;
+  /** A fence or a comment is still open after the line. */
+  open: boolean;
+}
+
+interface OpenBlock {
+  /** The fence that closes the block, or `<!--` for a comment. */
+  marker: string;
+  /** Content column of the list item that holds the block, 0 outside lists. */
+  column: number;
+}
+
+function indentOf(line: string): number {
+  const space = line.length - line.trimStart().length;
+  return line.slice(0, space).replaceAll('\t', '    ').length;
+}
 
 /**
- * A comment is left open when the line starts it (a CommonMark HTML block), or when a
- * `-->` follows later. Without that, `<!--` in a sentence would hide the rest of the file.
+ * The comment that the text after `from` leaves open. A comment in the middle of a line
+ * ends with its paragraph, so without a `-->` there, `<!--` is only text.
  */
-function leavesCommentOpen(text: string, endsLater: boolean): boolean {
-  const plain = text.replaceAll(CODE_SPAN, '');
-  const start = plain.lastIndexOf(COMMENT_START);
-  if (start <= plain.lastIndexOf(COMMENT_END)) return false;
-  return endsLater || text.replace(LIST_MARKER, '').startsWith(COMMENT_START);
+function openedComment(
+  line: string,
+  from: number,
+  column: number,
+  endsLater: boolean
+): OpenBlock | null {
+  // Code spans hide an opening marker, but not the end of a comment.
+  const plain = line.replaceAll(CODE_SPAN, (span) => ' '.repeat(span.length));
+  let start = plain.indexOf(COMMENT_START, from);
+  while (start >= 0) {
+    const end = line.indexOf(COMMENT_END, start + 2);
+    if (end < 0) break;
+    start = plain.indexOf(COMMENT_START, end + COMMENT_END.length);
+  }
+  if (start < 0) return null;
+  const startsLine = line.trimStart().replace(LIST_MARKER, '').startsWith(COMMENT_START);
+  // A comment that starts its line is a block of its own, and can hold blank lines.
+  if (startsLine) return { marker: COMMENT_START, column };
+  return endsLater ? { marker: COMMENT_START, column: 0 } : null;
 }
 
-/** The code fence or HTML comment that is still open after this line, or null. */
-function fenceAfter(line: string, open: string | null, endsLater: boolean): string | null {
+/** The block after a line that continues it. */
+function continued(block: OpenBlock, line: string, endsLater: boolean): OpenBlock | null {
+  if (block.marker === COMMENT_START) {
+    const end = line.indexOf(COMMENT_END);
+    if (end < 0) return block;
+    return openedComment(line, end + COMMENT_END.length, block.column, endsLater);
+  }
   const text = line.trim();
-  if (open === COMMENT_START) {
-    return text.includes(COMMENT_END) && !leavesCommentOpen(text, endsLater) ? null : open;
-  }
-  if (open !== null) {
-    const closes = text.startsWith(open) && text.replaceAll(open.charAt(0), '') === '';
-    return closes ? null : open;
-  }
-  const fence = OPENING_FENCE.exec(text.replace(LIST_MARKER, ''))?.[0];
-  if (fence) return fence;
-  return leavesCommentOpen(text, endsLater) ? COMMENT_START : null;
+  const closes =
+    indentOf(line) - block.column < CODE_INDENT &&
+    text.startsWith(block.marker) &&
+    text.replaceAll(block.marker.charAt(0), '') === '';
+  return closes ? null : block;
 }
 
-/** The last line with a `-->` outside code fences, so that a diagram arrow does not count. */
-function lastCommentEnd(lines: string[]): number {
-  let fence: string | null = null;
-  let last = -1;
-  for (const [index, line] of lines.entries()) {
-    if (fence === null && line.includes(COMMENT_END)) last = index;
-    const next = fenceAfter(line, fence, false);
-    // A comment marker does not change which lines are inside a code fence.
-    fence = next === COMMENT_START ? null : next;
+/** For each line, whether a `-->` follows before the paragraph ends. */
+function commentEndsAhead(lines: string[]): boolean[] {
+  const ahead = new Array<boolean>(lines.length);
+  let found = false;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    ahead[index] = found;
+    const text = lines[index]!.trim();
+    if (text === '' || OPENING_FENCE.test(text.replace(LIST_MARKER, ''))) found = false;
+    else if (text.includes(COMMENT_END)) found = true;
   }
-  return last;
+  return ahead;
 }
 
-/** For each line, the code fence or comment that is still open after it, or null. */
-export function openAfterLines(lines: string[]): (string | null)[] {
-  const end = lastCommentEnd(lines);
-  let open: string | null = null;
-  return lines.map((line, index) => {
-    open = fenceAfter(line, open, index < end);
-    return open;
+export function scanLines(lines: string[]): LineState[] {
+  const ahead = commentEndsAhead(lines);
+  let block: OpenBlock | null = null;
+  // Content column of the last list item.
+  let list = 0;
+  return lines.map((line, index): LineState => {
+    const text = line.trim();
+    const indent = indentOf(line);
+    // A block ends with its list item.
+    if (block && text !== '' && indent < block.column) block = null;
+    if (block) {
+      block = continued(block, line, ahead[index]!);
+      return { inside: true, open: block !== null };
+    }
+    if (text === '') return { inside: false, open: false };
+
+    const marker = LIST_MARKER.exec(text)?.[0];
+    if (marker) list = indent + marker.length;
+    else if (indent < list) list = 0;
+
+    const fence = OPENING_FENCE.exec(text.slice(marker?.length ?? 0))?.[0];
+    const isCode = !marker && indent - list >= CODE_INDENT;
+    if (fence && !isCode) block = { marker: fence, column: list };
+    else block = openedComment(line, 0, list, ahead[index]!);
+    return { inside: false, open: block !== null };
   });
 }

@@ -1,4 +1,4 @@
-import { openAfterLines } from '../markdown-fence.js';
+import { scanLines } from '../markdown-fence.js';
 
 export interface MarkdownSection {
   heading: string;
@@ -19,11 +19,11 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
   let currentHeading = '';
   let currentLevel = 0;
   let currentLines: string[] = [];
-  const open = openAfterLines(lines);
+  const states = scanLines(lines);
 
   for (const [index, line] of lines.entries()) {
     // A # line inside a code fence or a comment is not a heading
-    if ((open[index - 1] ?? null) === null && open[index] === null) {
+    if (!states[index]!.inside && !states[index]!.open) {
       const match = HEADING_REGEX.exec(line);
       if (match) {
         // Save previous section if it has content

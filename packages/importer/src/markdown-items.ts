@@ -1,4 +1,4 @@
-import { openAfterLines } from './markdown-fence.js';
+import { scanLines } from './markdown-fence.js';
 
 const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)([^ \t].*)?)?$/;
 /** Lines that start a block of their own, so they are never joined to the line before. */
@@ -46,17 +46,16 @@ function isDelimiterRow(text: string): boolean {
 
 function readLines(content: string): SourceLine[] {
   const sourceLines = content.split(/\r?\n/);
-  const open = openAfterLines(sourceLines);
+  const states = scanLines(sourceLines);
   const lines = sourceLines.map((line, index): SourceLine => {
     const raw = line.replace(/^[ \t]+/, (space) => space.replaceAll('\t', '    '));
     const text = raw.trim();
-    const verbatim = (open[index - 1] ?? null) !== null;
     return {
       source: line,
       raw,
       indent: raw.length - raw.trimStart().length,
       text,
-      verbatim,
+      verbatim: states[index]!.inside,
       table: false,
     };
   });
@@ -166,6 +165,12 @@ function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean
   return state.blanks === 0 && item.open && plain;
 }
 
+/** Indented code after a blank line, or a further line of it. */
+function isCodeLine(state: SplitState, item: OpenItem | null, line: SourceLine): boolean {
+  if (!item) return false;
+  return line.indent >= item.column + CODE_INDENT && (state.blanks > 0 || item.code);
+}
+
 function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void {
   const rel = line.raw.slice(Math.min(line.indent, item.column));
   // Only a blank line starts a code block. Deep indent alone is a wrapped line.
@@ -183,8 +188,10 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
   if (joins) {
     item.lines[last] = `${item.lines[last]} ${rel.trimStart()}`;
   } else {
-    if (state.blanks > 0) item.lines.push('');
-    item.lines.push(rel);
+    // Inside code every blank line counts, between paragraphs one is enough.
+    const blanks = isCode && item.code ? state.blanks : Math.min(state.blanks, 1);
+    for (let count = 0; count < blanks; count++) item.lines.push('');
+    item.lines.push(isCode ? stripColumns(line.source, item.column) : rel);
   }
   item.code = isCode;
   item.open = !isCode && acceptsText(line, line.text);
@@ -202,7 +209,7 @@ function addLine(state: SplitState, line: SourceLine): void {
     state.blanks++;
     return;
   }
-  if (isThematicBreak(line)) {
+  if (isThematicBreak(line) && !isCodeLine(state, item, line)) {
     const nested = item !== null && line.indent > (item.bullet ?? item.column);
     if (!nested) {
       flush(state);

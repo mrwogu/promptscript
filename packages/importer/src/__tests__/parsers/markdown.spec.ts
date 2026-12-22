@@ -136,7 +136,7 @@ describe('parseMarkdownSections and comment markers', () => {
   it.each([
     ['is closed later', 'Text <!--\n## Old\n-->'],
     ['starts its line and is never closed', '<!--\n## Old'],
-    ['starts a list item and is never closed', '- <!-- off\n## Old'],
+    ['starts a list item that goes on', '- <!-- off\n\n  ## Old'],
   ])('keeps a heading inside a comment that %s', (_name, content) => {
     expect(headings(`## First\n\n${content}`)).toEqual(['First']);
   });
@@ -148,5 +148,37 @@ describe('parseMarkdownSections and comment markers', () => {
     parseMarkdownSections(content);
 
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('parseMarkdownSections containers', () => {
+  const headings = (content: string): string[] =>
+    parseMarkdownSections(content).map((section) => section.heading);
+
+  it.each([
+    ['a fence in a list item that ends', '- ~~~md\n  example\n\n## Next'],
+    ['a fence under a list item that ends', '- Run:\n\n  ```sh\n  make\n## Next'],
+    ['a comment in a list item that ends', '- <!-- off\n## Next'],
+    ['a terminator in backticks', '<!-- `-->`\n## Next'],
+    ['a terminator in backticks of an open comment', '<!--\n`-->`\n## Next'],
+    [
+      'an unrelated comment after a blank line',
+      'Use the <!-- marker.\n\n## Next\n\n<!-- separate -->',
+    ],
+    ['a fence in backticks after a marker', 'Use the <!-- marker.\n```\na -->\n```\n## Next'],
+  ])('reads the heading after %s', (_name, content) => {
+    expect(headings(`## First\n\n${content}`)).toEqual(['First', 'Next']);
+  });
+
+  it.each([
+    ['a closer indented by four spaces', '~~~md\n    ~~~\n# example\n~~~'],
+    ['an indented code line that looks like a fence', '    ```\n\n## Next'],
+    ['a fence that goes on inside its list item', '- ~~~md\n\n  # example\n  ~~~'],
+    ['an unclosed fence of the document', '```\n## Old'],
+    ['a fence indented under a paragraph', '  ```\n# example\n  ```'],
+  ])('handles %s', (name, content) => {
+    const expected = name.startsWith('an indented code line') ? ['First', 'Next'] : ['First'];
+
+    expect(headings(`## First\n\n${content}`)).toEqual(expected);
   });
 });
