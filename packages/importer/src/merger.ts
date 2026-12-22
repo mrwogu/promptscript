@@ -93,27 +93,41 @@ function mergeWithAttribution(sections: SourcedSection[]): MergedBlock {
 /** Blocks that are written as lists, so only whole items are duplicates. */
 const LIST_BLOCKS = new Set(['restrictions', 'standards']);
 
-function uniqueListItems(sections: SourcedSection[]): { lines: string[]; deduped: number } {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  let deduped = 0;
+/** A list item or a paragraph, or null for a thematic break. */
+type Unit = string | null;
 
-  for (const item of sections.flatMap((s) => splitMarkdownItems(s.content))) {
-    if (item === null) {
-      lines.push('---');
-      continue;
+/**
+ * Drop a unit that an earlier file already has. Repeats within one file stay, because
+ * they can be steps of different lists.
+ */
+function dropSeenInOtherFiles(
+  sections: SourcedSection[],
+  split: (content: string) => Unit[]
+): { units: Unit[]; deduped: number } {
+  const bySource = new Map<string, Unit[]>();
+  for (const s of sections) {
+    bySource.set(s.source, [...(bySource.get(s.source) ?? []), ...split(s.content)]);
+  }
+
+  const seen = new Set<string>();
+  const units: Unit[] = [];
+  let deduped = 0;
+  for (const own of bySource.values()) {
+    // Indentation matters inside a multi-line unit.
+    const keyed = own.map((unit) => {
+      const key = unit?.includes('\n') ? unit : unit?.replaceAll(/\s+/g, ' ');
+      return { unit, key };
+    });
+    for (const { unit, key } of keyed) {
+      if (key !== undefined && seen.has(key)) deduped += unit!.split('\n').length;
+      else units.push(unit);
     }
-    // Indentation matters inside a multi-line item.
-    const key = item.includes('\n') ? item : item.replaceAll(/\s+/g, ' ');
-    if (seen.has(key)) {
-      deduped += item.split('\n').length;
-    } else {
-      seen.add(key);
-      lines.push(`- ${item}`);
+    for (const { key } of keyed) {
+      if (key !== undefined) seen.add(key);
     }
   }
 
-  return { lines, deduped };
+  return { units, deduped };
 }
 
 /** Split at blank lines, but never inside a code fence. */
@@ -131,27 +145,28 @@ function splitParagraphs(content: string): string[] {
   return paragraphs.filter((lines) => lines.length > 0).map((lines) => lines.join('\n'));
 }
 
-function uniqueParagraphs(sections: SourcedSection[]): { lines: string[]; deduped: number } {
-  const all = sections.flatMap((s) => splitParagraphs(s.content));
-  const unique = [...new Set(all)];
-  const countLines = (paragraphs: string[]): number => paragraphs.join('\n').split('\n').length;
-
-  return {
-    lines: [unique.join('\n\n')],
-    deduped: all.length > unique.length ? countLines(all) - countLines(unique) : 0,
-  };
+function uniqueContent(
+  targetBlock: string,
+  sections: SourcedSection[]
+): { content: string; deduped: number } {
+  if (LIST_BLOCKS.has(targetBlock)) {
+    const { units, deduped } = dropSeenInOtherFiles(sections, splitMarkdownItems);
+    const lines = units.map((item) => (item === null ? '---' : `- ${item}`));
+    return { content: lines.join('\n'), deduped };
+  }
+  const { units, deduped } = dropSeenInOtherFiles(sections, splitParagraphs);
+  return { content: units.join('\n\n'), deduped };
 }
 
 function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {
   const targetBlock = sections[0]!.targetBlock;
-  const unique = LIST_BLOCKS.has(targetBlock) ? uniqueListItems : uniqueParagraphs;
-  const { lines, deduped } = unique(sections);
+  const { content, deduped } = uniqueContent(targetBlock, sections);
   const avgConfidence = sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length;
 
   return {
     block: {
       targetBlock,
-      content: lines.join('\n'),
+      content,
       sources: sections.map((s) => s.source),
       confidence: avgConfidence,
       reviewComments: [],

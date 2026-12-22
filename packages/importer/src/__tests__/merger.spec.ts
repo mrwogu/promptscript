@@ -219,4 +219,22 @@ describe('mergeSections', () => {
       '# REVIEW: alt from .cursorrules: "Short. """ @x {..."',
     ]);
   });
+
+  it.each(['restrictions', 'standards', 'context'])(
+    'keeps repeats within one file of @%s',
+    (block) => {
+      const own = 'Then push.\n\nRun tests.\n\nThen push.';
+
+      const result = mergeSections([
+        section(block, own, 'CLAUDE.md'),
+        section(block, 'Run tests.', 'CLAUDE.md'),
+        section(block, 'Then push.\n\nOnly here.\n\nOnly here.', 'AGENTS.md'),
+      ]);
+
+      const content = result.merged.get(block)!.content;
+      const count = (text: string): number => content.split(text).length - 1;
+      expect([count('Then push.'), count('Run tests.'), count('Only here.')]).toEqual([2, 2, 2]);
+      expect(result.deduplicatedCount).toBe(1);
+    }
+  );
 });
