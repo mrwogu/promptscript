@@ -1784,7 +1784,7 @@ export const PochiFormatter: {
 export type PochiVersion = 'simple' | 'multifile' | 'full';
 
 // @internal
-export type PortableHookEvent = 'pre-terminal-command' | 'pre-tool-use' | 'post-tool-use' | 'session-start' | 'setup' | 'subagent-start' | 'notification' | 'stop';
+export type PortableHookEvent = 'pre-terminal-command' | 'pre-tool-use' | 'post-tool-use' | 'session-start' | 'setup' | 'user-prompt-submit' | 'subagent-start' | 'notification' | 'stop';
 
 export { PROMPT_BUNDLE_INDEX_SCHEMA }
 

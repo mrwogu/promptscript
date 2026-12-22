@@ -179,6 +179,11 @@ export interface MetaBlock extends BaseNode {
   fields: Record<string, Value>;
   /** Template parameter definitions (for parameterized inheritance) */
   params?: ParamDefinition[];
+  /**
+   * Source position of each field key, including `params`. Set by the parser and used by the
+   * printer. Not updated by inheritance merges, so read it only on a freshly parsed program.
+   */
+  fieldLocs?: Record<string, SourceLocation>;
 }
 
 /**

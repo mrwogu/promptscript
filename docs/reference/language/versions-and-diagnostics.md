@@ -50,7 +50,8 @@ prs compile --dry-run
 failure aborts the complete plan. Each file then uses atomic replacement and
 preserves permissions. Multi-file upgrade is not transactional: a write-time
 failure in a later file does not roll back files already replaced. Symlinks are
-skipped. Run upgrades on a clean version-control branch.
+skipped. Run upgrades on a clean version-control branch. The summary names PS045 when a file crosses
+`1.6.0`.
 
 ## Prompt Definitions
 

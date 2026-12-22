@@ -1446,16 +1446,17 @@ target's native event system and configuration format.
 
 Portable events:
 
-| Event                  | Description                       |
-| ---------------------- | --------------------------------- |
-| `pre-terminal-command` | Fires before a terminal command   |
-| `pre-tool-use`         | Fires before a tool invocation    |
-| `post-tool-use`        | Fires after a tool invocation     |
-| `session-start`        | Fires when a session begins       |
-| `setup`                | Alias for `session-start`         |
-| `subagent-start`       | Fires when a subagent is launched |
-| `notification`         | Fires on notification events      |
-| `stop`                 | Fires when the agent stops        |
+| Event                  | Description                         |
+| ---------------------- | ----------------------------------- |
+| `pre-terminal-command` | Fires before a terminal command     |
+| `pre-tool-use`         | Fires before a tool invocation      |
+| `post-tool-use`        | Fires after a tool invocation       |
+| `session-start`        | Fires when a session begins         |
+| `setup`                | Alias for `session-start`           |
+| `user-prompt-submit`   | Fires when the user sends a message |
+| `subagent-start`       | Fires when a subagent is launched   |
+| `notification`         | Fires on notification events        |
+| `stop`                 | Fires when the agent stops          |
 
 Each hook entry is an object with:
 
@@ -1502,6 +1503,9 @@ the command working directory.
 `Edit|Write`. GitHub emits it only for `preToolUse`, `postToolUse`, `subagentStart`, and
 `notification`. A matcher written for one target can match nothing on another, so review generated
 hook files per target.
+
+A matcher has no effect on `user-prompt-submit`. Its output does not reach the model on every
+target, see [User prompt hooks](../features/automation.md#user-prompt-hooks).
 
 Target overrides use the target name as the key:
 
