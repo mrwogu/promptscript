@@ -2009,9 +2009,14 @@ Rules:
 - The text is dedented like a `"""` block.
 - A run whose length is a multiple of three, such as `""""""`, is read as empty
   `"""` blocks, not as a fence.
-- A file that is also valid with only `"""` blocks keeps that meaning, so files
-  written before long fences do not change.
-- `prs fmt` writes a long fence only for text that holds `"""`.
+- Some files are valid both with long fences and with only `"""` blocks. Such a
+  file is read with long fences when `@meta` declares syntax `1.7.0` or higher.
+  With an older or no `syntax` it keeps the `"""` meaning, so files written
+  before long fences do not change. Declare `1.7.0` to be sure how a fence is
+  read.
+- `prs fmt` writes a long fence only for text that holds `"""`. It reads the
+  result back, takes a longer fence if needed, and leaves the file as it is when
+  no fence gives the same meaning.
 
 Long fences need syntax `1.7.0`. Compiler releases from before this syntax
 version cannot read them.
