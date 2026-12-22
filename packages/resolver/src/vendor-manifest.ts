@@ -150,7 +150,7 @@ function localVendorPath(repoUrl: string, pathname: string): string {
     throw new Error(`Invalid Git repository URL: ${repoUrl}`);
   }
   const lastSegment = path.slice(path.lastIndexOf('/') + 1).replace(/\.git$/, '');
-  const name = lastSegment.replace(/[^A-Za-z0-9._-]/g, '-');
+  const name = lastSegment.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64);
   const safeName = name === '' || name === '.' || name === '..' ? 'repository' : name;
   // The whole path is hashed, `.git` included: `a` and `a.git` can both exist.
   const hash = createHash('sha256').update(path).digest('hex').slice(0, 16);

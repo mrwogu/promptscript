@@ -264,6 +264,18 @@ describe('vendor manifest', () => {
     expect(path.replace(/-[0-9a-f]{16}$/, '')).toBe(`file/${name}`);
   });
 
+  it('limits the repository name of a local vendor path', () => {
+    const path = getVendorRepositoryRelativePath(`file:///srv/${'n'.repeat(300)}.git`);
+
+    expect(path).toMatch(/^file\/n{64}-[0-9a-f]{16}$/);
+  });
+
+  it('applies the name limit to the percent-encoded name', () => {
+    const path = getVendorRepositoryRelativePath(`file:///srv/${'\u4e2d'.repeat(30)}`);
+
+    expect(path.replace(/^file\/(.*)-[0-9a-f]{16}$/, '$1')).toHaveLength(64);
+  });
+
   it('rejects a file URL with no path and keeps the mapping of file URLs with a host', () => {
     expect(() => getVendorRepositoryRelativePath('file:///')).toThrow('Invalid Git repository URL');
     expect(getVendorRepositoryRelativePath('file://server/share/repo.git')).toBe(
