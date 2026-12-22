@@ -3,7 +3,7 @@
 // inside a longer run.
 
 /** PromptScript code blocks. Group 1 is the fence, group 2 the code. */
-export const CODE_BLOCK_REGEX = /(?<!`)(`{3,})(?:prs|promptscript)(?:[ \t]+[^\n]*)?\n([\s\S]*?)\1/g;
+export const CODE_BLOCK_REGEX = /(?<!`)(`{3,})(?:prs|promptscript)(?:[ \t][^\n]*)?\n([\s\S]*?)\1/g;
 
 /**
  * Output blocks: `<!-- output:TARGET for="META_ID" [file="PATH"] -->`, then a
