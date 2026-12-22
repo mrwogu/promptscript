@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mergeConfigs } from '../config/merge-config.js';
+import { mergeConfigs, resetRegistryWarnings } from '../config/merge-config.js';
 import type { PromptScriptConfig, UserConfig } from '@promptscript/core';
 
 describe('config/merge-config', () => {
@@ -387,6 +387,7 @@ describe('config/merge-config registry credentials', () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    resetRegistryWarnings();
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -548,5 +549,67 @@ describe('config/merge-config registry credentials', () => {
     ).registry;
 
     expect(registry?.auth).toBeUndefined();
+  });
+
+  const withFallback: UserConfig = {
+    version: '1',
+    registry: { git: { url: userUrl, fallbackUrl: 'git@git.corp.example:org/registry.git' } },
+  };
+
+  it('drops the fallbackUrl of a lower layer when the host changes', () => {
+    const git = merge('https://other.example/r.git', withFallback);
+
+    expect(git).toEqual({ url: 'https://other.example/r.git' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fallbackUrl of a lower layer on the same host', () => {
+    expect(merge('https://git.corp.example/b.git', withFallback)?.fallbackUrl).toBe(
+      'git@git.corp.example:org/registry.git'
+    );
+  });
+
+  it('keeps the fallbackUrl that the source sets for its own URL', () => {
+    const git = mergeConfigs(withFallback, project, {
+      registry: {
+        git: { url: 'https://other.example/r.git', fallbackUrl: 'git@other.example:r' },
+      },
+    }).registry?.git;
+
+    expect(git?.fallbackUrl).toBe('git@other.example:r');
+  });
+
+  it('warns once for the same dropped auth', () => {
+    merge('https://other.example/r.git');
+    merge('https://other.example/r.git');
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, PromptScriptConfig['registry']]>([
+    ['git', { git: { url: 'https://other.example/r.git', auth: gitAuth } }],
+    ['HTTP', { url: 'https://other.example/v1', auth: httpAuth }],
+  ])('notes a %s token variable that the user config sets for another host', (_name, registry) => {
+    mergeConfigs(user, { ...project, registry }, {});
+
+    expect(warn.mock.calls).toEqual([
+      [
+        'Note: this project reads DUMMY_TOKEN for https://other.example:443. ' +
+          'Your user config reads it for https://git.corp.example:443.',
+      ],
+    ]);
+  });
+
+  it.each<[string, PromptScriptConfig['registry']]>([
+    ['the same host', { git: { url: userUrl, auth: gitAuth } }],
+    [
+      'another variable',
+      { git: { url: 'https://o.example/r', auth: { ...gitAuth, tokenEnvVar: 'B' } } },
+    ],
+    ['no URL', { auth: httpAuth }],
+  ])('has no note for %s', (_name, registry) => {
+    mergeConfigs(user, { ...project, registry }, {});
+
+    expect(warn).not.toHaveBeenCalled();
   });
 });
