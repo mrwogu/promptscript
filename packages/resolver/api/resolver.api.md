@@ -215,6 +215,9 @@ export function formatSkillValidationIssues(issues: readonly SkillValidationIssu
 // @public
 export function getCacheKey(url: string, ref?: string): string;
 
+// @public
+export function getGitCommand(): string;
+
 // @internal
 export function getImportAlias(blockName: string): string | undefined;
 
@@ -629,6 +632,9 @@ export const resolveUses: typeof resolveUseImport;
 
 // @public (undocumented)
 export function resolveVendoredRepository(vendorDir: string, repoUrl: string, expectedVersion: string, expectedCommit: string | null): Promise<string | null>;
+
+// @public
+export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
 // @internal
 export interface SkillFilterOptions {

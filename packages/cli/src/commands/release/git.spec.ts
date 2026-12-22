@@ -9,7 +9,6 @@ import {
   escapeControlCharacters,
   escapeNonAscii,
   readBlobs,
-  resolveWindowsGit,
   runGit,
   stripControlCharacters,
 } from './git.js';
@@ -82,23 +81,6 @@ describe('stripControlCharacters', () => {
   });
 });
 
-describe('resolveWindowsGit', () => {
-  const files = new Set(['C:\\Git\\cmd\\git.exe', 'D:\\tools\\git.com']);
-  const exists = (path: string): boolean => files.has(path);
-
-  it('takes the first absolute PATH entry that holds git', () => {
-    const path = ['.', 'bin', '"C:\\Git\\cmd"', 'D:\\tools'].join(';');
-
-    expect(resolveWindowsGit(path, exists)).toBe('C:\\Git\\cmd\\git.exe');
-  });
-
-  it('never looks in a relative entry, so the checkout cannot supply git', () => {
-    expect(resolveWindowsGit('.;cmd;D:\\tools', exists)).toBe('D:\\tools\\git.com');
-    expect(resolveWindowsGit('.;cmd', () => true)).toBeUndefined();
-    expect(resolveWindowsGit(undefined, exists)).toBeUndefined();
-  });
-});
-
 describe('runGit', () => {
   it('returns a non-zero status instead of throwing', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'promptscript-release-git-'));
@@ -109,6 +91,21 @@ describe('runGit', () => {
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).not.toBe('');
+  });
+
+  it('rejects with PS5006 when Windows PATH holds no absolute Git', async () => {
+    const platform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.stubEnv('PATH', '.;bin');
+
+    try {
+      await expect(runGit(['status'], tmpdir())).rejects.toMatchObject({
+        code: 'PS5006',
+        message: expect.stringContaining('git was not found in any absolute PATH entry'),
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    }
   });
 
   it('rejects with PS5006 when Git cannot start', async () => {

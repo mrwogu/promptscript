@@ -37,6 +37,9 @@ export {
   type CompositeRegistryOptions,
 } from './registry.js';
 
+// Git executable
+export { getGitCommand, resolveWindowsGit } from './git-executable.js';
+
 // Git registry
 export {
   GitRegistry,

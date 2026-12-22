@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { getGitCommand } from './git-executable.js';
 import { isInsideCachePath } from './reference-hasher.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
@@ -90,9 +91,11 @@ async function readGitBooleanConfig(
   key: string,
   description: string
 ): Promise<boolean> {
+  // Outside the try: a missing Git is not an invalid config.
+  const git = getGitCommand();
   try {
     const result = await execFileAsync(
-      'git',
+      git,
       ['config', '--no-includes', '--file', filePath, '--bool', '--get', key],
       {
         env: {
@@ -345,7 +348,7 @@ export async function verifyGitRepositoryCheckout(
     GIT_NO_LAZY_FETCH: '1',
     GIT_NO_REPLACE_OBJECTS: '1',
   };
-  const head = await execFileAsync('git', [...commonArgs, 'rev-parse', 'HEAD'], {
+  const head = await execFileAsync(getGitCommand(), [...commonArgs, 'rev-parse', 'HEAD'], {
     env: environment,
   });
   if (head.stdout.trim().toLowerCase() !== expectedCommit.toLowerCase()) {
@@ -353,10 +356,14 @@ export async function verifyGitRepositoryCheckout(
   }
 
   const trackedFiles = new Map<string, TrackedGitFile>();
-  const treeProcess = spawn('git', [...commonArgs, 'ls-tree', '-r', '-z', expectedCommit], {
-    env: environment,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const treeProcess = spawn(
+    getGitCommand(),
+    [...commonArgs, 'ls-tree', '-r', '-z', expectedCommit],
+    {
+      env: environment,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
   let processError: Error | null = null;
   const processCompletion = new Promise<GitProcessResult>((resolveProcess) => {
     treeProcess.once('error', (error: Error) => {
@@ -516,7 +523,7 @@ export async function verifyGitRepositoryCheckout(
     const paths = regularFiles.slice(index, index + batchSize);
     const filePaths = paths.map((path) => join(directory, ...path.split('/')));
     const objects = await execFileAsync(
-      'git',
+      getGitCommand(),
       [...commonArgs, 'hash-object', '--no-filters', '--', ...filePaths],
       { env: environment }
     );

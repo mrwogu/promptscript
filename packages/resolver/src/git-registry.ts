@@ -18,6 +18,7 @@ import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
+import { getGitCommand } from './git-executable.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import { parseVersionedPath, normalizeGitUrl } from './git-url-utils.js';
@@ -165,6 +166,19 @@ export class GitRefNotFoundError extends Error {
     super(`Git ref not found: ${ref} in ${url}`);
     this.name = 'GitRefNotFoundError';
   }
+}
+
+/**
+ * On Windows, run Git by its absolute path: a bare `git` would be searched for
+ * in the working directory first. The unsafe flag is needed because simple-git
+ * rejects paths such as `C:\Program Files (x86)\...`; the path is our own lookup.
+ */
+function useAbsoluteGit(options: Partial<SimpleGitOptions>): void {
+  if (process.platform !== 'win32') {
+    return;
+  }
+  options.binary = getGitCommand();
+  options.unsafe = { ...options.unsafe, allowUnsafeCustomBinary: true };
 }
 
 /**
@@ -988,6 +1002,7 @@ export class GitRegistry implements Registry {
       allowUnsafeConfigEnvCount: Boolean(token),
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
+    useAbsoluteGit(options);
 
     const git = simpleGit(options);
 
@@ -1297,6 +1312,7 @@ function createRemoteValidationGit(baseDir: string | undefined, timeout: number)
     },
     allowEnvironment: ['GIT_TERMINAL_PROMPT'],
   };
+  useAbsoluteGit(options);
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
   git.env('GIT_TERMINAL_PROMPT', '0');
   git.env('GCM_INTERACTIVE', 'never');

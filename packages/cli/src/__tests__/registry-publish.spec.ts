@@ -5,6 +5,16 @@ import { type CliServices } from '../services.js';
 // Mock child_process
 vi.mock('node:child_process', () => ({
   execFileSync: vi.fn().mockReturnValue(''),
+  // Loaded, but never run, by the resolver package
+  execFile: vi.fn(),
+  spawn: vi.fn(),
+}));
+
+const GIT_PATH = 'C:\\Git\\cmd\\git.exe';
+
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@promptscript/resolver')>()),
+  getGitCommand: vi.fn(),
 }));
 
 // Mock ora
@@ -30,6 +40,7 @@ vi.mock('chalk', () => ({
 }));
 
 import { execFileSync } from 'node:child_process';
+import { getGitCommand } from '@promptscript/resolver';
 
 const mockExecFileSync = vi.mocked(execFileSync);
 
@@ -65,6 +76,7 @@ catalog:
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getGitCommand).mockReturnValue('git');
     process.exitCode = undefined;
     consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -397,5 +409,30 @@ catalog:
     await registryPublishCommand('.', { force: true }, mockServices);
 
     expect(process.exitCode).toBe(1);
+  });
+  it('should run every git call with the resolved git command', async () => {
+    vi.mocked(getGitCommand).mockReturnValue(GIT_PATH);
+
+    await registryPublishCommand('/test/registry', { force: true }, mockServices);
+
+    expect(mockExecFileSync).toHaveBeenCalled();
+    for (const call of mockExecFileSync.mock.calls) {
+      expect(call[0]).toBe(GIT_PATH);
+    }
+  });
+
+  it('should report a missing git as a publish failure', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(getGitCommand).mockImplementation(() => {
+      throw new Error('git was not found in any absolute PATH entry.');
+    });
+
+    await registryPublishCommand('/test/registry', { force: true }, mockServices);
+
+    const output = [...consoleSpy.mock.calls, ...errorSpy.mock.calls].flat().join('\n');
+    expect(output).toContain('Publish failed: git was not found');
+    expect(mockExecFileSync).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+    errorSpy.mockRestore();
   });
 });
