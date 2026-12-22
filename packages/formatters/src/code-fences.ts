@@ -2,27 +2,40 @@
 export type FenceLine = 'open' | 'close' | 'code' | 'text';
 
 const MARKER = /^(`{3,}|~{3,})/;
+const LIST_MARKERS = /^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+/;
+
+/** Whether a line starts a list item. */
+export function isListLine(line: string): boolean {
+  return LIST_MARKERS.test(line.trimStart());
+}
 
 /**
  * Follow fenced code blocks line by line. As in CommonMark, only a fence of the
  * same character, at least as long and with nothing after it, closes a block,
- * so `~~~` inside a backtick fence is code.
+ * so `~~~` inside a backtick fence is code. A fence may open on the line of a
+ * list marker; it then also ends with its item.
  */
 export function createFenceTracker(): (line: string) => FenceLine {
   let fence = '';
+  let itemColumn = 0;
   return (line) => {
     const trimmed = line.trim();
-    const marker = MARKER.exec(trimmed)?.[1];
+    if (fence && trimmed && indentOf(line) < itemColumn) fence = '';
     if (fence) {
+      const marker = MARKER.exec(trimmed)?.[1];
       if (marker?.startsWith(fence) && marker === trimmed) {
         fence = '';
         return 'close';
       }
       return 'code';
     }
+    const list = LIST_MARKERS.exec(trimmed)?.[0] ?? '';
+    const body = trimmed.slice(list.length);
+    const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
-    if (!marker || (marker.startsWith('`') && trimmed.includes('`', marker.length))) return 'text';
+    if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
     fence = marker;
+    itemColumn = list ? indentOf(line) + list.length : 0;
     return 'open';
   };
 }
@@ -48,8 +61,9 @@ export function trimOutsideCodeFences(text: string): string {
   let pendingBlank = false;
   for (const line of text.split('\n')) {
     const kind = track(line);
-    if (kind === 'code') {
-      result.push(stripFenceIndent(line, fenceIndent));
+    // The closer follows the code, so a fence in a list item stays closed there.
+    if (kind === 'code' || kind === 'close') {
+      result.push(stripFenceIndent(line, fenceIndent).trimEnd());
       continue;
     }
     const trimmed = line.trim();

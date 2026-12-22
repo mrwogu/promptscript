@@ -74,3 +74,40 @@ describe('a tilde line inside a backtick fence', () => {
     }
   );
 });
+
+describe('a fence that opens on a list marker line', () => {
+  const identity = (value: string): Program =>
+    createProgram([createBlock('identity', { type: 'TextContent', value, loc }, 1)]);
+
+  describe.each(['-', '1.'])('%s', (marker) => {
+    const pad = ' '.repeat(marker.length + 1);
+    const source = [
+      'You are a dev.',
+      '',
+      `${marker} \`\`\`js`,
+      `${pad}if (a) {`,
+      `${pad}  b();`,
+      `${pad}}`,
+      `${pad}\`\`\``,
+      '',
+      '## After',
+      '',
+      '    TRAILING __name__',
+    ].join('\n');
+
+    it.each(cases)('$name $version closes it', ({ name, version }) => {
+      const output = render(name, identity(source), { version });
+
+      expect(output).toContain(
+        `${marker} \`\`\`js\n${pad}if (a) {\n${pad}  b();\n${pad}}\n${pad}\`\`\``
+      );
+      expect(output).not.toContain('    TRAILING __name__\n```');
+    });
+
+    it.each(['claude', 'github', 'antigravity'])('%s treats the text below as text', (name) => {
+      const output = render(name, identity(source));
+
+      expect(output).toContain('\nTRAILING \\_\\_name\\_\\_');
+    });
+  });
+});

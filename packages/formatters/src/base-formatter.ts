@@ -16,7 +16,7 @@ import {
   toLegacyProgram,
   valueNodeToValue,
 } from '@promptscript/core';
-import { createFenceTracker, indentOf, stripFenceIndent } from './code-fences.js';
+import { createFenceTracker, indentOf, isListLine, stripFenceIndent } from './code-fences.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -624,8 +624,9 @@ export abstract class BaseFormatter implements Formatter {
           const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
           // An indented fence inside a list belongs to the item, a fence at
           // column 0 ends the list
-          const fenceInList = inList && /^\s/.test(unindentedLine);
-          if (!fenceInList) inList = false;
+          const opensItem = isListLine(unindentedLine);
+          const fenceInList = inList && (opensItem || /^\s/.test(unindentedLine));
+          if (!fenceInList) inList = opensItem;
           if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) {
             result.push('');
           }
@@ -767,7 +768,7 @@ export abstract class BaseFormatter implements Formatter {
       if (kind === 'open') {
         // Add blank line before code block if previous line was non-empty
         const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-        if (prevLine && prevLine.trim()) {
+        if (prevLine.trim() && !(isListLine(line) && isListLine(prevLine))) {
           result.push('');
         }
         fenceIndent = indentOf(line);
