@@ -18,7 +18,11 @@ import {
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
-import { createOwnershipCheck, readGeneratedManifest } from './generated-manifest.js';
+import {
+  createOwnershipCheck,
+  readGeneratedManifest,
+  withoutReplacedSources,
+} from './generated-manifest.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
@@ -105,6 +109,8 @@ export interface BuildCompilationDiffOptions {
   markers?: MarkerMode;
   /** Called for a changed file that differs only in its marker or in marker-like text */
   onMarkerDrift?: (path: string) => void;
+  /** Skill files that were read as sources */
+  skillSources?: readonly string[];
 }
 
 interface MarkerMetadata {
@@ -433,10 +439,11 @@ export async function buildCompilationDiff(
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
+  const manifest = await readGeneratedManifest(outputRoot);
   const isOwned = await createOwnershipCheck(
     options.outputs,
     outputRoot,
-    await readGeneratedManifest(outputRoot)
+    manifest && (await withoutReplacedSources(manifest, options.skillSources ?? [], outputRoot))
   );
   let unchanged = 0;
 

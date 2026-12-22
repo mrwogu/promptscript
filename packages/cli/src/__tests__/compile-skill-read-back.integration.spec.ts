@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 
 const directories: string[] = [];
@@ -122,6 +123,49 @@ describe('a skill written by hand in the universal directory', () => {
     await rm('.promptscript/skills', { recursive: true });
 
     await expectKept();
+  });
+
+  it.each([false, true])(
+    'stays when its target is removed, with an older manifest: %s',
+    async (older) => {
+      const withRef = skillFile('Hand text.').replace(
+        '\n---\n\n',
+        '\nreferences:\n  - references/r.md\n---\n\n'
+      );
+      await createProject();
+      await write(UNIVERSAL, withRef);
+      await write(RESOURCE, 'Reference.\n');
+      await compile();
+      if (older) await forgetOrigins();
+      const config = await read('promptscript.yaml');
+      await write('promptscript.yaml', config.replace('  - codex\n', ''));
+
+      await compile();
+      await compile();
+
+      expect([await read(UNIVERSAL), await read(RESOURCE)]).toEqual([withRef, 'Reference.\n']);
+    }
+  );
+
+  it('is not overwritten by a project skill of the same name added later', async () => {
+    await createProject();
+    await write(UNIVERSAL, hand);
+    await write(RESOURCE, 'Reference.\n');
+    await compile();
+    await write(LOCAL, skillFile('Project text.'));
+    await write('.promptscript/skills/alpha/references/r.md', 'Project reference.\n');
+    const error = vi.mocked(console.error);
+    error.mockClear();
+
+    await diffCommand({ check: true });
+    expect(error.mock.calls.join('\n')).toContain('--force');
+    await compile();
+    await compile();
+
+    expect([await read(UNIVERSAL), await read(RESOURCE)]).toEqual([hand, 'Reference.\n']);
+
+    await compile({ force: true });
+    expect(await read(UNIVERSAL)).toContain('Project text.');
   });
 
   it('takes over a generated copy that was edited', async () => {

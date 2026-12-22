@@ -48,6 +48,7 @@ import {
   buildGeneratedManifest,
   createOwnershipCheck,
   findGeneratedSkillCopies,
+  withoutReplacedSources,
   universalSkillsKey,
   type SkillSources,
   findStaleManifestFiles,
@@ -359,7 +360,13 @@ async function syncGeneratedManifest(
 ): Promise<{ drift: string[]; incomplete: boolean }> {
   const { previous, outputs, skipped, outputRoot, scope, dryRun } = options;
   const drift: string[] = [];
-  const stale = await findStaleManifestFiles(previous, new Set(outputs.keys()), outputRoot, scope);
+  const stale = await findStaleManifestFiles(
+    previous,
+    new Set(outputs.keys()),
+    outputRoot,
+    scope,
+    options.sources
+  );
   const removal = await removeStaleGeneratedFiles(
     stale.unchanged.map((path) => ({ path, sha256: previous?.files[path]?.sha256 ?? '' })),
     { outputRoot, dryRun }
@@ -1175,7 +1182,15 @@ async function compileCommandWithResult(
     const previousManifest = await readGeneratedManifest(effectiveOptions.output);
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
-      ...(previousManifest ? { manifest: previousManifest } : {}),
+      ...(previousManifest
+        ? {
+            manifest: await withoutReplacedSources(
+              previousManifest,
+              skillSources,
+              effectiveOptions.output
+            ),
+          }
+        : {}),
     });
     // Everything --check finds out of date: files to write, files to remove.
     const drift: string[] = [...writeResult.written];
@@ -1262,15 +1277,14 @@ async function compileCommandWithResult(
         },
         dryRun: effectiveOptions.dryRun,
         // A marker already tells a generated skill file from a source.
-        ...(markerMode === 'none' && universal?.universalDir
-          ? {
-              sources: {
+        sources:
+          markerMode === 'none' && universal?.universalDir
+            ? {
                 directory: universalSkillsKey(universal.universalDir),
                 read: skillSources,
                 written: new Set(writeResult.written),
-              },
-            }
-          : {}),
+              }
+            : undefined,
       });
       drift.push(...manifestResult.drift);
       if (manifestResult.incomplete) {

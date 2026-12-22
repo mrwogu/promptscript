@@ -428,6 +428,7 @@ export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
+    onSkillSource?: (skillMdPath: string) => void;
     projectRoot?: string;
     universalDir?: string;
 }

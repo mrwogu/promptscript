@@ -253,6 +253,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       config.includePromptScriptSkill === false ? undefined : await loadBundledSkillContent(logger);
     const outputRoot = resolve(projectRoot, buildProfile?.output ?? config.output?.baseDir ?? '.');
 
+    const skillSources: string[] = [];
     const compiler = createProjectCompiler(config, {
       projectRoot,
       registry,
@@ -263,6 +264,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       prettier: prettierOptions,
       skillContent,
       isGeneratedCopy: await findGeneratedSkillCopies(outputRoot),
+      onSkillSource: (path) => skillSources.push(path),
     });
 
     const entryPath = resolve(
@@ -343,6 +345,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
+        skillSources,
         projectRoot,
         outputRoot,
         entryPath,

@@ -176,3 +176,26 @@ describe('generated files manifest', () => {
     expect(files).toEqual({ 'SKILL.md': { sha256, target } });
   });
 });
+
+describe('manifest skill origins', () => {
+  it('keeps a known origin and drops any other value', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'promptscript-origin-'));
+    const files = {
+      'a/SKILL.md': { sha256: 'a', origin: 'project' },
+      'b/SKILL.md': { sha256: 'b', origin: 'file' },
+      'c/SKILL.md': { sha256: 'c', origin: 'other' },
+    };
+    await writeFile(join(root, GENERATED_MANIFEST_FILE), JSON.stringify({ version: 1, files }));
+
+    const manifest = await readGeneratedManifest(root);
+
+    expect(renderGeneratedManifest(manifest!.files)).toBe(
+      renderGeneratedManifest({
+        'a/SKILL.md': { sha256: 'a', origin: 'project' },
+        'b/SKILL.md': { sha256: 'b', origin: 'file' },
+        'c/SKILL.md': { sha256: 'c' },
+      })
+    );
+    await rm(root, { recursive: true });
+  });
+});

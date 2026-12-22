@@ -1169,6 +1169,24 @@ Generated skill content.
 
       expect(JSON.stringify(result.blocks)).not.toContain('Generated.');
     });
+
+    it('should report each SKILL.md it reads as a source', async () => {
+      const localPath = join(testDir, '.promptscript');
+      const skillDir = join(localPath, 'skills', 'mine');
+      await mkdir(skillDir, { recursive: true });
+      await writeFile(join(skillDir, 'SKILL.md'), '---\nname: mine\n---\n\nText.\n');
+      const sources: string[] = [];
+
+      await resolveNativeSkills(
+        createProgram([]),
+        registryPath,
+        join(localPath, 'project.prs'),
+        localPath,
+        { onSkillSource: (path) => sources.push(path) }
+      );
+
+      expect(sources).toEqual([join(skillDir, 'SKILL.md')]);
+    });
   });
 
   describe('security', () => {

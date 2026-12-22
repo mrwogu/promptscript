@@ -27,6 +27,8 @@ export interface ProjectCompilerOptions {
   skillContent?: string;
   /** Recognizes generated skill files without a marker */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+  /** Called with each SKILL.md that is read as the source of a skill */
+  onSkillSource?: (skillMdPath: string) => void;
 }
 
 /**
@@ -56,6 +58,7 @@ export function createProjectCompiler(
       skillTargets: config.skillTargets,
       skills: resolveUniversalDir(config.universalDir, {
         isGeneratedCopy: options.isGeneratedCopy,
+        onSkillSource: options.onSkillSource,
       }),
     },
     validator: options.validator ?? config.validation,

@@ -177,6 +177,30 @@ export async function findGeneratedSkillCopies(
   };
 }
 
+/**
+ * The manifest to judge overwrites with. A skill that was its own source and was
+ * not read in this run is replaced by another source of the same name. Its files
+ * are still files of the user, so the manifest does not claim them.
+ *
+ * @param manifest - Manifest of the output directory
+ * @param read - Skill files that were read as sources
+ * @param outputRoot - Output directory
+ */
+export async function withoutReplacedSources(
+  manifest: GeneratedManifest,
+  read: readonly string[],
+  outputRoot: string
+): Promise<GeneratedManifest> {
+  const readKeys = new Set(await sourceKeys(read, outputRoot));
+  const replaced = Object.entries(manifest.files)
+    .filter(([path, entry]) => entry.origin === 'file' && !readKeys.has(path))
+    .map(([path]) => `${posix.dirname(path)}/`);
+  const files = Object.entries(manifest.files).filter(
+    ([path]) => !replaced.some((directory) => path.startsWith(directory))
+  );
+  return { version: 1, files: Object.fromEntries(files) };
+}
+
 /** Whether every file in a directory is one the manifest lists unchanged. */
 async function isUntouchedDirectory(
   manifest: GeneratedManifest,
@@ -280,17 +304,21 @@ export interface StaleManifestFiles {
  * @param plannedPaths - Output paths of this run
  * @param outputRoot - Absolute output directory
  * @param scope - Build and targets of this run
+ * @param sources - Skill sources of this run, for a project without markers
  */
 export async function findStaleManifestFiles(
   manifest: GeneratedManifest | undefined,
   plannedPaths: ReadonlySet<string>,
   outputRoot: string,
-  scope: ManifestScope
+  scope: ManifestScope,
+  sources?: SkillSources
 ): Promise<StaleManifestFiles> {
   const stale: StaleManifestFiles = { unchanged: [], edited: [] };
   if (!manifest) return stale;
+  const own = await ownSkillDirectories(manifest, outputRoot, sources);
   const candidates = Object.entries(manifest.files)
     .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
+    .filter(([path]) => !own.some((directory) => path.startsWith(directory)))
     .sort(([a], [b]) => compareCodeUnits(a, b));
   const hashes = await Promise.all(
     candidates.map(([path]) => hashFileOnDisk(resolve(outputRoot, path)))
@@ -302,6 +330,31 @@ export async function findStaleManifestFiles(
     else stale.edited.push(path);
   });
   return stale;
+}
+
+/**
+ * Directories of skills that are their own source. Their files stay when no
+ * target writes them any more, because they are files of the user.
+ */
+async function ownSkillDirectories(
+  manifest: GeneratedManifest,
+  outputRoot: string,
+  sources: SkillSources | undefined
+): Promise<string[]> {
+  const listed = Object.entries(manifest.files)
+    .filter(([, entry]) => entry.origin === 'file')
+    .map(([path]) => path);
+  if (sources) {
+    const read = await sourceKeys(sources.read, outputRoot);
+    listed.push(...read.filter((path) => path.startsWith(sources.directory)));
+  }
+  return listed.map((path) => `${posix.dirname(path)}/`);
+}
+
+/** Manifest keys of the skill files that were read as sources. */
+async function sourceKeys(read: readonly string[], outputRoot: string): Promise<string[]> {
+  const root = await realpath(outputRoot).catch(() => outputRoot);
+  return read.map((path) => manifestKey(root, path));
 }
 
 /**
@@ -372,8 +425,7 @@ async function skillOriginRule(
   (path: string, sha256: string, last?: GeneratedManifestEntry) => SkillOrigin | undefined
 > {
   if (!sources) return () => undefined;
-  const root = await realpath(outputRoot).catch(() => outputRoot);
-  const read = new Set(sources.read.map((path) => manifestKey(root, path)));
+  const read = new Set(await sourceKeys(sources.read, outputRoot));
   return (path, sha256, last) => {
     if (!path.startsWith(sources.directory) || !path.endsWith('/SKILL.md')) return undefined;
     if (read.has(path)) return 'file';

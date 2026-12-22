@@ -1232,6 +1232,25 @@ your own skill. If the bundled skill stays on the old text, delete the
 `promptscript` directory in the universal skills directory (by default
 `.agents/skills/promptscript`) and compile once.
 
+The same holds for every other skill in the universal directory when `markers`
+is `none`. The manifest entry of such a `SKILL.md` records its `origin`:
+`project` for a copy that PromptScript generated from another source, and `file`
+for a file that is its own source. A copy is not read back, so an edit or a
+removal in the project reaches it. A skill that you wrote there by hand stays a
+source. So does a generated skill directory in which you edited or added a file,
+and it stays yours from then on. Dot files do not count. A skill that is its own
+source is not removed when you remove the target that writes into the universal
+directory. When a skill of the same name in `.promptscript/skills` replaces it
+later, `prs compile` does not overwrite its files without `--force`.
+
+A manifest of an earlier release records no origin, so PromptScript keeps those
+files as sources. A skill that has its own `SKILL.md` in `.promptscript/skills`
+gets its origin on the next compile. For a skill that is only written in a `.prs`
+file, delete its directory in the universal skills directory once, for example
+`.agents/skills/my-skill`, and compile. Do this only for a directory that
+PromptScript generated. The first `prs compile --check` after an upgrade can
+report the manifest as out of date until one compile has written the origins.
+
 ### formatting
 
 Configures output formatting to match your project's Prettier configuration.
