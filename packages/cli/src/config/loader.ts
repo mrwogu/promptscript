@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import {
   deepMerge,
   ErrorCode,
@@ -10,6 +9,7 @@ import {
   PSError,
 } from '@promptscript/core';
 import type { PromptScriptConfig } from '@promptscript/core';
+import { parseConfigYaml } from './env-yaml.js';
 import { loadUserAndSystemConfig } from './user-config.js';
 import { loadEnvOverrides } from './env-config.js';
 import { deepMergeRegistry, mergeConfigs } from './merge-config.js';
@@ -161,12 +161,9 @@ async function loadConfigFile(
     );
   }
 
-  // Interpolate environment variables in the YAML content
-  const content = interpolateEnvVars(text);
-
   let config: unknown;
   try {
-    config = parseYaml(content);
+    config = parseConfigYaml(text);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown parse error';
     throw new Error(`Failed to parse ${configFile}: ${message}`, { cause: error });
