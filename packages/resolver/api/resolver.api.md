@@ -58,12 +58,6 @@ export interface CacheEntry {
     path: string;
 }
 
-// @public
-export function cacheIdentity(url: string): {
-    url: string;
-    accountKey?: string;
-};
-
 // @public (undocumented)
 interface CacheMeta {
     // (undocumented)

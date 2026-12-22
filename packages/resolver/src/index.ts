@@ -71,7 +71,6 @@ export {
   getWebUrl,
   redactUrl,
   redactRepoUrl,
-  cacheIdentity,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';
