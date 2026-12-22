@@ -160,8 +160,7 @@ function parseMarkerMetadata(content: string): MarkerMetadata {
 }
 
 /** The first full marker line, with its stamp as the second group. */
-const HEADER_MARKER =
-  /^(<!-- PromptScript |# promptscript-generated: )([^ \n]+)(?= \| source: [^|\n]* \| target: )/m;
+const HEADER_MARKER = /^(<!-- PromptScript |# promptscript-generated: )([^ \n]+)(?= \| source: )/m;
 
 /** A stamp as `markerStamp` writes it. */
 function isMarkerStamp(stamp: string): boolean {

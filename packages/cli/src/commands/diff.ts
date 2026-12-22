@@ -143,8 +143,8 @@ function reportMarkerDrift(paths: Set<string>): void {
     ConsoleOutput.error(`marker differs: ${path}`);
   }
   ConsoleOutput.error(
-    `${paths.size} file(s) differ in the marker or in marker-like text. prs compile keeps them: ` +
-      'delete the text or the file, then run prs compile.'
+    `${paths.size} file(s) differ in the marker or in marker-like text. Run prs compile. ` +
+      'If the file is still listed, delete it and compile again.'
   );
   process.exitCode = 1;
 }

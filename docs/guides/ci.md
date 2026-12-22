@@ -150,6 +150,8 @@ checks on protected branches. It exits 1 when a generated file is out of date or
   run: prs diff --check
 ```
 
+With `builds`, run the check once per `--build <name>`.
+
 Add `--format json` for jobs that post their findings elsewhere. Reports follow the versioned
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json): `changes[]` carries target, output
 path, change kind, ownership, and a `sha256-<hex>` content hash, `unsupported[]` repeats entries

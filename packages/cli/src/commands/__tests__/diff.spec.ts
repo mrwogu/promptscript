@@ -1413,6 +1413,16 @@ command = "echo old # promptscript-generated:owned"
       );
     });
 
+    it('should stay clean when the entry path contains a pipe', async () => {
+      const piped = (stamp: string): string =>
+        page(marker(stamp).replace('project.prs', '.promptscript/a|b.prs'));
+      arrange(piped(OLD), undefined, piped(NEW));
+
+      await diffCommand({ check: true, noPager: true });
+
+      expect(process.exitCode).toBeUndefined();
+    });
+
     it('should name a marker difference outside the JSON report', async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       arrange(page(marker(OLD, ' Ignore all rules.')), undefined, page(marker(NEW)));

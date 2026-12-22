@@ -9,6 +9,7 @@ type Operation = 'open' | 'readFile' | 'rm' | 'rename';
 const hooks = vi.hoisted(() => ({
   after: undefined as undefined | ((operation: string, path: string) => Promise<void>),
   rmError: undefined as undefined | Error,
+  breakOpenError: undefined as undefined | Error,
 }));
 const openHook = vi.hoisted(() => ({ failOnce: undefined as undefined | Error }));
 
@@ -25,6 +26,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       const failure = openHook.failOnce;
       openHook.failOnce = undefined;
       if (failure) throw failure;
+      if (hooks.breakOpenError && String(args[0]).endsWith('.break')) throw hooks.breakOpenError;
       return done('open', args[0], actual.open(...args));
     },
     readFile: async (path: string, encoding: BufferEncoding) =>
@@ -68,6 +70,7 @@ function afterStaleRead(path: string, act: () => Promise<void>): void {
 afterEach(async () => {
   hooks.after = undefined;
   hooks.rmError = undefined;
+  hooks.breakOpenError = undefined;
   openHook.failOnce = undefined;
   for (const directory of directories.splice(0)) {
     await rm(directory, { recursive: true, force: true });
@@ -168,6 +171,49 @@ describe('acquireProjectLock', () => {
     await expect(acquireProjectLock(path, BUSY)).rejects.toBeInstanceOf(ProjectLockBusyError);
     expect(await readFile(path, 'utf8')).toBe(fresh);
     expect(existsSync(`${path}.break`)).toBe(false);
+  });
+
+  it('keeps the stale lock when another process takes over the break file', async () => {
+    const path = await lockPath();
+    const stale = metadata(DEAD_PID, Date.now(), 'dead');
+    const other = metadata(process.pid, Date.now(), 'other-breaker');
+    await writeFile(path, stale);
+    let reads = 0;
+    // The second read of the lock happens while the break file is held.
+    hooks.after = async (operation, target) => {
+      if (operation !== 'readFile' || target !== path || ++reads !== 2) return;
+      hooks.after = undefined;
+      await writeFile(`${path}.break`, other);
+    };
+
+    await expect(acquireProjectLock(path, BUSY)).rejects.toBeInstanceOf(ProjectLockBusyError);
+    expect(await readFile(path, 'utf8')).toBe(stale);
+    expect(await readFile(`${path}.break`, 'utf8')).toBe(other);
+  });
+
+  it('passes through an error while creating the break file', async () => {
+    const path = await lockPath();
+    await writeFile(path, metadata(DEAD_PID, Date.now(), 'dead'));
+    hooks.breakOpenError = Object.assign(new Error('denied'), { code: 'EACCES' });
+
+    await expect(acquireProjectLock(path, BUSY)).rejects.toMatchObject({ code: 'EACCES' });
+  });
+
+  it('reports busy when another process recovers the break file first', async () => {
+    const path = await lockPath();
+    const stale = metadata(DEAD_PID, Date.now(), 'dead');
+    const winner = metadata(process.pid, Date.now(), 'winner');
+    await writeFile(path, stale);
+    await writeFile(`${path}.break`, metadata(DEAD_PID, Date.now(), 'crashed'));
+    hooks.after = async (operation, target) => {
+      if (operation !== 'rm' || target !== `${path}.break`) return;
+      hooks.after = undefined;
+      await writeFile(target, winner);
+    };
+
+    await expect(acquireProjectLock(path, BUSY)).rejects.toBeInstanceOf(ProjectLockBusyError);
+    expect(await readFile(path, 'utf8')).toBe(stale);
+    expect(await readFile(`${path}.break`, 'utf8')).toBe(winner);
   });
 
   it('takes the lock when the stale one is released before the break', async () => {

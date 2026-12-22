@@ -843,10 +843,11 @@ each file as `kind: path`. The JSON document is the same as without `--check`, o
 differs.
 
 `--check` ignores only the time in the generation marker. It compares every other byte, so it also
-fails for a changed marker source or target and for text that only looks like a marker. `prs diff`
-without `--check` and `prs compile` treat such a file as unchanged. The command names it as
-`marker differs: path` on stderr, also with `--format json`. Delete the extra text or the file, then
-run `prs compile`. `prs compile --check` ignores marker-like text when `output.markers` is
+fails for a changed marker source or target and for text that only looks like a marker. The command
+names such a file as `marker differs: path` on stderr, also with `--format json`. The common case is
+a renamed entry file, which changes the marker source. Run `prs compile`. If the file is still
+listed, delete it and compile again. When `output.markers` is `timestamp`, `prs diff` without
+`--check` and `prs compile` treat such a file as unchanged. `prs compile --check` ignores marker-like text when `output.markers` is
 `timestamp`, compares the bytes when it is `static` or `none`, and also checks `output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the

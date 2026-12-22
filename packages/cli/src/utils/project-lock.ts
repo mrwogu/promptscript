@@ -140,6 +140,13 @@ async function removeIfOwned(path: string, token: string): Promise<void> {
   });
 }
 
+/** The right to remove a stale lock. */
+interface BreakGuard {
+  /** False once another process has replaced the break file. */
+  isHeld(): Promise<boolean>;
+  release(): Promise<void>;
+}
+
 /** Create a break file and return its token, or undefined when one exists already. */
 async function createBreakGuard(guardPath: string): Promise<string | undefined> {
   let file: FileHandle;
@@ -159,9 +166,9 @@ async function createBreakGuard(guardPath: string): Promise<string | undefined> 
 
 /**
  * Take the right to remove a stale lock. A break file that is itself stale is removed and
- * taken once more. Returns the function that gives the right back.
+ * taken once more.
  */
-async function openBreakGuard(guardPath: string): Promise<() => Promise<void>> {
+async function openBreakGuard(guardPath: string): Promise<BreakGuard> {
   let token = await createBreakGuard(guardPath);
   if (token === undefined) {
     const staleToken = await staleLockToken(guardPath);
@@ -173,26 +180,32 @@ async function openBreakGuard(guardPath: string): Promise<() => Promise<void>> {
     if (token === undefined) throw new ProjectLockBusyError('lock-taken');
   }
   const owned = token;
-  return () => removeIfOwned(guardPath, owned);
+  return {
+    isHeld: async () => (await readLockMetadata(guardPath))?.token === owned,
+    release: () => removeIfOwned(guardPath, owned),
+  };
 }
 
 /**
  * Delete a stale lock. Only the holder of `<lock>.break` looks at the old lock and removes
  * it, and only while it is still the stale one, so a fresh lock is never moved or replaced.
  *
- * Plain files cannot close two cases: several processes that recover the break file of a
- * crashed breaker within the same milliseconds, and an owner older than 30 minutes that
- * is still alive and releases exactly during the break.
+ * Two processes that recover the break file of a crashed breaker can both get past it, so
+ * the break file is read again right before the delete. Plain files cannot close two cases:
+ * a break file replaced between that read and the delete, and an owner older than 30
+ * minutes that is still alive and releases exactly during the break.
  */
 async function breakStaleLock(lockPath: string, staleToken: string): Promise<void> {
-  const releaseGuard = await openBreakGuard(`${lockPath}.break`);
+  const guard = await openBreakGuard(`${lockPath}.break`);
   try {
     // Released meanwhile: the caller just tries again.
     if (!(await exists(lockPath))) return;
-    if (!(await isStaleLock(lockPath, staleToken))) throw new ProjectLockBusyError('lock-taken');
+    if (!(await isStaleLock(lockPath, staleToken)) || !(await guard.isHeld())) {
+      throw new ProjectLockBusyError('lock-taken');
+    }
     await rm(lockPath, { force: true });
   } finally {
-    await releaseGuard();
+    await guard.release();
   }
 }
 

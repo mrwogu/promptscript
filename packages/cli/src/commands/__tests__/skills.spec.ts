@@ -829,6 +829,10 @@ describe('skillsAddCommand', () => {
     mockOpen.mockRejectedValueOnce(lockError).mockResolvedValueOnce(mockLockFile);
     mockStat.mockResolvedValue({ mtimeMs: Date.now() });
     mockReadFile.mockImplementation((filePath: string) => {
+      // The breaker reads its own break file back before it removes the lock.
+      if (filePath.endsWith('.break')) {
+        return Promise.resolve(mockLockFile.writeFile.mock.calls.at(-1)?.[0]);
+      }
       if (filePath.includes('.promptscript-skills-add.lock')) {
         return Promise.resolve(
           JSON.stringify({
@@ -858,6 +862,10 @@ describe('skillsAddCommand', () => {
     mockOpen.mockRejectedValueOnce(lockError).mockResolvedValueOnce(mockLockFile);
     mockStat.mockResolvedValue({ mtimeMs: Date.now() });
     mockReadFile.mockImplementation((filePath: string) => {
+      // The breaker reads its own break file back before it removes the lock.
+      if (filePath.endsWith('.break')) {
+        return Promise.resolve(mockLockFile.writeFile.mock.calls.at(-1)?.[0]);
+      }
       if (filePath.includes('.promptscript-skills-add.lock')) {
         return Promise.resolve(
           JSON.stringify({
@@ -2740,6 +2748,10 @@ describe('skillsAddCommand frontmatter validation', () => {
     mockOpen.mockResolvedValueOnce(mockLockFile);
     mockStat.mockResolvedValue({ mtimeMs: Date.now() - 60 * 60 * 1000 });
     mockReadFile.mockImplementation((filePath: string) => {
+      // The breaker reads its own break file back before it removes the lock.
+      if (filePath.endsWith('.break')) {
+        return Promise.resolve(mockLockFile.writeFile.mock.calls.at(-1)?.[0]);
+      }
       if (filePath.includes('.promptscript-skills-add.lock')) {
         return Promise.resolve('{malformed');
       }
