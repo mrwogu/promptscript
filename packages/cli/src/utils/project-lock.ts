@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { open, readFile, rename, rm, stat, type FileHandle } from 'node:fs/promises';
+import { open, readFile, rm, stat, type FileHandle } from 'node:fs/promises';
 
 /** A lock older than this is stale even when its process id still looks alive. */
 const PROJECT_LOCK_STALE_MS = 30 * 60 * 1000;
@@ -108,12 +108,12 @@ async function staleLockToken(lockPath: string): Promise<string | typeof LOCK_GO
 }
 
 /**
- * Whether a moved lock file is still the stale lock. A fresh lock taken in between has
+ * Whether the lock file is still the stale lock. A fresh lock taken in between has
  * another token, or no metadata yet if its holder has not written it; both are not ours.
  */
 async function isStaleLock(path: string, staleToken: string): Promise<boolean> {
-  const moved = await readLockMetadata(path);
-  if (moved !== undefined) return moved.token === staleToken;
+  const metadata = await readLockMetadata(path);
+  if (metadata !== undefined) return metadata.token === staleToken;
   if (staleToken !== '') return false;
   try {
     return isExpired((await stat(path)).mtimeMs);
@@ -122,26 +122,78 @@ async function isStaleLock(path: string, staleToken: string): Promise<boolean> {
   }
 }
 
-/**
- * Move a stale lock aside and delete it. The quarantined file is checked again before
- * deletion: when it is not the stale lock any more, it is moved back and reported as busy.
- */
-async function breakStaleLock(lockPath: string, staleToken: string): Promise<void> {
-  const quarantinePath = `${lockPath}.stale-${process.pid}-${randomUUID()}`;
+async function exists(path: string): Promise<boolean> {
   try {
-    await rename(lockPath, quarantinePath);
+    await stat(path);
+    return true;
   } catch (error) {
-    if (getErrorCode(error) === 'ENOENT') return;
+    return getErrorCode(error) !== 'ENOENT';
+  }
+}
+
+/** Remove a lock file only while it still holds `token`. Errors leave it to expire as stale. */
+async function removeIfOwned(path: string, token: string): Promise<void> {
+  const current = await readLockMetadata(path);
+  if (current?.token !== token) return;
+  await rm(path, { force: true }).catch(() => {
+    // Best-effort cleanup allows stale-lock recovery on the next invocation.
+  });
+}
+
+/** Create a break file and return its token, or undefined when one exists already. */
+async function createBreakGuard(guardPath: string): Promise<string | undefined> {
+  let file: FileHandle;
+  try {
+    file = await open(guardPath, 'wx', 0o600);
+  } catch (error) {
+    if (getErrorCode(error) === 'EEXIST') return undefined;
     throw error;
   }
-  if (!(await isStaleLock(quarantinePath, staleToken))) {
-    await rename(quarantinePath, lockPath).catch(() => {
-      // The fresh holder releases by token, so a lock we could not move back is removed by nobody
-      // and expires as stale.
-    });
-    throw new ProjectLockBusyError('lock-taken');
+  const { token } = await writeLockMetadata(file, guardPath);
+  // An open handle would block the later delete on Windows.
+  await file.close().catch(() => {
+    // Best-effort close must not keep the break file from being removed.
+  });
+  return token;
+}
+
+/**
+ * Take the right to remove a stale lock. A break file that is itself stale is removed and
+ * taken once more. Returns the function that gives the right back.
+ */
+async function openBreakGuard(guardPath: string): Promise<() => Promise<void>> {
+  let token = await createBreakGuard(guardPath);
+  if (token === undefined) {
+    const staleToken = await staleLockToken(guardPath);
+    if (staleToken === undefined) throw new ProjectLockBusyError('lock-taken');
+    if (staleToken !== LOCK_GONE && (await isStaleLock(guardPath, staleToken))) {
+      await rm(guardPath, { force: true });
+    }
+    token = await createBreakGuard(guardPath);
+    if (token === undefined) throw new ProjectLockBusyError('lock-taken');
   }
-  await rm(quarantinePath, { force: true });
+  const owned = token;
+  return () => removeIfOwned(guardPath, owned);
+}
+
+/**
+ * Delete a stale lock. Only the holder of `<lock>.break` looks at the old lock and removes
+ * it, and only while it is still the stale one, so a fresh lock is never moved or replaced.
+ *
+ * Plain files cannot close two cases: several processes that recover the break file of a
+ * crashed breaker within the same milliseconds, and an owner older than 30 minutes that
+ * is still alive and releases exactly during the break.
+ */
+async function breakStaleLock(lockPath: string, staleToken: string): Promise<void> {
+  const releaseGuard = await openBreakGuard(`${lockPath}.break`);
+  try {
+    // Released meanwhile: the caller just tries again.
+    if (!(await exists(lockPath))) return;
+    if (!(await isStaleLock(lockPath, staleToken))) throw new ProjectLockBusyError('lock-taken');
+    await rm(lockPath, { force: true });
+  } finally {
+    await releaseGuard();
+  }
 }
 
 /**
@@ -211,12 +263,7 @@ export async function acquireProjectLock(
       await file.close().catch(() => {
         // Best-effort close must not leave the project lock behind.
       });
-      const current = await readLockMetadata(lockPath);
-      if (current?.token === token) {
-        await rm(lockPath, { force: true }).catch(() => {
-          // Best-effort cleanup allows stale-lock recovery on the next invocation.
-        });
-      }
+      await removeIfOwned(lockPath, token);
     },
   };
 }

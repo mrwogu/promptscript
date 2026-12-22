@@ -827,6 +827,7 @@ describe('skillsAddCommand', () => {
   it('should recover from a stale transaction lock', async () => {
     const lockError = Object.assign(new Error('lock exists'), { code: 'EEXIST' });
     mockOpen.mockRejectedValueOnce(lockError).mockResolvedValueOnce(mockLockFile);
+    mockStat.mockResolvedValue({ mtimeMs: Date.now() });
     mockReadFile.mockImplementation((filePath: string) => {
       if (filePath.includes('.promptscript-skills-add.lock')) {
         return Promise.resolve(
@@ -844,7 +845,8 @@ describe('skillsAddCommand', () => {
       file: 'entry.prs',
     });
 
-    expect(mockOpen).toHaveBeenCalledTimes(2);
+    // The lock, its break file, the lock again.
+    expect(mockOpen).toHaveBeenCalledTimes(3);
     expect(mockRm).toHaveBeenCalledWith(expect.stringContaining('.promptscript-skills-add.lock'), {
       force: true,
     });
@@ -854,6 +856,7 @@ describe('skillsAddCommand', () => {
   it('should recover from a lock past the stale window with a recycled pid', async () => {
     const lockError = Object.assign(new Error('lock exists'), { code: 'EEXIST' });
     mockOpen.mockRejectedValueOnce(lockError).mockResolvedValueOnce(mockLockFile);
+    mockStat.mockResolvedValue({ mtimeMs: Date.now() });
     mockReadFile.mockImplementation((filePath: string) => {
       if (filePath.includes('.promptscript-skills-add.lock')) {
         return Promise.resolve(
@@ -871,7 +874,11 @@ describe('skillsAddCommand', () => {
       file: 'entry.prs',
     });
 
-    expect(mockOpen).toHaveBeenCalledTimes(2);
+    // The lock, its break file, the lock again.
+    expect(mockOpen).toHaveBeenCalledTimes(3);
+    expect(mockRm).toHaveBeenCalledWith(expect.stringMatching(/\.promptscript-skills-add\.lock$/), {
+      force: true,
+    });
     expect(mockSucceed).toHaveBeenCalledWith('Skill added');
   });
 
@@ -901,7 +908,7 @@ describe('skillsAddCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it('does not remove a replacement lock when stale quarantine loses a race', async () => {
+  it('takes a lock that is released while its break file is taken', async () => {
     arrangeValidation({ skillContent: '---\nname: foo\n---\nbody' });
     const lockError = Object.assign(new Error('lock exists'), { code: 'EEXIST' });
     const lockDisappeared = Object.assign(new Error('lock disappeared'), { code: 'ENOENT' });
@@ -920,17 +927,13 @@ describe('skillsAddCommand', () => {
       }
       return Promise.reject(new Error(`unexpected read: ${filePath}`));
     });
-    mockRename.mockRejectedValueOnce(lockDisappeared);
+    mockStat.mockRejectedValueOnce(lockDisappeared);
 
     await skillsAddCommand('github.com/org/repo/skills/foo/SKILL.md', { file: 'entry.prs' });
 
-    expect(mockOpen).toHaveBeenCalledTimes(2);
-    expect(mockRename).toHaveBeenCalledWith(
-      expect.stringContaining('.promptscript-skills-add.lock'),
-      expect.stringContaining('.promptscript-skills-add.lock.stale-')
-    );
+    expect(mockOpen).toHaveBeenCalledTimes(3);
     expect(mockRm).not.toHaveBeenCalledWith(
-      expect.stringContaining('.promptscript-skills-add.lock'),
+      expect.stringMatching(/\.promptscript-skills-add\.lock$/),
       { force: true }
     );
     expect(mockSucceed).toHaveBeenCalledWith('Skill added');
@@ -2752,7 +2755,8 @@ describe('skillsAddCommand frontmatter validation', () => {
     await skillsAddCommand('github.com/org/repo/skills/foo/SKILL.md', { file: 'entry.prs' });
 
     expect(mockStat).toHaveBeenCalledWith(expect.stringContaining('.promptscript-skills-add.lock'));
-    expect(mockOpen).toHaveBeenCalledTimes(2);
+    // The lock, its break file, the lock again.
+    expect(mockOpen).toHaveBeenCalledTimes(3);
     expect(mockSucceed).toHaveBeenCalledWith('Skill added');
   });
 
@@ -2795,7 +2799,9 @@ describe('skillsAddCommand frontmatter validation', () => {
 
   it('fails after both lock acquisition attempts remain occupied', async () => {
     const lockError = Object.assign(new Error('lock exists'), { code: 'EEXIST' });
-    mockOpen.mockRejectedValue(lockError);
+    mockOpen.mockImplementation((path: string) =>
+      path.endsWith('.break') ? Promise.resolve(mockLockFile) : Promise.reject(lockError)
+    );
     mockReadFile.mockImplementation((filePath: string) => {
       if (filePath.includes('.promptscript-skills-add.lock')) {
         return Promise.resolve(
@@ -2807,7 +2813,8 @@ describe('skillsAddCommand frontmatter validation', () => {
 
     await skillsAddCommand('github.com/org/repo/skills/foo/SKILL.md', { file: 'entry.prs' });
 
-    expect(mockOpen).toHaveBeenCalledTimes(2);
+    // Both attempts take the break file between two tries for the lock.
+    expect(mockOpen).toHaveBeenCalledTimes(4);
     expect(mockConsoleError).toHaveBeenCalledWith(
       expect.stringContaining('Another "prs skills add" is already running')
     );
