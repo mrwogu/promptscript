@@ -1,12 +1,11 @@
 import { dirname, resolve } from 'node:path';
+import { openAfterLines } from './markdown-fence.js';
 
 /**
  * A line that holds nothing but an `@path` import, such as `@AGENTS.md`.
  * Four or more leading spaces make an indented code block, so those lines do not match.
  */
 const REFERENCE_LINE = /^ {0,3}@(\S+)\s*$/;
-/** The marker of an opening or closing code fence. */
-const FENCE_MARKER = /^(`{3,}|~{3,})/;
 const HEADING_LINE = /^#{1,6}\s/;
 const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u;
 /** Words of a heading that only names a file. Any other word may be an instruction. */
@@ -42,25 +41,6 @@ export interface StrippedReferences {
   isPointer: boolean;
 }
 
-/** Tell for every line whether it is a code fence or sits inside a fenced block. */
-function findFencedLines(lines: string[]): boolean[] {
-  let openFence: string | undefined;
-  return lines.map((line) => {
-    const text = line.trim();
-    const marker = FENCE_MARKER.exec(text)?.[1];
-    if (openFence !== undefined) {
-      // Only a bare fence of the same kind and at least the same length closes the block.
-      if (text === marker && marker.startsWith(openFence)) openFence = undefined;
-      return true;
-    }
-    if (marker === undefined) return false;
-    // Backticks after a backtick fence make it inline code.
-    if (marker.startsWith('`') && text.slice(marker.length).includes('`')) return false;
-    openFence = marker;
-    return true;
-  });
-}
-
 function isTitle(heading: string): boolean {
   const words = heading.toLowerCase().split(WORD_SEPARATOR).filter(Boolean);
   return words.every((word) => TITLE_WORDS.has(word));
@@ -69,7 +49,7 @@ function isTitle(heading: string): boolean {
 /**
  * Remove `@path` import lines that point at another file of the same import. The content of
  * that file is imported on its own, so keeping the line would load it twice. References to
- * other files, references inside a sentence and lines in code blocks stay as they are.
+ * other files, references inside a sentence and lines in code blocks or comments stay as they are.
  * A file whose headings carry their own text above the references is left unchanged.
  */
 export function stripImportedReferences(
@@ -80,9 +60,10 @@ export function stripImportedReferences(
   const ownPath = resolve(filePath);
   const references: string[] = [];
   const lines = content.split('\n');
-  const fenced = findFencedLines(lines);
+  const open = openAfterLines(lines);
   const kept = lines.filter((line, index) => {
-    if (fenced[index]) return true;
+    // A line of a code fence or of an HTML comment is not an import
+    if (open[index] !== null || (open[index - 1] ?? null) !== null) return true;
     const target = REFERENCE_LINE.exec(line)?.[1];
     if (target === undefined) return true;
     const path = resolve(dirname(ownPath), target);

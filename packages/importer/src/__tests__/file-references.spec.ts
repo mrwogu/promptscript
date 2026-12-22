@@ -57,6 +57,7 @@ describe('stripImportedReferences', () => {
     ['a reference in a tilde fence', '~~~\n@AGENTS.md\n~~~'],
     ['a reference in a longer fence', '````md\n```\n@AGENTS.md\n```\n````'],
     ['a reference in an unclosed fence', '```\n@AGENTS.md'],
+    ['a reference in a comment', '<!--\n@AGENTS.md\n-->'],
     ['a reference in an indented code block', 'Example:\n\n    @AGENTS.md'],
   ])('keeps %s', (_name, content) => {
     const result = stripImportedReferences(content, own, imported);
