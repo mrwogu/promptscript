@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createValueNode, isSourceLocation, reconcileValueNode } from '../canonical-ast.js';
 import type { SourceLocation } from '../types/index.js';
 import { deepMerge } from '../utils/merge.js';
+import { findPositionKey, isPositionKey } from '../utils/source-location.js';
 
 const at = (line: number): SourceLocation => ({ file: 'a.prs', line, column: 1 });
 
@@ -89,5 +90,26 @@ describe('merging into a parsed node that is not text', () => {
     } as never);
 
     expect(result.loc).toEqual(at(9));
+  });
+});
+
+describe('keys reserved for source positions', () => {
+  it('names the reserved keys', () => {
+    expect(['file', 'line', 'column', 'offset', 'city'].filter(isPositionKey)).toEqual([
+      'file',
+      'line',
+      'column',
+      'offset',
+    ]);
+  });
+
+  it('finds the first reserved key of an object', () => {
+    expect(findPositionKey({ city: 'x', line: 1 })).toBe('line');
+    expect([null, 'line', ['line'], {}].map(findPositionKey)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 });

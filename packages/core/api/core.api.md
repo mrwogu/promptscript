@@ -2870,7 +2870,7 @@ export function isCanonicalBlock(block: BlockInput): block is CanonicalBlock;
 export function isCanonicalProgram(program: ProgramInput): program is CanonicalProgram;
 
 // @internal
-export function isFixedTextField(target: unknown, key: string): boolean;
+export function isFixedNodeField(target: unknown, key: string): boolean;
 
 // @internal
 export function isGeneratedByPromptScript(content: string): boolean;
@@ -4193,7 +4193,7 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
 };
 
 // @internal
-export function repositionText<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
+export function repositionNode<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
 
 // @public
 export interface RequiredApproval {

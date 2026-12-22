@@ -882,6 +882,28 @@ ${statement}`,
       );
     });
 
+    it.each([
+      '@extend standards.a.constraints { options: ["x"] }',
+      '@extend standards.a.constraints.options { - "x" }',
+      '@extend standards.a.other.deep { """x""" }',
+    ])('should move a type annotation that is written into with %s', async (statement) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: enum("y")
+}
+${statement}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks[0]?.content).toMatchObject({
+        properties: { a: { type: 'TypeExpression', loc: { line: 5 } } },
+      });
+    });
+
     it('should refuse an override of the loc of a text value', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
