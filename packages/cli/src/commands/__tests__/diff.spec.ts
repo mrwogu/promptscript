@@ -1132,7 +1132,7 @@ command = "echo old # promptscript-generated:owned"
         ],
         resolver: expect.objectContaining({
           readOnly: true,
-          skills: { universalDir: '.workspace', onSkillSource: expect.any(Function) },
+          skills: expect.objectContaining({ universalDir: '.workspace' }),
           skillTargets: { 'github.com/acme/registry': '.github/skills' },
           registries: { acme: { url: 'https://github.com/acme/registry.git' } },
         }),

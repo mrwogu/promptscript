@@ -181,8 +181,9 @@ describe('manifest skill origins', () => {
   it('keeps a known origin and drops any other value', async () => {
     const root = await mkdtemp(join(tmpdir(), 'promptscript-origin-'));
     const files = {
-      'a/SKILL.md': { sha256: 'a', origin: 'project' },
+      'a/SKILL.md': { sha256: 'a', origin: 'inline' },
       'b/SKILL.md': { sha256: 'b', origin: 'file' },
+      'd/SKILL.md': { sha256: 'd', origin: 'copy' },
       'c/SKILL.md': { sha256: 'c', origin: 'other' },
     };
     await writeFile(join(root, GENERATED_MANIFEST_FILE), JSON.stringify({ version: 1, files }));
@@ -191,8 +192,9 @@ describe('manifest skill origins', () => {
 
     expect(renderGeneratedManifest(manifest!.files)).toBe(
       renderGeneratedManifest({
-        'a/SKILL.md': { sha256: 'a', origin: 'project' },
+        'a/SKILL.md': { sha256: 'a', origin: 'inline' },
         'b/SKILL.md': { sha256: 'b', origin: 'file' },
+        'd/SKILL.md': { sha256: 'd', origin: 'copy' },
         'c/SKILL.md': { sha256: 'c' },
       })
     );

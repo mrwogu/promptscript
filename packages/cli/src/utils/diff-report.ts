@@ -111,6 +111,8 @@ export interface BuildCompilationDiffOptions {
   onMarkerDrift?: (path: string) => void;
   /** Skill files that were read as sources */
   skillSources?: readonly string[];
+  /** Files that compile would remove by the manifest, relative to the output root */
+  staleFiles?: readonly string[];
 }
 
 interface MarkerMetadata {
@@ -600,6 +602,18 @@ export async function buildCompilationDiff(
         ...(includeContent ? { content: canonicalContent(cleanedContent) } : {}),
       });
     }
+  }
+
+  for (const stale of options.staleFiles ?? []) {
+    const path = reportPath(outputRoot, stale);
+    if (changes.some((change) => change.path === path)) continue;
+    changes.push({
+      target: 'unknown',
+      path,
+      source: reportSource(projectRoot, options.entryPath),
+      kind: 'removed',
+      ownership: 'promptscript',
+    });
   }
 
   return createReport(true, changes, warnings, [], includeContent, unchanged);

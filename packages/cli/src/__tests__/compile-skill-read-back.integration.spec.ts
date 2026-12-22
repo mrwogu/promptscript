@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
@@ -168,6 +168,66 @@ describe('a skill written by hand in the universal directory', () => {
     expect(await read(UNIVERSAL)).toContain('Project text.');
   });
 
+  it.each([false, true])(
+    'stays when its directory is moved out of the project skills, with resources: %s',
+    async (older) => {
+      const source =
+        '---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - references/r.md\n---\n\nText.\n';
+      await createProject();
+      await write(LOCAL, source);
+      await write('.promptscript/skills/alpha/references/r.md', 'Reference.\n');
+      await compile();
+      if (older) await forgetOrigins();
+      await rm('.agents/skills/alpha', { recursive: true });
+      await rename('.promptscript/skills/alpha', '.agents/skills/alpha');
+
+      await compile();
+      await compile();
+
+      expect([await read(UNIVERSAL), await read(RESOURCE)]).toEqual([
+        expect.stringContaining('Text.'),
+        'Reference.\n',
+      ]);
+      expect(existsSync(CLAUDE)).toBe(true);
+      expect(await compile({ check: true })).toBeUndefined();
+    }
+  );
+
+  it('stays after it was copied to the project skills and back, over an older manifest', async () => {
+    await createProject();
+    await write(UNIVERSAL, hand);
+    await compile();
+    await forgetOrigins();
+    await write(LOCAL, hand);
+    await compile();
+    await rm('.promptscript/skills', { recursive: true });
+
+    await expectKept();
+  });
+
+  it.each([
+    ['static', '  markers: static\n  manifest: true\n'],
+    ['timestamp', '  markers: timestamp\n'],
+  ])('gets no marker and stays a source after markers change to %s', async (_, output) => {
+    await createProject();
+    await write(UNIVERSAL, hand);
+    await compile();
+    const config = await read('promptscript.yaml');
+    await write('promptscript.yaml', config.replace('  markers: none\n', output));
+
+    await compile();
+    await compile();
+    expect(await read(UNIVERSAL)).toBe(hand);
+
+    const edited = skillFile('Edited text.');
+    await write(UNIVERSAL, edited);
+    await compile();
+    await compile();
+
+    expect(await read(UNIVERSAL)).toBe(edited);
+    expect(await read(CLAUDE)).toContain('Edited text.');
+  });
+
   it('takes over a generated copy that was edited', async () => {
     await createProject('Old text.');
     await compile();
@@ -201,6 +261,32 @@ describe('a skill written by hand in the universal directory', () => {
 });
 
 describe('a generated copy in the universal directory', () => {
+  it('is listed as a removal by diff --check', async () => {
+    await createProject('Text.');
+    await compile();
+    await project();
+    const log = vi.mocked(console.log);
+    log.mockClear();
+
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBe(1);
+    expect(log.mock.calls.join('\n')).toContain('.agents/skills/alpha/SKILL.md');
+  });
+
+  it('is listed in the manifest by a resource compile', async () => {
+    await createProject('Old text.');
+    await compile();
+    await project('New text.');
+
+    await compile({ resources: ['skills'] });
+    expect(await read(UNIVERSAL)).toContain('New text.');
+    await project('Newest text.');
+
+    expect(await compile()).toBeUndefined();
+    expect(await read(UNIVERSAL)).toContain('Newest text.');
+  });
+
   it('takes an edit of the project skill and goes with it', async () => {
     await createProject('Old text.');
     await compile();
@@ -238,17 +324,78 @@ describe('a generated copy in the universal directory', () => {
     expect(await compile({ check: true })).toBeUndefined();
   });
 
-  it('gets its origin from a skill file of the project after an upgrade', async () => {
+  it.each([false, true])(
+    'stays when its SKILL.md source is removed, with an older manifest: %s',
+    async (older) => {
+      await createProject();
+      await write(LOCAL, skillFile('Text.'));
+      await compile();
+      if (older) {
+        await forgetOrigins();
+        await compile();
+      }
+      await rm('.promptscript/skills', { recursive: true });
+      const warn = vi.mocked(console.warn);
+      const log = vi.mocked(console.log);
+
+      await compile();
+
+      expect([await read(UNIVERSAL), await read(CLAUDE)].join()).toContain('Text.');
+      expect([...warn.mock.calls, ...log.mock.calls].join('\n')).toContain(
+        'Delete .agents/skills/alpha'
+      );
+      expect(await compile({ check: true })).toBeUndefined();
+
+      await rm('.agents/skills/alpha', { recursive: true });
+      await compile();
+
+      expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([false, false]);
+    }
+  );
+
+  it.each(['./lib/alpha/SKILL.md', './lib/skills.prs'])(
+    'takes an edit of a skill imported from %s',
+    async (path) => {
+      await createProject();
+      const source = (text: string): Promise<void> =>
+        path.endsWith('.prs')
+          ? write(
+              '.promptscript/lib/skills.prs',
+              `@meta { id: "lib" syntax: "1.0.0" }\n@skills { alpha: { description: "Alpha skill" content: """${text}""" } }\n`
+            )
+          : write('.promptscript/lib/alpha/SKILL.md', skillFile(text));
+      await source('Old text.');
+      await write(
+        '.promptscript/project.prs',
+        `@meta { id: "t" syntax: "1.0.0" }\n@identity { """You are a tester.""" }\n@use ${path}\n`
+      );
+      await compile();
+      expect(await read(UNIVERSAL)).toContain('Old text.');
+      await source('New text.');
+
+      await compile();
+
+      expect(await read(UNIVERSAL)).toContain('New text.');
+      expect(await read(CLAUDE)).toContain('New text.');
+      expect(await compile({ check: true })).toBeUndefined();
+
+      await project();
+      await compile();
+
+      expect(existsSync(UNIVERSAL)).toBe(path.endsWith('SKILL.md'));
+    }
+  );
+
+  it('takes an edit of the SKILL.md source', async () => {
     await createProject();
-    await write(LOCAL, skillFile('Text.'));
+    await write(LOCAL, skillFile('Old text.'));
     await compile();
-    await forgetOrigins();
+    await write(LOCAL, skillFile('New text.'));
 
     await compile();
-    await rm('.promptscript/skills', { recursive: true });
-    await compile();
 
-    expect([existsSync(UNIVERSAL), existsSync(CLAUDE)]).toEqual([false, false]);
+    expect(await read(UNIVERSAL)).toContain('New text.');
+    expect(await compile({ check: true })).toBeUndefined();
   });
 
   it('needs one deletion for an inline skill of an older manifest', async () => {

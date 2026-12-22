@@ -19,7 +19,14 @@ import {
   type CompilationDiffReport,
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
-import { findGeneratedSkillCopies } from '../utils/generated-manifest.js';
+import {
+  findStaleManifestFiles,
+  readGeneratedManifest,
+  universalSkillsKey,
+  unmarkSkillSources,
+} from '../utils/generated-manifest.js';
+import { resolveUniversalDir } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
@@ -253,7 +260,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       config.includePromptScriptSkill === false ? undefined : await loadBundledSkillContent(logger);
     const outputRoot = resolve(projectRoot, buildProfile?.output ?? config.output?.baseDir ?? '.');
 
-    const skillSources: string[] = [];
+    const skills = await trackSkillSources(outputRoot);
     const compiler = createProjectCompiler(config, {
       projectRoot,
       registry,
@@ -263,8 +270,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       logger,
       prettier: prettierOptions,
       skillContent,
-      isGeneratedCopy: await findGeneratedSkillCopies(outputRoot),
-      onSkillSource: (path) => skillSources.push(path),
+      skillHooks: skills.hooks,
     });
 
     const entryPath = resolve(
@@ -341,11 +347,38 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       postFormat: config.formatting?.postFormat,
     });
 
+    await unmarkSkillSources(finalized.outputs, skills.read, outputRoot);
+
+    const universalDir = resolveUniversalDir(config.universalDir)?.universalDir;
+    // Files that compile would remove because the manifest lists them and no target writes them.
+    const manifest =
+      config.output?.manifest === true || config.output?.markers === 'none'
+        ? await readGeneratedManifest(outputRoot)
+        : undefined;
+    const stale = await findStaleManifestFiles(
+      manifest,
+      new Set(finalized.outputs.keys()),
+      outputRoot,
+      {
+        ...(options.build !== undefined ? { build: options.build } : {}),
+        ...(options.target ? { targets: new Set([options.target]) } : {}),
+      },
+      universalDir
+        ? {
+            directory: universalSkillsKey(universalDir),
+            read: skills.read,
+            inline: skills.inline(),
+            written: new Set(),
+          }
+        : undefined
+    );
+
     const check = options.check === true;
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
-        skillSources,
+        skillSources: skills.read,
+        staleFiles: stale.unchanged,
         projectRoot,
         outputRoot,
         entryPath,
@@ -393,6 +426,11 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       if (hasChanges) {
         hasDiff = true;
       }
+    }
+
+    for (const path of stale.unchanged) {
+      pager.write(chalk.red(`- ${resolve(outputRoot, path)} (removed)`));
+      hasDiff = true;
     }
 
     const outdated = check ? getOutdatedChanges(await buildReport()) : [];

@@ -47,8 +47,8 @@ import {
 import {
   buildGeneratedManifest,
   createOwnershipCheck,
-  findGeneratedSkillCopies,
   withoutReplacedSources,
+  unmarkSkillSources,
   universalSkillsKey,
   type SkillSources,
   findStaleManifestFiles,
@@ -58,6 +58,7 @@ import {
   type GeneratedManifest,
   type ManifestScope,
 } from '../utils/generated-manifest.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 import {
   detectLegacyFactorySettingsHooks,
   getFactoryHooksFile,
@@ -346,8 +347,10 @@ interface ManifestSyncOptions {
   outputRoot: string;
   scope: ManifestScope;
   dryRun: boolean;
-  /** Skill sources, for a project without markers */
+  /** Skill sources of this run */
   sources?: SkillSources;
+  /** A resource-only run plans a part of the outputs, so it removes nothing */
+  partial?: boolean;
 }
 
 /**
@@ -360,11 +363,13 @@ async function syncGeneratedManifest(
 ): Promise<{ drift: string[]; incomplete: boolean }> {
   const { previous, outputs, skipped, outputRoot, scope, dryRun } = options;
   const drift: string[] = [];
+  // No target is in the scope of a partial run, so it keeps every entry it did not write.
+  const covered = options.partial ? { ...scope, targets: new Set<string>() } : scope;
   const stale = await findStaleManifestFiles(
     previous,
     new Set(outputs.keys()),
     outputRoot,
-    scope,
+    covered,
     options.sources
   );
   const removal = await removeStaleGeneratedFiles(
@@ -406,7 +411,7 @@ async function syncGeneratedManifest(
     previous,
     [...outputs.values()].filter((output) => !skipped.has(resolve(outputRoot, output.path))),
     outputRoot,
-    scope,
+    covered,
     kept,
     options.displacedSkills,
     options.sources
@@ -1030,11 +1035,8 @@ async function compileCommandWithResult(
     const outputBase = resolveOutputBase(projectRoot, configuredOutput);
 
     const localPath = resolve(projectRoot, '.promptscript');
-    const skillSources: string[] = [];
-    const universal = resolveUniversalDir(config.universalDir, {
-      isGeneratedCopy: await findGeneratedSkillCopies(outputBase),
-      onSkillSource: (path) => skillSources.push(path),
-    });
+    const skills = await trackSkillSources(outputBase);
+    const universal = resolveUniversalDir(config.universalDir, skills.hooks);
     const compiler = new Compiler({
       resolver: {
         registryPath,
@@ -1173,10 +1175,9 @@ async function compileCommandWithResult(
       }
     }
     const markerMode = config.output?.markers ?? 'timestamp';
-    // A resource-only compile plans a part of the outputs, so it never writes
-    // the manifest, like managed cleanup below.
-    const useManifest =
-      resourceKinds.size === 0 && (config.output?.manifest === true || markerMode === 'none');
+    skills.warnKept(effectiveOptions.output);
+    const useManifest = config.output?.manifest === true || markerMode === 'none';
+    await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
     // An existing manifest proves ownership even when this run does not write one,
     // for example right after markers change from none.
     const previousManifest = await readGeneratedManifest(effectiveOptions.output);
@@ -1186,7 +1187,7 @@ async function compileCommandWithResult(
         ? {
             manifest: await withoutReplacedSources(
               previousManifest,
-              skillSources,
+              skills.read,
               effectiveOptions.output
             ),
           }
@@ -1276,15 +1277,15 @@ async function compileCommandWithResult(
           ...(selectedTarget !== undefined ? { targets: new Set([selectedTarget]) } : {}),
         },
         dryRun: effectiveOptions.dryRun,
-        // A marker already tells a generated skill file from a source.
-        sources:
-          markerMode === 'none' && universal?.universalDir
-            ? {
-                directory: universalSkillsKey(universal.universalDir),
-                read: skillSources,
-                written: new Set(writeResult.written),
-              }
-            : undefined,
+        partial: resourceKinds.size > 0,
+        sources: universal?.universalDir
+          ? {
+              directory: universalSkillsKey(universal.universalDir),
+              read: skills.read,
+              inline: skills.inline(),
+              written: new Set(writeResult.written),
+            }
+          : undefined,
       });
       drift.push(...manifestResult.drift);
       if (manifestResult.incomplete) {

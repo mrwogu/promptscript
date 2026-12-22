@@ -438,7 +438,9 @@ selection without `main` omits root instruction files (and rule, workflow, and
 local-memory outputs), so a global install can generate only
 `.claude/agents/`, `.factory/droids/`, or skill directories. Resource-only
 runs skip managed cleanup, because cleanup would classify every unselected
-file as obsolete; run a full compile to prune stale generated files. Writing
+file as obsolete; run a full compile to prune stale generated files. With the
+generated files manifest, they record the files they write and keep every other
+entry. Writing
 into the home directory without a resource selection prints a warning, and
 protected personal files such as `~/.factory/AGENTS.md` are refused outright.
 
@@ -866,8 +868,9 @@ compared byte for byte. So `prs diff --check` also fails for an edited marker an
 looks like a marker. The command names a file that differs only in such text as `marker differs:
 path` on stderr, also with `--format json`. The common case is a renamed entry file, which changes
 the marker source. Run `prs compile`. A file whose marker was removed is not overwritten: delete it
-or run `prs compile --force`. Unlike `prs compile --check`, `prs diff --check` does not look at
-`output.manifest`.
+or run `prs compile --force`. With the generated files manifest, `prs diff` lists the files that
+`prs compile` would remove. Unlike `prs compile --check`, `prs diff --check` does not fail when
+only the manifest itself is out of date.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier

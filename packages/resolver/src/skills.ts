@@ -1829,8 +1829,15 @@ export interface NativeSkillOptions {
    * one a generated files manifest lists. Such a file is never a source.
    */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+  /**
+   * Whether a SKILL.md in the universal directory is a copy that was generated
+   * from another SKILL.md. It is read only when no other source has the skill.
+   */
+  isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
   /** Called with each SKILL.md that is read as the source of a skill. */
-  onSkillSource?: (skillMdPath: string) => void;
+  onSkillSource?: (skillMdPath: string, skillName: string) => void;
+  /** Called with each skill whose content is written in a `.prs` file. */
+  onInlineSkill?: (skillName: string) => void;
 }
 
 /**
@@ -1910,6 +1917,24 @@ function isGeneratedSkill(
   isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
 ): boolean {
   return isGeneratedByPromptScript(content) || isGeneratedCopy?.(filePath, content) === true;
+}
+
+/** Whether a discovered SKILL.md is a copy of another source. */
+async function isCopy(
+  filePath: string,
+  isCopyOfSource: NativeSkillOptions['isCopyOfSource']
+): Promise<boolean> {
+  if (!isCopyOfSource) return false;
+  const content = await readFile(filePath, 'utf-8').catch(() => undefined);
+  return content !== undefined && isCopyOfSource(filePath, content);
+}
+
+/** Whether the content of a skill is written in a `.prs` file. */
+function isWrittenInPrs(skill: Record<string, Value>): boolean {
+  const content = skill['content'];
+  if (content === undefined) return false;
+  const file = (content as { loc?: { file?: unknown } } | null)?.loc?.file;
+  return typeof file !== 'string' || file.endsWith('.prs');
 }
 
 /** Subdirectories that can hold a skill, or none when the directory cannot be read. */
@@ -2075,6 +2100,7 @@ export async function resolveNativeSkills(
   // Auto-discover skills from local and universal directories
   // Tracks discovered skill name → absolute directory path for later resolution
   const discoveredSkillPaths = new Map<string, string>();
+  const copyPaths = new Map<string, string>();
   const universalSkillsDir =
     !isSkillsDir && localPath && options?.universalDir
       ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
@@ -2094,7 +2120,11 @@ export async function resolveNativeSkills(
           hasUpdates = true;
         }
         // Track the path even for explicitly declared skills so we can resolve SKILL.md
-        if (!discoveredSkillPaths.has(skillName)) {
+        if (discoveredSkillPaths.has(skillName)) continue;
+        const skillMd = resolve(skillDir, 'SKILL.md');
+        if (dir === universalSkillsDir && (await isCopy(skillMd, options?.isCopyOfSource))) {
+          copyPaths.set(skillName, skillMd);
+        } else {
           discoveredSkillPaths.set(skillName, skillDir);
         }
       }
@@ -2146,9 +2176,9 @@ export async function resolveNativeSkills(
           const localCandidate = localPath
             ? resolve(localPath, 'skills', skillName, 'SKILL.md')
             : null;
-          const universalCandidate = universalSkillsDir
-            ? resolve(universalSkillsDir, skillName, 'SKILL.md')
-            : null;
+          const copy = copyPaths.get(skillName);
+          const universalCandidate =
+            universalSkillsDir && !copy ? resolve(universalSkillsDir, skillName, 'SKILL.md') : null;
           const registryCandidate = resolve(registryPath, '@skills', skillName, 'SKILL.md');
 
           if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
@@ -2157,19 +2187,26 @@ export async function resolveNativeSkills(
           // A skill already read from a SKILL.md (for example by an inherited
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
-          return nativeSkillFile(skillObj) ?? registryCandidate;
+          const other = nativeSkillFile(skillObj) ?? registryCandidate;
+          // The copy is the last source left, unless the file writes the skill itself.
+          if (copy && skillObj['content'] === undefined && !(await fileExists(other))) return copy;
+          return other;
         })();
 
-    if (skillMdPath && (await fileExists(skillMdPath))) {
+    const found = skillMdPath !== null && (await fileExists(skillMdPath));
+    if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+
+    if (skillMdPath && found) {
       try {
         const rawContent = await readFile(skillMdPath, 'utf-8');
 
         if (isGeneratedSkill(skillMdPath, rawContent, options?.isGeneratedCopy)) {
           logger.verbose(`Ignoring generated SKILL.md for skill '${skillName}': ${skillMdPath}`);
+          if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
           continue;
         }
 
-        options?.onSkillSource?.(skillMdPath);
+        options?.onSkillSource?.(skillMdPath, skillName);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
