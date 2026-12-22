@@ -25,8 +25,8 @@ describe('stripImportedReferences', () => {
     expect(result.isPointer).toBe(true);
   });
 
-  it.each(['# Acme Web App', '# Claude', '# Только тесты'])(
-    'treats %s as the title of a pointer file',
+  it.each(['# CLAUDE.md', '## claude.md'])(
+    'does not report %s, which repeats the file name',
     (heading) => {
       const result = stripImportedReferences(`${heading}\n\n@AGENTS.md`, own, imported);
 
@@ -35,13 +35,14 @@ describe('stripImportedReferences', () => {
   );
 
   it.each([
+    ['a project title', '# Acme Web App\n@AGENTS.md', ['Acme Web App']],
+    ['a sole H1 instruction', '# never push to main\n@AGENTS.md', ['never push to main']],
+    ['the name without its extension', '# Claude\n@AGENTS.md', ['Claude']],
     [
-      'a heading below the title',
-      '# Acme\n## Never push to main\n@AGENTS.md',
+      'a heading below the file name',
+      '# CLAUDE.md\n## Never push to main\n@AGENTS.md',
       ['Never push to main'],
     ],
-    ['a heading that is not an H1', '## Always lint\n@AGENTS.md', ['Always lint']],
-    ['two H1 headings', '# Acme\n# Never push\n@AGENTS.md', ['Acme', 'Never push']],
   ])('is a pointer with %s and reports the lost text', (_name, content, lostHeadings) => {
     const result = stripImportedReferences(content, own, imported);
 

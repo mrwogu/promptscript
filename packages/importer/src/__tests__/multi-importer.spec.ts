@@ -128,7 +128,7 @@ describe('importMultipleFiles with @path references', () => {
       sectionCount: 0,
       pointsTo: [join(dir, 'AGENTS.md')],
     });
-    expect(result.warnings.join(' ')).not.toContain('CLAUDE');
+    expect(result.warnings.filter((w) => !w.includes('heading text'))).toEqual([]);
   });
 
   it('warns about heading text of a pointer file that is not imported', async () => {
@@ -138,7 +138,7 @@ describe('importMultipleFiles with @path references', () => {
     });
 
     expect(result.warnings).toContain(
-      `${join(dir, 'CLAUDE.md')}: heading text was not imported: "Never push to main"`
+      `${join(dir, 'CLAUDE.md')}: heading text was not imported: "Acme Web App", "Never push to main"`
     );
   });
 

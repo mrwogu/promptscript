@@ -1,4 +1,4 @@
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { scanLines } from './markdown-fence.js';
 
 /**
@@ -18,11 +18,12 @@ export interface StrippedReferences {
   lostHeadings: string[];
 }
 
-/** The only H1 of a file is its title. The text of any other heading may say something. */
-function findLostHeadings(headings: string[]): string[] {
-  const titles = headings.filter((line) => line.startsWith('# '));
-  const title = titles.length === 1 ? titles[0] : undefined;
-  return headings.filter((line) => line !== title).map((line) => line.replace(/^#+/, '').trim());
+/** Every heading may say something, unless it only repeats the file name. */
+function findLostHeadings(headings: string[], filePath: string): string[] {
+  const fileName = basename(filePath).toLowerCase();
+  return headings
+    .map((line) => line.replace(/^#+/, '').trim())
+    .filter((text) => text.toLowerCase() !== fileName);
 }
 
 /**
@@ -51,6 +52,6 @@ export function stripImportedReferences(
   });
   const rest = kept.filter((line) => line.trim() !== '');
   const isPointer = references.length > 0 && rest.every((line) => HEADING_LINE.test(line));
-  const lostHeadings = isPointer ? findLostHeadings(rest) : [];
+  const lostHeadings = isPointer ? findLostHeadings(rest, filePath) : [];
   return { content: kept.join('\n'), references, isPointer, lostHeadings };
 }

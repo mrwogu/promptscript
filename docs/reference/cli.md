@@ -287,7 +287,7 @@ For an initialized project:
 Static import does not copy the same rules twice. A line that holds only an `@path` reference to
 another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
 imported on its own. A file that holds only such references and headings is skipped. Heading text
-is not imported, so a warning names each heading of a skipped file except its only H1 title.
+is not imported, so a warning names each heading of a skipped file, except one that only repeats the file name.
 
 The reference stays in these cases:
 
