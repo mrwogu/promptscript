@@ -974,11 +974,11 @@ ${body}`;
     const standardsBlock = this.findBlock(ast, 'standards');
     if (!standardsBlock) return [];
 
-    const extracted = this.standardsExtractor.extract(standardsBlock.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standardsBlock.content);
     const items: string[] = [];
 
     // Collect all items from extracted code standards (dynamically iterates ALL keys)
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       items.push(...entry.items);
     }
 

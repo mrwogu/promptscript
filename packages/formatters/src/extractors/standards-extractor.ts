@@ -92,6 +92,23 @@ export class StandardsExtractor {
   }
 
   /**
+   * Entries of the code standards section: every code key, plus git, config,
+   * documentation and diagrams written as a list or a string. Their own
+   * sections read objects only.
+   */
+  codeSectionEntries(content: BlockContent): StandardsEntry[] {
+    const props = this.getProps(content);
+    const entries = [...this.extract(content).codeStandards.values()];
+    for (const key of NON_CODE_KEYS) {
+      const value = props[key];
+      if (typeof value !== 'string' && !Array.isArray(value)) continue;
+      const entry = this.extractEntry(key, value);
+      if (entry) entries.push(entry);
+    }
+    return entries;
+  }
+
+  /**
    * Extract standards from an AST Program with @standards block.
    * Convenience method that finds the block first.
    */

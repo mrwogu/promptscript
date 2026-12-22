@@ -834,10 +834,10 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return null;
 
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
     const items: string[] = [];
 
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       items.push(...entry.items);
     }
 

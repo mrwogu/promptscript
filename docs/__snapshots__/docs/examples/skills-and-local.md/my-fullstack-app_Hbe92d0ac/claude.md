@@ -16,6 +16,8 @@ typescript, Node.js 20+, Nx + pnpm
 - Files: kebab-case.ts
 - Use vitest as test framework
 - Maintain 90% code coverage
+- Use Conventional Commits format
+- Types: feat, fix, docs, style, refactor, test, chore
 
 ## Commands
 

@@ -810,11 +810,11 @@ ${body}`;
     if (!standards) return null;
 
     // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
     const subsections: string[] = [];
 
     // Dynamically iterate over ALL extracted code standards (not just hardcoded keys)
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       if (entry.items.length > 0) {
         subsections.push(`### ${entry.title}\n\n${entry.items.map((i) => '- ' + i).join('\n')}`);
       }

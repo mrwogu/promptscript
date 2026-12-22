@@ -1347,11 +1347,11 @@ export class ClaudeFormatter extends BaseFormatter {
     if (!standards) return null;
 
     // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
     const items: string[] = [];
 
     // Collect all items from extracted code standards (dynamically iterates ALL keys)
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       items.push(...entry.items);
     }
 

@@ -202,11 +202,15 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return null;
 
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = new Map(
+      this.standardsExtractor
+        .codeSectionEntries(standards.content)
+        .map((entry) => [entry.key, entry])
+    );
     const subsections: string[] = [];
 
     for (const key of Object.keys(this.getProps(standards.content))) {
-      const entry = extracted.codeStandards.get(key);
+      const entry = entries.get(key);
       if (!entry) continue;
       if (entry.items.length === 0) continue;
 

@@ -80,3 +80,30 @@ describe('@standards text form', () => {
     expect(output).toContain('KEY_MARKER');
   });
 });
+
+describe('@standards sections written as a list or a string', () => {
+  const ast = createProgram([
+    createBlock(
+      'standards',
+      {
+        type: 'ObjectContent',
+        properties: {
+          git: ['GIT_MARKER'],
+          config: 'CONFIG_MARKER',
+          documentation: ['DOC_MARKER'],
+          diagrams: ['DIAGRAM_MARKER'],
+        },
+        loc,
+      },
+      1
+    ),
+  ]);
+
+  it.each(cases)('$name $version keeps them', ({ name, version }) => {
+    const output = render(name, ast, { version });
+
+    for (const marker of ['GIT_MARKER', 'CONFIG_MARKER', 'DOC_MARKER', 'DIAGRAM_MARKER']) {
+      expect(output, marker).toContain(marker);
+    }
+  });
+});
