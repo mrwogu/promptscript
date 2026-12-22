@@ -62,10 +62,18 @@ or more double quotes is written there as the same number of single quotes. The 
 `# REVIEW:` comment and import, init and migrate print a warning with the file and block.
 `@restrictions`, `@standards` and `@guards` keep such text as it is.
 
-A `.github/instructions/*.instructions.md` file with `applyTo` becomes a `@guards` entry.
-`applyTo` can be a list or a string with comma separated globs. `prs import <directory>` writes
-all such files of the directory into one `@guards` block. A file without `applyTo` gets
-`applyTo: ["**"]` there, under a `# REVIEW:` comment.
+A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
+`@guards` entry. `applyTo` can be a string with comma separated globs or a list of strings.
+The guard description is the `description` of the frontmatter, or the first `#` heading.
+
+A `*.instructions.md` file without a usable `applyTo` gets `applyTo: ["**"]` under a `# REVIEW:`
+comment. This is the same for `prs import` of a file or a directory, `prs init` and `prs migrate`.
+Other frontmatter keys, for example `excludeAgent`, are not imported. The command prints a warning
+with the file and the key. It also warns when the frontmatter is not valid YAML. Quote a glob that
+starts with `*`, as in `applyTo: "**/*.ts"`.
+
+`prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
+block.
 
 ## Confidence Scoring
 

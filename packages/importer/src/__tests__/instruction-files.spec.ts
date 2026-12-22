@@ -136,6 +136,8 @@ describe('instruction files and line endings', () => {
   it.each([
     ['another key', 'applyTo: a\nexcludeAgent: "code-review"', '"excludeAgent"'],
     ['a description that is not text', 'applyTo: a\ndescription: [x]', '"description"'],
+    ['applyTo that gives no glob', 'applyTo: 3', '"applyTo"'],
+    ['broken YAML', 'applyTo: **/*.ts', 'not valid YAML'],
   ])('warns about %s, with the file', async (_name, frontmatter, expected) => {
     const file = join(dir, '.github/instructions/api.instructions.md');
     await writeFile(file, instruction(frontmatter));
@@ -147,6 +149,39 @@ describe('instruction files and line endings', () => {
       expect(warnings).toEqual([expect.stringContaining(expected)]);
       expect(warnings[0]).toContain(file);
     }
+  });
+
+  it.each([
+    ['no frontmatter', 'You are a reviewer.\n'],
+    ['no applyTo', '---\ndescription: d\n---\n\nYou are a reviewer.\n'],
+    ['empty frontmatter', '---\n---\nYou are a reviewer.\n'],
+    ['a byte order mark', '\uFEFF---\ndescription: d\n---\nYou are a reviewer.\n'],
+  ])('applies a file with %s to every file', async (_name, content) => {
+    const file = join(dir, 'review.instructions.md');
+    await writeFile(file, content);
+
+    const single = await importFile(file);
+    const multi = await importMultipleFiles([file], { projectName: 'test' });
+
+    expect([...multi.files.keys()]).toEqual(['guards.prs', 'project.prs']);
+    expect(multi.files.get('project.prs')).not.toContain('@identity');
+    for (const prs of [single.prsContent, multi.files.get('guards.prs')!]) {
+      expect(prs).toContain('# REVIEW: review has no usable applyTo, so it applies to every file');
+      expect(prs).toContain('applyTo: ["**"]');
+      expect(prs).toContain('You are a reviewer.');
+      expect(prs).not.toContain('---');
+      expect(parseCanonical(prs, { filename: 'x.prs' }).errors).toEqual([]);
+    }
+  });
+
+  it('keeps a first block that is not frontmatter', async () => {
+    const file = join(dir, 'review.instructions.md');
+    await writeFile(file, '---\nKEEP_ME\n---\n\nText.\n');
+
+    const result = await importFile(file);
+
+    expect(result.prsContent).toContain('KEEP_ME');
+    expect(result.warnings).toEqual([]);
   });
 
   it('reads headings of a file with CRLF line endings', async () => {

@@ -5,48 +5,43 @@ import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
 const GITHUB_PATHS = ['copilot-instructions.md', '.github/copilot-instructions.md'];
+const INSTRUCTIONS_FILE = /\.instructions\.md$/i;
 
-interface FrontmatterResult {
-  applyTo: string[];
-  description: string | undefined;
+interface Frontmatter {
+  /** Undefined when the block is not valid YAML. */
+  data: Record<string, unknown> | undefined;
   body: string;
-  /** What the import leaves out, for the user to see. */
-  warnings: string[];
 }
 
-function parseApplyToFrontmatter(content: string): FrontmatterResult | undefined {
-  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
-  if (!match) return undefined;
+const FRONTMATTER = /^---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)([\s\S]*)$/;
+const KEY_LINE = /^["']?[A-Za-z_]/m;
 
-  const data = readMapping(match[1]!) ?? {};
-  const applyTo = parseGlobs(data['applyTo']);
-  if (applyTo.length === 0) return undefined;
+/** Split off the frontmatter. A block that is not a mapping is part of the text. */
+function readFrontmatter(content: string): Frontmatter {
+  const match = FRONTMATTER.exec(content);
+  if (!match) return { data: {}, body: content };
+  const [, yaml = '', body = ''] = match;
+  try {
+    const data: unknown = parse(yaml) ?? {};
+    return typeof data === 'object' && !Array.isArray(data)
+      ? { data: data as Record<string, unknown>, body }
+      : { data: {}, body: content };
+  } catch {
+    return KEY_LINE.test(yaml) ? { data: undefined, body } : { data: {}, body: content };
+  }
+}
 
-  const description = textOf(data['description']);
-  const dropped = Object.keys(data).filter(
-    (key) => key !== 'applyTo' && (key !== 'description' || description === undefined)
-  );
-  const warnings = dropped.map((key) => `frontmatter key "${key}" was not imported`);
-
-  return { applyTo, description, body: match[2]!, warnings };
+function droppedKeys(data: Record<string, unknown>, applyTo: string[]): string[] {
+  const used = new Set<string>();
+  if (applyTo.length > 0) used.add('applyTo');
+  if (textOf(data['description']) !== undefined) used.add('description');
+  return Object.keys(data).filter((key) => !used.has(key));
 }
 
 /** Trimmed text, an empty string for no value, or undefined for another type. */
 function textOf(value: unknown): string | undefined {
   if (value === undefined || value === null) return '';
   return typeof value === 'string' ? value.trim() : undefined;
-}
-
-/** The frontmatter as a mapping, or undefined when it is not one. */
-function readMapping(yaml: string): Record<string, unknown> | undefined {
-  try {
-    const data: unknown = parse(yaml);
-    return typeof data === 'object' && data !== null && !Array.isArray(data)
-      ? (data as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Commas separate globs, except inside braces. */
@@ -68,8 +63,38 @@ function parseGlobs(value: unknown): string[] {
   return values.every((item) => typeof item === 'string') ? values.flatMap(splitGlobs) : [];
 }
 
+/** One `@guards` entry for the whole file. */
+function instructionSection(
+  { data, body }: Frontmatter,
+  applyTo: string[],
+  filename: string
+): MarkdownSection {
+  const entryName = deriveEntryName(filename);
+  const description = textOf(data?.['description']) || extractDescription(body, entryName);
+  const content = body.trim();
+  const warnings = data
+    ? droppedKeys(data, applyTo).map((key) => `frontmatter key "${key}" was not imported`)
+    : ['frontmatter is not valid YAML, so applyTo and the other keys were not imported'];
+
+  return {
+    heading: entryName,
+    level: 1,
+    content,
+    rawLines: content.split('\n'),
+    metadata: {
+      type: 'instruction',
+      // Without a usable applyTo the text must not be lost, so it applies everywhere.
+      applyTo: applyTo.length > 0 ? applyTo : ['**'],
+      assumedApplyTo: applyTo.length === 0,
+      description,
+      entryName,
+      warnings,
+    },
+  };
+}
+
 function deriveEntryName(filename: string): string {
-  return basename(filename).replace(/\.instructions\.md$/i, '');
+  return basename(filename).replace(INSTRUCTIONS_FILE, '');
 }
 
 function extractDescription(body: string, entryName: string): string {
@@ -84,34 +109,20 @@ export const githubParser: FormatParser = {
     const normalized = filename.replace(/\\/g, '/').toLowerCase();
     if (GITHUB_PATHS.some((p) => normalized.endsWith(p))) return true;
     if (normalized.includes('.github/instructions/')) return true;
+    if (INSTRUCTIONS_FILE.test(normalized)) return true;
     if (content && /^---\s*\n[\s\S]*?applyTo:/m.test(content)) return true;
     return false;
   },
 
   parse(content: string, filename?: string): MarkdownSection[] {
-    const frontmatter = parseApplyToFrontmatter(content);
+    const text = content.replace(/^\uFEFF/, '');
 
-    if (frontmatter && filename) {
-      const entryName = deriveEntryName(filename);
-      const description =
-        frontmatter.description || extractDescription(frontmatter.body, entryName);
-      const bodyContent = frontmatter.body.trim();
-
-      return [
-        {
-          heading: entryName,
-          level: 1,
-          content: bodyContent,
-          rawLines: bodyContent.split('\n'),
-          metadata: {
-            type: 'instruction',
-            applyTo: frontmatter.applyTo,
-            description,
-            entryName,
-            warnings: frontmatter.warnings,
-          },
-        },
-      ];
+    if (filename) {
+      const frontmatter = readFrontmatter(text);
+      const applyTo = parseGlobs(frontmatter.data?.['applyTo']);
+      if (applyTo.length > 0 || INSTRUCTIONS_FILE.test(filename)) {
+        return [instructionSection(frontmatter, applyTo, filename)];
+      }
     }
 
     return parseMarkdownSections(content);

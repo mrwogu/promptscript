@@ -102,6 +102,9 @@ function guardsLines(sections: ScoredSection[]): string[] {
     const applyTo = (meta?.['applyTo'] as string[]) ?? [];
     const description = (meta?.['description'] as string) ?? `${entryName} rules`;
     const name = uniqueName(guardName(entryName), taken);
+    if (meta?.['assumedApplyTo'] === true) {
+      lines.push(`  # REVIEW: ${oneLine(name)} has no usable applyTo, so it applies to every file`);
+    }
     lines.push(
       // Always quoted: a bare `true`, `use` or `meta` does not parse.
       `  ${quoteStringLiteral(name)}: {`,

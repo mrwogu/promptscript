@@ -1,34 +1,9 @@
-import { resolve, join, basename } from 'node:path';
+import { resolve, join } from 'node:path';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { ConfidenceLevel, emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
+import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
 import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
-
-/** A file without a usable `applyTo` is kept for every file, under a REVIEW comment. */
-async function readInstructionSections(
-  filePath: string,
-  warnings: string[]
-): Promise<ScoredSection[]> {
-  const content = await readFile(filePath, 'utf-8');
-  if (content.trim() === '') return [];
-
-  const { sections, warnings: found } = await importFile(filePath, { format: 'github' });
-  warnings.push(...found);
-  if (sections[0]?.metadata?.['type'] === 'instruction') return sections;
-
-  const entryName = basename(filePath).replace(/\.instructions\.md$/i, '');
-  return [
-    {
-      heading: entryName,
-      content: content.replaceAll('\r\n', '\n').trim(),
-      targetBlock: 'guards',
-      confidence: 0.5,
-      level: ConfidenceLevel.MEDIUM,
-      metadata: { type: 'instruction', entryName, applyTo: ['**'] },
-    },
-  ];
-}
 
 export async function importDirectory(dirPath: string, warnings: string[] = []): Promise<string> {
   const allFiles = await readdir(dirPath);
@@ -42,7 +17,11 @@ export async function importDirectory(dirPath: string, warnings: string[] = []):
 
   const sections: ScoredSection[] = [];
   for (const filename of instructionFiles) {
-    sections.push(...(await readInstructionSections(join(dirPath, filename), warnings)));
+    const filePath = join(dirPath, filename);
+    if ((await readFile(filePath, 'utf-8')).trim() === '') continue;
+    const result = await importFile(filePath, { format: 'github' });
+    sections.push(...result.sections);
+    warnings.push(...result.warnings);
   }
 
   return emitPrs(sections, { projectName: 'instructions' });
