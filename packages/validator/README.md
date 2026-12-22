@@ -25,7 +25,7 @@ This is an internal package bundled into `@promptscript/cli`. It is not publishe
 | PS011 | authority-injection          | error    | Detect authoritative override phrases that may indicate prompt injection                |
 | PS012 | obfuscated-content           | warning  | Detect obfuscated content using sanitization pipeline (decode and check all encodings)  |
 | PS013 | path-traversal               | error    | Detect path traversal attacks that could escape the intended directory                  |
-| PS014 | unicode-security             | error    | Detect Unicode-based attacks (bidi overrides, zero-width, homoglyphs)                   |
+| PS014 | unicode-security             | error    | Detect Unicode-based attacks (bidi marks, zero-width, tag chars, homoglyphs)            |
 | PS015 | skill-params                 | warning  | Validate parameter definitions in @skills block                                         |
 | PS016 | skill-dependencies           | error    | Validate skill dependency declarations (requires)                                       |
 | PS017 | skill-contracts              | warning  | Validate skill contract definitions (inputs/outputs)                                    |
