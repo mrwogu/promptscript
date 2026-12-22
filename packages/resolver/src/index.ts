@@ -69,6 +69,7 @@ export {
   parseVersionedPath,
   isKnownGitHost,
   getWebUrl,
+  redactUrl,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';

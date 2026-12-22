@@ -49,3 +49,20 @@ describe('HttpRegistry redirect', () => {
     }
   );
 });
+
+describe('HttpRegistry errors', () => {
+  it('keeps the password of the base URL out of them', async () => {
+    const registry = new HttpRegistry({
+      baseUrl: 'http://bot:dummy-secret@127.0.0.1:1',
+      retry: { maxRetries: 0, initialDelay: 0 },
+    });
+
+    const error = await registry.fetch('a.prs').then(
+      () => undefined,
+      (reason: Error) => reason
+    );
+
+    expect(error?.message).toContain('http://127.0.0.1:1');
+    expect(error?.message).not.toContain('dummy-secret');
+  });
+});

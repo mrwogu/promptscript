@@ -198,6 +198,7 @@ vi.mock('yaml', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   validateRemoteAccess: mockValidateRemoteAccess,
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,

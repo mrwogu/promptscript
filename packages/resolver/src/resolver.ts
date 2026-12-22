@@ -89,6 +89,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
+import { redactUrl } from './git-url-utils.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -1795,7 +1796,7 @@ export class Resolver {
       const lockedCommit = lockfileCommit ?? markerCommit;
       if (this.options.lockfile && !lockfileCommit) {
         throw new Error(
-          `Remote dependency is not pinned by the lockfile: ${repoUrl}. ` +
+          `Remote dependency is not pinned by the lockfile: ${redactUrl(repoUrl)}. ` +
             `Run 'prs lock' to pin it, then re-run this command.`
         );
       }
@@ -1824,7 +1825,7 @@ export class Resolver {
       if (this.options.vendorDir && vendorManifest) {
         if (!lockEntry || !lockedCommit) {
           throw new Error(
-            `Vendored dependency is not pinned by the lockfile: ${repoUrl}. ` +
+            `Vendored dependency is not pinned by the lockfile: ${redactUrl(repoUrl)}. ` +
               `Run 'prs lock' to pin it, then re-run this command.`
           );
         }
@@ -1837,10 +1838,10 @@ export class Resolver {
       }
 
       if (vendoredPath) {
-        this.logger.debug(`Vendor hit: ${repoUrl}@${effectiveVersion}`);
+        this.logger.debug(`Vendor hit: ${redactUrl(repoUrl)}@${effectiveVersion}`);
         cachePath = vendoredPath;
       } else if (await this.registryCache.has(repoUrl, effectiveVersion)) {
-        this.logger.debug(`Registry cache hit: ${repoUrl}@${effectiveVersion}`);
+        this.logger.debug(`Registry cache hit: ${redactUrl(repoUrl)}@${effectiveVersion}`);
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // If lockfile pins a specific commit, verify the cached repo matches
@@ -1855,12 +1856,12 @@ export class Resolver {
           if (!cacheMatchesLock) {
             if (this.options.readOnly) {
               throw new Error(
-                `Cached registry ${repoUrl}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
+                `Cached registry ${redactUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
                   'Read-only resolution cannot repair the registry cache.'
               );
             }
             this.logger.verbose(
-              `Registry cache does not match locked commit for ${repoUrl}. Re-cloning.`
+              `Registry cache does not match locked commit for ${redactUrl(repoUrl)}. Re-cloning.`
             );
             const gitRegistry = await this.cloneRegistryIntoCache(
               repoUrl,
@@ -1877,11 +1878,13 @@ export class Resolver {
       } else {
         if (this.options.readOnly) {
           throw new Error(
-            `Registry ${repoUrl}@${effectiveVersion} is not available in the existing cache. ` +
+            `Registry ${redactUrl(repoUrl)}@${effectiveVersion} is not available in the existing cache. ` +
               'Read-only resolution cannot clone remote registries. Run `prs vendor sync` or `prs compile` first.'
           );
         }
-        this.logger.verbose(`Registry cache miss, cloning: ${repoUrl}@${tag ?? 'default'}`);
+        this.logger.verbose(
+          `Registry cache miss, cloning: ${redactUrl(repoUrl)}@${tag ?? 'default'}`
+        );
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // Clone using GitRegistry (partial sparse clone when a cone is known)
@@ -1976,10 +1979,12 @@ export class Resolver {
           const fileMissing = !isRoot && !existsSync(resolvedFullPath);
           const dirMissing = !isRoot && !existsSync(join(cachePath, subPath));
           if (isRoot) {
-            this.logger.verbose(`Materializing full checkout for root import: ${repoUrl}`);
+            this.logger.verbose(
+              `Materializing full checkout for root import: ${redactUrl(repoUrl)}`
+            );
             await gitRegistry.disableSparseCheckout(cachePath);
           } else if (fileMissing || dirMissing) {
-            this.logger.verbose(`Widening sparse checkout for ${repoUrl}: ${subPath}`);
+            this.logger.verbose(`Widening sparse checkout for ${redactUrl(repoUrl)}: ${subPath}`);
             const paths = new Set<string>();
             if (sparseCone) {
               paths.add(sparseCone);
@@ -2022,7 +2027,7 @@ export class Resolver {
         // directory auto-discovery (subPath is a file, not a directory).
         errors.push(
           new ResolveError(
-            `Cannot resolve registry import: file '${subPath}' not found in ${repoUrl} (looked for ${resolvedFullPath}). Verify the path inside the repository.`
+            `Cannot resolve registry import: file '${subPath}' not found in ${redactUrl(repoUrl)} (looked for ${resolvedFullPath}). Verify the path inside the repository.`
           )
         );
       } else {
@@ -2053,7 +2058,7 @@ export class Resolver {
         if (!isRoot && !existsSync(discoverDir)) {
           errors.push(
             new ResolveError(
-              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${repoUrl}.`
+              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${redactUrl(repoUrl)}.`
             )
           );
         } else {
@@ -2079,10 +2084,12 @@ export class Resolver {
 
             if (!resolvedAST) {
               const where = isRoot ? '<repository root>' : `'${subPath}'`;
-              const hint = isRoot ? ` Specify a sub-path (e.g. ${repoUrl}/skills/<name>).` : '';
+              const hint = isRoot
+                ? ` Specify a sub-path (e.g. ${redactUrl(repoUrl)}/skills/<name>).`
+                : '';
               errors.push(
                 new ResolveError(
-                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${repoUrl}.${hint}`
+                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${redactUrl(repoUrl)}.${hint}`
                 )
               );
             }
@@ -2430,7 +2437,7 @@ export class Resolver {
         if (hasVendorManifest && this.options.vendorDir) {
           const dependency = lockfile.dependencies[repoUrl];
           if (!dependency) {
-            throw new Error(`Vendored reference repository is not pinned: ${repoUrl}`);
+            throw new Error(`Vendored reference repository is not pinned: ${redactUrl(repoUrl)}`);
           }
           const vendoredPath = await resolveVendoredRepository(
             this.options.vendorDir,
@@ -2439,7 +2446,7 @@ export class Resolver {
             dependency.commit
           );
           if (!vendoredPath) {
-            throw new Error(`Vendored reference repository is missing: ${repoUrl}`);
+            throw new Error(`Vendored reference repository is missing: ${redactUrl(repoUrl)}`);
           }
           repositoryPath = vendoredPath;
         } else {

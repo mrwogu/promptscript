@@ -12,6 +12,7 @@ import {
   GitAuthError,
   GitRefNotFoundError,
   type Registry,
+  redactUrl,
 } from '@promptscript/resolver';
 
 /**
@@ -118,7 +119,7 @@ async function createRegistry(
   // Priority 1: Git registry
   if (config.registry?.git) {
     const gitConfig = config.registry.git;
-    spinner.text = `Connecting to Git registry: ${gitConfig.url}...`;
+    spinner.text = `Connecting to Git registry: ${redactUrl(gitConfig.url)}...`;
 
     return createGitRegistry({
       url: gitConfig.url,
@@ -136,7 +137,7 @@ async function createRegistry(
 
   // Priority 2: HTTP registry
   if (config.registry?.url) {
-    spinner.text = `Connecting to HTTP registry: ${config.registry.url}...`;
+    spinner.text = `Connecting to HTTP registry: ${redactUrl(config.registry.url)}...`;
 
     const httpAuth = config.registry.auth;
     let token: string | undefined;

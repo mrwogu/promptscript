@@ -33,6 +33,7 @@ const {
 // Mock the resolver module - this gets hoisted
 vi.mock('@promptscript/resolver', () => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   getCacheKey: (url: string, ref: string) => `${url.replace(/[^a-z0-9]/gi, '-')}-${ref}`,
   isSemverRange: (value: string) => value.startsWith('^'),
   isRealPathInside: mockIsRealPathInside,
@@ -925,6 +926,24 @@ describe('utils/registry-resolver', () => {
 
       await expect(resolveRegistryPath(config)).rejects.toThrow(
         'Failed to clone registry from https://github.com/org/registry.git: Network timeout'
+      );
+    });
+
+    it('should not print the password of the registry URL', async () => {
+      mockCacheManager.isValid.mockResolvedValue(false);
+      const url = 'https://bot:dummy-secret@git.example/org/registry.git';
+      mockGitRegistry.fetch.mockRejectedValue(new Error(`Cannot reach ${url}`));
+
+      const result = resolveRegistryPath({
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: { git: { url } },
+      });
+
+      await expect(result).rejects.toThrow(
+        'Failed to clone registry from https://git.example/org/registry.git: ' +
+          'Cannot reach https://git.example/org/registry.git.'
       );
     });
 

@@ -499,6 +499,9 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 export function parseVersionedPath(path: string): ParsedVersionedPath;
 
 // @public
+export function redactUrl(text: string): string;
+
+// @public
 export interface RegistriesValidationResult {
     errors: string[];
     valid: boolean;

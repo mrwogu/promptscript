@@ -18,6 +18,7 @@ import {
   resolveVendoredRepository,
   validateAlias,
   verifyGitRepositoryCheckout,
+  redactUrl,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -112,7 +113,7 @@ function printResolution(info: ResolutionInfo, format: string): void {
   console.log(`  Import:   ${info.import}`);
   console.log(`  Type:     ${info.kind === 'registry' ? info.type : 'local file'}`);
   if (info.alias) console.log(`  Alias:    ${info.alias}`);
-  if (info.repoUrl) console.log(`  Repo:     ${info.repoUrl}`);
+  if (info.repoUrl) console.log(`  Repo:     ${redactUrl(info.repoUrl)}`);
   if (info.kind === 'registry') {
     console.log(`  Path:     ${info.path || '(root)'}`);
     console.log(
@@ -218,7 +219,7 @@ export async function resolveCommand(
     if (manifest) {
       if (!lockKey || !dependency) {
         throw new Error(
-          `Vendored dependency is not pinned by the lockfile: ${marker.repoUrl}. ` +
+          `Vendored dependency is not pinned by the lockfile: ${redactUrl(marker.repoUrl)}. ` +
             `Run 'prs lock' to pin it, then re-run this command.`
         );
       }
@@ -229,7 +230,7 @@ export async function resolveCommand(
         dependency.commit
       );
       if (!vendoredPath) {
-        throw new Error(`Vendored dependency is missing: ${marker.repoUrl}`);
+        throw new Error(`Vendored dependency is missing: ${redactUrl(marker.repoUrl)}`);
       }
       repositoryPath = vendoredPath;
       source = 'vendor';

@@ -10,7 +10,14 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SimpleGit } from 'simple-git';
-import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
+import {
+  dotGitUrl,
+  GitAuthError,
+  GitCloneError,
+  GitRefNotFoundError,
+  GitRegistry,
+  validateRemoteAccess,
+} from '../git-registry.js';
 
 const TOKEN = 'dummy-token';
 const HEADER = `Authorization: Basic ${Buffer.from(`${TOKEN}:`).toString('base64')}`;
@@ -55,6 +62,13 @@ function serveGit(root: string, request: IncomingMessage, response: ServerRespon
   });
 }
 
+const REFS = '/info/refs?service=git-upload-pack';
+const REDIRECTS = [
+  { from: 'repo', to: '/repo.git' },
+  { from: 'group/sub/repo', to: '/group/sub/repo.git' },
+  { from: 'missing', to: '/missing.git' },
+];
+
 async function listen(server: Server, host: string): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
   return `http://${host}:${(server.address() as AddressInfo).port}`;
@@ -94,9 +108,10 @@ describe('GitRegistry token scope', () => {
         method: request.method ?? '',
         authorization: request.headers.authorization,
       });
-      const path = request.url ?? '';
-      if (primaryNeedsDotGit && !path.includes('.git/')) {
-        response.writeHead(301, { location: path.replace('/info/refs', '.git/info/refs') });
+      // Fixed targets only: nothing of the request goes into a Location header
+      const redirect = REDIRECTS.find((entry) => request.url === `/${entry.from}${REFS}`);
+      if (primaryNeedsDotGit && redirect) {
+        response.writeHead(301, { location: `${redirect.to}${REFS}` });
         response.end();
         return;
       }
@@ -104,7 +119,7 @@ describe('GitRegistry token scope', () => {
         serveGit(root, request, response);
         return;
       }
-      response.writeHead(primaryStatus, { location: `${otherUrl}${request.url}` });
+      response.writeHead(primaryStatus, { location: `${otherUrl}/repo.git${REFS}` });
       response.end();
     });
     other = createServer((request, response) => {
@@ -354,5 +369,51 @@ describe('GitRegistry token scope', () => {
     ['http://git.example/org/repo', 'http://git.example/org/repo/info/refs'],
   ])('does not set the header of %s for %s', async (registryUrl, requestUrl) => {
     await expect(headerFor(registryUrl, requestUrl)).resolves.toBe('');
+  });
+
+  it.each([
+    'https://host.example',
+    'https://host.example/',
+    'https://host.example//',
+    'https://host.example?a=/b',
+    'https://host.example/org/repo?a=b',
+    'https://host.example/org/repo#a',
+    'https://host.example/org/repo.git/',
+    'git@host.example:org/repo',
+  ])('has no .git form of %s', (url) => {
+    expect(dotGitUrl(url)).toBeUndefined();
+  });
+
+  it('adds .git to the path', () => {
+    expect(dotGitUrl('https://host.example/org/repo/')).toBe('https://host.example/org/repo.git');
+  });
+
+  it.each(['https://git.example', 'https://git.example/'])(
+    'does not send the token of %s to another host',
+    async (registryUrl) => {
+      await expect(headerFor(registryUrl, 'https://git.example/info/refs')).resolves.toBe(HEADER);
+      await expect(headerFor(registryUrl, 'https://git.example.git/info/refs')).resolves.toBe('');
+    }
+  );
+
+  it.each([
+    new GitCloneError('Failed https://bot:dummy@a.example/r', 'https://bot:dummy@a.example/r'),
+    new GitAuthError('Failed https://bot:dummy@a.example/r', 'https://bot:dummy@a.example/r'),
+    new GitRefNotFoundError('v1', 'https://bot:dummy@a.example/r'),
+  ])('keeps the password out of $name', (error) => {
+    expect(error.message).toContain('https://a.example/r');
+    expect(error.message).not.toContain('dummy');
+    expect(error.url).toBe('https://a.example/r');
+  });
+
+  it('keeps the password out of the validation error', async () => {
+    primaryStatus = 401;
+
+    const result = await validateRemoteAccess(
+      `${primaryUrl.replace('//', '//bot:dummy-secret@')}/repo.git`
+    );
+
+    expect(result.error).toContain(`${primaryUrl}/repo.git`);
+    expect(result.error).not.toContain('dummy-secret');
   });
 });

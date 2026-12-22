@@ -1,6 +1,7 @@
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { FileNotFoundError } from '@promptscript/core';
+import { redactUrl } from './git-url-utils.js';
 
 /**
  * Registry interface for fetching PromptScript files.
@@ -299,7 +300,7 @@ export class HttpRegistry implements Registry {
       if (message.includes('404')) {
         throw new FileNotFoundError(path);
       }
-      throw new Error(`Failed to fetch ${path}: ${message}`, { cause: err });
+      throw new Error(`Failed to fetch ${path}: ${redactUrl(message)}`, { cause: err });
     }
   }
 

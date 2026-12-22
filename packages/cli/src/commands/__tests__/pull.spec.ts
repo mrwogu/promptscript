@@ -64,6 +64,7 @@ vi.mock('../../config/loader.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   createFileSystemRegistry: vi.fn(() => mockRegistry),
   createHttpRegistry: vi.fn(() => mockRegistry),
   createGitRegistry: vi.fn(() => mockRegistry),
@@ -281,6 +282,19 @@ describe('pullCommand', () => {
       'utf-8'
     );
     expect(mockSucceed).toHaveBeenCalledWith('Pulled from registry');
+  });
+
+  it('should not show the password of an HTTP registry URL', async () => {
+    mockLoadConfig.mockResolvedValue({
+      inherit: '@team/base',
+      registry: { url: 'https://bot:dummy@registry.example.com' },
+      targets: [],
+    });
+    mockExists.mockResolvedValue(false);
+
+    await pullCommand({});
+
+    expect(mockSpinner.text).not.toContain('dummy');
   });
 
   it('should set exitCode on error', async () => {

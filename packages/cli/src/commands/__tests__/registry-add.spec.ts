@@ -29,6 +29,7 @@ vi.mock('../../config/user-config.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   validateAlias: (alias: string) => /^@[a-z0-9][a-z0-9-]*$/.test(alias),
 }));
 

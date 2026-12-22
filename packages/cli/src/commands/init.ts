@@ -61,6 +61,7 @@ import {
   parseSelectedChoices,
   formatSuggestionResult,
 } from '../utils/suggestion-engine.js';
+import { redactUrl } from '@promptscript/resolver';
 
 /**
  * Registry configuration - either local path or remote git.
@@ -322,7 +323,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
     if (config.registry) {
       if (config.registry.type === 'git') {
-        ConsoleOutput.muted(`  Registry: ${config.registry.url} (${config.registry.ref})`);
+        ConsoleOutput.muted(
+          `  Registry: ${redactUrl(String(config.registry.url))} (${config.registry.ref})`
+        );
       } else {
         ConsoleOutput.muted(`  Registry: ${config.registry.path} (local)`);
       }

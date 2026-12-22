@@ -99,6 +99,7 @@ vi.mock('../../utils/registry-resolver.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   createGitRegistry: vi.fn((options: unknown) => {
     mockCreateRegistryOptions(options);
     return { resolveVersion: mockResolveVersion, getCommitHash: mockGetCommitHash };

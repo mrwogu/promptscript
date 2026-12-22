@@ -151,7 +151,8 @@ export class GitCloneError extends Error {
     public readonly url: string,
     cause?: Error
   ) {
-    super(message, { cause });
+    super(redactUrl(message), { cause });
+    this.url = redactUrl(url);
     this.name = 'GitCloneError';
     this.cause = cause;
   }
@@ -168,7 +169,8 @@ export class GitAuthError extends Error {
     public readonly url: string,
     cause?: Error
   ) {
-    super(message, { cause });
+    super(redactUrl(message), { cause });
+    this.url = redactUrl(url);
     this.name = 'GitAuthError';
     this.cause = cause;
   }
@@ -182,7 +184,8 @@ export class GitRefNotFoundError extends Error {
     public readonly ref: string,
     public readonly url: string
   ) {
-    super(`Git ref not found: ${ref} in ${url}`);
+    super(`Git ref not found: ${ref} in ${redactUrl(url)}`);
+    this.url = redactUrl(url);
     this.name = 'GitRefNotFoundError';
   }
 }
@@ -211,13 +214,16 @@ function isMissingRepository(error: unknown): boolean {
   return error instanceof Error && /repository .* not found/i.test(error.message);
 }
 
-/** The same HTTP URL with `.git`, or `undefined` when there is nothing to add. */
-function dotGitUrl(url: string): string | undefined {
-  if (!/^https?:\/\//i.test(url)) return undefined;
+/**
+ * The same HTTP URL with `.git`, or `undefined` when there is nothing to add.
+ * Without a path, ".git" would end up in the host name, which is another host.
+ */
+export function dotGitUrl(url: string): string | undefined {
   let end = url.length;
   while (url[end - 1] === '/') end--;
   const path = url.slice(0, end);
-  return path.endsWith('.git') ? undefined : `${path}.git`;
+  const hasPath = /^https?:\/\/[^/?#]+\/[^?#]+$/i.test(path);
+  return !hasPath || path.endsWith('.git') ? undefined : `${path}.git`;
 }
 
 /** Tell that the fallback URL gave the content. */
@@ -1514,7 +1520,7 @@ export async function validateRemoteAccess(
     if (isGitTimeoutError(error)) {
       return {
         accessible: false,
-        error: `Timed out after ${timeout}ms while contacting ${repoUrl}. Check your network connection and VPN settings.`,
+        error: `Timed out after ${timeout}ms while contacting ${redactUrl(repoUrl)}. Check your network connection and VPN settings.`,
       };
     }
 
@@ -1528,13 +1534,13 @@ export async function validateRemoteAccess(
     ) {
       return {
         accessible: false,
-        error: `Authentication failed for ${repoUrl}. If behind a firewall/VPN, configure a GitHub personal access token.`,
+        error: `Authentication failed for ${redactUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
       };
     }
 
     return {
       accessible: false,
-      error: `Failed to reach ${repoUrl}: ${error.message}. Check your network connection and VPN settings.`,
+      error: `Failed to reach ${redactUrl(repoUrl)}: ${redactUrl(error.message)}. Check your network connection and VPN settings.`,
     };
   }
 }

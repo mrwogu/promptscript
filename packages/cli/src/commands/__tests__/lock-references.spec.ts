@@ -10,6 +10,7 @@ const { mockResolve, mockGetCachePath, mockResolveRegistryPath, mockCollectRegis
   }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   Resolver: class {
     resolve = mockResolve;
   },

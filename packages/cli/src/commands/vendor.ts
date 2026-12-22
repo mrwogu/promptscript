@@ -29,6 +29,7 @@ import {
   VENDOR_MANIFEST_FILE,
   verifyVendoredGitRepository,
   type VendorManifest,
+  redactUrl,
 } from '@promptscript/resolver';
 import { LOCKFILE_PATH } from './lock.js';
 
@@ -219,7 +220,7 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       spinner.fail(`Vendor directory out of sync (${issues.length} issue(s))`);
       ConsoleOutput.newline();
       for (const { repoUrl, issue } of issues) {
-        ConsoleOutput.error(`${repoUrl}: ${issue}`);
+        ConsoleOutput.error(`${redactUrl(repoUrl)}: ${issue}`);
       }
       ConsoleOutput.newline();
       ConsoleOutput.muted('Run: prs vendor sync');
@@ -260,7 +261,7 @@ function validateDependencyPaths(dependencies: Array<[string, LockfileDependency
   const paths = new Map<string, { commit: string; path: string }>();
   for (const [repoUrl, dependency] of dependencies) {
     if (!/^[0-9a-f]{40}$/i.test(dependency.commit) || /^0{40}$/.test(dependency.commit)) {
-      throw new Error(`Dependency is not pinned to an exact commit: ${repoUrl}`);
+      throw new Error(`Dependency is not pinned to an exact commit: ${redactUrl(repoUrl)}`);
     }
     const vendorPath = getVendorRepositoryRelativePath(repoUrl);
     const portablePath = vendorPath.toLowerCase();

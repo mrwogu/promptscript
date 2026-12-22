@@ -59,6 +59,7 @@ vi.mock('../../config/loader.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', () => ({
+  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
   FileLoader: class {
     resolveRef(reference: { raw: string; version?: string }): string {
       if (reference.raw.startsWith('@')) {

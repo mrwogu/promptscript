@@ -323,9 +323,10 @@ export function getWebUrl(url: string): string {
 }
 
 /**
- * A URL without the user name and password, for messages. A password may hold a
- * raw `@`, so everything up to the last one before the path is removed.
+ * A URL, or a message that holds URLs, without their user names and passwords.
+ * A password may hold a raw `@`, so everything up to the last one before the
+ * path is removed.
  */
-export function redactUrl(url: string): string {
-  return url.replace(/\/\/[^/?#]*@/, '//');
+export function redactUrl(text: string): string {
+  return text.replace(/\/\/[^/?#\s]*@/g, '//');
 }
