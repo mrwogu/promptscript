@@ -1203,8 +1203,8 @@ written, and resource-only runs skip managed cleanup.
   so `none` turns `manifest` on. `header` needs a marker, so it is not added.
 
 The `source` in the marker is the entry path relative to the project root, with
-`/` on every OS. For an entry outside the project root, the path is relative to
-the current directory, or only the file name.
+`/` on every OS. For an entry outside the project root, it is only the file
+name.
 
 With `timestamp`, a file that differs only in the generation time is left as it
 is. With `static` or `none`, a file whose content differs only in the marker is
