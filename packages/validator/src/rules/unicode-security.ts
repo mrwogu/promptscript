@@ -289,10 +289,13 @@ export const unicodeSecurity: ValidationRule = {
             .map((b) => b.description)
             .join(', ');
           const suffix = bidiChars.length > 3 ? ` and ${bidiChars.length - 3} more` : '';
+          const onlyMarks = bidiChars.every((b) => DIRECTIONAL_MARKS.has(b.char));
+          const kind = onlyMarks ? 'Directional mark' : 'Bidirectional text override';
           ctx.report({
-            message: `Bidirectional text override detected: ${descriptions}${suffix}`,
+            message: `${kind} detected: ${descriptions}${suffix}`,
             location: offsetLocation(loc, text, bidiChars[0]!.index),
-            suggestion: 'Remove bidirectional override characters that may hide malicious content',
+            suggestion:
+              'Remove bidirectional controls and directional marks that may hide malicious content',
           });
         }
 

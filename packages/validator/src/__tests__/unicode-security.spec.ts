@@ -743,5 +743,17 @@ describe('unicode-security rule (PS014)', () => {
       expect(messages[0]!.message).toContain('detected: U+E0061');
       expect(messages[0]!.location?.column).toBe(16);
     });
+
+    it('should not call a directional mark an override', () => {
+      const [message] = check('a\u{200F}b');
+
+      expect(message!.message).toBe('Directional mark detected: Right-to-Left Mark (U+200F)');
+    });
+
+    it('should report an override when a mark comes with one', () => {
+      const [message] = check('a\u{200F}\u{202E}b');
+
+      expect(message!.message).toContain('Bidirectional text override detected');
+    });
   });
 });
