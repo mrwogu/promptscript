@@ -22,7 +22,7 @@
     risk: "high"
     dataClasses: ["pii"]
     compose: [identity, restrictions]
-    model: { ref: "claude-sonnet-5-5", temperature: 0.2, maxTokens: 800 }
+    model: { ref: "claude-sonnet-5-5", maxTokens: 800 }
     inputs: { message: { type: "string", description: "Customer message" } }
     output: {
       decision: { type: "enum", options: ["approve", "escalate"] }

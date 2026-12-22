@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FLOATING_MODEL_ALIASES,
   compareModelReleases,
+  compareModelVersions,
   createModelCatalog,
   getModelCatalog,
   getModelTargetScheme,
@@ -12,7 +13,7 @@ import {
   validateModelCatalog,
 } from '../model-catalog.js';
 import { MODEL_PROFILES } from '../model-profiles.js';
-import type { ModelProfile, ModelsConfig } from '../types/models.js';
+import type { ModelProfile, ModelProfileInput, ModelsConfig } from '../types/models.js';
 
 function fixture(profile: Partial<ModelProfile> & Pick<ModelProfile, 'id'>): ModelProfile {
   return {
@@ -280,6 +281,25 @@ describe('createModelCatalog', () => {
       expect(models.profiles).toHaveLength(PROFILES.length);
     });
 
+    it.each([true, false])('takes rejectsSampling: %s from the config', (rejectsSampling) => {
+      const flagged = fixture({ id: 'claude-opus-3', rejectsSampling: !rejectsSampling });
+      const models = createModelCatalog(
+        { profiles: { 'claude-opus-3': { rejectsSampling }, 'in-house-7b': { rejectsSampling } } },
+        [flagged]
+      );
+
+      expect(models.getProfile('claude-opus-3')?.rejectsSampling).toBe(rejectsSampling);
+      expect(models.getProfile('in-house-7b')?.rejectsSampling).toBe(rejectsSampling);
+    });
+
+    it('ignores a rejectsSampling that is not a boolean', () => {
+      const flagged = fixture({ id: 'claude-opus-3', rejectsSampling: true });
+      const input = { rejectsSampling: 'no' } as unknown as ModelProfileInput;
+      const models = createModelCatalog({ profiles: { 'claude-opus-3': input } }, [flagged]);
+
+      expect(models.getProfile('claude-opus-3')?.rejectsSampling).toBe(true);
+    });
+
     it('adds custom profiles with defaults', () => {
       const models = catalog({ profiles: { 'in-house-7b': {} } });
 
@@ -497,6 +517,17 @@ describe('built-in model profiles', () => {
       expect(models.getReplacement(profile.id)?.status, profile.id).toBe('current');
     }
     expect(models.getReplacement('claude-opus-4')?.id).toBe('claude-opus-5-5');
+  });
+
+  // Anthropic rejects the sampling parameters from Claude 4.7 on.
+  it('flag exactly the Anthropic releases that reject sampling parameters', () => {
+    const flagged = MODEL_PROFILES.filter((profile) => profile.rejectsSampling);
+    const expected = MODEL_PROFILES.filter(
+      (profile) =>
+        profile.provider === 'anthropic' && compareModelVersions(profile.version, '4.7') >= 0
+    );
+
+    expect(flagged.map((profile) => profile.id)).toEqual(expected.map((profile) => profile.id));
   });
 
   it('keep the model names older GitHub output used', () => {

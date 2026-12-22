@@ -3191,6 +3191,7 @@ export interface ModelProfile {
     readonly id: string;
     readonly pricing?: ModelPricing;
     readonly provider: string;
+    readonly rejectsSampling?: boolean;
     readonly releaseDate?: string;
     readonly retirementDate?: string;
     readonly status: ModelStatus;
@@ -3207,6 +3208,7 @@ export interface ModelProfileInput {
     family?: string;
     pricing?: ModelPricing;
     provider?: string;
+    rejectsSampling?: boolean;
     releaseDate?: string;
     retirementDate?: string;
     status?: ModelStatus;
