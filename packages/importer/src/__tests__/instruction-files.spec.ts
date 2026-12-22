@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { blockBodyToContent } from '@promptscript/core';
 import { parseCanonical } from '@promptscript/parser';
 import { importMultipleFiles } from '../multi-importer.js';
+import { githubParser } from '../parsers/github.js';
 
 describe('instruction files and line endings', () => {
   let dir: string;
@@ -44,6 +45,16 @@ describe('instruction files and line endings', () => {
     ['comma separated globs', 'applyTo: "src/**, test/**"', ['src/**', 'test/**']],
     ['braces', 'applyTo: "**/*.{ts,tsx},docs/**"', ['**/*.{ts,tsx}', 'docs/**']],
     ['an inline list', 'applyTo: ["src/**", "test/**"]', ['src/**', 'test/**']],
+    ['a scalar with a comment', 'applyTo: "a/**" # only a', ['a/**']],
+    ['a list with a comment line', 'applyTo:\n  - a\n  # c\n  - b', ['a', 'b']],
+    ['a list with a blank line', 'applyTo:\n  - a\n\n  - b', ['a', 'b']],
+    ['a multi-line inline list', 'applyTo: [\n  "a",\n  "b"\n]', ['a', 'b']],
+    ['a folded block', 'applyTo: >-\n  a/**,b/**', ['a/**', 'b/**']],
+    ['a literal block', 'applyTo: |\n  a/**', ['a/**']],
+    ['a value on the next line', 'applyTo:\n  "a/**"', ['a/**']],
+    ['a quoted key', '"applyTo": a', ['a']],
+    ['a list item with a comma', 'applyTo:\n  - "a,b"', ['a', 'b']],
+    ['a glob that starts with a class', 'applyTo: "[ab]*.ts"', ['[ab]*.ts']],
   ])('writes @guards for applyTo as %s', async (_name, applyTo, expected) => {
     const guards = await guardsOf({
       '.github/instructions/api.instructions.md': instruction(applyTo),
@@ -52,6 +63,19 @@ describe('instruction files and line endings', () => {
     expect(guards).toMatchObject({
       properties: { api: { applyTo: expected, description: 'API' } },
     });
+  });
+
+  it.each([
+    ['a nested list', 'applyTo:\n  - [a, b]'],
+    ['an empty string', 'applyTo: ""'],
+    ['null', 'applyTo: null'],
+    ['a number', 'applyTo: 3'],
+    ['broken YAML', 'applyTo: **/*.ts'],
+    ['an unclosed quote', 'applyTo: "a'],
+  ])('takes no glob from applyTo as %s', (_name, applyTo) => {
+    const [section] = githubParser.parse(instruction(applyTo), 'notes.md');
+
+    expect(section!.metadata).toBeUndefined();
   });
 
   it('keeps both files that have the same name and an odd name', async () => {

@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { parse } from 'yaml';
 import { parseMarkdownSections } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
@@ -14,17 +15,22 @@ function parseApplyToFrontmatter(content: string): FrontmatterResult | undefined
   const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
   if (!match) return undefined;
 
-  const yaml = match[1]!;
-  const body = match[2]!;
-
-  const applyTo = parseGlobs(yaml);
+  const applyTo = parseGlobs(readMapping(match[1]!)?.['applyTo']);
   if (applyTo.length === 0) return undefined;
 
-  return { applyTo, body };
+  return { applyTo, body: match[2]! };
 }
 
-function unquote(value: string): string {
-  return value.trim().replace(/^["']/, '').replace(/["']$/, '');
+/** The frontmatter as a mapping, or undefined when it is not one. */
+function readMapping(yaml: string): Record<string, unknown> | undefined {
+  try {
+    const data: unknown = parse(yaml);
+    return typeof data === 'object' && data !== null && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Commas separate globs, except inside braces. */
@@ -37,28 +43,13 @@ function splitGlobs(value: string): string[] {
     if (char === ',' && depth === 0) parts.push('');
     else parts[parts.length - 1] += char;
   }
-  return parts.map(unquote).filter(Boolean);
+  return parts.map((part) => part.trim()).filter(Boolean);
 }
 
-/** Read `applyTo` as a scalar, an inline list or a block list. */
-function parseGlobs(yaml: string): string[] {
-  const lines = yaml.split('\n');
-  const start = lines.findIndex((line) => line.startsWith('applyTo:'));
-  if (start < 0) return [];
-
-  const inline = lines[start]!.slice('applyTo:'.length).trim();
-  if (inline) {
-    const isList = inline.startsWith('[') && inline.endsWith(']');
-    return splitGlobs(isList ? inline.slice(1, -1) : inline);
-  }
-
-  const globs: string[] = [];
-  for (const line of lines.slice(start + 1)) {
-    const item = line.trim();
-    if (!item.startsWith('- ')) break;
-    globs.push(unquote(item.slice(2)));
-  }
-  return globs;
+/** Globs of a string or a list of strings. Anything else gives none. */
+function parseGlobs(value: unknown): string[] {
+  const values: unknown[] = Array.isArray(value) ? value : [value];
+  return values.every((item) => typeof item === 'string') ? values.flatMap(splitGlobs) : [];
 }
 
 function deriveEntryName(filename: string): string {
