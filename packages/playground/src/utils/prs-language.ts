@@ -13,6 +13,25 @@ export const PRS_LANGUAGE_ID = 'promptscript';
 const CONTROL_DIRECTIVES = ['@meta', '@inherit', '@extend', '@use', ...CONTEXTUAL_DIRECTIVES];
 const BLOCK_DIRECTIVES = BLOCK_TYPES.map((blockType) => `@${blockType}`);
 
+/** Rules shared by both text block forms. */
+const TEXT_BODY_RULES: Monaco.languages.IMonarchLanguageRule[] = [
+  // Fenced code hands its body to the language named by the info string.
+  // Monaco colours it only when that language is registered; the plain
+  // fence rule keeps the delimiters styled either way.
+  [/(```)([\w+#.-]+)/, { token: 'string.fence', next: '@embeddedCode.$2', nextEmbedded: '$2' }],
+  [/```/, 'string.fence', '@plainFence'],
+  // \{{ is an escaped brace pair, not the start of a template or slot
+  [/\\\{\{/, 'string.escape'],
+  [/\{\{/, 'variable.template', '@templateExpressionInString'],
+  // Environment variables inside multiline strings
+  [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],
+  [/[^"{$`\\]+/, 'string'],
+  [/\\/, 'string'],
+  [/\$(?!\{)/, 'string'],
+  [/\{(?!\{)/, 'string'],
+  [/`/, 'string'],
+];
+
 /**
  * PRS language tokens configuration for Monaco editor.
  */
@@ -108,6 +127,8 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       [/[:,.=?]/, 'delimiter'],
 
       // Strings
+      // Four or more quotes alone at the end of a line. A multiple of three is empty blocks.
+      [/(?!(?:""")+(?!"))"{4,}(?=\s*$)/, 'string', '@fencedString.$0'],
       [/"""/, 'string', '@multilineString'],
       [/"([^"\\]|\\.)*$/, 'string.invalid'],
       [/"/, 'string', '@string'],
@@ -155,23 +176,15 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       [/'/, 'string', '@pop'],
     ],
 
-    multilineString: [
-      // Fenced code hands its body to the language named by the info string.
-      // Monaco colours it only when that language is registered; the plain
-      // fence rule keeps the delimiters styled either way.
-      [/(```)([\w+#.-]+)/, { token: 'string.fence', next: '@embeddedCode.$2', nextEmbedded: '$2' }],
-      [/```/, 'string.fence', '@plainFence'],
-      // \{{ is an escaped brace pair, not the start of a template or slot
-      [/\\\{\{/, 'string.escape'],
-      [/\{\{/, 'variable.template', '@templateExpressionInString'],
-      // Environment variables inside multiline strings
-      [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],
-      [/[^"{$`\\]+/, 'string'],
-      [/\\/, 'string'],
-      [/\$(?!\{)/, 'string'],
-      [/\{(?!\{)/, 'string'],
-      [/`/, 'string'],
-      [/"""/, 'string', '@pop'],
+    multilineString: [...TEXT_BODY_RULES, [/"""/, 'string', '@pop'], [/"/, 'string']],
+
+    // A long fence closes on a line that starts with the same number of quotes.
+    fencedString: [
+      [
+        /^\s*("{4,})(?!")/,
+        { cases: { '$1==$S2': { token: 'string', next: '@pop' }, '@default': 'string' } },
+      ],
+      ...TEXT_BODY_RULES,
       [/"/, 'string'],
     ],
 
