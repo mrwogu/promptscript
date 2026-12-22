@@ -610,7 +610,7 @@ interface TemplateExprCstCtx {
 // @internal (undocumented)
 export const TemplateOpen: TokenType;
 
-// @internal
+// @internal (undocumented)
 export const TextBlock: TokenType;
 
 // @public
