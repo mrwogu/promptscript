@@ -228,6 +228,27 @@ function isMissingRepository(error: unknown): boolean {
 }
 
 /**
+ * Whether Git failed because of missing or wrong credentials. Words with a slash
+ * are URLs and paths. They are left out, because a name or a port there can hold
+ * "403" or "authentication" too.
+ */
+function isAuthFailure(error: Error): boolean {
+  const message = error.message
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => !word.includes('/'))
+    .join(' ');
+  return (
+    message.includes('authentication') ||
+    message.includes('could not read from remote') ||
+    // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
+    message.includes('could not read username') ||
+    message.includes('could not read password') ||
+    /\b40[13]\b/.test(message)
+  );
+}
+
+/**
  * The same HTTP URL with `.git`, or `undefined` when there is nothing to add.
  * Without a path, ".git" would end up in the host name, which is another host.
  */
@@ -1227,15 +1248,9 @@ export class GitRegistry implements Registry {
   private isAuthError(error: Error): boolean {
     const message = error.message.toLowerCase();
     return (
-      message.includes('authentication') ||
+      isAuthFailure(error) ||
       message.includes('permission denied') ||
-      message.includes('could not read from remote') ||
-      message.includes('invalid credentials') ||
-      // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
-      message.includes('could not read username') ||
-      message.includes('could not read password') ||
-      message.includes('401') ||
-      message.includes('403')
+      message.includes('invalid credentials')
     );
   }
 
@@ -1548,7 +1563,6 @@ export async function validateRemoteAccess(
     };
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
-    const msg = error.message.toLowerCase();
 
     if (isGitTimeoutError(error)) {
       return {
@@ -1557,14 +1571,7 @@ export async function validateRemoteAccess(
       };
     }
 
-    if (
-      msg.includes('authentication') ||
-      msg.includes('could not read from remote') ||
-      msg.includes('could not read username') ||
-      msg.includes('could not read password') ||
-      msg.includes('403') ||
-      msg.includes('401')
-    ) {
+    if (isAuthFailure(error)) {
       return {
         accessible: false,
         error: `Authentication failed for ${redactRepoUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,

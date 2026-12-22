@@ -195,6 +195,28 @@ describe('GitRegistry token scope', () => {
     expect(otherSeen).toEqual([]);
   });
 
+  it.each(['team-403', '401', 'authentication'])(
+    'does not take "%s" in the URL for an authentication error',
+    async (name) => {
+      primaryStatus = 302;
+      const url = `${primaryUrl}/group/${name}/repo.git`;
+
+      await expect(registry(url).fetch('a.prs')).rejects.toThrow(
+        'answers with a redirect (HTTP 302)'
+      );
+      primaryStatus = 500;
+      await expect(registry(url).fetch('a.prs')).rejects.toThrow('Failed to clone repository');
+      const result = await validateRemoteAccess(url);
+      expect(result.error).toContain('Failed to reach');
+    }
+  );
+
+  it.each([401, 403])('reports a %i answer as an authentication error', async (status) => {
+    primaryStatus = status;
+
+    await expect(registry(`${primaryUrl}/repo.git`).fetch('a.prs')).rejects.toThrow(GitAuthError);
+  });
+
   it('does not show credentials of the URL in the redirect error', async () => {
     primaryStatus = 302;
     const url = `${primaryUrl.replace('//', '//someone:dummy-secret@')}/repo.git`;
