@@ -1,5 +1,7 @@
-import { basename } from 'node:path';
-import { importFile } from './importer.js';
+import { readFile } from 'node:fs/promises';
+import { basename, resolve } from 'node:path';
+import { stripImportedReferences } from './file-references.js';
+import { importContent } from './importer.js';
 import { mergeSections, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
@@ -9,6 +11,11 @@ export interface FileReport {
   file: string;
   sectionCount: number;
   confidence: number;
+  /**
+   * Set when the file only references other files of the same import (`@AGENTS.md`), so it
+   * has no sections of its own. Holds the paths of those files.
+   */
+  pointsTo?: string[];
 }
 
 export interface MultiImportResult {
@@ -27,9 +34,26 @@ export async function importMultipleFiles(
   const perFileReports: FileReport[] = [];
   const warnings: string[] = [];
 
-  for (const filePath of filePaths) {
+  const sources = await Promise.allSettled(
+    filePaths.map((filePath) => readFile(filePath, 'utf-8'))
+  );
+  const importedPaths = collectImportablePaths(filePaths, sources);
+
+  for (const [index, filePath] of filePaths.entries()) {
     try {
-      const result = await importFile(filePath);
+      const read = sources[index]!;
+      if (read.status === 'rejected') throw read.reason;
+      const stripped = stripImportedReferences(read.value, filePath, importedPaths);
+      if (stripped.isPointer) {
+        perFileReports.push({
+          file: filePath,
+          sectionCount: 0,
+          confidence: 1,
+          pointsTo: stripped.references,
+        });
+        continue;
+      }
+      const result = importContent(stripped.content, filePath);
       const source = basename(filePath);
       for (const section of result.sections) {
         allSections.push({ ...section, source });
@@ -67,6 +91,18 @@ export async function importMultipleFiles(
     overallConfidence: mergeResult.overallConfidence,
     warnings,
   };
+}
+
+/** A reference to a file that cannot be imported must stay, so only readable files count. */
+function collectImportablePaths(
+  filePaths: string[],
+  sources: PromiseSettledResult<string>[]
+): Set<string> {
+  const readable = filePaths.filter((_, index) => {
+    const source = sources[index]!;
+    return source.status === 'fulfilled' && source.value.trim() !== '';
+  });
+  return new Set(readable.map((filePath) => resolve(filePath)));
 }
 
 function emitEmptyProject(options: MultiImportOptions): string {

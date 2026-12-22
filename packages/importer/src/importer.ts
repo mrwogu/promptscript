@@ -23,8 +23,15 @@ export async function importFile(
   filepath: string,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  const raw = await readFile(filepath, 'utf-8');
+  return importContent(await readFile(filepath, 'utf-8'), filepath, options);
+}
 
+/** Import instruction text that was already read; `filepath` picks the format and the name. */
+export function importContent(
+  raw: string,
+  filepath: string,
+  options: ImportOptions = {}
+): ImportResult {
   if (raw.trim().length === 0) {
     throw new Error('Empty file');
   }
