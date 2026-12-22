@@ -452,6 +452,14 @@ Setting aliases in user config makes them available in every project on the mach
 them to individual `promptscript.yaml` files. Alias entries do not contain credentials. Use
 `registry.git.auth`, SSH configuration, or the Git credential helper for authentication.
 
+Registry Git uses your own Git and SSH setup: the SSH agent, `~/.ssh/config`, `~/.gitconfig`
+(including `url.<base>.insteadOf` and credential helpers) and the proxy and CA variables. It never
+prompts for HTTPS credentials. Of the `GIT_*` variables, only `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_SSH_VARIANT`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `GIT_SSL_CERT`, `GIT_SSL_KEY`,
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` are passed on. The others are
+ignored, among them `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT` and `GIT_SSL_NO_VERIFY`.
+`EDITOR`, `VISUAL`, `PAGER` and `PREFIX` are not passed on either.
+
 #### Usage in .prs Files
 
 Once aliases are configured, use them in any import path:

@@ -1,0 +1,288 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { buildGitEnvironment } from '../git-environment.js';
+import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
+
+const SSH_URL = 'ssh://git@host.example:2222/group/repo.git';
+
+describe.skipIf(process.platform === 'win32')('git environment with real git', () => {
+  let root: string;
+  let home: string;
+  let sshLog: string;
+
+  /** Git as the fixtures run it, with none of the variables under test. */
+  function git(cwd: string, ...args: string[]): string {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf-8',
+      env: {
+        PATH: process.env['PATH'],
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_AUTHOR_NAME: 'Tests',
+        GIT_AUTHOR_EMAIL: 'tests@example.com',
+        GIT_COMMITTER_NAME: 'Tests',
+        GIT_COMMITTER_EMAIL: 'tests@example.com',
+      },
+    }).trim();
+  }
+
+  async function createRepository(name: string, content: string): Promise<string> {
+    const directory = join(root, name);
+    await mkdir(directory, { recursive: true });
+    git(directory, 'init', '--initial-branch=main');
+    await writeFile(join(directory, 'base.prs'), content);
+    git(directory, 'add', '.');
+    git(directory, 'commit', '-m', 'first');
+    return directory;
+  }
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'prs-git-env-'));
+    home = join(root, 'home');
+    sshLog = join(root, 'ssh.log');
+    const bin = join(root, 'bin');
+    await mkdir(home);
+    await mkdir(bin);
+    await writeFile(
+      join(bin, 'ssh'),
+      `#!/bin/sh\nenv > '${sshLog}'\necho "ARGS $*" >> '${sshLog}'\nexit 255\n`
+    );
+    await chmod(join(bin, 'ssh'), 0o755);
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith('GIT_') || /_proxy$/i.test(name)) vi.stubEnv(name, undefined);
+    }
+    vi.stubEnv('PATH', `${bin}${delimiter}${process.env['PATH'] ?? ''}`);
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('XDG_CONFIG_HOME', join(home, '.config'));
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  /** Point every variable a git hook or a shell profile may set somewhere harmful. */
+  function stubHostileEnvironment(victim: string): void {
+    for (const [name, value] of Object.entries({
+      EDITOR: 'vi',
+      VISUAL: 'vi',
+      PAGER: 'less',
+      PREFIX: '/usr/local',
+      SSH_ASKPASS: '/bin/false',
+      GIT_ASKPASS: '/bin/false',
+      GIT_EDITOR: 'vi',
+      GIT_PAGER: 'less',
+      GIT_DIR: join(victim, '.git'),
+      GIT_WORK_TREE: victim,
+      GIT_INDEX_FILE: join(victim, '.git', 'index'),
+      GIT_EXEC_PATH: join(root, 'nowhere'),
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.hooksPath',
+      GIT_CONFIG_VALUE_0: join(root, 'nowhere'),
+      GIT_CONFIG_PARAMETERS: "'core.bare=true'",
+      GIT_SSL_NO_VERIFY: '1',
+    })) {
+      vi.stubEnv(name, value);
+    }
+  }
+
+  const clients: [string, () => Promise<unknown>][] = [
+    ['remote validation', () => validateRemoteAccess(SSH_URL)],
+    [
+      'registry clone',
+      () =>
+        new GitRegistry({ url: SSH_URL, cacheDir: join(root, 'cache') })
+          .cloneAtTag(SSH_URL, undefined, join(root, 'clone'))
+          .catch(() => undefined),
+    ],
+  ];
+
+  describe.each(clients)('%s', (_name, run) => {
+    it('gives ssh the user environment', async () => {
+      vi.stubEnv('SSH_AUTH_SOCK', '/tmp/agent.sock');
+
+      await run();
+
+      const log = await readFile(sshLog, 'utf-8');
+      expect(log).toContain('SSH_AUTH_SOCK=/tmp/agent.sock\n');
+      expect(log).toContain(`HOME=${home}\n`);
+    });
+
+    it('applies url.insteadOf from the global config', async () => {
+      await writeFile(
+        join(home, '.gitconfig'),
+        '[url "ssh://git@mirror.example/"]\n\tinsteadOf = ssh://git@host.example:2222/\n'
+      );
+
+      await run();
+
+      expect(await readFile(sshLog, 'utf-8')).toContain('git@mirror.example');
+    });
+
+    it('drops the variables that would redirect or reconfigure git', async () => {
+      const victim = await createRepository('victim', 'victim\n');
+      stubHostileEnvironment(victim);
+
+      await run();
+
+      const log = await readFile(sshLog, 'utf-8');
+      expect(log).toContain('GIT_ASKPASS=\n');
+      expect(log).toContain('GIT_TERMINAL_PROMPT=0\n');
+      expect(log).toContain('GIT_LFS_SKIP_SMUDGE=1\n');
+      expect(log).not.toContain(victim);
+      expect(log).not.toContain('nowhere');
+      expect(log).not.toMatch(/^(EDITOR|VISUAL|PAGER|PREFIX|GIT_SSL_NO_VERIFY)=/m);
+      expect(log).not.toMatch(/^(GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_CONFIG_COUNT)=/m);
+    });
+
+    it('uses an ambient GIT_SSH_COMMAND', async () => {
+      vi.stubEnv('GIT_SSH_COMMAND', 'ssh -o ProxyJump=jump.example');
+
+      await run();
+
+      expect(await readFile(sshLog, 'utf-8')).toContain('ARGS -o ProxyJump=jump.example');
+    });
+  });
+
+  it('offers only the configured ssh key, over an ambient GIT_SSH_COMMAND', async () => {
+    vi.stubEnv('GIT_SSH_COMMAND', 'ssh -o ProxyJump=jump.example');
+    const registry = new GitRegistry({
+      url: SSH_URL,
+      auth: { type: 'ssh', sshKeyPath: '/keys/registry' },
+      cacheDir: join(root, 'cache'),
+    });
+
+    await expect(registry.cloneAtTag(SSH_URL, undefined, join(root, 'clone'))).rejects.toThrow();
+
+    const log = await readFile(sshLog, 'utf-8');
+    expect(log).toContain('ARGS -o IdentitiesOnly=yes -i /keys/registry');
+    expect(log).not.toContain('ProxyJump');
+  });
+
+  it('clones and checks out its own repository under a hostile environment', async () => {
+    const source = await createRepository('source', 'one\n');
+    const first = git(source, 'rev-parse', 'HEAD');
+    await writeFile(join(source, 'base.prs'), 'two\n');
+    git(source, 'commit', '-am', 'second');
+    const victim = await createRepository('victim', 'victim\n');
+    const victimHead = git(victim, 'rev-parse', 'HEAD');
+    await writeFile(join(victim, 'base.prs'), 'uncommitted\n');
+    stubHostileEnvironment(victim);
+    const url = pathToFileURL(source).href;
+    const registry = new GitRegistry({ url, cacheDir: join(root, 'cache') });
+    const target = join(root, 'clone');
+
+    await registry.cloneAtTag(url, undefined, target);
+    await registry.checkoutCommit(target, first);
+    await registry.removeRemote(target);
+
+    vi.unstubAllEnvs();
+    expect(await readFile(join(target, 'base.prs'), 'utf-8')).toBe('one\n');
+    expect(git(target, 'rev-parse', 'HEAD')).toBe(first);
+    expect(git(victim, 'rev-parse', 'HEAD')).toBe(victimHead);
+    expect(git(victim, 'remote')).toBe('');
+    expect(await readFile(join(victim, 'base.prs'), 'utf-8')).toBe('uncommitted\n');
+  });
+
+  it('keeps LF and the origin remote whatever the user config says', async () => {
+    const source = await createRepository('source', 'one\ntwo\n');
+    const globalConfig = join(root, 'global.gitconfig');
+    await writeFile(
+      globalConfig,
+      [
+        '[core]',
+        '\tautocrlf = true',
+        '\teol = crlf',
+        '[clone]',
+        '\tdefaultRemoteName = upstream',
+        `[url "${pathToFileURL(source).href}"]`,
+        '\tinsteadOf = https://registry.example/group/repo.git',
+        '',
+      ].join('\n')
+    );
+    vi.stubEnv('GIT_CONFIG_GLOBAL', globalConfig);
+    const url = 'https://registry.example/group/repo.git';
+    const target = join(root, 'clone');
+
+    await new GitRegistry({ url, cacheDir: join(root, 'cache') }).cloneAtTag(url, 'main', target);
+
+    expect(await readFile(join(target, 'base.prs'), 'utf-8')).toBe('one\ntwo\n');
+    expect(git(target, 'remote')).toBe('origin');
+  });
+
+  it('never runs an askpass program for HTTPS credentials', async () => {
+    const marker = join(root, 'asked');
+    const askpass = join(root, 'askpass');
+    await writeFile(askpass, `#!/bin/sh\ntouch '${marker}'\necho secret\n`);
+    await chmod(askpass, 0o755);
+    await writeFile(join(home, '.gitconfig'), `[core]\n\taskPass = ${askpass}\n`);
+    vi.stubEnv('SSH_ASKPASS', askpass);
+    vi.stubEnv('GIT_ASKPASS', askpass);
+    const server = createServer((_request, response) => {
+      response.writeHead(401, { 'www-authenticate': 'Basic realm="registry"' });
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      const result = await validateRemoteAccess(`http://127.0.0.1:${port}/group/repo.git`);
+
+      expect(result.accessible).toBe(false);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe('buildGitEnvironment', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('keeps ordinary variables and the listed guarded ones, whatever their case', () => {
+    vi.stubEnv('SSH_AUTH_SOCK', '/tmp/agent.sock');
+    vi.stubEnv('Git_Ssl_CaInfo', '/etc/ca.pem');
+    vi.stubEnv('git_ssl_no_verify', '1');
+    vi.stubEnv('Git_Dir', '/elsewhere');
+    vi.stubEnv('Editor', 'vi');
+
+    const { env, allowEnvironment } = buildGitEnvironment({});
+
+    expect(env['SSH_AUTH_SOCK']).toBe('/tmp/agent.sock');
+    expect(env['GIT_SSL_CAINFO']).toBe('/etc/ca.pem');
+    expect(allowEnvironment).toContain('GIT_SSL_CAINFO');
+    const names = Object.keys(env).map((name) => name.toUpperCase());
+    expect(names).not.toContain('GIT_SSL_NO_VERIFY');
+    expect(names).not.toContain('GIT_DIR');
+    expect(names).not.toContain('EDITOR');
+  });
+
+  it('lets the overrides win and allows exactly the guarded names it sets', () => {
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith('GIT_') || name === 'SSH_ASKPASS') vi.stubEnv(name, undefined);
+    }
+    vi.stubEnv('GIT_SSH_COMMAND', 'ssh -v');
+
+    const { env, allowEnvironment } = buildGitEnvironment({ GIT_SSH_COMMAND: 'ssh -i key' });
+
+    expect(env['GIT_SSH_COMMAND']).toBe('ssh -i key');
+    expect(env['GCM_INTERACTIVE']).toBe('never');
+    expect(allowEnvironment).toEqual([
+      'GIT_ASKPASS',
+      'GIT_LFS_SKIP_SMUDGE',
+      'GIT_SSH_COMMAND',
+      'GIT_TERMINAL_PROMPT',
+    ]);
+  });
+});

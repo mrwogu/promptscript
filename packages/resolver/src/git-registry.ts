@@ -18,6 +18,7 @@ import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
+import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
@@ -35,6 +36,16 @@ export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
  * (e.g. large monorepo registries). See issue #455.
  */
 export const GIT_TIMEOUT_ENV_VAR = 'PROMPTSCRIPT_GIT_TIMEOUT';
+
+/**
+ * Config that beats the user's own. CRLF conversion would break the hash check of
+ * a clone, and another default remote name would break `fetch origin`.
+ */
+const GIT_CONFIG_OVERRIDES = [
+  'core.autocrlf=false',
+  'core.eol=lf',
+  'clone.defaultRemoteName=origin',
+];
 
 /** Semver tag pattern: optional "v" prefix followed by major.minor.patch */
 const SEMVER_TAG_RE = /^v?\d+\.\d+\.\d+/;
@@ -976,6 +987,7 @@ export class GitRegistry implements Registry {
         stdErr: false,
         stdOut: false,
       },
+      config: [...GIT_CONFIG_OVERRIDES],
     };
 
     if (baseDir) {
@@ -987,16 +999,29 @@ export class GitRegistry implements Registry {
     // clone made from it, can be SSH. Git ignores the command over HTTPS.
     const sshKeyPath = this.auth?.type === 'ssh' ? this.auth.sshKeyPath : undefined;
 
+    const overrides: Record<string, string> = {};
+    if (token) {
+      overrides['GIT_CONFIG_COUNT'] = '1';
+      overrides['GIT_CONFIG_KEY_0'] = `http.${this.url}.extraHeader`;
+      overrides['GIT_CONFIG_VALUE_0'] =
+        `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
+    }
+    if (sshKeyPath) {
+      const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
+      // IdentitiesOnly: otherwise ssh offers every agent key before this one.
+      overrides['GIT_SSH_COMMAND'] = `ssh -o IdentitiesOnly=yes -i '${keyPath}'`;
+    }
+
+    // Prevent interactive credential prompts from hanging indefinitely.
+    // Without this, git may invoke a GUI credential helper (e.g., GCM on
+    // Windows) or wait on stdin, blocking the process forever in a
+    // non-interactive CLI context. See issue #320. The user's GIT_* variables
+    // are filtered, see buildGitEnvironment.
+    const { env, allowEnvironment } = buildGitEnvironment(overrides);
+
     // simple-git rejects GIT_* variables set with env() unless they are
     // allowed here, and the config count and ssh command also need their
     // unsafe flag.
-    const allowEnvironment = ['GIT_TERMINAL_PROMPT'];
-    if (token) {
-      allowEnvironment.push('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0');
-    }
-    if (sshKeyPath) {
-      allowEnvironment.push('GIT_SSH_COMMAND');
-    }
     options.allowEnvironment = allowEnvironment;
     options.unsafe = {
       allowUnsafeConfigEnvCount: Boolean(token),
@@ -1005,27 +1030,7 @@ export class GitRegistry implements Registry {
     useAbsoluteGit(options);
 
     const git = simpleGit(options);
-
-    // Prevent interactive credential prompts from hanging indefinitely.
-    // Without these, git may invoke a GUI credential helper (e.g., GCM on
-    // Windows) or wait on stdin, blocking the process forever in a
-    // non-interactive CLI context. See issue #320.
-    git.env('GIT_TERMINAL_PROMPT', '0');
-    git.env('GCM_INTERACTIVE', 'never');
-
-    if (token) {
-      git.env('GIT_CONFIG_COUNT', '1');
-      git.env('GIT_CONFIG_KEY_0', `http.${this.url}.extraHeader`);
-      git.env(
-        'GIT_CONFIG_VALUE_0',
-        `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`
-      );
-    }
-
-    if (sshKeyPath) {
-      const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
-      git.env('GIT_SSH_COMMAND', `ssh -i '${keyPath}'`);
-    }
+    git.env(env);
 
     return git;
   }
@@ -1304,18 +1309,19 @@ export interface RemoteValidationOptions {
  * Create a non-interactive Git client with a hard operation timeout.
  */
 function createRemoteValidationGit(baseDir: string | undefined, timeout: number): SimpleGit {
+  const { env, allowEnvironment } = buildGitEnvironment({});
   const options: Partial<SimpleGitOptions> = {
     timeout: {
       block: timeout,
       stdErr: false,
       stdOut: false,
     },
-    allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+    config: [...GIT_CONFIG_OVERRIDES],
+    allowEnvironment,
   };
   useAbsoluteGit(options);
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
-  git.env('GIT_TERMINAL_PROMPT', '0');
-  git.env('GCM_INTERACTIVE', 'never');
+  git.env(env);
   return git;
 }
 

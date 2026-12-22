@@ -85,6 +85,9 @@ targets:
   - claude
 ```
 
+`sshKeyPath` is optional. Without it, SSH uses your agent and `~/.ssh/config`. With it, SSH runs
+with `IdentitiesOnly=yes`, so the other keys of the agent are not offered.
+
 ## Self-Hosted Git Servers
 
 PromptScript works with **any Git server**, not just GitHub. This includes self-hosted GitLab, Gitea, Bitbucket Server, Azure DevOps, and other Git-compatible servers.

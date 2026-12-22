@@ -1,0 +1,72 @@
+/** Variables besides `GIT_*` that make simple-git refuse to run Git. */
+const GUARDED_NAMES: ReadonlySet<string> = new Set([
+  'EDITOR',
+  'VISUAL',
+  'PAGER',
+  'PREFIX',
+  'SSH_ASKPASS',
+]);
+
+/**
+ * Guarded variables of the user that registry Git keeps. They describe how to
+ * reach and trust a server or which config files to read. Listed one by one, so
+ * that `GIT_SSL_NO_VERIFY` and every variable added later stay dropped.
+ */
+const KEPT_NAMES: ReadonlySet<string> = new Set([
+  'SSH_ASKPASS',
+  'GIT_SSH',
+  'GIT_SSH_COMMAND',
+  'GIT_SSH_VARIANT',
+  'GIT_SSL_CAINFO',
+  'GIT_SSL_CAPATH',
+  'GIT_SSL_CERT',
+  'GIT_SSL_KEY',
+  'GIT_CONFIG_GLOBAL',
+  'GIT_CONFIG_SYSTEM',
+  'GIT_CONFIG_NOSYSTEM',
+]);
+
+/** Settings every registry Git process runs with. */
+const FIXED_ENVIRONMENT: Readonly<Record<string, string>> = {
+  GIT_TERMINAL_PROMPT: '0',
+  GCM_INTERACTIVE: 'never',
+  // With SSH_ASKPASS or `core.askPass` visible, Git would open a GUI prompt for
+  // HTTPS credentials despite GIT_TERMINAL_PROMPT. An empty value stops both.
+  GIT_ASKPASS: '',
+  // A global `git lfs install` would smudge files, which then no longer match
+  // the blob hashes of the commit.
+  GIT_LFS_SKIP_SMUDGE: '1',
+};
+
+function isGuarded(name: string): boolean {
+  return name.startsWith('GIT_') || GUARDED_NAMES.has(name);
+}
+
+/**
+ * The environment of registry Git: the user's own, so that SSH, proxies, CA
+ * files and the global config work, without the guarded variables that are not
+ * in the kept list. `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, set in every
+ * Git hook, would point a checkout or reset at the user's repository instead of
+ * the registry clone. Never allow all `GIT_*`.
+ *
+ * @param overrides - Variables that win over the user's and the fixed ones
+ * @returns The environment, and the guarded names simple-git must allow
+ */
+export function buildGitEnvironment(overrides: Readonly<Record<string, string>>): {
+  env: Record<string, string>;
+  allowEnvironment: string[];
+} {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    // Windows names are case-insensitive, and so is the simple-git guard.
+    const upperName = name.trim().toUpperCase();
+    if (!isGuarded(upperName)) {
+      env[name] = value;
+    } else if (KEPT_NAMES.has(upperName)) {
+      env[upperName] = value;
+    }
+  }
+  Object.assign(env, FIXED_ENVIRONMENT, overrides);
+  return { env, allowEnvironment: Object.keys(env).filter(isGuarded).sort() };
+}
