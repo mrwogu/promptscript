@@ -64,4 +64,16 @@ describe('instruction files and line endings', () => {
       properties: { 'api.v2': { applyTo: ['a'] }, 'api.v2-2': { applyTo: ['b'] } },
     });
   });
+
+  it('reads headings of a file with CRLF line endings', async () => {
+    await writeFile(
+      join(dir, 'CLAUDE.md'),
+      'You are a dev.\r\n\r\n## Restrictions\r\n\r\n- Never push\r\n'
+    );
+
+    const result = await importMultipleFiles([join(dir, 'CLAUDE.md')], { projectName: 'test' });
+
+    expect(result.files.get('restrictions.prs')).toContain('- "Never push"');
+    expect([...result.files.values()].join('')).not.toContain('\r');
+  });
 });

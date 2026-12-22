@@ -25,7 +25,8 @@ export async function importFile(
   filepath: string,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  const raw = await readFile(filepath, 'utf-8');
+  // Headings and frontmatter are matched per line, so Windows line endings go first.
+  const raw = (await readFile(filepath, 'utf-8')).replaceAll('\r\n', '\n');
 
   if (raw.trim().length === 0) {
     throw new Error('Empty file');
