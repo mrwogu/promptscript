@@ -244,7 +244,10 @@ function isAuthFailure(error: Error): boolean {
     // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
     message.includes('could not read username') ||
     message.includes('could not read password') ||
-    /\b40[13]\b/.test(message)
+    // Azure DevOps: no such repository, or no access to it
+    message.includes('tf401019') ||
+    // Not the time in "after 403 ms"
+    /\b40[13]\b(?! ms)/.test(message)
   );
 }
 

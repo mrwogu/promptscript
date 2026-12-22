@@ -702,6 +702,28 @@ describe('GitRegistry', () => {
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
     });
 
+    it('should detect the Azure DevOps access error as auth error', async () => {
+      mockGit.clone.mockRejectedValueOnce(
+        new Error(
+          'remote: TF401019: The Git repository with name or identifier r does not exist or you do ' +
+            'not have permissions for the operation you are attempting.\n' +
+            "fatal: repository 'https://dev.azure.com/o/p/_git/r/' not found"
+        )
+      );
+      const registry = new GitRegistry({ url: 'https://dev.azure.com/o/p/_git/r' });
+
+      await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
+    });
+
+    it('should not take a time of 403 ms for an auth error', async () => {
+      mockGit.clone.mockRejectedValueOnce(
+        new Error('Failed to connect to example.com port 443 after 403 ms: Could not connect')
+      );
+      const registry = new GitRegistry({ url: 'https://github.com/org/repo.git' });
+
+      await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
+    });
+
     it('should detect 403 as auth error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('HTTP 403 Forbidden'));
 
