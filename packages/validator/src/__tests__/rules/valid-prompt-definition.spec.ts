@@ -18,7 +18,7 @@ describe('PS042: valid-prompt-definition', () => {
     expect(
       run({
         compose: undefined,
-        model: { ref: 'claude-sonnet-5-5', temperature: 0.2, maxTokens: 800 },
+        model: { ref: 'claude-sonnet-5-5', maxTokens: 800 },
         output: { decision: { type: 'enum', options: ['approve', 'escalate'] } },
         risk: 'high',
       })
@@ -215,6 +215,73 @@ describe('PS042: valid-prompt-definition', () => {
       ).filter((m) => m.message.includes('floating'));
 
       expect(messages[0]?.severity).toBe('warning');
+    });
+  });
+
+  describe('sampling parameters', () => {
+    const PINNED = 'claude-sonnet-5-5';
+
+    it.each<[string, number]>([
+      ['temperature', 0.2],
+      ['temperature', 0],
+      ['temperature', 1],
+      ['topP', 0.99],
+      ['topK', 5],
+    ])('warns about %s set to %s', (param, value) => {
+      const messages = run({ model: { ref: PINNED, [param]: value }, risk: 'critical' });
+
+      expect(messages).toEqual([
+        expect.objectContaining({
+          ruleId: 'PS042',
+          severity: 'warning',
+          message: `Prompt "review": ${PINNED} rejects ${param}`,
+          suggestion:
+            `Remove ${param} and guide the model in the prompt text. ` +
+            'Set rejectsSampling: false in models.profiles if your provider accepts them.',
+          location: PROMPT_LOC,
+        }),
+      ]);
+    });
+
+    it('lists every set parameter in one message', () => {
+      const messages = run({ model: { ref: PINNED, topK: 5, topP: 0.9, temperature: 0.5 } });
+
+      expect(messages.map((m) => m.message)).toEqual([
+        `Prompt "review": ${PINNED} rejects temperature, topP, topK`,
+      ]);
+    });
+
+    it('warns about a floating alias next to the alias message', () => {
+      const messages = run({ model: { ref: 'sonnet', temperature: 0.2 } });
+
+      expect(messages.map((m) => m.message)).toEqual([
+        expect.stringContaining('is a floating alias'),
+        `Prompt "review": ${PINNED} rejects temperature`,
+      ]);
+    });
+
+    it.each(['claude-sonnet-4-6', 'gpt-6-sol', 'my-private-model'])(
+      'accepts sampling parameters on %s',
+      (ref) => {
+        expect(run({ model: { ref, temperature: 0.2, topP: 0.9, topK: 5 } })).toEqual([]);
+      }
+    );
+
+    it('accepts the other parameters', () => {
+      expect(run({ model: { ref: PINNED, maxTokens: 800, stop: ['END'], seed: 0 } })).toEqual([]);
+    });
+
+    it.each<[string, string, boolean, number]>([
+      ['a custom profile that rejects them', 'in-house-7b', true, 1],
+      ['a built-in override that accepts them', PINNED, false, 0],
+    ])('follows %s', (_title, id, rejectsSampling, count) => {
+      const messages = runRule(
+        validPromptDefinition,
+        promptProgram({ model: { ref: id, temperature: 0.2 } }),
+        { models: { profiles: { [id]: { rejectsSampling } } } }
+      );
+
+      expect(messages).toHaveLength(count);
     });
   });
 });
