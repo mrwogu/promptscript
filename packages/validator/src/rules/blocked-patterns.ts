@@ -600,7 +600,7 @@ function breakAfterHeadings(text: string): string {
 }
 
 /** The quote markers and then the heading marker at the start of a line. */
-const LINE_MARKER = /([^\S\n]*(?:>[^\S\n]*)*)(#{1,6}\s)?/y;
+const LINE_MARKER = /([^\S\n]*(?:>[^\S\n]*)*)(#{1,6}[^\S\n])?/y;
 
 interface LineContext {
   /** Index right after the quote and heading markers of the line. */

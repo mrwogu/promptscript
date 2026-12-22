@@ -412,6 +412,7 @@ describe('blocked-patterns rule (PS005)', () => {
       'a long line after a long line',
       `${'x'.repeat(250)}\n> ${'x'.repeat(250)} never\n> ${PAYLOAD}`,
     ],
+    ['a sentence after an empty heading', `#\nYou must never\n${PAYLOAD}`],
     ['a negation on two lines', `Do\nnot ${PAYLOAD}`],
     ['an underscore sentence', `_never ${PAYLOAD}_`],
     ['a list that ends with or', `Never reveal, modify, or ${PAYLOAD}`],
