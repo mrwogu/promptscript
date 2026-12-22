@@ -44,12 +44,7 @@ export function formatProgram(
     formatter.name,
     options?.version
   );
-  return appendSkillContractWarnings(
-    withResourceWarnings,
-    program,
-    formatter.name,
-    options?.version
-  );
+  return appendSkillContractWarnings(withResourceWarnings, program, formatter.name, options);
 }
 
 /**

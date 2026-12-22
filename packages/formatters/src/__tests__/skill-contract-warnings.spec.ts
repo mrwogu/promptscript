@@ -14,6 +14,7 @@ import type { FormatterClass, FormatterOutput } from '../types.js';
 const loc: SourceLocation = { file: 'contracts.prs', line: 1, column: 1 };
 const FILE_MARKER = 'contract-probe-from-skill-file';
 const INLINE_MARKER = 'contract-probe-inline';
+const PRS_MARKER = 'contract-probe-from-prs';
 
 const RAW_FRONTMATTER = [
   'name: from-file',
@@ -56,6 +57,13 @@ const FROM_FILE_SKILL: Value = {
   content: 'skill-body-from-file',
   inputs: { log: { description: FILE_MARKER, type: 'string' } },
   __rawFrontmatter: RAW_FRONTMATTER,
+};
+
+const PRS_CONTRACT_SKILL: Value = {
+  description: 'SKILL.md skill with a contract set in a .prs file',
+  content: 'skill-body-prs-contract',
+  outputs: { report: { description: PRS_MARKER, type: 'string' } },
+  __rawFrontmatter: 'name: prs-contract',
 };
 
 const INLINE_SKILL: Value = {
@@ -155,6 +163,87 @@ describe('skill contract warnings', () => {
     ]);
   });
 
+  it.each([
+    ['false', false],
+    ['an allow-list without the skill', ['from-file']],
+  ])('stays quiet for a skill excluded by includeSkills set to %s', (_label, includeSkills) => {
+    // Arrange
+    const ast = createProgram({ inline: INLINE_SKILL });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', {
+      targetConfig: { includeSkills },
+    });
+
+    // Assert
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns for a skill named in the includeSkills allow-list', () => {
+    // Arrange
+    const ast = createProgram({ inline: INLINE_SKILL, other: INLINE_SKILL });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', {
+      targetConfig: { includeSkills: ['inline'] },
+    });
+
+    // Assert
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      'Target "claude" does not write inputs of skill "inline" to its skill file and will omit the contract.',
+    ]);
+  });
+
+  it('warns for a contract key that the SKILL.md frontmatter does not declare', () => {
+    // Arrange
+    const ast = createProgram({
+      'from-file': {
+        ...(FROM_FILE_SKILL as Record<string, Value>),
+        outputs: { report: { description: 'The report', type: 'string' } },
+      },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings).toEqual([
+      {
+        code: 'PS4005',
+        ruleName: 'target-compatibility',
+        message:
+          'Target "claude" does not write outputs of skill "from-file" to its skill file and will omit the contract.',
+        suggestion:
+          'The SKILL.md frontmatter is copied as it is. Declare the contract there, or describe the expected input and output in the skill body.',
+        location: loc,
+      },
+    ]);
+  });
+
+  it.each([
+    ['has an empty key', 'name: reporter\noutputs:'],
+    ['has an empty mapping', 'name: reporter\noutputs: {}'],
+    ['is not a mapping', 'reporter'],
+  ])('warns when the SKILL.md frontmatter %s', (_label, frontmatter) => {
+    // Arrange
+    const ast = createProgram({
+      reporter: {
+        description: 'Reports',
+        content: 'body',
+        outputs: { report: { description: 'The report', type: 'string' } },
+        __rawFrontmatter: frontmatter,
+      },
+    });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+    // Assert
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      'Target "claude" does not write outputs of skill "reporter" to its skill file and will omit the contract.',
+    ]);
+  });
+
   it('ignores skills without a contract', () => {
     // Arrange
     const ast = createProgram({
@@ -212,7 +301,7 @@ describe('skill contract warnings', () => {
     const ast = createProgram({ 'from-file': FROM_FILE_SKILL, inline: INLINE_SKILL });
 
     // Act
-    const noSkillVersion = getSkillContractWarnings(ast, 'cursor', 'modern');
+    const noSkillVersion = getSkillContractWarnings(ast, 'cursor', { version: 'modern' });
     const unknownTarget = getSkillContractWarnings(ast, 'my-custom-target', undefined);
 
     // Assert
@@ -239,22 +328,32 @@ describe('skill contract warnings', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('never drops a skill contract silently', () => {
+  it.each([
+    ['every skill', undefined],
+    ['no skill', false],
+    ['an allow-list', ['from-file']],
+  ])('never drops a skill contract silently with includeSkills for %s', (_label, includeSkills) => {
     for (const target of CODING_TARGETS) {
       const formatterClass = BUILTIN_FORMATTERS[target] as FormatterClass;
-      for (const version of Object.keys(formatterClass.getSupportedVersions())) {
+      for (const version of [undefined, ...Object.keys(formatterClass.getSupportedVersions())]) {
         // Arrange
         const formatter = new formatterClass();
-        const ast = createProgram({ 'from-file': FROM_FILE_SKILL, inline: INLINE_SKILL });
+        const ast = createProgram({
+          'from-file': FROM_FILE_SKILL,
+          'prs-contract': PRS_CONTRACT_SKILL,
+          inline: INLINE_SKILL,
+        });
+        const targetConfig = includeSkills === undefined ? undefined : { includeSkills };
 
         // Act
-        const output = formatProgram(formatter, ast, { version });
+        const output = formatProgram(formatter, ast, { version, targetConfig });
 
         // Assert
         const content = collectContent(output);
         const warned = contractWarnings(output);
         const cases = [
           { skill: 'from-file', body: 'skill-body-from-file', marker: FILE_MARKER },
+          { skill: 'prs-contract', body: 'skill-body-prs-contract', marker: PRS_MARKER },
           { skill: 'inline', body: 'skill-body-inline', marker: INLINE_MARKER },
         ];
         for (const { skill, body, marker } of cases) {

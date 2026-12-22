@@ -22,6 +22,18 @@ import { resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
 /**
+ * Return true when the `includeSkills` filter of the target allows the skill.
+ *
+ * @internal
+ */
+export function isSkillIncluded(name: string, options?: FormatOptions): boolean {
+  const includeSkills = options?.targetConfig?.includeSkills;
+  if (includeSkills === false) return false;
+  if (Array.isArray(includeSkills)) return includeSkills.includes(name);
+  return true;
+}
+
+/**
  * Abstract base formatter with common helper methods.
  * Extend this class to create new formatter implementations.
  */
@@ -913,10 +925,7 @@ export abstract class BaseFormatter implements Formatter {
    * Return true when the target configuration allows emitting the given skill.
    */
   protected shouldIncludeSkill(name: string, options?: FormatOptions): boolean {
-    const includeSkills = options?.targetConfig?.includeSkills;
-    if (includeSkills === false) return false;
-    if (Array.isArray(includeSkills)) return includeSkills.includes(name);
-    return true;
+    return isSkillIncluded(name, options);
   }
 
   /**

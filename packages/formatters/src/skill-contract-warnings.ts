@@ -7,7 +7,9 @@ import {
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
-import type { FormatterOutput, FormatterWarning } from './types.js';
+import { isMap, parseDocument } from 'yaml';
+import { isSkillIncluded } from './base-formatter.js';
+import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
 
 /**
  * Stable diagnostic code for skill contracts (`inputs` / `outputs`) that a
@@ -16,6 +18,8 @@ import type { FormatterOutput, FormatterWarning } from './types.js';
 const SKILL_CONTRACT_CODE = 'PS4005';
 
 const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
+
+type ContractKey = (typeof CONTRACT_KEYS)[number];
 
 /**
  * Targets whose SKILL.md writer keeps only an allow-list of frontmatter keys.
@@ -53,15 +57,38 @@ function skillEntries(
   return { location: block.loc, entries: block.content.properties };
 }
 
+/** Contract keys that the copied SKILL.md frontmatter does not declare. */
+function missingFromFrontmatter(
+  rawFrontmatter: string,
+  keys: readonly ContractKey[]
+): readonly ContractKey[] {
+  const document = parseDocument(rawFrontmatter);
+  return keys.filter((key) => {
+    const written = document.get(key);
+    return !isMap(written) || written.items.length === 0;
+  });
+}
+
+function suggestionFor(target: string, filtering: boolean, fromSkillFile: boolean): string {
+  if (filtering) {
+    return `${target} accepts only a fixed set of SKILL.md frontmatter keys. Describe the expected input and output in the skill body, or compile a target that keeps the contract.`;
+  }
+  if (fromSkillFile) {
+    return 'The SKILL.md frontmatter is copied as it is. Declare the contract there, or describe the expected input and output in the skill body.';
+  }
+  return 'The contract is written only for a skill that comes from a SKILL.md file. Move the skill into a SKILL.md file, or describe the expected input and output in the skill body.';
+}
+
 /**
  * Warn when a skill declares `inputs` or `outputs` but the target does not
  * write them to its skill file.
  *
  * A target writes the contract only for a skill that comes from a SKILL.md
- * file, because the frontmatter of that file is copied as it is. A skill
+ * file, because the frontmatter of that file is copied as it is. A contract
+ * that only a `.prs` file sets is not part of that frontmatter. A skill
  * defined in a `.prs` file has no frontmatter, so its skill file holds only
  * the fields the target generates. Targets that filter the frontmatter
- * (Factory) drop the contract in both cases.
+ * (Factory) drop the contract in all cases.
  *
  * Targets that emit no skill files at all are reported through the resource
  * warnings, so they are skipped here.
@@ -71,7 +98,7 @@ function skillEntries(
 export function getSkillContractWarnings(
   ast: Program,
   target: string,
-  version: string | undefined
+  options: FormatOptions | undefined
 ): FormatterWarning[] {
   if (!isKnownTarget(target) || isPromptTarget(target)) return [];
 
@@ -81,7 +108,7 @@ export function getSkillContractWarnings(
   const capability = TARGET_CAPABILITIES[target];
   if (capability.unsupportedBlocks.includes('skills')) return [];
   const resource = capability.resources.find((candidate) => candidate.kind === 'skills');
-  if (!resource?.versions.includes(resolveTargetVersion(capability, version))) {
+  if (!resource?.versions.includes(resolveTargetVersion(capability, options?.version))) {
     return [];
   }
 
@@ -89,21 +116,20 @@ export function getSkillContractWarnings(
   const warnings: FormatterWarning[] = [];
 
   for (const [name, skill] of Object.entries(skills.entries)) {
-    if (name.startsWith('__') || !isRecord(skill)) continue;
+    if (name.startsWith('__') || !isRecord(skill) || !isSkillIncluded(name, options)) continue;
 
-    const dropped = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
+    const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
+    const rawFrontmatter = skill['__rawFrontmatter'];
+    const fromSkillFile = typeof rawFrontmatter === 'string';
+    const dropped =
+      fromSkillFile && !filtering ? missingFromFrontmatter(rawFrontmatter, declared) : declared;
     if (dropped.length === 0) continue;
-
-    const fromSkillFile = typeof skill['__rawFrontmatter'] === 'string';
-    if (fromSkillFile && !filtering) continue;
 
     warnings.push({
       code: SKILL_CONTRACT_CODE,
       ruleName: 'target-compatibility',
       message: `Target "${target}" does not write ${dropped.join(' and ')} of skill "${name}" to its skill file and will omit the contract.`,
-      suggestion: filtering
-        ? `${target} accepts only a fixed set of SKILL.md frontmatter keys. Describe the expected input and output in the skill body, or compile a target that keeps the contract.`
-        : 'The contract is written only for a skill that comes from a SKILL.md file. Move the skill into a SKILL.md file, or describe the expected input and output in the skill body.',
+      suggestion: suggestionFor(target, filtering, fromSkillFile),
       location: skills.location,
     });
   }
@@ -116,9 +142,9 @@ export function appendSkillContractWarnings(
   output: FormatterOutput,
   ast: Program,
   target: string,
-  version: string | undefined
+  options: FormatOptions | undefined
 ): FormatterOutput {
-  const warnings = getSkillContractWarnings(ast, target, version);
+  const warnings = getSkillContractWarnings(ast, target, options);
   if (warnings.length === 0) return output;
   return {
     ...output,
