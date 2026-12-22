@@ -13,7 +13,9 @@ import { resolvePrettierOptions } from '../prettier/loader.js';
 import {
   buildCompilationDiff,
   createCompilationDiffErrorReport,
+  getOutdatedChanges,
   getPlannedContent,
+  type CompilationDiffReport,
 } from '../utils/diff-report.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
@@ -129,6 +131,22 @@ async function compareOutput(
   pager.write('');
 
   return true;
+}
+
+/**
+ * Fail the check for files that `prs diff` and `prs compile` treat as unchanged. Written to
+ * stderr, so the JSON report on stdout stays as it is.
+ */
+function reportMarkerDrift(paths: Set<string>): void {
+  if (paths.size === 0) return;
+  for (const path of paths) {
+    ConsoleOutput.error(`marker differs: ${path}`);
+  }
+  ConsoleOutput.error(
+    `${paths.size} file(s) differ in the marker or in marker-like text. Run prs compile. ` +
+      'If the file is still listed, delete it and compile again.'
+  );
+  process.exitCode = 1;
 }
 
 /**
@@ -299,8 +317,10 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       postFormat: config.formatting?.postFormat,
     });
 
-    if (isJsonFormat) {
-      const report = await buildCompilationDiff({
+    const check = options.check === true;
+    const markerDrift = new Set<string>();
+    const buildReport = (): Promise<CompilationDiffReport> =>
+      buildCompilationDiff({
         projectRoot,
         outputRoot,
         entryPath,
@@ -316,8 +336,15 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        onMarkerDrift: (path) => markerDrift.add(path),
       });
+
+    if (isJsonFormat) {
+      const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
+      if (!check) return;
+      if (getOutdatedChanges(report).length > 0) process.exitCode = 1;
+      reportMarkerDrift(markerDrift);
       return;
     }
 
@@ -336,13 +363,27 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       }
     }
 
-    if (!hasDiff) {
+    const outdated = check ? getOutdatedChanges(await buildReport()) : [];
+
+    if (!hasDiff && outdated.length === 0 && markerDrift.size === 0) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
 
     // Flush output through pager
     await pager.flush();
+
+    if (outdated.length > 0) {
+      for (const change of outdated) {
+        ConsoleOutput.muted(`${change.kind}: ${change.path}`);
+      }
+      const count = new Set(outdated.map((change) => change.path)).size;
+      ConsoleOutput.error(
+        `${count} generated file(s) out of date. Run prs compile to update them.`
+      );
+      process.exitCode = 1;
+    }
+    if (check) reportMarkerDrift(markerDrift);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isJsonFormat) {
