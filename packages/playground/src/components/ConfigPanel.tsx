@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react';
 import { TARGET_DEFINITIONS, resolveTargetVersion, type KnownTarget } from '@promptscript/core';
 import { usePlaygroundStore, type ConventionType } from '../store';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { TARGET_LABELS } from '../utils/target-labels';
 
 const XML_TARGETS = new Set<KnownTarget>(['github', 'claude', 'antigravity', 'opencode', 'gemini']);
 
@@ -204,7 +203,7 @@ export function ConfigPanel() {
                         onChange={(e) => setTargetEnabled(target, e.target.checked)}
                         className="w-4 h-4 rounded border-gray-600 bg-gray-700 text-indigo-500 focus:ring-indigo-500 focus:ring-offset-0"
                       />
-                      <span className="text-sm text-gray-200">{TARGET_LABELS[target]}</span>
+                      <span className="text-sm text-gray-200">{definition.displayName}</span>
                     </label>
 
                     {/* Version select */}
@@ -234,7 +233,7 @@ export function ConfigPanel() {
                       }
                       disabled={!settings.enabled || !supportsXml}
                       title={
-                        !supportsXml ? `${TARGET_LABELS[target]} only supports markdown` : undefined
+                        supportsXml ? undefined : `${definition.displayName} only supports markdown`
                       }
                       className="w-24 px-2 py-1 text-sm bg-gray-700 border border-gray-600 rounded text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-indigo-500"
                     >

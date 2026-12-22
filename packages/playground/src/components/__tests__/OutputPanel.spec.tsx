@@ -138,6 +138,14 @@ describe('OutputPanel target tabs', () => {
     expect(screen.getByRole('tab', { name: /Aider/ })).toBeInTheDocument();
   });
 
+  it('labels a tab with the catalog display name', () => {
+    arrange('claude', {});
+
+    render(<OutputPanel />);
+
+    expect(screen.getByRole('tab', { name: /Claude Code/ })).toBeInTheDocument();
+  });
+
   it('switches the active formatter when a tab is clicked', () => {
     arrange('aider');
     act(() => usePlaygroundStore.setState({ activeFormatter: 'claude' }));

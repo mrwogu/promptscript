@@ -9,52 +9,51 @@ import {
   type ReplacedOutput,
 } from '../store';
 import { TARGET_DEFINITIONS, type KnownTarget } from '@promptscript/core';
-import { TARGET_LABELS } from '../utils/target-labels';
 import type { CompileError, CompileWarning } from '@promptscript/browser-compiler';
 
-/** Tab labels and icons. A target without an entry shows its catalog name. */
-const TAB_DISPLAY: Partial<Record<KnownTarget, { label: string; icon: string }>> = {
-  github: { label: 'GitHub', icon: '🐙' },
-  claude: { label: 'Claude', icon: '🤖' },
-  cursor: { label: 'Cursor', icon: '↗' },
-  antigravity: { label: 'Antigravity', icon: '🚀' },
-  factory: { label: 'Factory', icon: '🏭' },
-  opencode: { label: 'OpenCode', icon: '💻' },
-  gemini: { label: 'Gemini', icon: '♊' },
-  windsurf: { label: 'Windsurf', icon: '🏄' },
-  cline: { label: 'Cline', icon: '⌨' },
-  roo: { label: 'Roo Code', icon: '🦘' },
-  codex: { label: 'Codex', icon: '📜' },
-  continue: { label: 'Continue', icon: '▶' },
-  augment: { label: 'Augment', icon: '➕' },
-  goose: { label: 'Goose', icon: '🪿' },
-  kilo: { label: 'Kilo Code', icon: '⚖' },
-  amp: { label: 'Amp', icon: '⚡' },
-  trae: { label: 'Trae', icon: '🌲' },
-  junie: { label: 'Junie', icon: '🌸' },
-  kiro: { label: 'Kiro CLI', icon: '🔮' },
-  cortex: { label: 'Cortex Code', icon: '🧠' },
-  crush: { label: 'Crush', icon: '💎' },
-  'command-code': { label: 'Command Code', icon: '⌘' },
-  kode: { label: 'Kode', icon: '🔷' },
-  mcpjam: { label: 'MCPJam', icon: '🎵' },
-  'mistral-vibe': { label: 'Mistral Vibe', icon: '🌊' },
-  mux: { label: 'Mux', icon: '🔀' },
-  openhands: { label: 'OpenHands', icon: '🤲' },
-  pi: { label: 'Pi', icon: '🥧' },
-  qoder: { label: 'Qoder', icon: '🔢' },
-  'qwen-code': { label: 'Qwen Code', icon: '🐦' },
-  zencoder: { label: 'Zencoder', icon: '🧘' },
-  neovate: { label: 'Neovate', icon: '✨' },
-  pochi: { label: 'Pochi', icon: '🐕' },
-  adal: { label: 'AdaL', icon: '🔬' },
-  iflow: { label: 'iFlow CLI', icon: '🌀' },
-  openclaw: { label: 'OpenClaw', icon: '🦀' },
-  codebuddy: { label: 'CodeBuddy', icon: '👥' },
-  hermes: { label: 'Hermes Agent', icon: 'H' },
-  'gitlab-duo': { label: 'GitLab Duo', icon: '🦊' },
-  bundle: { label: 'Bundle', icon: '📦' },
-  'prompt-text': { label: 'Prompt text', icon: '📝' },
+/** Tab icons. A target without an entry shows a bullet. */
+const TAB_ICONS: Partial<Record<KnownTarget, string>> = {
+  github: '🐙',
+  claude: '🤖',
+  cursor: '↗',
+  antigravity: '🚀',
+  factory: '🏭',
+  opencode: '💻',
+  gemini: '♊',
+  windsurf: '🏄',
+  cline: '⌨',
+  roo: '🦘',
+  codex: '📜',
+  continue: '▶',
+  augment: '➕',
+  goose: '🪿',
+  kilo: '⚖',
+  amp: '⚡',
+  trae: '🌲',
+  junie: '🌸',
+  kiro: '🔮',
+  cortex: '🧠',
+  crush: '💎',
+  'command-code': '⌘',
+  kode: '🔷',
+  mcpjam: '🎵',
+  'mistral-vibe': '🌊',
+  mux: '🔀',
+  openhands: '🤲',
+  pi: '🥧',
+  qoder: '🔢',
+  'qwen-code': '🐦',
+  zencoder: '🧘',
+  neovate: '✨',
+  pochi: '🐕',
+  adal: '🔬',
+  iflow: '🌀',
+  openclaw: '🦀',
+  codebuddy: '👥',
+  hermes: 'H',
+  'gitlab-duo': '🦊',
+  bundle: '📦',
+  'prompt-text': '📝',
 };
 
 const TAB_TARGETS = Object.keys(TARGET_DEFINITIONS) as KnownTarget[];
@@ -184,8 +183,9 @@ function ReplacedNote({ replaced }: Readonly<{ replaced: ReplacedOutput[] }>) {
     >
       {replaced.map(({ path, owner }) => (
         <div key={path}>
-          <code className="text-yellow-400">{path}</code> is written by {TARGET_LABELS[owner]} with
-          different content, so the version of this target is not in the output.
+          <code className="text-yellow-400">{path}</code> is written by{' '}
+          {TARGET_DEFINITIONS[owner].displayName} with different content, so the version of this
+          target is not in the output.
         </div>
       ))}
       <div className="text-gray-500">See the PS4001 warnings.</div>
@@ -365,7 +365,6 @@ export function OutputPanel() {
       >
         {TAB_TARGETS.filter((name) => enabledTargets.includes(name)).map((name) => {
           const isActive = activeFormatter === name;
-          const display = TAB_DISPLAY[name];
 
           return (
             <button
@@ -377,8 +376,8 @@ export function OutputPanel() {
                 isActive ? 'tab-active text-white' : 'tab-inactive text-gray-400'
               }`}
             >
-              <span>{display?.icon ?? '•'}</span>
-              <span>{display?.label ?? TARGET_LABELS[name]}</span>
+              <span>{TAB_ICONS[name] ?? '•'}</span>
+              <span>{TARGET_DEFINITIONS[name].displayName}</span>
             </button>
           );
         })}
