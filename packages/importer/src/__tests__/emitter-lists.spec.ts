@@ -202,6 +202,16 @@ const CASES: [string, string, string[]][] = [
     ],
   ],
   [
+    'a fence that starts left of the item text',
+    '1. a\n  ```yaml\n  on:\n    push:\n  ```\n2. b',
+    ['1. a\n     ```yaml\n     on:\n       push:\n     ```', '2. b'],
+  ],
+  [
+    'a fence that starts left of the text of a wide marker',
+    '10. a\n  ```yaml\n  on:\n    push:\n      branches: x\n  ```',
+    ['10. a\n      ```yaml\n      on:\n        push:\n          branches: x\n      ```'],
+  ],
+  [
     'a fence of the outer item after two levels',
     '- a\n  - b\n    - c\n\n    ```sh\n    x\n    y\n    ```\n- d',
     ['a\n  - b\n    - c\n\n    ```sh\n    x\n    y\n    ```', 'd'],

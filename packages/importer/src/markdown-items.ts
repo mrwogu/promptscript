@@ -32,6 +32,8 @@ interface OpenItem {
   open: boolean;
   /** Whether the last line belongs to an indented code block. */
   code: boolean;
+  /** Columns to remove from the lines of a fence. A fence can start left of the item text. */
+  fenceColumn: number;
 }
 
 interface SplitState {
@@ -114,10 +116,12 @@ function withBreak(line: SourceLine, text: string): string {
 function startParagraph(line: SourceLine): OpenItem {
   // After a blank line, four spaces make a code block. Its indent is part of it.
   const code = line.indent >= CODE_INDENT;
+  const column = code ? line.indent - CODE_INDENT : line.indent;
   return {
     lines: [code ? line.raw : withBreak(line, line.text)],
     bullet: null,
-    column: code ? line.indent - CODE_INDENT : line.indent,
+    column,
+    fenceColumn: column,
     pad: '  ',
     open: !code && acceptsText(line, line.text),
     code,
@@ -129,11 +133,13 @@ function startBullet(line: SourceLine, bullet: RegExpExecArray): OpenItem {
   const ordered = /\d/.test(marker);
   // With more than four spaces, the text is a code block behind the marker.
   const code = space.length > CODE_INDENT;
+  const column = line.indent + marker.length + (code ? 1 : space.length);
   const text = withBreak(line, code ? `${' '.repeat(space.length - 1)}${rest}` : rest);
   return {
     lines: [ordered ? `${marker} ${text}` : text],
     bullet: line.indent,
-    column: line.indent + marker.length + (code ? 1 : space.length),
+    column,
+    fenceColumn: column,
     pad: ' '.repeat(ordered ? marker.length + 3 : 2),
     open: !code && acceptsText(line, rest),
     code,
@@ -198,6 +204,7 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
     for (let count = 0; count < blanks; count++) item.lines.push('');
     item.lines.push(isCode ? codeLine(line.source, item.column) : rel);
   }
+  item.fenceColumn = joins ? item.column : Math.min(line.indent, item.column);
   item.code = isCode;
   item.open = !isCode && acceptsText(line, line.text);
 }
@@ -205,7 +212,7 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
 function addLine(state: SplitState, line: SourceLine): void {
   const item = state.current;
   if (line.verbatim && item) {
-    const code = stripColumns(line.source, item.column);
+    const code = stripColumns(line.source, item.fenceColumn);
     item.lines.push(line.text === '' ? '' : code);
     item.open = false;
     return;
