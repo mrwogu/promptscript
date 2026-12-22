@@ -33,8 +33,8 @@ describe('writing over a text value', () => {
     const { entry, result } = await resolveProject(`${TEXT}\n@extend ${extension}`);
 
     expect(result.errors).toEqual([]);
-    expect(result.ast?.blocks[0]?.content).toMatchObject({
-      properties: { a: { loc: { file: entry, line: 4 } } },
+    expect(result).toMatchObject({
+      ast: { blocks: [{ content: { properties: { a: { loc: { file: entry, line: 4 } } } } }] },
     });
   });
 

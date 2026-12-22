@@ -830,8 +830,10 @@ ${extension}`,
       const result = await resolver.resolve('project.prs');
 
       expect(result.errors).toEqual([]);
-      expect(result.ast?.blocks[0]?.content).toMatchObject({
-        properties: { a: { loc: { file: 'project.prs', line: 4 } } },
+      expect(result).toMatchObject({
+        ast: {
+          blocks: [{ content: { properties: { a: { loc: { file: 'project.prs', line: 4 } } } } }],
+        },
       });
     });
 
@@ -854,8 +856,8 @@ ${extension}`,
       const result = await resolver.resolve('project.prs');
 
       expect(result.errors).toEqual([]);
-      expect(result.ast?.blocks[0]?.content).toMatchObject({
-        properties: { a: { value: 'new', loc: { line: 7 } } },
+      expect(result).toMatchObject({
+        ast: { blocks: [{ content: { properties: { a: { value: 'new', loc: { line: 7 } } } } }] },
       });
     });
 
@@ -899,8 +901,12 @@ ${statement}`,
       const result = await resolver.resolve('project.prs');
 
       expect(result.errors).toEqual([]);
-      expect(result.ast?.blocks[0]?.content).toMatchObject({
-        properties: { a: { type: 'TypeExpression', loc: { line: 5 } } },
+      expect(result).toMatchObject({
+        ast: {
+          blocks: [
+            { content: { properties: { a: { type: 'TypeExpression', loc: { line: 5 } } } } },
+          ],
+        },
       });
     });
 
