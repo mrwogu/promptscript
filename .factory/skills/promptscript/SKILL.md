@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-11-03T15:58:24.434Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-22T14:20:55.774Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -1219,6 +1219,7 @@ prs pull                    # Update registry
 prs diff --target claude    # Show compilation diff
 prs diff --all --format json # Machine-readable diff report for CI
 prs diff --format json --include-content # Include generated content in the report
+prs diff --check            # Exit 1 if a generated file is out of date (CI)
 prs lock                    # Generate/update promptscript.lock
 prs lock --dry-run          # Preview lockfile changes
 prs update                  # Re-resolve all remote imports to latest
