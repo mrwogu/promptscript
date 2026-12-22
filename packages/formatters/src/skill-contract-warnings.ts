@@ -109,6 +109,13 @@ function missingFromFrontmatter(
   });
 }
 
+function droppedContract(skill: Record<string, Value>, filtering: boolean): readonly string[] {
+  const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
+  const rawFrontmatter = skill['__rawFrontmatter'];
+  if (filtering || typeof rawFrontmatter !== 'string') return declared;
+  return missingFromFrontmatter(rawFrontmatter, skill, declared);
+}
+
 function suggestionFor(target: string, filtering: boolean, fromSkillFile: boolean): string {
   if (filtering) {
     return `${target} accepts only a fixed set of SKILL.md frontmatter keys. Describe the expected input and output in the skill body, or compile a target that keeps the contract.`;
@@ -160,13 +167,7 @@ export function getSkillContractWarnings(
     if (COMPILER_METADATA_KEYS.has(name) || !isRecord(skill)) continue;
     if (!writesSkillName(target, name) || !isSkillIncluded(name, options)) continue;
 
-    const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
-    const rawFrontmatter = skill['__rawFrontmatter'];
-    const fromSkillFile = typeof rawFrontmatter === 'string';
-    const dropped: readonly string[] =
-      fromSkillFile && !filtering
-        ? missingFromFrontmatter(rawFrontmatter, skill, declared)
-        : declared;
+    const dropped = droppedContract(skill, filtering);
     if (dropped.length === 0) continue;
     const lost = dropped.some((part) => part.includes('.'))
       ? 'that part of the contract'
@@ -176,7 +177,7 @@ export function getSkillContractWarnings(
       code: SKILL_CONTRACT_CODE,
       ruleName: 'target-compatibility',
       message: `Target "${target}" does not write ${dropped.join(' and ')} of skill "${name}" to its skill file and will omit ${lost}.`,
-      suggestion: suggestionFor(target, filtering, fromSkillFile),
+      suggestion: suggestionFor(target, filtering, typeof skill['__rawFrontmatter'] === 'string'),
       location: skills.location,
     });
   }
