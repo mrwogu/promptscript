@@ -937,7 +937,7 @@ prs serve
 # Custom port
 prs serve --port 8080
 
-# Expose on all interfaces (e.g. Docker, remote access)
+# Expose on all interfaces (e.g. inside Docker). No authentication, see Security
 prs serve --host 0.0.0.0
 
 # Read-only mode (safe for shared environments)
@@ -969,7 +969,13 @@ All compilation happens locally in your browser - no data is sent to any externa
 :::
 
 :::note[Security]
-The server only accepts requests from `https://getpromptscript.dev` by default (CORS). Use `--cors-origin` to allow other origins. Use `--read-only` to prevent file modifications. The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+The server has no authentication. Anyone who can connect to it can read your source files, and change them unless you pass `--read-only`. A `--host` other than a loopback address prints a warning.
+
+**CORS** limits browsers only. By default web pages from `https://getpromptscript.dev` can call the API. `--cors-origin` allows another origin instead. `--cors-origin '*'` lets every web page you open call the API, and turns off the WebSocket origin check. Clients that send no `Origin` header, such as `curl`, are always accepted.
+
+**Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
+
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
 :::
 
 ---
@@ -1127,6 +1133,9 @@ prs registry publish --force
 
 The registry path must be the root of its Git repository. Dry runs do not modify the manifest
 or Git working tree.
+
+On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
+`git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
 
 #### prs registry list
 
@@ -2111,6 +2120,9 @@ prs vendor sync
 ```
 
 Sync fails if any locked commit cannot be downloaded. After syncing, compilation uses the vendored files and makes no network requests for locked remote imports.
+
+A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
+absolute path, so the vendored copy is only used where that same URL is configured.
 
 Tracked symbolic links must resolve to tracked regular files inside the same repository and outside retained Git metadata. Broken, external, directory, and retargeted symbolic links fail verification.
 

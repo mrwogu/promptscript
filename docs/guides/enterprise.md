@@ -790,7 +790,7 @@ registries:
 
 Registry aliases do not carry credentials. For SSO-gated repositories, configure authentication
 under `registry.git.auth` for the default registry, or expose the host credential through the Git
-credential helper. Store service account tokens or deploy keys in a secrets manager.
+credential helper. For SSH alias URLs, load the key into `ssh-agent` or set it in `~/.ssh/config`. Store service account tokens or deploy keys in a secrets manager.
 
 ### Vendor Mode for Air-Gapped Environments
 
