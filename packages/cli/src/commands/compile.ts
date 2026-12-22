@@ -455,16 +455,11 @@ async function writeOutputs(
       resource: skillResources.has(output.path),
     });
 
-  const isOwned = await createOwnershipCheck(
-    outputs,
-    options.output ?? process.cwd(),
-    ownership.manifest
-  );
-
   // Pre-flight: a target `output` comes from the config file, so a checked-in
   // path may point anywhere the user can write. Reject the whole run before
   // writing anything rather than planting files outside the output directory.
   const outputRoot = options.output ?? process.cwd();
+  const isOwned = await createOwnershipCheck(outputs, outputRoot, ownership.manifest);
   const escaping = plannedOutputs
     .flatMap((output) => [
       validateOutputPath(output.path, outputRoot),

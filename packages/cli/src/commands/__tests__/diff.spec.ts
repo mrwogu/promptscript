@@ -1479,6 +1479,17 @@ command = "echo old # promptscript-generated:owned"
       }
     );
 
+    it('should leave the exit code unset for a clean JSON report', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      arrange('new content\n');
+
+      await diffCommand({ format: 'json', check: true });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(ConsoleOutput.error).not.toHaveBeenCalledWith(forceHint);
+      log.mockRestore();
+    });
+
     it('should not give the --force hint for a generated file', async () => {
       arrange(page(marker(OLD)), undefined, page(marker(NEW), 'More.\n'));
 
