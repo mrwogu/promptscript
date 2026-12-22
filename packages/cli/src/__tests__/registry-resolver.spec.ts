@@ -31,9 +31,9 @@ const {
 }));
 
 // Mock the resolver module - this gets hoisted
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
-  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   getCacheKey: (url: string, ref: string) => `${url.replace(/[^a-z0-9]/gi, '-')}-${ref}`,
   isSemverRange: (value: string) => value.startsWith('^'),
   isRealPathInside: mockIsRealPathInside,

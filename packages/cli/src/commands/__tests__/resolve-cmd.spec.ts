@@ -58,8 +58,8 @@ vi.mock('../../config/loader.js', () => ({
   findConfigFile: mockFindConfigFile,
 }));
 
-vi.mock('@promptscript/resolver', () => ({
-  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   FileLoader: class {
     resolveRef(reference: { raw: string; version?: string }): string {
       if (reference.raw.startsWith('@')) {
@@ -233,6 +233,26 @@ describe('resolveCommand', () => {
 
     expect(ConsoleOutput.error).toHaveBeenCalledWith(expect.stringContaining('Resolution failed'));
     expect(process.exitCode).toBe(1);
+  });
+
+  it('keeps URL credentials out of the JSON output', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'http://bot:pwsecret@host.example/org/r' },
+    });
+    mockExpandAlias.mockReturnValue({
+      repoUrl: 'http://bot:pwsecret@host.example/org/r',
+      path: 'security',
+      version: '',
+    });
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await resolveCommand('@company/security', { format: 'json' });
+
+    const output = JSON.parse(consoleSpy.mock.calls[0]?.[0] as string) as Record<string, unknown>;
+    expect(output['repoUrl']).toBe('http://host.example/org/r');
+    consoleSpy.mockRestore();
   });
 
   it('should handle resolution exceptions in JSON format', async () => {

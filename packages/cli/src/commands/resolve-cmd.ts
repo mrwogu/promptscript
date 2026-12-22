@@ -105,7 +105,8 @@ function parseImportReference(importPath: string): PathReference {
 
 function printResolution(info: ResolutionInfo, format: string): void {
   if (format === 'json') {
-    console.log(JSON.stringify({ success: true, ...info }, null, 2));
+    const repoUrl = info.repoUrl && redactUrl(info.repoUrl);
+    console.log(JSON.stringify({ success: true, ...info, repoUrl }, null, 2));
     return;
   }
 

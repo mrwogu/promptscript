@@ -125,8 +125,8 @@ vi.mock('node:fs/promises', () => ({
   rm: mockRm,
 }));
 
-vi.mock('@promptscript/resolver', () => ({
-  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   GitRegistry: class {
     constructor(options: unknown) {
       mockRegistryOptions(options);

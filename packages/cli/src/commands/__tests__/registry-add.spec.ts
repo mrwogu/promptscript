@@ -28,8 +28,8 @@ vi.mock('../../config/user-config.js', () => ({
   USER_CONFIG_PATH: '/home/user/.promptscript/config.yaml',
 }));
 
-vi.mock('@promptscript/resolver', () => ({
-  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   validateAlias: (alias: string) => /^@[a-z0-9][a-z0-9-]*$/.test(alias),
 }));
 

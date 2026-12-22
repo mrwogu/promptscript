@@ -197,8 +197,8 @@ vi.mock('yaml', () => ({
   stringify: (o: unknown) => JSON.stringify(o),
 }));
 
-vi.mock('@promptscript/resolver', () => ({
-  redactUrl: (text: string) => text.replace(/\/\/[^/?#\s]*@/g, '//'),
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   validateRemoteAccess: mockValidateRemoteAccess,
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,
