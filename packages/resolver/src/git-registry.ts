@@ -1047,19 +1047,23 @@ export class GitRegistry implements Registry {
    */
   private tokenConfig(token: string): Record<string, string> {
     const header = `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
-    const url = `http.${this.url}`;
-    const entries = [
+    // Git requests the transport URL, which can lack the ".git" of the normalized
+    // one. A plain http URL that normalizes to https keeps getting no header.
+    const urls = /^https:\/\//i.test(this.transportUrl)
+      ? new Set([this.url, this.transportUrl])
+      : [this.url];
+    const entries = [...urls].flatMap((url): [string, string][] => [
       // The empty value drops the headers of the user's config for this URL, so
       // that only one Authorization header is sent.
-      [`${url}.extraHeader`, ''],
-      [`${url}.extraHeader`, header],
-      [`${url}.followRedirects`, 'false'],
-    ];
+      [`http.${url}.extraHeader`, ''],
+      [`http.${url}.extraHeader`, header],
+      [`http.${url}.followRedirects`, 'false'],
+    ]);
     const config: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
-    entries.forEach(([key, value], index) => {
-      config[`GIT_CONFIG_KEY_${index}`] = key!;
-      config[`GIT_CONFIG_VALUE_${index}`] = value!;
-    });
+    for (const [index, [key, value]] of entries.entries()) {
+      config[`GIT_CONFIG_KEY_${index}`] = key;
+      config[`GIT_CONFIG_VALUE_${index}`] = value;
+    }
     return config;
   }
 

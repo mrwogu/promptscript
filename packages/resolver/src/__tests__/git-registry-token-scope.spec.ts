@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { SimpleGit } from 'simple-git';
 import { GitRegistry } from '../git-registry.js';
 
 const TOKEN = 'dummy-token';
@@ -180,5 +181,34 @@ describe('GitRegistry token scope', () => {
 
     expect(error?.message).toContain(`${primaryUrl}/repo.git answers with a redirect`);
     expect(error?.message).not.toContain('dummy-secret');
+  });
+
+  /** The `http.extraHeader` Git itself picks for a request to `requestUrl`. */
+  const headerFor = async (registryUrl: string, requestUrl: string): Promise<string> => {
+    const git = (registry(registryUrl) as unknown as { createGit(): SimpleGit }).createGit();
+    try {
+      return (await git.raw(['config', '--get-urlmatch', 'http.extraHeader', requestUrl])).trim();
+    } catch {
+      return '';
+    }
+  };
+
+  it.each([
+    ['https://git.example/org/repo', 'https://git.example/org/repo/info/refs'],
+    ['https://git.example/org/repo', 'https://git.example/org/repo.git/info/refs'],
+    ['https://git.example/org/repo.git', 'https://git.example/org/repo.git/info/refs'],
+    ['https://git.example/group/sub/repo', 'https://git.example/group/sub/repo/info/refs'],
+    ['git@git.example:org/repo', 'https://git.example/org/repo.git/info/refs'],
+  ])('sets the header of %s for %s', async (registryUrl, requestUrl) => {
+    await expect(headerFor(registryUrl, requestUrl)).resolves.toBe(HEADER);
+  });
+
+  it.each([
+    ['https://git.example/org/repo', 'https://git.example/org/repository/info/refs'],
+    ['https://git.example/org/repo', 'https://git.example/org/info/refs'],
+    ['https://git.example/org/repo', 'https://other.example/org/repo/info/refs'],
+    ['http://git.example/org/repo', 'http://git.example/org/repo/info/refs'],
+  ])('does not set the header of %s for %s', async (registryUrl, requestUrl) => {
+    await expect(headerFor(registryUrl, requestUrl)).resolves.toBe('');
   });
 });
