@@ -133,6 +133,22 @@ describe('fixSyntaxVersion', () => {
   ])('should reject malformed or mismatched syntax fields: %s', (content) => {
     expect(fixSyntaxVersion(content, '1.0.0', '1.1.0')).toBeNull();
   });
+
+  it('should not read triple quotes inside a long fence as a delimiter', () => {
+    const fence = '""""';
+    const content = `@meta {
+  id: "t"
+  note: ${fence}
+  one ${'"'.repeat(3)} } syntax: "1.0.0"
+  ${fence}
+  syntax: "1.0.0"
+}
+`;
+
+    const result = fixSyntaxVersion(content, '1.0.0', '1.7.0');
+
+    expect(result).toBe(content.replace('  syntax: "1.0.0"\n}', '  syntax: "1.7.0"\n}'));
+  });
 });
 
 describe('discoverPrsFiles', () => {

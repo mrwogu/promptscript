@@ -8,6 +8,7 @@ import {
   statSync,
 } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
+import { SYNTAX_FEATURES } from '@promptscript/core';
 import { parseCanonical, printProgram } from '@promptscript/parser';
 import type { FmtOptions } from '../types.js';
 import { ConsoleOutput } from '../output/console.js';
@@ -22,11 +23,15 @@ const POSITION_KEYS = new Set(['loc', 'titleLoc', 'sectionLoc', 'location']);
 /**
  * The program as JSON without source positions. Syntax feature usages are reduced to the
  * set of feature names: a rewrite may change how often a feature occurs, but not which ones.
+ * The long text fence is left out, because it is only spelling and the printer drops it
+ * from text that fits in `"""`.
  */
 function programKey(program: unknown): string {
   return JSON.stringify(program, (key, value: unknown) => {
     if (key === 'syntaxFeatures' && Array.isArray(value)) {
-      const names = value.map((usage: { feature?: unknown }) => usage.feature);
+      const names = value
+        .map((usage: { feature?: unknown }) => usage.feature)
+        .filter((name) => name !== SYNTAX_FEATURES.LONG_TEXT_FENCE);
       return [...new Set(names)].sort((a, b) => String(a).localeCompare(String(b)));
     }
     const isPosition = typeof value === 'object' && value !== null && 'line' in value;

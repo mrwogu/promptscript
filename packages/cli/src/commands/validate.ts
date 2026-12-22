@@ -18,7 +18,7 @@ import {
   type ValidateLocationV1,
   type ValidateReportV1,
 } from '@promptscript/core';
-import { parse } from '@promptscript/parser';
+import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
 import { parse as parseYaml } from 'yaml';
 
@@ -198,10 +198,12 @@ export function fixSyntaxVersion(
 ): string | null {
   if (compareVersions(targetVersion, currentVersion) <= 0) return null;
 
-  const metaStart = metaOffset ?? content.indexOf('@meta');
-  if (metaStart < 0 || !content.startsWith('@meta', metaStart)) return null;
+  // Same offsets as `content`, so this scan only has to know `"""`.
+  const scan = maskLongFences(content);
+  const metaStart = metaOffset ?? scan.indexOf('@meta');
+  if (metaStart < 0 || !scan.startsWith('@meta', metaStart)) return null;
 
-  const braceStart = findMetaBrace(content, metaStart);
+  const braceStart = findMetaBrace(scan, metaStart);
   if (braceStart === -1) return null;
 
   let depth = 1;
@@ -209,29 +211,29 @@ export function fixSyntaxVersion(
   let inTextBlock = false;
   let inComment = false;
 
-  for (let index = braceStart + 1; index < content.length && depth > 0; index++) {
-    const ch = content[index];
+  for (let index = braceStart + 1; index < scan.length && depth > 0; index++) {
+    const ch = scan[index];
 
     if (inComment) {
       if (ch === '\n' || ch === '\r') inComment = false;
       continue;
     }
     if (inTextBlock) {
-      if (content.startsWith('"""', index)) {
+      if (scan.startsWith('"""', index)) {
         inTextBlock = false;
         index += 2;
       }
       continue;
     }
     if (inString) {
-      if (ch === '"' && !isEscaped(content, index)) inString = false;
+      if (ch === '"' && !isEscaped(scan, index)) inString = false;
       continue;
     }
     if (ch === '#') {
       inComment = true;
       continue;
     }
-    if (content.startsWith('"""', index)) {
+    if (scan.startsWith('"""', index)) {
       inTextBlock = true;
       index += 2;
       continue;
@@ -248,10 +250,10 @@ export function fixSyntaxVersion(
       depth--;
       continue;
     }
-    if (depth !== 1 || !content.startsWith('syntax', index)) continue;
+    if (depth !== 1 || !scan.startsWith('syntax', index)) continue;
 
-    const previous = content[index - 1];
-    const next = content[index + 'syntax'.length];
+    const previous = scan[index - 1];
+    const next = scan[index + 'syntax'.length];
     if (
       (previous !== undefined && /[\w-]/.test(previous)) ||
       (next !== undefined && /[\w-]/.test(next))
@@ -260,13 +262,13 @@ export function fixSyntaxVersion(
     }
 
     let valueStart = index + 'syntax'.length;
-    while (/\s/.test(content[valueStart] ?? '')) valueStart++;
-    if (content[valueStart] !== ':') continue;
+    while (/\s/.test(scan[valueStart] ?? '')) valueStart++;
+    if (scan[valueStart] !== ':') continue;
     valueStart++;
-    while (/\s/.test(content[valueStart] ?? '')) valueStart++;
-    if (content[valueStart] !== '"') continue;
+    while (/\s/.test(scan[valueStart] ?? '')) valueStart++;
+    if (scan[valueStart] !== '"') continue;
 
-    const valueEnd = content.indexOf('"', valueStart + 1);
+    const valueEnd = scan.indexOf('"', valueStart + 1);
     if (valueEnd === -1 || content.slice(valueStart + 1, valueEnd) !== currentVersion) {
       continue;
     }
