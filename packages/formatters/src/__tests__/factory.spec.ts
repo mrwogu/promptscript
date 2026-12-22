@@ -469,22 +469,21 @@ describe('FactoryFormatter', () => {
       expect(standardsFile?.content).toContain('## Nested');
     });
 
-    it('should dedent indented free-form text standards in monolith mode', () => {
-      // Triple-quoted text keeps authoring indentation after the trimmed first line
+    it('should keep the nesting of free-form text standards in monolith mode', () => {
+      // The parser removes the common indentation of triple-quoted text
       const ast = createTextStandardsProgram(
-        '\n  - Strict mode enabled\n  - No any type\n  - Never log secrets\n  '
+        '- Strict mode enabled\n  - No any type\n  - Never log secrets'
       );
 
       const result = formatter.format(ast, { version: 'simple' });
 
       expect(result.content).toContain(
-        '## Conventions & Patterns\n\n- Strict mode enabled\n- No any type\n- Never log secrets'
+        '## Conventions & Patterns\n\n- Strict mode enabled\n  - No any type\n  - Never log secrets'
       );
-      expect(result.content).not.toContain('  - No any type');
     });
 
-    it('should dedent and downgrade headings in free-form text standards in split mode', () => {
-      const ast = createTextStandardsProgram('\n  # Security\n\n  - Validate all inputs\n  ');
+    it('should downgrade headings in free-form text standards in split mode', () => {
+      const ast = createTextStandardsProgram('# Security\n\n- Validate all inputs');
 
       const result = formatter.format(ast, {
         version: 'multifile',

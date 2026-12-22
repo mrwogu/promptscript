@@ -749,7 +749,7 @@ export class CursorFormatter extends BaseFormatter {
     const identity = this.findBlock(ast, 'identity');
     const projectTitle = resolveSourceSectionTitle(ast, 'project');
     if (identity) {
-      const fullText = this.dedent(this.extractText(identity.content));
+      const fullText = this.extractText(identity.content);
       if (fullText && projectTitle) {
         return `${resolveSectionTitle(ast, 'project')}:
 ${fullText}`;
@@ -766,7 +766,7 @@ ${fullText}`;
       const context = this.findBlock(ast, 'context');
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        const text = this.dedent(this.extractText(context.content).trim());
+        const text = this.extractText(context.content);
         if (text) {
           return projectTitle ? `${resolveSectionTitle(ast, 'project')}:\n${text}` : text;
         }
@@ -1235,10 +1235,10 @@ ${body}`;
       }
       parts.push('');
       parts.push('**Input:**');
-      parts.push(this.renderCodeFence(this.dedent(example.input)));
+      parts.push(this.renderCodeFence(example.input.trim()));
       parts.push('');
       parts.push('**Output:**');
-      parts.push(this.renderCodeFence(this.dedent(example.output)));
+      parts.push(this.renderCodeFence(example.output.trim()));
     }
 
     return parts.join('\n');

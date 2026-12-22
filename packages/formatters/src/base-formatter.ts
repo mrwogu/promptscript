@@ -107,8 +107,9 @@ export abstract class BaseFormatter implements Formatter {
 
   /**
    * Replace text block values (`key: """..."""`) in data blocks with their
-   * dedented text, so no section ever prints the AST node. Blocks such as
-   * `@shortcuts` are left alone, because there a text block can mean a command.
+   * text, so no section ever prints the AST node. Blocks such as `@shortcuts`
+   * are left alone, because there a text block can mean a command. The parser
+   * already removed the common indentation, so what is left has a meaning.
    */
   protected resolveTextValues(ast: Program): Program {
     const blocks = ast.blocks.map((block): Block => {
@@ -126,7 +127,7 @@ export abstract class BaseFormatter implements Formatter {
     if (Array.isArray(value)) return value.map((item) => this.plainValue(item));
     if (value === null || typeof value !== 'object') return value;
     if (value.type === 'TextContent' && typeof value.value === 'string') {
-      return this.dedent(value.value);
+      return value.value.trim();
     }
     if (value.type === 'TypeExpression' || value.type === 'TemplateExpression') return value;
     const entries = Object.entries(value as Record<string, Value>);
@@ -168,7 +169,7 @@ export abstract class BaseFormatter implements Formatter {
   protected standardsText(ast: Program, headingLevel = 3): string {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return '';
-    const text = this.dedent(this.extractText(standards.content));
+    const text = this.extractText(standards.content);
     const shifted = this.shiftHeadingsToMinLevel(text, headingLevel);
     return this.normalizeMarkdownForPrettier(shifted).trim();
   }
@@ -1368,11 +1369,11 @@ export abstract class BaseFormatter implements Formatter {
       parts.push('');
       parts.push('**Input:**');
       parts.push('');
-      parts.push(this.renderCodeFence(this.dedent(example.input)));
+      parts.push(this.renderCodeFence(example.input.trim()));
       parts.push('');
       parts.push('**Output:**');
       parts.push('');
-      parts.push(this.renderCodeFence(this.dedent(example.output)));
+      parts.push(this.renderCodeFence(example.output.trim()));
     }
 
     const content = parts.join('\n');
@@ -1665,11 +1666,11 @@ export abstract class BaseFormatter implements Formatter {
         lines.push('');
         lines.push('**Input:**');
         lines.push('');
-        lines.push(this.renderCodeFence(this.dedent(example.input)));
+        lines.push(this.renderCodeFence(example.input.trim()));
         lines.push('');
         lines.push('**Output:**');
         lines.push('');
-        lines.push(this.renderCodeFence(this.dedent(example.output)));
+        lines.push(this.renderCodeFence(example.output.trim()));
       }
     }
 

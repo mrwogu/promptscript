@@ -8,11 +8,14 @@ import { createAstBuilders } from './ast-builders.js';
 const { createBlock, createLoc, createProgram } = createAstBuilders('/leaked/path.prs');
 const loc = createLoc(1);
 
-/** A text value, as the parser builds it (`"""..."""`), or the same text as a string. */
+/**
+ * A text value, as the parser builds it (`"""..."""`), or the same text as a string. The
+ * parser removes the common indentation, so an indented line is meant to be indented.
+ */
 type Wrap = (value: string) => Value;
 
-const asTextBlock: Wrap = (value) => ({ type: 'TextContent', value: `\n    ${value}\n  `, loc });
-const asString: Wrap = (value) => value.replaceAll('\n    ', '\n');
+const asTextBlock: Wrap = (value) => ({ type: 'TextContent', value, loc });
+const asString: Wrap = (value) => value;
 
 const object = (properties: Record<string, Value>): BlockContent => ({
   type: 'ObjectContent',
@@ -21,7 +24,8 @@ const object = (properties: Record<string, Value>): BlockContent => ({
 });
 
 function buildProgram(t: Wrap): Program {
-  const lines = (name: string): Value => t(`${name} first\n    ${name} second`);
+  const lines = (name: string): Value =>
+    t(`${name} first\n    ${name} second\n      ${name} third`);
   return createProgram([
     createBlock(
       'context',
@@ -101,6 +105,7 @@ describe('text block values', () => {
     (name) => {
       const output = render(name, buildProgram(asTextBlock), { version: 'simple' });
 
+      expect(output).toMatch(/^( *)- .*CODE_FIELD first\n\1 {6}CODE_FIELD second\n/m);
       for (const marker of [
         'CODE_FIELD first',
         'CODE_FIELD second',
