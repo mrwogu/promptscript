@@ -35,6 +35,12 @@ export interface ImportCommandOptions {
   force?: boolean;
 }
 
+function printWarnings(warnings: string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warning(warning);
+  }
+}
+
 async function importDirectoryCommand(
   dirPath: string,
   options: ImportCommandOptions
@@ -42,9 +48,7 @@ async function importDirectoryCommand(
   try {
     const warnings: string[] = [];
     const prsContent = await importDirectory(dirPath, warnings);
-    for (const warning of warnings) {
-      ConsoleOutput.warning(warning);
-    }
+    printWarnings(warnings);
     if (options.dryRun) {
       console.log(prsContent);
       return;
@@ -88,9 +92,7 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.info(`Overall confidence: ${pct}%`);
 
     // Show warnings
-    for (const warning of [...result.warnings, ...result.emitWarnings]) {
-      ConsoleOutput.warning(warning);
-    }
+    printWarnings([...result.warnings, ...result.emitWarnings]);
 
     if (options.dryRun) {
       ConsoleOutput.newline();
