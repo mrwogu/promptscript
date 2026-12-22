@@ -69,8 +69,9 @@ The guard description is the `description` of the frontmatter, or the first `#` 
 A `*.instructions.md` file without a usable `applyTo` gets `applyTo: ["**"]` under a `# REVIEW:`
 comment. This is the same for `prs import` of a file or a directory, `prs init` and `prs migrate`.
 Other frontmatter keys, for example `excludeAgent`, are not imported. The command prints a warning
-with the file and the key. It also warns when the frontmatter is not valid YAML. Quote a glob that
-starts with `*`, as in `applyTo: "**/*.ts"`.
+with the file and the key. It also warns when the frontmatter is not valid YAML. A glob that starts with
+`*` is read with or without quotes, as in `applyTo: **/*.ts`, although YAML itself needs the
+quotes. Quote it inside an inline `[...]` list.
 
 `prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
 block.

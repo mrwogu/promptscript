@@ -56,6 +56,11 @@ describe('instruction files and line endings', () => {
     ['a quoted key', '"applyTo": a', ['a']],
     ['a list item with a comma', 'applyTo:\n  - "a,b"', ['a', 'b']],
     ['a glob that starts with a class', 'applyTo: "[ab]*.ts"', ['[ab]*.ts']],
+    ['an unquoted deep glob', 'applyTo: **/*.ts', ['**/*.ts']],
+    ['an unquoted star glob', 'applyTo: *.ts', ['*.ts']],
+    ['unquoted comma separated globs', 'applyTo: **/*.ts,**/*.tsx', ['**/*.ts', '**/*.tsx']],
+    ['an unquoted glob with a comment', 'applyTo: **/*.ts # only ts', ['**/*.ts']],
+    ['unquoted list items', 'applyTo:\n  - **/*.ts # a\n  - *.md', ['**/*.ts', '*.md']],
   ])('writes @guards for applyTo as %s', async (_name, applyTo, expected) => {
     const guards = await guardsOf({
       '.github/instructions/api.instructions.md': instruction(applyTo),
@@ -71,7 +76,9 @@ describe('instruction files and line endings', () => {
     ['an empty string', 'applyTo: ""'],
     ['null', 'applyTo: null'],
     ['a number', 'applyTo: 3'],
-    ['broken YAML', 'applyTo: **/*.ts'],
+    ['an unquoted star in an inline list', 'applyTo: [*.ts]'],
+    ['a star glob and other broken YAML', 'applyTo: **/*.ts\ndescription: "a'],
+    ['an unquoted star value with quotes', 'applyTo: *.ts, "b"'],
     ['an unclosed quote', 'applyTo: "a'],
   ])('takes no glob from applyTo as %s', (_name, applyTo) => {
     const [section] = githubParser.parse(instruction(applyTo), 'notes.md');
@@ -137,7 +144,7 @@ describe('instruction files and line endings', () => {
     ['another key', 'applyTo: a\nexcludeAgent: "code-review"', '"excludeAgent"'],
     ['a description that is not text', 'applyTo: a\ndescription: [x]', '"description"'],
     ['applyTo that gives no glob', 'applyTo: 3', '"applyTo"'],
-    ['broken YAML', 'applyTo: **/*.ts', 'not valid YAML'],
+    ['broken YAML', 'applyTo: a\ndescription: "x', 'not valid YAML'],
   ])('warns about %s, with the file', async (_name, frontmatter, expected) => {
     const file = join(dir, '.github/instructions/api.instructions.md');
     await writeFile(file, instruction(frontmatter));
@@ -149,6 +156,16 @@ describe('instruction files and line endings', () => {
       expect(warnings).toEqual([expect.stringContaining(expected)]);
       expect(warnings[0]).toContain(file);
     }
+  });
+
+  it('does not warn about an unquoted glob', async () => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(file, instruction('applyTo: **/*.ts\ndescription: **Bold** rules'));
+
+    const result = await importFile(file);
+
+    expect(result.warnings).toEqual([]);
+    expect(result.prsContent).toContain('description: "**Bold** rules"');
   });
 
   it.each([

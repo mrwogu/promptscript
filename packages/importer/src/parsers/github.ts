@@ -15,6 +15,28 @@ interface Frontmatter {
 
 const FRONTMATTER = /^---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)([\s\S]*)$/;
 const KEY_LINE = /^["']?[A-Za-z_]/m;
+/** A top-level `key: *...` line or a `- *...` list item. */
+const STAR_VALUE = /^((?:[\w-]+:|[ \t]*-)[ \t]+)(\*.*)$/;
+
+/**
+ * `*` starts a YAML alias, but people write globs like `**\/*.ts` without quotes.
+ * A value with quotes of its own stays as it is, so it cannot give a wrong glob.
+ */
+function quoteStarValue(line: string): string {
+  const [, start, value] = STAR_VALUE.exec(line) ?? [];
+  if (start === undefined || value === undefined || /["']/.test(value)) return line;
+  const comment = value.search(/[ \t]#/);
+  const end = comment < 0 ? value.length : comment;
+  return `${start}${JSON.stringify(value.slice(0, end).trimEnd())}${value.slice(end)}`;
+}
+
+function parseYaml(yaml: string): unknown {
+  try {
+    return parse(yaml);
+  } catch {
+    return parse(yaml.split('\n').map(quoteStarValue).join('\n'));
+  }
+}
 
 /** Split off the frontmatter. A block that is not a mapping is part of the text. */
 function readFrontmatter(content: string): Frontmatter {
@@ -22,7 +44,7 @@ function readFrontmatter(content: string): Frontmatter {
   if (!match) return { data: {}, body: content };
   const [, yaml = '', body = ''] = match;
   try {
-    const data: unknown = parse(yaml) ?? {};
+    const data: unknown = parseYaml(yaml) ?? {};
     return typeof data === 'object' && !Array.isArray(data)
       ? { data: data as Record<string, unknown>, body }
       : { data: {}, body: content };
