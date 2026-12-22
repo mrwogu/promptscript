@@ -1,5 +1,5 @@
 import { ErrorCode, PSError } from '../errors/base.js';
-import type { TextContent } from '../types/index.js';
+import type { SourceLocation, TextContent } from '../types/index.js';
 import { isSourceLocation } from './source-location.js';
 
 /**
@@ -20,6 +20,8 @@ export interface MergeOptions {
   textStrategy: 'replace' | 'concat' | 'prepend';
   /** Separator for concatenated text */
   textSeparator: string;
+  /** Where the child was written. A text node whose text it changes moves there. */
+  childLoc?: SourceLocation;
 }
 
 /**
@@ -82,7 +84,7 @@ function mergeObjects(
   const result: Record<string, unknown> = { ...parent };
 
   for (const key of Object.keys(child)) {
-    if (keepsTextPosition(parent, key)) continue;
+    if (isFixedTextField(parent, key)) continue;
     const childVal = child[key];
 
     // Skip undefined child values
@@ -95,16 +97,37 @@ function mergeObjects(
     result[key] = mergeValue(parentVal, childVal, opts, keyPath);
   }
 
-  return result;
+  return repositionText(parent, result, opts.childLoc);
+}
+
+function isTextNode(value: unknown): value is TextContent {
+  return isTextContent(value) && isSourceLocation(value.loc);
 }
 
 /**
- * Whether `key` holds the position of a text node. That is not a field an author can set.
+ * Whether `key` is a field of a text node that an author cannot set.
+ * The text and its position belong together.
  *
  * @internal Shared by the merges of the resolvers.
  */
-export function keepsTextPosition(target: unknown, key: string): boolean {
-  return key === 'loc' && isTextContent(target) && isSourceLocation(target.loc);
+export function isFixedTextField(target: unknown, key: string): boolean {
+  return (key === 'loc' || key === 'type') && isTextNode(target);
+}
+
+/**
+ * Keep the text and its position together: a text node whose text changed moves to
+ * the place where the new text was written.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function repositionText<T extends object>(
+  before: unknown,
+  after: T,
+  source: SourceLocation | undefined
+): T {
+  if (!source || !isTextNode(before)) return after;
+  const changed = (after as { value?: unknown }).value !== before.value;
+  return changed ? { ...after, loc: source } : after;
 }
 
 /**

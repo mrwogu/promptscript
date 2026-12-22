@@ -2898,6 +2898,9 @@ export function isCanonicalBlock(block: BlockInput): block is CanonicalBlock;
 export function isCanonicalProgram(program: ProgramInput): program is CanonicalProgram;
 
 // @internal
+export function isFixedTextField(target: unknown, key: string): boolean;
+
+// @internal
 export function isGeneratedByPromptScript(content: string): boolean;
 
 // @internal
@@ -2956,9 +2959,6 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 
 // @internal
 export function isValidVersion(version: string): boolean;
-
-// @internal
-export function keepsTextPosition(target: unknown, key: string): boolean;
 
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
@@ -3088,6 +3088,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 // @internal
 export interface MergeOptions {
     arrayStrategy: 'replace' | 'concat' | 'unique';
+    childLoc?: SourceLocation;
     textSeparator: string;
     textStrategy: 'replace' | 'concat' | 'prepend';
 }
@@ -4214,6 +4215,9 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
     text: string;
     unresolved: PathTokenName[];
 };
+
+// @internal
+export function repositionText<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
 
 // @public
 export interface RequiredApproval {

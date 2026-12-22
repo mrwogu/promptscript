@@ -13,7 +13,11 @@ afterEach(() => {
 });
 
 describe('a loc key written over a text value', () => {
-  it.each(['loc', 'loc!'])('should keep the position of the text with %s', async (key) => {
+  it.each([
+    'standards.a { loc: { file: "other.prs", line: 1, column: 1 } }',
+    'standards.a { loc!: { file: "other.prs", line: 1, column: 1 } }',
+    'standards.a.loc { file: "other.prs" line: 1 column: 1 }',
+  ])('should keep the position of the text with @extend %s', async (extension) => {
     const root = mkdtempSync(join(tmpdir(), 'promptscript-text-position-'));
     directories.push(root);
     const entry = join(root, 'project.prs');
@@ -25,7 +29,7 @@ describe('a loc key written over a text value', () => {
 plain
   """
 }
-@extend standards.a { ${key}: { file: "other.prs", line: 1, column: 1 } }
+@extend ${extension}
 `
     );
     const resolver = new Resolver({ registryPath: root, projectRoot: root });

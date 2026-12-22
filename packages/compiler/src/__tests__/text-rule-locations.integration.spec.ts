@@ -330,6 +330,59 @@ describe('text rule locations through the parser and resolver', () => {
     );
   });
 
+  describe('new text written over a text value', () => {
+    const commit = 'a'.repeat(40);
+    const source = 'https://github.com/o/r';
+
+    it.each([
+      `@extend standards.a.value { """${PHRASE}""" }`,
+      `@extend standards.a { value: "${PHRASE}" }`,
+      `@extend standards.a { value!: "${PHRASE}" }`,
+      `@extend standards { a: { value: "${PHRASE}" } }`,
+      `@extend standards { a!: { value: "${PHRASE}" } }`,
+      `@override standards.a.value { """${PHRASE}""" }`,
+    ])(
+      'should report it in the project file despite an exclude on the import: %s',
+      async (form) => {
+        const root = createTempProject({
+          'imp/base.prs': `${META}\n@standards {\n  a: """\nplain\n  """\n}\n`,
+          'project.prs': `${META}\n@use ./imp/base\n${form}\n`,
+        });
+        const dependency = { version: 'v1', commit, integrity: 'sha256-x' };
+        const compiler = createProjectCompiler(root, ['claude'], {
+          ignoreHashes: true,
+          resolver: {
+            registryPath: root,
+            cacheDir: join(root, 'cache'),
+            referenceRoots: { [source]: [join(root, 'imp')] },
+            lockfile: { version: 1, dependencies: { [source]: dependency } },
+          },
+          validator: {
+            excludes: [{ import: 'github.com/o/r', commit, rules: ['PS005'] }],
+          },
+        });
+
+        const result = await compiler.compile(join(root, 'project.prs'));
+
+        const files = result.errors
+          .filter((error) => error.code === 'PS005')
+          .map((error) => error.location!.file!.slice(root.length + 1));
+        expect(files).toEqual(['project.prs']);
+      }
+    );
+
+    it('should keep an authored object with value, type and loc fields', async () => {
+      const files = project(
+        '@standards {',
+        '  a: { type: "note", value: "plain", loc: "here" }',
+        '}',
+        `@extend standards.a { value: "${PHRASE}" type: "other" loc: "there" }`
+      );
+
+      expect(await hits(files, 'PS005')).toHaveLength(1);
+    });
+  });
+
   describe('a project in a directory with a blocked name', () => {
     it('should have no finding', async () => {
       const root = createTempProject({

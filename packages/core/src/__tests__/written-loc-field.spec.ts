@@ -54,3 +54,17 @@ describe('merging a loc key into a text value', () => {
     expect(merged.a.loc).toEqual(at(9));
   });
 });
+
+describe('merging new text into a text value', () => {
+  const text = { type: 'TextContent', value: 'old', loc: at(2) };
+  const merge = (child: Record<string, unknown>) =>
+    deepMerge({ a: text }, { a: child as never }, { childLoc: at(9) }).a;
+
+  it('moves the node to where the new text was written', () => {
+    expect(merge({ value: 'new' })).toEqual({ ...text, value: 'new', loc: at(9) });
+  });
+
+  it('ignores a written type', () => {
+    expect(merge({ type: 'other' })).toEqual(text);
+  });
+});

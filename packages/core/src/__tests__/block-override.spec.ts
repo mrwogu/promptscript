@@ -307,6 +307,19 @@ describe('block override', () => {
     );
   });
 
+  it('moves a text node to the override that writes new text', () => {
+    const at = { ...LOC, line: 9 };
+    const ast = program([
+      block('standards', { a: { type: 'TextContent', value: 'old', loc: LOC } }),
+    ]);
+
+    const result = applyOverride(ast, { ...valueOverride('standards.a.value', 'new'), loc: at });
+
+    expect(result.blocks[0]?.content).toMatchObject({
+      properties: { a: { value: 'new', loc: at } },
+    });
+  });
+
   it('keeps the fields of a literal shaped like a text node', () => {
     const written = { file: 'other.prs', line: 9, column: 9 };
     const literal = { type: 'TextContent', value: 'written', loc: written };

@@ -24,7 +24,8 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
-  keepsTextPosition,
+  isFixedTextField,
+  repositionText,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
   bindParams,
@@ -54,6 +55,7 @@ import { resolveSkillComposition } from './skill-composition.js';
 import { resolveGuardRequires } from './guard-requires.js';
 import type {
   Block,
+  SourceLocation,
   BlockContent,
   TextContent,
   ObjectContent,
@@ -1556,17 +1558,15 @@ export class BrowserResolver {
 
     const currentKey = path[0]!;
     // The position of a text node is not a path an author can target.
-    if (keepsTextPosition(value, currentKey)) return value;
+    if (isFixedTextField(value, currentKey)) return value;
 
     const rest = path.slice(1);
     const obj = value as Record<string, Value>;
     const existing = obj[currentKey];
 
     if (rest.length === 0) {
-      return {
-        ...obj,
-        [currentKey]: this.mergeExtendValue(existing, extContent, replacementKeys, skillContext),
-      };
+      const merged = this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
+      return repositionText(obj, { ...obj, [currentKey]: merged }, extContent.loc);
     }
 
     if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
@@ -1582,10 +1582,8 @@ export class BrowserResolver {
       };
     }
 
-    return {
-      ...obj,
-      [currentKey]: this.buildPathValue(rest, extContent),
-    };
+    const built = { ...obj, [currentKey]: this.buildPathValue(rest, extContent) };
+    return repositionText(obj, built, extContent.loc);
   }
 
   /**
@@ -1672,7 +1670,8 @@ export class BrowserResolver {
         properties: this.mergeRegularProperties(
           existingMixed.properties,
           extContent.properties,
-          replacementKeys
+          replacementKeys,
+          extContent.loc
         ),
         ...this.mergeAuxiliaryContent(existingMixed, extContent),
       } as unknown as Value;
@@ -1702,7 +1701,8 @@ export class BrowserResolver {
       return this.mergeRegularProperties(
         existing as Record<string, Value>,
         extContent.properties,
-        replacementKeys
+        replacementKeys,
+        extContent.loc
       );
     }
 
@@ -1718,7 +1718,8 @@ export class BrowserResolver {
       const properties = this.mergeRegularProperties(
         targetProperties,
         extContent.properties,
-        replacementKeys
+        replacementKeys,
+        extContent.loc
       );
       if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
         return properties;
@@ -1810,7 +1811,8 @@ export class BrowserResolver {
       if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
         base[key] = deepMerge(
           baseVal as Record<string, unknown>,
-          extVal as Record<string, unknown>
+          extVal as Record<string, unknown>,
+          { childLoc: ext.loc }
         ) as unknown as Value;
       } else {
         base[key] = this.deepCloneValue(extVal as Value);
@@ -1855,16 +1857,17 @@ export class BrowserResolver {
   private mergeRegularProperties(
     target: Record<string, Value>,
     ext: Record<string, Value>,
-    replacementKeys: ReadonlySet<string>
+    replacementKeys: ReadonlySet<string>,
+    source: SourceLocation
   ): Record<string, Value> {
-    const merged = deepMerge(target, ext);
+    const merged = deepMerge(target, ext, { childLoc: source });
     for (const key of replacementKeys) {
-      if (keepsTextPosition(target, key)) continue;
+      if (isFixedTextField(target, key)) continue;
       if (Object.prototype.hasOwnProperty.call(ext, key)) {
         merged[key] = this.deepCloneValue(ext[key]!);
       }
     }
-    return merged;
+    return repositionText(target, merged, source);
   }
 
   /**
@@ -1906,7 +1909,8 @@ export class BrowserResolver {
             properties: this.mergeRegularProperties(
               (target as ObjectContent).properties,
               ext.properties,
-              replacementKeys
+              replacementKeys,
+              ext.loc
             ),
             ...this.mergeAuxiliaryContent(target as ObjectContent, ext),
           } as ObjectContent;
@@ -1930,7 +1934,8 @@ export class BrowserResolver {
             properties: this.mergeRegularProperties(
               targetMixed.properties,
               ext.properties,
-              replacementKeys
+              replacementKeys,
+              ext.loc
             ),
             ...this.mergeAuxiliaryContent(targetMixed, ext),
           } as MixedContent;
@@ -1981,7 +1986,12 @@ export class BrowserResolver {
       const mixed = target as MixedContent;
       return {
         ...mixed,
-        properties: this.mergeRegularProperties(mixed.properties, ext.properties, replacementKeys),
+        properties: this.mergeRegularProperties(
+          mixed.properties,
+          ext.properties,
+          replacementKeys,
+          ext.loc
+        ),
         ...this.mergeAuxiliaryContent(mixed, ext),
       };
     }
@@ -1989,7 +1999,12 @@ export class BrowserResolver {
     if (target.type === 'ObjectContent' && ext.type === 'MixedContent') {
       return {
         ...ext,
-        properties: this.mergeRegularProperties(target.properties, ext.properties, replacementKeys),
+        properties: this.mergeRegularProperties(
+          target.properties,
+          ext.properties,
+          replacementKeys,
+          ext.loc
+        ),
         ...this.mergeAuxiliaryContent(target, ext),
       };
     }
