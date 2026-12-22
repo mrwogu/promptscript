@@ -7,6 +7,8 @@ import {
   type Program,
   type ProvenanceEvent,
   type Value,
+  hasWrittenLocField,
+  type ValueNode,
 } from '@promptscript/core';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
@@ -859,6 +861,50 @@ ${extension}`,
       });
     });
 
+    const written = 'loc: { file: "other.prs", line: 1, column: 1 }';
+    it.each([
+      [
+        'a new key',
+        ['b'],
+        `@standards { a: "x" }\n@extend standards.b { type: "TextContent" value: "X" ${written} }`,
+      ],
+      [
+        'a new path',
+        ['m', 'k'],
+        `@standards { a: "x" }\n@extend standards.m.k { type: "TextContent" value: "X" ${written} }`,
+      ],
+      [
+        'a type added later',
+        ['a'],
+        `@standards { a: { value: "X", ${written} } }\n@extend standards.a { type: "TextContent" }`,
+      ],
+      [
+        'a loc added later',
+        ['a'],
+        `@standards { a: { type: "TextContent", value: "X" } }\n@extend standards.a { ${written} }`,
+      ],
+    ])(
+      'should keep the written fields of a text shaped object with %s',
+      async (_name, path, source) => {
+        const fs = new VirtualFileSystem({
+          'project.prs': `@meta { id: "project" syntax: "1.4.0" }\n${source}\n`,
+        });
+        const resolver = new BrowserResolver({ fs });
+
+        const result = await resolver.resolve('project.prs');
+
+        expect(result.errors).toEqual([]);
+        const body = result.ast?.blocks[0]?.canonicalBody;
+        let node: ValueNode | undefined;
+        for (const name of path) {
+          const fields = node?.type === 'ObjectValueNode' ? node.fields : (body?.entries ?? []);
+          const found = fields.find((field) => 'name' in field && field.name === name);
+          node = found && 'value' in found ? found.value : undefined;
+        }
+        expect(hasWrittenLocField(node)).toBe(true);
+      }
+    );
+
     it('should move a text value when a deeper path replaces its text', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
@@ -894,7 +940,7 @@ plain
       const result = await resolver.resolve('project.prs');
 
       expect(result.errors.map((error) => error.message).join()).toContain(
-        'does not exist at segment "loc"'
+        'cannot be changed at segment "loc"'
       );
     });
 

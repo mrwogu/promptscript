@@ -101,7 +101,8 @@ export function hasWrittenLocField(node: ValueNode | undefined): boolean {
   if (node?.type !== 'ObjectValueNode') return false;
   const type = node.fields.find((field) => field.name === 'type')?.loc;
   const written = node.fields.find((field) => field.name === 'loc')?.loc;
-  if (!type || !written) return false;
+  // A node built from a value has both keys or neither.
+  if (!type || !written) return type !== written;
   return type.file !== written.file || type.line !== written.line || type.column !== written.column;
 }
 
@@ -1052,9 +1053,34 @@ function blockContentToValue(content: BlockContent): Value {
   return deepClone(content.properties);
 }
 
+/**
+ * A literal shaped like a text node keeps its fields, so a written `loc` stays visible.
+ *
+ * @internal Used by block override and block composition.
+ */
+export function keepLiteralFields(
+  body: BlockBody,
+  content: BlockContent,
+  node: ValueNode
+): ValueNode {
+  if (content.type !== 'ObjectContent' || node.type !== 'TextValueNode') return node;
+  return {
+    type: 'ObjectValueNode',
+    fields: body.entries
+      .filter((entry): entry is FieldEntry => entry.type === 'FieldEntry')
+      .map((entry) => ({
+        type: 'ObjectFieldNode' as const,
+        name: entry.name,
+        value: deepClone(entry.value),
+        loc: deepClone(entry.loc),
+      })),
+    loc: deepClone(body.loc),
+  };
+}
+
 function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode {
   const value = blockContentToValue(content);
-  const fallback = createValueNode(value, body.loc);
+  const fallback = keepLiteralFields(body, content, createValueNode(value, body.loc));
   if (fallback.type === 'ArrayValueNode') {
     const listEntries = body.entries.filter(
       (entry): entry is ListEntry => entry.type === 'ListEntry'

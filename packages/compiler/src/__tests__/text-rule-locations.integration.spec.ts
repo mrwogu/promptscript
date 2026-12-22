@@ -307,7 +307,7 @@ describe('text rule locations through the parser and resolver', () => {
     });
 
     it.each(['standards.a.loc', 'standards.a.loc.file'])(
-      'should refuse @override %s like an unknown path',
+      'should refuse @override %s as a fixed field',
       async (path) => {
         const files = project(
           '@standards {',
@@ -324,7 +324,7 @@ describe('text rule locations through the parser and resolver', () => {
         );
 
         expect(result.errors.map((error) => error.message).join()).toContain(
-          'does not exist at segment "loc"'
+          'cannot be changed at segment "loc"'
         );
       }
     );
@@ -370,6 +370,51 @@ describe('text rule locations through the parser and resolver', () => {
         expect(files).toEqual(['project.prs']);
       }
     );
+
+    it.each([
+      [
+        'a new key',
+        (loc: string) =>
+          `@standards { a: "x" }\n@extend standards.b { type: "TextContent" value: "${PHRASE}" ${loc} }`,
+      ],
+      [
+        'a new path',
+        (loc: string) =>
+          `@standards { a: "x" }\n@extend standards.m.k { type: "TextContent" value: "${PHRASE}" ${loc} }`,
+      ],
+      [
+        'a type added later',
+        (loc: string) =>
+          `@standards { a: { value: "${PHRASE}", ${loc} } }\n@extend standards.a { type: "TextContent" }`,
+      ],
+      [
+        'a loc added later',
+        (loc: string) =>
+          `@standards { a: { type: "TextContent", value: "${PHRASE}" } }\n@extend standards.a { ${loc} }`,
+      ],
+    ])('should report the text in its own file with %s', async (_name, form) => {
+      const root = createTempProject({ 'imp/.keep': '' });
+      const loc = `loc: { file: "${join(root, 'imp', 'x.prs')}", line: 1, column: 1 }`;
+      writeFileSync(join(root, 'project.prs'), `${META}\n${form(loc)}\n`);
+      const dependency = { version: 'v1', commit, integrity: 'sha256-x' };
+      const compiler = createProjectCompiler(root, ['claude'], {
+        ignoreHashes: true,
+        resolver: {
+          registryPath: root,
+          cacheDir: join(root, 'cache'),
+          referenceRoots: { [source]: [join(root, 'imp')] },
+          lockfile: { version: 1, dependencies: { [source]: dependency } },
+        },
+        validator: { excludes: [{ import: 'github.com/o/r', commit, rules: ['PS005'] }] },
+      });
+
+      const result = await compiler.compile(join(root, 'project.prs'));
+
+      const files = result.errors
+        .filter((error) => error.code === 'PS005')
+        .map((error) => error.location!.file!.slice(root.length + 1));
+      expect(files).toEqual(['project.prs']);
+    });
 
     it('should keep an authored object with value, type and loc fields', async () => {
       const files = project(

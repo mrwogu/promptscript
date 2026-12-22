@@ -19,6 +19,7 @@ import {
   createValueNode,
   reconcileBlockBody,
   valueNodeToValue,
+  keepLiteralFields,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
 import { isFixedTextField, repositionText } from './utils/merge.js';
@@ -279,25 +280,14 @@ function replaceCanonicalBodyAtPath(
 function createValueNodeFromBlockReplacement(replacement: BlockReplacement): ValueNode {
   const content = blockBodyToContent(replacement.body);
   const value = replacementToValue(replacement, replacement.loc, '@override');
-  const fallback = createValueNode(value, replacement.loc);
+  const fallback = keepLiteralFields(
+    replacement.body,
+    content,
+    createValueNode(value, replacement.loc)
+  );
   if (content.type === 'TextContent') {
     const text = replacement.body.entries.find((entry) => entry.type === 'TextEntry');
     return createValueNode(value, text?.loc ?? replacement.loc);
-  }
-  // A literal shaped like a text node keeps its fields, so a written `loc` stays visible.
-  if (content.type === 'ObjectContent' && fallback.type === 'TextValueNode') {
-    return {
-      type: 'ObjectValueNode',
-      fields: replacement.body.entries
-        .filter((entry): entry is FieldEntry => entry.type === 'FieldEntry')
-        .map((entry) => ({
-          type: 'ObjectFieldNode' as const,
-          name: entry.name,
-          value: deepClone(entry.value),
-          loc: deepClone(entry.loc),
-        })),
-      loc: replacement.loc,
-    };
   }
   if (fallback.type === 'ArrayValueNode') {
     const entries = replacement.body.entries.filter((entry) => entry.type === 'ListEntry');
@@ -369,8 +359,14 @@ function replaceNestedValue(
       location
     );
   }
-  // The position of a text node is not a path an author can target.
-  if (!Object.hasOwn(record, segment) || isFixedTextField(record, segment)) {
+  if (isFixedTextField(record, segment)) {
+    throw new ResolveError(
+      `@override target "${targetPath}" cannot be changed at segment "${segment}". ` +
+        'The type and the location of a text value are fixed.',
+      location
+    );
+  }
+  if (!Object.hasOwn(record, segment)) {
     throw missingPathError(targetPath, segment, location);
   }
 

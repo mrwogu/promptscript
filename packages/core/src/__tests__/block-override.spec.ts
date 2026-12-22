@@ -297,13 +297,13 @@ describe('block override', () => {
     });
   });
 
-  it('refuses the position of a text value as an unknown path', () => {
+  it.each(['type', 'loc'])('says that the %s of a text value cannot be changed', (field) => {
     const ast = program([
       block('standards', { a: { type: 'TextContent', value: 'old', loc: LOC } }),
     ]);
 
-    expect(() => applyOverride(ast, valueOverride('standards.a.loc', 'x'))).toThrow(
-      'does not exist at segment "loc"'
+    expect(() => applyOverride(ast, valueOverride(`standards.a.${field}`, 'x'))).toThrow(
+      `cannot be changed at segment "${field}"`
     );
   });
 
