@@ -21,7 +21,7 @@ import type { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
-import type { RegistriesConfig } from '@promptscript/core';
+import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
@@ -418,6 +418,9 @@ export interface LoaderOptions {
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
 
 // @public
+export type LockConflictHandler = (message: string) => void;
+
+// @public
 export function lockRepositoryUrl(url: string): string;
 
 // @internal
@@ -652,6 +655,9 @@ export function resolveWindowsGit(pathValue: string | undefined, exists?: (path:
 // @public
 export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
 
+// @public
+export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[];
+
 // @internal
 export interface SkillFilterOptions {
     excludes?: string[];
@@ -720,7 +726,7 @@ export interface SkillValidationResult {
 export type SkillValidationSeverity = 'error' | 'warning';
 
 // @public
-export function stripLockfileCredentials(lockfile: Lockfile): Lockfile;
+export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
 
 export { TemplateContext }
 

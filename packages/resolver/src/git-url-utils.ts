@@ -398,8 +398,19 @@ function redactWithoutScheme(word: string): string {
  * is a guess: use {@link redactRepoUrl} for a value known to be one URL.
  */
 export function redactUrl(text: string): string {
-  return text.replaceAll(/\/\/[^/?#\s]*@/g, '//').replaceAll(/\S+/g, redactWithoutScheme);
+  return text
+    .replaceAll(/\/\/[^/?#\s]*@/g, '//')
+    .replaceAll(SECRET_PARAMETER, '$1***')
+    .replaceAll(/\S+/g, redactWithoutScheme);
 }
+
+/** Whether the part before `@` of a URL without a scheme is a token. */
+function isBareToken(user: string, host: string): boolean {
+  return user !== 'git' && /^[^:@\s]+$/.test(user) && isHost(host);
+}
+
+/** A query parameter that carries a secret, such as `?private_token=`. */
+const SECRET_PARAMETER = /([?&][\w-]{0,40}(?:token|password|secret|key|auth)=)[^&#\s'"]+/gi;
 
 /** The credentials of the URL that the value starts with. */
 function redactOwnCredentials(url: string): string {
@@ -410,6 +421,16 @@ function redactOwnCredentials(url: string): string {
   const at = authority.lastIndexOf('@');
   if (at < 0) {
     return url;
+  }
+  // `token@host/path` is a URL with a token. `git@` is a plain SSH user.
+  // One path segment only, as in `user@host/r`, is taken for an address.
+  const hasRepositoryPath = end >= 0 && rest.indexOf('/', end + 1) >= 0;
+  if (
+    !scheme &&
+    hasRepositoryPath &&
+    isBareToken(authority.slice(0, at), authority.slice(at + 1))
+  ) {
+    return rest.slice(at + 1);
   }
   if (!scheme) {
     // Without a scheme only `user:password@host/` is a URL with credentials.

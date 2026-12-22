@@ -25,7 +25,7 @@ import { LOCKFILE_VERSION, isValidLockfile } from '@promptscript/core';
 import { LOCKFILE_PATH, resolveRemoteDependency } from './lock.js';
 import { acquireProjectLock, type ProjectLock } from '../utils/project-lock.js';
 import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
-import { openLockfile } from '../utils/lock-credentials.js';
+import { openLockfile, restoreGitUrls } from '../utils/lock-credentials.js';
 import {
   PENDING_INTEGRITY,
   refreshManagedSkillOwnerIntegrity,
@@ -770,7 +770,13 @@ async function loadLockfile(rawContent?: string): Promise<Lockfile> {
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid ${LOCKFILE_PATH}. Run "prs lock" to regenerate it.`);
   }
-  return openLockfile(parsed);
+  const lockfile = openLockfile(parsed);
+  // A fallback URL is a clone URL, so it needs the credentials of the config.
+  if (Object.values(lockfile.dependencies).some((dependency) => dependency.gitUrl)) {
+    const config = findConfigFile() ? await loadConfig() : undefined;
+    if (config) restoreGitUrls(lockfile, config);
+  }
+  return lockfile;
 }
 
 /** The lockfile as it goes to disk, without URL credentials. */

@@ -4,6 +4,7 @@ import {
   hasLockfileCredentials,
   lockRepositoryUrl,
   restoreLockfileCredentials,
+  sameRepositoryUrls,
   stripLockfileCredentials,
 } from '../lock-credentials.js';
 
@@ -17,6 +18,7 @@ describe('lockRepositoryUrl', () => {
     'git@github.com:org/repo.git',
     'ssh://git@host.example:2222/org/repo',
     'file:///srv/repo.git',
+    'git@github.com/org/repo',
   ])('keeps %s', (url) => {
     expect(lockRepositoryUrl(url)).toBe(url);
   });
@@ -27,6 +29,9 @@ describe('lockRepositoryUrl', () => {
     ['bot:pwsecret@host.example/org/repo', 'host.example/org/repo'],
     ['ssh://git:pwsecret@host.example/org/repo', 'ssh://host.example/org/repo'],
     ['ssh://deploy@host.example/org/repo', 'ssh://host.example/org/repo'],
+    ['token123@host.example/org/repo', 'host.example/org/repo'],
+    ['token123@127.0.0.1:8080/org/repo', '127.0.0.1:8080/org/repo'],
+    ['https://host.example/r?private_token=abc123', 'https://host.example/r?private_token=***'],
     ['deploy@host.example:org/repo.git', 'ssh://host.example/org/repo.git'],
     ['deploy@host.example:/srv/repo.git', 'ssh://host.example/srv/repo.git'],
   ])('stores %s as %s', (url, stored) => {
@@ -81,13 +86,63 @@ describe('lockfile credentials', () => {
     expect(Object.keys(restored.dependencies)).toContain(changed);
   });
 
-  it('keeps one entry for keys that differ only in credentials', () => {
+  const other = 'https://bot:other@host.example/org/repo';
+
+  it('merges entries that differ only in credentials and have the same pin', () => {
     const stored = stripLockfileCredentials({
       version: 1,
-      dependencies: { [url]: pin, [clean]: { ...pin, version: 'v2' } },
+      dependencies: {
+        [url]: { ...pin, skills: ['a'] },
+        [other]: { ...pin, source: 'md', gitUrl: fallback, skills: ['b'] },
+      },
     });
 
-    expect(stored).toEqual({ version: 1, dependencies: { [clean]: pin } });
+    expect(stored.dependencies).toEqual({
+      [clean]: { ...pin, source: 'md', gitUrl: cleanFallback, skills: ['a', 'b'] },
+    });
+  });
+
+  it.each([
+    ['version', { ...pin, version: 'v2' }],
+    ['commit', { ...pin, commit: 'b'.repeat(40) }],
+  ])('refuses two entries of one repository with a different %s', (_name, second) => {
+    const lockfile = { version: 1, dependencies: { [url]: pin, [other]: second } };
+
+    expect(() => stripLockfileCredentials(lockfile)).toThrow(/two entries.*prs lock/);
+    expect(() => stripLockfileCredentials(lockfile)).not.toThrow(/pwsecret|other/);
+  });
+
+  it('reports a conflict to the caller, which gets no pin to trust', () => {
+    const conflicts: string[] = [];
+
+    const stored = stripLockfileCredentials(
+      {
+        version: 1,
+        dependencies: {
+          [url]: pin,
+          [other]: { ...pin, version: 'v2' },
+          'bot:third@host.example/org/repo': pin,
+          [clean]: { ...pin, version: 'v3' },
+        },
+      },
+      (message) => conflicts.push(message)
+    );
+
+    expect(stored.dependencies[clean]).toBeUndefined();
+    expect(conflicts.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the entry with skills when only one of two has them', () => {
+    const owner = { ...pin, version: 'v2', source: 'md' as const, skills: ['a'] };
+    const conflicts: string[] = [];
+
+    const stored = stripLockfileCredentials(
+      { version: 1, dependencies: { [url]: pin, [other]: owner } },
+      (message) => conflicts.push(message)
+    );
+
+    expect(stored.dependencies[clean]).toEqual(owner);
+    expect(conflicts).toHaveLength(1);
   });
 
   it('takes the first of two config URLs that differ only in credentials', () => {
@@ -106,5 +161,35 @@ describe('lockfile credentials', () => {
     expect(Object.keys(own.dependencies)).toEqual([second]);
     expect(restored.references).toBeUndefined();
     expect(hasLockfileCredentials({ version: 1, dependencies: {} })).toBe(false);
+  });
+});
+
+describe('sameRepositoryUrls', () => {
+  it('lists every registry URL that differs only in credentials', () => {
+    const key = 'https://a:one@host.example/org/repo';
+    const other = 'https://b:two@host.example/org/repo';
+
+    expect(
+      sameRepositoryUrls(key, {
+        '@a': key,
+        '@b': { url: other },
+        '@c': 'https://host.example/org/else',
+      })
+    ).toEqual([key, other]);
+    expect(sameRepositoryUrls(key)).toEqual([key]);
+  });
+});
+
+describe('entries without skills', () => {
+  it('merge into one without a skills list', () => {
+    const stored = stripLockfileCredentials({
+      version: 1,
+      dependencies: {
+        'https://a:one@host.example/org/repo': pin,
+        'https://b:two@host.example/org/repo': pin,
+      },
+    });
+
+    expect(stored.dependencies).toEqual({ 'https://host.example/org/repo': pin });
   });
 });

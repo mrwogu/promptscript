@@ -1039,6 +1039,27 @@ describe('lockCommand', () => {
     expect(printed).not.toContain('pwsecret');
   });
 
+  it('resolves two SSH users of one repository together', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: {
+        '@a': 'ssh://alice@host.example/org/skills',
+        '@b': 'ssh://bob@host.example/org/skills',
+      },
+    });
+    mockExistsSync.mockReturnValue(false);
+    mockCollectRemoteImports.mockResolvedValueOnce([
+      { repoUrl: 'ssh://alice@host.example/org/skills', path: 'x', version: 'main' },
+      { repoUrl: 'ssh://bob@host.example/org/skills', path: 'x', version: 'dev' },
+    ]);
+
+    await lockCommand({});
+
+    expect(process.exitCode).toBe(1);
+    expect(mockWriteFile).not.toHaveBeenCalled();
+  });
+
   it('keeps the SSH user in the lockfile that --dry-run prints', async () => {
     const repository = 'ssh://git@host.example:2222/org/skills';
     const pin = {
@@ -1095,9 +1116,9 @@ describe('lockCommand', () => {
     logSpy.mockRestore();
     expect(printed).not.toMatch(/pwsecret|pwother|pw secret/);
     const lock = JSON.parse(printed) as { dependencies: Record<string, unknown> };
-    expect(Object.keys(lock.dependencies)).toEqual(
-      expect.arrayContaining(['gitlab/org/skills', 'gitlab/org/skills (2)'])
-    );
+    // As written: two keys with one pin become one entry.
+    expect(Object.keys(lock.dependencies)).toContain('gitlab/org/skills');
+    expect(printed).not.toContain('gitlab/org/skills (2)');
   });
 
   it('should merge metadata for an md-sourced dependency that is still requested', async () => {

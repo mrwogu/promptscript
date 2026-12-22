@@ -80,6 +80,8 @@ export {
   stripLockfileCredentials,
   restoreLockfileCredentials,
   hasLockfileCredentials,
+  sameRepositoryUrls,
+  type LockConflictHandler,
 } from './lock-credentials.js';
 
 // Git cache manager

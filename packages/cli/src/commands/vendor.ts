@@ -250,7 +250,8 @@ function readVendorEntries(manifest: VendorManifest): Map<string, VendorManifest
   if (holdsCredentials) {
     console.warn(
       'Warning: the vendor manifest holds a user name, password or token in a repository URL. ' +
-        '`prs vendor sync` removes it. Also change the secret, because it can be in your Git history.'
+        '`prs vendor sync` removes it. If it is a password or token, change it, ' +
+        'because it can be in your Git history.'
     );
   }
   return entries;

@@ -90,7 +90,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { redactRepoUrl } from './git-url-utils.js';
-import { lockRepositoryUrl } from './lock-credentials.js';
+import { lockRepositoryUrl, sameRepositoryUrls } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -2476,8 +2476,12 @@ export class Resolver {
                 .replace(/^git@([^:]+):/, '$1/')
                 .replace(/\.git(?=\/|$)/, '')
           )?.[1];
+          const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
+            this.registryCache.getCachePath(url, version)
+          );
           repositoryPath =
             configuredRoots?.find((root) => existsSync(root)) ??
+            cachePaths.find((path) => existsSync(join(path, relativePath))) ??
             this.registryCache.getCachePath(repoUrl, version);
         }
         const fullPath = join(repositoryPath, relativePath);

@@ -24,6 +24,7 @@ import {
   RegistryCache,
   Resolver,
   type ResolvedAST,
+  sameRepositoryUrls,
 } from '@promptscript/resolver';
 import {
   Validator,
@@ -600,11 +601,13 @@ export class Compiler {
         if (!ownsImportRoots(dependency)) continue;
         const importKey = normalizeRepositoryKey(repoUrl);
         try {
-          importRoots.push({
-            import: importKey,
-            commit: dependency.commit,
-            path: resolve(registryCache.getCachePath(repoUrl, dependency.version)),
-          });
+          for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
+            importRoots.push({
+              import: importKey,
+              commit: dependency.commit,
+              path: resolve(registryCache.getCachePath(url, dependency.version)),
+            });
+          }
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
@@ -648,11 +651,13 @@ export class Compiler {
         this.options.resolver.lockfile.dependencies
       )) {
         try {
-          referenceRoots.push({
-            repoUrl,
-            version: dependency.version,
-            path: registryCache.getCachePath(repoUrl, dependency.version),
-          });
+          for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
+            referenceRoots.push({
+              repoUrl,
+              version: dependency.version,
+              path: registryCache.getCachePath(url, dependency.version),
+            });
+          }
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }

@@ -20,6 +20,7 @@ import {
   validateAlias,
   verifyGitRepositoryCheckout,
   redactRepoUrl,
+  lockRepositoryUrl,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -54,7 +55,7 @@ function loadLockfile(): Lockfile | undefined {
 }
 
 function normalizeLockKey(value: string): string {
-  return value
+  return lockRepositoryUrl(value)
     .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
     .replace(/^git@([^:]+):/, '$1/')
     .replace(/\.git(?=\/|$)/, '');

@@ -4753,3 +4753,97 @@ describe('skillsAddCommand local sources', () => {
     expect(process.exitCode).toBe(1);
   });
 });
+
+describe('skills with a lockfile and registry credentials', () => {
+  const repository = 'https://github.com/org/repo';
+  const mirror = 'https://bot:pwsecret@mirror.example/org/repo';
+  const skill = 'github.com/org/repo/SKILL.md';
+  const pin = { version: 'latest', commit: 'a'.repeat(40), integrity: 'sha256-old' };
+  const newCommit = 'c'.repeat(40);
+
+  interface Written {
+    dependencies: Record<string, { commit: string; gitUrl?: string; skills?: string[] }>;
+  }
+
+  const written = (): Written => {
+    const call = mockWriteFile.mock.calls.find((entry) =>
+      String(entry[0]).includes('promptscript.lock')
+    )!;
+    return JSON.parse(call[1] as string) as Written;
+  };
+
+  const project = (dependencies: Record<string, unknown>): void => {
+    mockExistsSync.mockImplementation(
+      (path: string) => path.includes('entry.prs') || path === 'promptscript.lock'
+    );
+    mockReadFile.mockImplementation(async (path: string) =>
+      String(path).includes('promptscript.lock')
+        ? JSON.stringify({ version: 1, dependencies })
+        : SAMPLE_PRS
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    mockWriteFile.mockReset();
+    mockWriteFile.mockResolvedValue(undefined);
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@x': { url: repository, fallbackUrl: mirror } },
+    });
+    mockResolveRemoteDependency.mockResolvedValue({
+      version: 'latest',
+      commit: newCommit,
+      integrity: 'sha256-pending',
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  it('adds to the entry of an old lockfile and does not keep its old pin', async () => {
+    project({ 'https://bot:pwsecret@github.com/org/repo': pin });
+
+    await skillsAddCommand(skill, { file: 'entry.prs' });
+
+    const lock = written();
+    expect(Object.keys(lock.dependencies)).toHaveLength(2);
+    expect(lock.dependencies).toHaveProperty([skill]);
+    expect(lock.dependencies[repository]).toMatchObject({ commit: newCommit, skills: [skill] });
+  });
+
+  it.each([
+    ['add', () => skillsAddCommand('github.com/org/repo/other/SKILL.md', { file: 'entry.prs' })],
+    ['update', () => skillsUpdateCommand(undefined, {})],
+  ])('takes the fallback URL of the config for %s', async (_name, command) => {
+    project({
+      [skill]: { ...pin, source: 'md' },
+      [repository]: {
+        ...pin,
+        source: 'md',
+        skills: [skill],
+        gitUrl: 'https://mirror.example/org/repo',
+      },
+    });
+
+    await command();
+
+    expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(mirror);
+    expect(mockCreateGitRegistry).toHaveBeenCalledWith({ url: mirror });
+    expect(written().dependencies[repository]?.gitUrl).toBe('https://mirror.example/org/repo');
+  });
+
+  it('keeps the stored fallback URL in a project without a config', async () => {
+    mockFindConfigFile.mockReturnValue(null);
+    project({
+      [skill]: { ...pin, source: 'md' },
+      [repository]: { ...pin, source: 'md', skills: [skill], gitUrl: 'https://mirror.example/r' },
+    });
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(
+      'https://mirror.example/r'
+    );
+  });
+});

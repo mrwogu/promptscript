@@ -24,6 +24,7 @@ const mockInvalidate = vi.fn();
 const mockClearCache = vi.fn();
 
 vi.mock('@promptscript/resolver', () => ({
+  sameRepositoryUrls: (url: string) => [url],
   Resolver: class MockResolver {
     constructor(options: unknown) {
       mockResolverConstructor(options);

@@ -18,6 +18,7 @@ import {
   type GitAuthOptions,
   redactRepoUrl,
   stripLockfileCredentials,
+  lockRepositoryUrl,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
 import { openLockfile } from '../utils/lock-credentials.js';
@@ -85,7 +86,10 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         if (!isValidLockfile(parsed)) {
           throw new Error('Invalid lockfile structure');
         }
-        existing = openLockfile(parsed, config);
+        // Entries with conflicting pins are dropped here and resolved again.
+        existing = openLockfile(parsed, config, (message) =>
+          ConsoleOutput.warning(`${message} It is resolved again.`)
+        );
       } catch (error) {
         throw new Error(`Cannot read ${LOCKFILE_PATH}. Fix or remove the malformed lockfile.`, {
           cause: error,
@@ -119,9 +123,17 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     const requestedDependencies = new Map<string, RequestedDependency>();
+    // URLs that differ only in credentials are one repository with one pin.
+    const requestedUrls = new Map<string, string>();
+    const requestKey = (url: string): string => {
+      const clean = lockRepositoryUrl(url);
+      const key = requestedUrls.get(clean) ?? url;
+      requestedUrls.set(clean, key);
+      return key;
+    };
 
     if (defaultGitRegistry) {
-      requestedDependencies.set(defaultGitRegistry.url, {
+      requestedDependencies.set(requestKey(defaultGitRegistry.url), {
         versions: new Set([defaultGitRegistry.ref ?? 'main']),
         ...(defaultGitRegistry.fallbackUrl ? { fallbackUrl: defaultGitRegistry.fallbackUrl } : {}),
         ...(defaultGitRegistry.auth ? { auth: defaultGitRegistry.auth } : {}),
@@ -132,7 +144,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     for (const [, entry] of aliasEntries) {
-      const repoUrl = typeof entry === 'string' ? entry : entry.url;
+      const repoUrl = requestKey(typeof entry === 'string' ? entry : entry.url);
       const requested = requestedDependencies.get(repoUrl) ?? {
         versions: new Set<string>(),
       };
@@ -148,11 +160,12 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     for (const imp of scannedImports) {
       const requestedVersion = imp.version || 'latest';
-      const requested = requestedDependencies.get(imp.repoUrl) ?? {
+      const repoUrl = requestKey(imp.repoUrl);
+      const requested = requestedDependencies.get(repoUrl) ?? {
         versions: new Set<string>(),
       };
       requested.versions.add(requestedVersion);
-      requestedDependencies.set(imp.repoUrl, requested);
+      requestedDependencies.set(repoUrl, requested);
     }
 
     const updatePackage = options.updatePackage;
@@ -165,7 +178,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     const dependencies: Record<string, LockfileDependency> = {};
     for (const [repoUrl, requested] of requestedDependencies) {
-      const previous = existing.dependencies[repoUrl];
+      const previous = findPin(existing.dependencies, repoUrl);
       const resolved = await resolveRemoteDependency(
         repoUrl,
         [...requested.versions],
@@ -187,8 +200,9 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (existing.dependencies) {
       for (const [key, dep] of Object.entries(existing.dependencies)) {
         if (dep.source === 'md') {
-          const resolved = dependencies[key];
-          dependencies[key] = resolved
+          const name = requestKey(key);
+          const resolved = dependencies[name];
+          dependencies[name] = resolved
             ? {
                 ...resolved,
                 source: 'md',
@@ -222,7 +236,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (options.dryRun) {
       spinner.succeed('Dry run — lockfile not written');
       ConsoleOutput.newline();
-      console.log(stringifyYaml(printableLockfile(lockfile)));
+      console.log(stringifyYaml(printableLockfile(stripLockfileCredentials(lockfile))));
       return;
     }
 
@@ -241,6 +255,15 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     ConsoleOutput.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
+}
+
+/** The entry of a repository, whatever credentials its key was restored with. */
+function findPin(
+  dependencies: Lockfile['dependencies'],
+  repoUrl: string
+): LockfileDependency | undefined {
+  const clean = lockRepositoryUrl(repoUrl);
+  return Object.entries(dependencies).find(([key]) => lockRepositoryUrl(key) === clean)?.[1];
 }
 
 function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {

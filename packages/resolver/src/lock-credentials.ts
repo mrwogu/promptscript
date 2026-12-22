@@ -5,14 +5,20 @@
  * @module lock-credentials
  */
 
-import type { Lockfile, LockfileDependency } from '@promptscript/core';
+import {
+  ErrorCode,
+  ResolveError,
+  type Lockfile,
+  type LockfileDependency,
+  type RegistriesConfig,
+} from '@promptscript/core';
 import { redactRepoUrl } from './git-url-utils.js';
 
 /** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
 const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
 
 /** The `user@host:path` form of SSH, with the host and the path. */
-const SCP_WITH_USER = /^[^@/:\s]+@([^@/:\s]+):(?!\/\/)\/?([^@]*)$/;
+const SCP_WITH_USER = /^[^@/:\s]+@([^@/:\s]+):(?!\/\/|\d+\/)\/?([^@]*)$/;
 
 /**
  * A repository URL as the lockfile stores it: without a user name, a password
@@ -24,19 +30,77 @@ export function lockRepositoryUrl(url: string): string {
   return scp ? `ssh://${scp[1]}/${scp[2]}` : redactRepoUrl(url);
 }
 
-function renameRepositories(lockfile: Lockfile, rename: (url: string) => string): Lockfile {
-  const dependencies = new Map<string, LockfileDependency>();
-  for (const [key, dependency] of Object.entries(lockfile.dependencies)) {
+/**
+ * Called when two lockfile entries of one repository, which differ only in the
+ * credentials of their URL, pin different versions or commits.
+ */
+export type LockConflictHandler = (message: string) => void;
+
+function refuse(message: string): never {
+  throw new ResolveError(
+    `${message} Run \`prs lock\` to pin it again.`,
+    undefined,
+    ErrorCode.LOCKFILE_INTEGRITY
+  );
+}
+
+function describePin(dependency: LockfileDependency): string {
+  return `${dependency.version} at ${dependency.commit.slice(0, 7)}`;
+}
+
+/** One entry of two that pin the same commit. */
+function mergeSamePin(first: LockfileDependency, second: LockfileDependency): LockfileDependency {
+  const skills = [...new Set([...(first.skills ?? []), ...(second.skills ?? [])])];
+  return { ...second, ...first, ...(skills.length > 0 ? { skills } : {}) };
+}
+
+/**
+ * The entries under their new names. Entries that get one name and have one pin
+ * are merged. With different pins neither can be trusted, except that the one
+ * `prs skills` manages stays when the other one has no skills.
+ */
+function renameDependencies(
+  dependencies: Lockfile['dependencies'],
+  rename: (url: string) => string,
+  onConflict: LockConflictHandler
+): Lockfile['dependencies'] {
+  const groups = new Map<string, LockfileDependency[]>();
+  for (const [key, dependency] of Object.entries(dependencies)) {
     const name = rename(key);
-    // Two keys can differ only in credentials: the first one stays.
-    if (dependencies.has(name)) continue;
-    dependencies.set(name, {
-      ...dependency,
-      ...(dependency.gitUrl ? { gitUrl: rename(dependency.gitUrl) } : {}),
-      ...(dependency.skills ? { skills: dependency.skills.map(rename) } : {}),
-    });
+    groups.set(name, [
+      ...(groups.get(name) ?? []),
+      {
+        ...dependency,
+        ...(dependency.gitUrl ? { gitUrl: rename(dependency.gitUrl) } : {}),
+        ...(dependency.skills ? { skills: dependency.skills.map(rename) } : {}),
+      },
+    ]);
   }
 
+  const renamed: Array<[string, LockfileDependency]> = [];
+  for (const [name, entries] of groups) {
+    const managed = entries.filter((entry) => entry.skills !== undefined);
+    const candidates = managed.length > 0 ? managed : entries;
+    const [first] = candidates as [LockfileDependency, ...LockfileDependency[]];
+    const agrees = (entry: LockfileDependency): boolean =>
+      entry.version === first.version && entry.commit === first.commit;
+    if (!entries.every(agrees)) {
+      onConflict(
+        `promptscript.lock has two entries for ${redactRepoUrl(name)} with different pins ` +
+          `(${[...new Set(entries.map(describePin))].join(', ')}).`
+      );
+      if (managed.length === 0 || !managed.every(agrees)) continue;
+    }
+    renamed.push([name, candidates.reduce(mergeSamePin, first)]);
+  }
+  return Object.fromEntries(renamed);
+}
+
+function renameRepositories(
+  lockfile: Lockfile,
+  rename: (url: string) => string,
+  onConflict: LockConflictHandler = refuse
+): Lockfile {
   // A reference key is the repository URL, a path and a version.
   const references = Object.entries(lockfile.references ?? {}).map(([key, reference]) => {
     const [repository = '', ...rest] = key.split('\0');
@@ -45,14 +109,22 @@ function renameRepositories(lockfile: Lockfile, rename: (url: string) => string)
 
   return {
     ...lockfile,
-    dependencies: Object.fromEntries(dependencies),
+    dependencies: renameDependencies(lockfile.dependencies, rename, onConflict),
     ...(lockfile.references ? { references: Object.fromEntries(references) } : {}),
   };
 }
 
-/** The lockfile to write: no repository URL holds a password or a token. */
-export function stripLockfileCredentials(lockfile: Lockfile): Lockfile {
-  return renameRepositories(lockfile, lockRepositoryUrl);
+/**
+ * The lockfile to write: no repository URL holds a password or a token.
+ *
+ * @param lockfile - Lockfile with any URLs
+ * @param onConflict - Takes a pin conflict, which throws without it
+ */
+export function stripLockfileCredentials(
+  lockfile: Lockfile,
+  onConflict?: LockConflictHandler
+): Lockfile {
+  return renameRepositories(lockfile, lockRepositoryUrl, onConflict);
 }
 
 /** Whether a lockfile, as read from disk, holds a user name or a secret in a URL. */
@@ -86,4 +158,19 @@ export function restoreLockfileCredentials(
   return renameRepositories(lockfile, (url) =>
     configuredUrls.includes(url) ? url : (configured.get(lockRepositoryUrl(url)) ?? url)
   );
+}
+
+/**
+ * A lockfile repository and every registry URL of the config that differs from
+ * it only in credentials. Each of them has its own cache folder.
+ *
+ * @param repoUrl - Repository URL of a lockfile key
+ * @param registries - Registry aliases of the config
+ */
+export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[] {
+  const clean = lockRepositoryUrl(repoUrl);
+  const urls = Object.values(registries ?? {})
+    .map((entry) => (typeof entry === 'string' ? entry : entry.url))
+    .filter((url) => lockRepositoryUrl(url) === clean);
+  return [...new Set([repoUrl, ...urls])];
 }
