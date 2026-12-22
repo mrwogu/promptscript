@@ -365,6 +365,9 @@ Otherwise the credentials are dropped and a warning is printed. A project that m
 another host must set `auth` next to its `url`, and so must a URL from `PROMPTSCRIPT_REGISTRY_GIT_URL`
 or `PROMPTSCRIPT_REGISTRY_URL`: put that URL and its auth in one config file.
 
+A Git token is sent only for requests to `git.url`. Redirects are not followed when a token is used.
+A URL that redirects fails with an error: set `git.url` to the final address.
+
 :::tip[Version-tagged imports]
 With Git registry, you can pin imports to specific versions using Git tags:
 :::

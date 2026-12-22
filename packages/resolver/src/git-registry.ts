@@ -1008,18 +1008,7 @@ export class GitRegistry implements Registry {
     // clone made from it, can be SSH. Git ignores the command over HTTPS.
     const sshKeyPath = this.auth?.type === 'ssh' ? this.auth.sshKeyPath : undefined;
 
-    const overrides: Record<string, string> = {};
-    if (token) {
-      const header = `http.${this.url}.extraHeader`;
-      const credentials = Buffer.from(`${token}:`).toString('base64');
-      overrides['GIT_CONFIG_COUNT'] = '2';
-      // The empty value drops the headers of the user's config for this URL, so
-      // that only one Authorization header is sent.
-      overrides['GIT_CONFIG_KEY_0'] = header;
-      overrides['GIT_CONFIG_VALUE_0'] = '';
-      overrides['GIT_CONFIG_KEY_1'] = header;
-      overrides['GIT_CONFIG_VALUE_1'] = `Authorization: Basic ${credentials}`;
-    }
+    const overrides: Record<string, string> = token ? this.tokenConfig(token) : {};
     if (sshKeyPath) {
       const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
       // IdentitiesOnly: otherwise ssh offers every agent key before this one.
@@ -1041,12 +1030,52 @@ export class GitRegistry implements Registry {
       allowUnsafeConfigEnvCount: Boolean(token),
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
+    if (token) {
+      options.errors = (error, result) => this.explainRedirect(result.stdErr) ?? error;
+    }
     useAbsoluteGit(options);
 
     const git = simpleGit(options);
     git.env(env);
 
     return git;
+  }
+
+  /**
+   * Git config, passed in the environment, that sends the token to the registry
+   * URL only. Redirects are off: Git would send the header to the new address.
+   */
+  private tokenConfig(token: string): Record<string, string> {
+    const header = `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
+    const url = `http.${this.url}`;
+    const entries = [
+      // The empty value drops the headers of the user's config for this URL, so
+      // that only one Authorization header is sent.
+      [`${url}.extraHeader`, ''],
+      [`${url}.extraHeader`, header],
+      [`${url}.followRedirects`, 'false'],
+    ];
+    const config: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
+    entries.forEach(([key, value], index) => {
+      config[`GIT_CONFIG_KEY_${index}`] = key!;
+      config[`GIT_CONFIG_VALUE_${index}`] = value!;
+    });
+    return config;
+  }
+
+  /** A clear error for a redirect that Git did not follow, else `undefined`. */
+  private explainRedirect(stdErr: Buffer[]): Buffer | undefined {
+    const status = /(?:returned error: |RPC failed; HTTP )(30[12378])\b/.exec(
+      Buffer.concat(stdErr).toString('utf-8')
+    )?.[1];
+    if (!status) return undefined;
+    // A URL can carry a user name and password
+    const url = this.transportUrl.replace(/\/\/[^/@]*@/, '//');
+    return Buffer.from(
+      `The registry URL ${url} answers with a redirect (HTTP ${status}). Redirects are not ` +
+        'followed, so that the token stays on this URL. Set the registry URL to the address ' +
+        'it redirects to.'
+    );
   }
 
   /**

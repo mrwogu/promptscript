@@ -684,6 +684,16 @@ Error: Git authentication failed
 3. For SSH, ensure key is added: `ssh-add -l`
 4. For self-hosted servers, verify the URL is correct and accessible from your network
 
+### Registry URL Redirects
+
+```
+The registry URL https://gitlab.example.com/org/registry answers with a redirect (HTTP 301).
+```
+
+With token authentication, redirects are not followed, because Git would send the token to the new
+address. Set `git.url` to the address the server redirects to. GitLab redirects a URL without `.git`,
+so keep the suffix.
+
 ### Ref Not Found
 
 ```
