@@ -1128,7 +1128,7 @@ prs registry publish --force
 The registry path must be the root of its Git repository. Dry runs do not modify the manifest
 or Git working tree.
 
-On Windows, `prs` runs Git by the absolute path found in the absolute entries of `PATH`, so a
+On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
 `git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
 
 #### prs registry list

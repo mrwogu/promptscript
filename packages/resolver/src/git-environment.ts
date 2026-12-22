@@ -1,3 +1,5 @@
+import { posix, win32 } from 'node:path';
+
 /** Variables besides `GIT_*` that make simple-git refuse to run Git. */
 const GUARDED_NAMES: ReadonlySet<string> = new Set([
   'EDITOR',
@@ -36,10 +38,48 @@ const FIXED_ENVIRONMENT: Readonly<Record<string, string>> = {
   // A global `git lfs install` would smudge files, which then no longer match
   // the blob hashes of the commit.
   GIT_LFS_SKIP_SMUDGE: '1',
+  // Errors are recognized by their English text.
+  LC_ALL: 'C',
+  LANGUAGE: '',
 };
 
 function isGuarded(name: string): boolean {
   return name.startsWith('GIT_') || GUARDED_NAMES.has(name);
+}
+
+/**
+ * Whether a Windows path names its drive or UNC host. `\tools` counts as absolute
+ * for Node, but depends on the current drive.
+ */
+export function isFullyQualifiedWindowsPath(path: string): boolean {
+  return /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(path);
+}
+
+/**
+ * PATH without quotes and relative or empty entries. Git runs inside the
+ * checkout, where such an entry would find programs committed to the registry.
+ */
+function absolutePathEntries(pathValue: string): string {
+  const windows = process.platform === 'win32';
+  const { delimiter } = windows ? win32 : posix;
+  return pathValue
+    .split(delimiter)
+    .map((entry) => entry.replaceAll('"', ''))
+    .filter(windows ? isFullyQualifiedWindowsPath : posix.isAbsolute)
+    .join(delimiter);
+}
+
+/**
+ * The name a variable of the user is passed on as, or `undefined` to drop it.
+ * Windows names are case-insensitive, elsewhere only the exact name is read by
+ * Git. The simple-git guard ignores case on every platform.
+ */
+function passedName(name: string): string | undefined {
+  const upperName = name.trim().toUpperCase();
+  const exactName = process.platform === 'win32' ? upperName : name;
+  if (Object.hasOwn(FIXED_ENVIRONMENT, exactName)) return undefined;
+  if (!isGuarded(upperName)) return name;
+  return KEPT_NAMES.has(exactName) ? exactName : undefined;
 }
 
 /**
@@ -58,15 +98,19 @@ export function buildGitEnvironment(overrides: Readonly<Record<string, string>>)
 } {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined) continue;
-    // Windows names are case-insensitive, and so is the simple-git guard.
-    const upperName = name.trim().toUpperCase();
-    if (!isGuarded(upperName)) {
-      env[name] = value;
-    } else if (KEPT_NAMES.has(upperName)) {
-      env[upperName] = value;
+    const passed = passedName(name);
+    if (value === undefined || passed === undefined) continue;
+    if (passed.toUpperCase() !== 'PATH') {
+      env[passed] = value;
+      continue;
     }
+    // An empty PATH would search the checkout. Without one, the system default applies.
+    const path = absolutePathEntries(value);
+    if (path !== '') env[passed] = path;
   }
   Object.assign(env, FIXED_ENVIRONMENT, overrides);
-  return { env, allowEnvironment: Object.keys(env).filter(isGuarded).sort() };
+  const allowEnvironment = Object.keys(env)
+    .filter((name) => isGuarded(name.toUpperCase()))
+    .sort((left, right) => left.localeCompare(right));
+  return { env, allowEnvironment };
 }

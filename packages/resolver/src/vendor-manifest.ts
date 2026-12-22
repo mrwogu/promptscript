@@ -10,7 +10,7 @@ import { isInsideCachePath } from './reference-hasher.js';
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
 const execFileAsync = promisify(execFile);
-const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
+export const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const MAX_GIT_STDERR_BYTES = 64 * 1024;
 const MAX_GIT_TREE_RECORD_BYTES = 1024 * 1024;
 const MAX_GIT_CONFIG_BYTES = 1024 * 1024;

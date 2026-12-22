@@ -20,6 +20,7 @@ import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
+import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import { parseVersionedPath, normalizeGitUrl } from './git-url-utils.js';
@@ -39,13 +40,20 @@ export const GIT_TIMEOUT_ENV_VAR = 'PROMPTSCRIPT_GIT_TIMEOUT';
 
 /**
  * Config that beats the user's own. CRLF conversion would break the hash check of
- * a clone, and another default remote name would break `fetch origin`.
+ * a clone, and another default remote name would break `fetch origin`. Hooks and
+ * the fsmonitor are disabled: a relative path to either is resolved inside the
+ * checkout.
  */
 const GIT_CONFIG_OVERRIDES = [
   'core.autocrlf=false',
   'core.eol=lf',
   'clone.defaultRemoteName=origin',
+  `core.hooksPath=${NULL_DEVICE}`,
+  'core.fsmonitor=false',
 ];
+
+/** The overrides that simple-git rejects unless they are allowed by name. */
+const ALLOWED_CONFIG = ['core.hooksPath', 'core.fsmonitor'];
 
 /** Semver tag pattern: optional "v" prefix followed by major.minor.patch */
 const SEMVER_TAG_RE = /^v?\d+\.\d+\.\d+/;
@@ -988,6 +996,7 @@ export class GitRegistry implements Registry {
         stdOut: false,
       },
       config: [...GIT_CONFIG_OVERRIDES],
+      allowConfig: [...ALLOWED_CONFIG],
     };
 
     if (baseDir) {
@@ -1001,10 +1010,15 @@ export class GitRegistry implements Registry {
 
     const overrides: Record<string, string> = {};
     if (token) {
-      overrides['GIT_CONFIG_COUNT'] = '1';
-      overrides['GIT_CONFIG_KEY_0'] = `http.${this.url}.extraHeader`;
-      overrides['GIT_CONFIG_VALUE_0'] =
-        `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`;
+      const header = `http.${this.url}.extraHeader`;
+      const credentials = Buffer.from(`${token}:`).toString('base64');
+      overrides['GIT_CONFIG_COUNT'] = '2';
+      // The empty value drops the headers of the user's config for this URL, so
+      // that only one Authorization header is sent.
+      overrides['GIT_CONFIG_KEY_0'] = header;
+      overrides['GIT_CONFIG_VALUE_0'] = '';
+      overrides['GIT_CONFIG_KEY_1'] = header;
+      overrides['GIT_CONFIG_VALUE_1'] = `Authorization: Basic ${credentials}`;
     }
     if (sshKeyPath) {
       const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
@@ -1317,6 +1331,7 @@ function createRemoteValidationGit(baseDir: string | undefined, timeout: number)
       stdOut: false,
     },
     config: [...GIT_CONFIG_OVERRIDES],
+    allowConfig: [...ALLOWED_CONFIG],
     allowEnvironment,
   };
   useAbsoluteGit(options);

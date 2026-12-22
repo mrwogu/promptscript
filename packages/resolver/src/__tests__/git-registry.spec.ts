@@ -14,6 +14,7 @@ import {
   validateRemoteAccess,
   versionSatisfiesRange,
 } from '../git-registry.js';
+import { NULL_DEVICE } from '../vendor-manifest.js';
 
 // Define mock object at module level
 const mockGit = {
@@ -433,7 +434,7 @@ describe('GitRegistry', () => {
         expect.any(Array)
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        expect.objectContaining({ GIT_CONFIG_VALUE_0: 'Authorization: Basic Z2hwX3Rlc3RfdG9rZW46' })
+        expect.objectContaining({ GIT_CONFIG_VALUE_1: 'Authorization: Basic Z2hwX3Rlc3RfdG9rZW46' })
       );
     });
 
@@ -458,7 +459,7 @@ describe('GitRegistry', () => {
       );
       expect(mockGit.env).toHaveBeenCalledWith(
         expect.objectContaining({
-          GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from('env_token_value:').toString('base64')}`,
+          GIT_CONFIG_VALUE_1: `Authorization: Basic ${Buffer.from('env_token_value:').toString('base64')}`,
         })
       );
 
@@ -1205,7 +1206,14 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 25, stdErr: false, stdOut: false },
-      config: ['core.autocrlf=false', 'core.eol=lf', 'clone.defaultRemoteName=origin'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
       allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
     expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' }));
@@ -1225,7 +1233,14 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('https://github.com/org/repo.git');
     expect(simpleGit).toHaveBeenCalledWith(expect.any(String), {
       timeout: { block: 25, stdErr: false, stdOut: false },
-      config: ['core.autocrlf=false', 'core.eol=lf', 'clone.defaultRemoteName=origin'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
       allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
   });
@@ -1280,7 +1295,14 @@ describe('validateRemoteAccess', () => {
     expect(result.error).toContain('Timed out after 60000ms');
     expect(simpleGit).toHaveBeenCalledWith({
       timeout: { block: 60_000, stdErr: false, stdOut: false },
-      config: ['core.autocrlf=false', 'core.eol=lf', 'clone.defaultRemoteName=origin'],
+      config: [
+        'core.autocrlf=false',
+        'core.eol=lf',
+        'clone.defaultRemoteName=origin',
+        `core.hooksPath=${NULL_DEVICE}`,
+        'core.fsmonitor=false',
+      ],
+      allowConfig: ['core.hooksPath', 'core.fsmonitor'],
       allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
     });
   });

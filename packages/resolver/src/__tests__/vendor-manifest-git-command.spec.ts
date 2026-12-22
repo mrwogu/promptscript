@@ -70,3 +70,21 @@ describe.skipIf(process.platform === 'win32')('vendor verification Git command',
     );
   });
 });
+
+describe('vendor Git environment on Windows', () => {
+  const originalPlatform = process.platform;
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+    vi.resetModules();
+  });
+
+  it('reads no config from the Windows null device', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+    vi.resetModules();
+
+    const { NULL_DEVICE } = await import('../vendor-manifest.js');
+
+    expect(NULL_DEVICE).toBe('NUL');
+  });
+});

@@ -460,6 +460,10 @@ prompts for HTTPS credentials. Of the `GIT_*` variables, only `GIT_SSH`, `GIT_SS
 ignored, among them `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT` and `GIT_SSL_NO_VERIFY`.
 `EDITOR`, `VISUAL`, `PAGER` and `PREFIX` are not passed on either.
 
+Hooks and `core.fsmonitor` are disabled for registry git, relative and empty `PATH` entries are
+ignored (on Windows also entries without a drive or UNC host), and messages are in English. A token replaces the `http.extraHeader` values of your config
+for that registry. Global smudge filters still apply and can make vendored files fail the hash check.
+
 #### Usage in .prs Files
 
 Once aliases are configured, use them in any import path:

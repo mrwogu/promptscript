@@ -13,6 +13,7 @@ import {
   GitAuthError,
   GIT_TIMEOUT_ENV_VAR,
 } from '../git-registry.js';
+import { NULL_DEVICE } from '../vendor-manifest.js';
 import { simpleGit } from 'simple-git';
 import { RegistryCache } from '../registry-cache.js';
 
@@ -137,14 +138,14 @@ describe('GitRegistry — extended methods', () => {
         '--branch=v1.0.0',
         '--single-branch',
       ]);
-      expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_CONFIG_COUNT: '1' }));
+      expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_CONFIG_COUNT: '2' }));
       expect(mockGit.env).toHaveBeenCalledWith(
         expect.objectContaining({
-          GIT_CONFIG_KEY_0: 'http.https://github.com/org/repo.git.extraHeader',
+          GIT_CONFIG_KEY_1: 'http.https://github.com/org/repo.git.extraHeader',
         })
       );
       expect(mockGit.env).toHaveBeenCalledWith(
-        expect.objectContaining({ GIT_CONFIG_VALUE_0: 'Authorization: Basic dGVzdC10b2tlbjo=' })
+        expect.objectContaining({ GIT_CONFIG_VALUE_1: 'Authorization: Basic dGVzdC10b2tlbjo=' })
       );
       expect(simpleGit).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -152,7 +153,9 @@ describe('GitRegistry — extended methods', () => {
             'GIT_ASKPASS',
             'GIT_CONFIG_COUNT',
             'GIT_CONFIG_KEY_0',
+            'GIT_CONFIG_KEY_1',
             'GIT_CONFIG_VALUE_0',
+            'GIT_CONFIG_VALUE_1',
             'GIT_LFS_SKIP_SMUDGE',
             'GIT_TERMINAL_PROMPT',
           ],
@@ -419,7 +422,14 @@ describe('GitRegistry — extended methods', () => {
 
       expect(simpleGit).toHaveBeenCalledWith({
         timeout: { block: 12_345, stdErr: false, stdOut: false },
-        config: ['core.autocrlf=false', 'core.eol=lf', 'clone.defaultRemoteName=origin'],
+        config: [
+          'core.autocrlf=false',
+          'core.eol=lf',
+          'clone.defaultRemoteName=origin',
+          `core.hooksPath=${NULL_DEVICE}`,
+          'core.fsmonitor=false',
+        ],
+        allowConfig: ['core.hooksPath', 'core.fsmonitor'],
         allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
         unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: false },
       });
@@ -438,7 +448,14 @@ describe('GitRegistry — extended methods', () => {
 
       expect(simpleGit).toHaveBeenCalledWith({
         timeout: { block: 999, stdErr: false, stdOut: false },
-        config: ['core.autocrlf=false', 'core.eol=lf', 'clone.defaultRemoteName=origin'],
+        config: [
+          'core.autocrlf=false',
+          'core.eol=lf',
+          'clone.defaultRemoteName=origin',
+          `core.hooksPath=${NULL_DEVICE}`,
+          'core.fsmonitor=false',
+        ],
+        allowConfig: ['core.hooksPath', 'core.fsmonitor'],
         allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
         unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: false },
       });
@@ -456,7 +473,14 @@ describe('GitRegistry — extended methods', () => {
 
       expect(simpleGit).toHaveBeenCalledWith({
         timeout: { block: 60_000, stdErr: false, stdOut: false },
-        config: ['core.autocrlf=false', 'core.eol=lf', 'clone.defaultRemoteName=origin'],
+        config: [
+          'core.autocrlf=false',
+          'core.eol=lf',
+          'clone.defaultRemoteName=origin',
+          `core.hooksPath=${NULL_DEVICE}`,
+          'core.fsmonitor=false',
+        ],
+        allowConfig: ['core.hooksPath', 'core.fsmonitor'],
         allowEnvironment: ['GIT_ASKPASS', 'GIT_LFS_SKIP_SMUDGE', 'GIT_TERMINAL_PROMPT'],
         unsafe: { allowUnsafeConfigEnvCount: false, allowUnsafeSshCommand: false },
       });

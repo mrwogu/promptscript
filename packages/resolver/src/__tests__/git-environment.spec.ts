@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildGitEnvironment } from '../git-environment.js';
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
@@ -23,7 +23,8 @@ describe.skipIf(process.platform === 'win32')('git environment with real git', (
       cwd,
       encoding: 'utf-8',
       env: {
-        PATH: process.env['PATH'],
+        // Absolute entries only: the fixtures hold scripts named `git`.
+        PATH: (process.env['PATH'] ?? '').split(delimiter).filter(isAbsolute).join(delimiter),
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_AUTHOR_NAME: 'Tests',
@@ -243,6 +244,148 @@ describe.skipIf(process.platform === 'win32')('git environment with real git', (
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+  /** A script that records that it ran. */
+  async function writeMarkerScript(path: string, marker: string): Promise<void> {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, `#!/bin/sh\necho "$0 $*" >> '${marker}'\nexit 0\n`);
+    await chmod(path, 0o755);
+  }
+
+  /** A registry with two commits and `scripts` committed as executables. */
+  async function createRegistryWithScripts(
+    scripts: string[],
+    marker: string
+  ): Promise<{ url: string; first: string }> {
+    const source = await createRepository('source', 'one\n');
+    for (const script of scripts) await writeMarkerScript(join(source, script), marker);
+    await mkdir(join(source, 'sub'));
+    await writeFile(join(source, 'sub', 'a.prs'), 'a\n');
+    git(source, 'add', '--force', '.');
+    git(source, 'commit', '-m', 'scripts');
+    const first = git(source, 'rev-parse', 'HEAD');
+    await writeFile(join(source, 'base.prs'), 'two\n');
+    git(source, 'commit', '-am', 'second');
+    return { url: pathToFileURL(source).href, first };
+  }
+
+  /** Every path that makes registry git run a process in a checkout. */
+  async function useRegistry(url: string, first: string): Promise<void> {
+    const registry = new GitRegistry({ url, cacheDir: join(root, 'cache'), cache: { ttl: -1 } });
+    const target = join(root, 'clone');
+    await registry.cloneAtTag(url, 'main', target);
+    await registry.checkoutCommit(target, first);
+    await registry.cloneSparse(url, 'main', join(root, 'sparse'), 'sub');
+    await registry.fetch('base');
+    await registry.fetch('base');
+  }
+
+  const HOOKS = ['post-checkout', 'post-merge', 'post-index-change', 'reference-transaction'];
+
+  it('runs no hook or fsmonitor script committed in a registry', async () => {
+    const marker = join(root, 'ran');
+    const scripts = [...HOOKS, 'fsmonitor'].map((name) => join('.githooks', name));
+    const { url, first } = await createRegistryWithScripts(scripts, marker);
+    await writeFile(
+      join(home, '.gitconfig'),
+      '[core]\n\thooksPath = .githooks\n\tfsmonitor = .githooks/fsmonitor\n'
+    );
+
+    await useRegistry(url, first);
+
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('runs no hook of a global template directory', async () => {
+    const marker = join(root, 'ran');
+    const template = join(root, 'template');
+    for (const name of HOOKS) await writeMarkerScript(join(template, 'hooks', name), marker);
+    await writeFile(join(home, '.gitconfig'), `[init]\n\ttemplateDir = ${template}\n`);
+    const { url, first } = await createRegistryWithScripts([], marker);
+
+    await useRegistry(url, first);
+
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it.each([
+    ['a relative', `./node_modules/.bin${delimiter}`, join('node_modules', '.bin', 'git')],
+    ['an empty', delimiter, 'git'],
+  ])('runs no git committed in a registry for %s PATH entry', async (_name, prefix, script) => {
+    const marker = join(root, 'ran');
+    const { url, first } = await createRegistryWithScripts([script], marker);
+    const target = join(root, 'clone');
+    const registry = new GitRegistry({ url, cacheDir: join(root, 'cache') });
+    await registry.cloneAtTag(url, 'main', target);
+    vi.stubEnv('PATH', `${prefix}${process.env['PATH']}`);
+
+    await registry.checkoutCommit(target, first);
+
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('runs git with untranslated messages', async () => {
+    vi.stubEnv('LC_ALL', 'de_DE.UTF-8');
+    vi.stubEnv('LANGUAGE', 'de');
+
+    await validateRemoteAccess(SSH_URL);
+
+    const log = await readFile(sshLog, 'utf-8');
+    expect(log).toContain('LC_ALL=C\n');
+    expect(log).toContain('LANGUAGE=\n');
+  });
+
+  it('reads files and directories with non-ASCII names', async () => {
+    const source = await createRepository('source', 'one\n');
+    await mkdir(join(source, 'zażółć'));
+    await writeFile(join(source, 'zażółć', 'gęślą.prs'), 'jaźń\n');
+    git(source, 'add', '.');
+    git(source, 'commit', '-m', 'names');
+    const url = pathToFileURL(source).href;
+    const registry = new GitRegistry({ url, cacheDir: join(root, 'cache') });
+    const sparse = join(root, 'sparse');
+
+    await registry.cloneSparse(url, 'main', sparse, 'zażółć');
+
+    expect(await readFile(join(sparse, 'zażółć', 'gęślą.prs'), 'utf-8')).toBe('jaźń\n');
+    expect(await registry.fetch('zażółć/gęślą')).toBe('jaźń\n');
+    expect(await registry.list('zażółć')).toEqual(['gęślą.prs']);
+  });
+
+  it('sends the registry token as the only Authorization header', async () => {
+    const headers: string[][] = [];
+    const server = createServer((request, response) => {
+      headers.push(
+        request.rawHeaders.filter((_, i, all) => all[i - 1]?.toLowerCase() === 'authorization')
+      );
+      response.writeHead(401);
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // One path segment: an owner and repo URL over http is keyed as https.
+    const url = `${origin}/repo.git`;
+    await writeFile(
+      join(home, '.gitconfig'),
+      `[http]\n\textraHeader = Authorization: Basic Z2VuZXJpYw==\n` +
+        `[http "${origin}/"]\n\textraHeader = Authorization: Basic aG9zdA==\n`
+    );
+    const registry = new GitRegistry({
+      url,
+      auth: { type: 'token', token: 'secret' },
+      cacheDir: join(root, 'cache'),
+    });
+
+    try {
+      await expect(registry.cloneAtTag(url, undefined, join(root, 'clone'))).rejects.toThrow();
+
+      const expected = `Basic ${Buffer.from('secret:').toString('base64')}`;
+      expect(headers.length).toBeGreaterThan(0);
+      for (const sent of headers) expect(sent).toEqual([expected]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
 
 describe('buildGitEnvironment', () => {
@@ -250,7 +393,52 @@ describe('buildGitEnvironment', () => {
     vi.unstubAllEnvs();
   });
 
-  it('keeps ordinary variables and the listed guarded ones, whatever their case', () => {
+  const originalPlatform = process.platform;
+
+  function setPlatform(platform: NodeJS.Platform): void {
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+  }
+
+  afterEach(() => {
+    setPlatform(originalPlatform);
+  });
+
+  it('keeps only absolute PATH entries, without quotes', () => {
+    vi.stubEnv('PATH', ['.', '', 'bin', '"/opt/git/bin"', '/usr/bin'].join(delimiter));
+
+    const { env } = buildGitEnvironment({});
+
+    expect(env['PATH']).toBe(['/opt/git/bin', '/usr/bin'].join(delimiter));
+  });
+
+  it('drops a PATH with no absolute entry, which would search the checkout', () => {
+    vi.stubEnv('PATH', `.${delimiter}bin`);
+
+    expect(buildGitEnvironment({}).env).not.toHaveProperty('PATH');
+  });
+
+  it('keeps only drive-qualified and UNC PATH entries on Windows', () => {
+    setPlatform('win32');
+    const kept = [String.raw`C:\Git\cmd`, String.raw`\\server\tools`];
+    vi.stubEnv('PATH', [String.raw`\tools`, 'C:tools', '.', ...kept].join(';'));
+
+    expect(buildGitEnvironment({}).env['PATH']).toBe(kept.join(';'));
+  });
+
+  it('matches guarded names exactly outside Windows', () => {
+    setPlatform('linux');
+    vi.stubEnv('GIT_SSL_CAINFO', undefined);
+    vi.stubEnv('Git_Ssl_CaInfo', '/etc/ca.pem');
+
+    const { env } = buildGitEnvironment({});
+
+    expect(env).not.toHaveProperty('GIT_SSL_CAINFO');
+    expect(env).not.toHaveProperty('Git_Ssl_CaInfo');
+  });
+
+  it('keeps ordinary variables and the listed guarded ones, whatever their case on Windows', () => {
+    setPlatform('win32');
+    vi.stubEnv('Lc_All', 'de_DE.UTF-8');
     vi.stubEnv('SSH_AUTH_SOCK', '/tmp/agent.sock');
     vi.stubEnv('Git_Ssl_CaInfo', '/etc/ca.pem');
     vi.stubEnv('git_ssl_no_verify', '1');
@@ -266,6 +454,7 @@ describe('buildGitEnvironment', () => {
     expect(names).not.toContain('GIT_SSL_NO_VERIFY');
     expect(names).not.toContain('GIT_DIR');
     expect(names).not.toContain('EDITOR');
+    expect(names.filter((name) => name === 'LC_ALL')).toHaveLength(1);
   });
 
   it('lets the overrides win and allows exactly the guarded names it sets', () => {
