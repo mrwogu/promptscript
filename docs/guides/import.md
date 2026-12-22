@@ -62,6 +62,11 @@ or more double quotes is written there as the same number of single quotes. The 
 `# REVIEW:` comment and import, init and migrate print a warning with the file and block.
 `@restrictions`, `@standards` and `@guards` keep such text as it is.
 
+A `.github/instructions/*.instructions.md` file with `applyTo` becomes a `@guards` entry.
+`applyTo` can be a list or a string with comma separated globs. `prs import <directory>` writes
+all such files of the directory into one `@guards` block. A file without `applyTo` gets
+`applyTo: ["**"]` there, under a `# REVIEW:` comment.
+
 ## Confidence Scoring
 
 Each section receives a confidence score:
