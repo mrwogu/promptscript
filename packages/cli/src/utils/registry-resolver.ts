@@ -215,7 +215,7 @@ export async function resolveRegistryPath(
       const message = error instanceof Error ? error.message : String(error);
       if (!message.includes('not found') && !message.includes('FileNotFoundError')) {
         throw new Error(
-          `Failed to clone registry from ${redactRepoUrl(gitConfig.url)}: ${redactUrl(message)}. ` +
+          `Failed to clone registry from ${redactRepoUrl(gitConfig.url)}: ${redactUrl(message.replaceAll(gitConfig.url, () => redactRepoUrl(gitConfig.url)))}. ` +
             `Please check your network connection and registry configuration.`,
           { cause: error }
         );

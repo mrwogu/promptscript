@@ -1031,6 +1031,42 @@ describe('lockCommand', () => {
     expect(printed).not.toContain('pwsecret');
   });
 
+  it('redacts the structure of the lockfile that --dry-run prints', async () => {
+    const child = 'github.com/org/skills/SKILL.md';
+    const owner = 'bot:pwsecret@gitlab/org/skills';
+    const twin = 'bot:pwother@gitlab/org/skills';
+    const pin = {
+      version: 'latest',
+      commit: 'b'.repeat(40),
+      integrity: `sha256-${'a'.repeat(64)}`,
+      source: 'md' as const,
+    };
+    const owned = { ...pin, skills: [child], gitUrl: 'https://bot:pw secret@host.example/r' };
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: { [child]: pin, [owner]: owned, [twin]: owned },
+      })
+    );
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await lockCommand({ dryRun: true });
+
+    const printed = String(logSpy.mock.calls[0]?.[0]);
+    logSpy.mockRestore();
+    expect(printed).not.toMatch(/pwsecret|pwother|pw secret/);
+    const lock = JSON.parse(printed) as { dependencies: Record<string, unknown> };
+    expect(Object.keys(lock.dependencies)).toEqual(
+      expect.arrayContaining(['gitlab/org/skills', 'gitlab/org/skills (2)'])
+    );
+  });
+
   it('should merge metadata for an md-sourced dependency that is still requested', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({

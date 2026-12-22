@@ -25,3 +25,36 @@ function hideCredentials(key: string, value: unknown): unknown {
 export function printableConfig(config: unknown): string {
   return JSON.stringify(config, hideCredentials, 2);
 }
+
+function redactEntry(value: string): string {
+  // A reference key is the repository URL, a path and a version.
+  return value.split('\0').map(redactRepoUrl).join('\0');
+}
+
+/**
+ * The lockfile for the terminal: every key and string without URL credentials.
+ * Keys that become equal are numbered, so no entry is lost.
+ */
+export function printableLockfile(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return redactEntry(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(printableLockfile);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  const printable = new Map<string, unknown>();
+  for (const [key, entry] of Object.entries(value)) {
+    const name = redactEntry(key);
+    let unique = name;
+    let count = 1;
+    while (printable.has(unique)) {
+      count += 1;
+      unique = `${name} (${count})`;
+    }
+    printable.set(unique, printableLockfile(entry));
+  }
+  return Object.fromEntries(printable);
+}

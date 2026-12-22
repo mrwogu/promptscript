@@ -19,6 +19,7 @@ import {
   redactRepoUrl,
   redactUrl,
 } from '@promptscript/resolver';
+import { printableLockfile } from '../utils/printable-config.js';
 import { generateLockfileReferences } from './lock-references.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import {
@@ -220,7 +221,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (options.dryRun) {
       spinner.succeed('Dry run — lockfile not written');
       ConsoleOutput.newline();
-      console.log(redactUrl(stringifyYaml(lockfile)));
+      console.log(redactUrl(stringifyYaml(printableLockfile(lockfile))));
       return;
     }
 
