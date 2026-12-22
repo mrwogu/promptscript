@@ -60,11 +60,11 @@ targets:
 
 ## MCP and Hooks
 
-| Block         | Support                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------- |
-| `@mcpServers` | `.mcp.json` (json)                                                                                  |
-| `@hooks`      | `.grok/hooks/promptscript.json` in `full`                                                           |
-| Hook events   | `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `subagent-start`, `notification`, `stop` |
+| Block         | Support                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `@mcpServers` | `.mcp.json` (json)                                                                                                        |
+| `@hooks`      | `.grok/hooks/promptscript.json` in `full`                                                                                 |
+| Hook events   | `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `notification`, `stop` |
 
 Native hook reference: <https://docs.x.ai/build/features/hooks>
 

@@ -31,25 +31,46 @@ afterEach(() => {
   }
 });
 
-describe('Hook target smoke tests', () => {
-  it('compiles one portable script to every native hook contract', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'promptscript-hooks-targets-'));
-    directories.push(directory);
-    mkdirSync(join(directory, '.promptscript', 'scripts'), { recursive: true });
-    writeFileSync(
-      join(directory, '.promptscript', 'scripts', 'validate script.py'),
-      'raise SystemExit(0)\n'
-    );
-    const entryPath = join(directory, 'project.prs');
-    writeFileSync(
-      entryPath,
-      `@meta {
-  id: "hook-target-smoke"
+interface HookProject {
+  id: string;
+  script: { name: string; content: string };
+  hooks: string;
+  targets: string[];
+}
+
+async function compileHookProject(project: HookProject): ReturnType<Compiler['compile']> {
+  const directory = mkdtempSync(join(tmpdir(), `promptscript-${project.id}-`));
+  directories.push(directory);
+  const scripts = join(directory, '.promptscript', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  writeFileSync(join(scripts, project.script.name), project.script.content);
+  const entryPath = join(directory, 'project.prs');
+  writeFileSync(
+    entryPath,
+    `@meta {
+  id: "${project.id}"
   syntax: "1.4.0"
 }
 
 @hooks {
-  validate: {
+${project.hooks}
+}
+`
+  );
+
+  const compiler = new Compiler({
+    resolver: { registryPath: directory, projectRoot: directory },
+    formatters: project.targets.map((name) => ({ name, config: { version: 'full' } })),
+  });
+  return compiler.compile(entryPath);
+}
+
+describe('Hook target smoke tests', () => {
+  it('compiles one portable script to every native hook contract', async () => {
+    const result = await compileHookProject({
+      id: 'hook-target-smoke',
+      script: { name: 'validate script.py', content: 'raise SystemExit(0)\n' },
+      hooks: `  validate: {
     event: "pre-tool-use"
     matcher: "Edit|Write"
     script: {
@@ -59,27 +80,19 @@ describe('Hook target smoke tests', () => {
     }
     cwd: "project"
     timeoutMs: 30000
-  }
-}
-`
-    );
-
-    const compiler = new Compiler({
-      resolver: { registryPath: directory, projectRoot: directory },
-      formatters: [
-        { name: 'claude', config: { version: 'full' } },
-        { name: 'cursor', config: { version: 'full' } },
-        { name: 'codex', config: { version: 'full' } },
-        { name: 'factory', config: { version: 'full' } },
-        { name: 'gemini', config: { version: 'full' } },
-        { name: 'github', config: { version: 'full' } },
-        { name: 'grok', config: { version: 'full' } },
-        { name: 'opencode', config: { version: 'full' } },
-        { name: 'windsurf', config: { version: 'full' } },
+  }`,
+      targets: [
+        'claude',
+        'cursor',
+        'codex',
+        'factory',
+        'gemini',
+        'github',
+        'grok',
+        'opencode',
+        'windsurf',
       ],
     });
-
-    const result = await compiler.compile(entryPath);
 
     expect(result.success).toBe(true);
     expect(JSON.parse(result.outputs.get('.factory/hooks.json')!.content)).toEqual({
@@ -608,5 +621,41 @@ describe('Hook target smoke tests', () => {
     expect(result.outputs.get('.codex/hooks.json')!.content).toContain(
       "python3 '.promptscript/scripts/check file.py' '--label=hello world' # promptscript-generated:validate"
     );
+  });
+
+  it('compiles a user-prompt-submit hook that cannot block the prompt', async () => {
+    const result = await compileHookProject({
+      id: 'prompt-hook-smoke',
+      script: { name: 'r.mjs', content: 'process.exit(0);\n' },
+      hooks: `  remind: {
+    event: "user-prompt-submit"
+    script: {
+      path: ".promptscript/scripts/r.mjs"
+      interpreter: "node"
+    }
+  }`,
+      targets: ['claude', 'gemini', 'github'],
+    });
+
+    expect(result.success).toBe(true);
+    const claude = JSON.parse(result.outputs.get('.claude/settings.json')!.content);
+    const gemini = JSON.parse(result.outputs.get('.gemini/settings.json')!.content);
+    const github = JSON.parse(result.outputs.get('.github/hooks/promptscript.json')!.content);
+    expect(Object.keys(claude.hooks)).toEqual(['UserPromptSubmit']);
+    expect(Object.keys(gemini.hooks)).toEqual(['BeforeAgent']);
+    expect(Object.keys(github.hooks)).toEqual(['userPromptSubmitted']);
+    const warnings = result.warnings
+      .filter((warning) => warning.message.includes('user-prompt-submit'))
+      .map((warning) => warning.message)
+      .sort((a, b) => a.localeCompare(b));
+    expect(warnings).toEqual([
+      expect.stringContaining('gemini passes output to the model only as JSON'),
+      expect.stringContaining('github does not pass its output to the model'),
+    ]);
+
+    const command: string = claude.hooks.UserPromptSubmit[0].hooks[0].command;
+    const env = { ...process.env };
+    delete env['CLAUDE_PROJECT_DIR'];
+    expect(spawnSync('sh', ['-c', command], { env }).status).toBe(1);
   });
 });

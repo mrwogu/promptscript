@@ -1,3 +1,7 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1570,6 +1574,7 @@ describe('hook-adapters', () => {
       'post-tool-use',
       'session-start',
       'setup',
+      'user-prompt-submit',
       'subagent-start',
       'notification',
       'stop',
@@ -1580,6 +1585,9 @@ describe('hook-adapters', () => {
         events.filter((event) => mapEvent(event, target) !== null)
       );
     }
+
+    expect(mapEvent('user-prompt-submit', 'opencode')).toBeNull();
+    expect(HOOK_CAPABILITIES.opencode.events).not.toContain('user-prompt-submit');
 
     for (const target of [...targets, 'vscode'] as const) {
       if (mapEvent('pre-terminal-command', target)) {
@@ -2162,6 +2170,234 @@ describe('hook-adapters', () => {
       expect(plugin).toContain('subagent');
       expect(plugin).toContain('failed tool calls');
       expect(plugin).toContain('do not expose model or agent context');
+    });
+  });
+
+  describe('user-prompt-submit', () => {
+    const scripted = (extra: Partial<HookDefinition> = {}): HookDefinition[] => [
+      {
+        id: 'remind',
+        event: 'user-prompt-submit',
+        script: { path: '.promptscript/scripts/r.mjs', interpreter: 'node', args: [] },
+        ...extra,
+      },
+    ];
+
+    it.each([
+      ['claude', 'UserPromptSubmit'],
+      ['codex', 'UserPromptSubmit'],
+      ['factory', 'UserPromptSubmit'],
+      ['grok', 'UserPromptSubmit'],
+      ['vscode', 'UserPromptSubmit'],
+      ['cursor', 'beforeSubmitPrompt'],
+      ['github', 'userPromptSubmitted'],
+      ['gemini', 'BeforeAgent'],
+    ] as const)('maps to the native %s event', (target, nativeEvent) => {
+      expect(mapEvent('user-prompt-submit', target)).toBe(nativeEvent);
+    });
+
+    it('is not mapped for windsurf and opencode', () => {
+      expect(mapEvent('user-prompt-submit', 'windsurf')).toBeNull();
+      expect(mapEvent('user-prompt-submit', 'opencode')).toBeNull();
+    });
+
+    it('generates an entry under the native event for every target', () => {
+      expect(Object.keys(generateClaudeHooks(scripted()))).toEqual(['UserPromptSubmit']);
+      expect(Object.keys(generateFactoryHooks(scripted()))).toEqual(['UserPromptSubmit']);
+      expect(Object.keys(generateCodexHookConfig(scripted()))).toEqual(['UserPromptSubmit']);
+      expect(generateCodexHooks(scripted())).toContain('[[hooks.UserPromptSubmit]]');
+      expect(Object.keys(generateGrokHooks(scripted()))).toEqual(['UserPromptSubmit']);
+      expect(Object.keys(generateVSCodeHooks(scripted()))).toEqual(['UserPromptSubmit']);
+      expect(Object.keys(generateGitHubHooks(scripted()))).toEqual(['userPromptSubmitted']);
+      expect(Object.keys(generateGeminiHooks(scripted()))).toEqual(['BeforeAgent']);
+      expect(Object.keys(generateCursorHooks(scripted())['hooks'] as object)).toEqual([
+        'beforeSubmitPrompt',
+      ]);
+      expect(generateWindsurfHooks(scripted())).toEqual({});
+      expect(generateOpenCodePlugin(scripted())).toBeNull();
+    });
+
+    it('exits 1 from every root guard so the prompt is not blocked', () => {
+      const hooks = scripted({ cwd: 'project' });
+      const codex = generateCodexHookConfig(hooks);
+      const outputs = [
+        JSON.stringify(generateClaudeHooks(hooks)),
+        JSON.stringify(generateFactoryHooks(hooks)),
+        JSON.stringify(generateGeminiHooks(hooks)),
+        JSON.stringify(generateGrokHooks(hooks)),
+        JSON.stringify(generateCursorHooks(hooks)),
+        JSON.stringify(codex),
+        generateCodexHooks(hooks),
+      ];
+
+      for (const output of outputs) {
+        expect(output).toContain('exit 1');
+        expect(output).not.toContain('exit 2');
+      }
+      expect(JSON.stringify(codex)).toContain('commandWindows');
+    });
+
+    it.each(['claude', 'codex', 'factory'] as const)(
+      'does not warn for %s, which passes plain stdout to the model',
+      (target) => {
+        expect(getHookCompatibilityWarnings(scripted(), target)).toEqual([]);
+      }
+    );
+
+    it('tells gemini users to print JSON', () => {
+      expect(getHookCompatibilityWarnings(scripted(), 'gemini')).toEqual([
+        {
+          code: 'PS4002',
+          message:
+            'Hook "remind" runs on user-prompt-submit, but gemini passes output to the model only as JSON in hookSpecificOutput.additionalContext.',
+          suggestion:
+            'Print one JSON object with hookSpecificOutput.additionalContext, and no plain text, for this target.',
+        },
+      ]);
+    });
+
+    it.each(['github', 'cursor', 'vscode'] as const)('warns that %s drops the output', (target) => {
+      const warnings = getHookCompatibilityWarnings(scripted(), target).filter((warning) =>
+        warning.message.includes('runs on user-prompt-submit')
+      );
+
+      expect(warnings).toEqual([
+        {
+          code: 'PS4002',
+          message: `Hook "remind" runs on user-prompt-submit, but ${target} does not pass its output to the model.`,
+          suggestion:
+            'Use the hook for logging or side effects on this target, or put the text in the instructions.',
+        },
+      ]);
+    });
+
+    it('warns that grok does not document model output', () => {
+      expect(getHookCompatibilityWarnings(scripted(), 'grok')).toEqual([
+        {
+          code: 'PS4002',
+          message:
+            'Hook "remind" runs on user-prompt-submit, but grok does not document passing its output to the model.',
+          suggestion:
+            'Use the hook for logging or side effects on this target, or put the text in the instructions.',
+        },
+      ]);
+    });
+
+    it.each(['windsurf', 'opencode'] as const)('reports that %s omits the hook', (target) => {
+      expect(getHookCompatibilityWarnings(scripted(), target)).toEqual([
+        expect.objectContaining({
+          code: 'PS4002',
+          message: `Hook "remind" uses event "user-prompt-submit", which ${target} cannot represent and will omit.`,
+        }),
+      ]);
+    });
+
+    type GeneratedCommand = (hooks: HookDefinition[]) => unknown;
+    const shellTargets: [string, GeneratedCommand][] = [
+      ['claude', generateClaudeHooks],
+      ['factory', generateFactoryHooks],
+      ['gemini', generateGeminiHooks],
+      ['grok', generateGrokHooks],
+      ['codex', generateCodexHookConfig],
+      ['cursor', generateCursorHooks],
+    ];
+
+    function findCommand(value: unknown): string | undefined {
+      if (typeof value !== 'object' || value === null) return undefined;
+      for (const [key, child] of Object.entries(value)) {
+        if (key === 'command' && typeof child === 'string') return child;
+        const found = findCommand(child);
+        if (found) return found;
+      }
+      return undefined;
+    }
+
+    it.each(shellTargets)(
+      'keeps a missing cwd from blocking the prompt on %s',
+      (_target, generate) => {
+        const root = mkdtempSync(join(tmpdir(), 'promptscript-prompt-cwd-'));
+        try {
+          execFileSync('git', ['init', '-q'], { cwd: root });
+          mkdirSync(join(root, 'present'));
+          const env = {
+            ...process.env,
+            CLAUDE_PROJECT_DIR: root,
+            FACTORY_PROJECT_DIR: root,
+            GEMINI_PROJECT_DIR: root,
+            GROK_WORKSPACE_ROOT: root,
+          };
+          const run = (cwd: string): ReturnType<typeof spawnSync> => {
+            const hooks: HookDefinition[] = [
+              { id: 'remind', event: 'user-prompt-submit', command: ['echo', 'ran'], cwd },
+            ];
+            const command = findCommand(generate(hooks))!;
+            return spawnSync('/bin/sh', ['-c', command], { cwd: root, env, encoding: 'utf8' });
+          };
+
+          expect(run('missing').status).toBe(1);
+          expect(run('missing').stdout).toBe('');
+          expect(run('present')).toMatchObject({ status: 0, stdout: 'ran\n' });
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it('keeps the cwd chaining of other events', () => {
+      const hooks = scripted({ event: 'stop', cwd: 'project' });
+
+      expect(JSON.stringify(generateClaudeHooks(hooks))).toContain('&& node');
+      expect(JSON.stringify(generateCodexHookConfig(hooks))).toContain('&& node');
+    });
+
+    it('omits a matcher for grok, which does not document it on this event', () => {
+      const config = generateGrokHooks(scripted({ matcher: 'Edit' }));
+
+      expect(config['UserPromptSubmit']![0]).not.toHaveProperty('matcher');
+    });
+
+    it('keeps a grok matcher on tool events', () => {
+      const config = generateGrokHooks(scripted({ event: 'pre-tool-use', matcher: 'Edit' }));
+
+      expect(config['PreToolUse']![0]).toHaveProperty('matcher', 'Edit');
+    });
+
+    it('warns that the grok matcher is omitted', () => {
+      const messages = getHookCompatibilityWarnings(scripted({ matcher: 'Edit' }), 'grok').map(
+        (warning) => warning.message
+      );
+
+      expect(messages).toContain(
+        'Hook "remind" uses matcher with "user-prompt-submit", which PromptScript omits for grok.'
+      );
+    });
+
+    it.each(['claude', 'codex', 'cursor', 'factory', 'gemini'] as const)(
+      'warns once that %s ignores a matcher',
+      (target) => {
+        const messages = getHookCompatibilityWarnings(scripted({ matcher: 'Edit' }), target).map(
+          (warning) => warning.message
+        );
+
+        expect(messages.filter((message) => message.includes('matcher'))).toEqual([
+          `Hook "remind" uses matcher with "user-prompt-submit", which ${target} ignores.`,
+        ]);
+      }
+    );
+
+    it('warns that github ignores a matcher and omits it', () => {
+      const hooks = scripted({ matcher: 'Edit' });
+
+      expect(getHookCompatibilityWarnings(hooks, 'github').map((w) => w.message)).toContain(
+        'Hook "remind" uses matcher with "user-prompt-submit", which GitHub ignores.'
+      );
+      expect(generateGitHubHooks(hooks)['userPromptSubmitted']![0]).not.toHaveProperty('matcher');
+    });
+
+    it('writes a match-all matcher for cursor, which matches it against the event name', () => {
+      const config = generateCursorHooks(scripted({ matcher: 'Edit' }));
+
+      expect(config['hooks']).toMatchObject({ beforeSubmitPrompt: [{ matcher: '.*' }] });
     });
   });
 });

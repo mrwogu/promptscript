@@ -59,11 +59,11 @@ targets:
 
 ## MCP and Hooks
 
-| Block         | Support                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `@mcpServers` | `.codex/mcp.json` (json)                                                                                    |
-| `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                  |
-| Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `subagent-start`, `stop` |
+| Block         | Support                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `@mcpServers` | `.codex/mcp.json` (json)                                                                                                          |
+| `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                                        |
+| Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `stop` |
 
 Native hook reference: <https://developers.openai.com/codex/hooks>
 
