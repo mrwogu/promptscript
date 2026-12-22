@@ -25,7 +25,7 @@ export interface MergeResult {
 
 export function mergeSections(sections: SourcedSection[]): MergeResult {
   const grouped = new Map<string, SourcedSection[]>();
-  for (const s of sections) {
+  for (const s of [...sections, ...losingIdentityText(sections)]) {
     const existing = grouped.get(s.targetBlock);
     if (existing) {
       existing.push(s);
@@ -66,18 +66,18 @@ function rankIdentity(sections: SourcedSection[]): SourcedSection[] {
 }
 
 /**
- * Only one identity is kept, so move the others to context when their text must not be lost.
+ * Only one identity is kept, so the paragraphs that only the others have go to context.
  */
-export function moveLosingIdentities(
-  sections: SourcedSection[],
-  mustKeep: ReadonlySet<SourcedSection>
-): SourcedSection[] {
-  const winner = rankIdentity(sections.filter((s) => s.targetBlock === 'identity'))[0];
-  return sections.map((s) =>
-    s.targetBlock === 'identity' && s !== winner && mustKeep.has(s)
-      ? { ...s, targetBlock: 'context' }
-      : s
-  );
+function losingIdentityText(sections: SourcedSection[]): SourcedSection[] {
+  const identities = sections.filter((s) => s.targetBlock === 'identity');
+  const winner = rankIdentity(identities)[0];
+  const kept = new Set(splitParagraphs(winner?.content ?? '').map((p) => p.trim()));
+  return identities
+    .filter((s) => s !== winner)
+    .flatMap((s) => {
+      const own = splitParagraphs(s.content).filter((p) => !kept.has(p.trim()));
+      return own.length > 0 ? [{ ...s, targetBlock: 'context', content: own.join('\n\n') }] : [];
+    });
 }
 
 function mergeIdentity(sections: SourcedSection[]): MergedBlock {

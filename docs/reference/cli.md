@@ -287,11 +287,21 @@ For an initialized project:
 Static import does not copy the same rules twice. A line that holds only an `@path` reference to
 another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
 imported on its own. A file that holds only such references (and a title such as `# CLAUDE.md`)
-is skipped. If an identity section of a referenced file is not the one kept in `@identity`, its
-text goes to `@context`. References to files that are not part of the import, references inside a
-sentence and references in code blocks are kept. A reference also stays when the target holds only
-headings or becomes `@guards`, or when the file holds only references under a heading with other
-text. Files that only reference each other are an error. `prs init` uses the same rule.
+is skipped.
+
+The reference stays in these cases:
+
+- The file is not part of the import.
+- The reference is inside a sentence, a code block or an HTML comment.
+- The target holds only headings.
+- The target is an instructions file that becomes `@guards`, because guards load only for
+  matching paths.
+- The file holds only references under a heading with other text.
+
+Files that only reference each other are an error. `prs init` uses the same rules.
+
+`@identity` holds the longest identity. Paragraphs that only another identity has go to
+`@context`, so no text is lost.
 
 No detected candidates means success with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail

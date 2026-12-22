@@ -43,6 +43,35 @@ describe('mergeSections', () => {
     expect(identity.reviewComments[0]).toContain('.cursorrules');
   });
 
+  it('adds the text of a losing identity to context', () => {
+    const result = mergeSections([
+      section(
+        'identity',
+        'You are a developer of the shop and of the payment service.',
+        'CLAUDE.md'
+      ),
+      section('identity', 'You are kind.\n\nNever log card numbers.', 'AGENTS.md'),
+    ]);
+
+    expect(result.merged.get('context')!.content).toBe('You are kind.\n\nNever log card numbers.');
+  });
+
+  it('does not repeat in context what the kept identity already says', () => {
+    const kept = 'You are a developer of the shop.\n\nAnswer briefly.';
+
+    const copy = mergeSections([
+      section('identity', kept, 'CLAUDE.md'),
+      section('identity', kept, 'AGENTS.md'),
+    ]);
+    const partial = mergeSections([
+      section('identity', kept, 'CLAUDE.md'),
+      section('identity', 'Answer briefly.\n\nUse Go.', 'AGENTS.md'),
+    ]);
+
+    expect(copy.merged.has('context')).toBe(false);
+    expect(partial.merged.get('context')!.content).toBe('Use Go.');
+  });
+
   it('unions restrictions from all sources', () => {
     const sections = [
       section('restrictions', '- "Never use any"', 'CLAUDE.md'),

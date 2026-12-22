@@ -150,7 +150,7 @@ describe('importMultipleFiles with @path references', () => {
   });
 
   it('keeps references to missing files, in fences and in text', async () => {
-    const { output } = await importSources({
+    const { result, output } = await importSources({
       'CLAUDE.md':
         '@AGENTS.md\n@docs/extra.md\n\n## Notes\n\n- Use @AGENTS.md as the source\n\n```\n@AGENTS.md\n```\n',
       'AGENTS.md': RULES,
@@ -158,7 +158,8 @@ describe('importMultipleFiles with @path references', () => {
 
     expect(output).toContain('@docs/extra.md');
     expect(output).toContain('Use @AGENTS.md as the source');
-    expect(output).toMatch(/```\n\s*@AGENTS\.md\n\s*```/);
+    // The list of @standards holds the fenced block as one item.
+    expect(result.files.get('standards.prs')).toContain(JSON.stringify('```\n  @AGENTS.md\n  ```'));
     expect(occurrences(output, '@AGENTS.md')).toBe(2);
   });
 
@@ -211,7 +212,7 @@ describe('importMultipleFiles with @path references', () => {
       '# Backend\n\nYou are a backend developer on the payments team, mostly Go.\n- Never log TOKCARD numbers\n';
 
     it('keeps the identity text of a referenced file that loses to a longer one', async () => {
-      const { result, output } = await importSources({
+      const { result } = await importSources({
         'CLAUDE.md':
           '# Claude\n\nYou are a careful senior engineer who works on the payments platform and answers briefly.\n\n## Shared rules\n\n@AGENTS.md\n',
         'AGENTS.md': BACKEND,
@@ -220,7 +221,6 @@ describe('importMultipleFiles with @path references', () => {
       expect(result.files.get('project.prs')).toContain('careful senior engineer');
       expect(result.files.get('context.prs')).toContain('mostly Go');
       expect(result.files.get('context.prs')).toContain('Never log TOKCARD numbers');
-      expect(output).not.toContain('REVIEW: alt from AGENTS.md');
     });
 
     it('keeps the preamble of a referenced file without headings', async () => {
@@ -234,27 +234,38 @@ describe('importMultipleFiles with @path references', () => {
       expect(result.files.get('context.prs')).toContain('Never log TOKCARD numbers.');
     });
 
-    it('leaves the longest identity in place when it comes from a referenced file', async () => {
+    it('keeps the longest identity in place when it comes from a referenced file', async () => {
       const { result } = await importSources({
         'CLAUDE.md': 'You are brief.\n@AGENTS.md\n',
         'AGENTS.md': BACKEND,
       });
 
       expect(result.files.get('project.prs')).toContain('mostly Go');
-      expect(result.files.has('context.prs')).toBe(false);
+      expect(result.files.get('context.prs')).toContain('You are brief.');
     });
 
-    it('does not move the identity of a file that nothing references', async () => {
-      const { result, output } = await importSources({
-        'CLAUDE.md':
-          'You are a careful engineer on the payments platform and you answer briefly and precisely.\n\n@AGENTS.md\n',
-        'AGENTS.md': '- Use strict mode\n',
-        '.cursorrules': 'You are a Go developer.\n',
+    it('keeps the identity text of a file that nothing references', async () => {
+      const second =
+        'You are a Go developer on the payments team who writes tests before code and keeps pull requests small.';
+
+      const { result } = await importSources({
+        'CLAUDE.md': `${second} You also review changes.\n`,
+        '.cursorrules': `${second}\n`,
       });
 
-      expect(result.files.get('context.prs')).not.toContain('Go developer');
-      expect(output).toContain('# REVIEW: alt from .cursorrules');
+      expect(result.files.get('context.prs')).toContain(second);
     });
+  });
+
+  it('reads CRLF files the same way', async () => {
+    const { result, output } = await importSources({
+      'CLAUDE.md': '# CLAUDE.md\r\n\r\n@AGENTS.md\r\n',
+      'AGENTS.md': '## Rules\r\n\r\n- Never commit secrets\r\n',
+    });
+
+    expect(result.perFileReports[0]!.pointsTo).toEqual([join(dir, 'AGENTS.md')]);
+    expect(output).toContain('"Never commit secrets"');
+    expect(output).not.toContain('\r');
   });
 
   it('writes no empty block for a section that held only a reference', async () => {
@@ -268,9 +279,9 @@ describe('importMultipleFiles with @path references', () => {
   });
 
   it.each([
-    ['holds only headings', 'AGENTS.md', '# never push to main\n## always lint\n'],
+    ['holds only headings, which are not written', 'AGENTS.md', '# never push to main\n'],
     [
-      'becomes guards, which are not written',
+      'becomes guards, which load only for matching paths',
       '.github/instructions/ts.instructions.md',
       '---\napplyTo:\n  - "**/*.ts"\n---\n- Never use any\n',
     ],
@@ -281,6 +292,7 @@ describe('importMultipleFiles with @path references', () => {
     });
 
     expect(output).toContain(`@${target}`);
+    expect(result.files.has('guards.prs')).toBe(target.endsWith('.instructions.md'));
     expect(result.perFileReports[0]!.pointsTo).toBeUndefined();
   });
 

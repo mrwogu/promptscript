@@ -2,7 +2,7 @@ import { basename, resolve } from 'node:path';
 import type { ScoredSection } from './confidence.js';
 import { stripImportedReferences } from './file-references.js';
 import { importContent, readInstructionFile } from './importer.js';
-import { mergeSections, moveLosingIdentities, type SourcedSection } from './merger.js';
+import { mergeSections, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
 export type MultiImportOptions = ModularEmitOptions;
@@ -33,8 +33,6 @@ export async function importMultipleFiles(
   const allSections: SourcedSection[] = [];
   const perFileReports: FileReport[] = [];
   const warnings: string[] = [];
-  const sectionPaths = new Map<SourcedSection, string>();
-  const references: string[] = [];
 
   const sources = await Promise.allSettled(
     filePaths.map((filePath) => readInstructionFile(filePath))
@@ -46,7 +44,6 @@ export async function importMultipleFiles(
       const read = sources[index]!;
       if (read.status === 'rejected') throw read.reason;
       const stripped = stripImportedReferences(read.value, filePath, importedPaths);
-      references.push(...stripped.references);
       if (stripped.isPointer) {
         perFileReports.push({
           file: filePath,
@@ -60,9 +57,7 @@ export async function importMultipleFiles(
       const source = basename(filePath);
       const sections = dropEmptied(result.sections, stripped.references);
       for (const section of sections) {
-        const sourced = { ...section, source };
-        sectionPaths.set(sourced, resolve(filePath));
-        allSections.push(sourced);
+        allSections.push({ ...section, source });
       }
       perFileReports.push({
         file: filePath,
@@ -87,10 +82,7 @@ export async function importMultipleFiles(
     };
   }
 
-  const referenced = new Set(
-    allSections.filter((section) => references.includes(sectionPaths.get(section)!))
-  );
-  const mergeResult = mergeSections(moveLosingIdentities(allSections, referenced));
+  const mergeResult = mergeSections(allSections);
   const files = emitModularFiles(mergeResult.merged, {
     ...options,
     onReplacedQuotes: (block, file) => {
@@ -112,8 +104,8 @@ export async function importMultipleFiles(
 }
 
 /**
- * A reference may only be removed when the text of its target reaches the output. Headings are
- * never written and neither are guards, so such a file is still loaded through the reference.
+ * A reference may only be removed when the text of its target is always loaded in the output.
+ * Headings are never written and guards load only for matching paths.
  */
 function collectImportablePaths(
   filePaths: string[],
@@ -131,7 +123,7 @@ function collectImportablePaths(
   return new Set(importable.map((filePath) => resolve(filePath)));
 }
 
-/** A section that held only a reference would be written as an empty block. */
+/** A section that held only a reference has nothing to write and must not count. */
 function dropEmptied(sections: ScoredSection[], references: string[]): ScoredSection[] {
   if (references.length === 0) return sections;
   return sections.filter(
