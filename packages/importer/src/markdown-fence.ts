@@ -1,6 +1,6 @@
 /**
  * Tracks which lines are inside a code fence or an HTML comment. It knows only as much
- * about containers as needed: the list item that a fence or a comment belongs to.
+ * about containers as needed: the list items that a fence or a comment can belong to.
  */
 
 const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
@@ -9,6 +9,9 @@ const OPENING_FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
 const COMMENT_START = '<!--';
 const COMMENT_END = '-->';
 const CODE_SPAN = /`[^`]*`/g;
+const FENCE_LIKE = /^(?:`{3}|~{3})/;
+/** After such a line, or after a blank one, an indented line is code. */
+const HEADING = /^#{1,6}\s/;
 /** A fence may be indented by less than this, in its container. */
 const CODE_INDENT = 4;
 
@@ -24,6 +27,10 @@ interface OpenBlock {
   marker: string;
   /** Content column of the list item that holds the block, 0 outside lists. */
   column: number;
+  /** Indent of the opening line, a closer may be indented as much. */
+  indent?: number;
+  /** Its closer is written left of the list item, so a dedent does not end it. */
+  dedented?: boolean;
 }
 
 function indentOf(line: string): number {
@@ -64,8 +71,9 @@ function continued(block: OpenBlock, line: string, endsLater: boolean): OpenBloc
     return openedComment(line, end + COMMENT_END.length, block.column, endsLater);
   }
   const text = line.trim();
+  const indent = indentOf(line);
   const closes =
-    indentOf(line) - block.column < CODE_INDENT &&
+    (indent - block.column < CODE_INDENT || indent <= (block.indent ?? 0)) &&
     text.startsWith(block.marker) &&
     text.replaceAll(block.marker.charAt(0), '') === '';
   return closes ? null : block;
@@ -84,30 +92,82 @@ function commentEndsAhead(lines: string[]): boolean[] {
   return ahead;
 }
 
+/** The column behind a list marker, with tab stops of four. */
+function markerEnd(indent: number, marker: string): number {
+  let column = indent;
+  for (const char of marker) {
+    column += char === '\t' ? CODE_INDENT - (column % CODE_INDENT) : 1;
+  }
+  // With more than four spaces the content is code, one column behind the marker.
+  const bare = indent + marker.trimEnd().length;
+  return column - bare > CODE_INDENT ? bare + 1 : column;
+}
+
+/**
+ * Whether a fence that goes left of its list item is still closed. The closer is
+ * inside the item, or follows without a blank line.
+ */
+function closerFollows(lines: string[], from: number, block: OpenBlock): boolean {
+  let blank = false;
+  for (let index = from; index < lines.length; index++) {
+    const text = lines[index]!.trim();
+    blank ||= text === '';
+    if (!FENCE_LIKE.test(text.replace(LIST_MARKER, ''))) continue;
+    const closes = text.startsWith(block.marker) && text.replaceAll(block.marker[0]!, '') === '';
+    return closes && (!blank || indentOf(lines[index]!) >= block.column);
+  }
+  return false;
+}
+
+/** The block, or null when the line is left of its list item and so ends both. */
+function atLine(lines: string[], index: number, block: OpenBlock): OpenBlock | null {
+  const line = lines[index]!;
+  if (block.dedented || line.trim() === '' || indentOf(line) >= block.column) return block;
+  const goesOn = block.marker !== COMMENT_START && closerFollows(lines, index, block);
+  return goesOn ? { ...block, dedented: true } : null;
+}
+
 export function scanLines(lines: string[]): LineState[] {
   const ahead = commentEndsAhead(lines);
   let block: OpenBlock | null = null;
-  // Content column of the last list item.
-  let list = 0;
+  // Content columns of the open list items, the innermost last.
+  const columns: number[] = [];
+  // Whether the last line lets an indented code block start, or is part of one.
+  let breaks = true;
+  let code = false;
   return lines.map((line, index): LineState => {
     const text = line.trim();
     const indent = indentOf(line);
-    // A block ends with its list item.
-    if (block && text !== '' && indent < block.column) block = null;
+    if (block) block = atLine(lines, index, block);
     if (block) {
       block = continued(block, line, ahead[index]!);
+      breaks = block === null;
       return { inside: true, open: block !== null };
     }
-    if (text === '') return { inside: false, open: false };
+    if (text === '') {
+      breaks = true;
+      return { inside: false, open: false };
+    }
 
     const marker = LIST_MARKER.exec(text)?.[0];
-    if (marker) list = indent + marker.length;
-    else if (indent < list) list = 0;
+    const startsBlock =
+      breaks || marker !== undefined || FENCE_LIKE.test(text) || text.startsWith(COMMENT_START);
+    // A line left of an item ends it, unless it lazily continues its text.
+    while ((startsBlock || HEADING.test(text)) && indent < (columns.at(-1) ?? 0)) columns.pop();
 
+    let column = columns.at(-1) ?? 0;
+    code = indent - column >= CODE_INDENT && (breaks || code);
+    breaks = HEADING.test(text);
+    if (code) return { inside: false, open: false };
+
+    if (marker) {
+      column = markerEnd(indent, marker);
+      columns.push(column);
+    }
     const fence = OPENING_FENCE.exec(text.slice(marker?.length ?? 0))?.[0];
-    const isCode = !marker && indent - list >= CODE_INDENT;
-    if (fence && !isCode) block = { marker: fence, column: list };
-    else block = openedComment(line, 0, list, ahead[index]!);
+    block = fence
+      ? { marker: fence, column, indent }
+      : openedComment(line, 0, column, ahead[index]!);
     return { inside: false, open: block !== null };
   });
 }

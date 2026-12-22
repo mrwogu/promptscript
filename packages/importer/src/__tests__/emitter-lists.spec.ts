@@ -193,6 +193,39 @@ const CASES: [string, string, string[]][] = [
   ['a pipe on the last line', 'Choose a | b', ['Choose a | b']],
   ['a rule line that follows code', '- Use:\n\n      a\n      ---', ['Use:\n\n      a\n      ---']],
   ['a rule line inside an item', '- a\n\n  ---\n\n- b', ['a', 'b']],
+  [
+    'a fence of the outer item after a nested bullet',
+    '1. Setup\n    - on CI\n\n    ```bash\n    npm ci\n    npm test\n    ```\n2. Never push',
+    [
+      '1. Setup\n      - on CI\n\n      ```bash\n      npm ci\n      npm test\n      ```',
+      '2. Never push',
+    ],
+  ],
+  [
+    'a fence of the outer item after two levels',
+    '- a\n  - b\n    - c\n\n    ```sh\n    x\n    y\n    ```\n- d',
+    ['a\n  - b\n    - c\n\n    ```sh\n    x\n    y\n    ```', 'd'],
+  ],
+  [
+    'a fence in a tab indented list',
+    '- a\n\t- b\n\t\t- c\n\n\t```sh\n\tx\n\ty\n\t```\n- d',
+    ['a\n    - b\n        - c\n\n    ```sh\n    x\n    y\n    ```', 'd'],
+  ],
+  [
+    'a deep fence without a blank line',
+    'Step:\n    ```bash\n    npm i\n    npm t\n    ```',
+    ['Step:\n      ```bash\n      npm i\n      npm t\n      ```'],
+  ],
+  [
+    'a deep fence in an item without a blank line',
+    '- Step:\n      ```bash\n      npm i\n      npm t\n      ```',
+    ['Step:\n      ```bash\n      npm i\n      npm t\n      ```'],
+  ],
+  [
+    'tab indented code under a paragraph',
+    'Run:\n\n\tvar a\n\n\t\tvar b',
+    ['Run:\n\n      var a\n\n      \tvar b'],
+  ],
 ];
 
 describe('list items of @restrictions and @standards', () => {

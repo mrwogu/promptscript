@@ -90,6 +90,11 @@ function stripColumns(source: string, columns: number): string {
   return ' '.repeat(Math.max(width - columns, 0)) + source.slice(index);
 }
 
+/** The code indent is written as spaces, or a tab behind the item indent would lose it. */
+function codeLine(source: string, column: number): string {
+  return ' '.repeat(CODE_INDENT) + stripColumns(source, column + CODE_INDENT);
+}
+
 function flush(state: SplitState): void {
   const item = state.current;
   state.current = null;
@@ -191,7 +196,7 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
     // Inside code every blank line counts, between paragraphs one is enough.
     const blanks = isCode && item.code ? state.blanks : Math.min(state.blanks, 1);
     for (let count = 0; count < blanks; count++) item.lines.push('');
-    item.lines.push(isCode ? stripColumns(line.source, item.column) : rel);
+    item.lines.push(isCode ? codeLine(line.source, item.column) : rel);
   }
   item.code = isCode;
   item.open = !isCode && acceptsText(line, line.text);

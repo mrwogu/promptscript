@@ -182,3 +182,29 @@ describe('parseMarkdownSections containers', () => {
     expect(headings(`## First\n\n${content}`)).toEqual(expected);
   });
 });
+
+describe('parseMarkdownSections fences in nested lists', () => {
+  const headings = (content: string): string[] =>
+    parseMarkdownSections(content).map((section) => section.heading);
+  const fence = (indent: string): string =>
+    ['```bash', '# c', 'npm t', '```'].map((line) => indent + line).join('\n');
+
+  it.each([
+    ['of the outer item after a nested bullet', `1. a\n    - b\n\n${fence('    ')}`],
+    ['of the outer item after two levels', `- a\n  - b\n    - c\n\n${fence('    ')}`],
+    ['of a tab indented list', `- a\n\t- b\n\t\t- c\n\n${fence('\t')}`],
+    ['indented deep without a blank line', `Step:\n${fence('    ')}`],
+    ['of an item, indented deep without a blank line', `- Step:\n${fence('      ')}`],
+    ['of an item after a lazy line', `- a\n  - b\nlazy\n\n${fence('    ')}`],
+    ['closed left of its item', '1. a\n   ```bash\nnpm i\n# c\nnpm t\n```\n2. b'],
+    ['closed inside its item', '- a\n  ```bash\n  npm i\n\n# c\n  npm t\n  ```'],
+  ])('keeps a comment line of a fence %s', (_name, content) => {
+    expect(headings(`## First\n\n${content}\n\n## Next`)).toEqual(['First', 'Next']);
+  });
+
+  it('does not let a later fence close a fence of an ended item', () => {
+    const content = '- ~~~md\n  example\n\n## Next\n\n~~~\ncode\n~~~';
+
+    expect(headings(`## First\n\n${content}`)).toEqual(['First', 'Next']);
+  });
+});
