@@ -126,13 +126,12 @@ function renderBlock(blockName: string, contents: string[]): string[] {
 }
 
 export function emitPrs(sections: ScoredSection[], options: EmitOptions): string {
-  const lines: string[] = [];
-
-  // Emit @meta block
-  lines.push('@meta {');
-  lines.push(`  id: ${quoteStringLiteral(options.projectName)}`);
-  lines.push('  syntax: "1.0.0"');
-  lines.push('}');
+  const lines: string[] = [
+    '@meta {',
+    `  id: ${quoteStringLiteral(options.projectName)}`,
+    '  syntax: "1.0.0"',
+    '}',
+  ];
 
   // Group sections by target block, preserving order of first occurrence
   const grouped = groupByBlock(sections);
@@ -248,15 +247,14 @@ export function emitModularFiles(
     files.set(filename, lines.join('\n'));
   }
 
-  const projectLines: string[] = [];
-  projectLines.push('@meta {');
-  projectLines.push(`  id: ${quoteStringLiteral(options.projectName)}`);
-  projectLines.push(`  syntax: "${syntaxVersion}"`);
-  projectLines.push('}');
-  projectLines.push('');
-  for (const dir of useDirectives) {
-    projectLines.push(dir);
-  }
+  const projectLines: string[] = [
+    '@meta {',
+    `  id: ${quoteStringLiteral(options.projectName)}`,
+    `  syntax: "${syntaxVersion}"`,
+    '}',
+    '',
+    ...useDirectives,
+  ];
 
   const identity = blocks.get('identity');
   if (identity?.content.trim()) {
