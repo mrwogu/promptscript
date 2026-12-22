@@ -305,7 +305,7 @@ describe('emitModularFiles', () => {
 
   it('emits @restrictions in canonical array shape for modular and single-file output', () => {
     const restrictionContent = [
-      '- Never expose "secrets" or C:\\keys',
+      String.raw`- Never expose "secrets" or C:\keys`,
       '  in logs or error messages',
       "* Don't skip tests",
       '1. Avoid force-pushing to main',
@@ -320,7 +320,7 @@ describe('emitModularFiles', () => {
     expect(parsedModular.errors).toEqual([]);
     expect(parsedModular.ast?.blocks[0]?.body.shape).toBe('array');
     expect(restrictionsFile).toContain(
-      '- "Never expose \\"secrets\\" or C:\\\\keys in logs or error messages"'
+      String.raw`- "Never expose \"secrets\" or C:\\keys in logs or error messages"`
     );
     expect(restrictionsFile).toContain('- "Don\'t skip tests"');
     expect(restrictionsFile).toContain('- "1. Avoid force-pushing to main"');

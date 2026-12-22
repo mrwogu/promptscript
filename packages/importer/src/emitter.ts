@@ -14,15 +14,15 @@ const QUOTE_RUN = /"{3,}/g;
 const QUOTE_COMMENT = '# REVIEW: runs of three or more double quotes were written as single quotes';
 
 const STRING_ESCAPES: Record<string, string> = {
-  '\\': '\\\\',
-  '"': '\\"',
-  '\n': '\\n',
-  '\t': '\\t',
-  '\r': '\\r',
+  '\\': String.raw`\\`,
+  '"': String.raw`\"`,
+  '\n': String.raw`\n`,
+  '\t': String.raw`\t`,
+  '\r': String.raw`\r`,
 };
 
 function quoteStringLiteral(value: string): string {
-  return `"${value.replace(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
+  return `"${value.replaceAll(/["\\\n\t\r]/g, (ch) => STRING_ESCAPES[ch] ?? ch)}"`;
 }
 
 function appendTextBlockLines(lines: string[], content: string, indent = '  '): void {
@@ -86,8 +86,9 @@ function guardName(name: string): string {
 /** Two files can have the same name, and every entry needs its own key. */
 function uniqueName(name: string, taken: Set<string>): string {
   let unique = name;
-  for (let count = 2; taken.has(unique); count++) {
-    unique = `${name}-${count}`;
+  let count = 1;
+  while (taken.has(unique)) {
+    unique = `${name}-${++count}`;
   }
   taken.add(unique);
   return unique;
@@ -192,6 +193,27 @@ function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
   return grouped;
 }
 
+/** The lines of one block of a modular file, with its comments. */
+function mergedBlockLines(block: MergedBlock, filename: string, options: EmitOptions): string[] {
+  const rendered =
+    block.targetBlock === 'guards'
+      ? guardsLines(block.entries ?? [])
+      : renderBlock(block.targetBlock, [block.content]);
+  if (rendered.length === 0) return [];
+
+  const lines: string[] = [];
+  if (replacesQuotes(block.targetBlock, [block.content])) {
+    lines.push(QUOTE_COMMENT);
+    options.onReplacedQuotes?.(block.targetBlock, filename);
+  }
+  lines.push(...block.reviewComments);
+  if (block.confidence < 0.5) {
+    lines.push('# REVIEW: low confidence -- verify this mapping');
+  }
+  lines.push(...rendered, '');
+  return lines;
+}
+
 export interface ModularEmitOptions extends EmitOptions {
   syntaxVersion?: string;
 }
@@ -218,23 +240,7 @@ export function emitModularFiles(
       .filter((b): b is MergedBlock => b !== undefined);
     if (relevantBlocks.length === 0) continue;
 
-    const lines: string[] = [];
-    for (const block of relevantBlocks) {
-      const rendered =
-        block.targetBlock === 'guards'
-          ? guardsLines(block.entries ?? [])
-          : renderBlock(block.targetBlock, [block.content]);
-      if (rendered.length === 0) continue;
-      if (replacesQuotes(block.targetBlock, [block.content])) {
-        lines.push(QUOTE_COMMENT);
-        options.onReplacedQuotes?.(block.targetBlock, filename);
-      }
-      lines.push(...block.reviewComments);
-      if (block.confidence < 0.5) {
-        lines.push('# REVIEW: low confidence -- verify this mapping');
-      }
-      lines.push(...rendered, '');
-    }
+    const lines = relevantBlocks.flatMap((block) => mergedBlockLines(block, filename, options));
     if (lines.length === 0) continue;
 
     const useName = filename.replace('.prs', '');

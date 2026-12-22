@@ -35,36 +35,41 @@ export interface ImportCommandOptions {
   force?: boolean;
 }
 
+async function importDirectoryCommand(
+  dirPath: string,
+  options: ImportCommandOptions
+): Promise<void> {
+  try {
+    const warnings: string[] = [];
+    const prsContent = await importDirectory(dirPath, warnings);
+    for (const warning of warnings) {
+      ConsoleOutput.warning(warning);
+    }
+    if (options.dryRun) {
+      console.log(prsContent);
+      return;
+    }
+    const outputDir = resolve(options.output ?? '.promptscript');
+    const outputPath = join(outputDir, 'imported.prs');
+    if (existsSync(outputPath) && !options.force) {
+      reportOutputConflict(outputPath);
+      return;
+    }
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(outputPath, prsContent);
+    console.log(`✔ Imported directory to ${outputPath}`);
+  } catch (error) {
+    ConsoleOutput.error(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
+
 export async function importCommand(file: string, options: ImportCommandOptions): Promise<void> {
   const filepath = resolve(file);
 
   const inputStat = await stat(filepath).catch(() => null);
   if (inputStat?.isDirectory()) {
-    try {
-      const warnings: string[] = [];
-      const prsContent = await importDirectory(filepath, warnings);
-      for (const warning of warnings) {
-        ConsoleOutput.warning(warning);
-      }
-      if (options.dryRun) {
-        console.log(prsContent);
-        return;
-      }
-      const outputDir = resolve(options.output ?? '.promptscript');
-      const outputPath = join(outputDir, 'imported.prs');
-      if (existsSync(outputPath) && !options.force) {
-        reportOutputConflict(outputPath);
-        return;
-      }
-      await mkdir(outputDir, { recursive: true });
-      await writeFile(outputPath, prsContent);
-      console.log(`✔ Imported directory to ${outputPath}`);
-    } catch (error) {
-      ConsoleOutput.error(
-        `Import failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-      process.exitCode = 1;
-    }
+    await importDirectoryCommand(filepath, options);
     return;
   }
 

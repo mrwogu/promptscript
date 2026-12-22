@@ -1,6 +1,6 @@
 import { openAfterLines } from './markdown-fence.js';
 
-const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/;
+const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)([^ \t].*)?)?$/;
 /** Lines that start a block of their own, so they are never joined to the line before. */
 const BLOCK_START = /^(?:#{1,6}(?:\s|$)|>|<|\||```|~~~|=+$|\[[^\]]*\]:\s)/;
 const THEMATIC_BREAK = /^(?:-{3,}|\*{3,}|_{3,})$/;

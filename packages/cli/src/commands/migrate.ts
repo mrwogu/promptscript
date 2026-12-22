@@ -360,6 +360,12 @@ function extractTargetNames(targets: TargetEntry[]): AIToolTarget[] {
   return Array.from(new Set(names));
 }
 
+function printWarnings(warnings: string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warn(warning);
+  }
+}
+
 async function createStaticMigrationWrites(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
@@ -382,9 +388,7 @@ async function createStaticMigrationWrites(
     throw new Error(`Not all selected instruction files could be imported.${details}`);
   }
 
-  for (const warning of result.warnings) {
-    ConsoleOutput.warn(warning);
-  }
+  printWarnings(result.warnings);
 
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
