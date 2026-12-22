@@ -1134,6 +1134,9 @@ prs registry publish --force
 The registry path must be the root of its Git repository. Dry runs do not modify the manifest
 or Git working tree.
 
+On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
+`git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
+
 #### prs registry list
 
 List configured registry alias mappings, showing the merged project, global user and system result.
@@ -2117,6 +2120,9 @@ prs vendor sync
 ```
 
 Sync fails if any locked commit cannot be downloaded. After syncing, compilation uses the vendored files and makes no network requests for locked remote imports.
+
+A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
+absolute path, so the vendored copy is only used where that same URL is configured.
 
 Tracked symbolic links must resolve to tracked regular files inside the same repository and outside retained Git metadata. Broken, external, directory, and retargeted symbolic links fail verification.
 

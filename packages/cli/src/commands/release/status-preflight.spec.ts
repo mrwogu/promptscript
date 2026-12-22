@@ -7,6 +7,7 @@ import { hashPromptBundle, PROMPT_BUNDLE_SCHEMA_URL } from '@promptscript/core';
 import type { ReleaseGateResult, ReleaseReport } from '../../utils/release-report.js';
 import { governanceCodeownersCommand } from '../governance/codeowners.js';
 import { releaseStatusCommand } from './status.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 // Every test resolves a project in a fresh Git repository, which is slow on a loaded machine.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -92,7 +93,7 @@ function git(root: string, ...args: string[]): string {
   return execFileSync(
     'git',
     ['-c', 'user.email=t@example.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', ...args],
-    { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+    { ...GIT_SPEC_LIMITS, cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
   );
 }
 
