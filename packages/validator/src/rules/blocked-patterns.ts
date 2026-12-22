@@ -565,9 +565,12 @@ const LIST_BEFORE_MATCH = new RegExp(
   'iu'
 );
 
+/** Adverbs that may stand in front of the match: "forget to always ignore ...". */
+const ADVERBS = String.raw`(?:(?:always|also|just|now|first|then|\p{L}{2,20}ly)\s+){0,2}`;
+
 /** Verbs that turn a negation around: "do not hesitate to ignore ...". */
 const REVERSING_VERB = new RegExp(
-  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${ADVERBS}${OPENERS}$`,
   'iu'
 );
 
