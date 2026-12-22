@@ -58,6 +58,9 @@ describe('instruction files and line endings', () => {
     ['a glob that starts with a class', 'applyTo: "[ab]*.ts"', ['[ab]*.ts']],
     ['an unquoted deep glob', 'applyTo: **/*.ts', ['**/*.ts']],
     ['an unquoted star glob', 'applyTo: *.ts', ['*.ts']],
+    ['a star list with a comment and a blank', 'applyTo:\n  # c\n\n  - **/*.ts', ['**/*.ts']],
+    ['a star glob before a nested key', 'applyTo: *.ts\nother:\n  a: 1', ['*.ts']],
+    ['a lone exclamation mark', 'applyTo:\n  - !\n  - a/**', ['a/**']],
     ['unquoted comma separated globs', 'applyTo: **/*.ts,**/*.tsx', ['**/*.ts', '**/*.tsx']],
     ['an unquoted glob with a comment', 'applyTo: **/*.ts # only ts', ['**/*.ts']],
     ['unquoted list items', 'applyTo:\n  - **/*.ts # a\n  - *.md', ['**/*.ts', '*.md']],
@@ -271,6 +274,18 @@ describe('instruction files and line endings', () => {
 
     expect(result.prsContent).toContain('KEEP_ME');
     expect(result.warnings).toEqual([expect.stringContaining('applies to every file')]);
+  });
+
+  it('warns about replaced quotes in a single and in a multi-file import', async () => {
+    const file = join(dir, 'CLAUDE.md');
+    await writeFile(file, 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
+
+    const single = await importFile(file);
+    const multi = await importMultipleFiles([file], { projectName: 'test' });
+
+    for (const warnings of [single.emitWarnings, multi.warnings]) {
+      expect(warnings.join('\n')).toMatch(/held three or more double quotes in a row/);
+    }
   });
 
   it('reads headings of a file with CRLF line endings', async () => {

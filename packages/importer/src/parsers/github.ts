@@ -36,7 +36,7 @@ function quoteValue(start: string, value: string, isGlob: boolean): string {
   const comment = value.search(/[ \t]#/);
   const end = comment < 0 ? value.length : comment;
   const glob = value.slice(0, end).trimEnd();
-  const plain = /^(?:\*|!(?![!\s]))/.test(glob) && !(isGlob && /["']/.test(glob));
+  const plain = /^(?:\*|![^!\s])/.test(glob) && !(isGlob && /["']/.test(glob));
   return start + (plain ? JSON.stringify(glob) + value.slice(end) : value);
 }
 
