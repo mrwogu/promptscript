@@ -137,9 +137,17 @@ function startBullet(line: SourceLine, bullet: RegExpExecArray): OpenItem {
 }
 
 function startItem(state: SplitState, line: SourceLine): void {
+  const level = state.current?.bullet ?? null;
   flush(state);
   const bullet = BULLET.exec(line.text);
-  state.current = bullet ? startBullet(line, bullet) : startParagraph(line);
+  if (!bullet) {
+    state.current = startParagraph(line);
+    return;
+  }
+  const item = startBullet(line, bullet);
+  // A sibling with one stray space stays on the level of its list.
+  if (level !== null && line.indent === level + 1) item.bullet = level;
+  state.current = item;
 }
 
 function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean {
@@ -150,8 +158,9 @@ function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean
     const startsList = BULLET.test(line.text) && !isCode;
     return !startsList && (state.blanks === 0 || isCode);
   }
-  // A deeper line is nested. Bullets at the same or a smaller indent are siblings.
-  if (line.indent > item.bullet) return true;
+  // A deeper line is nested. A bullet needs two columns more, one space is a slip.
+  const needed = BULLET.test(line.text) ? 2 : 1;
+  if (line.indent >= item.bullet + needed) return true;
   // A lazy continuation line of the bullet.
   const plain = !line.table && !BLOCK_START.test(line.text) && !BULLET.test(line.text);
   return state.blanks === 0 && item.open && plain;
