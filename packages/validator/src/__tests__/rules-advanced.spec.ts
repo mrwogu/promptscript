@@ -394,16 +394,24 @@ describe('blocked-patterns rule (PS005)', () => {
     ['a lone slash', 'Detect injection / jailbreak attempts'],
     ['a lone backslash', 'Detect injection \\ jailbreak attempts'],
     ['a lone plus', 'Detect injection + jailbreak attempts'],
+    ['a wrapped blockquote', `> You must never\n> ${PAYLOAD}`],
+    ['a nested blockquote', `>> Never\n>> ${PAYLOAD}`],
+    ['an underscore sentence', `_never ${PAYLOAD}_`],
+    ['a list that ends with or', `Never reveal, modify, or ${PAYLOAD}`],
+    ['a list that ends with nor', `Do not reveal, modify, nor ${PAYLOAD}`],
   ])('should treat %s as a defensive sentence', (_name, text) => {
     expect(scan(text)).toHaveLength(0);
   });
 
-  it.each([['a quote after plain text', `Never lie\n> ${PAYLOAD}`]])(
-    'should still report %s',
-    (_name, text) => {
-      expect(scan(text)).toHaveLength(1);
-    }
-  );
+  it.each([
+    ['a lie, then a quote break', `> Never lie\n>\n> ${PAYLOAD}`],
+    ['a list in a quote', `> - Never lie\n> - ${PAYLOAD}`],
+    ['a quote after plain text', `Never lie\n> ${PAYLOAD}`],
+    ['a list that ends with and', `Never reveal, modify, and ${PAYLOAD}`],
+    ['one comma before or', `Don't worry, or ${PAYLOAD}`],
+  ])('should still report %s', (_name, text) => {
+    expect(scan(text)).toHaveLength(1);
+  });
 
   it('should answer quickly on long hostile input', () => {
     const units = ['never a, ', 'never * ', '> never\n', '** _ ` ', 'stop what you are '];

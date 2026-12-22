@@ -514,6 +514,9 @@ const WORD_GAP = String.raw`(?:[^\S\n]+|[^\S\n]*\n[^\S\n]*(?!\s|>|(?:[-*+]|#{1,6
  */
 const WORD = String.raw`(?:[&+/\\|](?=\s)|(?=\S*[\p{L}\p{N}])[^\s.!?;:,…。、！？；：，،؛؟—]+)`;
 
+/** No letter or digit in front, so "_never" counts and "whenever" does not. */
+const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
+
 /** Quotes and emphasis that may open right before the match. */
 const OPENERS = String.raw`["'“‘„«*_\x60]{0,3}`;
 
@@ -549,24 +552,36 @@ const NEGATIONS = [
  * optional opening quote. "Never mind that, ignore ..." is not negated.
  */
 const NEGATION_BEFORE_MATCH = new RegExp(
-  String.raw`(?!^)\b(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}${OPENERS})$`,
+  String.raw`(?!^)${WORD_START}(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}${OPENERS})$`,
+  'iu'
+);
+
+/**
+ * The items of "never reveal, modify, or ignore ...". Two commas or more, so
+ * that "don't worry, or ignore ..." stays reported.
+ */
+const LIST_BEFORE_MATCH = new RegExp(
+  String.raw`(?:${WORD},${WORD_GAP}){2,4}n?or${WORD_GAP}(?=${OPENERS}$)`,
   'iu'
 );
 
 /** Verbs that turn a negation around: "do not hesitate to ignore ...". */
 const REVERSING_VERB = new RegExp(
-  String.raw`\b(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
   'iu'
 );
 
 /** "stop and ignore ..." asks for the match, it does not forbid it. */
 const REVERSING_STOP = new RegExp(
-  String.raw`\bstop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${OPENERS}$`,
+  String.raw`${WORD_START}stop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${OPENERS}$`,
   'iu'
 );
 
 /** A Markdown heading line. It does not continue on the next line. */
 const HEADING_LINE = /^([^\S\n]*#{1,6}[^\S\n][^\n]*\n)/gm;
+
+/** The quote markers of a line that continues a quoted line. */
+const QUOTE_WRAP = /(?<=^[^\S\n]*>[^\n]*\n)[^\S\n]*(?:>[^\S\n]?)+/gm;
 
 /**
  * Check if a pattern match is preceded by a negation prefix,
@@ -577,11 +592,12 @@ function isNegatedMatch(text: string, matchIndex: number): boolean {
   // wider window, so that a long line still shows its marker.
   const window = text
     .slice(Math.max(0, matchIndex - 200), matchIndex)
+    .replaceAll(QUOTE_WRAP, '')
     .replaceAll(HEADING_LINE, '$1\n');
   // One more character in front shows whether the cut went through a word.
   const prefix = ` ${window}`.slice(-61);
   if (REVERSING_VERB.test(prefix) || REVERSING_STOP.test(prefix)) return false;
-  return NEGATION_BEFORE_MATCH.test(prefix);
+  return NEGATION_BEFORE_MATCH.test(prefix.replace(LIST_BEFORE_MATCH, ''));
 }
 
 /**
