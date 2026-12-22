@@ -1,6 +1,7 @@
 /**
  * Apply `transform` to the parts of a line that are outside inline code
- * spans. Code spans open and close with backtick runs of the same length.
+ * spans. Code spans open and close with backtick runs of the same length. An
+ * escaped backtick opens none.
  */
 export function mapOutsideCodeSpans(line: string, transform: (part: string) => string): string {
   if (!line.includes('`')) return transform(line);
@@ -9,7 +10,8 @@ export function mapOutsideCodeSpans(line: string, transform: (part: string) => s
   let textStart = 0;
   while (index < line.length) {
     if (line[index] !== '`') {
-      index++;
+      // A backslash takes the next character with it.
+      index += line[index] === '\\' ? 2 : 1;
       continue;
     }
     let runEnd = index;
