@@ -88,14 +88,27 @@ function printScalar(value: PrimitiveValue, ctx: PrintContext): string {
   return String(value);
 }
 
-/** Triple-quoted text; the parser strips the common indent and trims, so any indent is safe. */
+/**
+ * `"""`, or for text that holds `"""` a long fence one quote longer than its
+ * longest run. A multiple of three would read as empty blocks, so skip it.
+ */
+function textFence(text: string): string {
+  if (!text.includes('"""')) return '"""';
+  let longest = 0;
+  for (const [run] of text.matchAll(/"+/g)) longest = Math.max(longest, run.length);
+  const length = longest + 1;
+  return '"'.repeat(length % 3 === 0 ? length + 1 : length);
+}
+
+/** Text block; the parser strips the common indent and trims, so any indent is safe. */
 function printText(text: string, closeIndent: string): string {
   // Only exactly empty lines stay empty; whitespace-only lines are content and must survive.
   const body = text
     .split('\n')
     .map((line) => (line === '' ? '' : closeIndent + INDENT + line))
     .join('\n');
-  return `"""\n${body}\n${closeIndent}"""`;
+  const fence = textFence(text);
+  return `${fence}\n${body}\n${closeIndent}${fence}`;
 }
 
 function printList(items: string[], open: string, close: string, indent: string): string {
@@ -155,7 +168,7 @@ function canWrap(flat: string): boolean {
 /** Width a printed value needs on the line where it starts: all of it, or only its opening token if it can wrap. */
 function headWidth(flat: string): number {
   if (!canWrap(flat)) return flat.length;
-  return flat.startsWith('"""') ? 3 : 1;
+  return /^"{3,}/.exec(flat)?.[0].length ?? 1;
 }
 
 /** Print a legacy `Value` (meta fields, params, @use arguments). */

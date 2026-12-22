@@ -27,7 +27,7 @@ export type { Comment } from './comments.js';
 export { printProgram } from './printer.js';
 
 // Lexer components
-export { PSLexer, tokenize } from './lexer/index.js';
+export { PSLexer, tokenize, maskLongFences } from './lexer/index.js';
 export * from './lexer/tokens.js';
 
 // Parser components

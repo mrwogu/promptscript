@@ -30,6 +30,7 @@ import type {
   TemplateExpression,
   ValueNode,
 } from '@promptscript/core';
+import { longFenceLength } from '../lexer/text-block.js';
 import {
   createBlockBody,
   createCanonicalBlock,
@@ -1248,7 +1249,15 @@ class PromptScriptVisitor extends BaseVisitor {
   }
 
   private parseTextBlock(token: IToken): string {
-    let value = this.normalizeTextBlockIndent(token.image.slice(3, -3));
+    const fence = longFenceLength(token.image);
+    if (fence !== undefined) {
+      this.syntaxFeatures.push({
+        feature: SYNTAX_FEATURES.LONG_TEXT_FENCE,
+        location: this.loc(token),
+      });
+    }
+    const quotes = fence ?? 3;
+    let value = this.normalizeTextBlockIndent(token.image.slice(quotes, -quotes));
     if (this.interpolateEnv) {
       value = this.interpolateEnvVars(value);
     }

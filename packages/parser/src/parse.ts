@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { PSLexer } from './lexer/lexer.js';
+import { findUnclosedFence } from './lexer/text-block.js';
 import { collectComments, type Comment } from './comments.js';
 import { acquireParser, releaseParser } from './grammar/parser-pool.js';
 import { createVisitor, type EnvProvider } from './grammar/visitor.js';
@@ -89,6 +90,23 @@ export interface CanonicalParseResult {
  * ```
  */
 export function parseCanonical(source: string, options: ParseOptions = {}): CanonicalParseResult {
+  const result = parseSource(source, options);
+  const hint = result.errors.length > 0 ? unclosedFenceError(source, options.filename) : undefined;
+  return hint ? { ...result, errors: [hint, ...result.errors] } : result;
+}
+
+/** A long fence without its closing line surfaces as errors far from the cause, so name it. */
+function unclosedFenceError(source: string, filename = '<unknown>'): ParseError | undefined {
+  const unclosed = findUnclosedFence(source, PSLexer.tokenize(source).tokens);
+  if (!unclosed) return undefined;
+  const fence = '"'.repeat(unclosed.length);
+  return new ParseError(
+    `Unclosed text block fence ${fence}. Close it with a line that starts with exactly ${fence}.`,
+    { file: filename, line: unclosed.token.startLine!, column: unclosed.token.startColumn! }
+  );
+}
+
+function parseSource(source: string, options: ParseOptions): CanonicalParseResult {
   const {
     filename = '<unknown>',
     tolerant = false,

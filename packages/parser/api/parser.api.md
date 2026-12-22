@@ -251,6 +251,9 @@ export const LineComment: TokenType;
 // @internal (undocumented)
 export const LParen: TokenType;
 
+// @public
+export function maskLongFences(source: string): string;
+
 // @internal (undocumented)
 export const Meta: TokenType;
 
@@ -610,7 +613,7 @@ interface TemplateExprCstCtx {
 // @internal (undocumented)
 export const TemplateOpen: TokenType;
 
-// @internal (undocumented)
+// @internal
 export const TextBlock: TokenType;
 
 // @public

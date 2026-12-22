@@ -1,0 +1,215 @@
+import { describe, it, expect } from 'vitest';
+import type { CanonicalProgram, TextContent } from '@promptscript/core';
+import { maskLongFences, tokenize } from '../lexer/index.js';
+import { parse, parseCanonical } from '../parse.js';
+import { printProgram } from '../printer.js';
+
+const Q3 = '"""';
+const Q4 = '""""';
+
+/** Source of one @identity block with the given raw body. */
+function identity(body: string): string {
+  return `@identity {\n${body}\n}\n`;
+}
+
+/** The text of the first block, asserting that the source parses. */
+function textOf(source: string): string {
+  const result = parse(source);
+  expect(result.errors).toEqual([]);
+  return (result.ast!.blocks[0]!.content as TextContent).value;
+}
+
+/** Deterministic linear congruential generator. */
+function random(seed: number): (limit: number) => number {
+  let state = seed;
+  return (limit) => {
+    state = (state * 48271) % 2147483647;
+    return state % limit;
+  };
+}
+
+interface TextOperation {
+  block: { body: { entries: { text: string }[] } };
+}
+
+function entryOf(program: CanonicalProgram): { text: string } {
+  return (program.operations[0] as unknown as TextOperation).block.body.entries[0]!;
+}
+
+/** Program with one text entry that holds `text`, built from a parsed template. */
+function programWith(text: string): CanonicalProgram {
+  const program = structuredClone(parseCanonical(identity(`  ${Q3}x${Q3}`)).ast!);
+  entryOf(program).text = text;
+  return program;
+}
+
+describe('long text fence', () => {
+  it('keeps triple quotes and shorter runs as text', () => {
+    const source = identity(`  ${Q4}\n  Use \`${Q3}\` for docstrings.\n  ""\n  ${Q4}`);
+
+    expect(textOf(source)).toBe(`Use \`${Q3}\` for docstrings.\n""`);
+  });
+
+  it('dedents like a triple quoted block', () => {
+    const body = '    a\n      b\n\n    c';
+
+    expect(textOf(identity(`  ${Q4}\n${body}\n  ${Q4}`))).toBe(
+      textOf(identity(`  ${Q3}\n${body}\n  ${Q3}`))
+    );
+  });
+
+  it('accepts spaces after the opener and before the closer', () => {
+    expect(textOf(identity(`${Q4} \t\n  a\n \t ${Q4}  `))).toBe('a');
+  });
+
+  it('accepts CRLF line breaks', () => {
+    expect(textOf(identity(`${Q4}\r\n  a ${Q3}\r\n  ${Q4}`).replaceAll('\n}', '\r\n}'))).toBe(
+      `a ${Q3}`
+    );
+  });
+
+  it('accepts an empty block', () => {
+    expect(textOf(identity(`  ${Q4}\n  ${Q4}`))).toBe('');
+  });
+
+  it('needs the same number of quotes to close', () => {
+    const fence = '"'.repeat(5);
+    const source = identity(`${fence}\n${Q4}\n${fence}`);
+
+    expect(textOf(source)).toBe(Q4);
+  });
+
+  it('closes only at the start of a line', () => {
+    expect(textOf(identity(`${Q4}\na ${Q4}\n${Q4}`))).toBe(`a ${Q4}`);
+  });
+
+  it('allows punctuation after the closer, as with triple quotes', () => {
+    const source = `@standards {\n  a: [${Q4}\n  x\n  ${Q4}, "y"]\n  b: { c: ${Q4}\n  z\n  ${Q4} }\n}\n`;
+    const result = parse(source);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.blocks[0]!.content).toMatchObject({
+      properties: { a: [{ value: 'x' }, 'y'], b: { c: { value: 'z' } } },
+    });
+  });
+
+  it('records the syntax feature only for the long form', () => {
+    const long = parse(identity(`${Q4}\na\n${Q4}`)).ast!;
+    const short = parse(identity(`${Q3}\na\n${Q3}`)).ast!;
+
+    expect(long.syntaxFeatures?.map((usage) => usage.feature)).toEqual(['long-text-fence']);
+    expect(short.syntaxFeatures ?? []).toEqual([]);
+  });
+
+  it.each([
+    ['text on the opener line', `${Q4}hi" she said${Q3}`, '"hi" she said'],
+    ['quotes on one line', `${Q4}text${Q4.slice(1)}`, '"text'],
+    ['no closer line', `${Q4}\nquoted" text\n${Q3}`, '"\nquoted" text'],
+    ['five quotes with no closer line', `${Q4}"\nx\n${Q3}`, '""\nx'],
+  ])('keeps the triple quote meaning for %s', (_name, body, expected) => {
+    expect(textOf(identity(body))).toBe(expected);
+  });
+
+  it('keeps adjacent empty blocks on their own lines as two empty blocks', () => {
+    const source = `@identity {\n  ${Q3}${Q3}\n}\n@context {\n  ${Q3}${Q3}\n}\n`;
+    const result = parse(source);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.blocks.map((block) => block.name)).toEqual(['identity', 'context']);
+    expect(result.ast!.syntaxFeatures ?? []).toEqual([]);
+  });
+
+  it.each([
+    ['no closer', `${Q4}\nabc`],
+    ['a longer run', `${Q4}\nabc\n${Q4}"`],
+    ['a closer after text', `${Q4}\nabc ${Q4}`],
+  ])('reports an unclosed fence with %s', (_name, body) => {
+    const result = parse(`@identity {\n  ${body}\n}\n`, { filename: 'a.prs' });
+
+    expect(result.errors[0]!.message).toContain('Unclosed text block fence');
+    expect(result.errors[0]!.message).toContain(Q4);
+    expect(result.errors[0]!.location).toMatchObject({ file: 'a.prs', line: 2, column: 3 });
+  });
+
+  it('does not report a fence when the file fails for another reason', () => {
+    const result = parse(`@identity {\n  ${Q4}\n  a\n  ${Q4}\n  : \n}\n`);
+
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0]!.message).not.toContain('Unclosed');
+  });
+
+  it('lexes many unclosed fences in linear time', () => {
+    const source = `a: ${Q4}\n${Q3}\n`.repeat(20000) + `b: ${'"'.repeat(20000)}x\n`;
+    const started = performance.now();
+
+    tokenize(source);
+
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('masks long fences without moving anything', () => {
+    const source = `a: ${Q4}\r\n${Q3} { @use\r\n${Q4}\nb: ${Q3}{${Q3}\n`;
+
+    const masked = maskLongFences(source);
+
+    expect(masked).toBe(`a: ${Q3} \r\n${' '.repeat(10)}\r\n ${Q3}\nb: ${Q3}{${Q3}\n`);
+    expect(masked).toHaveLength(source.length);
+  });
+});
+
+describe('printing text that needs a long fence', () => {
+  it.each([
+    [`a ${Q3} b`, Q4],
+    [`a ${Q4} b`, '"'.repeat(5)],
+    [`a ${'"'.repeat(5)} b`, '"'.repeat(7)],
+    [`a ${'"'.repeat(7)} b`, '"'.repeat(8)],
+  ])('uses a fence longer than the runs in %j', (text, fence) => {
+    const printed = printProgram(programWith(text));
+
+    expect(printed).toContain(`  ${fence}\n    ${text}\n  ${fence}\n`);
+    expect(entryOf(parseCanonical(printed).ast!).text).toBe(text);
+  });
+
+  it.each(['ends with a quote"', '"starts with a quote', 'ends with a backslash \\', '""'])(
+    'keeps triple quotes for %j',
+    (text) => {
+      const printed = printProgram(programWith(text));
+
+      expect(printed).toContain(`  ${Q3}\n    ${text}\n  ${Q3}\n`);
+      expect(entryOf(parseCanonical(printed).ast!).text).toBe(text);
+    }
+  );
+
+  it('places a long fence inside arrays, objects and arguments', () => {
+    const fence = `${Q4}\n  ${Q3}\n  ${Q4}`;
+    const source = `@use ./a(x: ${fence}, y: ${fence}) as z\n@standards {\n  a: [${fence}, ${fence}]\n  b: { c: ${fence} }\n}\n`;
+
+    const first = parseCanonical(source);
+    expect(first.errors).toEqual([]);
+    const printed = printProgram(first.ast!);
+    const second = parseCanonical(printed);
+
+    expect(second.errors).toEqual([]);
+    expect(printProgram(second.ast!)).toBe(printed);
+  });
+
+  it('keeps any text of quotes, backslashes and line breaks', () => {
+    const pieces = ['"', '""', Q3, Q4, '\\', '\n', '\r\n', ' ', '  ', 'a', '{', '}', '`', '#'];
+    const next = random(865);
+
+    for (let run = 0; run < 2000; run++) {
+      const raw = Array.from({ length: 1 + next(12) }, () => pieces[next(pieces.length)]).join('');
+      const fence = '"'.repeat(19);
+      const parsed = parseCanonical(identity(`${fence}\n${raw}\n${fence}`));
+      expect(parsed.errors).toEqual([]);
+      const value = entryOf(parsed.ast!).text;
+
+      const printed = printProgram(parsed.ast!);
+      const again = parseCanonical(printed);
+
+      expect(again.errors, JSON.stringify(raw)).toEqual([]);
+      expect(entryOf(again.ast!).text, JSON.stringify(raw)).toBe(value);
+      expect(printProgram(again.ast!)).toBe(printed);
+    }
+  });
+});
