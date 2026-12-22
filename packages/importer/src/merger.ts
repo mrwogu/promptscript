@@ -100,7 +100,7 @@ function uniqueListItems(sections: SourcedSection[]): { lines: string[]; deduped
       continue;
     }
     // Indentation matters inside a multi-line item.
-    const key = item.includes('\n') ? item : item.replace(/\s+/g, ' ');
+    const key = item.includes('\n') ? item : item.replaceAll(/\s+/g, ' ');
     if (seen.has(key)) {
       deduped += item.split('\n').length;
     } else {
