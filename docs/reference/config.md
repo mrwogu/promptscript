@@ -452,6 +452,18 @@ Setting aliases in user config makes them available in every project on the mach
 them to individual `promptscript.yaml` files. Alias entries do not contain credentials. Use
 `registry.git.auth`, SSH configuration, or the Git credential helper for authentication.
 
+Registry Git uses your own Git and SSH setup: the SSH agent, `~/.ssh/config`, `~/.gitconfig`
+(including `url.<base>.insteadOf` and credential helpers) and the proxy and CA variables. It never
+prompts for HTTPS credentials. Of the `GIT_*` variables, only `GIT_SSH`, `GIT_SSH_COMMAND`,
+`GIT_SSH_VARIANT`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `GIT_SSL_CERT`, `GIT_SSL_KEY`,
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and `GIT_CONFIG_NOSYSTEM` are passed on. The others are
+ignored, among them `GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_COUNT` and `GIT_SSL_NO_VERIFY`.
+`EDITOR`, `VISUAL`, `PAGER` and `PREFIX` are not passed on either.
+
+Hooks and `core.fsmonitor` are disabled for registry git, relative and empty `PATH` entries are
+ignored (on Windows also entries without a drive or UNC host), and messages are in English. A token replaces the `http.extraHeader` values of your config
+for that registry. Global smudge filters still apply and can make vendored files fail the hash check.
+
 #### Usage in .prs Files
 
 Once aliases are configured, use them in any import path:
@@ -1190,6 +1202,10 @@ written, and resource-only runs skip managed cleanup.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
   so `none` turns `manifest` on. `header` needs a marker, so it is not added.
 
+The `source` in the marker is the entry path relative to the current directory.
+For an entry outside it, the path is relative to the project root, or only the
+file name.
+
 With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.
 Skill resource files (everything next to a generated `SKILL.md`, like
@@ -1432,6 +1448,26 @@ targets:
 | ----------------- | --------------------- |
 | `${VAR}`          | Required variable     |
 | `${VAR:-default}` | Variable with default |
+
+Values from the environment are put in after the YAML is parsed, in keys and
+values:
+
+- A value is taken as written, including newlines, `: `, `#`, brackets and
+  quotes. It cannot add keys or lists to the config. One variable gives one
+  value, so `targets: ${TARGETS}` with the value `[claude, cursor]` is a string,
+  not a list.
+- An unquoted value keeps its YAML type, so `${VAR}` can give a number, a
+  boolean or null. Quote it (`"${VAR}"`) to always get a string.
+- A default is part of the config file and is read as YAML. So
+  `targets: ${TARGETS:-[claude, cursor]}` is a list and `${VAR:-""}` is an empty
+  string.
+- An unquoted item of a `[...]` list that ends up empty is removed, so
+  `targets: [claude, ${EXTRA_TARGET}]` has one item when `EXTRA_TARGET` is not set.
+- A default ends at the first `}`, and an expression cannot span lines.
+- Comments are ignored.
+
+A variable that is not set and has no default is replaced with an empty string
+and a warning.
 
 ## Minimal Configuration
 
