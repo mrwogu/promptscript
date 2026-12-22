@@ -1912,6 +1912,19 @@ function isGeneratedSkill(
   return isGeneratedByPromptScript(content) || isGeneratedCopy?.(filePath, content) === true;
 }
 
+/** Subdirectories that can hold a skill, or none when the directory cannot be read. */
+async function skillSubdirectories(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
+      .map((entry) => entry.name)
+      .filter(isSafeSkillName);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Discover skill directories in a given base path, recursively.
  * Each subdirectory containing a SKILL.md is considered a skill.
@@ -1933,26 +1946,13 @@ async function discoverSkillDirs(
   while (queue.length > 0) {
     const { dir, depth } = queue.shift()!;
 
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (SKIP_DIRS.has(entry.name)) continue;
-      if (!isSafeSkillName(entry.name)) continue;
-
-      const subDir = resolve(dir, entry.name);
+    for (const name of await skillSubdirectories(dir)) {
+      const subDir = resolve(dir, name);
       const skillMd = resolve(subDir, 'SKILL.md');
-      if ((await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, isGeneratedCopy))) {
-        // Shallower skills win — only set if not already discovered
-        if (!result.has(entry.name)) {
-          result.set(entry.name, subDir);
-        }
-      }
+      const isSkill =
+        (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, isGeneratedCopy));
+      // Shallower skills win — only set if not already discovered
+      if (isSkill && !result.has(name)) result.set(name, subDir);
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
