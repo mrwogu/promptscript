@@ -294,11 +294,11 @@ PromptScript ships 50 coding agent targets and two prompt targets.
 | OpenCode       | `OPENCODE.md`, agents, skills and commands                       |
 | Gemini CLI     | `GEMINI.md`, commands and interoperable skills                   |
 | Antigravity    | `.agent/rules/`, workflows and MCP configuration                 |
-| Grok           | `AGENTS.md`, agents, skills, commands and integrations           |
+| Grok Build     | `AGENTS.md`, agents, skills, commands and integrations           |
 
 PromptScript also supports 11 AGENTS.md targets and 30 Markdown instruction targets, including
-Windsurf, Cline, Roo Code, Continue, Aider, Amazon Q, Warp, Zed, OpenHands, Qwen Code, Kimi, Mimo,
-Deep Agents, ForgeCode, and Hermes Agent.
+Windsurf, Cline, Roo Code, Continue, Aider, Amazon Q, Warp, Zed, OpenHands, Qwen Code, Kimi CLI,
+MiMo Code, Deep Agents, ForgeCode, and Hermes Agent.
 
 See the [complete target and capability matrix](https://getpromptscript.dev/reference/formatters/).
 
