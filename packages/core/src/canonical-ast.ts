@@ -444,6 +444,15 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
   return content;
 }
 
+function isMixedContentNode(node: ObjectValueNode): boolean {
+  return node.fields.some(
+    (field) =>
+      field.name === 'type' &&
+      field.value.type === 'ScalarValueNode' &&
+      field.value.value === 'MixedContent'
+  );
+}
+
 /**
  * @internal Form editor helper, not used outside this package.
  */
@@ -476,6 +485,20 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     !isTemplateExpression(value) &&
     !isTypeExpression(value)
   ) {
+    // Text or list items turned an object into mixed content, so its fields are now
+    // under `properties`. Move the node there to keep the position of each field.
+    if (value['type'] === 'MixedContent' && !isMixedContentNode(node)) {
+      const fields: ObjectFieldNode[] = [
+        {
+          type: 'ObjectFieldNode',
+          name: 'type',
+          value: createValueNode('MixedContent', node.loc),
+          loc: node.loc,
+        },
+        { type: 'ObjectFieldNode', name: 'properties', value: node, loc: node.loc },
+      ];
+      return reconcileValueNode({ ...node, fields }, value);
+    }
     const entries = Object.entries(value) as [string, Value][];
     const values = new Map(entries);
     const lastIndexes = new Map<string, number>();

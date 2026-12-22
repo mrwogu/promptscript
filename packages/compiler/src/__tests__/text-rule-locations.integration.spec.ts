@@ -429,4 +429,39 @@ describe('text rule locations through the parser and resolver', () => {
       expect(await hits(files, 'PS005')).toEqual([['project.prs', 4, 10]]);
     });
   });
+
+  describe('project text in a block which @extend turns into mixed content', () => {
+    const extend = ['@extend standards.a {', '  """hello"""', '  - "y"', '}'];
+    const nested = [`@extend standards.a.p { q: "${PHRASE}" }`, ...extend];
+
+    it.each([
+      [
+        'an object merged with an import',
+        '  a: { k: "x" }',
+        ['@standards {', `  a: { q: "${PHRASE}" }`, '}', ...extend],
+        4,
+      ],
+      [
+        'an object with its own properties field',
+        '  a: { properties: "x" }',
+        ['@standards {', `  a: { q: "${PHRASE}" }`, '}', ...extend],
+        4,
+      ],
+      ['a path created under a missing key', '  z: "x"', nested, 3],
+      ['a path created under an object', '  a: { k: "x" }', nested, 3],
+      [
+        'a path followed by a text and a field',
+        '  z: "x"',
+        [...nested.slice(0, -2), '  r: "y"', '}'],
+        3,
+      ],
+    ])('should report %s in the project', async (_name, imported, lines, line) => {
+      const files = {
+        ...project('@use ./base', ...lines),
+        'base.prs': `@meta { id: "base" syntax: "1.4.0" }\n@standards {\n${imported}\n}\n`,
+      };
+
+      expect(await hits(files, 'PS005')).toEqual([['project.prs', line, expect.any(Number)]]);
+    });
+  });
 });
