@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
-import { isValidLockfile, type Lockfile } from '@promptscript/core';
+import { isValidLockfile, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
+import { openLockfile } from './lock-credentials.js';
 import { parse as parseYaml } from 'yaml';
 import { CONFIG_FILES } from '../config/loader.js';
 
@@ -27,7 +28,10 @@ export function registryReferenceRoots(registry: {
 }
 
 /** The project lockfile, or undefined when the project has none. */
-export async function loadProjectLockfile(projectRoot: string): Promise<Lockfile | undefined> {
+export async function loadProjectLockfile(
+  projectRoot: string,
+  config?: PromptScriptConfig
+): Promise<Lockfile | undefined> {
   const lockfilePath = resolve(projectRoot, 'promptscript.lock');
   if (!existsSync(lockfilePath)) {
     return undefined;
@@ -36,7 +40,7 @@ export async function loadProjectLockfile(projectRoot: string): Promise<Lockfile
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid lockfile: ${lockfilePath}`);
   }
-  return parsed;
+  return openLockfile(parsed, config);
 }
 
 /** The `--cwd` and `-c, --config` options a project command accepts. */

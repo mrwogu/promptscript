@@ -325,7 +325,7 @@ export async function compileRelease(
       project.configPath
     );
   }
-  const lockfile = await loadProjectLockfile(root);
+  const lockfile = await loadProjectLockfile(root, config);
   const vendorDir = resolve(root, '.promptscript/vendor');
   const registry = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
   const compiler = new Compiler({

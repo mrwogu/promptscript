@@ -5,6 +5,7 @@ import { parse as parseYaml } from 'yaml';
 import type { Lockfile, LockfileDependency, PathReference } from '@promptscript/core';
 import { isValidLockfile } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
+import { openLockfile } from '../utils/lock-credentials.js';
 import type { ResolveCommandOptions } from '../types.js';
 import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { ConsoleOutput } from '../output/console.js';
@@ -199,7 +200,8 @@ export async function resolveCommand(
       return;
     }
 
-    const lockfile = loadLockfile();
+    const storedLockfile = loadLockfile();
+    const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const locked = findLockEntry(lockfile, marker.repoUrl, marker.path);
     const lockKey = locked?.[0];
     const dependency = locked?.[1];

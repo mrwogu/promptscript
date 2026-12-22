@@ -344,6 +344,9 @@ export function hashContent(content: Buffer): string;
 export function hashVendorRepository(directory: string): Promise<string>;
 
 // @public
+export function hasLockfileCredentials(lockfile: Lockfile): boolean;
+
+// @public
 export class HttpRegistry implements Registry {
     constructor(options: HttpRegistryOptions);
     clearCache(): void;
@@ -419,6 +422,9 @@ export interface LoaderOptions {
 
 // @public (undocumented)
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
+
+// @public
+export function lockRepositoryUrl(url: string): string;
 
 // @internal
 export function makeBlock(name: string, content: ObjectContent | TextContent, file?: string): Block;
@@ -648,6 +654,9 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
+// @public
+export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
+
 // @internal
 export interface SkillFilterOptions {
     excludes?: string[];
@@ -714,6 +723,9 @@ export interface SkillValidationResult {
 
 // @public
 export type SkillValidationSeverity = 'error' | 'warning';
+
+// @public
+export function stripLockfileCredentials(lockfile: Lockfile): Lockfile;
 
 export { TemplateContext }
 

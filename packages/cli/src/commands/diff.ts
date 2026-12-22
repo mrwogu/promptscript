@@ -214,7 +214,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       return;
     }
 
-    const lockfile = await loadProjectLockfile(projectRoot);
+    const lockfile = await loadProjectLockfile(projectRoot, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     if (!isJsonFormat) spinner.text = 'Resolving registry...';

@@ -17,8 +17,10 @@ import {
   versionSatisfiesRange,
   type GitAuthOptions,
   redactRepoUrl,
+  stripLockfileCredentials,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
+import { openLockfile } from '../utils/lock-credentials.js';
 import { generateLockfileReferences } from './lock-references.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import {
@@ -83,7 +85,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         if (!isValidLockfile(parsed)) {
           throw new Error('Invalid lockfile structure');
         }
-        existing = parsed;
+        existing = openLockfile(parsed, config);
       } catch (error) {
         throw new Error(`Cannot read ${LOCKFILE_PATH}. Fix or remove the malformed lockfile.`, {
           cause: error,
@@ -224,12 +226,13 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       return;
     }
 
-    await writeFile(LOCKFILE_PATH, stringifyYaml(lockfile), 'utf-8');
+    const stored = stripLockfileCredentials(lockfile);
+    await writeFile(LOCKFILE_PATH, stringifyYaml(stored), 'utf-8');
 
     spinner.succeed(isUpdateCommand ? 'Lockfile updated' : 'Lockfile generated');
     ConsoleOutput.success(LOCKFILE_PATH);
     ConsoleOutput.newline();
-    ConsoleOutput.muted(`${Object.keys(dependencies).length} dependenc(y/ies) locked`);
+    ConsoleOutput.muted(`${Object.keys(stored.dependencies).length} dependenc(y/ies) locked`);
     if (!isUpdateCommand) {
       ConsoleOutput.muted('Run "prs update" to re-resolve versions against the remote');
     }

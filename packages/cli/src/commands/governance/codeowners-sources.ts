@@ -64,7 +64,7 @@ async function resolveProject(
       { location: { file: configPath, line: 1, column: 1 } }
     );
   }
-  const lockfile = await loadProjectLockfile(root);
+  const lockfile = await loadProjectLockfile(root, config);
   const vendorDir = resolve(root, '.promptscript/vendor');
   const registry = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
   const resolver = new Resolver({

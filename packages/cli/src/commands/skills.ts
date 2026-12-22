@@ -25,6 +25,7 @@ import { LOCKFILE_VERSION, isValidLockfile } from '@promptscript/core';
 import { LOCKFILE_PATH, resolveRemoteDependency } from './lock.js';
 import { acquireProjectLock, type ProjectLock } from '../utils/project-lock.js';
 import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
+import { openLockfile } from '../utils/lock-credentials.js';
 import {
   PENDING_INTEGRITY,
   refreshManagedSkillOwnerIntegrity,
@@ -38,6 +39,7 @@ import {
   type SkillValidationIssue,
   redactRepoUrl,
   redactUrl,
+  stripLockfileCredentials,
 } from '@promptscript/resolver';
 
 /**
@@ -768,14 +770,19 @@ async function loadLockfile(rawContent?: string): Promise<Lockfile> {
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid ${LOCKFILE_PATH}. Run "prs lock" to regenerate it.`);
   }
-  return parsed;
+  return openLockfile(parsed);
+}
+
+/** The lockfile as it goes to disk, without URL credentials. */
+function lockfileText(lockfile: Lockfile): string {
+  return stringifyYaml(stripLockfileCredentials(lockfile));
 }
 
 /**
  * Save the lockfile to disk.
  */
 async function saveLockfile(lockfile: Lockfile): Promise<void> {
-  await writeFile(LOCKFILE_PATH, stringifyYaml(lockfile), 'utf-8');
+  await writeFile(LOCKFILE_PATH, lockfileText(lockfile), 'utf-8');
 }
 
 async function writeFileAtomically(filePath: string, content: string): Promise<void> {
@@ -1600,7 +1607,7 @@ export async function skillsAddCommand(
       return;
     }
 
-    const updatedLockfileContent = stringifyYaml(lockfile);
+    const updatedLockfileContent = lockfileText(lockfile);
     rollbackState = {
       entryFile,
       originalEntryContent: content,

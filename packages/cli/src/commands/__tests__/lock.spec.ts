@@ -101,6 +101,14 @@ vi.mock('../../utils/registry-resolver.js', () => ({
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  lockRepositoryUrl: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .lockRepositoryUrl,
+  stripLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .stripLockfileCredentials,
+  hasLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .hasLockfileCredentials,
+  restoreLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .restoreLockfileCredentials,
   cacheIdentity: (await importOriginal<typeof import('@promptscript/resolver')>()).cacheIdentity,
   createGitRegistry: vi.fn((options: unknown) => {
     mockCreateRegistryOptions(options);

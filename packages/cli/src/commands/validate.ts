@@ -15,9 +15,11 @@ import {
   isValidLockfile,
   PSError,
   type Lockfile,
+  type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
 } from '@promptscript/core';
+import { openLockfile } from '../utils/lock-credentials.js';
 import { parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
 import { parse as parseYaml } from 'yaml';
@@ -306,7 +308,7 @@ export function discoverPrsFiles(
   return results;
 }
 
-function loadValidationLockfile(): Lockfile | undefined {
+function loadValidationLockfile(config?: PromptScriptConfig): Lockfile | undefined {
   const lockfilePath = resolve('promptscript.lock');
   if (!existsSync(lockfilePath)) {
     return undefined;
@@ -315,7 +317,7 @@ function loadValidationLockfile(): Lockfile | undefined {
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid lockfile: ${lockfilePath}`);
   }
-  return parsed;
+  return openLockfile(parsed, config);
 }
 
 /**
@@ -346,7 +348,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
   try {
     const config = await loadEffectiveConfig();
-    const lockfile = loadValidationLockfile();
+    const lockfile = loadValidationLockfile(config);
     const vendorDir = resolve('.promptscript/vendor');
 
     // Resolve registry path (handles git registries)
@@ -471,7 +473,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   let fixedCount = 0;
   const configPath = findConfigFile();
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
-  const lockfile = loadValidationLockfile();
+  const lockfile = loadValidationLockfile(config);
   const vendorDir = resolve('.promptscript/vendor');
   const registryPath = config
     ? (await resolveRegistryPath(config, { vendorDir, lockfile })).path

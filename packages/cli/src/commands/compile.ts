@@ -12,6 +12,7 @@ import type {
   TargetConfig,
   Lockfile,
 } from '@promptscript/core';
+import { openLockfile } from '../utils/lock-credentials.js';
 import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
@@ -1005,7 +1006,8 @@ async function compileCommandWithResult(
       }
     }
 
-    const lockfile = await loadCompileLockfile(projectRoot, logger);
+    const storedLockfile = await loadCompileLockfile(projectRoot, logger);
+    const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     // Resolve registry path - use CLI flag override, or resolve from config (handles git registries)

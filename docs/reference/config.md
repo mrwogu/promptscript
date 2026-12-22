@@ -399,7 +399,8 @@ With Git registry, you can pin imports to specific versions using Git tags:
 Defines short aliases for Git repository URLs. Aliases are used as scope prefixes in `@use` and `@inherit` paths, resolving to their full Git URL at compile time.
 
 Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`
-and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+and `#` in it, or `prs` cannot recognise the password and hide it in messages. `promptscript.lock`
+and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
 Cache folders made by an older version can hold a password in their name. You can delete
 `~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.

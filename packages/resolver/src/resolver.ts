@@ -90,6 +90,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { redactRepoUrl } from './git-url-utils.js';
+import { lockRepositoryUrl } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -1780,7 +1781,7 @@ export class Resolver {
     try {
       // Check lockfile for pinned commit
       const normalizeLockKey = (value: string): string =>
-        value
+        lockRepositoryUrl(value)
           .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
           .replace(/^git@([^:]+):/, '$1/')
           .replace(/\.git(?=\/|$)/, '');
