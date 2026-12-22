@@ -47,6 +47,42 @@ prs import CLAUDE.md --output ./my-project
 4. **Score** - Assigns a confidence score (0-100%) to each classification
 5. **Emit** - Generates `.prs` output with `# REVIEW:` comments on low-confidence sections
 
+## Emitted Shapes
+
+`@restrictions` becomes a list of strings and `@standards` becomes a `code` list, which are the
+shapes `prs validate --strict` expects. Other rules still apply to the text itself. For example,
+a literal `{{name}}` in imported text is reported as an unresolved parameter (PS045).
+
+Bullets and prose paragraphs start items. Nested bullets, tables, code blocks, HTML comments and
+further paragraphs stay in their item. Soft-wrapped lines are joined, ordered items keep their
+numbers, thematic breaks are dropped and empty sections are not written.
+
+`@identity`, `@context` and `@knowledge` are text blocks, which cannot hold `"""`. A run of three
+or more double quotes is written there as the same number of single quotes. The block gets a
+`# REVIEW:` comment and import, init and migrate print a warning with the file and block.
+`@restrictions`, `@standards` and `@guards` keep such text as it is.
+
+A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
+`@guards` entry. `applyTo` can be a string or a list of strings. Commas separate globs in one string.
+Line breaks separate globs only in a `|` block. A `>` block and a value continued on the next line
+join the lines with a space, and the command warns about a space inside a glob. The guard description is the `description` of the frontmatter, or the first
+`#` heading.
+
+A `*.instructions.md` file without a usable `applyTo` gets `applyTo: ["**"]` under a `# REVIEW:`
+comment. This is the same for `prs import` of a file or a directory, `prs init` and `prs migrate`,
+and each of them prints a warning with the file.
+
+Other frontmatter keys, for example `excludeAgent`, are not imported. The command prints a warning
+with the file and the key. It also warns about an empty `applyTo` list item and about frontmatter
+that is not valid YAML.
+
+YAML reads a leading `*` as an alias and a leading `!` as a tag. The importer also reads such a
+glob without quotes, as in `applyTo: **/*.ts` or `- !src/legacy/**`, under `applyTo`, `globs` and
+`paths`. Quote it inside an inline `[...]` list.
+
+`prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
+block.
+
 ## Confidence Scoring
 
 Each section receives a confidence score:

@@ -15,6 +15,7 @@ const {
   mockGetCommitHash,
   mockCreateRegistryOptions,
   mockValidateRemoteAccess,
+  mockWarnFallbackUsed,
   mockGenerateLockfileReferences,
   mockResolveRegistryPath,
 } = vi.hoisted(() => {
@@ -39,6 +40,7 @@ const {
   const mockGetCommitHash = vi.fn();
   const mockCreateRegistryOptions = vi.fn();
   const mockValidateRemoteAccess = vi.fn();
+  const mockWarnFallbackUsed = vi.fn();
   const mockGenerateLockfileReferences = vi.fn().mockResolvedValue({});
   const mockResolveRegistryPath = vi.fn().mockResolvedValue({
     path: '/registry',
@@ -60,6 +62,7 @@ const {
     mockGetCommitHash,
     mockCreateRegistryOptions,
     mockValidateRemoteAccess,
+    mockWarnFallbackUsed,
     mockGenerateLockfileReferences,
     mockResolveRegistryPath,
   };
@@ -95,7 +98,9 @@ vi.mock('../../utils/registry-resolver.js', () => ({
   resolveRegistryPath: mockResolveRegistryPath,
 }));
 
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   createGitRegistry: vi.fn((options: unknown) => {
     mockCreateRegistryOptions(options);
     return { resolveVersion: mockResolveVersion, getCommitHash: mockGetCommitHash };
@@ -104,6 +109,7 @@ vi.mock('@promptscript/resolver', () => ({
     url.endsWith('.git') || url.startsWith('file:') || url.startsWith('git@') ? url : `${url}.git`
   ),
   validateRemoteAccess: mockValidateRemoteAccess,
+  warnFallbackUsed: mockWarnFallbackUsed,
   isSemverRange: vi.fn((range: string) => /^(?:v?\d|\^|~|[<>=]|[*xX])/.test(range)),
   versionSatisfiesRange: vi.fn(
     (version: string, range: string) => version.replace(/^v/, '') === range.replace(/^[v^~]/, '')
@@ -838,6 +844,10 @@ describe('lockCommand', () => {
 
     await lockCommand({});
 
+    expect(mockWarnFallbackUsed).toHaveBeenCalledWith(
+      'https://github.com/company/base.git',
+      'git@github.com:company/base.git'
+    );
     expect(mockWriteFile).toHaveBeenCalled();
     expect(mockValidateRemoteAccess).toHaveBeenLastCalledWith(
       'git@github.com:company/base.git',
@@ -987,6 +997,98 @@ describe('lockCommand', () => {
     expect(lock.dependencies[child]!.integrity).toBe(childIntegrity);
     expect(lock.dependencies[owner]!.integrity).toBe(
       'sha256-73564491308abbaf4a48db5bfb81ae091f18531a137c04e47610e9efc91c1303'
+    );
+  });
+
+  it('keeps URL passwords out of the lockfile that --dry-run prints', async () => {
+    const child = 'github.com/org/skills/SKILL.md';
+    const owner = 'http://bot:pwsecret@127.0.0.1:7603/org/skills';
+    const pin = {
+      version: 'latest',
+      commit: 'b'.repeat(40),
+      integrity: `sha256-${'a'.repeat(64)}`,
+      source: 'md' as const,
+    };
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: { [child]: pin, [owner]: { ...pin, skills: [child] } },
+      })
+    );
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await lockCommand({ dryRun: true });
+
+    const printed = String(logSpy.mock.calls[0]?.[0]);
+    logSpy.mockRestore();
+    expect(printed).toContain('http://127.0.0.1:7603/org/skills');
+    expect(printed).not.toContain('pwsecret');
+  });
+
+  it('keeps the SSH user in the lockfile that --dry-run prints', async () => {
+    const repository = 'ssh://git@host.example:2222/org/skills';
+    const pin = {
+      version: 'latest',
+      commit: 'b'.repeat(40),
+      integrity: `sha256-${'a'.repeat(64)}`,
+    };
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({ version: 1, dependencies: { [repository]: { ...pin, source: 'md' } } })
+    );
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await lockCommand({ dryRun: true });
+
+    const printed = String(logSpy.mock.calls[0]?.[0]);
+    logSpy.mockRestore();
+    expect(printed).toContain(repository);
+  });
+
+  it('redacts the structure of the lockfile that --dry-run prints', async () => {
+    const child = 'github.com/org/skills/SKILL.md';
+    const owner = 'bot:pwsecret@gitlab/org/skills';
+    const twin = 'bot:pwother@gitlab/org/skills';
+    const pin = {
+      version: 'latest',
+      commit: 'b'.repeat(40),
+      integrity: `sha256-${'a'.repeat(64)}`,
+      source: 'md' as const,
+    };
+    const owned = { ...pin, skills: [child], gitUrl: 'https://bot:pw secret@host.example/r' };
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: { [child]: pin, [owner]: owned, [twin]: owned },
+      })
+    );
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await lockCommand({ dryRun: true });
+
+    const printed = String(logSpy.mock.calls[0]?.[0]);
+    logSpy.mockRestore();
+    expect(printed).not.toMatch(/pwsecret|pwother|pw secret/);
+    const lock = JSON.parse(printed) as { dependencies: Record<string, unknown> };
+    expect(Object.keys(lock.dependencies)).toEqual(
+      expect.arrayContaining(['gitlab/org/skills', 'gitlab/org/skills (2)'])
     );
   });
 

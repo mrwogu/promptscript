@@ -3,6 +3,7 @@ import { parse as parseYaml } from 'yaml';
 import type { RegistryManifest, CatalogEntry, NamespaceDefinition } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { createDefaultServices } from '../services.js';
+import { redactRepoUrl } from '@promptscript/resolver';
 
 /**
  * Error thrown when manifest loading fails.
@@ -304,7 +305,7 @@ export async function loadManifestFromUrl(
 
     if (!response.ok) {
       throw new ManifestLoadError(
-        `Failed to fetch manifest from ${url}: ${response.status} ${response.statusText}`
+        `Failed to fetch manifest from ${redactRepoUrl(url)}: ${response.status} ${response.statusText}`
       );
     }
 
@@ -329,7 +330,7 @@ export async function loadManifestFromUrl(
       throw error;
     }
     throw new ManifestLoadError(
-      `Failed to load manifest from ${url}`,
+      `Failed to load manifest from ${redactRepoUrl(url)}`,
       error instanceof Error ? error : undefined
     );
   }
@@ -352,7 +353,7 @@ export function githubRepoToManifestUrl(repoUrl: string, branch: string = 'main'
   // Parse GitHub URL
   const match = repoUrl.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?$/);
   if (!match) {
-    throw new ManifestLoadError(`Invalid GitHub repository URL: ${repoUrl}`);
+    throw new ManifestLoadError(`Invalid GitHub repository URL: ${redactRepoUrl(repoUrl)}`);
   }
 
   const [, owner, repo] = match;
