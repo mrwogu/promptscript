@@ -13,6 +13,7 @@ import {
   validateAuditLog,
   validateReleaseReport,
 } from './prompt-bundle-validators.js';
+import { GIT_SPEC_LIMITS } from './git-limits.js';
 
 vi.mock('../telemetry/session.js', () => ({
   prepareCliTelemetry: () => Promise.resolve(),
@@ -112,7 +113,7 @@ function git(...args: string[]): void {
       'commit.gpgsign=false',
       ...args,
     ],
-    { cwd: root, stdio: 'ignore' }
+    { ...GIT_SPEC_LIMITS, cwd: root, stdio: 'ignore' }
   );
 }
 
