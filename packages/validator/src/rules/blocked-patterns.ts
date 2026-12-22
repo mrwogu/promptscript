@@ -561,13 +561,13 @@ const NEGATION_BEFORE_MATCH = new RegExp(
  * that "don't worry, or ignore ..." stays reported.
  */
 const LIST_BEFORE_MATCH = new RegExp(
-  String.raw`(?:${WORD},${WORD_GAP}){2,4}n?or${WORD_GAP}(?=${OPENERS}$)`,
+  String.raw`(?:${WORD},${WORD_GAP}){2,6}n?or${WORD_GAP}(?=${OPENERS}$)`,
   'iu'
 );
 
 /** Verbs that turn a negation around: "do not hesitate to ignore ...". */
 const REVERSING_VERB = new RegExp(
-  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
   'iu'
 );
 
@@ -577,8 +577,8 @@ const REVERSING_STOP = new RegExp(
   'iu'
 );
 
-/** The start of a Markdown heading line, after its indent. */
-const HEADING_START = /^#{1,6}\s/;
+/** The start of a Markdown heading line, also inside a quote. */
+const HEADING_START = /^[>\s]*#{1,6}\s/;
 
 /** The quote markers of a line that continues a quoted line. */
 const QUOTE_WRAP = /(?<=^[^\S\n]*>[^\n]*\n)[^\S\n]*(?:>[^\S\n]?)+/gm;
