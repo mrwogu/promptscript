@@ -212,6 +212,32 @@ describe('instruction files and line endings', () => {
   });
 
   it.each([
+    ['a lone tag in a list', 'applyTo:\n  - ! a/x/**', 'starts with "! "'],
+    ['a lone tag in an inline list', 'applyTo: [b, ! a/x/**]', 'starts with "! "'],
+    ['a lone tag before a scalar', 'applyTo: ! a/x/**', 'starts with "! "'],
+    ['two globs in a folded block', 'applyTo: >\n  a/**\n  b/**', 'space'],
+    ['a glob continued on the next line', 'applyTo: a/**\n  b/**', 'space'],
+  ])('warns about %s', async (_name, frontmatter, expected) => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(file, instruction(frontmatter));
+
+    const result = await importFile(file);
+
+    expect(result.warnings).toEqual([expect.stringContaining(expected)]);
+  });
+
+  it('keeps applyTo next to a description with stars and an apostrophe', async () => {
+    const file = join(dir, '.github/instructions/api.instructions.md');
+    await writeFile(file, instruction("description: **Don't** do\napplyTo: a/**"));
+
+    const result = await importFile(file);
+
+    expect(result.warnings).toEqual([]);
+    expect(result.prsContent).toContain('applyTo: ["a/**"]');
+    expect(result.prsContent).toContain('description: "**Don\'t** do"');
+  });
+
+  it.each([
     ['no frontmatter', 'You are a reviewer.\n'],
     ['no applyTo', '---\ndescription: d\n---\n\nYou are a reviewer.\n'],
     ['empty frontmatter', '---\n---\nYou are a reviewer.\n'],

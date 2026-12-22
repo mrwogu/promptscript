@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { parseDocument } from 'yaml';
+import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
 import { parseMarkdownSections } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
@@ -29,18 +29,18 @@ const GLOB_KEYS = new Set(['applyTo', 'globs', 'paths']);
 
 /**
  * `*` starts a YAML alias and `!` a tag, but people write globs like `**\/*.ts` or
- * `!src/**` without quotes. A value with quotes of its own stays as it is, so it
+ * `!src/**` without quotes. A glob with quotes of its own stays as it is, so it
  * cannot give a wrong glob.
  */
-function quoteGlob(start: string, value: string): string {
+function quoteValue(start: string, value: string, isGlob: boolean): string {
   const comment = value.search(/[ \t]#/);
   const end = comment < 0 ? value.length : comment;
   const glob = value.slice(0, end).trimEnd();
-  const plain = /^(?:\*|!(?!!))/.test(glob) && !/["']/.test(glob);
+  const plain = /^(?:\*|!(?![!\s]))/.test(glob) && !(isGlob && /["']/.test(glob));
   return start + (plain ? JSON.stringify(glob) + value.slice(end) : value);
 }
 
-/** Quote the globs of the glob keys. The text of other keys stays as it is. */
+/** Quote the values of the glob keys and `description`. Other keys stay as they are. */
 function quoteGlobs(yaml: string): string {
   let key = '';
   let inList = false;
@@ -53,11 +53,11 @@ function quoteGlobs(yaml: string): string {
         const value = top[2]!.trim();
         inList = value === '' || value.startsWith('#');
         const pair = GLOB_KEYS.has(key) || key === 'description' ? KEY_VALUE.exec(line) : null;
-        return pair ? quoteGlob(pair[1]!, pair[2]!) : line;
+        return pair ? quoteValue(pair[1]!, pair[2]!, GLOB_KEYS.has(key)) : line;
       }
       const item = LIST_ITEM.exec(line);
       if (item) {
-        return inList && GLOB_KEYS.has(key) ? quoteGlob(item[1]!, item[2]!) : line;
+        return inList && GLOB_KEYS.has(key) ? quoteValue(item[1]!, item[2]!, true) : line;
       }
       const text = line.trim();
       if (text !== '' && text !== '-' && !text.startsWith('#')) inList = false;
@@ -66,12 +66,26 @@ function quoteGlobs(yaml: string): string {
     .join('\n');
 }
 
+/** YAML reads `! a/**` as a tag and drops the `!`, so the negation would be lost. */
+function loneTagNotes(document: Document): string[] {
+  const notes: string[] = [];
+  for (const key of GLOB_KEYS) {
+    const node = document.get(key, true);
+    for (const item of isSeq(node) ? node.items : [node]) {
+      if (isScalar(item) && item.tag === '!') {
+        notes.push(`${key}: a value that starts with "! " was read without the "!"`);
+      }
+    }
+  }
+  return notes;
+}
+
 /** Parse without the warnings that Node would print. Throws on broken YAML. */
 function loadYaml(yaml: string): Yaml {
   const document = parseDocument(yaml);
   if (document.errors.length > 0) throw document.errors[0];
   const notes = document.warnings.map((warning) => warning.message.split('\n')[0]!);
-  return { data: document.toJS() as unknown, notes };
+  return { data: document.toJS() as unknown, notes: [...notes, ...loneTagNotes(document)] };
 }
 
 /** Try the text as it is, and with quoted globs when that gives a problem. */
@@ -157,6 +171,9 @@ function instructionWarnings({ data, notes }: Frontmatter, applyTo: string[]): s
     warnings.push('an empty applyTo list item was not imported');
   }
   if (applyTo.length === 0) warnings.push(`"applyTo" is missing or gives no glob, ${everywhere}`);
+  if (applyTo.some((glob) => /\s/.test(glob))) {
+    warnings.push('an applyTo glob has a space in it, check that it is one glob');
+  }
   const dropped = droppedKeys(data).map((key) => `frontmatter key "${key}" was not imported`);
   return [...warnings, ...dropped];
 }

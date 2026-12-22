@@ -63,8 +63,9 @@ or more double quotes is written there as the same number of single quotes. The 
 `@restrictions`, `@standards` and `@guards` keep such text as it is.
 
 A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
-`@guards` entry. `applyTo` can be a string or a list of strings. Commas and line breaks separate
-globs in one string. The guard description is the `description` of the frontmatter, or the first
+`@guards` entry. `applyTo` can be a string or a list of strings. Commas separate globs in one string.
+Line breaks separate globs only in a `|` block. A `>` block and a value continued on the next line
+join the lines with a space, and the command warns about a space inside a glob. The guard description is the `description` of the frontmatter, or the first
 `#` heading.
 
 A `*.instructions.md` file without a usable `applyTo` gets `applyTo: ["**"]` under a `# REVIEW:`
