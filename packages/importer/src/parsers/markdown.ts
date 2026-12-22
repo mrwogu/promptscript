@@ -1,3 +1,5 @@
+import { fenceAfter } from '../markdown-fence.js';
+
 export interface MarkdownSection {
   heading: string;
   level: number;
@@ -17,18 +19,13 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
   let currentHeading = '';
   let currentLevel = 0;
   let currentLines: string[] = [];
-  let inCodeBlock = false;
+  let fence: string | null = null;
 
   for (const line of lines) {
-    // Track code block boundaries
-    if (line.trimStart().startsWith('```')) {
-      inCodeBlock = !inCodeBlock;
-      currentLines.push(line);
-      continue;
-    }
-
-    // Only detect headings outside code blocks
-    if (!inCodeBlock) {
+    // A # line inside a code fence is not a heading
+    const wasOpen = fence;
+    fence = fenceAfter(line, fence);
+    if (wasOpen === null && fence === null) {
       const match = HEADING_REGEX.exec(line);
       if (match) {
         // Save previous section if it has content

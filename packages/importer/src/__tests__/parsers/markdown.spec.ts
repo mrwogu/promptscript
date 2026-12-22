@@ -102,4 +102,17 @@ describe('parseMarkdownSections', () => {
     expect(sections[0]!.content).toContain('Preamble text.');
     expect(sections[1]!.heading).toBe('First Heading');
   });
+
+  it.each([
+    ['a tilde fence', '~~~bash\n# comment\n~~~'],
+    ['a fence that opens on a list marker', '- ```bash\n  # comment\n  ```'],
+    ['a longer fence around a shorter one', '````md\n```\n# comment\n```\n````'],
+  ])('keeps a # line inside %s', (_name, fence) => {
+    const sections = parseMarkdownSections(`## One\n\n${fence}\n\n## Two\n\ntext`);
+
+    expect(sections.map((section) => [section.heading, section.content])).toEqual([
+      ['One', fence],
+      ['Two', 'text'],
+    ]);
+  });
 });
