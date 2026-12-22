@@ -2,7 +2,7 @@ import { fenceAfter } from './markdown-fence.js';
 
 const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/;
 /** Lines that start a block of their own, so they are never joined to the line before. */
-const BLOCK_START = /^(?:#{1,6}(?:\s|$)|>|<|\||```|~~~|=+$)/;
+const BLOCK_START = /^(?:#{1,6}(?:\s|$)|>|<|\||```|~~~|=+$|\[[^\]]*\]:\s)/;
 const THEMATIC_BREAK = /^(?:-{3,}|\*{3,}|_{3,})$/;
 const TABLE_DELIMITER = /^[|: -]+$/;
 const HARD_BREAK = /(?: {2}|\\)$/;
@@ -30,6 +30,8 @@ interface OpenItem {
   pad: string;
   /** Whether soft-wrapped text may be joined to the last line. */
   open: boolean;
+  /** Whether the last line belongs to an indented code block. */
+  code: boolean;
 }
 
 interface SplitState {
@@ -97,38 +99,56 @@ function flush(state: SplitState): void {
   if (start < 0) return;
   const [first, ...rest] = item.lines.slice(start);
   const padded = rest.map((line) => (line === '' ? '' : item.pad + line));
-  state.items.push([first, ...padded].join('\n'));
+  state.items.push([first, ...padded].join('\n').trimEnd());
+}
+
+/** Two trailing spaces are a hard line break, so they stay on the line. */
+function withBreak(line: SourceLine, text: string): string {
+  return line.raw.endsWith('  ') ? `${text}  ` : text;
+}
+
+function startParagraph(line: SourceLine): OpenItem {
+  // After a blank line, four spaces make a code block. Its indent is part of it.
+  const code = line.indent >= CODE_INDENT;
+  return {
+    lines: [code ? line.raw : withBreak(line, line.text)],
+    bullet: null,
+    column: code ? line.indent - CODE_INDENT : line.indent,
+    pad: '  ',
+    open: !code && acceptsText(line, line.text),
+    code,
+  };
+}
+
+function startBullet(line: SourceLine, bullet: RegExpExecArray): OpenItem {
+  const [, marker = '', space = ' ', rest = ''] = bullet;
+  const ordered = /\d/.test(marker);
+  // With more than four spaces, the text is a code block behind the marker.
+  const code = space.length > CODE_INDENT;
+  const text = withBreak(line, code ? `${' '.repeat(space.length - 1)}${rest}` : rest);
+  return {
+    lines: [ordered ? `${marker} ${text}` : text],
+    bullet: line.indent,
+    column: line.indent + marker.length + (code ? 1 : space.length),
+    pad: ' '.repeat(ordered ? marker.length + 3 : 2),
+    open: !code && acceptsText(line, rest),
+    code,
+  };
 }
 
 function startItem(state: SplitState, line: SourceLine): void {
   flush(state);
   const bullet = BULLET.exec(line.text);
-  if (!bullet) {
-    state.current = {
-      lines: [line.text],
-      bullet: null,
-      column: line.indent,
-      pad: '  ',
-      open: acceptsText(line, line.text),
-    };
-    return;
-  }
-  const [, marker = '', space = ' ', rest = ''] = bullet;
-  const ordered = /\d/.test(marker);
-  state.current = {
-    lines: [ordered ? `${marker} ${rest}` : rest],
-    bullet: line.indent,
-    column: line.indent + marker.length + (space.length > CODE_INDENT ? 1 : space.length),
-    pad: ' '.repeat(ordered ? marker.length + 3 : 2),
-    open: acceptsText(line, rest),
-  };
+  state.current = bullet ? startBullet(line, bullet) : startParagraph(line);
 }
 
 function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean {
   if (item.bullet === null) {
     // A list ends the paragraph, whatever its indent is.
-    const startsList = BULLET.test(line.text) && line.indent < item.column + CODE_INDENT;
-    return !startsList && (state.blanks === 0 || line.indent >= item.column + CODE_INDENT);
+    const isCode = line.indent >= item.column + CODE_INDENT;
+    if (item.code) return isCode || (state.blanks === 0 && !BULLET.test(line.text));
+    const startsList = BULLET.test(line.text) && !isCode;
+    return !startsList && (state.blanks === 0 || isCode);
   }
   // A deeper line is nested. Bullets at the same or a smaller indent are siblings.
   if (line.indent > item.bullet) return true;
@@ -139,7 +159,9 @@ function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean
 
 function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void {
   const rel = line.raw.slice(Math.min(line.indent, item.column));
-  const isCode = rel.length - rel.trimStart().length >= CODE_INDENT;
+  // Only a blank line starts a code block. Deep indent alone is a wrapped line.
+  const deep = rel.length - rel.trimStart().length >= CODE_INDENT;
+  const isCode = deep && (state.blanks > 0 || item.code);
   const last = item.lines.length - 1;
   const joins =
     item.open &&
@@ -155,6 +177,7 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
     if (state.blanks > 0) item.lines.push('');
     item.lines.push(rel);
   }
+  item.code = isCode;
   item.open = !isCode && acceptsText(line, line.text);
 }
 

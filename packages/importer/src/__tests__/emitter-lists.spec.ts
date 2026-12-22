@@ -3,6 +3,8 @@ import { blockBodyToContent } from '@promptscript/core';
 import { parseCanonical } from '@promptscript/parser';
 import { emitPrs, emitModularFiles } from '../emitter.js';
 import { ConfidenceLevel } from '../confidence.js';
+import { splitMarkdownItems } from '../markdown-items.js';
+import { mergeSections } from '../merger.js';
 
 function parsedBlocks(source: string): unknown[] {
   const result = parseCanonical(source, { filename: 'project.prs' });
@@ -142,6 +144,27 @@ const CASES: [string, string, string[]][] = [
       'Done',
     ],
   ],
+  [
+    'indented code at the start',
+    '    pnpm i\n    pnpm t\n\n    pnpm lint\n\nThen push.',
+    ['    pnpm i\n      pnpm t\n\n      pnpm lint', 'Then push.'],
+  ],
+  ['indented code that opens a bullet', '-     pnpm i\n      pnpm t', ['    pnpm i\n      pnpm t']],
+  [
+    'link definitions',
+    'See [a] and [b].\n\n[a]: https://a.example\n[b]: https://b.example',
+    ['See [a] and [b].', '[a]: https://a.example\n  [b]: https://b.example'],
+  ],
+  [
+    'a lazy line after a wrapped line of a nested bullet',
+    '- a\n  - b\n    - c\n      wrapped\nlazy',
+    ['a\n  - b\n    - c wrapped lazy'],
+  ],
+  [
+    'two trailing spaces on the first line',
+    '- One  \n  two\n\nThree  \nfour',
+    ['One  \n  two', 'Three  \n  four'],
+  ],
 ];
 
 describe('list items of @restrictions and @standards', () => {
@@ -153,6 +176,22 @@ describe('list items of @restrictions and @standards', () => {
     it('splits each section on its own', () => {
       expect(itemsOf(block, '- a\n```\nopen', '- b')).toEqual(['a', '```\n  open', 'b']);
     });
+  });
+
+  // init and migrate split the items again after the merge.
+  it.each(CASES)('gives the same items for %s after a merge', (_name, content) => {
+    const merged = mergeSections([
+      {
+        heading: 'Test',
+        content,
+        targetBlock: 'standards',
+        confidence: 0.9,
+        level: ConfidenceLevel.HIGH,
+        source: 'CLAUDE.md',
+      },
+    ]).merged.get('standards')!;
+
+    expect(splitMarkdownItems(merged.content)).toEqual(splitMarkdownItems(content));
   });
 
   it('keeps every word of the input', () => {
