@@ -23,6 +23,7 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { trimOutsideCodeFences } from '../code-fences.js';
 
 /**
  * SKILL.md frontmatter keys that only PromptScript reads. `params` is
@@ -1222,18 +1223,7 @@ export class ClaudeFormatter extends BaseFormatter {
     }
 
     if (!text) return null;
-    // Preserve paragraph breaks while trimming lines
-    const cleanText = text
-      .split(/\n{2,}/) // Split on paragraph breaks
-      .map((para) =>
-        para
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line)
-          .join('\n')
-      )
-      .filter((para) => para)
-      .join('\n\n'); // Rejoin with single blank line
+    const cleanText = trimOutsideCodeFences(text);
 
     // Normalize for Prettier compatibility (blank lines before lists, etc.)
     const normalizedText = this.normalizeMarkdownForPrettier(cleanText);

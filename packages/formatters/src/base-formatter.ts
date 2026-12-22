@@ -16,6 +16,7 @@ import {
   toLegacyProgram,
   valueNodeToValue,
 } from '@promptscript/core';
+import { createFenceTracker, indentOf, stripFenceIndent } from './code-fences.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -560,17 +561,10 @@ export abstract class BaseFormatter implements Formatter {
    */
   private commonIndent(lines: string[]): number {
     let minIndent = Infinity;
-    let inCodeBlock = false;
+    const track = createFenceTracker();
     for (const line of lines) {
-      const trimmed = line.trimEnd();
-      const leadingSpaces = /^(\s*)/.exec(line)?.[1]?.length ?? 0;
-      if (trimmed.trimStart().startsWith('```')) {
-        inCodeBlock = !inCodeBlock;
-        if (trimmed.length > 0) minIndent = Math.min(minIndent, leadingSpaces);
-        continue;
-      }
-      if (inCodeBlock || trimmed.length === 0) continue;
-      minIndent = Math.min(minIndent, leadingSpaces);
+      if (track(line) === 'code' || line.trim().length === 0) continue;
+      minIndent = Math.min(minIndent, indentOf(line));
     }
     return minIndent === Infinity ? 0 : minIndent;
   }
@@ -602,7 +596,7 @@ export abstract class BaseFormatter implements Formatter {
 
     // Process lines
     const result: string[] = [];
-    let inCodeBlock = false;
+    const track = createFenceTracker();
     let tableLines: string[] = [];
     // True while the current block belongs to a list (items, continuation
     // lines, nested content). No blank lines go in there, so tight lists
@@ -621,20 +615,12 @@ export abstract class BaseFormatter implements Formatter {
       // Strip common indentation from all lines
       const unindentedLine = minIndent > 0 ? trimmedLine.slice(minIndent) : trimmedLine;
 
-      // Check for code block start BEFORE toggling inCodeBlock
-      const isCodeBlockMarker = trimmedLine.trimStart().startsWith('```');
-      const isCodeBlockStart = isCodeBlockMarker && !inCodeBlock;
-
-      // Toggle code block state
-      if (isCodeBlockMarker) {
-        inCodeBlock = !inCodeBlock;
-      }
-
-      // Inside code blocks, just use unindented line
-      if (inCodeBlock || unindentedLine.startsWith('```')) {
+      // Fenced code, markers included, is only unindented
+      const kind = track(line);
+      if (kind !== 'text') {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
-        if (isCodeBlockStart) {
+        if (kind === 'open') {
           const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
           // An indented fence inside a list belongs to the item, a fence at
           // column 0 ends the list
@@ -771,29 +757,25 @@ export abstract class BaseFormatter implements Formatter {
     const lines = content.split('\n');
     if (this.verbatimMarkdown) return this.stripIndent(lines, this.commonIndent(lines));
     const result: string[] = [];
-    let inCodeBlock = false;
+    const track = createFenceTracker();
+    let fenceIndent = 0;
 
     for (const line of lines) {
       const trimmedEnd = line.trimEnd();
+      const kind = track(line);
 
-      // Track code blocks
-      if (trimmedEnd.trimStart().startsWith('```')) {
+      if (kind === 'open') {
         // Add blank line before code block if previous line was non-empty
-        if (!inCodeBlock) {
-          const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-          if (prevLine && prevLine.trim()) {
-            result.push('');
-          }
+        const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
+        if (prevLine && prevLine.trim()) {
+          result.push('');
         }
-        inCodeBlock = !inCodeBlock;
-        // Strip indent from code block markers too
-        result.push(trimmedEnd.trimStart());
-        continue;
+        fenceIndent = indentOf(line);
       }
 
-      // Inside code blocks, preserve relative indentation
-      if (inCodeBlock) {
-        result.push(trimmedEnd);
+      // Markers lose their indent, code keeps its indent relative to the fence
+      if (kind !== 'text') {
+        result.push(stripFenceIndent(trimmedEnd, fenceIndent));
         continue;
       }
 

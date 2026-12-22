@@ -17,6 +17,7 @@ import {
   serializeMcpServersToToml,
 } from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
+import { trimOutsideCodeFences } from './code-fences.js';
 
 /**
  * Configuration for a markdown-based command file.
@@ -690,17 +691,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     }
 
     if (!text) return null;
-    const cleanText = text
-      .split(/\n{2,}/)
-      .map((para) =>
-        para
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line)
-          .join('\n')
-      )
-      .filter((para) => para)
-      .join('\n\n');
+    const cleanText = trimOutsideCodeFences(text);
 
     const normalizedText = this.normalizeMarkdownForPrettier(cleanText);
     return (

@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import type { BlockContent, Program } from '@promptscript/core';
+import { isPromptTarget } from '@promptscript/core';
+import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
+import type { FormatOptions, FormatterOutput } from '../types.js';
+import { createAstBuilders } from './ast-builders.js';
+
+const { createBlock, createLoc, createProgram } = createAstBuilders('fences.prs');
+const loc = createLoc(1);
+
+const text = (value: string): BlockContent => ({ type: 'TextContent', value, loc });
+const program = (block: string, value: string): Program =>
+  createProgram([createBlock(block, text(value), 1)]);
+
+function render(name: string, ast: Program, options: FormatOptions): string {
+  const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
+  const collect = (output: FormatterOutput): string =>
+    [output.content, ...(output.additionalFiles ?? []).map(collect)].join('\n');
+  return collect(new Formatter().format(ast, options));
+}
+
+const cases = Object.keys(BUILTIN_FORMATTERS)
+  .filter((name) => !isPromptTarget(name))
+  .flatMap((name) => {
+    const Formatter = BUILTIN_FORMATTERS[name as keyof typeof BUILTIN_FORMATTERS];
+    const versions = Object.keys(Formatter.getSupportedVersions());
+    return [undefined, ...versions].map((version) => ({ name, version }));
+  });
+
+describe('code in @identity', () => {
+  it.each(cases)('$name $version keeps its indentation', ({ name, version }) => {
+    const ast = program(
+      'identity',
+      'You are a dev.\n\n```python\ndef f():\n    return 1\n\n\n    # done\n```\n\n~~~\n__init__:\n  - key\n~~~'
+    );
+
+    const output = render(name, ast, { version });
+
+    expect(output).toContain('def f():\n    return 1\n\n\n    # done\n');
+    expect(output).toContain('~~~\n__init__:\n  - key\n~~~');
+  });
+
+  it.each(cases)('$name $version keeps it inside a list item', ({ name, version }) => {
+    const ast = program(
+      'identity',
+      'You are a dev.\n\n- step:\n\n  ```python\n  if ready:\n      go()\n  ```'
+    );
+
+    const output = render(name, ast, { version });
+
+    expect(output).toMatch(/^( *)if ready:\n\1 {4}go\(\)$/m);
+  });
+});

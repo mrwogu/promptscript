@@ -1,3 +1,4 @@
+import { createFenceTracker } from './code-fences.js';
 import type {
   OutputConvention,
   PrettierMarkdownOptions,
@@ -242,11 +243,14 @@ export class ConventionRenderer {
    * Escape markdown special characters for Prettier compatibility.
    * - Escapes __ to \_\_ (to avoid emphasis)
    * - Escapes * in glob patterns (like packages/*) outside backticks
+   * Fenced code is kept as written.
    */
   private escapeMarkdownSpecialChars(content: string): string {
+    const track = createFenceTracker();
     return content
       .split('\n')
       .map((line) => {
+        if (track(line) !== 'text') return line;
         let result = line.replace(/__/g, '\\_\\_');
         result = this.escapeGlobAsteriskOutsideBackticks(result);
         return result;
