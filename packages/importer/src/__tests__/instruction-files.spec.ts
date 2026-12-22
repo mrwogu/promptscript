@@ -1,0 +1,62 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { blockBodyToContent } from '@promptscript/core';
+import { parseCanonical } from '@promptscript/parser';
+import { importMultipleFiles } from '../multi-importer.js';
+
+describe('instruction files and line endings', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'prs-instructions-'));
+    await mkdir(join(dir, '.github/instructions'), { recursive: true });
+    await mkdir(join(dir, 'more/.github/instructions'), { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function guardsOf(files: Record<string, string>): Promise<unknown> {
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(join(dir, name), content);
+    }
+    const result = await importMultipleFiles(
+      Object.keys(files).map((name) => join(dir, name)),
+      { projectName: 'test' }
+    );
+    expect(result.files.get('project.prs')).toContain('@use ./guards');
+    const parsed = parseCanonical(result.files.get('guards.prs')!, { filename: 'guards.prs' });
+    expect(parsed.errors).toEqual([]);
+    return blockBodyToContent(parsed.ast!.blocks[0]!.body);
+  }
+
+  const instruction = (applyTo: string, body = '# API\n\nUse REST.'): string =>
+    `---\n${applyTo}\n---\n\n${body}\n`;
+
+  it.each([['a list', 'applyTo:\n  - "src/**"\n  - test/**', ['src/**', 'test/**']]])(
+    'writes @guards for applyTo as %s',
+    async (_name, applyTo, expected) => {
+      const guards = await guardsOf({
+        '.github/instructions/api.instructions.md': instruction(applyTo),
+      });
+
+      expect(guards).toMatchObject({
+        properties: { api: { applyTo: expected, description: 'API' } },
+      });
+    }
+  );
+
+  it('keeps both files that have the same name and an odd name', async () => {
+    const guards = await guardsOf({
+      '.github/instructions/api.v2.instructions.md': instruction('applyTo:\n  - a', 'One.'),
+      'more/.github/instructions/api.v2.instructions.md': instruction('applyTo:\n  - b', 'Two.'),
+    });
+
+    expect(guards).toMatchObject({
+      properties: { 'api.v2': { applyTo: ['a'] }, 'api.v2-2': { applyTo: ['b'] } },
+    });
+  });
+});

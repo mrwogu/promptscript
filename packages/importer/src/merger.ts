@@ -12,6 +12,8 @@ export interface MergedBlock {
   sources: string[];
   confidence: number;
   reviewComments: string[];
+  /** Sections of @guards. Each one is an entry with its own metadata. */
+  entries?: SourcedSection[];
 }
 
 export interface MergeResult {
@@ -37,6 +39,8 @@ export function mergeSections(sections: SourcedSection[]): MergeResult {
   for (const [block, blockSections] of grouped) {
     if (block === 'identity') {
       merged.set(block, mergeIdentity(blockSections));
+    } else if (block === 'guards') {
+      merged.set(block, { ...mergeWithAttribution(blockSections), entries: blockSections });
     } else if (block === 'knowledge') {
       merged.set(block, mergeWithAttribution(blockSections));
     } else {

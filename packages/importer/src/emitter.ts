@@ -72,8 +72,41 @@ function blockBody(blockName: string, contents: string[]): string[] {
 }
 
 function replacesQuotes(blockName: string, contents: string[]): boolean {
-  const isText = blockName !== 'restrictions' && blockName !== 'standards';
+  const isText = !['restrictions', 'standards', 'guards'].includes(blockName);
   return isText && contents.some((content) => content.includes('"""'));
+}
+
+const BARE_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+/** Two files can have the same name, and every entry needs its own key. */
+function uniqueName(name: string, taken: Set<string>): string {
+  let unique = name;
+  for (let count = 2; taken.has(unique); count++) {
+    unique = `${name}-${count}`;
+  }
+  taken.add(unique);
+  return unique;
+}
+
+function guardsLines(sections: ScoredSection[]): string[] {
+  const taken = new Set<string>();
+  const lines = ['@guards {'];
+  for (const section of sections) {
+    const meta = section.metadata;
+    const entryName = (meta?.['entryName'] as string) ?? section.heading;
+    const applyTo = (meta?.['applyTo'] as string[]) ?? [];
+    const description = (meta?.['description'] as string) ?? `${entryName} rules`;
+    const name = uniqueName(entryName, taken);
+    lines.push(
+      `  ${BARE_KEY.test(name) ? name : quoteStringLiteral(name)}: {`,
+      `    applyTo: [${applyTo.map(quoteStringLiteral).join(', ')}]`,
+      `    description: ${quoteStringLiteral(description)}`,
+      ...guardContentLines(section.content),
+      '  }'
+    );
+  }
+  lines.push('}');
+  return lines;
 }
 
 /** The lines of a block, or none when there is nothing to write. */
@@ -117,21 +150,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
     }
 
     if (block === 'guards') {
-      lines.push(`@guards {`);
-      for (const section of blockSections) {
-        const meta = section.metadata as Record<string, unknown> | undefined;
-        const entryName = (meta?.['entryName'] as string) ?? section.heading;
-        const applyTo = (meta?.['applyTo'] as string[]) ?? [];
-        const description = (meta?.['description'] as string) ?? `${entryName} rules`;
-        const applyToStr = applyTo.map(quoteStringLiteral).join(', ');
-        lines.push(`  ${entryName}: {`);
-        lines.push(`    applyTo: [${applyToStr}]`);
-        lines.push(`    description: ${quoteStringLiteral(description)}`);
-        lines.push(...guardContentLines(section.content));
-        lines.push(`  }`);
-      }
-      lines.push(`}`);
-      lines.push('');
+      lines.push(...guardsLines(blockSections), '');
       continue;
     }
 
@@ -181,6 +200,7 @@ export function emitModularFiles(
     'standards.prs': ['standards'],
     'restrictions.prs': ['restrictions'],
     'commands.prs': ['shortcuts', 'knowledge'],
+    'guards.prs': ['guards'],
   };
 
   for (const [filename, blockNames] of Object.entries(fileBlockMapping)) {
@@ -191,7 +211,10 @@ export function emitModularFiles(
 
     const lines: string[] = [];
     for (const block of relevantBlocks) {
-      const rendered = renderBlock(block.targetBlock, [block.content]);
+      const rendered =
+        block.targetBlock === 'guards'
+          ? guardsLines(block.entries ?? [])
+          : renderBlock(block.targetBlock, [block.content]);
       if (rendered.length === 0) continue;
       if (replacesQuotes(block.targetBlock, [block.content])) {
         lines.push(QUOTE_COMMENT);
