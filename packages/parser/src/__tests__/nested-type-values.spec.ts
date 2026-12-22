@@ -110,4 +110,14 @@ describe('type names in nested values', () => {
     expect(printed).toContain('# note\n');
     expect(printed).toContain('v?: boolean = true\n');
   });
+
+  it('prints deeply nested defaults once per level', { timeout: 3000 }, () => {
+    let value = '"z"';
+    for (let depth = 0; depth < 24; depth++) value = `{ a?: "x" = ${value} }`;
+    const first = parseCanonical(`${META}@standards { k?: "x" = ${value} }\n`);
+
+    const printed = printProgram(first.ast!, first.comments);
+
+    expect(parse(printed).errors).toEqual([]);
+  });
 });

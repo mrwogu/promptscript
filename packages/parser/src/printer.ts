@@ -517,6 +517,16 @@ function printMeta(
   return printBracedBody('@meta', items, comments);
 }
 
+/**
+ * `headWidth` of a default. A non-empty array or object can wrap, so it is not
+ * printed here: printing it twice at every level doubles the work per level.
+ */
+function defaultHeadWidth(node: ValueNode, indent: string, ctx: PrintContext): number {
+  if (node.type === 'ArrayValueNode' && node.elements.length > 0) return 1;
+  if (node.type === 'ObjectValueNode' && node.fields.length > 0) return 1;
+  return headWidth(printValueNode(node, indent, ctx, Infinity));
+}
+
 /** Print a field after its key: the value and, if there is one, the `= default`. */
 function printField(
   head: string,
@@ -528,11 +538,7 @@ function printField(
   column = head.length
 ): string {
   // A default that fits on one line follows the value, so the value must leave room for it.
-  const flatDefault = field.defaultValue
-    ? printValueNode(field.defaultValue, indent, ctx, Infinity)
-    : '';
-  // A default that can wrap only needs its opening token on the value's line.
-  const reserve = flatDefault === '' ? 0 : headWidth(flatDefault) + 3;
+  const reserve = field.defaultValue ? defaultHeadWidth(field.defaultValue, indent, ctx) + 3 : 0;
   const value = printValueNode(
     field.value,
     indent,
