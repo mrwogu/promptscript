@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, parse, relative } from 'node:path';
 import { Compiler } from '../compiler.js';
 import type { CompilerOptions, CompileResult } from '../types.js';
 
@@ -79,6 +79,33 @@ describe('entry source label in generated headers', () => {
     const result = await compile(relative(process.cwd(), entry));
 
     expectLabel(result, '.promptscript/project.prs', root);
+  });
+
+  it('names an entry reached through a symlinked project root', async () => {
+    const { root } = createEntry('prompts/project.prs');
+    const holder = createEntry('other.prs').root;
+    const link = join(holder, 'link');
+    symlinkSync(root, link, 'junction');
+
+    const result = await compile(join(link, 'prompts/project.prs'), { projectRoot: link });
+
+    expectLabel(result, 'prompts/project.prs', root);
+  });
+
+  it('names an entry by its file name when the project root is the filesystem root', async () => {
+    const { root, entry } = createEntry('prompts/project.prs');
+
+    const result = await compile(entry, { projectRoot: parse(root).root });
+
+    expectLabel(result, 'project.prs', root);
+  });
+
+  it('names an entry by its file name when the project root does not exist', async () => {
+    const { root, entry } = createEntry('prompts/project.prs');
+
+    const result = await compile(entry, { projectRoot: join(root, 'missing') });
+
+    expectLabel(result, 'project.prs', root);
   });
 
   it('keeps the path from cwd for an entry under cwd', async () => {

@@ -109,7 +109,9 @@ function entrySourceLabel(entryPath: string, resolver: CompilerOptions['resolver
   } catch {
     // A root that does not exist cannot hold the entry, so the label falls back to the file name.
   }
-  return getSkillPhaseSourceLabel(source, canonicalRoot);
+  // The filesystem root as project root would list every local directory.
+  const isFilesystemRoot = dirname(canonicalRoot) === canonicalRoot;
+  return getSkillPhaseSourceLabel(source, isFilesystemRoot ? undefined : canonicalRoot);
 }
 
 function entryWatchPath(entryPath: string): string {
