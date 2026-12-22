@@ -702,6 +702,28 @@ describe('GitRegistry', () => {
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
     });
 
+    it('should detect the Azure DevOps access error as auth error', async () => {
+      mockGit.clone.mockRejectedValueOnce(
+        new Error(
+          'remote: TF401019: The Git repository with name or identifier r does not exist or you do ' +
+            'not have permissions for the operation you are attempting.\n' +
+            "fatal: repository 'https://dev.azure.com/o/p/_git/r/' not found"
+        )
+      );
+      const registry = new GitRegistry({ url: 'https://dev.azure.com/o/p/_git/r' });
+
+      await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
+    });
+
+    it('should not take a time of 403 ms for an auth error', async () => {
+      mockGit.clone.mockRejectedValueOnce(
+        new Error('Failed to connect to example.com port 443 after 403 ms: Could not connect')
+      );
+      const registry = new GitRegistry({ url: 'https://github.com/org/repo.git' });
+
+      await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
+    });
+
     it('should detect 403 as auth error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('HTTP 403 Forbidden'));
 
@@ -797,6 +819,62 @@ describe('GitRegistry', () => {
         expect(err).toBeInstanceOf(GitAuthError);
         expect((err as GitAuthError).message).toContain('both');
       }
+    });
+
+    const PRIMARY = 'bot:pwsecret@gitlab/org/repo';
+
+    it.each([
+      ['the fallback is refused too', 'Permission denied (publickey)'],
+      ['the fallback fails otherwise', `unable to access ${PRIMARY}`],
+    ])('hides every password of a combined message when %s', async (_case, fallbackError) => {
+      for (const clone of [
+        (registry: GitRegistry): Promise<unknown> =>
+          registry.cloneAtTag(PRIMARY, 'v1', join(testCacheDir, 'a'), 'git@host.example:o/r'),
+        (registry: GitRegistry): Promise<unknown> =>
+          registry.cloneSparse(PRIMARY, 'v1', join(testCacheDir, 'b'), 'x', 'git@host.example:o/r'),
+        (registry: GitRegistry): Promise<unknown> => registry.fetch('file.prs'),
+      ]) {
+        mockGit.clone.mockReset();
+        mockGit.clone
+          .mockRejectedValueOnce(new Error('Authentication failed'))
+          .mockRejectedValueOnce(new Error(fallbackError));
+        const registry = new GitRegistry({
+          url: PRIMARY,
+          fallbackUrl: 'git@host.example:o/r',
+          cacheDir: testCacheDir,
+        });
+
+        const error = await clone(registry).then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).not.toContain('pwsecret');
+      }
+    });
+
+    it('hides the password without a fallback and without a ref', async () => {
+      const url = 'bot:pwsecret@gitlab/org/repo';
+      const registry = new GitRegistry({ url, cacheDir: testCacheDir });
+      const messageOf = (run: Promise<unknown>): Promise<string> =>
+        run.then(
+          () => '',
+          (err: unknown) => (err as Error).message
+        );
+
+      mockGit.clone.mockRejectedValueOnce(new Error('Authentication failed'));
+      const sparse = await messageOf(registry.cloneSparse(url, 'v1', join(testCacheDir, 'c'), 'x'));
+      mockGit.clone
+        .mockRejectedValueOnce(new Error('Authentication failed'))
+        .mockRejectedValueOnce(new Error('unreachable'));
+      const tagless = await messageOf(
+        registry.cloneAtTag(url, undefined, join(testCacheDir, 'd'), 'git@host.example:o/r')
+      );
+
+      expect(sparse).toContain('Authentication failed for gitlab/org/repo');
+      expect(tagless).toContain('at default branch');
+      expect(`${sparse}${tagless}`).not.toContain('pwsecret');
     });
 
     it('should not try fallback on non-auth errors', async () => {
@@ -1361,5 +1439,20 @@ describe('versionSatisfiesRange', () => {
   it('should enforce exact zero-major caret bounds', () => {
     expect(versionSatisfiesRange('0.0.5', '^0.0.5')).toBe(true);
     expect(versionSatisfiesRange('0.0.6', '^0.0.5')).toBe(false);
+  });
+});
+
+describe('Git error messages', () => {
+  it.each(['bot:pwsecret@gitlab/org/r', 'https://bot:pw secret@host.example/org/r'])(
+    'hide the password of the URL they are about, %s',
+    (url) => {
+      const error = new GitCloneError(`Failed to clone ${url}`, url);
+
+      expect(error.message).not.toContain('secret');
+    }
+  );
+
+  it('keeps a message that has no URL to be about', () => {
+    expect(new GitCloneError('Failed to clone', '').message).toBe('Failed to clone');
   });
 });

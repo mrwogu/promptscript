@@ -426,6 +426,7 @@ export function makeTextContent(value: string, file?: string): TextContent;
 // @public
 export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
+    isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
     projectRoot?: string;
     universalDir?: string;
@@ -497,6 +498,12 @@ export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillM
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
+
+// @public
+export function redactRepoUrl(url: string): string;
+
+// @public
+export function redactUrl(text: string): string;
 
 // @public
 export interface RegistriesValidationResult {
@@ -767,5 +774,8 @@ export function versionSatisfiesRange(version: string, range: string): boolean;
 
 // @internal
 export const VIRTUAL_LOC: SourceLocation;
+
+// @public
+export function warnFallbackUsed(url: string, fallbackUrl: string): void;
 
 ```

@@ -426,6 +426,11 @@ a conflict for it unless the manifest lists its content. Delete the file or use
 `--force` to generate it again. Skill resource files, which have no header, and
 all files with `output.markers: static` or `none` are compared byte for byte.
 
+A skill script that lost its executable bit, or a resource that gained one, is
+out of date too, and `prs compile` restores it. Only the executable bit counts:
+a mode such as 775 instead of 755 comes from the umask and is accepted. Windows
+has no executable bit, so the mode is not checked there.
+
 `--resources <items>` compiles only the named resource kinds: `agents`,
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
 comma-separated and the flag overrides `output.resources` in the config. A
@@ -842,11 +847,18 @@ direct automation. `success: false` with `errors` means compilation or report ge
 `success: true` with `hasChanges: true` is a valid diff report. Without `--check` the command exits 1
 for errors and 0 for valid reports, including reports with changes.
 
+`ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
+by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
+resource of a generated skill.
+
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
-differs (content or mode), should be removed, or is in the way and is not managed by PromptScript.
+differs (content or executable bit), should be removed, or is in the way and is not managed by
+PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no
+executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
-each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
-differs.
+each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
+keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
+`--check`, only the exit code differs.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
 time in the header marker is ignored, and skill resource files and the `static` and `none` modes are
@@ -984,13 +996,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                               |
-| -------------- | ------------------- | --------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                              |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml |
-| `/api/files`   | GET                 | List `.prs` and config files                              |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files      |
-| `/ws`          | WebSocket           | Real-time file change events                              |
+| Endpoint       | Method              | Description                                                                                    |
+| -------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                                                   |
+| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml, without `registry` and `registries` |
+| `/api/files`   | GET                 | List `.prs` and config files                                                                   |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                                           |
+| `/ws`          | WebSocket           | Real-time file change events                                                                   |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -1003,7 +1015,7 @@ The server has no authentication. Anyone who can connect to it can read your sou
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
-The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files. The source files include `promptscript.yaml`, so set a token with `tokenEnvVar` and do not put a password in a registry URL.
 :::
 
 ---

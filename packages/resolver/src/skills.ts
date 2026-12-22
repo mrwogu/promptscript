@@ -1824,6 +1824,11 @@ export interface NativeSkillOptions {
    * with `@skills` do not both carry it.
    */
   discoverUndeclared?: boolean;
+  /**
+   * Whether a SKILL.md is a generated copy that carries no marker, for example
+   * one a generated files manifest lists. Such a file is never a source.
+   */
+  isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
 }
 
 /**
@@ -1883,13 +1888,38 @@ async function resolveUniversalDiscoveryDir(
  * the original definition.
  *
  * @param filePath - Absolute path to a candidate source file
- * @returns True when the file carries a PromptScript generation marker
+ * @param isGeneratedCopy - Recognizes generated files without a marker
+ * @returns True when the file is PromptScript output
  */
-async function isGeneratedOutput(filePath: string): Promise<boolean> {
+async function isGeneratedOutput(
+  filePath: string,
+  isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
+): Promise<boolean> {
   try {
-    return isGeneratedByPromptScript(await readFile(filePath, 'utf-8'));
+    return isGeneratedSkill(filePath, await readFile(filePath, 'utf-8'), isGeneratedCopy);
   } catch {
     return false;
+  }
+}
+
+function isGeneratedSkill(
+  filePath: string,
+  content: string,
+  isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
+): boolean {
+  return isGeneratedByPromptScript(content) || isGeneratedCopy?.(filePath, content) === true;
+}
+
+/** Subdirectories that can hold a skill, or none when the directory cannot be read. */
+async function skillSubdirectories(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory() && !SKIP_DIRS.has(entry.name))
+      .map((entry) => entry.name)
+      .filter(isSafeSkillName);
+  } catch {
+    return [];
   }
 }
 
@@ -1902,7 +1932,10 @@ async function isGeneratedOutput(filePath: string): Promise<boolean> {
  * @param basePath - Absolute path to the skills directory (e.g. .promptscript/skills/)
  * @returns Map of skill name → absolute directory path
  */
-async function discoverSkillDirs(basePath: string): Promise<Map<string, string>> {
+async function discoverSkillDirs(
+  basePath: string,
+  isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
+): Promise<Map<string, string>> {
   const result = new Map<string, string>();
 
   // BFS: process all entries at each depth level before going deeper
@@ -1911,26 +1944,13 @@ async function discoverSkillDirs(basePath: string): Promise<Map<string, string>>
   while (queue.length > 0) {
     const { dir, depth } = queue.shift()!;
 
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (SKIP_DIRS.has(entry.name)) continue;
-      if (!isSafeSkillName(entry.name)) continue;
-
-      const subDir = resolve(dir, entry.name);
+    for (const name of await skillSubdirectories(dir)) {
+      const subDir = resolve(dir, name);
       const skillMd = resolve(subDir, 'SKILL.md');
-      if ((await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd))) {
-        // Shallower skills win — only set if not already discovered
-        if (!result.has(entry.name)) {
-          result.set(entry.name, subDir);
-        }
-      }
+      const isSkill =
+        (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, isGeneratedCopy));
+      // Shallower skills win — only set if not already discovered
+      if (isSkill && !result.has(name)) result.set(name, subDir);
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
@@ -2063,7 +2083,7 @@ export async function resolveNativeSkills(
     if (universalSkillsDir) discoveryDirs.push(universalSkillsDir);
 
     for (const dir of discoveryDirs) {
-      const discovered = await discoverSkillDirs(dir);
+      const discovered = await discoverSkillDirs(dir, options?.isGeneratedCopy);
       for (const [skillName, skillDir] of discovered) {
         // Only add if not already declared in @skills block
         if (options?.discoverUndeclared !== false && !Object.hasOwn(updatedProperties, skillName)) {
@@ -2142,7 +2162,7 @@ export async function resolveNativeSkills(
       try {
         const rawContent = await readFile(skillMdPath, 'utf-8');
 
-        if (isGeneratedByPromptScript(rawContent)) {
+        if (isGeneratedSkill(skillMdPath, rawContent, options?.isGeneratedCopy)) {
           logger.verbose(`Ignoring generated SKILL.md for skill '${skillName}': ${skillMdPath}`);
           continue;
         }

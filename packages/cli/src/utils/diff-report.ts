@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { CompileError, CompileResult, FormatterOutput } from '@promptscript/compiler';
 import {
@@ -8,6 +8,7 @@ import {
   type MarkerMode,
   type OmittedManagedDirectory,
 } from '@promptscript/core';
+import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
@@ -16,8 +17,8 @@ import {
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
-import { findOwnedSkillFiles, readGeneratedManifest } from './generated-manifest.js';
 import { isSameOutput, stripMarkers } from './markers.js';
+import { createOwnershipCheck, readGeneratedManifest } from './generated-manifest.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
@@ -230,10 +231,6 @@ function outputIdentity(
   };
 }
 
-function isOwnedOutput(path: string, content: string): boolean {
-  return isPromptScriptOwnedOutput(path, content);
-}
-
 /**
  * Reproduce compile's safe merge decision without writing the merged result.
  *
@@ -267,7 +264,7 @@ export function getPlannedContent(
     safelyWritable:
       existingHookOutputOwned ||
       mergedHookContent !== undefined ||
-      isOwnedOutput(output.path, existingContent),
+      isPromptScriptOwnedOutput(output.path, existingContent),
   };
 }
 
@@ -436,9 +433,7 @@ export async function buildCompilationDiff(
   const warnings = options.warnings.map((warning) => normalizeWarning(warning, projectRoot));
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
-  // A resource belongs to PromptScript with its skill file, as compile decides it.
-  const ownedSkillFiles = await findOwnedSkillFiles(
-    new Set(skillResources.values()),
+  const isOwned = await createOwnershipCheck(
     options.outputs,
     outputRoot,
     await readGeneratedManifest(outputRoot)
@@ -464,13 +459,8 @@ export async function buildCompilationDiff(
       changes.push({ ...common, kind: 'added' });
     } else {
       let existingContent: string | undefined;
-      let existingMode: number | undefined;
       try {
         existingContent = await readFile(outputPath, 'utf8');
-        const existingStat = await lstat(outputPath);
-        if (existingStat.isFile() && !existingStat.isSymbolicLink()) {
-          existingMode = existingStat.mode & 0o777;
-        }
       } catch (error) {
         changes.push({
           ...common,
@@ -488,10 +478,7 @@ export async function buildCompilationDiff(
       }
 
       const planned = getPlannedContent(output, existingContent);
-      const modeChanged =
-        existingMode !== undefined &&
-        output.mode !== undefined &&
-        existingMode !== (output.mode & 0o777);
+      const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
         isSameOutput(output, existingContent, planned.content, {
@@ -508,15 +495,12 @@ export async function buildCompilationDiff(
       if (contentMatches && !modeChanged) {
         unchanged++;
       } else if (existingContent !== undefined) {
-        const ownedBySkill = ownedSkillFiles.has(skillResources.get(output.path) ?? '');
-        const owned = planned.safelyWritable || ownedBySkill || (contentMatches && modeChanged);
+        const ownFile = isOwned(output.path, existingContent);
+        const owned = ownFile || planned.safelyWritable || (contentMatches && modeChanged);
         changes.push({
           ...common,
           kind: owned ? 'changed' : 'user-owned',
-          ownership:
-            owned && (ownedBySkill || isOwnedOutput(output.path, existingContent))
-              ? 'promptscript'
-              : 'user',
+          ownership: ownFile ? 'promptscript' : 'user',
         });
       }
     }

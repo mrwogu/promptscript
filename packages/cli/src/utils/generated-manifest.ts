@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { relative, resolve } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { compareCodeUnits } from '@promptscript/core';
+import { collectSkillResourcePaths, compareCodeUnits } from '@promptscript/core';
 import { isHookOutputPath } from './managed-output-cleanup.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -117,18 +117,42 @@ export function isOwnedByManifest(
 }
 
 /**
+ * Recognize the bundled skill that an earlier compile wrote. Without a marker it
+ * looks like a skill of the user when a target shares the universal directory, so
+ * the manifest decides. An edited file or a file the manifest lists for another
+ * owner stays a skill of the user.
+ *
+ * @param outputRoot - Output directory that holds the manifest
+ * @returns A test for a skill file, or undefined without a manifest
+ */
+export async function findBundledSkillCopies(
+  outputRoot: string
+): Promise<((path: string, content: string) => boolean) | undefined> {
+  const manifest = await readGeneratedManifest(outputRoot);
+  if (!manifest) return undefined;
+  // Discovery reports resolved paths, so the root must be resolved too.
+  const root = await realpath(outputRoot);
+  return (path, content) => {
+    const key = relative(root, path).replaceAll('\\', '/');
+    return (
+      manifest.files[key]?.target === 'promptscript' && isOwnedByManifest(manifest, key, content)
+    );
+  };
+}
+
+/**
  * Skill files whose current content on disk belongs to PromptScript: marked,
  * listed unchanged in the manifest, or already equal to the planned content.
  */
-export async function findOwnedSkillFiles(
+async function findOwnedSkillFiles(
   skillFiles: ReadonlySet<string>,
   outputs: Map<string, FormatterOutput>,
-  outputRoot: string | undefined,
+  outputRoot: string,
   manifest: GeneratedManifest | undefined
 ): Promise<Set<string>> {
   const owned = await Promise.all(
     [...skillFiles].map(async (skillFile) => {
-      const path = outputRoot ? resolve(outputRoot, skillFile) : resolve(skillFile);
+      const path = resolve(outputRoot, skillFile);
       const content = await readFile(path, 'utf-8').catch(() => undefined);
       if (content === undefined) return undefined;
       const isOwned =
@@ -139,6 +163,37 @@ export async function findOwnedSkillFiles(
     })
   );
   return new Set(owned.filter((file): file is string => file !== undefined));
+}
+
+/**
+ * The rule that says whether compile may overwrite an existing file. `compile`
+ * and `diff` share it. A file belongs to PromptScript when it has a marker, the
+ * manifest lists it unchanged, or it is a resource of an owned skill. Resource
+ * files carry no marker, so the skill file next to them decides.
+ *
+ * @param outputs - Planned outputs by path
+ * @param outputRoot - Output directory
+ * @param manifest - Generated files manifest of the previous run
+ */
+export async function createOwnershipCheck(
+  outputs: Map<string, FormatterOutput>,
+  outputRoot: string,
+  manifest: GeneratedManifest | undefined
+): Promise<(path: string, content: string) => boolean> {
+  const isOwnFile = (path: string, content: string): boolean =>
+    isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
+  const skillResources = collectSkillResourcePaths(outputs.keys());
+  const ownedSkillFiles = await findOwnedSkillFiles(
+    new Set(skillResources.values()),
+    outputs,
+    outputRoot,
+    manifest
+  );
+  return (path, content) => {
+    if (isOwnFile(path, content)) return true;
+    const skillFile = skillResources.get(path);
+    return skillFile !== undefined && ownedSkillFiles.has(skillFile);
+  };
 }
 
 /** Stale files of a previous run, split by whether they were edited since. */

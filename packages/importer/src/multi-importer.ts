@@ -32,7 +32,7 @@ export async function importMultipleFiles(
       const result = await importFile(filePath);
       const source = basename(filePath);
       for (const section of result.sections) {
-        allSections.push({ ...section, source });
+        allSections.push({ ...section, source, path: filePath });
       }
       perFileReports.push({
         file: filePath,
@@ -58,7 +58,16 @@ export async function importMultipleFiles(
   }
 
   const mergeResult = mergeSections(allSections);
-  const files = emitModularFiles(mergeResult.merged, options);
+  const files = emitModularFiles(mergeResult.merged, {
+    ...options,
+    onReplacedQuotes: (block, file) => {
+      const sources = [...new Set(mergeResult.merged.get(block)!.sources)].join(', ');
+      warnings.push(
+        `@${block} in ${file} held three or more double quotes in a row. ` +
+          `They were written as single quotes, check that block. Sources: ${sources}`
+      );
+    },
+  });
 
   return {
     files,
@@ -70,5 +79,5 @@ export async function importMultipleFiles(
 }
 
 function emitEmptyProject(options: MultiImportOptions): string {
-  return `@meta {\n  id: "${options.projectName}"\n  syntax: "${options.syntaxVersion ?? '1.0.0'}"\n}\n\n@identity {\n  """\n  [No content could be imported. Edit this file manually.]\n  """\n}\n`;
+  return `@meta {\n  id: ${JSON.stringify(options.projectName)}\n  syntax: "${options.syntaxVersion ?? '1.0.0'}"\n}\n\n@identity {\n  """\n  [No content could be imported. Edit this file manually.]\n  """\n}\n`;
 }

@@ -356,6 +356,33 @@ registry:
 | `cache.enabled`        | boolean | `true`    | Enable caching                       |
 | `cache.ttl`            | number  | `3600000` | Cache TTL in milliseconds            |
 
+**Where credentials are used:**
+
+Config layers are merged. From lowest to highest they are system, user, project, environment and
+flags. The `extends` base of a project config is part of the project layer, so it wins over the user
+config. `git.auth` can be set in any of these files. HTTP `auth` works only in the project config,
+its `extends` chain and flags, not in the system or user config.
+
+A higher layer that sets a URL with another protocol, host or port moves the registry. The lower
+layer's `auth` and `git.fallbackUrl` are then not inherited, and dropped credentials are reported in
+a warning. `git@host:path` and `ssh://host/path` count as the same place. A project that moves the
+registry to another host must set `auth` next to its `url`, and so must a URL from
+`PROMPTSCRIPT_REGISTRY_GIT_URL` or `PROMPTSCRIPT_REGISTRY_URL`: put that URL and its auth in one
+config file.
+
+Credentials that a middle layer dropped do not come back. If the user config sets `auth` for host A,
+the project moves to host B and the environment moves back to A, the result has no `auth`.
+
+A project that reads the same `tokenEnvVar` as your user config for another host is allowed, and
+`prs` prints a note about it.
+
+A Git token is sent only for requests to `git.url`, with or without the `.git` suffix. Redirects are
+not followed when a token is used. A redirected HTTP URL without `.git` is tried once more with it,
+on the same host. Any other redirect makes the command fail, `prs pull` included: set `git.url` to
+the final address of the repository, without `/info/refs` and what follows it.
+
+When `git.fallbackUrl` gives the content, `prs` prints a warning.
+
 :::tip[Version-tagged imports]
 With Git registry, you can pin imports to specific versions using Git tags:
 :::
@@ -370,6 +397,12 @@ With Git registry, you can pin imports to specific versions using Git tags:
 ### registries
 
 Defines short aliases for Git repository URLs. Aliases are used as scope prefixes in `@use` and `@inherit` paths, resolving to their full Git URL at compile time.
+
+Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
+`?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+
+Cache folders made by an older version can hold a password in their name. You can delete
+`~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.
 
 #### Simple Form
 
@@ -1221,6 +1254,16 @@ with a warning. `--target` and `--build` runs only touch entries of their own
 target and build. Commit the manifest when CI runs `prs compile --check`, so
 the check also finds stale files. Hook files that PromptScript merges with your
 own entries are not listed; managed cleanup handles them.
+
+The manifest also tells the bundled `promptscript` skill apart from a skill of
+your own. A target such as `codex` writes it into the universal directory, and
+without a marker only the manifest shows that the file is a generated copy.
+The manifest can list that copy under the target name instead, for example after
+a second compile with PromptScript 1.29.1 or older, after a compile with
+`--resources skills`, or when the manifest was deleted. Such a copy counts as
+your own skill. If the bundled skill stays on the old text, delete the
+`promptscript` directory in the universal skills directory (by default
+`.agents/skills/promptscript`) and compile once.
 
 ### formatting
 
