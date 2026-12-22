@@ -1259,7 +1259,7 @@ class PromptScriptVisitor extends BaseVisitor {
       ...loc,
       line: loc.line + breaks.length - 1,
       column: breaks.length === 1 ? loc.column + before.length : last.length + 1,
-      ...(loc.offset === undefined ? {} : { offset: loc.offset + before.length }),
+      offset: token.startOffset + before.length,
     };
   }
 

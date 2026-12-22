@@ -23,6 +23,12 @@ describe('a loc key of a text content value', () => {
     expect(hasWrittenLocField(undefined)).toBe(false);
   });
 
+  it('needs both a type and a loc key', () => {
+    const empty: ValueNode = { type: 'ObjectValueNode', fields: [], loc: at(1) };
+
+    expect(hasWrittenLocField(empty)).toBe(false);
+  });
+
   it('keeps the object node when the key was written', () => {
     expect(reconcileValueNode(textLiteral(2), value).type).toBe('ObjectValueNode');
     expect(reconcileValueNode(textLiteral(1), value).type).toBe('TextValueNode');
