@@ -214,6 +214,7 @@ describe('manifest copies of a skill file', () => {
     await mkdir(join(root, '.agents/skills/a'), { recursive: true });
     await writeFile(join(root, path), 'text');
     if (extra) await writeFile(join(root, '.agents/skills/a/mine.md'), 'mine');
+    await writeFile(join(root, 'kept.md'), 'source');
     const files = await buildGeneratedManifest(
       { version: 1, files: { [path]: { sha256: hashContent('text'), ...last } } },
       [{ path, content: 'text' }],
@@ -242,9 +243,13 @@ describe('manifest copies of a skill file', () => {
       source: 'src/SKILL.md',
     });
     expect(await build({ origin: 'copy' }, [['a', '../SKILL.md']])).toEqual(copy);
-    expect(await build({ origin: 'copy', source: 'old/SKILL.md' }, [])).toEqual({
+    expect(await build({ origin: 'copy', source: 'kept.md' }, [])).toEqual({
       ...copy,
-      source: 'old/SKILL.md',
+      source: 'kept.md',
+    });
+    expect(await build({ origin: 'copy', source: 'gone.md' }, [])).toEqual({
+      sha256: copy.sha256,
+      origin: 'file',
     });
   });
 
