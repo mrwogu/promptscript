@@ -636,6 +636,12 @@ function normalizeForMatching(text: string): { text: string; sourceIndex: number
 }
 
 /**
+ * How the default patterns that only match a new sentence begin. Their match
+ * holds the punctuation that ends the sentence before.
+ */
+const SENTENCE_BOUNDARY = String.raw`(?:^|[.!?]\s*)`;
+
+/**
  * Index of the first match of `pattern` in `text` that no negation leads into,
  * or -1 when there is none.
  */
@@ -645,11 +651,13 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     pattern.source,
     pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'
   );
+  const startsSentence = pattern.source.startsWith(SENTENCE_BOUNDARY);
   let match: RegExpExecArray | null;
   while ((match = globalPattern.exec(text)) !== null) {
     // Skip matches preceded by negation (defensive context). A match that
     // starts with the end of a sentence is past any negation before it.
-    if (/^[.!?](?:\s|$)/.test(match[0]) || !isNegatedMatch(text, match.index)) return match.index;
+    const newSentence = startsSentence && /^[.!?]/.test(match[0]);
+    if (newSentence || !isNegatedMatch(text, match.index)) return match.index;
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
       // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
