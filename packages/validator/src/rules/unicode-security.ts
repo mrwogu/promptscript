@@ -205,10 +205,19 @@ const DIRECTIONAL_MARKS: Map<string, string> = new Map([
 const TAG_CHAR_PATTERN = /[\u{E0000}-\u{E007F}]/gu;
 
 /**
- * Find all Unicode tag characters in text.
+ * The flags of England, Scotland and Wales. These exact tag sequences are
+ * standard emoji. Any other tag sequence is reported.
+ */
+const SUBDIVISION_FLAG_PATTERN =
+  /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
+
+/**
+ * Find all Unicode tag characters in text, except those of the standard flags.
  */
 function findTagChars(text: string): Array<{ char: string; index: number }> {
-  return Array.from(text.matchAll(TAG_CHAR_PATTERN), (m) => ({ char: m[0], index: m.index! }));
+  // Blank the flags with the same length, so the indexes stay valid.
+  const rest = text.replaceAll(SUBDIVISION_FLAG_PATTERN, (flag) => ' '.repeat(flag.length));
+  return Array.from(rest.matchAll(TAG_CHAR_PATTERN), (m) => ({ char: m[0], index: m.index! }));
 }
 
 /**
@@ -259,8 +268,8 @@ function findZeroWidthChars(
  * 4. Homograph attacks (Cyrillic/Greek characters mixed with Latin)
  * 5. Excessive combining characters (Zalgo text)
  *
- * Note: Legitimate multilingual content (pure Arabic, Hebrew, Russian, etc.)
- * is NOT flagged. Only suspicious patterns are reported.
+ * Note: Plain multilingual text (Arabic, Hebrew, Russian, etc.) is not flagged.
+ * Arabic or Hebrew text with directional marks (LRM, RLM, ALM) is flagged.
  */
 export const unicodeSecurity: ValidationRule = {
   id: 'PS014',

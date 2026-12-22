@@ -713,5 +713,35 @@ describe('unicode-security rule (PS014)', () => {
       expect(messages[0]!.message).toContain('Invisible Unicode tag characters detected: U+E0069');
       expect(messages[0]!.message).toContain('and 3 more');
     });
+
+    const flag = (tags: string): string =>
+      `\u{1F3F4}${Array.from(tags, (c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}\u{E007F}`;
+
+    const check = (text: string): ReturnType<typeof createRuleContext>['messages'] => {
+      const ast = createTestProgram({ blocks: [createTextBlock('@skills', text)] });
+      const { ctx, messages } = createRuleContext(ast);
+      unicodeSecurity.validate(ctx);
+      return messages;
+    };
+
+    it.each(['gbeng', 'gbsct', 'gbwls'])('should allow the %s flag', (tags) => {
+      expect(check(`We ship to ${flag(tags)}`)).toHaveLength(0);
+    });
+
+    it.each([
+      ['another tag sequence after a black flag', flag('ignore')],
+      ['a flag sequence without the black flag', flag('gbeng').slice(2)],
+      ['a flag sequence without the cancel tag', flag('gbeng').slice(0, -2)],
+    ])('should still detect %s', (_name, text) => {
+      expect(check(text)).toHaveLength(1);
+    });
+
+    it('should report hidden tags next to a flag at their own column', () => {
+      const messages = check(`${flag('gbsct')}a\u{E0061}`);
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]!.message).toContain('detected: U+E0061');
+      expect(messages[0]!.location?.column).toBe(16);
+    });
   });
 });
