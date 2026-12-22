@@ -352,7 +352,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;
-    const usePager = options.noPager !== true;
+    const usePager = options.pager !== false;
     const pager = createPager(usePager);
 
     // Compare outputs with existing files
