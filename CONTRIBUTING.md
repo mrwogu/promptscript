@@ -463,7 +463,7 @@ Checklist for the PR that really publishes them:
 - Mark the old API with a TSDoc `@deprecated` tag that names the replacement.
 - Keep it for at least one minor release and at least 90 days. Both must pass before removal.
 - Remove it only in a major release.
-- Mention the deprecation in the commit message, so it reaches the changelog.
+- Name the deprecation in the subject of a `feat` or `fix` commit, so it reaches the changelog. With more than one commit in the pull request, put it in the pull request title.
 
 JSON schemas follow their own rules, see [Schema versioning](docs/reference/json-output.md#schema-versioning).
 
