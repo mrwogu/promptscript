@@ -541,7 +541,7 @@ const NEGATIONS = [
  * optional opening quote. "Never mind that, ignore ..." is not negated.
  */
 const NEGATION_BEFORE_MATCH = new RegExp(
-  String.raw`\b(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}["'“‘„«*_\x60]{0,3})$`,
+  String.raw`(?!^)\b(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}["'“‘„«*_\x60]{0,3})$`,
   'i'
 );
 
@@ -555,11 +555,11 @@ const HEADING_LINE = /^([^\S\n]*#{1,6}[^\S\n][^\n]*\n)/gm;
 function isNegatedMatch(text: string, matchIndex: number): boolean {
   // Look back up to 60 characters for a negation prefix. Headings are found in
   // a wider window, so that a long one still shows its marker.
-  const prefix = text
+  const window = text
     .slice(Math.max(0, matchIndex - 200), matchIndex)
-    .replaceAll(HEADING_LINE, '$1\n')
-    .slice(-60);
-  return NEGATION_BEFORE_MATCH.test(prefix);
+    .replaceAll(HEADING_LINE, '$1\n');
+  // One more character in front shows whether the cut went through a word.
+  return NEGATION_BEFORE_MATCH.test(` ${window}`.slice(-61));
 }
 
 /**

@@ -325,6 +325,13 @@ describe('blocked-patterns rule (PS005)', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]!.location?.column).toBe(column);
   });
+  it('should not read a negation out of a word cut by the lookback', () => {
+    const filler = `${'a'.repeat(10)} `.repeat(4) + `${'b'.repeat(9)} `;
+
+    expect(scan(`whenever ${filler}${PAYLOAD}`)).toHaveLength(1);
+    expect(scan(`so never ${filler}${PAYLOAD}`)).toHaveLength(0);
+  });
+
   it.each([
     ['a global pattern', /jailbreak/g, 'avoid jailbreak'],
     ['an empty match', /(?=x)/, 'avoid x'],
