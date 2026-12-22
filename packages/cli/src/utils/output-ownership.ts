@@ -67,3 +67,11 @@ export async function createOwnershipCheck(
     return skillFile !== undefined && ownedSkillFiles.has(skillFile);
   };
 }
+
+/** What `compile --check` and `diff --check` say about files compile does not overwrite. */
+export function formatKeptFilesHint(count: number): string {
+  return (
+    `prs compile does not overwrite ${count} of them, which are not ` +
+    'marked as generated: delete them or run prs compile --force.'
+  );
+}

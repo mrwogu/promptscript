@@ -15,9 +15,11 @@ import {
   createCompilationDiffErrorReport,
   getOutdatedChanges,
   getPlannedContent,
+  type CompilationDiffChange,
   type CompilationDiffReport,
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
+import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
   getFactoryHooksFile,
@@ -139,6 +141,16 @@ async function compareOutput(
   pager.write('');
 
   return true;
+}
+
+/** Say how to get past the files that compile keeps, as `compile --check` does. */
+function reportKeptFiles(changes: CompilationDiffChange[]): void {
+  // An unreadable file has unknown ownership, and --force does not help there.
+  const kept = changes.filter(
+    (change) => change.kind === 'user-owned' && change.ownership !== 'unknown'
+  );
+  if (kept.length === 0) return;
+  ConsoleOutput.error(formatKeptFilesHint(new Set(kept.map((change) => change.path)).size));
 }
 
 /**
@@ -352,7 +364,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
       if (!check) return;
-      if (getOutdatedChanges(report).length > 0) process.exitCode = 1;
+      const stale = getOutdatedChanges(report);
+      if (stale.length > 0) process.exitCode = 1;
+      reportKeptFiles(stale);
       reportMarkerDrift(markerDrift);
       return;
     }
@@ -394,6 +408,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       ConsoleOutput.error(
         `${count} generated file(s) out of date. Run prs compile to update them.`
       );
+      reportKeptFiles(outdated);
       process.exitCode = 1;
     }
     if (check) reportMarkerDrift(markerDrift);

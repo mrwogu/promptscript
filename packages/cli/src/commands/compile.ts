@@ -60,7 +60,7 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { createOwnershipCheck } from '../utils/output-ownership.js';
+import { createOwnershipCheck, formatKeptFilesHint } from '../utils/output-ownership.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 import { filterOutputsByResources, parseResourceSelection } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
@@ -1259,10 +1259,7 @@ async function compileCommandWithResult(
           `${outdated.size} generated file(s) out of date. Run prs compile to update them.`
         );
         if (writeResult.conflicts.length > 0) {
-          ConsoleOutput.error(
-            `prs compile does not overwrite ${writeResult.conflicts.length} of them, which are not ` +
-              'marked as generated: delete them or run prs compile --force.'
-          );
+          ConsoleOutput.error(formatKeptFilesHint(writeResult.conflicts.length));
         }
         process.exitCode = 1;
         return false;

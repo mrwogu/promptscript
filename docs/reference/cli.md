@@ -856,8 +856,9 @@ differs (content or executable bit), should be removed, or is in the way and is 
 PromptScript. As in `prs compile --check`, other permission bits are ignored and Windows has no
 executable bit.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
-each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
-differs.
+each file as `kind: path`. For `user-owned` files the command also says on stderr that `prs compile`
+keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
+`--check`, only the exit code differs.
 
 `prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
 time in the header marker is ignored, and skill resource files and the `static` and `none` modes are

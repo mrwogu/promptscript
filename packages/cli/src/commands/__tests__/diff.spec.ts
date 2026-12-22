@@ -1461,6 +1461,33 @@ command = "echo old # promptscript-generated:owned"
       expect(process.exitCode).toBeUndefined();
     });
 
+    const forceHint =
+      'prs compile does not overwrite 1 of them, which are not marked as generated: ' +
+      'delete them or run prs compile --force.';
+
+    it.each(['text', 'json'] as const)(
+      'should give the --force hint for a user-owned file with %s output',
+      async (format) => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        arrange('My own notes.\n', undefined, page(marker(NEW)));
+
+        await diffCommand({ format, check: true, pager: false });
+
+        expect(process.exitCode).toBe(1);
+        expect(ConsoleOutput.error).toHaveBeenCalledWith(forceHint);
+        log.mockRestore();
+      }
+    );
+
+    it('should not give the --force hint for a generated file', async () => {
+      arrange(page(marker(OLD)), undefined, page(marker(NEW), 'More.\n'));
+
+      await diffCommand({ check: true, pager: false });
+
+      expect(process.exitCode).toBe(1);
+      expect(ConsoleOutput.error).not.toHaveBeenCalledWith(forceHint);
+    });
+
     it('should not change the exit code without the flag', async () => {
       arrange(undefined);
 
