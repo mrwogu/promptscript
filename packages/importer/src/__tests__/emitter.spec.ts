@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { blockBodyToContent } from '@promptscript/core';
 import { parseCanonical } from '@promptscript/parser';
 import { emitPrs, emitModularFiles } from '../emitter.js';
 import { ConfidenceLevel } from '../confidence.js';
@@ -128,60 +129,53 @@ describe('emitPrs', () => {
     expect(result).not.toContain('@standards');
   });
 
-  it('escapes triple quotes in content to prevent premature block close', () => {
-    const sections = [
-      scored({
-        targetBlock: 'context',
-        content: 'Some text with """triple quotes""" inside.',
-      }),
-    ];
-    const result = emitPrs(sections, { projectName: 'test' });
-    // The content should still be present
-    expect(result).toContain('triple quotes');
-    // Delimiter lines should be longer than 3 quotes to avoid premature close
-    const delimiterLines = result
-      .split('\n')
-      .filter((l) => /^\s*"""+\s*$/.test(l))
-      .map((l) => l.trim());
-    expect(delimiterLines.length).toBeGreaterThanOrEqual(2);
-    expect(delimiterLines.every((d) => d.length >= 4)).toBe(true);
+  it.each([
+    ['triple quotes', 'Some text with """triple quotes""" inside.'],
+    ['several triple quotes', 'Line with """quotes"""\nAnother """line"""'],
+    ['four quotes', 'Text with """"four quotes"""" here.'],
+    ['a backslash before triple quotes', 'Write \\""" here.'],
+  ])('round-trips %s in every text block', (_name, content) => {
+    const sections = ['identity', 'context', 'knowledge'].map((targetBlock) =>
+      scored({ targetBlock, content })
+    );
+
+    const result = parseCanonical(emitPrs(sections, { projectName: 'test' }), {
+      filename: 'project.prs',
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast?.blocks.map((block) => [block.name, blockBodyToContent(block.body)])).toEqual(
+      ['identity', 'context', 'knowledge'].map((name) => [
+        name,
+        expect.objectContaining({ type: 'TextContent', value: content }),
+      ])
+    );
   });
 
-  it('handles content with multiple triple quotes', () => {
-    const sections = [
-      scored({
-        targetBlock: 'standards',
-        content: 'Line with """quotes"""\nAnother """line"""',
-      }),
-    ];
-    const result = emitPrs(sections, { projectName: 'test' });
-    expect(result).toContain('quotes');
-    expect(result).toContain('line');
-    // Should not have exactly 3-quote delimiters (would close early)
-    const lines = result.split('\n');
-    const delimiterLines = lines.filter((l) => /^\s*"""+\s*$/.test(l));
-    expect(delimiterLines.length).toBeGreaterThanOrEqual(2);
-    // All delimiters should be 4+ quotes
-    expect(delimiterLines.every((l) => l.trim().length >= 4)).toBe(true);
+  it('round-trips triple quotes in the identity of a modular project', () => {
+    const blocks = new Map<string, MergedBlock>([
+      [
+        'identity',
+        {
+          targetBlock: 'identity',
+          content: 'You write """ docstrings.',
+          sources: ['CLAUDE.md'],
+          confidence: 0.9,
+          reviewComments: [],
+        },
+      ],
+    ]);
+
+    const project = emitModularFiles(blocks, { projectName: 'test' }).get('project.prs')!;
+    const result = parseCanonical(project, { filename: 'project.prs' });
+
+    expect(result.errors).toEqual([]);
+    expect(blockBodyToContent(result.ast!.blocks[0]!.body)).toMatchObject({
+      value: 'You write """ docstrings.',
+    });
   });
 
-  it('uses longer delimiter for content with 4 consecutive quotes', () => {
-    const sections = [
-      scored({
-        targetBlock: 'context',
-        content: 'Text with """"four quotes"""" here.',
-      }),
-    ];
-    const result = emitPrs(sections, { projectName: 'test' });
-    const delimiterLines = result
-      .split('\n')
-      .filter((l) => /^\s*"""+\s*$/.test(l))
-      .map((l) => l.trim());
-    // Delimiter must be longer than 4 quotes
-    expect(delimiterLines.every((d) => d.length >= 5)).toBe(true);
-  });
-
-  it('escapes triple quotes in guards content', () => {
+  it('round-trips triple quotes in guards content', () => {
     const sections = [
       scored({
         targetBlock: 'guards',
@@ -190,16 +184,17 @@ describe('emitPrs', () => {
         metadata: { entryName: 'security', applyTo: ['all'], description: 'Security rules' },
       }),
     ];
-    const result = emitPrs(sections, { projectName: 'test' });
-    expect(result).toContain('injection');
-    // Guard content delimiters should also be escaped
-    const guardBlock = result.substring(result.indexOf('@guards'));
-    const delimiterLines = guardBlock
-      .split('\n')
-      .filter((l) => /"""+/.test(l))
-      .map((l) => l.trim());
-    expect(delimiterLines.length).toBeGreaterThanOrEqual(2);
-    expect(delimiterLines.every((d) => d.length >= 4)).toBe(true);
+
+    const result = parseCanonical(emitPrs(sections, { projectName: 'test' }), {
+      filename: 'project.prs',
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(blockBodyToContent(result.ast!.blocks[0]!.body)).toMatchObject({
+      properties: {
+        security: { content: { value: 'Check for """injection""" attacks.' } },
+      },
+    });
   });
 });
 

@@ -5,19 +5,6 @@ export interface EmitOptions {
   projectName: string;
 }
 
-/**
- * Determine the appropriate triple-quote delimiter for a content string.
- * If the content contains sequences of double quotes, the delimiter is
- * extended to be one quote longer than the longest run, preventing the
- * content from prematurely closing the enclosing block.
- */
-function resolveQuoteDelimiter(content: string): string {
-  const matches = content.match(/"+/g);
-  if (!matches) return '"""';
-  const maxRun = matches.reduce((max, m) => Math.max(max, m.length), 0);
-  return '"'.repeat(Math.max(3, maxRun + 1));
-}
-
 const STRING_ESCAPES: Record<string, string> = {
   '\\': '\\\\',
   '"': '\\"',
@@ -65,13 +52,14 @@ function extractRestrictionItems(content: string): string[] | null {
   return lines.length > 0 ? lines : null;
 }
 
-function appendTextBlockLines(lines: string[], content: string): void {
-  const delimiter = resolveQuoteDelimiter(content);
-  lines.push(`  ${delimiter}`);
-  for (const contentLine of content.split('\n')) {
+/** A text block cannot hold a bare `"""`, so it is written as `\\"""`. */
+function appendTextBlockLines(lines: string[], content: string, opener = '  '): void {
+  const closer = ' '.repeat(opener.length - opener.trimStart().length);
+  lines.push(`${opener}"""`);
+  for (const contentLine of content.replaceAll('"""', String.raw`\"""`).split('\n')) {
     lines.push(`    ${contentLine}`);
   }
-  lines.push(`  ${delimiter}`);
+  lines.push(`${closer}"""`);
 }
 
 function appendBlockLines(lines: string[], blockName: string, content: string): void {
@@ -138,12 +126,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
         lines.push(`  ${entryName}: {`);
         lines.push(`    applyTo: [${applyToStr}]`);
         lines.push(`    description: "${description}"`);
-        const contentDelimiter = resolveQuoteDelimiter(section.content);
-        lines.push(`    content: ${contentDelimiter}`);
-        for (const contentLine of section.content.split('\n')) {
-          lines.push(`    ${contentLine}`);
-        }
-        lines.push(`    ${contentDelimiter}`);
+        appendTextBlockLines(lines, section.content, '    content: ');
         lines.push(`  }`);
       }
       lines.push(`}`);
@@ -232,12 +215,7 @@ export function emitModularFiles(
       projectLines.push(comment);
     }
     projectLines.push('@identity {');
-    const identityDelimiter = resolveQuoteDelimiter(identity.content);
-    projectLines.push(`  ${identityDelimiter}`);
-    for (const line of identity.content.split('\n')) {
-      projectLines.push(`    ${line}`);
-    }
-    projectLines.push(`  ${identityDelimiter}`);
+    appendTextBlockLines(projectLines, identity.content);
     projectLines.push('}');
   }
 
