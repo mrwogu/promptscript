@@ -30,6 +30,7 @@ function stripPositions(value: unknown): unknown {
   if (typeof value === 'object' && value !== null) {
     return Object.fromEntries(
       Object.entries(value)
+        .filter(([key]) => !(key === 'fieldLocs' && 'type' in value && value.type === 'MetaBlock'))
         .filter(([key, entry]) => !(POSITION_KEYS.has(key) && isPosition(entry)))
         .map(([key, entry]) => [key, stripPositions(entry)])
     );
@@ -254,15 +255,6 @@ describe('printProgram nested comments', () => {
     );
   });
 
-  it('moves comments inside @meta before its closing brace, keeping text and order', () => {
-    // Known limit: MetaBlock fields have no positions in core, so they cannot be placed per field. Tracked in #555.
-    const parsed = parseCanonical('@meta {\n  # the id\n  id: "a"\n  syntax: "1.0.0"\n}');
-
-    expect(printProgram(parsed.ast!, parsed.comments)).toBe(
-      '@meta {\n  id: "a"\n  syntax: "1.0.0"\n  # the id\n}\n'
-    );
-  });
-
   it('keeps a comment that follows a stray closing brace in recovery mode', () => {
     const parsed = parseCanonical('@identity { a: 1 }\n}\n# lost\n@context { b: 2 }', {
       recovery: true,
@@ -407,5 +399,101 @@ describe('printProgram layout', () => {
     expect(parsed.errors).toEqual([]);
     expect(stripPositions(reparsed.ast)).toEqual(stripPositions(parsed.ast));
     expect(printProgram(reparsed.ast!, reparsed.comments)).toBe(printed);
+  });
+});
+
+describe('printProgram @meta comments', () => {
+  /** Print, then check that the AST and every comment survive and a second print is a no-op. */
+  const roundTrip = (source: string): string => {
+    const parsed = parseCanonical(source);
+    expect(parsed.errors).toEqual([]);
+    const printed = printProgram(parsed.ast!, parsed.comments);
+    const reparsed = parseCanonical(printed);
+    expect(reparsed.errors).toEqual([]);
+    expect(stripPositions(reparsed.ast)).toEqual(stripPositions(parsed.ast));
+    expect(commentTexts(reparsed.comments)).toEqual(commentTexts(parsed.comments));
+    expect(printProgram(reparsed.ast!, reparsed.comments)).toBe(printed);
+    return printed;
+  };
+
+  it.each([
+    ['above the first field', '@meta {\n  # about id\n  id: "a"\n  syntax: "1.0.0"\n}\n'],
+    ['between fields', '@meta {\n  id: "a"\n  # about syntax\n  syntax: "1.0.0"\n}\n'],
+    ['after the last field', '@meta {\n  id: "a"\n  # last\n}\n'],
+    ['trailing each field', '@meta { # open\n  id: "a" # one\n  syntax: "1.0.0" # two\n} # end\n'],
+    ['alone in an empty block', '@meta {\n  # nothing yet\n}\n'],
+    ['with a blank line', '@meta {\n  id: "a"\n\n  # group\n  syntax: "1.0.0"\n}\n'],
+    [
+      'around and inside params',
+      '@meta {\n  id: "a"\n  # the params\n  params: {\n    # first\n    name: string # one\n\n    # second\n    size?: number\n    # closing\n  } # after params\n  # about syntax\n  syntax: "1.0.0"\n}\n',
+    ],
+  ])('keeps comments %s', (_name, source) => {
+    // @meta { # open moves to its own line, so that case is not a fixed point of its input.
+    const expected = source.replace('@meta { # open\n', '@meta {\n  # open\n');
+
+    expect(roundTrip(source)).toBe(expected);
+  });
+
+  it('keeps the field order and comment placement of CRLF sources', () => {
+    const source = '@meta {\r\n  # about id\r\n  id: "a" # one\r\n\r\n  # end\r\n}\r\n';
+
+    expect(roundTrip(source)).toBe('@meta {\n  # about id\n  id: "a" # one\n\n  # end\n}\n');
+  });
+
+  it('collapses several blank lines and drops those at the edges', () => {
+    const source = '@meta {\n\n  id: "a"\n\n\n  syntax: "1.0.0"\n\n}\n';
+
+    expect(roundTrip(source)).toBe('@meta {\n  id: "a"\n\n  syntax: "1.0.0"\n}\n');
+  });
+
+  it('keeps an empty block on one line', () => {
+    expect(roundTrip('@meta {\n\n}\n')).toBe('@meta {}\n');
+  });
+
+  it('prints a repeated key at its first position with the last value', () => {
+    const source = '@meta {\n  id: "a"\n  syntax: "1.0.0"\n  # again\n  id: "b"\n}\n';
+
+    const parsed = parseCanonical(source);
+    const printed = printProgram(parsed.ast!, parsed.comments);
+
+    expect(printed).toBe('@meta {\n  id: "b"\n  syntax: "1.0.0"\n  # again\n}\n');
+  });
+
+  it('places fields named like Object.prototype members', () => {
+    const source = '@meta {\n  # c\n  constructor: "a"\n  toString: "b" # t\n}\n';
+
+    expect(roundTrip(source)).toBe(source);
+  });
+
+  it('moves comments inside nested field values after the field, without losing any', () => {
+    // Known limit: meta values carry no positions.
+    const source =
+      '@meta {\n  tags: [\n    # first item\n    "a", # one\n    "b"\n  ]\n  owner: {\n    # nested\n    team: "x"\n  } # after owner\n  id: "a"\n}\n';
+
+    expect(roundTrip(source)).toBe(
+      '@meta {\n  tags: ["a", "b"]\n  # first item\n  # one\n  owner: {\n    team: "x"\n  }\n  # nested\n  # after owner\n  id: "a"\n}\n'
+    );
+  });
+
+  it('keeps fields in key order, params last, when a field has no position', () => {
+    const parsed = parseCanonical('@meta {\n  params: {\n    a: string\n  }\n  id: "a" # one\n}\n');
+    const meta = parsed.ast!.meta!;
+    const merged = { ...meta, fields: { org: 'acme', ...meta.fields } };
+
+    const printed = printProgram({ ...parsed.ast!, meta: merged }, parsed.comments);
+
+    expect(printed).toBe(
+      '@meta {\n  org: "acme"\n  id: "a"\n  params: {\n    a: string\n  } # one\n}\n'
+    );
+  });
+
+  it('prints a hand-built @meta without any positions', () => {
+    const parsed = parseCanonical('@meta {\n  id: "a"\n}\n');
+    const loc = { file: 'x.prs', line: 1, column: 1 };
+    const meta = { type: 'MetaBlock' as const, fields: { b: 1, a: 2 }, loc };
+
+    const printed = printProgram({ ...parsed.ast!, meta });
+
+    expect(printed).toBe('@meta {\n  b: 1\n  a: 2\n}\n');
   });
 });
