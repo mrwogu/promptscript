@@ -1085,10 +1085,8 @@ export class GitHubFormatter extends BaseFormatter {
     if (diagrams) sections.push(diagrams);
 
     const knowledge = this.knowledgeContent(ast, renderer);
-    if (knowledge) sections.push(knowledge);
-
-    const knowledgeFields = this.renderKnowledgeFields(ast, knowledge, renderer);
-    if (knowledgeFields) sections.push(knowledgeFields.trimEnd());
+    const knowledgeSections = this.renderKnowledgeSections(ast, knowledge, renderer);
+    sections.push(...knowledgeSections.map((section) => section.trimEnd()));
 
     const examples = this.examples(ast, renderer);
     if (examples) sections.push(examples);

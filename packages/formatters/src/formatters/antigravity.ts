@@ -207,13 +207,16 @@ export class AntigravityFormatter extends BaseFormatter {
 
     // Add remaining @knowledge content
     const knowledge = this.knowledgeContent(ast);
-    if (knowledge) sections.push(knowledge);
-
-    const fields = this.knowledgeFields(ast, knowledge);
-    if (fields) {
-      const list = bulletList(fields.items);
-      sections.push(fields.title ? `## ${fields.title}\n\n${list}` : list);
-    }
+    sections.push(
+      ...this.knowledgeSections(
+        knowledge,
+        this.knowledgeFields(ast, knowledge),
+        ({ title, items }) => {
+          const list = bulletList(items);
+          return title ? `## ${title}\n\n${list}` : list;
+        }
+      )
+    );
 
     // Add restrictions/don'ts
     const restrictions = this.restrictions(ast, renderer);

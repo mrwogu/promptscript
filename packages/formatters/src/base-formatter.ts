@@ -195,19 +195,38 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * The `knowledgeFields` result, rendered with the target's convention.
+   * The @knowledge text section and its fields, in output order. Under a
+   * declared title the fields come first, so no subsection of the text takes
+   * them.
    */
-  protected renderKnowledgeFields(
+  protected knowledgeSections(
+    text: string | null,
+    fields: { title?: string; items: string[] } | null,
+    render: (fields: { title?: string; items: string[] }) => string
+  ): string[] {
+    const sections = text ? [text] : [];
+    if (!fields) return sections;
+    if (!text || fields.title) return [...sections, render(fields)];
+    const [header = '', ...body] = text.split('\n');
+    const rest = body.join('\n').replace(/^\n+/, '');
+    return [`${header}\n\n${render(fields).trimEnd()}\n\n${rest}`];
+  }
+
+  /**
+   * `knowledgeSections` rendered with the target's convention.
+   */
+  protected renderKnowledgeSections(
     ast: Program,
-    textSection: string | null,
+    text: string | null,
     renderer: ConventionRenderer
-  ): string | null {
+  ): string[] {
     // XML sections never take the declared title, so the fields keep their own.
     const isXml = renderer.getConvention().name === 'xml';
-    const fields = this.knowledgeFields(ast, isXml ? null : textSection);
-    if (!fields) return null;
-    const list = renderer.renderList(fields.items);
-    return (fields.title ? renderer.renderSection(fields.title, list) : list) + '\n';
+    const fields = this.knowledgeFields(ast, isXml ? null : text);
+    return this.knowledgeSections(text, fields, ({ title, items }) => {
+      const list = renderer.renderList(items);
+      return (title ? renderer.renderSection(title, list) : list) + '\n';
+    });
   }
 
   /**

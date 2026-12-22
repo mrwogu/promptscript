@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, BlockContent, Program, Value } from '@promptscript/core';
-import { isPromptTarget } from '@promptscript/core';
+import { createBlockBody, isPromptTarget } from '@promptscript/core';
 import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 import { createAstBuilders } from './ast-builders.js';
@@ -137,6 +137,43 @@ describe('known keys with another shape', () => {
         expect(output.split(marker), marker).toHaveLength(2);
       }
       expect(output).not.toMatch(/(ESLint|Vite root|Scope): *$/m);
+    }
+  );
+});
+
+describe('@knowledge fields under a declared title', () => {
+  const knowledge = createBlock(
+    'knowledge',
+    {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'Intro.\n\n## Sub\n\nSub text.', loc },
+      properties: { api: 'FIELD_MARKER' },
+      loc,
+    },
+    1
+  );
+  knowledge.canonicalBody = createBlockBody(
+    [
+      {
+        type: 'PresentationEntry',
+        title: 'My Notes',
+        source: 'explicit',
+        loc,
+        titleLoc: loc,
+      },
+    ],
+    loc
+  );
+  const ast = createProgram([knowledge]);
+
+  it.each(['claude', 'cursor', 'github', 'factory', 'antigravity', 'opencode'])(
+    '%s puts them above the subsections',
+    (name) => {
+      const output = render(name, ast);
+
+      expect(output.indexOf('FIELD_MARKER')).toBeGreaterThan(-1);
+      expect(output.indexOf('FIELD_MARKER')).toBeLessThan(output.indexOf('Sub text.'));
+      expect(output.indexOf('FIELD_MARKER')).toBeLessThan(output.indexOf('## Sub'));
     }
   );
 });

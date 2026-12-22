@@ -753,7 +753,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
     const knowledgeText = this.knowledgeContent(ast, renderer, false);
     const fields = this.knowledgeFields(ast, null);
-    const knowledge = [knowledgeText?.trim(), fields && renderer.renderList(fields.items)]
+    const knowledge = [fields && renderer.renderList(fields.items), knowledgeText?.trim()]
       .filter(Boolean)
       .join('\n\n');
     if (knowledge) {

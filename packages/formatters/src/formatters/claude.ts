@@ -1186,8 +1186,9 @@ export class ClaudeFormatter extends BaseFormatter {
     this.addSection(sections, this.documentation(ast, renderer));
     this.addSection(sections, this.diagrams(ast, renderer));
     const knowledge = this.knowledgeContent(ast, renderer);
-    this.addSection(sections, knowledge);
-    this.addSection(sections, this.renderKnowledgeFields(ast, knowledge, renderer));
+    for (const section of this.renderKnowledgeSections(ast, knowledge, renderer)) {
+      this.addSection(sections, section);
+    }
     this.addSection(sections, this.donts(ast, renderer));
     this.addSection(sections, this.examples(ast, renderer));
   }
