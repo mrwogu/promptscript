@@ -25,6 +25,7 @@ import { Compiler } from '@promptscript/compiler';
 import { isTTY } from '../output/pager.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
+import { printableConfig } from '../utils/printable-config.js';
 import { parse as parseYaml } from 'yaml';
 import {
   detectOutputConflicts,
@@ -1020,7 +1021,7 @@ async function compileCommandWithResult(
 
     spinner.text = 'Compiling...';
     logger.verbose(`Registry: ${registryPath}`);
-    logger.debug(`Config: ${JSON.stringify(config, null, 2)}`);
+    logger.debug(`Config: ${printableConfig(config)}`);
 
     // Resolve Prettier options from config
     const prettierOptions = await resolvePrettierOptions(config, projectRoot);

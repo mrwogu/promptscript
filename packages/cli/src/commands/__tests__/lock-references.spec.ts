@@ -9,7 +9,9 @@ const { mockResolve, mockGetCachePath, mockResolveRegistryPath, mockCollectRegis
     mockCollectRegistryReferences: vi.fn(),
   }));
 
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   Resolver: class {
     resolve = mockResolve;
   },

@@ -48,6 +48,25 @@ describe('server routes', () => {
     });
   });
 
+  describe('GET /api/config of a project with registries', () => {
+    it('leaves the registry settings out, which may hold credentials', async () => {
+      await writeFile(
+        join(workspace, 'promptscript.yaml'),
+        [
+          'targets: [claude]',
+          'registry:',
+          '  git: { url: "http://bot:pwsecret@host.example/r", auth: { token: dummytoken } }',
+          'registries:',
+          '  "@x": bot:pwsecret@gitlab/org/r',
+        ].join('\n')
+      );
+
+      const res = await app.inject({ method: 'GET', url: '/api/config' });
+
+      expect(res.json().project).toEqual({ targets: ['claude'] });
+    });
+  });
+
   describe('GET /api/files', () => {
     it('lists .prs and promptscript.yaml files', async () => {
       const res = await app.inject({ method: 'GET', url: '/api/files' });
