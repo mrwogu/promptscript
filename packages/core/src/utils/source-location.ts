@@ -17,7 +17,7 @@ export function isSourceLocation(value: unknown): value is SourceLocation {
 }
 
 /** Keys that describe a position in a source file. */
-const POSITION_KEYS: readonly string[] = ['file', 'line', 'column', 'offset'];
+const POSITION_KEYS: ReadonlySet<string> = new Set(['file', 'line', 'column', 'offset']);
 
 /**
  * Whether a key is reserved for source positions when it is written under `loc`.
@@ -25,7 +25,7 @@ const POSITION_KEYS: readonly string[] = ['file', 'line', 'column', 'offset'];
  * @internal Used by the parser.
  */
 export function isPositionKey(key: string): boolean {
-  return POSITION_KEYS.includes(key);
+  return POSITION_KEYS.has(key);
 }
 
 /**

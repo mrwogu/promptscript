@@ -190,7 +190,7 @@ export function createValueNode(value: Value, fallbackLoc: SourceLocation): Valu
     });
   }
 
-  return createObjectNode(value as Record<string, Value>, fallbackLoc, loc);
+  return createObjectNode(value, fallbackLoc, loc);
 }
 
 function createObjectNode(
@@ -201,7 +201,7 @@ function createObjectNode(
   const fields = Object.entries(record).map<ObjectFieldNode>(([name, item]) => {
     // The keys of mixed content properties are fields, so `loc` there is not a position.
     if (name === 'properties' && record['type'] === 'MixedContent' && isRecord(item)) {
-      const value = createObjectNode(item as Record<string, Value>, loc, loc);
+      const value = createObjectNode(item, loc, loc);
       return { type: 'ObjectFieldNode', name, value, loc };
     }
     const itemLoc = valueLocation(item, fallbackLoc);

@@ -242,7 +242,7 @@ function contentNodes(body: BlockBody | undefined): ContentNodes {
   const fields = new Map<string, FieldEntry>();
   const items: ArrayElementNode[] = [];
   for (const entry of body?.entries ?? []) {
-    if (entry.type === 'FieldEntry') fields.set(entry.name, entry as FieldEntry);
+    if (entry.type === 'FieldEntry') fields.set(entry.name, entry);
     if (entry.type === 'ListEntry') {
       items.push({ type: 'ArrayElementNode', value: entry.value, loc: entry.loc });
     }

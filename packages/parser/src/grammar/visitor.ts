@@ -855,10 +855,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const defaultValue = values.length > 1 ? this.visit(values[1]!) : undefined;
     const loc = this.loc(keyToken);
     this.rejectProtoKey(name, loc);
-    if (name === 'loc') {
-      this.rejectPositionKey(findPositionKey(valueResult), LOC_FIELD, loc);
-      this.rejectPositionKey(findPositionKey(defaultValue), LOC_FIELD, loc);
-    }
+    this.rejectLocValues(name, [valueResult, defaultValue], loc);
 
     // Special handling for 'params' field in @meta block
     // Check if the value was parsed as a paramDefList (returns ParamDefinition[])
@@ -921,6 +918,13 @@ class PromptScriptVisitor extends BaseVisitor {
       message: 'The field name "__proto__" is reserved. Rename the field.',
       loc,
     });
+  }
+
+  private rejectLocValues(name: string, values: readonly unknown[], loc: SourceLocation): void {
+    if (name !== 'loc') return;
+    for (const value of values) {
+      this.rejectPositionKey(findPositionKey(value), LOC_FIELD, loc);
+    }
   }
 
   private rejectPositionKey(key: string | undefined, where: string, loc: SourceLocation): void {
