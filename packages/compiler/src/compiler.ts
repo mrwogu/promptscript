@@ -92,26 +92,50 @@ function leavesDirectory(path: string): boolean {
   return isAbsolute(normalized) || normalized.split(sep)[0] === '..';
 }
 
+function isFilesystemRoot(path: string): boolean {
+  return dirname(path) === path;
+}
+
+/** The real directory behind a path, or the resolved path when it does not exist. */
+function realDirectory(path: string): string {
+  try {
+    return portableRealpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** The entry relative to the project root, or to the working directory without one. */
+function localEntryLabel(entryPath: string, projectRoot: string | undefined): string {
+  // The filesystem root as project root would list every local directory.
+  if (projectRoot !== undefined && !isFilesystemRoot(realDirectory(projectRoot))) {
+    return relative(resolve(projectRoot), resolve(entryPath));
+  }
+  return isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
+}
+
 /**
- * Label of the entry file in generated markers. Entries under the working directory keep
- * their relative path; any other entry is named relative to its project root, or by its file
- * name, so a marker never shows local directories.
+ * Label of the entry file in generated markers, written with `/`. An entry is named relative
+ * to the configured project root, or to the working directory without one. An entry outside
+ * it is named from the inferred project root, or by its file name, so a marker never shows
+ * local directories.
  */
 function entrySourceLabel(entryPath: string, resolver: CompilerOptions['resolver']): string {
   if (entryPath.startsWith('@')) return entryPath;
-  const label = isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
-  if (!leavesDirectory(label)) return label;
-  const source = resolveEntryPath(entryPath);
-  const root = inferProjectRoot(resolver.localPath, resolver.projectRoot, source);
-  let canonicalRoot = root;
-  try {
-    canonicalRoot = portableRealpathSync(root);
-  } catch {
-    // A root that does not exist cannot hold the entry, so the label falls back to the file name.
-  }
-  // The filesystem root as project root would list every local directory.
-  const isFilesystemRoot = dirname(canonicalRoot) === canonicalRoot;
-  return getSkillPhaseSourceLabel(source, isFilesystemRoot ? undefined : canonicalRoot);
+  // The loader reads a relative entry from this base, not from the working directory.
+  const base = resolver.localPath ?? resolver.projectRoot;
+  const entry = base === undefined ? entryPath : resolve(base, entryPath);
+  const label = localEntryLabel(entry, resolver.projectRoot);
+  if (!leavesDirectory(label)) return label.replaceAll('\\', '/');
+  const source = resolveEntryPath(entry);
+  // A root that does not exist cannot hold the entry, so the label falls back to the file name.
+  const canonicalRoot = realDirectory(
+    inferProjectRoot(resolver.localPath, resolver.projectRoot, source)
+  );
+  return getSkillPhaseSourceLabel(
+    source,
+    isFilesystemRoot(canonicalRoot) ? undefined : canonicalRoot
+  );
 }
 
 function entryWatchPath(entryPath: string): string {
