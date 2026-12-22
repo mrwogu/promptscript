@@ -77,7 +77,11 @@ function replacesQuotes(blockName: string, contents: string[]): boolean {
   return isText && contents.some((content) => content.includes('"""'));
 }
 
-const BARE_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+/** The parser refuses `__proto__` as a key, and an empty name says nothing. */
+function guardName(name: string): string {
+  if (name === '__proto__') return 'proto';
+  return name || 'rules';
+}
 
 /** Two files can have the same name, and every entry needs its own key. */
 function uniqueName(name: string, taken: Set<string>): string {
@@ -97,9 +101,10 @@ function guardsLines(sections: ScoredSection[]): string[] {
     const entryName = (meta?.['entryName'] as string) ?? section.heading;
     const applyTo = (meta?.['applyTo'] as string[]) ?? [];
     const description = (meta?.['description'] as string) ?? `${entryName} rules`;
-    const name = uniqueName(entryName, taken);
+    const name = uniqueName(guardName(entryName), taken);
     lines.push(
-      `  ${BARE_KEY.test(name) ? name : quoteStringLiteral(name)}: {`,
+      // Always quoted: a bare `true`, `use` or `meta` does not parse.
+      `  ${quoteStringLiteral(name)}: {`,
       `    applyTo: [${applyTo.map(quoteStringLiteral).join(', ')}]`,
       `    description: ${quoteStringLiteral(description)}`,
       ...guardContentLines(section.content),

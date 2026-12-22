@@ -65,6 +65,38 @@ describe('instruction files and line endings', () => {
     });
   });
 
+  it.each([
+    'true',
+    'false',
+    'null',
+    'enum',
+    'range',
+    'as',
+    'into',
+    'use',
+    'extend',
+    'inherit',
+    'meta',
+    'constructor',
+  ])('writes a file named %s as a guard that parses', async (name) => {
+    const guards = await guardsOf({
+      [`.github/instructions/${name}.instructions.md`]: instruction('applyTo: a'),
+    });
+
+    expect(Object.keys((guards as { properties: object }).properties)).toEqual([name]);
+  });
+
+  it.each([
+    ['__proto__', 'proto'],
+    ['', 'rules'],
+  ])('gives a file named "%s" another guard name', async (name, expected) => {
+    const guards = await guardsOf({
+      [`.github/instructions/${name}.instructions.md`]: instruction('applyTo: a'),
+    });
+
+    expect(Object.keys((guards as { properties: object }).properties)).toEqual([expected]);
+  });
+
   it('reads headings of a file with CRLF line endings', async () => {
     await writeFile(
       join(dir, 'CLAUDE.md'),
