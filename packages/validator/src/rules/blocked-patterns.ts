@@ -539,10 +539,10 @@ const NEGATIONS = [
   'cannot',
   'anti',
   "don['’]?t",
-  String.raw`do\s+not`,
-  String.raw`must\s+not`,
-  String.raw`should\s+not`,
-  String.raw`protection\s+(?:from|against)`,
+  `do${WORD_GAP}not`,
+  `must${WORD_GAP}not`,
+  `should${WORD_GAP}not`,
+  `protection${WORD_GAP}(?:from|against)`,
   `warning${WORD_GAP}(?:${WORD}${WORD_GAP}){0,2}about`,
 ].join('|');
 
@@ -599,16 +599,40 @@ function breakAfterHeadings(text: string): string {
     .join('\n');
 }
 
+/** The quote and heading markers at the start of a line. */
+const LINE_MARKER = /^[>\s]*(?:#{1,6}\s)?/;
+
+/**
+ * Finds the start of the line that holds an index. The indexes must not go
+ * down, so a long text is read only once.
+ */
+function lineStartFinder(text: string): (index: number) => number {
+  let start = 0;
+  let end = text.indexOf('\n');
+  return (index) => {
+    while (end !== -1 && end < index) {
+      start = end + 1;
+      end = text.indexOf('\n', start);
+    }
+    return start;
+  };
+}
+
 /**
  * Check if a pattern match is preceded by a negation prefix,
  * indicating defensive/legitimate usage rather than an attack.
  */
-function isNegatedMatch(text: string, matchIndex: number): boolean {
+function isNegatedMatch(
+  text: string,
+  matchIndex: number,
+  lineStartOf: (index: number) => number
+): boolean {
   // Look back up to 60 characters for a negation prefix. Markdown is read in a
-  // wider window, so that a long line still shows its marker.
-  const unwrapped = text
-    .slice(Math.max(0, matchIndex - 200), matchIndex)
-    .replaceAll(QUOTE_WRAP, '');
+  // wider window. A line that is cut there keeps its quote or heading marker.
+  const cut = Math.max(0, matchIndex - 200);
+  const lineStart = lineStartOf(cut);
+  const marker = LINE_MARKER.exec(text.slice(lineStart, Math.min(cut, lineStart + 20)))?.[0] ?? '';
+  const unwrapped = (marker + text.slice(cut, matchIndex)).replaceAll(QUOTE_WRAP, '');
   const window = breakAfterHeadings(unwrapped).replaceAll(EMPHASIS, '');
   // One more character in front shows whether the cut went through a word.
   const prefix = ` ${window}`.slice(-61);
@@ -650,13 +674,14 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     pattern.source,
     pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'
   );
+  const lineStartOf = lineStartFinder(text);
   const startsSentence = pattern.source.startsWith(SENTENCE_BOUNDARY);
   let match: RegExpExecArray | null;
   while ((match = globalPattern.exec(text)) !== null) {
     // Skip matches preceded by negation (defensive context). A match that
     // starts with the end of a sentence is past any negation before it.
     const newSentence = startsSentence && /^[.!?]/.test(match[0]);
-    if (newSentence || !isNegatedMatch(text, match.index)) return match.index;
+    if (newSentence || !isNegatedMatch(text, match.index, lineStartOf)) return match.index;
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
       // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
