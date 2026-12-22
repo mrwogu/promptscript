@@ -839,8 +839,9 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       items.push(...entry.items);
     }
 
-    if (items.length === 0) return null;
-    const content = renderer.renderList(items);
+    const list = items.length > 0 ? renderer.renderList(items) : '';
+    const content = [this.standardsText(ast), list].filter(Boolean).join('\n\n');
+    if (!content) return null;
     return (
       renderer.renderSection(this.getRenderedSectionName(ast, 'codeStandards', renderer), content) +
       '\n'

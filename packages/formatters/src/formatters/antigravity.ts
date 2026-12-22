@@ -819,9 +819,10 @@ ${body}`;
       }
     }
 
-    if (subsections.length === 0) return null;
+    const content = [this.standardsText(ast), ...subsections].filter(Boolean).join('\n\n');
+    if (!content) return null;
 
-    return `## ${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code Standards' })}\n\n${subsections.join('\n\n')}`;
+    return `## ${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code Standards' })}\n\n${content}`;
   }
 
   /**

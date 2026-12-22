@@ -46,7 +46,7 @@ Ordinary `header` and `headers` fields remain domain properties.
 | --------------- | --------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@identity`     | `text`    | `object`, `mixed`                 | Text becomes the assistant introduction. Structured fields are formatter-sensitive.                                                          |
 | `@context`      | `mixed`   | `text`, `object`                  | Formatters consume known metadata and optional prose independently.                                                                          |
-| `@standards`    | `object`  | `mixed`, `text`                   | Category fields render broadly. Free-form text currently renders only on Factory.                                                            |
+| `@standards`    | `object`  | `mixed`, `text`                   | Category fields render broadly. Free-form text renders under the code standards heading.                                                     |
 | `@restrictions` | `array`   | `text`, `object`, `mixed`         | Dash lists are preferred. Legacy text and `items` arrays remain supported.                                                                   |
 | `@knowledge`    | `text`    | `object`, `mixed`                 | Text renders as reference material. Structured fields are formatter-sensitive.                                                               |
 | `@shortcuts`    | `object`  | Scalar and multiline entry values | Explicit `content` removes target-dependent multiline command ambiguity.                                                                     |

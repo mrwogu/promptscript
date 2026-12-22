@@ -6,6 +6,8 @@ New identity
 
 ## code-standards
 
+Required engineering rules.
+
 ### testing
 
 - Use Vitest

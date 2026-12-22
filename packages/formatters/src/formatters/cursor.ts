@@ -959,9 +959,12 @@ ${body}`;
   }
 
   private codeStyle(ast: Program): string | null {
-    const items = this.extractCodeStyleItems(ast);
-    if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:\n${items.map((i) => '- ' + i).join('\n')}`;
+    const list = this.extractCodeStyleItems(ast)
+      .map((i) => '- ' + i)
+      .join('\n');
+    const body = [this.standardsText(ast), list].filter(Boolean).join('\n\n');
+    if (!body) return null;
+    return `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:\n${body}`;
   }
 
   private extractCodeStyleItems(ast: Program): string[] {

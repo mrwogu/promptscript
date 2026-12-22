@@ -113,6 +113,18 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * Free-form `@standards` text, from the legacy text form or written next to
+   * keys, ready to embed under a section heading.
+   */
+  protected standardsText(ast: Program, headingLevel = 3): string {
+    const standards = this.findBlock(ast, 'standards');
+    if (!standards) return '';
+    const text = this.dedent(this.extractText(standards.content));
+    const shifted = this.shiftHeadingsToMinLevel(text, headingLevel);
+    return this.normalizeMarkdownForPrettier(shifted).trim();
+  }
+
+  /**
    * Get a specific property from block content.
    */
   protected getProp(content: BlockContent, key: string): Value | undefined {

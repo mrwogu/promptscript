@@ -1287,11 +1287,12 @@ export class GitHubFormatter extends BaseFormatter {
       }
     }
 
-    if (subsections.length === 0) return null;
+    const content = [this.standardsText(ast), ...subsections].filter(Boolean).join('\n\n');
+    if (!content) return null;
 
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'code-standards', 'code-standards'),
-      subsections.join('\n\n')
+      content
     );
   }
 

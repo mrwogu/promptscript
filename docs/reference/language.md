@@ -574,7 +574,7 @@ Free-form text is also supported via a triple-quoted string:
 <!-- playground-link-end -->
 
 :::note[Per-target support]
-Free-form text `@standards` currently renders only for the Factory target. Other targets render property-style `@standards` content only.
+Free-form text renders under the code standards heading on every target, above any keys declared in the same block. Headings in the text are shifted to nest under that heading.
 :::
 
 ### @restrictions
