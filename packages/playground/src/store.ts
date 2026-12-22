@@ -204,7 +204,7 @@ function createDefaultTargets(): Record<KnownTarget, TargetSettings> {
   return targets;
 }
 
-const DEFAULT_CONFIG: PlaygroundConfig = {
+export const DEFAULT_CONFIG: PlaygroundConfig = {
   targets: createDefaultTargets(),
   formatting: {
     tabWidth: 2,

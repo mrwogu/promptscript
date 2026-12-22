@@ -4,7 +4,13 @@
  */
 
 import LZString from 'lz-string';
-import type { FileState, FormatterName, PlaygroundConfig, TargetSettings } from '../store';
+import {
+  DEFAULT_CONFIG,
+  type FileState,
+  type FormatterName,
+  type PlaygroundConfig,
+  type TargetSettings,
+} from '../store';
 
 /**
  * Partial config for URL - only stores non-default values.
@@ -32,72 +38,6 @@ export interface ShareableState {
 }
 
 const CURRENT_VERSION = '1';
-
-/**
- * Default config values for comparison.
- */
-const DEFAULT_CONFIG: PlaygroundConfig = {
-  targets: {
-    github: { enabled: true, version: 'full' },
-    claude: { enabled: true, version: 'full' },
-    cursor: { enabled: true, version: 'standard' },
-    antigravity: { enabled: true, version: 'simple' },
-    factory: { enabled: false, version: 'full' },
-    opencode: { enabled: false, version: 'full' },
-    gemini: { enabled: false, version: 'full' },
-    windsurf: { enabled: false, version: 'full' },
-    cline: { enabled: false, version: 'full' },
-    roo: { enabled: false, version: 'full' },
-    codex: { enabled: false, version: 'full' },
-    continue: { enabled: false, version: 'full' },
-    augment: { enabled: false, version: 'full' },
-    goose: { enabled: false, version: 'full' },
-    kilo: { enabled: false, version: 'full' },
-    amp: { enabled: false, version: 'full' },
-    trae: { enabled: false, version: 'full' },
-    junie: { enabled: false, version: 'full' },
-    kiro: { enabled: false, version: 'full' },
-    cortex: { enabled: false, version: 'full' },
-    crush: { enabled: false, version: 'full' },
-    'command-code': { enabled: false, version: 'full' },
-    kode: { enabled: false, version: 'full' },
-    mcpjam: { enabled: false, version: 'full' },
-    'mistral-vibe': { enabled: false, version: 'full' },
-    mux: { enabled: false, version: 'full' },
-    openhands: { enabled: false, version: 'full' },
-    pi: { enabled: false, version: 'full' },
-    qoder: { enabled: false, version: 'full' },
-    'qwen-code': { enabled: false, version: 'full' },
-    zencoder: { enabled: false, version: 'full' },
-    neovate: { enabled: false, version: 'full' },
-    pochi: { enabled: false, version: 'full' },
-    adal: { enabled: false, version: 'full' },
-    iflow: { enabled: false, version: 'full' },
-    openclaw: { enabled: false, version: 'full' },
-    codebuddy: { enabled: false, version: 'full' },
-    aider: { enabled: false, version: 'full' },
-    'amazon-q': { enabled: false, version: 'full' },
-    warp: { enabled: false, version: 'full' },
-    zed: { enabled: false, version: 'full' },
-    jules: { enabled: false, version: 'full' },
-    devin: { enabled: false, version: 'full' },
-    grok: { enabled: false, version: 'full' },
-    kimi: { enabled: false, version: 'simple' },
-    mimo: { enabled: false, version: 'simple' },
-    'deep-agents': { enabled: false, version: 'simple' },
-    forgecode: { enabled: false, version: 'simple' },
-    hermes: { enabled: false, version: 'simple' },
-    'gitlab-duo': { enabled: false, version: 'full' },
-    bundle: { enabled: false, version: 'v1' },
-    'prompt-text': { enabled: false, version: 'v1' },
-  },
-  formatting: {
-    tabWidth: 2,
-    proseWrap: 'preserve',
-    printWidth: 80,
-  },
-  envVars: {},
-};
 
 /**
  * Extract only non-default config values for compact URL storage.

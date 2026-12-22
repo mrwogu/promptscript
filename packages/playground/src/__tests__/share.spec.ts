@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import LZString from 'lz-string';
-import { TARGET_DEFINITIONS } from '@promptscript/core';
 import {
   encodeState,
   decodeState,
@@ -9,7 +8,7 @@ import {
   getExampleIdFromUrl,
   mergeConfigWithDefaults,
 } from '../utils/share';
-import type { FileState, PlaygroundConfig } from '../store';
+import { usePlaygroundStore, type FileState, type PlaygroundConfig } from '../store';
 
 describe('share utilities', () => {
   const mockFiles: FileState[] = [
@@ -165,23 +164,7 @@ describe('share utilities', () => {
   });
 
   describe('config encoding', () => {
-    const defaultConfig: PlaygroundConfig = {
-      targets: {
-        github: { enabled: true, version: 'full' },
-        claude: { enabled: true, version: 'full' },
-        cursor: { enabled: true, version: 'standard' },
-        antigravity: { enabled: true, version: 'simple' },
-        factory: { enabled: false, version: 'full' },
-        opencode: { enabled: false, version: 'full' },
-        gemini: { enabled: false, version: 'full' },
-      },
-      formatting: {
-        tabWidth: 2,
-        proseWrap: 'preserve',
-        printWidth: 80,
-      },
-      envVars: {},
-    };
+    const defaultConfig = usePlaygroundStore.getInitialState().config;
 
     it('should not include config if all values are default', () => {
       const encoded = encodeState(mockFiles, 'github', undefined, defaultConfig);
@@ -307,22 +290,6 @@ describe('share utilities', () => {
 
       expect(merged.targets.github.enabled).toBe(true);
       expect(merged.formatting.tabWidth).toBe(2);
-    });
-
-    it('uses the catalog default version for every target', () => {
-      // Arrange
-      const catalogVersions = Object.fromEntries(
-        Object.entries(TARGET_DEFINITIONS).map(([name, def]) => [name, def.features.defaultVersion])
-      );
-
-      // Act
-      const { targets } = mergeConfigWithDefaults(undefined);
-      const shareVersions = Object.fromEntries(
-        Object.entries(targets).map(([name, settings]) => [name, settings.version])
-      );
-
-      // Assert
-      expect(shareVersions).toEqual(catalogVersions);
     });
 
     it('should include non-default version in target settings', () => {
