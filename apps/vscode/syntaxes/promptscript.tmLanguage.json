@@ -66,7 +66,6 @@
       "end": "\"\"\"",
       "name": "string.quoted.triple.prs",
       "patterns": [
-        { "match": "\\\\\"\"\"", "name": "constant.character.escape.prs" },
         { "include": "#fenced-code" },
         { "include": "#escaped-slot" },
         { "include": "#template-in-string" },

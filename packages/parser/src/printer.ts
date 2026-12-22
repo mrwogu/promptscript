@@ -92,7 +92,6 @@ function printScalar(value: PrimitiveValue, ctx: PrintContext): string {
 function printText(text: string, closeIndent: string): string {
   // Only exactly empty lines stay empty; whitespace-only lines are content and must survive.
   const body = text
-    .replaceAll('"""', String.raw`\"""`)
     .split('\n')
     .map((line) => (line === '' ? '' : closeIndent + INDENT + line))
     .join('\n');

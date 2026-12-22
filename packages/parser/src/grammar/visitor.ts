@@ -1248,8 +1248,7 @@ class PromptScriptVisitor extends BaseVisitor {
   }
 
   private parseTextBlock(token: IToken): string {
-    const raw = token.image.slice(3, -3).replaceAll(String.raw`\"""`, '"""');
-    let value = this.normalizeTextBlockIndent(raw);
+    let value = this.normalizeTextBlockIndent(token.image.slice(3, -3));
     if (this.interpolateEnv) {
       value = this.interpolateEnvVars(value);
     }

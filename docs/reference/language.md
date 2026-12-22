@@ -1962,8 +1962,6 @@ Multi-line strings:
 - Preserve line breaks and formatting
 - Are ideal for lists, instructions, and documentation
 - Can be used anywhere a string is expected
-- Write `\"""` for a literal `"""` inside the block. A block that uses it needs a
-  compiler that knows this escape
 
 :::tip[When to Use Which]
 
