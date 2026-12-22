@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { lstat, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
 
 const directories: string[] = [];
@@ -504,5 +504,54 @@ describe('prs compile --check with timestamp markers', () => {
     expect(await compile(directory)).toBeUndefined();
 
     expect(await readFile(path, 'utf-8')).toBe(original);
+  });
+});
+
+describe('marker source label', () => {
+  const originalCwd = process.cwd();
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  async function run(from: string, options: { cwd?: string; check?: boolean }) {
+    process.chdir(from);
+    process.exitCode = undefined;
+    await compileCommand(options);
+    return process.exitCode;
+  }
+
+  async function nested(): Promise<{ root: string; sub: string }> {
+    const root = await project('');
+    const sub = join(root, 'sub');
+    await mkdir(sub);
+    return { root, sub };
+  }
+
+  it('passes --cwd from a subdirectory after a compile in the root', async () => {
+    const { root, sub } = await nested();
+    await run(root, {});
+
+    expect(await run(sub, { cwd: root, check: true })).toBeUndefined();
+
+    const claude = await readFile(join(root, 'CLAUDE.md'), 'utf-8');
+    expect(claude).toContain('| source: .promptscript/project.prs |');
+  });
+
+  it('passes a check in the root after a compile with --cwd from a subdirectory', async () => {
+    const { root, sub } = await nested();
+    await run(sub, { cwd: root });
+
+    expect(await run(root, { check: true })).toBeUndefined();
+  });
+
+  it('passes a check inside a project compiled with --cwd from above it', async () => {
+    const { root } = await nested();
+    await run(dirname(root), { cwd: basename(root) });
+
+    expect(await run(root, { check: true })).toBeUndefined();
+
+    const claude = await readFile(join(root, 'CLAUDE.md'), 'utf-8');
+    expect(claude).toContain('| source: .promptscript/project.prs |');
   });
 });

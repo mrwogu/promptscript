@@ -415,7 +415,7 @@ prs compile --check
 ```
 
 With the default `timestamp` markers the check ignores the generation time in
-the marker, and `/` or `\` in its source path. Everything else counts: a
+the marker, and the `\` that older releases wrote in its source path on Windows. Everything else counts: a
 removed, added or edited marker makes the file out of date. A file with no
 PromptScript marker left is not owned any more, so `prs compile` reports a
 conflict for it unless the manifest lists its content. Delete the file or use

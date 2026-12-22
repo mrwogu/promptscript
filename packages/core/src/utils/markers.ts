@@ -23,8 +23,8 @@ const TIMED_MARKER =
 /**
  * Replace the generation time of the marker, so two outputs that differ only in
  * it compare equal. The rest of the content stays, so a missing, extra or edited
- * marker still differs. The source path is read with `/`, because a compile on
- * Windows writes `\`.
+ * marker still differs. The source path is read with `/`: older releases wrote
+ * `\` on Windows, and such files stay up to date.
  *
  * @param content - File content that may contain a marker
  * @returns Content with a fixed word in place of the time

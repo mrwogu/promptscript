@@ -116,4 +116,23 @@ describe('entry source label in generated headers', () => {
 
     expectLabel(result, 'app/.promptscript/project.prs', root);
   });
+
+  it('names an entry from the configured project root when cwd is above it', async () => {
+    const { root, entry } = createEntry('app/.promptscript/project.prs');
+    vi.spyOn(process, 'cwd').mockReturnValue(root);
+
+    const result = await compile(entry, { projectRoot: join(root, 'app') });
+
+    expectLabel(result, '.promptscript/project.prs', root);
+  });
+
+  it('writes a label under cwd with / only', async () => {
+    // One file name on POSIX and a directory and a file on Windows.
+    const { root, entry } = createEntry('prompts\\project.prs');
+    vi.spyOn(process, 'cwd').mockReturnValue(root);
+
+    const result = await compile(entry);
+
+    expectLabel(result, 'prompts/project.prs', root);
+  });
 });
