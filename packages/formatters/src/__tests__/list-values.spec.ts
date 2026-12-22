@@ -177,3 +177,22 @@ describe('@knowledge fields under a declared title', () => {
     }
   );
 });
+
+describe('list values', () => {
+  it('keeps blank lines of a value empty', () => {
+    const value = text('```sh\none\n\ntwo\n```');
+
+    const output = render('claude', program(block('knowledge', { api: value })));
+
+    expect(output).toContain('- Api:\n  ```sh\n  one\n\n  two\n  ```');
+  });
+
+  it('cursor lists @context git-commits entries', () => {
+    const output = render(
+      'cursor',
+      program(block('context', { 'git-commits': { format: 'FMT_MARKER' } }))
+    );
+
+    expect(output).toContain('- format: FMT_MARKER');
+  });
+});

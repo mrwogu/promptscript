@@ -111,3 +111,13 @@ describe('a fence that opens on a list marker line', () => {
     });
   });
 });
+
+describe('a fence left open in a list item', () => {
+  it('ends with the item', () => {
+    const ast = program('identity', 'Intro.\n\n- ```js\n  code()\n\nTRAILING __name__');
+
+    const output = render('claude', ast, {});
+
+    expect(output).toContain('TRAILING \\_\\_name\\_\\_');
+  });
+});
