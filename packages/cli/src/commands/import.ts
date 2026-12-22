@@ -28,7 +28,9 @@ async function readInstructionSections(filePath: string): Promise<ScoredSection[
 
 export async function importDirectory(dirPath: string): Promise<string> {
   const allFiles = await readdir(dirPath);
-  const instructionFiles = allFiles.filter((f) => f.endsWith('.instructions.md')).sort();
+  const instructionFiles = allFiles
+    .filter((f) => f.endsWith('.instructions.md'))
+    .sort((left, right) => left.localeCompare(right));
 
   if (instructionFiles.length === 0) {
     throw new Error(`No .instructions.md files found in ${dirPath}`);

@@ -23,6 +23,10 @@ function parseApplyToFrontmatter(content: string): FrontmatterResult | undefined
   return { applyTo, body };
 }
 
+function unquote(value: string): string {
+  return value.trim().replace(/^["']/, '').replace(/["']$/, '');
+}
+
 /** Commas separate globs, except inside braces. */
 function splitGlobs(value: string): string[] {
   const parts = [''];
@@ -33,7 +37,7 @@ function splitGlobs(value: string): string[] {
     if (char === ',' && depth === 0) parts.push('');
     else parts[parts.length - 1] += char;
   }
-  return parts.map((part) => part.trim().replaceAll(/^["']|["']$/g, '')).filter(Boolean);
+  return parts.map(unquote).filter(Boolean);
 }
 
 /** Read `applyTo` as a scalar, an inline list or a block list. */
@@ -52,12 +56,7 @@ function parseGlobs(yaml: string): string[] {
   for (const line of lines.slice(start + 1)) {
     const item = line.trim();
     if (!item.startsWith('- ')) break;
-    globs.push(
-      item
-        .slice(2)
-        .trim()
-        .replaceAll(/^["']|["']$/g, '')
-    );
+    globs.push(unquote(item.slice(2)));
   }
   return globs;
 }
