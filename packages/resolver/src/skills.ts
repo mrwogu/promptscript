@@ -2005,25 +2005,53 @@ function rawFrontmatterWithPrsValues(
 
   const written = frontmatterValues(rawFrontmatter);
   for (const key of CONTRACT_KEYS) {
-    const prsContract = contractFields(skill[key]);
-    if (prsContract === undefined) continue;
-    // The contract of another SKILL.md, for example from a registry, is not a .prs one.
-    if (otherSkillMd && isSameContract(prsContract, otherSkillMd[key] ?? {})) continue;
-
-    const current = isRecord(written[key]) ? written[key] : {};
-    const contract = mergeContract(prsContract, parsed[key] ?? {}, current);
-    if (hasSameEntries(contract, current)) continue;
+    const contract = contractToWrite(
+      skill[key],
+      parsed[key] ?? {},
+      written[key],
+      otherSkillMd?.[key]
+    );
+    if (contract === undefined) continue;
 
     updated = setFrontmatterValue(updated, key, contract);
     if (parsed[key] !== undefined) replacedKeys.push(key);
   }
 
+  warnReplacedKeys(replacedKeys, updated, skill, skillName, skillMdPath, logger);
+  return updated;
+}
+
+/** The contract to put in the frontmatter, or undefined when it stays as it is. */
+function contractToWrite(
+  prsValue: Value | undefined,
+  nativeContract: Record<string, unknown>,
+  writtenValue: unknown,
+  otherContract: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  const prsContract = contractFields(prsValue);
+  if (prsContract === undefined) return undefined;
+  // The contract of another SKILL.md, for example from a registry, is not a .prs one.
+  if (otherContract && isSameContract(prsContract, otherContract)) return undefined;
+
+  const written = isRecord(writtenValue) ? writtenValue : {};
+  const contract = mergeContract(prsContract, nativeContract, written);
+  return hasSameEntries(contract, written) ? undefined : contract;
+}
+
+function warnReplacedKeys(
+  keys: readonly string[],
+  updated: string,
+  skill: Record<string, Value>,
+  skillName: string,
+  skillMdPath: string,
+  logger: Logger
+): void {
   // The entry file resolves imported skills again; warn once per change.
   const previous = frontmatterValues(skill['__rawFrontmatter']);
   const current = frontmatterValues(updated);
   const prsFile =
     typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : 'the .prs file';
-  for (const key of replacedKeys) {
+  for (const key of keys) {
     if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
     const verb = key === 'description' ? 'differs' : 'differ';
     logger.warn(
@@ -2031,7 +2059,6 @@ function rawFrontmatterWithPrsValues(
         `Using the .prs ${key}.`
     );
   }
-  return updated;
 }
 
 function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
