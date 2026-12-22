@@ -595,9 +595,6 @@ export function createCanonicalOverrideBlock(targetPath: string, replacement: Ov
 // @public (undocumented)
 export function createCanonicalProgram(options: CanonicalProgramOptions): CanonicalProgram;
 
-// @internal
-export function createLocation(file: string, line: number, column: number, offset?: number): SourceLocation;
-
 // @public
 export function createLogger(options: {
     verbose?: (message: string) => void;
@@ -674,18 +671,6 @@ export interface DetectionHints {
 
 // @internal
 export function detectModelDrift(entries: readonly OpenRouterModelEntry[], profiles: readonly ModelProfile[]): ModelDriftReport;
-
-// @internal
-export interface Diagnostic {
-    code?: string;
-    location?: SourceLocation;
-    message: string;
-    severity: DiagnosticSeverity;
-    source?: string;
-}
-
-// @internal
-export type DiagnosticSeverity = 'error' | 'warning' | 'info' | 'hint';
 
 // @internal
 export function displacedProfile(candidate: ModelDriftCandidate, profiles: readonly ModelProfile[]): ModelProfile | undefined;
@@ -1299,19 +1284,6 @@ export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @public
 export const FLOATING_MODEL_ALIASES: Readonly<Record<string, string>>;
-
-// @internal
-export function formatDiagnostic(diagnostic: Diagnostic, options?: FormatDiagnosticOptions): string;
-
-// @internal
-export interface FormatDiagnosticOptions {
-    color?: boolean;
-    context?: boolean;
-    contextLines?: number;
-}
-
-// @internal
-export function formatDiagnostics(diagnostics: Diagnostic[], options?: FormatDiagnosticOptions): string;
 
 // @internal
 export function formatPath(ref: PathReference | ParsedPath): string;
