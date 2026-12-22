@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parse as parseYaml } from 'yaml';
+import { interpolateEnvVars } from '@promptscript/core';
 import { parseConfigYaml } from '../config/env-yaml.js';
 
 function parse(text: string, env: Record<string, string> = {}): unknown {
@@ -26,7 +28,6 @@ describe('parseConfigYaml', () => {
     ['default', 'a: ${V:-fallback}', {}, { a: 'fallback' }],
     ['typed default', 'a: ${V:-3}', {}, { a: 3 }],
     ['default with spaces', 'a: ${V:-two words}', {}, { a: 'two words' }],
-    ['default with YAML syntax', 'a: ${V:-b: c #d}', {}, { a: 'b: c #d' }],
     ['set variable over default', 'a: ${V:-3}', { V: '4' }, { a: 4 }],
     ['unquoted missing variable', 'a: ${V}', {}, { a: null }],
     ['quoted missing variable', 'a: "${V}"', {}, { a: '' }],
@@ -40,6 +41,8 @@ describe('parseConfigYaml', () => {
     ['no second pass', 'a: ${V}', { V: '${N}', N: 'no' }, { a: '${N}' }],
     ['unclosed expression', 'a: ${V', { V: '1' }, { a: '${V' }],
     ['invalid name', 'a: ${1X}', {}, { a: '${1X}' }],
+    ['unclosed default', 'a: ${V:-x', { V: '1' }, { a: '${V:-x' }],
+    ['collection key', '? [b]\n: ${V}', { V: '1' }, { '[ b ]': 1 }],
   ])('handles %s', (_name, text, env, expected) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
@@ -56,15 +59,76 @@ describe('parseConfigYaml', () => {
     '*anchor',
     '@scope',
     'it\'s "quoted"',
-    'C:\\dir\\new',
+    String.raw`C:\dir\new`,
   ])('keeps the value %j literal', (value) => {
     const result = parse('registry:\n  url: ${V}\n', { V: value });
 
     expect(result).toEqual({ registry: { url: value } });
   });
 
-  it('turns a list default into a string', () => {
-    expect(parse('targets: ${T:-[claude, cursor]}')).toEqual({ targets: '[claude, cursor]' });
+  it.each([
+    'a: ${X:-""}',
+    'a: ${X:-[b, c]}',
+    'a: [${X:-"b, c"}]',
+    String.raw`a: "${'$'}{X:-b\tc}"`,
+    "a: '${X:-it''s}'",
+    'a: ${X:-{ b: 1 }}',
+    'a: ${X:-b #comment}',
+    'a: ${X:-b${Y}}',
+    'a: ${X:-"8080"}',
+    'a: ${X:-}',
+    'a: "${X:-}"',
+    'a: [b, ${X:-}]',
+    'a: [${X:-}]',
+  ])('reads the default of %s as YAML text', (text) => {
+    const expected: unknown = parseYaml(interpolateEnvVars(text, () => undefined));
+
+    expect(parse(text)).toEqual(expected);
+  });
+
+  it('keeps a list default a list', () => {
+    expect(parse('targets: ${T:-[claude, cursor]}')).toEqual({ targets: ['claude', 'cursor'] });
+  });
+
+  it.each([
+    ['unset variable first', 'a: [${V}, b]', {}, ['b']],
+    ['unset variable last', 'a: [b, ${V}]', {}, ['b']],
+    ['unset variable alone', 'a: [${V}]', {}, []],
+    ['empty variable first', 'a: [${V}, b]', { V: '' }, ['b']],
+    ['empty variable last', 'a: [b, ${V}]', { V: '' }, ['b']],
+    ['empty variable alone', 'a: [${V}]', { V: '' }, []],
+    ['empty default first', 'a: [${V:-}, b]', {}, ['b']],
+    ['quoted unset variable', 'a: ["${V}"]', {}, ['']],
+    ['tagged unset variable', 'a: [!!str ${V}]', {}, ['']],
+  ])('handles an %s in a flow list', (_name, text, env, expected) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    expect(parse(text, env)).toEqual({ a: expected });
+  });
+
+  it('keeps an empty item of a block list', () => {
+    expect(parse('a:\n  - ${V}', { V: '' })).toEqual({ a: [null] });
+  });
+
+  it.each([
+    ['a: !!int ${V}', 8],
+    ['a: !!float ${V}', 8],
+    ['a: !custom ${V}', '8'],
+  ])('types %s only for a core tag', (text, expected) => {
+    vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+
+    expect(parse(text, { V: '8' })).toEqual({ a: expected });
+  });
+
+  it.each(['\ufeff', '\u00a0', '\u00a08', '8\ufeff'])(
+    'does not treat the space in %j as blank',
+    (value) => {
+      expect(parse('a: ${V}', { V: value })).toEqual({ a: value });
+    }
+  );
+
+  it('shows the expression, not the hidden text, for an alias error', () => {
+    expect(() => parse('a: *${V}', { V: 'x' })).toThrow('${V}');
   });
 
   it('does not read variables in comments', () => {

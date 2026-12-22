@@ -1,43 +1,76 @@
-import { isPair, isScalar, parseDocument, visit, type Document } from 'yaml';
+import {
+  isPair,
+  isScalar,
+  isSeq,
+  parseDocument,
+  visit,
+  type Document,
+  type Scalar,
+  type Schema,
+  type visitorFn,
+} from 'yaml';
 import { interpolateEnvVars } from '@promptscript/core';
 
+type EnvironmentProvider = (name: string) => string | undefined;
+
 /**
- * While the YAML is parsed, the ASCII characters of each `${VAR}` expression are moved to
- * private use code points. The parser then sees an opaque word of the same length: a value or
- * default can never act as YAML syntax, `[${VAR}]` stays valid, and error columns stay right.
+ * While the YAML is parsed, the ASCII characters of each expression that takes its value from
+ * the environment are moved to private use code points. The parser then sees an opaque word of
+ * the same length: a value can never act as YAML syntax and `[${VAR}]` stays valid.
+ * A default is text of the config file, so it takes the place of its expression before parsing.
  */
 const SHIFT = 0xe100;
 const SHIFTED = /[\uE109\uE120-\uE17E]/g;
 const SHIFTED_EXPRESSION = /\uE124\uE17B[^\uE17D]*\uE17D/g;
-const STRING_TAG = 'tag:yaml.org,2002:str';
+const TYPED_TAGS = new Set(
+  ['bool', 'float', 'int', 'null'].map((name) => `tag:yaml.org,2002:${name}`)
+);
+const YAML_BLANKS = ' \t\r\n';
 
 function hideExpression(expression: string): string {
-  return expression.replace(/[\t -~]/g, (char) => String.fromCharCode(char.charCodeAt(0) + SHIFT));
+  return expression.replace(/[\t -~]/g, (char) =>
+    String.fromCodePoint(Number(char.codePointAt(0)) + SHIFT)
+  );
 }
 
 /** Also restores part of an expression: an error message can cut a long source line. */
 function showExpressions(text: string): string {
-  return text.replace(SHIFTED, (char) => String.fromCharCode(char.charCodeAt(0) - SHIFT));
+  return text.replace(SHIFTED, (char) => String.fromCodePoint(Number(char.codePointAt(0)) - SHIFT));
 }
 
-/** Hide the `${VAR}` and `${VAR:-default}` expressions of one line; an expression never spans lines. */
-function hideLineExpressions(line: string): string {
-  const head = /\$\{[A-Za-z_][A-Za-z0-9_]*(?:\}|:-)/g;
+/** Prepare the `${VAR}` and `${VAR:-default}` expressions of one line; an expression never spans lines. */
+function hideLineExpressions(line: string, environment: EnvironmentProvider): string {
+  const head = /\$\{([A-Za-z_]\w*)(\}|:-)/g;
   let result = '';
   let cursor = 0;
   for (let match = head.exec(line); match; match = head.exec(line)) {
-    const end = match[0].endsWith('}') ? head.lastIndex : line.indexOf('}', head.lastIndex) + 1;
+    const [opening, name, delimiter] = match;
+    const end = delimiter === '}' ? head.lastIndex : line.indexOf('}', head.lastIndex) + 1;
     if (end === 0) break;
-    result += line.slice(cursor, match.index) + hideExpression(line.slice(match.index, end));
+    const fallback = delimiter === '}' ? '' : line.slice(match.index + opening.length, end - 1);
+    // An empty default stays hidden, so it is handled like an empty value.
+    const useFallback = fallback !== '' && environment(String(name)) === undefined;
+    result +=
+      line.slice(cursor, match.index) +
+      (useFallback ? fallback : hideExpression(line.slice(match.index, end)));
     cursor = end;
     head.lastIndex = end;
   }
   return result + line.slice(cursor);
 }
 
+/** Trim what YAML treats as blank; a BOM or a no-break space is part of the value. */
+function trimBlanks(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && YAML_BLANKS.includes(text.charAt(start))) start++;
+  while (end > start && YAML_BLANKS.includes(text.charAt(end - 1))) end--;
+  return text.slice(start, end);
+}
+
 /** Type a plain (unquoted) value the way the YAML parser does: null, boolean, number or string. */
 function resolvePlainScalar(doc: Document, text: string): unknown {
-  for (const tag of doc.schema?.tags ?? []) {
+  for (const tag of (doc.schema as Schema).tags) {
     if (tag.default !== true || !('test' in tag) || !tag.test?.test(text)) continue;
     const resolved: unknown = tag.resolve(text, () => undefined, {});
     return isScalar(resolved) ? resolved.value : resolved;
@@ -46,44 +79,74 @@ function resolvePlainScalar(doc: Document, text: string): unknown {
 }
 
 /**
+ * Put the environment values into one scalar. An unquoted item of a flow list that ends up
+ * empty is removed, so `[a, ${UNSET}]` is a list with one item.
+ */
+function replaceScalar(
+  doc: Document,
+  node: Scalar,
+  parent: unknown,
+  environment: EnvironmentProvider
+): symbol | undefined {
+  if (typeof node.value !== 'string') return undefined;
+  const value = node.value.replace(SHIFTED_EXPRESSION, (expression) =>
+    interpolateEnvVars(showExpressions(expression), environment)
+  );
+  if (value === node.value) return undefined;
+  if (node.type !== 'PLAIN') {
+    node.value = value;
+    return undefined;
+  }
+  const trimmed = trimBlanks(value);
+  if (trimmed === '' && !node.tag && isSeq(parent) && parent.flow) return visit.REMOVE;
+  node.value = !node.tag || TYPED_TAGS.has(node.tag) ? resolvePlainScalar(doc, trimmed) : trimmed;
+  return undefined;
+}
+
+/** Two keys can become equal only after the replacement, so the parser cannot see it. */
+const assertUniqueKeys: visitorFn<unknown> = (_key, node) => {
+  const names = new Set<unknown>();
+  const items = (node as { items: unknown[] }).items;
+  for (const { key } of items.filter(isPair)) {
+    if (!isScalar(key)) continue;
+    if (names.has(key.value)) {
+      throw new Error(`Map keys must be unique: "${String(key.value)}" is defined twice`);
+    }
+    names.add(key.value);
+  }
+};
+
+function toValue(doc: Document): unknown {
+  try {
+    return doc.toJS() as unknown;
+  } catch (error) {
+    throw new Error(showExpressions((error as Error).message), { cause: error });
+  }
+}
+
+/**
  * Parse config YAML and replace `${VAR}` and `${VAR:-default}` in its scalars, keys included.
  * An unquoted value keeps its YAML type after the replacement (`${PORT}` can be a number),
- * a quoted one stays a string. A value can never add keys, lists or comments.
+ * a quoted one stays a string. A value from the environment can never add keys, lists or
+ * comments. A default is read as YAML.
  * @throws Error when the YAML is invalid or two keys of a mapping become equal.
  */
 export function parseConfigYaml(
   text: string,
-  environmentProvider: (name: string) => string | undefined = (name) => process.env[name]
+  environmentProvider: EnvironmentProvider = (name) => process.env[name]
 ): unknown {
-  const doc = parseDocument(text.split('\n').map(hideLineExpressions).join('\n'));
+  const source = text
+    .split('\n')
+    .map((line) => hideLineExpressions(line, environmentProvider))
+    .join('\n');
+  const doc = parseDocument(source);
   const error = doc.errors[0];
   if (error) throw new Error(showExpressions(error.message), { cause: error });
   for (const warning of doc.warnings) process.emitWarning(showExpressions(warning.message));
 
   visit(doc, {
-    Scalar(_key, node) {
-      if (typeof node.value !== 'string') return;
-      const value = node.value.replace(SHIFTED_EXPRESSION, (expression) =>
-        interpolateEnvVars(showExpressions(expression), environmentProvider)
-      );
-      if (value === node.value) return;
-      node.value =
-        node.type === 'PLAIN' && node.tag !== STRING_TAG
-          ? resolvePlainScalar(doc, value.trim())
-          : value;
-    },
+    Scalar: (_key, node, path) => replaceScalar(doc, node, path.at(-1), environmentProvider),
   });
-  visit(doc, {
-    Map(_key, node) {
-      const names = new Set<unknown>();
-      for (const { key } of node.items.filter(isPair)) {
-        if (!isScalar(key)) continue;
-        if (names.has(key.value)) {
-          throw new Error(`Map keys must be unique: "${String(key.value)}" is defined twice`);
-        }
-        names.add(key.value);
-      }
-    },
-  });
-  return doc.toJS() as unknown;
+  visit(doc, { Map: assertUniqueKeys });
+  return toValue(doc);
 }

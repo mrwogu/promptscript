@@ -1436,15 +1436,20 @@ targets:
 | `${VAR}`          | Required variable     |
 | `${VAR:-default}` | Variable with default |
 
-Variables are replaced after the YAML is parsed, in keys and values:
+Values from the environment are put in after the YAML is parsed, in keys and
+values:
 
+- A value is taken as written, including newlines, `: `, `#`, brackets and
+  quotes. It cannot add keys or lists to the config. One variable gives one
+  value, so `targets: ${TARGETS}` with the value `[claude, cursor]` is a string,
+  not a list.
 - An unquoted value keeps its YAML type, so `${VAR}` can give a number, a
   boolean or null. Quote it (`"${VAR}"`) to always get a string.
-- A variable cannot add keys or lists to the config. The value or default is
-  taken as written, including newlines, `: `, `#`, brackets and quotes. One
-  variable gives one value, so `targets: ${TARGETS:-[claude, cursor]}` is a
-  string, not a list. To use variables in a list, use one per item, for example
-  `targets: [${TARGET}]`.
+- A default is part of the config file and is read as YAML. So
+  `targets: ${TARGETS:-[claude, cursor]}` is a list and `${VAR:-""}` is an empty
+  string.
+- An unquoted item of a `[...]` list that ends up empty is removed, so
+  `targets: [claude, ${EXTRA_TARGET}]` has one item when `EXTRA_TARGET` is not set.
 - A default ends at the first `}`, and an expression cannot span lines.
 - Comments are ignored.
 
