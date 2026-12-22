@@ -1,5 +1,6 @@
 import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { getGitCommand } from '@promptscript/resolver';
 import type { RegistryPublishOptions } from '../../types.js';
 import { type CliServices, createDefaultServices } from '../../services.js';
 import { createSpinner, ConsoleOutput } from '../../output/console.js';
@@ -51,10 +52,11 @@ export async function registryPublishCommand(
     }
 
     // 3. Git operations (using execFileSync to prevent shell injection)
+    const gitCommand = getGitCommand();
     const spinner = createSpinner('Publishing registry...').start();
 
     const git = (...args: string[]): string => {
-      return execFileSync('git', args, { cwd: registryPath, encoding: 'utf-8' }).trim();
+      return execFileSync(gitCommand, args, { cwd: registryPath, encoding: 'utf-8' }).trim();
     };
 
     // Check if git repo
