@@ -542,6 +542,7 @@ Portable events:
 | `post-tool-use`        | After a tool invocation   |
 | `session-start`        | Agent session start       |
 | `setup`                | Session setup             |
+| `user-prompt-submit`   | User sends a message      |
 | `subagent-start`       | Subagent start            |
 | `notification`         | Agent notification        |
 | `stop`                 | Agent stop                |
@@ -569,6 +570,13 @@ Codex `Bash`, Windsurf `pre_run_command`, Cursor `run_terminal_cmd`, Gemini
 `run_shell_command`, and VS Code `run_in_terminal`. Override a native tool name
 with `targets.<name>.matcher`. Cursor, Gemini, and VS Code report best-effort
 `PS4002` warnings. GitHub and Grok omit the event with `PS4002`.
+
+`user-prompt-submit` output reaches the model as plain stdout on Claude Code,
+Factory, and Codex. Gemini needs a JSON object with
+`hookSpecificOutput.additionalContext`. GitHub, Cursor, VS Code, and Grok run the
+hook but report `PS4002` because the output does not reach the model or this is
+not documented. Windsurf and OpenCode omit the hook with `PS4002`. A matcher has
+no effect on this event, and the root guard exits `1` so the prompt is not blocked.
 
 Target overrides may change `event`, `matcher`, `timeoutMs`, `statusMessage`,
 `continueOnFailure`, `enabled`, or `cwd`. Native hook files are emitted only in
@@ -1247,6 +1255,7 @@ prs pull                    # Update registry
 prs diff --target claude    # Show compilation diff
 prs diff --all --format json # Machine-readable diff report for CI
 prs diff --format json --include-content # Include generated content in the report
+prs diff --check            # Exit 1 if a generated file is out of date (CI)
 prs lock                    # Generate/update promptscript.lock
 prs lock --dry-run          # Preview lockfile changes
 prs update                  # Re-resolve all remote imports to latest

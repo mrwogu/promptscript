@@ -449,6 +449,7 @@ describe('PS034: valid-hooks', () => {
       'post-tool-use',
       'session-start',
       'setup',
+      'user-prompt-submit',
       'subagent-start',
       'notification',
       'stop',
@@ -464,6 +465,20 @@ describe('PS034: valid-hooks', () => {
       );
       expect(messages).toHaveLength(0);
     }
+  });
+
+  it('should accept user-prompt-submit in a target override', () => {
+    const messages = validate(
+      makeAst({
+        remind: {
+          event: 'stop',
+          command: ['prs', 'hook'],
+          targets: { claude: { event: 'user-prompt-submit' } },
+        },
+      })
+    );
+
+    expect(messages).toHaveLength(0);
   });
 
   it('should reject non-array command', () => {

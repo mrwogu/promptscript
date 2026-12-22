@@ -211,6 +211,29 @@ syntax: "1.0.0"
     });
   });
 
+  describe('environment values in parsed YAML', () => {
+    it('should not let a variable value add keys to the config', async () => {
+      process.env['INJECTED'] = 'x\n  admin: true';
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFile).mockResolvedValue('project:\n  team: ${INJECTED}\n');
+
+      const config = await loadConfig();
+
+      expect(config).toMatchObject({ project: { team: 'x\n  admin: true' } });
+      expect(config).not.toHaveProperty('project.admin');
+    });
+
+    it('should replace a variable inside a flow list', async () => {
+      process.env['TARGET'] = 'claude';
+      vi.mocked(existsSync).mockReturnValue(true);
+      vi.mocked(readFile).mockResolvedValue('targets: [${TARGET}]\n');
+
+      const config = await loadConfig();
+
+      expect(config.targets).toEqual(['claude']);
+    });
+  });
+
   describe('interpolateEnvVars', () => {
     it('should leave incomplete expressions unchanged', () => {
       const text = 'prefix ${MISSING:-unterminated';
