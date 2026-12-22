@@ -92,7 +92,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       { include: '@whitespace' },
 
       // Template expressions {{variable}}
-      [/\{\{/, 'variable.template', '@templateExpression'],
+      [/\{\{(?=\s*[A-Za-z_]\w*\s*\}\})/, 'variable.template', '@templateExpression'],
 
       // Environment variables ${VAR} or ${VAR:-default}
       [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],

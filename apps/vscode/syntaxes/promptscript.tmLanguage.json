@@ -323,7 +323,7 @@
       "name": "variable.other.env.prs"
     },
     "template-expression": {
-      "begin": "\\{\\{",
+      "begin": "\\{\\{(?=\\s*[A-Za-z_]\\w*\\s*\\}\\})",
       "end": "\\}\\}",
       "beginCaptures": {
         "0": { "name": "punctuation.definition.template.begin.prs" }

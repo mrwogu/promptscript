@@ -56,6 +56,15 @@ function resolveRootToken(source: string): RootToken {
 }
 
 describe('prs-language', () => {
+  describe('braces of two objects', () => {
+    it.each(['{{ x: "a" }}', '{{ "x": 1 }}', '{{}}'])(
+      'should not read %s as a template',
+      (source) => {
+        expect(resolveRootToken(source)).toEqual({ image: '{', token: '@brackets' });
+      }
+    );
+  });
+
   describe('PRS_LANGUAGE_ID', () => {
     it('should be "promptscript"', () => {
       expect(PRS_LANGUAGE_ID).toBe('promptscript');

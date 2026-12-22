@@ -27,9 +27,8 @@ export interface Comment {
 }
 
 const OPENERS = new Set(['LBrace', 'LBracket', 'LParen']);
-// Note: `}}` lexes as one TemplateClose and is not counted as two closes. It only
-// pairs with `{{` in valid source, where the net is zero; `}}` closing two objects is a
-// parse error anyway, so depth is only approximate in already-broken input.
+// `{{` and `}}` are not counted: they lex as one token each only around a template name,
+// where the net is zero.
 const CLOSERS = new Set(['RBrace', 'RBracket', 'RParen']);
 
 /**

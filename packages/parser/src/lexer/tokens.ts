@@ -1,4 +1,4 @@
-import { createToken, Lexer, TokenType } from 'chevrotain';
+import { createToken, Lexer, TokenType, type IToken } from 'chevrotain';
 
 // ============================================================
 // Whitespace & Comments (whitespace skipped, comments collected in a side group)
@@ -209,13 +209,30 @@ export const BooleanType = createToken({
 /** @internal */
 export const TemplateOpen = createToken({
   name: 'TemplateOpen',
-  pattern: /\{\{/,
+  // `{{` before a key or a brace opens two objects, not a template.
+  pattern: /\{\{(?!(?:\s|#[^\n]*\n)*(?:["'{}]|[\w-]+\s*(?:[?!]\s*)?:))/,
 });
+
+/** True when a `{{` is open and no brace came after it. */
+function isInTemplate(matched: readonly IToken[]): boolean {
+  for (let index = matched.length - 1; index >= 0; index--) {
+    const { name } = matched[index]!.tokenType;
+    if (name === 'TemplateOpen') return true;
+    if (name === 'TemplateClose' || name === 'LBrace' || name === 'RBrace') return false;
+  }
+  return false;
+}
 
 /** @internal */
 export const TemplateClose = createToken({
   name: 'TemplateClose',
-  pattern: /\}\}/,
+  // Outside a template `}}` closes two objects.
+  pattern: {
+    exec: (text: string, offset: number, matched: IToken[]): [string] | null =>
+      text.startsWith('}}', offset) && isInTemplate(matched) ? ['}}'] : null,
+  },
+  line_breaks: false,
+  start_chars_hint: ['}'],
 });
 
 // ============================================================
