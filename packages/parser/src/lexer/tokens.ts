@@ -206,11 +206,26 @@ export const BooleanType = createToken({
 });
 
 // Template expression tokens
+const SPACE_AND_COMMENTS = /(?:\s|#.*\n)*/y;
+const OBJECT_START = /["'{}]|[\w-]+[?!\s]*:/y;
+
+/** True when a key or a brace follows: the `{{` before it opens two objects. */
+function opensObjects(text: string, offset: number): boolean {
+  SPACE_AND_COMMENTS.lastIndex = offset;
+  // The sticky pattern also matches nothing, so there is always a result.
+  OBJECT_START.lastIndex = offset + SPACE_AND_COMMENTS.exec(text)![0].length;
+  return OBJECT_START.test(text);
+}
+
 /** @internal */
 export const TemplateOpen = createToken({
   name: 'TemplateOpen',
-  // `{{` before a key or a brace opens two objects, not a template.
-  pattern: /\{\{(?!(?:\s|#[^\n]*\n)*(?:["'{}]|[\w-]+\s*(?:[?!]\s*)?:))/,
+  pattern: {
+    exec: (text: string, offset: number): [string] | null =>
+      text.startsWith('{{', offset) && !opensObjects(text, offset + 2) ? ['{{'] : null,
+  },
+  line_breaks: false,
+  start_chars_hint: ['{'],
 });
 
 /** True when a `{{` is open and no brace came after it. */

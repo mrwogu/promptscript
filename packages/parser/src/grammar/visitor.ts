@@ -485,7 +485,7 @@ class PromptScriptVisitor extends BaseVisitor {
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
-          if (name === 'params') this.rejectUnreadParams(value, loc);
+          this.rejectUnreadParams(name, value, loc);
           fields[name] = value;
         }
       }
@@ -509,7 +509,8 @@ class PromptScriptVisitor extends BaseVisitor {
    * An object in `params` which was not read as a parameter list declares nothing.
    * Say which entry stopped it.
    */
-  private rejectUnreadParams(value: Value, loc: SourceLocation): void {
+  private rejectUnreadParams(name: string, value: Value, loc: SourceLocation): void {
+    if (name !== 'params') return;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
     const entries = Object.entries(value);
     const wrong = entries.find(([, entry]) => !isParamTypeValue(entry));

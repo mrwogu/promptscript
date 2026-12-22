@@ -23,6 +23,10 @@ describe('meta params with a type which parameters do not have', () => {
     ]);
   });
 
+  it.each(['"x"', '["x"]', 'null'])('keeps %s as an ordinary meta field', (value) => {
+    expect(parse(`@meta { id: "t" params: ${value} }`).errors).toEqual([]);
+  });
+
   it('accepts an empty parameter list', () => {
     expect(parse('@meta { id: "t" params: {} }').errors).toEqual([]);
   });
