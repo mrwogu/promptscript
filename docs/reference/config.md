@@ -1189,6 +1189,10 @@ written, and resource-only runs skip managed cleanup.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
   so `none` turns `manifest` on. `header` needs a marker, so it is not added.
 
+The `source` in the marker is the entry path relative to the current directory.
+For an entry outside it, the path is relative to the project root, or only the
+file name, so a generated file never shows local directories.
+
 With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.
 Skill resource files (everything next to a generated `SKILL.md`, like

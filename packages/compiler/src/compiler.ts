@@ -2,6 +2,7 @@ import {
   AgentConflictError,
   collectSkillResourcePaths,
   createOutputPlan,
+  getSkillPhaseSourceLabel,
   isPromptTarget,
   markerStamp,
   noopLogger,
@@ -31,7 +32,7 @@ import {
   type ImportRoot,
 } from '@promptscript/validator';
 import { minimatch } from 'minimatch';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- imported for upcoming formatter integration
 import { verifyReferenceIntegrity } from './reference-verifier.js';
 import {
@@ -83,6 +84,32 @@ function resolveEntryPath(entryPath: string): string {
   } catch {
     return absolutePath;
   }
+}
+
+/** True for a path that climbs out of the directory it is relative to, or that is absolute. */
+function leavesDirectory(path: string): boolean {
+  const normalized = normalize(path);
+  return isAbsolute(normalized) || normalized.split(sep)[0] === '..';
+}
+
+/**
+ * Label of the entry file in generated markers. Entries under the working directory keep
+ * their relative path; any other entry is named relative to its project root, or by its file
+ * name, so a marker never shows local directories.
+ */
+function entrySourceLabel(entryPath: string, resolver: CompilerOptions['resolver']): string {
+  if (entryPath.startsWith('@')) return entryPath;
+  const label = isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
+  if (!leavesDirectory(label)) return label;
+  const source = resolveEntryPath(entryPath);
+  const root = inferProjectRoot(resolver.localPath, resolver.projectRoot, source);
+  let canonicalRoot = root;
+  try {
+    canonicalRoot = portableRealpathSync(root);
+  } catch {
+    // A root that does not exist cannot hold the entry, so the label falls back to the file name.
+  }
+  return getSkillPhaseSourceLabel(source, canonicalRoot);
 }
 
 function entryWatchPath(entryPath: string): string {
@@ -457,9 +484,7 @@ export class Compiler {
       totalTime: 0,
     };
 
-    // Compute a relative source label for markers so absolute user paths
-    // are never leaked into generated output files.
-    const sourceLabel = isAbsolute(entryPath) ? relative(process.cwd(), entryPath) : entryPath;
+    const sourceLabel = entrySourceLabel(entryPath, this.options.resolver);
 
     // Stage 1: Resolve
     this.logger.verbose('=== Stage 1: Resolve ===');
