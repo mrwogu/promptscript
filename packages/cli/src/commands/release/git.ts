@@ -1,7 +1,5 @@
 import { execFile, spawn, type ExecException } from 'node:child_process';
-import { statSync } from 'node:fs';
-import { win32 } from 'node:path';
-import { DEFAULT_GIT_TIMEOUT_MS, GIT_TIMEOUT_ENV_VAR } from '@promptscript/resolver';
+import { DEFAULT_GIT_TIMEOUT_MS, GIT_TIMEOUT_ENV_VAR, getGitCommand } from '@promptscript/resolver';
 import { PS5006_ROLLBACK_UNAVAILABLE, ReleaseError } from './errors.js';
 
 const MAX_GIT_OUTPUT_BYTES = 1024 * 1024;
@@ -10,8 +8,6 @@ const NO_GRAFT_FILE =
   process.platform === 'win32'
     ? String.raw`\\.\NUL\promptscript-no-grafts`
     : '/dev/null/promptscript-no-grafts';
-/** Names of the Git binary that Windows runs for `git`. */
-const WINDOWS_GIT_NAMES = ['git.exe', 'git.com'];
 
 /** Read a positive finite timeout (ms) from PROMPTSCRIPT_GIT_TIMEOUT. */
 function gitTimeout(): number {
@@ -23,45 +19,13 @@ function gitTimeout(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_GIT_TIMEOUT_MS;
 }
 
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The absolute path of Git on Windows, from the absolute entries of PATH only. Windows
- * looks in the child's working directory, the user's checkout, before PATH, so a
- * committed `git.exe` would run if the command name were passed as is.
- */
-export function resolveWindowsGit(
-  pathValue: string | undefined,
-  exists: (path: string) => boolean = isFile
-): string | undefined {
-  for (const entry of (pathValue ?? '').split(';')) {
-    const directory = entry.trim().replaceAll('"', '');
-    if (!win32.isAbsolute(directory)) continue;
-    const found = WINDOWS_GIT_NAMES.map((name) => win32.join(directory, name)).find(exists);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-let windowsGit: string | undefined;
-
 /** The command to run: `git` from PATH, or on Windows its absolute path. */
 function gitCommand(): string {
-  if (process.platform !== 'win32') return 'git';
-  windowsGit ??= resolveWindowsGit(process.env['PATH']);
-  if (windowsGit === undefined) {
-    throw new ReleaseError(
-      PS5006_ROLLBACK_UNAVAILABLE,
-      'git was not found in any absolute PATH entry. Install Git and run the command again.'
-    );
+  try {
+    return getGitCommand();
+  } catch (error) {
+    throw new ReleaseError(PS5006_ROLLBACK_UNAVAILABLE, errorMessage(error));
   }
-  return windowsGit;
 }
 
 /** The environment Git runs with: no prompts, no pager, no optional locks. */
