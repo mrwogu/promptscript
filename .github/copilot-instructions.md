@@ -1,6 +1,6 @@
 # GitHub Copilot Instructions
 
-<!-- PromptScript 2026-11-01T20:29:22.041Z | source: .promptscript/project.prs | target: github - do not edit -->
+<!-- PromptScript 2026-12-22T18:34:18.521Z | source: .promptscript/project.prs | target: github - do not edit -->
 
 ## project
 
@@ -155,6 +155,8 @@ Vite root: \_\_dirname (not import.meta.dirname)
 - Review README.md and the affected pages under docs/ before changing behavior
 - Update README.md and docs/ whenever behavior changes
 - Keep documented code examples runnable and in sync with the API
+- Sync With Code: after modifying any function, verify it is documented - if not, add documentation; if documented, ensure it reflects current behavior
+- No Vaporware: never document features that don't exist or don't work - ideas and future plans go to ROADMAP.md only
 - If adding new features, add corresponding documentation in `docs/`
 - If changing existing behavior, update affected documentation sections
 
