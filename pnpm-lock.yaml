@@ -359,6 +359,9 @@ importers:
       '@swc/helpers':
         specifier: ~0.5.24
         version: 0.5.24
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/parser:
     dependencies:
