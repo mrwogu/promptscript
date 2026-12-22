@@ -379,7 +379,7 @@ A project that reads the same `tokenEnvVar` as your user config for another host
 A Git token is sent only for requests to `git.url`, with or without the `.git` suffix. Redirects are
 not followed when a token is used. A redirected HTTP URL without `.git` is tried once more with it,
 on the same host. Any other redirect makes the command fail, `prs pull` included: set `git.url` to
-the final address.
+the final address of the repository, without `/info/refs` and what follows it.
 
 When `git.fallbackUrl` gives the content, `prs` prints a warning.
 
@@ -398,8 +398,8 @@ With Git registry, you can pin imports to specific versions using Git tags:
 
 Defines short aliases for Git repository URLs. Aliases are used as scope prefixes in `@use` and `@inherit` paths, resolving to their full Git URL at compile time.
 
-Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`
-and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
+`?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
 
 Cache folders made by an older version can hold a password in their name. You can delete
 `~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.

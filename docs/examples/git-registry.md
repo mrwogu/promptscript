@@ -692,7 +692,8 @@ The registry URL https://gitlab.example.com/org/registry answers with a redirect
 
 With token authentication, redirects are not followed, because Git would send the token to the new
 address. A URL without `.git` is first tried again with the suffix on the same host, which covers
-GitLab. If it still redirects, set `git.url` to the address the server redirects to.
+GitLab. If it still redirects, set `git.url` to the repository address the
+server redirects to, without `/info/refs` and what follows it.
 
 ### Ref Not Found
 
