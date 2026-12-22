@@ -617,7 +617,7 @@ interface Resolver_2 {
     resolve(entryPath: string): Promise<ResolvedAST>;
 }
 
-// @public (undocumented)
+// @public
 export interface ResolverOptions extends LoaderOptions {
     cache?: boolean;
     cacheDir?: string;

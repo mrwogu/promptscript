@@ -376,12 +376,14 @@ describe('credentials of an ssh URL and of a host without a dot', () => {
     expect(cacheIdentity(url)).toEqual({ url });
   });
 
-  it.each(['ssh://bot:pwsecret@host.example/org/r', 'https://bot@host.example/org/r'])(
-    'keeps %s apart by account',
-    (url) => {
-      expect(cacheIdentity(url).accountKey).toMatch(/^auth-[a-f0-9]{12}$/);
-    }
-  );
+  it.each([
+    'ssh://bot:pwsecret@host.example/org/r',
+    'ssh://git@x:pwsecret@host.example/org/r',
+    'ssh://git@x@host.example/org/r',
+    'https://bot@host.example/org/r',
+  ])('keeps %s apart by account', (url) => {
+    expect(cacheIdentity(url).accountKey).toMatch(/^auth-[a-f0-9]{12}$/);
+  });
 
   it('redacts a URL whose host has no dot and no port', () => {
     expect(redactRepoUrl('bot:pwsecret@gitlab/org/r')).toBe('gitlab/org/r');

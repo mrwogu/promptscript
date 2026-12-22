@@ -330,9 +330,6 @@ function addParsedSkillMetadata(
   }
 }
 
-/**
- * Options for the resolver.
- */
 /** An import reference for a message: a registry marker starts with its URL. */
 function redactRef(ref: string): string {
   return ref.startsWith(REGISTRY_MARKER_PREFIX)
@@ -340,6 +337,9 @@ function redactRef(ref: string): string {
     : redactUrl(ref);
 }
 
+/**
+ * Options for the resolver.
+ */
 export interface ResolverOptions extends LoaderOptions {
   /** Whether to cache resolved ASTs. Defaults to true. */
   cache?: boolean;
@@ -1431,7 +1431,7 @@ export class Resolver {
         ...prefixProvenance(parent.provenance, {
           operation: 'inherit',
           source: deepClone(ast.inherit.loc),
-          target: parentPath,
+          target: redactRef(parentPath),
           reference: ast.inherit.path.raw,
         } satisfies ProvenanceLink).entries
       );
@@ -1445,12 +1445,12 @@ export class Resolver {
             const params = bindParams(
               ast.inherit.params,
               parent.ast.meta?.params,
-              parentPath,
+              redactRef(parentPath),
               ast.inherit.loc
             );
 
             if (params.size > 0) {
-              const ctx: TemplateContext = { params, sourceFile: parentPath };
+              const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
               resolvedParent = interpolateAST(parent.ast, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
@@ -1529,7 +1529,7 @@ export class Resolver {
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
             source: deepClone(use.loc),
-            target: importPath,
+            target: redactRef(importPath),
             reference: use.path.raw,
             ...(use.alias ? { alias: use.alias } : {}),
           } satisfies ProvenanceLink).entries
@@ -1550,12 +1550,12 @@ export class Resolver {
               const params = bindParams(
                 remaining.length > 0 ? remaining : undefined,
                 imported.ast.meta?.params,
-                importPath,
+                redactRef(importPath),
                 use.loc
               );
 
               if (params.size > 0) {
-                const ctx: TemplateContext = { params, sourceFile: importPath };
+                const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
                 resolvedImport = interpolateAST(imported.ast, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
@@ -1759,7 +1759,7 @@ export class Resolver {
         canonicalAst: null,
         sources: [marker],
         errors: [],
-        provenance: emptyProvenance(marker),
+        provenance: emptyProvenance(redactRef(marker)),
       };
     }
 
@@ -1948,7 +1948,7 @@ export class Resolver {
             canonicalAst: null,
             sources: [marker],
             errors,
-            provenance: emptyProvenance(marker),
+            provenance: emptyProvenance(redactRef(marker)),
           };
         }
         if (
@@ -1966,7 +1966,7 @@ export class Resolver {
             canonicalAst: null,
             sources: [marker],
             errors,
-            provenance: emptyProvenance(marker),
+            provenance: emptyProvenance(redactRef(marker)),
           };
         }
       }
@@ -2060,7 +2060,7 @@ export class Resolver {
             canonicalAst: null,
             sources: [marker],
             errors,
-            provenance: emptyProvenance(marker),
+            provenance: emptyProvenance(redactRef(marker)),
           };
         }
 
@@ -2113,8 +2113,8 @@ export class Resolver {
         dependencies: [...dependencies],
         errors: [],
         provenance: resolvedAST
-          ? collectProvenance(resolvedAST, { entry: marker })
-          : emptyProvenance(marker),
+          ? collectProvenance(resolvedAST, { entry: redactRef(marker) })
+          : emptyProvenance(redactRef(marker)),
       };
       if (resolvedAST) {
         collectDependencyPaths(resolvedAST, dependencies);

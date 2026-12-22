@@ -799,6 +799,62 @@ describe('GitRegistry', () => {
       }
     });
 
+    const PRIMARY = 'bot:pwsecret@gitlab/org/repo';
+
+    it.each([
+      ['the fallback is refused too', 'Permission denied (publickey)'],
+      ['the fallback fails otherwise', `unable to access ${PRIMARY}`],
+    ])('hides every password of a combined message when %s', async (_case, fallbackError) => {
+      for (const clone of [
+        (registry: GitRegistry): Promise<unknown> =>
+          registry.cloneAtTag(PRIMARY, 'v1', join(testCacheDir, 'a'), 'git@host.example:o/r'),
+        (registry: GitRegistry): Promise<unknown> =>
+          registry.cloneSparse(PRIMARY, 'v1', join(testCacheDir, 'b'), 'x', 'git@host.example:o/r'),
+        (registry: GitRegistry): Promise<unknown> => registry.fetch('file.prs'),
+      ]) {
+        mockGit.clone.mockReset();
+        mockGit.clone
+          .mockRejectedValueOnce(new Error('Authentication failed'))
+          .mockRejectedValueOnce(new Error(fallbackError));
+        const registry = new GitRegistry({
+          url: PRIMARY,
+          fallbackUrl: 'git@host.example:o/r',
+          cacheDir: testCacheDir,
+        });
+
+        const error = await clone(registry).then(
+          () => undefined,
+          (err: unknown) => err
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).not.toContain('pwsecret');
+      }
+    });
+
+    it('hides the password without a fallback and without a ref', async () => {
+      const url = 'bot:pwsecret@gitlab/org/repo';
+      const registry = new GitRegistry({ url, cacheDir: testCacheDir });
+      const messageOf = (run: Promise<unknown>): Promise<string> =>
+        run.then(
+          () => '',
+          (err: unknown) => (err as Error).message
+        );
+
+      mockGit.clone.mockRejectedValueOnce(new Error('Authentication failed'));
+      const sparse = await messageOf(registry.cloneSparse(url, 'v1', join(testCacheDir, 'c'), 'x'));
+      mockGit.clone
+        .mockRejectedValueOnce(new Error('Authentication failed'))
+        .mockRejectedValueOnce(new Error('unreachable'));
+      const tagless = await messageOf(
+        registry.cloneAtTag(url, undefined, join(testCacheDir, 'd'), 'git@host.example:o/r')
+      );
+
+      expect(sparse).toContain('Authentication failed for gitlab/org/repo');
+      expect(tagless).toContain('at default branch');
+      expect(`${sparse}${tagless}`).not.toContain('pwsecret');
+    });
+
     it('should not try fallback on non-auth errors', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('Network timeout'));
 

@@ -140,9 +140,17 @@ export interface GitRegistryOptions {
   timeout?: number;
 }
 
-/** A message about `url`, without the credentials of that or any other URL. */
-function redactAbout(message: string, url: string): string {
-  return redactUrl(url ? message.replaceAll(url, () => redactRepoUrl(url)) : message);
+/**
+ * A message without the credentials of the URLs it is about, such as Git's own
+ * error text. Each of them is removed exactly, then every other URL.
+ */
+function redactAbout(message: string, ...urls: string[]): string {
+  return redactUrl(
+    urls.reduce(
+      (text, url) => (url ? text.replaceAll(url, () => redactRepoUrl(url)) : text),
+      message
+    )
+  );
 }
 
 /**
@@ -523,10 +531,14 @@ export class GitRegistry implements Registry {
             );
           }
         }
-        throw new GitAuthError(`Authentication failed for ${repoUrl}`, repoUrl, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
+          repoUrl,
+          error
+        );
       }
       throw new GitCloneError(
-        `Failed to clone ${repoUrl} at ${tag ?? 'default branch'}: ${error.message}`,
+        `Failed to clone ${redactRepoUrl(repoUrl)} at ${tag ?? 'default branch'}: ${redactAbout(error.message, repoUrl)}`,
         repoUrl,
         error
       );
@@ -758,10 +770,14 @@ export class GitRegistry implements Registry {
         throw new GitRefNotFoundError(ref, repoUrl);
       }
       if (this.isAuthError(error)) {
-        throw new GitAuthError(`Authentication failed for ${repoUrl}`, repoUrl, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(repoUrl)}`,
+          repoUrl,
+          error
+        );
       }
       throw new GitCloneError(
-        `Failed to sparse-clone ${repoUrl} at ${ref}: ${error.message}`,
+        `Failed to sparse-clone ${redactRepoUrl(repoUrl)} at ${ref}: ${redactAbout(error.message, repoUrl)}`,
         repoUrl,
         error
       );
@@ -785,13 +801,13 @@ export class GitRegistry implements Registry {
     }
     if (this.isAccessError(fbError)) {
       return new GitAuthError(
-        `Authentication failed for both ${repoUrl} and fallback ${fallbackRepoUrl}`,
+        `Authentication failed for both ${redactRepoUrl(repoUrl)} and fallback ${redactRepoUrl(fallbackRepoUrl)}`,
         fallbackRepoUrl,
         fbError
       );
     }
     return new GitCloneError(
-      `Failed to ${action} ${fallbackRepoUrl} at ${ref ?? 'default branch'}: ${fbError.message}`,
+      `Failed to ${action} ${redactRepoUrl(fallbackRepoUrl)} at ${ref ?? 'default branch'}: ${redactAbout(fbError.message, repoUrl, fallbackRepoUrl)}`,
       fallbackRepoUrl,
       fbError
     );
@@ -884,7 +900,7 @@ export class GitRegistry implements Registry {
             throw new GitRefNotFoundError(ref, this.url);
           }
           throw new GitCloneError(
-            `Failed to clone repository: ${fetchError.message}`,
+            `Failed to clone repository: ${redactAbout(fetchError.message, this.url, this.transportUrl)}`,
             this.url,
             fetchError
           );
@@ -905,7 +921,7 @@ export class GitRegistry implements Registry {
             // If fallback also fails with auth error, throw combined message
             if (this.isAccessError(fbError)) {
               throw new GitAuthError(
-                `Authentication failed for both ${this.url} and fallback ${this.fallbackUrl}`,
+                `Authentication failed for both ${redactRepoUrl(this.url)} and fallback ${redactRepoUrl(this.fallbackUrl)}`,
                 this.fallbackUrl,
                 fbError
               );
@@ -914,10 +930,18 @@ export class GitRegistry implements Registry {
             throw fbError;
           }
         }
-        throw new GitAuthError(`Authentication failed for ${this.url}`, this.url, error);
+        throw new GitAuthError(
+          `Authentication failed for ${redactRepoUrl(this.url)}`,
+          this.url,
+          error
+        );
       }
 
-      throw new GitCloneError(`Failed to clone repository: ${error.message}`, this.url, error);
+      throw new GitCloneError(
+        `Failed to clone repository: ${redactAbout(error.message, this.url, this.transportUrl)}`,
+        this.url,
+        error
+      );
     }
   }
 
@@ -958,14 +982,18 @@ export class GitRegistry implements Registry {
             throw new GitRefNotFoundError(ref, url);
           }
           throw new GitCloneError(
-            `Failed to clone repository: ${fetchError.message}`,
+            `Failed to clone repository: ${redactAbout(fetchError.message, url, this.transportUrl)}`,
             url,
             fetchError
           );
         }
         return;
       }
-      throw new GitCloneError(`Failed to clone repository: ${error.message}`, url, error);
+      throw new GitCloneError(
+        `Failed to clone repository: ${redactAbout(error.message, url, this.transportUrl)}`,
+        url,
+        error
+      );
     }
   }
 
@@ -1455,7 +1483,7 @@ function createGitTimeoutError(url: string, timeout: number, cause: Error): GitC
     return cause;
   }
   return new GitCloneError(
-    `Git operation timed out after ${timeout}ms while contacting ${url}. ` +
+    `Git operation timed out after ${timeout}ms while contacting ${redactRepoUrl(url)}. ` +
       `Raise the limit with the 'timeout' field on the registry entry ` +
       `or the ${GIT_TIMEOUT_ENV_VAR} environment variable.`,
     url,
@@ -1545,7 +1573,7 @@ export async function validateRemoteAccess(
 
     return {
       accessible: false,
-      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactUrl(error.message)}. Check your network connection and VPN settings.`,
+      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
     };
   }
 }

@@ -444,7 +444,7 @@ export function redactRepoUrl(url: string): string {
 export function cacheIdentity(url: string): { url: string; accountKey?: string } {
   const clean = redactRepoUrl(url);
   // The user name of an SSH URL without a password is not a secret.
-  if (clean === url || /^ssh:\/\/[^/?#:@]*@/i.test(url)) {
+  if (clean === url || /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(url)) {
     return { url };
   }
   let accountKey = accountKeys.get(url);
