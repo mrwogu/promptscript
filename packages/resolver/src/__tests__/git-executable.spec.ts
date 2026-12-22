@@ -38,6 +38,10 @@ describe('resolveWindowsGit', () => {
     expect(resolveWindowsGit(String.raw`\tools;C:tools`, () => true)).toBeUndefined();
   });
 
+  it('skips a UNC entry without a share', () => {
+    expect(resolveWindowsGit(String.raw`\\server;\\server\;//server`, () => true)).toBeUndefined();
+  });
+
   it.each([String.raw`\\server\tools`, 'c:/tools'])(
     'accepts the fully qualified entry %s',
     (entry) => {

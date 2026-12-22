@@ -425,6 +425,13 @@ describe('buildGitEnvironment', () => {
     expect(buildGitEnvironment({}).env['PATH']).toBe(kept.join(';'));
   });
 
+  it('trims a Windows PATH entry like the git lookup and drops a UNC host without a share', () => {
+    setPlatform('win32');
+    vi.stubEnv('PATH', String.raw` C:\Git\cmd ;\\server`);
+
+    expect(buildGitEnvironment({}).env['PATH']).toBe(String.raw`C:\Git\cmd`);
+  });
+
   it('matches guarded names exactly outside Windows', () => {
     setPlatform('linux');
     vi.stubEnv('GIT_SSL_CAINFO', undefined);

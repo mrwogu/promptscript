@@ -48,11 +48,11 @@ function isGuarded(name: string): boolean {
 }
 
 /**
- * Whether a Windows path names its drive or UNC host. `\tools` counts as absolute
+ * Whether a Windows path names its drive or UNC share. `\tools` counts as absolute
  * for Node, but depends on the current drive.
  */
 export function isFullyQualifiedWindowsPath(path: string): boolean {
-  return /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(path);
+  return /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/]+[^\\/])/i.test(path);
 }
 
 /**
@@ -65,6 +65,7 @@ function absolutePathEntries(pathValue: string): string {
   return pathValue
     .split(delimiter)
     .map((entry) => entry.replaceAll('"', ''))
+    .map((entry) => (windows ? entry.trim() : entry))
     .filter(windows ? isFullyQualifiedWindowsPath : posix.isAbsolute)
     .join(delimiter);
 }
