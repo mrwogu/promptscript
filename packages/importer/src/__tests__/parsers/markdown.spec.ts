@@ -117,3 +117,36 @@ describe('parseMarkdownSections', () => {
     ]);
   });
 });
+
+describe('parseMarkdownSections and comment markers', () => {
+  const headings = (content: string): string[] =>
+    parseMarkdownSections(content).map((section) => section.heading);
+
+  it.each([
+    ['nothing closes it', 'Use the <!-- marker to open a comment.\n\n## Next'],
+    [
+      'only an arrow in a later fence follows',
+      'Use the <!-- marker.\n\n## Next\n\n```mermaid\nA --> B\n```',
+    ],
+    ['it follows a closed comment', 'a <!-- b --> then <!-- marker\n\n## Next'],
+  ])('reads the next heading after a marker in text when %s', (_name, content) => {
+    expect(headings(`## First\n\n${content}`)).toEqual(['First', 'Next']);
+  });
+
+  it.each([
+    ['is closed later', 'Text <!--\n## Old\n-->'],
+    ['starts its line and is never closed', '<!--\n## Old'],
+    ['starts a list item and is never closed', '- <!-- off\n## Old'],
+  ])('keeps a heading inside a comment that %s', (_name, content) => {
+    expect(headings(`## First\n\n${content}`)).toEqual(['First']);
+  });
+
+  it('stays fast on many unclosed markers', () => {
+    const content = 'a <!-- b\n'.repeat(50_000);
+    const started = performance.now();
+
+    parseMarkdownSections(content);
+
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});

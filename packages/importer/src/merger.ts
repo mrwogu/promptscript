@@ -1,5 +1,5 @@
 import type { ScoredSection } from './confidence.js';
-import { fenceAfter } from './markdown-fence.js';
+import { openAfterLines } from './markdown-fence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
 
@@ -134,13 +134,13 @@ function dropSeenInOtherFiles(
 /** Split at blank lines, but never inside a code fence. */
 function splitParagraphs(content: string): string[] {
   const paragraphs: string[][] = [[]];
-  let fence: string | null = null;
-  for (const line of content.split('\n')) {
-    if (fence === null && line.trim() === '') {
+  const lines = content.split('\n');
+  const open = openAfterLines(lines);
+  for (const [index, line] of lines.entries()) {
+    if ((open[index - 1] ?? null) === null && line.trim() === '') {
       paragraphs.push([]);
     } else {
       paragraphs.at(-1)!.push(line);
-      fence = fenceAfter(line, fence);
     }
   }
   return paragraphs.filter((lines) => lines.length > 0).map((lines) => lines.join('\n'));

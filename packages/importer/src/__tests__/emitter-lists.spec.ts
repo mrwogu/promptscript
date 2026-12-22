@@ -165,6 +165,11 @@ const CASES: [string, string, string[]][] = [
     '- One  \n  two\n\nThree  \nfour',
     ['One  \n  two', 'Three  \n  four'],
   ],
+  [
+    'a comment marker in text',
+    '- Use the <!-- marker to open a comment.\n- Never push',
+    ['Use the <!-- marker to open a comment.', 'Never push'],
+  ],
 ];
 
 describe('list items of @restrictions and @standards', () => {

@@ -1,4 +1,4 @@
-import { fenceAfter } from './markdown-fence.js';
+import { openAfterLines } from './markdown-fence.js';
 
 const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/;
 /** Lines that start a block of their own, so they are never joined to the line before. */
@@ -45,12 +45,12 @@ function isDelimiterRow(text: string): boolean {
 }
 
 function readLines(content: string): SourceLine[] {
-  let fence: string | null = null;
-  const lines = content.split(/\r?\n/).map((line): SourceLine => {
+  const sourceLines = content.split(/\r?\n/);
+  const open = openAfterLines(sourceLines);
+  const lines = sourceLines.map((line, index): SourceLine => {
     const raw = line.replace(/^[ \t]+/, (space) => space.replaceAll('\t', '    '));
     const text = raw.trim();
-    const verbatim = fence !== null;
-    fence = fenceAfter(line, fence);
+    const verbatim = (open[index - 1] ?? null) !== null;
     return {
       source: line,
       raw,
