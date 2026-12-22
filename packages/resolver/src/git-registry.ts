@@ -1129,6 +1129,8 @@ export class GitRegistry implements Registry {
       message.includes('permission denied') ||
       message.includes('could not read from remote') ||
       message.includes('invalid credentials') ||
+      // A 401 without a credential helper, with GIT_TERMINAL_PROMPT=0
+      message.includes('could not read username') ||
       message.includes('401') ||
       message.includes('403')
     );

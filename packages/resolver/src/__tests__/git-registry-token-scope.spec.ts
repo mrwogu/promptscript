@@ -71,8 +71,8 @@ describe('GitRegistry token scope', () => {
   let otherSeen: Seen[];
   let primaryStatus: number;
 
-  const registry = (url: string): GitRegistry =>
-    new GitRegistry({ url, cacheDir, auth: { type: 'token', token: TOKEN } });
+  const registry = (url: string, extra: { fallbackUrl?: string } = {}): GitRegistry =>
+    new GitRegistry({ url, cacheDir, auth: { type: 'token', token: TOKEN }, ...extra });
 
   beforeAll(async () => {
     root = await fs.mkdtemp(join(tmpdir(), 'prs-token-scope-'));
@@ -181,6 +181,16 @@ describe('GitRegistry token scope', () => {
 
     expect(error?.message).toContain(`${primaryUrl}/repo.git answers with a redirect`);
     expect(error?.message).not.toContain('dummy-secret');
+  });
+
+  it('tries the fallback URL on a 401, without the token on the other host', async () => {
+    primaryStatus = 401;
+    const git = registry(`${primaryUrl}/repo.git`, { fallbackUrl: `${otherUrl}/repo.git` });
+
+    await expect(git.fetch('a.prs')).resolves.toBe('content');
+
+    expect(otherSeen.length).toBeGreaterThan(0);
+    expect(otherSeen.every((seen) => seen.authorization === undefined)).toBe(true);
   });
 
   /** The `http.extraHeader` Git itself picks for a request to `requestUrl`. */
