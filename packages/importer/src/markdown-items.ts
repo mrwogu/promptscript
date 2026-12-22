@@ -9,6 +9,8 @@ const HARD_BREAK = /(?: {2}|\\)$/;
 const CODE_INDENT = 4;
 
 interface SourceLine {
+  /** The line as written. */
+  source: string;
   /** The line with leading tabs expanded to spaces. */
   raw: string;
   indent: number;
@@ -47,7 +49,14 @@ function readLines(content: string): SourceLine[] {
     const text = raw.trim();
     const verbatim = fence !== null;
     fence = fenceAfter(line, fence);
-    return { raw, indent: raw.length - raw.trimStart().length, text, verbatim, table: false };
+    return {
+      source: line,
+      raw,
+      indent: raw.length - raw.trimStart().length,
+      text,
+      verbatim,
+      table: false,
+    };
   });
   lines.forEach((line, index) => {
     if (line.verbatim) return;
@@ -67,6 +76,17 @@ function isThematicBreak(line: SourceLine): boolean {
 
 function acceptsText(line: SourceLine, text: string): boolean {
   return !line.table && !BLOCK_START.test(text) && !HARD_BREAK.test(line.raw);
+}
+
+/** Remove the indent of the surrounding item, but keep the other tabs of the code. */
+function stripColumns(source: string, columns: number): string {
+  let width = 0;
+  let index = 0;
+  while (width < columns && (source[index] === ' ' || source[index] === '\t')) {
+    width += source[index] === '\t' ? CODE_INDENT : 1;
+    index++;
+  }
+  return ' '.repeat(Math.max(width - columns, 0)) + source.slice(index);
 }
 
 function flush(state: SplitState): void {
@@ -141,7 +161,7 @@ function continueItem(state: SplitState, item: OpenItem, line: SourceLine): void
 function addLine(state: SplitState, line: SourceLine): void {
   const item = state.current;
   if (line.verbatim && item) {
-    const code = line.raw.slice(Math.min(line.indent, item.column));
+    const code = stripColumns(line.source, item.column);
     item.lines.push(line.text === '' ? '' : code);
     item.open = false;
     return;

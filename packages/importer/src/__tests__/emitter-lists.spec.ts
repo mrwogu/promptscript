@@ -122,6 +122,15 @@ const CASES: [string, string, string[]][] = [
     ' - Never push\n- Never force\n  - ever',
     ['Never push', 'Never force\n  - ever'],
   ],
+  [
+    'tabs inside a fence',
+    '```make\nall:\n\tgo build\n\t\t-v\n```\n\n- Run:\n\n  ```go\n  func f() {\n  \treturn\n  }\n  ```\n- Also:\n\n\t```make\n\tall:\n\t\tgo test\n\t```',
+    [
+      '```make\n  all:\n  \tgo build\n  \t\t-v\n  ```',
+      'Run:\n\n  ```go\n  func f() {\n  \treturn\n  }\n  ```',
+      'Also:\n\n    ```make\n    all:\n    \tgo test\n    ```',
+    ],
+  ],
 ];
 
 describe('list items of @restrictions and @standards', () => {
