@@ -175,6 +175,46 @@ describe('text rule locations through the parser and resolver', () => {
     });
   });
 
+  describe('objects shaped like text content', () => {
+    it('should report the keys an extend adds to a text value', async () => {
+      const files = project(
+        '@standards {',
+        '  a: """',
+        'plain',
+        '  """',
+        '}',
+        '@extend standards.a {',
+        `  rule: "${PHRASE}"`,
+        `  - "${PHRASE}"`,
+        '}'
+      );
+
+      // The merged value does not keep where the dash item was written, so it has the extend body.
+      expect(await hits(files, 'PS005')).toEqual([
+        ['project.prs', 8, 9],
+        ['project.prs', 7, 21],
+      ]);
+    });
+
+    it('should report the keys of a literal that looks like text content', async () => {
+      const files = project(
+        '@standards {',
+        '  lit: {',
+        '    type: "TextContent"',
+        '    value: "fine"',
+        `    rule: "${PHRASE}"`,
+        `    loc: "${PHRASE}"`,
+        '  }',
+        '}'
+      );
+
+      expect(await hits(files, 'PS005')).toEqual([
+        ['project.prs', 6, 11],
+        ['project.prs', 7, 10],
+      ]);
+    });
+  });
+
   describe('dash items next to an items field', () => {
     it.each([
       ['PS005', PHRASE],

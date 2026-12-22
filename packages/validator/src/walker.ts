@@ -342,16 +342,19 @@ function walkValue(
       node?.type === 'ArrayValueNode' ? node.elements : undefined
     );
   } else if (value !== null && typeof value === 'object') {
-    // Check if it's a TextContent node (terminal - extract text and stop)
+    let fields = value as Record<string, Value>;
+    // A TextContent node carries text. `@extend` can add keys to it, and they ship too.
     if ('type' in value) {
-      const typed = value as { type: string; value?: string; loc?: SourceLocation };
-      if (typed.type === 'TextContent' && typeof typed.value === 'string') {
-        callback(typed.value, typed.loc ?? valueLoc);
-        return;
+      const { type, value: text, loc: textLoc, ...rest } = fields;
+      if (type === 'TextContent' && typeof text === 'string') {
+        // A `loc` that is not a source location is a key the author wrote.
+        const isLocation = typeof textLoc === 'object';
+        callback(text, isLocation ? (textLoc as unknown as SourceLocation) : valueLoc);
+        fields = isLocation || textLoc === undefined ? rest : { ...rest, loc: textLoc };
       }
     }
     // Regular object or non-TextContent AST node - recurse into properties
-    walkObjectFields(value as Record<string, Value>, valueLoc, callback, exclude, node);
+    walkObjectFields(fields, valueLoc, callback, exclude, node);
   }
 }
 
