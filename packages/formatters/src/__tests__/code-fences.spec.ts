@@ -153,6 +153,11 @@ describe('a fence left open in a list item', () => {
     ],
     ['no item', ['- a', 'b', '  ```', 'c', '  ```'], ['text', 'text', 'open', 'code', 'close']],
     [
+      'the item of the outer of two markers',
+      ['- - a', '  ```js', '  x', '- b'],
+      ['text', 'open', 'code', 'text'],
+    ],
+    [
       'a blank line',
       ['- a', '', '  ```', '', '  c', '  ```'],
       ['text', 'text', 'open', 'code', 'code', 'close'],

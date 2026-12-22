@@ -2,6 +2,7 @@
 export type FenceLine = 'open' | 'close' | 'code' | 'text';
 
 const MARKER = /^(`{3,}|~{3,})/;
+const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])[ \t]+/g;
 const LIST_MARKERS = /^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+/;
 
 /** Whether a line starts a list item. */
@@ -36,7 +37,10 @@ export function createFenceTracker(): (line: string) => FenceLine {
       return 'code';
     }
     const list = LIST_MARKERS.exec(trimmed)?.[0] ?? '';
-    if (list) items.push(widthOf(line.slice(0, indentOf(line) + list.length)));
+    // `- - a` opens two items, each with a column of its own.
+    for (const { 0: item, index } of list.matchAll(LIST_MARKER)) {
+      items.push(widthOf(line.slice(0, indentOf(line) + index + item.length)));
+    }
     const body = trimmed.slice(list.length);
     const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
