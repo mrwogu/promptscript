@@ -15,6 +15,7 @@ import type {
 } from '@promptscript/core';
 import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
 import { isSameOutput } from '../utils/markers.js';
+import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
 import { loadEffectiveConfig } from '../config/loader.js';
@@ -648,11 +649,15 @@ async function writeOutputs(
     // skipped in every mode, including --force.
     const contentMatches =
       existingContent !== undefined && sameContent(output, existingContent, desiredContent);
+    const modeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
 
     if (options.dryRun) {
       // In dry-run mode, show what would happen
       if (!fileExists) {
         ConsoleOutput.dryRun(`Would write: ${outputPath}`);
+        result.written.push(outputPath);
+      } else if (modeDrift) {
+        ConsoleOutput.dryRun(`Would update mode: ${outputPath}`);
         result.written.push(outputPath);
       } else if (contentMatches) {
         ConsoleOutput.dryRun(`Unchanged: ${outputPath}`);
@@ -683,23 +688,26 @@ async function writeOutputs(
 
     // Nothing but the marker time would change - keep the file (and its timestamp)
     if (contentMatches) {
-      if (output.mode !== undefined && existingContent !== undefined) {
-        const modeUpdated = await rewriteHookOutputIfUnchanged(
-          outputPath,
-          options.output ? resolve(options.output) : process.cwd(),
-          existingContent,
-          existingContent,
-          output.mode
-        );
-        if (!modeUpdated) {
-          const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
-          targetErrors.push(msg);
-          ConsoleOutput.error(msg);
-          continue;
-        }
+      if (!modeDrift) {
+        ConsoleOutput.unchanged(outputPath);
+        result.unchanged.push(outputPath);
+        continue;
       }
-      ConsoleOutput.unchanged(outputPath);
-      result.unchanged.push(outputPath);
+      const modeUpdated = await rewriteHookOutputIfUnchanged(
+        outputPath,
+        options.output ? resolve(options.output) : process.cwd(),
+        existingContent,
+        existingContent,
+        output.mode
+      );
+      if (modeUpdated) {
+        ConsoleOutput.success(outputPath);
+        result.written.push(outputPath);
+      } else {
+        const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
+        targetErrors.push(msg);
+        ConsoleOutput.error(msg);
+      }
       continue;
     }
 

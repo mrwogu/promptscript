@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { CompileError, CompileResult, FormatterOutput } from '@promptscript/compiler';
 import {
@@ -8,6 +8,7 @@ import {
   type MarkerMode,
   type OmittedManagedDirectory,
 } from '@promptscript/core';
+import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
@@ -456,13 +457,8 @@ export async function buildCompilationDiff(
       changes.push({ ...common, kind: 'added' });
     } else {
       let existingContent: string | undefined;
-      let existingMode: number | undefined;
       try {
         existingContent = await readFile(outputPath, 'utf8');
-        const existingStat = await lstat(outputPath);
-        if (existingStat.isFile() && !existingStat.isSymbolicLink()) {
-          existingMode = existingStat.mode & 0o777;
-        }
       } catch (error) {
         changes.push({
           ...common,
@@ -480,10 +476,7 @@ export async function buildCompilationDiff(
       }
 
       const planned = getPlannedContent(output, existingContent);
-      const modeChanged =
-        existingMode !== undefined &&
-        output.mode !== undefined &&
-        existingMode !== (output.mode & 0o777);
+      const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&
         isSameOutput(output, existingContent, planned.content, {

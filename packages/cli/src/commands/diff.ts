@@ -17,6 +17,7 @@ import {
   getPlannedContent,
   type CompilationDiffReport,
 } from '../utils/diff-report.js';
+import { isExecutableBitDrift } from '../utils/file-mode.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
   getFactoryHooksFile,
@@ -116,6 +117,11 @@ async function compareOutput(
   const plannedContent = getPlannedContent(output, existingContent).content;
 
   if (isSameOutput(output, existingContent, plannedContent, comparison)) {
+    if (isExecutableBitDrift(output.mode, outputPath)) {
+      pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
+      pager.write('');
+      return true;
+    }
     pager.write(chalk.gray(`  ${outputPath} (no changes)`));
     return false;
   }
