@@ -50,6 +50,8 @@ describe('isLoopbackHost', () => {
     '0:0:0:0:0:0:0:1',
     '::ffff:127.0.0.1',
     '::ffff:7f00:1',
+    '127.1',
+    '127.0.1',
   ])('treats %s as loopback', (host) => {
     expect(isLoopbackHost(host)).toBe(true);
   });
@@ -64,6 +66,9 @@ describe('isLoopbackHost', () => {
     'localhost.evil.example',
     'evillocalhost',
     'evil.example',
+    '127',
+    '128.1',
+    '127.1.evil.example',
   ])('does not treat %j as loopback', (host) => {
     expect(isLoopbackHost(host)).toBe(false);
   });
@@ -83,6 +88,11 @@ describe('isAllowedHost', () => {
     ['192.168.1.5:3000', '::'],
     ['localhost:3000', '0:0:0:0:0:0:0:0'],
     ['10.0.0.7', '0:0:0:0:0:0:0:0'],
+    ['192.168.1.5:3000', '0'],
+    ['192.168.1.5:3000', 'mybox.lan'],
+    ['192.168.1.6:3000', '192.168.1.5'],
+    ['[fd00::6]:3000', 'fd00::5'],
+    ['192.0.2.2:3000', '::ffff:192.0.2.2'],
   ])('allows %s when bound to %s', (header, configured) => {
     expect(isAllowedHost(header, configured)).toBe(true);
   });
@@ -94,9 +104,10 @@ describe('isAllowedHost', () => {
     ['127.0.0.1.evil.example', '127.0.0.1'],
     ['localhost.evil.example', '0.0.0.0'],
     ['192.168.1.5:3000', '127.0.0.1'],
-    ['192.168.1.6:3000', '192.168.1.5'],
-    ['[fd00::6]:3000', 'fd00::5'],
-    ['192.168.1.5:3000', 'mybox.lan'],
+    ['192.168.1.5:3000', 'localhost'],
+    ['192.168.1.5:3000', '::1'],
+    ['192.168.1.5:3000', '127.1'],
+    ['evil.example', 'mybox.lan'],
     ['user@localhost', '0.0.0.0'],
     ['', '0.0.0.0'],
     [undefined, '0.0.0.0'],

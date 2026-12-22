@@ -74,7 +74,9 @@ describe('Host header check', () => {
     });
 
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: 'Host not allowed' });
+    expect(res.json()).toEqual({
+      error: 'Host not allowed. See the Host header rules of prs serve in the CLI reference.',
+    });
     const content = await readFile(join(workspace, '.promptscript/test.prs'), 'utf-8');
     expect(content).toBe('@identity Test');
   });
@@ -87,6 +89,7 @@ describe('Host header check', () => {
     ['0.0.0.0', '192.168.1.5:3000', 200],
     ['0.0.0.0', 'evil.example', 403],
     ['mybox.lan', 'mybox.lan:3000', 200],
+    ['mybox.lan', '192.168.1.5:3000', 200],
   ])('bound to %s answers Host "%s" with %i', async (host, header, status) => {
     server = await createServer(serverOptions(host));
 
@@ -130,11 +133,59 @@ describe('Host header check', () => {
   });
 });
 
+describe('refused Host log', () => {
+  let warnings: string[];
+
+  beforeEach(async () => {
+    warnings = [];
+    vi.spyOn(console, 'warn').mockImplementation((message) => {
+      warnings.push(String(message));
+    });
+    server = await createServer(serverOptions('127.0.0.1'));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function request(host: string): Promise<void> {
+    await server?.inject({ method: 'GET', url: '/api/health', headers: { host } });
+  }
+
+  it('warns once for each refused host name', async () => {
+    await request('evil.example:3000');
+    await request('EVIL.example.:4000');
+    await request('other.example');
+    await request('localhost');
+
+    expect(warnings).toEqual([
+      expect.stringContaining('"evil.example"'),
+      expect.stringContaining('"other.example"'),
+    ]);
+  });
+
+  it('escapes and shortens the name', async () => {
+    await request(`bad\u009b"${'a'.repeat(500)}`);
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(String.raw`bad<9b>\"a`);
+    expect(warnings[0]?.length).toBeLessThan(300);
+  });
+
+  it('stops warning after 20 names', async () => {
+    for (let i = 0; i < 50; i++) await request(`host${i}.example`);
+
+    expect(warnings).toHaveLength(21);
+    expect(warnings[20]).toContain('not logged');
+  });
+});
+
 describe('open bind warning', () => {
   it.each([
     ['0.0.0.0', false, 'read and change'],
     ['0.0.0.0', true, 'can read'],
     ['127.0.0.1', false, undefined],
+    ['127.1', false, undefined],
   ])('startServer on %s (read-only %s) warns: %s', async (host, readOnly, text) => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
