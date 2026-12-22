@@ -251,6 +251,7 @@ program
   .option('-t, --target <target>', 'Specific target')
   .option('--format <format>', 'Output format (text, json)', 'text')
   .option('-a, --all', 'Show diff for all targets at once')
+  .option('--check', 'Exit 1 if any generated file is out of date')
   .option('--full', 'Show full diff without truncation')
   .option('--include-content', 'Include canonical output content in JSON reports')
   .option('--no-pager', 'Disable pager output')

@@ -159,6 +159,8 @@ export interface DiffOptions {
   all?: boolean;
   /** Show full diff without truncation */
   full?: boolean;
+  /** Exit with code 1 when a generated file is out of date */
+  check?: boolean;
   /** Include canonical output content in JSON reports */
   includeContent?: boolean;
   /** Disable pager (like git --no-pager) */

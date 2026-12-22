@@ -95,6 +95,8 @@ export interface BuildCompilationDiffOptions {
   includeContent?: boolean;
   /** Directories of omitted outputs, from the compiler plan, so removed files are reported */
   omittedDirectories?: readonly OmittedManagedDirectory[];
+  /** Called for an unchanged file that differs in its marker or in marker-like text */
+  onMarkerDrift?: (path: string) => void;
 }
 
 interface MarkerMetadata {
@@ -155,6 +157,30 @@ function parseMarkerMetadata(content: string): MarkerMetadata {
     }
   }
   return {};
+}
+
+/** The first full marker line, with its stamp as the second group. */
+const HEADER_MARKER = /^(<!-- PromptScript |# promptscript-generated: )([^ \n]+)(?= \| source: )/m;
+
+/** A stamp as `markerStamp` writes it. */
+function isMarkerStamp(stamp: string): boolean {
+  if (stamp === 'static') return true;
+  const time = Date.parse(stamp);
+  return !Number.isNaN(time) && new Date(time).toISOString() === stamp;
+}
+
+function removeHeaderStamp(content: string): string {
+  return content.replace(HEADER_MARKER, (match: string, prefix: string, stamp: string) =>
+    isMarkerStamp(stamp) ? prefix : match
+  );
+}
+
+/**
+ * Whether two contents differ in more than the stamp of the header marker. `stripMarkers` hides
+ * anything that looks like a marker, so a CI gate cannot rely on it alone.
+ */
+function differsBeyondStamp(existing: string, planned: string): boolean {
+  return removeHeaderStamp(existing) !== removeHeaderStamp(planned);
 }
 
 function canonicalContent(content: string): string {
@@ -409,6 +435,14 @@ export function createCompilationDiffErrorReport(
   );
 }
 
+/**
+ * The changes that make generated files out of date. An `unsupported` entry reports a target
+ * limit, which stays after every compile, so it does not count.
+ */
+export function getOutdatedChanges(report: CompilationDiffReport): CompilationDiffChange[] {
+  return report.changes.filter((change) => change.kind !== 'unsupported');
+}
+
 export async function buildCompilationDiff(
   options: BuildCompilationDiffOptions
 ): Promise<CompilationDiffReport> {
@@ -472,6 +506,9 @@ export async function buildCompilationDiff(
         canonicalContent(existingContent) === canonicalContent(planned.content);
       if (contentMatches && !modeChanged) {
         unchanged++;
+        if (differsBeyondStamp(existingContent ?? '', planned.content)) {
+          options.onMarkerDrift?.(path);
+        }
       } else if (existingContent !== undefined) {
         const owned = planned.safelyWritable || (contentMatches && modeChanged);
         changes.push({

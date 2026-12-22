@@ -495,12 +495,15 @@ Preview before writing:
 prs compile --dry-run
 prs diff --all
 prs diff --format json
+prs diff --check # exit 1 if a generated file is out of date
 ```
 
 `prs diff --format json` emits a versioned report with target, path, source provenance, ownership,
 change kind, deterministic content hashes, warnings, and unsupported capability entries. Content is
 omitted by default; add `--include-content` when automation needs canonical output text. Reports
-with changes exit 0; compilation and report errors emit `success: false` and exit 1. See the
+with changes exit 0; compilation and report errors emit `success: false` and exit 1. With `--check`,
+like `prs fmt --check` for sources, the command also exits 1 when a generated file is out of date.
+See the
 [diff schema](https://getpromptscript.dev/schema/diff/v1.json). The JSON output of `prs diff`,
 `prs release`, `prs approve`, `prs audit log`, `prs eval run`, `prs eval compare` and `prs validate` is stable; the rules are on the
 [JSON Output](https://getpromptscript.dev/reference/json-output/) page. Diff uses the complete configured

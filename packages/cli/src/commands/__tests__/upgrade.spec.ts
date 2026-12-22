@@ -14,6 +14,9 @@ import { tmpdir } from 'node:os';
 import { getLatestSyntaxVersion } from '@promptscript/core';
 import { upgradeCommand } from '../upgrade.js';
 
+const ps045Lines = (): unknown[] =>
+  vi.mocked(console.log).mock.calls.filter(([line]) => String(line).includes('PS045'));
+
 describe('upgradeCommand', () => {
   let tmpDir: string;
   let origCwd: string;
@@ -79,6 +82,43 @@ describe('upgradeCommand', () => {
     );
     expect(readFileSync(join(tmpDir, '.promptscript', 'b-new.prs'), 'utf-8')).toBe(newer);
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('already at 1.6.0'));
+  });
+
+  describe('PS045 note', () => {
+    const writePrs = (name: string, version: string): void => {
+      mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+      writeFileSync(
+        join(tmpDir, '.promptscript', name),
+        `@meta {\n  id: "test"\n  syntax: "${version}"\n}\n`
+      );
+    };
+
+    it('should name PS045 once when files cross 1.6.0', async () => {
+      writePrs('a.prs', '1.5.0');
+      writePrs('b.prs', '1.0.0');
+
+      await upgradeCommand({ dryRun: false });
+
+      expect(ps045Lines()).toEqual([
+        ['From 1.6.0, PS045 warns about {{name}} left in text. Run `prs validate` to see where.'],
+      ]);
+    });
+
+    it('should name PS045 in dry-run mode', async () => {
+      writePrs('a.prs', '1.5.0');
+
+      await upgradeCommand({ dryRun: true });
+
+      expect(ps045Lines()).toHaveLength(1);
+    });
+
+    it('should not name PS045 when no file crosses 1.6.0', async () => {
+      writePrs('a.prs', getLatestSyntaxVersion());
+
+      await upgradeCommand({ dryRun: false });
+
+      expect(ps045Lines()).toHaveLength(0);
+    });
   });
 
   it('should not write files in dry-run mode', async () => {

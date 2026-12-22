@@ -3,7 +3,9 @@ import {
   compareVersions,
   getHighestKnownSyntaxVersion,
   getLatestSyntaxVersion,
+  getMinimumVersionForFeature,
   isKnownSyntaxVersion,
+  SYNTAX_FEATURES,
 } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { fixSyntaxVersion, discoverPrsFiles } from './validate.js';
@@ -19,6 +21,20 @@ interface UpgradePlan {
   originalContent: string;
   content: string;
   declaredVersion: string;
+}
+
+/** PS045 starts with the version that added prompt definitions, see its rule in the validator. */
+const TEMPLATE_VARIABLE_CHECK_VERSION = getMinimumVersionForFeature(
+  SYNTAX_FEATURES.PROMPT_DEFINITIONS
+);
+
+/** True when the upgrade moves a file from a version without PS045 to one that has it. */
+function startsTemplateVariableCheck(from: string, to: string): boolean {
+  return (
+    TEMPLATE_VARIABLE_CHECK_VERSION !== undefined &&
+    compareVersions(from, TEMPLATE_VARIABLE_CHECK_VERSION) < 0 &&
+    compareVersions(to, TEMPLATE_VARIABLE_CHECK_VERSION) >= 0
+  );
 }
 
 /**
@@ -157,4 +173,10 @@ export async function upgradeCommand(options: UpgradeOptions): Promise<void> {
 
   const verb = options.dryRun ? 'would be upgraded' : 'upgraded';
   console.log(`\n${upgradedCount} file(s) ${verb}, ${skippedCount} skipped.`);
+  if (plans.some((plan) => startsTemplateVariableCheck(plan.declaredVersion, latest))) {
+    console.log(
+      `From ${TEMPLATE_VARIABLE_CHECK_VERSION}, PS045 warns about {{name}} left in text. ` +
+        'Run `prs validate` to see where.'
+    );
+  }
 }

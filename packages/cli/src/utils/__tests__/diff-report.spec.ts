@@ -8,6 +8,7 @@ import {
   buildCompilationDiff,
   createCompilationDiffErrorReport,
   DIFF_SCHEMA_URL,
+  getOutdatedChanges,
 } from '../diff-report.js';
 
 const MARKER = (timestamp: string, target: string): string =>
@@ -714,6 +715,26 @@ describe('createCompilationDiffErrorReport', () => {
       'ColumnTwo',
       'LineTwo',
       'FileZ',
+    ]);
+  });
+
+  it('counts every change but unsupported ones as out of date', () => {
+    const report = createCompilationDiffErrorReport([], [], '/project');
+    const kinds = ['added', 'changed', 'removed', 'user-owned', 'unsupported'] as const;
+    const changes = kinds.map((kind) => ({
+      target: 'github',
+      path: `${kind}.md`,
+      source: 'project.prs',
+      kind,
+      ownership: 'promptscript' as const,
+      contentHash: 'hash',
+    }));
+
+    expect(getOutdatedChanges({ ...report, changes }).map((change) => change.kind)).toEqual([
+      'added',
+      'changed',
+      'removed',
+      'user-owned',
     ]);
   });
 
