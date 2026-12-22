@@ -34,8 +34,6 @@ interface SplitState {
   items: (string | null)[];
   current: OpenItem | null;
   blanks: number;
-  /** Smallest bullet indent. Only bullets at this indent start a new item. */
-  base: number;
 }
 
 function isDelimiterRow(text: string): boolean {
@@ -84,7 +82,7 @@ function flush(state: SplitState): void {
 
 function startItem(state: SplitState, line: SourceLine): void {
   flush(state);
-  const bullet = line.indent <= state.base ? BULLET.exec(line.text) : null;
+  const bullet = BULLET.exec(line.text);
   if (!bullet) {
     state.current = {
       lines: [line.text],
@@ -108,10 +106,11 @@ function startItem(state: SplitState, line: SourceLine): void {
 
 function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean {
   if (item.bullet === null) {
-    const base = Number.isFinite(state.base) ? state.base : 0;
-    const startsList = line.indent <= state.base && BULLET.test(line.text);
-    return !startsList && (state.blanks === 0 || line.indent >= base + CODE_INDENT);
+    // A list ends the paragraph, whatever its indent is.
+    const startsList = BULLET.test(line.text) && line.indent < item.column + CODE_INDENT;
+    return !startsList && (state.blanks === 0 || line.indent >= item.column + CODE_INDENT);
   }
+  // A deeper line is nested. Bullets at the same or a smaller indent are siblings.
   if (line.indent > item.bullet) return true;
   // A lazy continuation line of the bullet.
   const plain = !line.table && !BLOCK_START.test(line.text) && !BULLET.test(line.text);
@@ -152,7 +151,7 @@ function addLine(state: SplitState, line: SourceLine): void {
     return;
   }
   if (isThematicBreak(line)) {
-    const nested = item !== null && line.indent > (item.bullet ?? state.base);
+    const nested = item !== null && line.indent > (item.bullet ?? item.column);
     if (!nested) {
       flush(state);
       state.items.push(null);
@@ -166,15 +165,11 @@ function addLine(state: SplitState, line: SourceLine): void {
 }
 
 /**
- * Split Markdown into list items. Bullets at the smallest indent and prose paragraphs
- * start items. Everything nested stays in its item. A thematic break is returned as null.
+ * Split Markdown into list items. Bullets and prose paragraphs start items. Everything nested stays in its item. A thematic break is returned as null.
  */
 export function splitMarkdownItems(content: string): (string | null)[] {
   const lines = readLines(content);
-  const indents = lines
-    .filter((line) => !line.verbatim && !isThematicBreak(line) && BULLET.test(line.text))
-    .map((line) => line.indent);
-  const state: SplitState = { items: [], current: null, blanks: 0, base: Math.min(...indents) };
+  const state: SplitState = { items: [], current: null, blanks: 0 };
   for (const line of lines) addLine(state, line);
   flush(state);
   return state.items;

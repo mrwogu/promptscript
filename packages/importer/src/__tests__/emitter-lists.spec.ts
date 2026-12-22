@@ -112,6 +112,16 @@ const CASES: [string, string, string[]][] = [
   ],
   ['empty bullets', '-\n- Avoid any\n-\n  Never push', ['Avoid any', 'Never push']],
   ['CRLF line endings', '- Never push\r\n- Avoid any\r\n', ['Never push', 'Avoid any']],
+  [
+    'lists with different indents',
+    'Git rules:\n\n  - Never push\n  - Never force\n\nOther rules:\n\n- Never merge',
+    ['Git rules:', 'Never push', 'Never force', 'Other rules:', 'Never merge'],
+  ],
+  [
+    'a list whose first bullet is indented more',
+    ' - Never push\n- Never force\n  - ever',
+    ['Never push', 'Never force\n  - ever'],
+  ],
 ];
 
 describe('list items of @restrictions and @standards', () => {
