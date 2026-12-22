@@ -297,6 +297,42 @@ describe('block override', () => {
     });
   });
 
+  it('keeps the fields of a literal shaped like a text node', () => {
+    const written = { file: 'other.prs', line: 9, column: 9 };
+    const literal = { type: 'TextContent', value: 'written', loc: written };
+    const ast = program([
+      block('standards', { a: { type: 'TextContent', value: 'old', loc: LOC } }),
+    ]);
+
+    const result = applyOverride(ast, {
+      type: 'OverrideBlock',
+      targetPath: 'standards.a',
+      replacement: {
+        type: 'BlockReplacement',
+        body: createBlockBody(
+          Object.entries(literal).map(([name, value]) => ({
+            type: 'FieldEntry' as const,
+            name,
+            value: createValueNode(value, LOC),
+            loc: LOC,
+          })),
+          LOC
+        ),
+        loc: LOC,
+      },
+      loc: LOC,
+    });
+
+    const entry = result.blocks[0]?.canonicalBody?.entries[0];
+    expect(entry).toMatchObject({
+      type: 'FieldEntry',
+      value: {
+        type: 'ObjectValueNode',
+        fields: [{ name: 'type' }, { name: 'value' }, { name: 'loc' }],
+      },
+    });
+  });
+
   it('treats domain type fields as ordinary object data', () => {
     const typeExpressionResult = applyOverride(
       program([block('standards', { old: true })]),
