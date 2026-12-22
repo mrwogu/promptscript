@@ -19,6 +19,7 @@ interface ReleaseFields {
   readonly successor?: string;
   readonly releaseDate?: string;
   readonly retirementDate?: string;
+  readonly rejectsSampling?: boolean;
   readonly pricing?: ModelPricing;
 }
 
@@ -116,7 +117,8 @@ const xai = (
  * @internal Raw profile data, read through getModelCatalog.
  */
 export const MODEL_PROFILES: readonly ModelProfile[] = [
-  // Anthropic
+  // Anthropic. Claude 4.7 and later reject the sampling parameters:
+  // https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration#sampling-parameters
   claude('opus', '4', {
     apiId: 'claude-opus-4-20250514',
     status: 'retired',
@@ -140,14 +142,19 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(5, 25),
   }),
   claude('opus', '4.6', { successor: 'claude-opus-4-7', pricing: usd(5, 25) }),
-  claude('opus', '4.7', { successor: 'claude-opus-4-8', pricing: usd(5, 25) }),
-  claude('opus', '4.8', { successor: 'claude-opus-5', pricing: usd(5, 25) }),
+  claude('opus', '4.7', {
+    rejectsSampling: true,
+    successor: 'claude-opus-4-8',
+    pricing: usd(5, 25),
+  }),
+  claude('opus', '4.8', { rejectsSampling: true, successor: 'claude-opus-5', pricing: usd(5, 25) }),
   claude('opus', '5', {
+    rejectsSampling: true,
     successor: 'claude-opus-5-5',
     releaseDate: '2026-07-24',
     pricing: usd(5, 25),
   }),
-  claude('opus', '5.5', { releaseDate: '2026-09-22', pricing: usd(4, 20) }),
+  claude('opus', '5.5', { rejectsSampling: true, releaseDate: '2026-09-22', pricing: usd(4, 20) }),
   claude('sonnet', '3.5', {
     id: 'claude-3-5-sonnet',
     apiId: 'claude-3-5-sonnet-20241022',
@@ -186,11 +193,13 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
   }),
   claude('sonnet', '4.6', { successor: 'claude-sonnet-5', pricing: usd(3, 15) }),
   claude('sonnet', '5', {
+    rejectsSampling: true,
     successor: 'claude-sonnet-5-5',
     releaseDate: '2026-06-30',
     pricing: usd(2, 10),
   }),
   claude('sonnet', '5.5', {
+    rejectsSampling: true,
     releaseDate: '2026-09-28',
     pricing: usd(2, 10),
   }),
@@ -212,22 +221,33 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [
     pricing: usd(1, 5),
   }),
   claude('haiku', '5.5', {
+    rejectsSampling: true,
     releaseDate: '2026-10-07',
     // Price for prompts up to 100K tokens; longer prompts cost five times as much.
     pricing: usd(0.1, 0.5),
   }),
   claude('fable', '5', {
+    rejectsSampling: true,
     successor: 'claude-fable-5-1',
     releaseDate: '2026-06-09',
     pricing: usd(10, 50),
   }),
-  claude('fable', '5.1', { releaseDate: '2026-09-01', pricing: usd(10, 50) }),
+  claude('fable', '5.1', {
+    rejectsSampling: true,
+    releaseDate: '2026-09-01',
+    pricing: usd(10, 50),
+  }),
   claude('mythos', '5', {
+    rejectsSampling: true,
     successor: 'claude-mythos-5-1',
     releaseDate: '2026-06-09',
     pricing: usd(10, 50),
   }),
-  claude('mythos', '5.1', { releaseDate: '2026-09-01', pricing: usd(10, 50) }),
+  claude('mythos', '5.1', {
+    rejectsSampling: true,
+    releaseDate: '2026-09-01',
+    pricing: usd(10, 50),
+  }),
 
   // OpenAI
   openai('gpt-4o', '4o', 'gpt-4o', 'GPT-4o', {
