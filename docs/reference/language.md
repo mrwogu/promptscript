@@ -158,6 +158,8 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
+Any other type in `params`, such as `range` or an object, is an error.
+
 **Parameter Modifiers:**
 
 | Pattern                    | Meaning                     |

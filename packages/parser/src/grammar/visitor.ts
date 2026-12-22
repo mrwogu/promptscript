@@ -286,6 +286,18 @@ function firstToken(node: CstNode): IToken {
   return first!;
 }
 
+/** True for the type of a parameter as an ordinary value holds it. */
+function isParamTypeValue(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'type' in value &&
+    value.type === 'TypeExpression' &&
+    'kind' in value &&
+    value.kind !== 'range'
+  );
+}
+
 /**
  * CST Visitor that transforms Concrete Syntax Tree to AST.
  */
@@ -473,6 +485,7 @@ class PromptScriptVisitor extends BaseVisitor {
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
+          if (name === 'params') this.rejectUnreadParams(value, loc);
           fields[name] = value;
         }
       }
@@ -490,6 +503,21 @@ class PromptScriptVisitor extends BaseVisitor {
     }
 
     return meta;
+  }
+
+  /**
+   * An object in `params` which was not read as a parameter list declares nothing.
+   * Say which entry stopped it.
+   */
+  private rejectUnreadParams(value: Value, loc: SourceLocation): void {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
+    const entries = Object.entries(value);
+    const wrong = entries.find(([, entry]) => !isParamTypeValue(entry));
+    const message = wrong
+      ? `Parameter "${wrong[0]}" needs one of the types string, number, boolean or enum("a", "b").`
+      : entries[0] &&
+        `Parameter name "${entries[0][0]}" must be an identifier. Remove the quotes and special characters.`;
+    if (message) this.diagnostics.push({ message, loc });
   }
 
   /**
