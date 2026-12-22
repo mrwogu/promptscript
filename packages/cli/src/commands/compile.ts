@@ -46,6 +46,7 @@ import {
 } from '../utils/managed-output-cleanup.js';
 import {
   buildGeneratedManifest,
+  findBundledSkillCopies,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readGeneratedManifest,
@@ -1014,6 +1015,9 @@ async function compileCommandWithResult(
       skillContent = await loadBundledSkillContent(logger);
     }
 
+    const configuredOutput = options.output ?? buildProfile?.output ?? config.output?.baseDir;
+    const outputBase = resolveOutputBase(projectRoot, configuredOutput);
+
     const localPath = resolve(projectRoot, '.promptscript');
     const compiler = new Compiler({
       resolver: {
@@ -1022,7 +1026,7 @@ async function compileCommandWithResult(
         projectRoot,
         vendorDir,
         referenceRoots,
-        skills: resolveUniversalDir(config.universalDir),
+        skills: resolveUniversalDir(config.universalDir, await findBundledSkillCopies(outputBase)),
         registries: config.registries,
         lockfile,
         skillTargets: config.skillTargets,
@@ -1067,7 +1071,6 @@ async function compileCommandWithResult(
       logger.verbose('Tip: Run "prs lock" to pin remote dependencies for reproducible builds.');
     }
 
-    const configuredOutput = options.output ?? buildProfile?.output ?? config.output?.baseDir;
     // Writing to a sibling directory is a supported build-profile layout, but a
     // base directory that leaves the project comes from a checked-in file, so
     // say where the files are going instead of doing it silently.
@@ -1079,7 +1082,7 @@ async function compileCommandWithResult(
     const check = options.check === true;
     const effectiveOptions = {
       ...options,
-      output: resolveOutputBase(projectRoot, configuredOutput),
+      output: outputBase,
       force: options.force ?? config.output?.overwrite,
       // --check plans everything like a dry run and writes nothing.
       dryRun: options.dryRun === true || check,

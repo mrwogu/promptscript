@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstat, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { relative, resolve } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { compareCodeUnits } from '@promptscript/core';
 import { isHookOutputPath } from './managed-output-cleanup.js';
@@ -113,6 +113,30 @@ export function isOwnedByManifest(
   content: string
 ): boolean {
   return manifest?.files[path]?.sha256 === hashContent(content);
+}
+
+/**
+ * Recognize the bundled skill that an earlier compile wrote. Without a marker it
+ * looks like a skill of the user when a target shares the universal directory, so
+ * the manifest decides. An edited file or a file the manifest lists for another
+ * owner stays a skill of the user.
+ *
+ * @param outputRoot - Output directory that holds the manifest
+ * @returns A test for a skill file, or undefined without a manifest
+ */
+export async function findBundledSkillCopies(
+  outputRoot: string
+): Promise<((path: string, content: string) => boolean) | undefined> {
+  const manifest = await readGeneratedManifest(outputRoot);
+  if (!manifest) return undefined;
+  // Discovery reports resolved paths, so the root must be resolved too.
+  const root = await realpath(outputRoot);
+  return (path, content) => {
+    const key = relative(root, path).replaceAll('\\', '/');
+    return (
+      manifest.files[key]?.target === 'promptscript' && isOwnedByManifest(manifest, key, content)
+    );
+  };
 }
 
 /** Stale files of a previous run, split by whether they were edited since. */

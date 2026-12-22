@@ -1222,6 +1222,14 @@ target and build. Commit the manifest when CI runs `prs compile --check`, so
 the check also finds stale files. Hook files that PromptScript merges with your
 own entries are not listed; managed cleanup handles them.
 
+The manifest also tells the bundled `promptscript` skill apart from a skill of
+your own. A target such as `codex` writes it into the universal directory, and
+without a marker only the manifest shows that the file is a generated copy.
+PromptScript 1.29.1 and older could list that copy under the target name after a
+second compile. If the bundled skill stays on the old text, delete the
+`promptscript` directory in the universal skills directory (by default
+`.agents/skills/promptscript`) and compile once.
+
 ### formatting
 
 Configures output formatting to match your project's Prettier configuration.

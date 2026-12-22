@@ -10,11 +10,14 @@ import { CONFIG_FILES } from '../config/loader.js';
  * Default (undefined/true) is '.agents', false disables it, a string is a custom path.
  */
 export function resolveUniversalDir(
-  universalDir: string | boolean | undefined
-): { universalDir: string } | undefined {
+  universalDir: string | boolean | undefined,
+  isGeneratedCopy?: (skillMdPath: string, content: string) => boolean
+): { universalDir: string; isGeneratedCopy?: typeof isGeneratedCopy } | undefined {
   if (universalDir === false) return undefined;
-  if (typeof universalDir === 'string') return { universalDir };
-  return { universalDir: '.agents' };
+  return {
+    universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
+    ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
+  };
 }
 
 /** Reference roots of a Git registry checkout, keyed by its repository URL. */
