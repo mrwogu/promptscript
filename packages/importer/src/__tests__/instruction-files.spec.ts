@@ -36,18 +36,23 @@ describe('instruction files and line endings', () => {
   const instruction = (applyTo: string, body = '# API\n\nUse REST.'): string =>
     `---\n${applyTo}\n---\n\n${body}\n`;
 
-  it.each([['a list', 'applyTo:\n  - "src/**"\n  - test/**', ['src/**', 'test/**']]])(
-    'writes @guards for applyTo as %s',
-    async (_name, applyTo, expected) => {
-      const guards = await guardsOf({
-        '.github/instructions/api.instructions.md': instruction(applyTo),
-      });
+  it.each([
+    ['a list', 'applyTo:\n  - "src/**"\n  - test/**', ['src/**', 'test/**']],
+    ['a list without indent', "applyTo:\n- 'src/**'", ['src/**']],
+    ['a scalar', 'applyTo: "src/**"', ['src/**']],
+    ['an unquoted scalar', 'applyTo: src/**', ['src/**']],
+    ['comma separated globs', 'applyTo: "src/**, test/**"', ['src/**', 'test/**']],
+    ['braces', 'applyTo: "**/*.{ts,tsx},docs/**"', ['**/*.{ts,tsx}', 'docs/**']],
+    ['an inline list', 'applyTo: ["src/**", "test/**"]', ['src/**', 'test/**']],
+  ])('writes @guards for applyTo as %s', async (_name, applyTo, expected) => {
+    const guards = await guardsOf({
+      '.github/instructions/api.instructions.md': instruction(applyTo),
+    });
 
-      expect(guards).toMatchObject({
-        properties: { api: { applyTo: expected, description: 'API' } },
-      });
-    }
-  );
+    expect(guards).toMatchObject({
+      properties: { api: { applyTo: expected, description: 'API' } },
+    });
+  });
 
   it('keeps both files that have the same name and an odd name', async () => {
     const guards = await guardsOf({

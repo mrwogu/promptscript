@@ -17,22 +17,49 @@ function parseApplyToFrontmatter(content: string): FrontmatterResult | undefined
   const yaml = match[1]!;
   const body = match[2]!;
 
-  // Simple YAML parsing for applyTo array
-  const applyToMatch = /applyTo:\s*\n((?:\s+-\s+.*\n?)+)/m.exec(yaml);
-  if (!applyToMatch) return undefined;
-
-  const items = applyToMatch[1]!;
-  const applyTo: string[] = [];
-  for (const line of items.split('\n')) {
-    const itemMatch = /^\s+-\s+"?([^"\n]+)"?\s*$/.exec(line);
-    if (itemMatch) {
-      applyTo.push(itemMatch[1]!.trim());
-    }
-  }
-
+  const applyTo = parseGlobs(yaml);
   if (applyTo.length === 0) return undefined;
 
   return { applyTo, body };
+}
+
+/** Commas separate globs, except inside braces. */
+function splitGlobs(value: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const char of value) {
+    if (char === '{') depth++;
+    if (char === '}') depth--;
+    if (char === ',' && depth === 0) parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.trim().replaceAll(/^["']|["']$/g, '')).filter(Boolean);
+}
+
+/** Read `applyTo` as a scalar, an inline list or a block list. */
+function parseGlobs(yaml: string): string[] {
+  const lines = yaml.split('\n');
+  const start = lines.findIndex((line) => line.startsWith('applyTo:'));
+  if (start < 0) return [];
+
+  const inline = lines[start]!.slice('applyTo:'.length).trim();
+  if (inline) {
+    const isList = inline.startsWith('[') && inline.endsWith(']');
+    return splitGlobs(isList ? inline.slice(1, -1) : inline);
+  }
+
+  const globs: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const item = line.trim();
+    if (!item.startsWith('- ')) break;
+    globs.push(
+      item
+        .slice(2)
+        .trim()
+        .replaceAll(/^["']|["']$/g, '')
+    );
+  }
+  return globs;
 }
 
 function deriveEntryName(filename: string): string {
