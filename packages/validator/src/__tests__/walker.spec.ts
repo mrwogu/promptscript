@@ -1043,28 +1043,29 @@ describe('walkText on text content nodes', () => {
 describe('walkText location files', () => {
   const blockLoc: SourceLocation = { file: 'test.prs', line: 7, column: 1 };
   const file = '/home/u/.promptscript/cache/git/db3defda18fafc0c197740438051c690d98b551a/SKILL.md';
-  const ast = createTestProgram({
-    blocks: [
-      {
-        type: 'Block',
-        name: 'standards',
-        loc: blockLoc,
-        content: { type: 'TextContent', value: 'text', loc: blockLoc },
-      },
-      {
-        type: 'Block',
-        name: 'context',
-        loc: blockLoc,
-        content: {
-          type: 'ObjectContent',
+  const programWith = (path: string): Program =>
+    createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
           loc: blockLoc,
-          properties: {
-            a: { type: 'TextContent', value: 'skill', loc: { file, line: 3, column: 1 } },
+          content: { type: 'TextContent', value: 'text', loc: blockLoc },
+        },
+        {
+          type: 'Block',
+          name: 'context',
+          loc: blockLoc,
+          content: {
+            type: 'ObjectContent',
+            loc: blockLoc,
+            properties: {
+              a: { type: 'TextContent', value: 'skill', loc: { file: path, line: 3, column: 1 } },
+            },
           },
         },
-      },
-    ],
-  });
+      ],
+    });
 
   it.each([
     [false, ['text', 'skill']],
@@ -1072,15 +1073,21 @@ describe('walkText location files', () => {
   ])('should visit them only on request (%s)', (includeLocationFiles, expected) => {
     const visited: string[] = [];
 
-    walkText(ast, (text) => visited.push(text), { includeLocationFiles });
+    walkText(programWith(file), (text) => visited.push(text), { includeLocationFiles });
 
     expect(visited).toEqual(expected);
   });
 
-  it('should give no finding for a long registry cache path', () => {
-    const result = new Validator().validate(ast);
+  it.each([
+    ['a registry cache path', file],
+    [
+      'a deep directory',
+      '/home/user/ProjectsForTheEnterpriseOrganizationWorkspace2024/AnotherVeryLongDirectoryNameHereToo/SKILL.md',
+    ],
+  ])('should give no finding for %s', (_name, path) => {
+    const result = new Validator().validate(programWith(path));
 
     expect(result.all.map((message) => message.ruleId)).not.toContain('PS012');
-    expect(result.all.filter((message) => message.message.includes(file))).toEqual([]);
+    expect(result.all.filter((message) => message.message.includes(path))).toEqual([]);
   });
 });

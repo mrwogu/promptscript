@@ -22,9 +22,10 @@ import {
 } from '@promptscript/core';
 
 /**
- * Callback function for text content.
+ * Callback function for text content. `isLocationFile` marks a `loc.file` string, visited with
+ * `includeLocationFiles`.
  */
-export type TextCallback = (text: string, loc: SourceLocation) => void;
+export type TextCallback = (text: string, loc: SourceLocation, isLocationFile?: boolean) => void;
 
 /**
  * Callback function for blocks.
@@ -56,13 +57,10 @@ export interface WalkTextOptions {
   skipSkillResources?: boolean;
   /**
    * Also visit the `loc.file` string of text content values, at the enclosing location. Output
-   * carries it, and an `@extend` can write it. Base64 detection has to leave this off, because
-   * long file paths read as Base64.
+   * carries it, and an `@extend` can write it.
    */
   includeLocationFiles?: boolean;
 }
-
-type Visit = (text: string, loc: SourceLocation, isLocationFile?: boolean) => void;
 
 /**
  * Walk all text content in the AST.
@@ -73,7 +71,7 @@ type Visit = (text: string, loc: SourceLocation, isLocationFile?: boolean) => vo
 export function walkText(ast: Program, callback: TextCallback, options?: WalkTextOptions): void {
   const exclude = options?.excludeProperties ? new Set(options.excludeProperties) : undefined;
   const skipResources = options?.skipSkillResources === true;
-  const visit: Visit = options?.includeLocationFiles
+  const visit: TextCallback = options?.includeLocationFiles
     ? callback
     : (text, loc, isLocationFile): void => {
         if (!isLocationFile) callback(text, loc);
@@ -164,7 +162,7 @@ function withoutSkillResources(path: string[], content: BlockContent): BlockCont
 
 function walkOverrideReplacement(
   override: OverrideBlock,
-  callback: Visit,
+  callback: TextCallback,
   exclude?: Set<string>,
   skipResources = false
 ): void {
@@ -274,7 +272,7 @@ function contentNodes(body: BlockBody | undefined): ContentNodes {
 function walkBlockContent(
   content: BlockContent,
   fallbackLoc: SourceLocation,
-  callback: Visit,
+  callback: TextCallback,
   exclude?: Set<string>,
   body?: BlockBody
 ): void {
@@ -303,7 +301,7 @@ function walkBlockContent(
 function walkContentProperties(
   content: ObjectContent | MixedContent,
   loc: SourceLocation,
-  callback: Visit,
+  callback: TextCallback,
   exclude: Set<string> | undefined,
   { fields, items }: ContentNodes
 ): void {
@@ -326,7 +324,7 @@ function walkContentProperties(
 function walkArrayElements(
   elements: Value[],
   loc: SourceLocation,
-  callback: Visit,
+  callback: TextCallback,
   exclude?: Set<string>,
   nodes?: readonly ArrayElementNode[]
 ): void {
@@ -344,7 +342,7 @@ function walkArrayElements(
 function walkValue(
   value: Value,
   loc: SourceLocation,
-  callback: Visit,
+  callback: TextCallback,
   exclude?: Set<string>,
   node?: ValueNode
 ): void {
@@ -376,7 +374,7 @@ function walkValue(
 function walkTextContent(
   value: Record<string, Value>,
   at: { value: SourceLocation; enclosing: SourceLocation },
-  callback: Visit,
+  callback: TextCallback,
   node?: ValueNode
 ): Record<string, Value> {
   const { type, value: text, loc: textLoc, ...rest } = value;
@@ -407,7 +405,7 @@ function isContentLocation(value: unknown): value is SourceLocation {
 function walkObjectFields(
   value: Record<string, Value>,
   loc: SourceLocation,
-  callback: Visit,
+  callback: TextCallback,
   exclude?: Set<string>,
   node?: ValueNode
 ): void {
