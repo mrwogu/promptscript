@@ -461,7 +461,7 @@ export const selectOutputsForFormatter = (
   return results;
 };
 
-/** A file the formatter emitted, but another target wrote different content to. */
+/** A file the formatter emitted that is not in its output, because another target owns it. */
 export interface ReplacedOutput {
   path: string;
   owner: KnownTarget;

@@ -134,6 +134,16 @@ describe('Output tabs report files another target replaced', () => {
     expect(replacedFor('grok')).toEqual([]);
   });
 
+  it('reports the last writer when it restores the same content', () => {
+    showPlanned([
+      primary('aider', 'AGENTS.md', 'same'),
+      primary('grok', 'AGENTS.md', 'different'),
+      primary('zed', 'AGENTS.md', 'same'),
+    ]);
+
+    expect(replacedFor('aider')).toEqual([{ path: 'AGENTS.md', owner: 'zed' }]);
+  });
+
   it('reports a resource file that lost to an earlier file', () => {
     showPlanned([
       primary('claude', 'CLAUDE.md', 'claude'),

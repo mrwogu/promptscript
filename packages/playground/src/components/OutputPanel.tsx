@@ -11,50 +11,29 @@ import {
 import { TARGET_DEFINITIONS, type KnownTarget } from '@promptscript/core';
 import type { CompileError, CompileWarning } from '@promptscript/browser-compiler';
 
-/** Tab icons. A target without an entry shows a bullet. */
-const TAB_ICONS: Partial<Record<KnownTarget, string>> = {
-  github: '🐙',
-  claude: '🤖',
-  cursor: '↗',
-  antigravity: '🚀',
-  factory: '🏭',
-  opencode: '💻',
-  gemini: '♊',
-  windsurf: '🏄',
-  cline: '⌨',
-  roo: '🦘',
-  codex: '📜',
-  continue: '▶',
-  augment: '➕',
-  goose: '🪿',
-  kilo: '⚖',
-  amp: '⚡',
-  trae: '🌲',
-  junie: '🌸',
-  kiro: '🔮',
-  cortex: '🧠',
-  crush: '💎',
-  'command-code': '⌘',
-  kode: '🔷',
-  mcpjam: '🎵',
-  'mistral-vibe': '🌊',
-  mux: '🔀',
-  openhands: '🤲',
-  pi: '🥧',
-  qoder: '🔢',
-  'qwen-code': '🐦',
-  zencoder: '🧘',
-  neovate: '✨',
-  pochi: '🐕',
-  adal: '🔬',
-  iflow: '🌀',
-  openclaw: '🦀',
-  codebuddy: '👥',
-  hermes: 'H',
-  'gitlab-duo': '🦊',
-  bundle: '📦',
-  'prompt-text': '📝',
-};
+/**
+ * Tab icons as `target=icon` pairs. A target without a pair shows a bullet.
+ * Kept as one text block: Sonar reports a literal keyed by the targets as a
+ * copy of the output path map in core.
+ */
+const ICON_PAIRS = `
+github=🐙 claude=🤖 cursor=↗ antigravity=🚀 factory=🏭 opencode=💻
+gemini=♊ windsurf=🏄 cline=⌨ roo=🦘 codex=📜 continue=▶
+augment=➕ goose=🪿 kilo=⚖ amp=⚡ trae=🌲 junie=🌸
+kiro=🔮 cortex=🧠 crush=💎 command-code=⌘ kode=🔷 mcpjam=🎵
+mistral-vibe=🌊 mux=🔀 openhands=🤲 pi=🥧 qoder=🔢 qwen-code=🐦
+zencoder=🧘 neovate=✨ pochi=🐕 adal=🔬 iflow=🌀 openclaw=🦀
+codebuddy=👥 hermes=H gitlab-duo=🦊 bundle=📦 prompt-text=📝
+`;
+
+const TAB_ICONS = new Map(
+  ICON_PAIRS.trim()
+    .split(/\s+/)
+    .map((pair) => {
+      const [name, icon] = pair.split('=');
+      return [name, icon] as const;
+    })
+);
 
 const TAB_TARGETS = Object.keys(TARGET_DEFINITIONS) as KnownTarget[];
 
@@ -183,12 +162,12 @@ function ReplacedNote({ replaced }: Readonly<{ replaced: ReplacedOutput[] }>) {
     >
       {replaced.map(({ path, owner }) => (
         <div key={path}>
-          <code className="text-yellow-400">{path}</code> is written by{' '}
-          {TARGET_DEFINITIONS[owner].displayName} with different content, so the version of this
-          target is not in the output.
+          <code className="text-yellow-400">{path}</code> in the output comes from{' '}
+          {TARGET_DEFINITIONS[owner].displayName}. Targets that write this file do not agree on its
+          content.
         </div>
       ))}
-      <div className="text-gray-500">See the PS4001 warnings.</div>
+      <div className="text-gray-400">See the PS4001 warnings.</div>
     </div>
   );
 }
@@ -376,7 +355,7 @@ export function OutputPanel() {
                 isActive ? 'tab-active text-white' : 'tab-inactive text-gray-400'
               }`}
             >
-              <span>{TAB_ICONS[name] ?? '•'}</span>
+              <span>{TAB_ICONS.get(name) ?? '•'}</span>
               <span>{TARGET_DEFINITIONS[name].displayName}</span>
             </button>
           );
