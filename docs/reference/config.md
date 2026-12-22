@@ -1191,7 +1191,7 @@ written, and resource-only runs skip managed cleanup.
 
 The `source` in the marker is the entry path relative to the current directory.
 For an entry outside it, the path is relative to the project root, or only the
-file name, so a generated file never shows local directories.
+file name.
 
 With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.
