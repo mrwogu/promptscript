@@ -859,6 +859,26 @@ ${extension}`,
       });
     });
 
+    it('should move a text value when a deeper path replaces its text', async () => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+@extend standards.a.value.extra { """new""" }`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks[0]?.content).toMatchObject({
+        properties: { a: { value: { extra: 'new' }, loc: { line: 7 } } },
+      });
+    });
+
     it('should refuse an override of the loc of a text value', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
