@@ -119,7 +119,7 @@ export class AntigravityFormatter extends BaseFormatter {
     // (undocumented)
     readonly description = "Google Antigravity rules (Markdown)";
     // (undocumented)
-    format(ast: Program, options?: FormatOptions): FormatterOutput;
+    format(input: Program, options?: FormatOptions): FormatterOutput;
     // (undocumented)
     getDotDir(): string | null;
     static getSupportedVersions(): typeof ANTIGRAVITY_VERSIONS;
@@ -227,6 +227,7 @@ export abstract class BaseFormatter implements Formatter {
     protected renderCodeFence(content: string, lang?: string): string;
     protected renderExamplesSection(ast: Program, renderer: ConventionRenderer, sectionName?: string): string | null;
     protected resolveSkillDir(defaultSkillBasePath: string, skillName: string, outputDir?: string, options?: FormatOptions): string;
+    protected resolveTextValues(ast: Program): Program;
     protected sanitizeResourceFiles(resources: Array<{
         relativePath: string;
         content: string;
@@ -238,6 +239,7 @@ export abstract class BaseFormatter implements Formatter {
     protected shouldIncludeSkill(name: string, options?: FormatOptions): boolean;
     // Warning: (ae-forgotten-export) The symbol "StandardsExtractor" needs to be exported by the entry point index.d.ts
     protected readonly standardsExtractor: StandardsExtractor;
+    protected standardsText(ast: Program, headingLevel?: number): string;
     protected startFormat(options?: FormatOptions): void;
     protected stripAllIndent(content: string): string;
     transformInjectedSkillContent(content: string): string;
@@ -2020,6 +2022,7 @@ interface StandardsExtractionOptions {
 class StandardsExtractor {
     // Warning: (ae-forgotten-export) The symbol "StandardsExtractionOptions" needs to be exported by the entry point index.d.ts
     constructor(options?: StandardsExtractionOptions);
+    codeSectionEntries(content: BlockContent): StandardsEntry[];
     // Warning: (ae-forgotten-export) The symbol "ExtractedStandards" needs to be exported by the entry point index.d.ts
     extract(content: BlockContent): ExtractedStandards;
     extractFromProgram(ast: Program): ExtractedStandards | null;
@@ -2138,6 +2141,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:544:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:546:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```
