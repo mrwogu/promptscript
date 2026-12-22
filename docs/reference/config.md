@@ -358,15 +358,30 @@ registry:
 
 **Where credentials are used:**
 
-Config layers (`extends` base, system, user, project, environment, flags) are merged. `git.auth` and
-the HTTP `auth` of a lower layer are kept only when the higher layer sets no URL of its own, or a URL
-with the same protocol, host and port. `git@host:path` and `ssh://host/path` count as the same place.
-Otherwise the credentials are dropped and a warning is printed. A project that moves the registry to
-another host must set `auth` next to its `url`, and so must a URL from `PROMPTSCRIPT_REGISTRY_GIT_URL`
-or `PROMPTSCRIPT_REGISTRY_URL`: put that URL and its auth in one config file.
+Config layers are merged. From lowest to highest they are system, user, project, environment and
+flags. The `extends` base of a project config is part of the project layer, so it wins over the user
+config. `git.auth` can be set in any of these files. HTTP `auth` works only in the project config,
+its `extends` chain and flags, not in the system or user config.
 
-A Git token is sent only for requests to `git.url`. Redirects are not followed when a token is used.
-A URL that redirects fails with an error: set `git.url` to the final address.
+A higher layer that sets a URL with another protocol, host or port moves the registry. The lower
+layer's `auth` and `git.fallbackUrl` are then not inherited, and dropped credentials are reported in
+a warning. `git@host:path` and `ssh://host/path` count as the same place. A project that moves the
+registry to another host must set `auth` next to its `url`, and so must a URL from
+`PROMPTSCRIPT_REGISTRY_GIT_URL` or `PROMPTSCRIPT_REGISTRY_URL`: put that URL and its auth in one
+config file.
+
+Credentials that a middle layer dropped do not come back. If the user config sets `auth` for host A,
+the project moves to host B and the environment moves back to A, the result has no `auth`.
+
+A project that reads the same `tokenEnvVar` as your user config for another host is allowed, and
+`prs` prints a note about it.
+
+A Git token is sent only for requests to `git.url`, with or without the `.git` suffix. Redirects are
+not followed when a token is used. A redirected HTTP URL without `.git` is tried once more with it,
+on the same host. Any other redirect makes the command fail, `prs pull` included: set `git.url` to
+the final address.
+
+When `git.fallbackUrl` gives the content, `prs` prints a warning.
 
 :::tip[Version-tagged imports]
 With Git registry, you can pin imports to specific versions using Git tags:
