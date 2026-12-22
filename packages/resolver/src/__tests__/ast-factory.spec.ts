@@ -155,16 +155,16 @@ describe('bodyLoc', () => {
   const frontmatter = ['---', 'name: a', '---', '', 'Body.', ''];
 
   it.each([
-    ['after frontmatter', frontmatter.join('\n'), { line: 5, column: 1, offset: 17 }],
-    ['after CRLF frontmatter', frontmatter.join('\r\n'), { line: 5, column: 1, offset: 21 }],
-    ['without frontmatter', 'Body.\n', { line: 1, column: 1, offset: 0 }],
-    ['after a byte order mark', '\uFEFFBody.', { line: 1, column: 1, offset: 1 }],
-    ['after a marker line', '<!-- x -->\nBody.', { line: 2, column: 1, offset: 11 }],
+    ['after frontmatter', frontmatter.join('\n'), { line: 5, column: 1 }],
+    ['after CRLF frontmatter', frontmatter.join('\r\n'), { line: 5, column: 1 }],
+    ['without frontmatter', 'Body.\n', { line: 1, column: 1 }],
+    ['after a byte order mark', '\uFEFFBody.', { line: 1, column: 1 }],
+    ['after a marker line', '<!-- x -->\nBody.', { line: 2, column: 1 }],
   ])('locates the body %s', (_name, source, expected) => {
     expect(bodyLoc(source, 'Body.', 'a.md')).toEqual({ file: 'a.md', ...expected });
   });
 
-  it('keeps the line and omits the offset when the body is not verbatim', () => {
+  it('keeps the line when the body is not verbatim', () => {
     const source = '---\r\nname: a\r\n---\r\nOne.\r\nTwo.\r\n';
 
     expect(bodyLoc(source, 'One.\nTwo.', 'a.md')).toEqual({ file: 'a.md', line: 4, column: 1 });
