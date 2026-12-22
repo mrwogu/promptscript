@@ -4603,6 +4603,7 @@ export interface TargetConfig {
 
 // @public
 export interface TargetDefinition extends TargetCapability {
+    displayName: string;
     family: TargetFamily;
     features: DefaultFeatureProfile;
     name: KnownTarget;
