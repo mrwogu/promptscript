@@ -105,7 +105,7 @@ describe('a fence that opens on a list marker line', () => {
     });
 
     it.each(['claude', 'github', 'antigravity'])('%s treats the text below as text', (name) => {
-      const output = render(name, identity(source));
+      const output = render(name, identity(source), {});
 
       expect(output).toContain('\nTRAILING \\_\\_name\\_\\_');
     });

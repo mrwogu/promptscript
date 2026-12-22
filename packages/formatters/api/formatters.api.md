@@ -161,6 +161,10 @@ export type AugmentVersion = 'simple' | 'multifile' | 'full';
 // @public
 export abstract class BaseFormatter implements Formatter {
     protected appendGenericStandardItems(items: string[], props: Record<string, Value>, knownKeys: ReadonlySet<string>): void;
+    protected commitLink(reference: Value | undefined): {
+        url: string;
+        linked: boolean;
+    };
     protected static readonly CONTEXT_RENDERED_KEYS: ReadonlySet<string>;
     protected contextArchitectureProperty(ast: Program): string | null;
     protected contextPropertyItems(ast: Program, alsoRenderedKeys?: readonly string[]): string[];
@@ -217,6 +221,13 @@ export abstract class BaseFormatter implements Formatter {
         title?: string;
         items: string[];
     } | null;
+    protected knowledgeSections(text: string | null, fields: {
+        title?: string;
+        items: string[];
+    } | null, render: (fields: {
+        title?: string;
+        items: string[];
+    }) => string): string[];
     protected mergeRequiredSkillFrontmatter(rawFrontmatter: string, name: string, description: string): string;
     // (undocumented)
     abstract readonly name: string;
@@ -230,7 +241,7 @@ export abstract class BaseFormatter implements Formatter {
     protected removeRawFrontmatterKeys(rawFrontmatter: string, keys: ReadonlySet<string>): string;
     protected renderCodeFence(content: string, lang?: string): string;
     protected renderExamplesSection(ast: Program, renderer: ConventionRenderer, sectionName?: string): string | null;
-    protected renderKnowledgeFields(ast: Program, textSection: string | null, renderer: ConventionRenderer): string | null;
+    protected renderKnowledgeSections(ast: Program, text: string | null, renderer: ConventionRenderer): string[];
     protected resolveSkillDir(defaultSkillBasePath: string, skillName: string, outputDir?: string, options?: FormatOptions): string;
     protected resolveTextValues(ast: Program): Program;
     protected sanitizeResourceFiles(resources: Array<{
@@ -2146,6 +2157,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:546:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:547:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```
