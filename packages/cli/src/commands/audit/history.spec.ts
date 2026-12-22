@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { ReleaseError, PS5006_ROLLBACK_UNAVAILABLE } from '../release/errors.js';
 import type { BlobBatch, readBlobs } from '../release/git.js';
 import { blobReader, headCommit, MAX_BLOB_BYTES, parseHistory } from './history.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -368,6 +369,7 @@ describe('blobReader with Git', () => {
 
   function hashObject(directory: string, content: Buffer): string {
     return execFileSync('git', ['hash-object', '-w', '--stdin'], {
+      ...GIT_SPEC_LIMITS,
       cwd: directory,
       input: content,
       encoding: 'utf-8',
@@ -377,7 +379,7 @@ describe('blobReader with Git', () => {
   async function repository(): Promise<string> {
     const directory = await mkdtemp(join(tmpdir(), 'prs-audit-blobs-'));
     directories.push(directory);
-    execFileSync('git', ['init', '--quiet'], { cwd: directory });
+    execFileSync('git', ['init', '--quiet'], { ...GIT_SPEC_LIMITS, cwd: directory });
     return directory;
   }
 

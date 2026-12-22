@@ -23,6 +23,7 @@ import {
   trackedApprovals,
   writeApprovalRecord,
 } from './records.js';
+import { GIT_SPEC_LIMITS } from '../../__tests__/git-limits.js';
 
 const RECORD: ApprovalRecordV1 = {
   $schema: 'https://getpromptscript.dev/schema/approval-record/v1.json',
@@ -214,12 +215,13 @@ describe('Git path identity', () => {
 
   it('lists the tracked record paths with their blob ids and refuses a project outside Git', async () => {
     const project = await root();
-    execFileSync('git', ['init', '-q'], { cwd: project });
+    execFileSync('git', ['init', '-q'], { ...GIT_SPEC_LIMITS, cwd: project });
     await mkdir(join(project, '.promptscript/approvals/legal'), { recursive: true });
     await writeFile(join(project, '.promptscript/approvals/legal/a.json'), '{}');
     await symlink('a.json', join(project, '.promptscript/approvals/legal/link.json'));
-    execFileSync('git', ['add', '-A'], { cwd: project });
+    execFileSync('git', ['add', '-A'], { ...GIT_SPEC_LIMITS, cwd: project });
     const blob = execFileSync('git', ['hash-object', '.promptscript/approvals/legal/a.json'], {
+      ...GIT_SPEC_LIMITS,
       cwd: project,
       encoding: 'utf-8',
     }).trim();
@@ -242,8 +244,9 @@ describe('Git path identity', () => {
 
   it(`reads every Git path, also past ${MAX_APPROVAL_ENTRIES}`, async () => {
     const project = await root();
-    execFileSync('git', ['init', '-q'], { cwd: project });
+    execFileSync('git', ['init', '-q'], { ...GIT_SPEC_LIMITS, cwd: project });
     const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+      ...GIT_SPEC_LIMITS,
       cwd: project,
       input: '',
       encoding: 'utf-8',
@@ -252,7 +255,11 @@ describe('Git path identity', () => {
       { length: MAX_APPROVAL_ENTRIES + 1 },
       (_, i) => `100644 ${blob}\t.promptscript/approvals/legal/${String(i).padStart(5, '0')}.json\n`
     );
-    execFileSync('git', ['update-index', '--index-info'], { cwd: project, input: lines.join('') });
+    execFileSync('git', ['update-index', '--index-info'], {
+      ...GIT_SPEC_LIMITS,
+      cwd: project,
+      input: lines.join(''),
+    });
 
     const tracked = await trackedApprovals(project);
 
@@ -263,9 +270,13 @@ describe('Git path identity', () => {
     'computes the blob id Git gives a file in a %s repository',
     async (format) => {
       const project = await root();
-      execFileSync('git', ['init', '-q', `--object-format=${format}`], { cwd: project });
+      execFileSync('git', ['init', '-q', `--object-format=${format}`], {
+        ...GIT_SPEC_LIMITS,
+        cwd: project,
+      });
       await writeFile(join(project, 'record.json'), '{\n  "a": "ü"\n}\n');
       const expected = execFileSync('git', ['hash-object', 'record.json'], {
+        ...GIT_SPEC_LIMITS,
         cwd: project,
         encoding: 'utf-8',
       }).trim();
@@ -290,7 +301,7 @@ describe('committedRecords', () => {
         'commit.gpgsign=false',
         ...args,
       ],
-      { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
+      { ...GIT_SPEC_LIMITS, cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }
     );
 
   it('reads the records of one prompt and role as committed, never the disk', async () => {

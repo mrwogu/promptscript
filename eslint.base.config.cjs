@@ -47,6 +47,11 @@ const moduleBoundaryRules = [
     sourceTag: 'scope:telemetry',
     onlyDependOnLibsWithTags: [],
   },
+  // Server is a Node-only leaf with no workspace dependencies
+  {
+    sourceTag: 'scope:server',
+    onlyDependOnLibsWithTags: [],
+  },
   // Runtime is a published leaf with no workspace dependencies
   {
     sourceTag: 'scope:runtime',

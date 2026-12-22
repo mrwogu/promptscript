@@ -54,6 +54,15 @@
       }
     },
     "typecheck": {},
+    "test": {
+      "inputs": [
+        "...",
+        "{workspaceRoot}/docs/**/*",
+        "{workspaceRoot}/schema/**/*",
+        "{workspaceRoot}/conformance/**/*",
+        "{workspaceRoot}/examples/**/*"
+      ]
+    },
     "nx-release-publish": {
       "options": {
         "packageRoot": "dist/{projectRoot}"
