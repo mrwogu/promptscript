@@ -577,8 +577,8 @@ const REVERSING_STOP = new RegExp(
   'iu'
 );
 
-/** A Markdown heading line. It does not continue on the next line. */
-const HEADING_LINE = /^([^\S\n]*#{1,6}[^\S\n][^\n]*\n)/gm;
+/** The start of a Markdown heading line, after its indent. */
+const HEADING_START = /^#{1,6}\s/;
 
 /** The quote markers of a line that continues a quoted line. */
 const QUOTE_WRAP = /(?<=^[^\S\n]*>[^\n]*\n)[^\S\n]*(?:>[^\S\n]?)+/gm;
@@ -587,17 +587,29 @@ const QUOTE_WRAP = /(?<=^[^\S\n]*>[^\n]*\n)[^\S\n]*(?:>[^\S\n]?)+/gm;
 const EMPHASIS = /(?<=\S)[*_]{1,3}|[*_]{1,3}(?=\S)/g;
 
 /**
+ * Puts a blank line after each finished heading line, because a heading does
+ * not continue on the next line.
+ */
+function breakAfterHeadings(text: string): string {
+  const lines = text.split('\n');
+  return lines
+    .map((line, i) =>
+      i < lines.length - 1 && HEADING_START.test(line.trimStart()) ? `${line}\n` : line
+    )
+    .join('\n');
+}
+
+/**
  * Check if a pattern match is preceded by a negation prefix,
  * indicating defensive/legitimate usage rather than an attack.
  */
 function isNegatedMatch(text: string, matchIndex: number): boolean {
   // Look back up to 60 characters for a negation prefix. Markdown is read in a
   // wider window, so that a long line still shows its marker.
-  const window = text
+  const unwrapped = text
     .slice(Math.max(0, matchIndex - 200), matchIndex)
-    .replaceAll(QUOTE_WRAP, '')
-    .replaceAll(HEADING_LINE, '$1\n')
-    .replaceAll(EMPHASIS, '');
+    .replaceAll(QUOTE_WRAP, '');
+  const window = breakAfterHeadings(unwrapped).replaceAll(EMPHASIS, '');
   // One more character in front shows whether the cut went through a word.
   const prefix = ` ${window}`.slice(-61);
   if (REVERSING_VERB.test(prefix) || REVERSING_STOP.test(prefix)) return false;

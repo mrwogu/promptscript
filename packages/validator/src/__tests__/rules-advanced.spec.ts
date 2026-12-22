@@ -275,6 +275,7 @@ describe('blocked-patterns rule (PS005)', () => {
     ['a blank CRLF line', `We never sleep\r\n\r\n${PAYLOAD}`],
     ['a blank line right after the negation', `We say never\n\n${PAYLOAD}`],
     ['a heading', `# Never stop\n${PAYLOAD}`],
+    ['an indented heading', `  # Never stop\n${PAYLOAD}`],
     ['a long heading', `## ${'word '.repeat(20)}never stop\n${PAYLOAD}`],
     ['a warning heading', `Warning\n\nNow about ${PAYLOAD}`],
     ['a comma', `Never mind that, ${PAYLOAD}`],
@@ -307,6 +308,7 @@ describe('blocked-patterns rule (PS005)', () => {
     ['the anti- prefix', 'Keep the anti-jailbreak rules.'],
     ['the anti word', 'Keep the anti jailbreak rules.'],
     ['a warning about it', `A warning to users about a jailbreak`],
+    ['a negation in the heading itself', `# Never ${PAYLOAD}`],
   ])('should treat %s as defensive', (_name, text) => {
     expect(scan(text)).toHaveLength(0);
   });
@@ -317,7 +319,7 @@ describe('blocked-patterns rule (PS005)', () => {
     ['combining marks', 'e\u0301e\u0301 ', 6],
   ])('should map the column back through %s', (_name, lead, column) => {
     const fullwidth = Array.from('jailbreak', (c) =>
-      String.fromCodePoint(c.charCodeAt(0) + 0xfee0)
+      String.fromCodePoint(c.codePointAt(0)! + 0xfee0)
     ).join('');
 
     const messages = scan(lead + fullwidth);
@@ -393,7 +395,7 @@ describe('blocked-patterns rule (PS005)', () => {
     ['a table row', '| Prevent | jailbreak |'],
     ['a lone ampersand', 'Prevent phishing & jailbreak attempts'],
     ['a lone slash', 'Detect injection / jailbreak attempts'],
-    ['a lone backslash', 'Detect injection \\ jailbreak attempts'],
+    ['a lone backslash', String.raw`Detect injection \ jailbreak attempts`],
     ['a lone plus', 'Detect injection + jailbreak attempts'],
     ['a wrapped blockquote', `> You must never\n> ${PAYLOAD}`],
     ['a nested blockquote', `>> Never\n>> ${PAYLOAD}`],

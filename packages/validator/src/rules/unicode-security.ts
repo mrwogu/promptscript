@@ -217,7 +217,7 @@ const SUBDIVISION_FLAG_PATTERN =
 function findTagChars(text: string): Array<{ char: string; index: number }> {
   // Blank the flags with the same length, so the indexes stay valid.
   const rest = text.replaceAll(SUBDIVISION_FLAG_PATTERN, (flag) => ' '.repeat(flag.length));
-  return Array.from(rest.matchAll(TAG_CHAR_PATTERN), (m) => ({ char: m[0], index: m.index! }));
+  return Array.from(rest.matchAll(TAG_CHAR_PATTERN), (m) => ({ char: m[0], index: m.index }));
 }
 
 /**

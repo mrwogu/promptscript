@@ -700,7 +700,7 @@ describe('unicode-security rule (PS014)', () => {
 
     it('should detect invisible tag characters', () => {
       const hidden = Array.from('ignore', (c) =>
-        String.fromCodePoint(0xe0000 + c.charCodeAt(0))
+        String.fromCodePoint(0xe0000 + c.codePointAt(0)!)
       ).join('');
       const ast = createTestProgram({
         blocks: [createTextBlock('@skills', `Summarize the file.${hidden}`)],
@@ -715,7 +715,7 @@ describe('unicode-security rule (PS014)', () => {
     });
 
     const flag = (tags: string): string =>
-      `\u{1F3F4}${Array.from(tags, (c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')}\u{E007F}`;
+      `\u{1F3F4}${Array.from(tags, (c) => String.fromCodePoint(0xe0000 + c.codePointAt(0)!)).join('')}\u{E007F}`;
 
     const check = (text: string): ReturnType<typeof createRuleContext>['messages'] => {
       const ast = createTestProgram({ blocks: [createTextBlock('@skills', text)] });
