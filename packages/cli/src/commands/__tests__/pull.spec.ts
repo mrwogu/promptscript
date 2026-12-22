@@ -63,7 +63,9 @@ vi.mock('../../config/loader.js', () => ({
   loadEffectiveConfig: mockLoadConfig,
 }));
 
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
+  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   createFileSystemRegistry: vi.fn(() => mockRegistry),
   createHttpRegistry: vi.fn(() => mockRegistry),
   createGitRegistry: vi.fn(() => mockRegistry),
@@ -82,7 +84,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 import { pullCommand } from '../pull.js';
-import { ConsoleOutput } from '../../output/console.js';
+import { ConsoleOutput, createSpinner } from '../../output/console.js';
 import { createGitRegistry } from '@promptscript/resolver';
 
 describe('pullCommand', () => {
@@ -281,6 +283,35 @@ describe('pullCommand', () => {
       'utf-8'
     );
     expect(mockSucceed).toHaveBeenCalledWith('Pulled from registry');
+  });
+
+  it.each([
+    ['HTTP', { url: 'https://bot:dummy@registry.example.com' }],
+    ['Git', { git: { url: 'https://bot:dummy@registry.example.com/team/repo.git' } }],
+  ])('should not show the credentials of the %s registry URL', async (kind, registry) => {
+    mockLoadConfig.mockResolvedValue({
+      inherit: '@team/base',
+      registry,
+      targets: [],
+    });
+    mockExists.mockResolvedValue(false);
+    const shown: string[] = [];
+    const spinner = {
+      ...mockSpinner,
+      set text(value: string) {
+        shown.push(value);
+      },
+    };
+    vi.mocked(createSpinner).mockReturnValueOnce(
+      spinner as unknown as ReturnType<typeof createSpinner>
+    );
+
+    await pullCommand({});
+
+    expect(shown).toContainEqual(
+      expect.stringContaining(`Connecting to ${kind} registry: https://registry.example.com`)
+    );
+    expect(shown.join('\n')).not.toMatch(/bot|dummy/);
   });
 
   it('should set exitCode on error', async () => {

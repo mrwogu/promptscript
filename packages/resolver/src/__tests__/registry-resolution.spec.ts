@@ -1261,6 +1261,130 @@ describe('Resolver — registry marker handling', () => {
     expect(identityBlock).toBeDefined();
   });
 
+  it('keeps URL credentials out of provenance and template errors', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-provenance-credentials');
+    const prsFile = await writeProject(
+      tempDir,
+      [
+        '@meta {',
+        '  id: "test-provenance-credentials"',
+        '  syntax: "1.0.0"',
+        '}',
+        '',
+        '@inherit @x/base',
+        '',
+        '@use @x/extra',
+        '@use @x/typed(unknown: "x")',
+      ].join('\n')
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      for (const [name, meta] of [
+        ['base', ''],
+        ['extra', ''],
+        ['typed', '  params: { wanted: string }\n'],
+      ]) {
+        await fs.writeFile(
+          join(targetDir, `${name}.prs`),
+          `@meta {\n  id: "${name}"\n  syntax: "1.0.0"\n${meta}}\n\n@standards {\n  ${name}: ["a"]\n}\n`
+        );
+      }
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: { '@x': 'http://bot:pwsecret@127.0.0.1:7603/org/A.git' },
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-provenance-credentials'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors.length).toBeGreaterThan(0);
+    const messages = result.errors.map((error) => error.message).join('\n');
+    expect(messages).not.toContain('pwsecret');
+    const provenance = JSON.stringify(result.provenance);
+    expect(provenance).toContain('__registry__:http://127.0.0.1:7603/org/A.git');
+    expect(provenance).not.toContain('pwsecret');
+  });
+
+  it('gives no sub-path hint when a sub-path already has nothing to import', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-empty-sub-path');
+    const prsFile = await writeProject(
+      tempDir,
+      '@meta {\n  id: "test-empty-sub-path"\n  syntax: "1.0.0"\n}\n\n@use @acme/empty\n'
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(join(targetDir, 'empty'), { recursive: true });
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-empty-sub-path'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    const messages = result.errors.map((error) => error.message).join('\n');
+    expect(messages).toContain('no .prs file, .md file, or native content');
+    expect(messages).not.toContain('Specify a sub-path');
+  });
+
+  it('keeps URL credentials out of the verbose and debug log', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-log-credentials');
+    const prsFile = await writeProject(
+      tempDir,
+      [
+        '@meta {',
+        '  id: "test-log-credentials"',
+        '  syntax: "1.0.0"',
+        '}',
+        '',
+        '@inherit @x/base',
+        '',
+        '@use @x/extra',
+        '@use @x/extra as again',
+      ].join('\n')
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      for (const name of ['base', 'extra']) {
+        await fs.writeFile(
+          join(targetDir, `${name}.prs`),
+          `@meta {\n  id: "${name}"\n  syntax: "1.0.0"\n}\n`
+        );
+      }
+    });
+    const messages: string[] = [];
+    const log = (message: string): void => {
+      messages.push(message);
+    };
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: { '@x': 'http://bot:pwsecret=, "x@127.0.0.1:7603/org/A.git' },
+      cacheDir: join(testCacheDir, 'regcache-log-credentials'),
+      logger: { verbose: log, debug: log, warn: log },
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors).toEqual([]);
+    expect(messages.join('\n')).toContain('__registry__:http://127.0.0.1:7603/org/A.git');
+    expect(messages.join('\n')).not.toContain('pwsecret');
+  });
+
   it('resolves registry import when .md skill file exists in cloned repo', async () => {
     // Arrange — import @acme/my-skill.md which triggers the isMdPath branch
     const tempDir = join(testCacheDir, 'project-md-registry');

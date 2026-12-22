@@ -45,6 +45,7 @@ export {
   GitRegistry,
   createGitRegistry,
   validateRemoteAccess,
+  warnFallbackUsed,
   isSemverRange,
   versionSatisfiesRange,
   GitCloneError,
@@ -68,6 +69,8 @@ export {
   parseVersionedPath,
   isKnownGitHost,
   getWebUrl,
+  redactUrl,
+  redactRepoUrl,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';
