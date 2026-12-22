@@ -1225,8 +1225,10 @@ own entries are not listed; managed cleanup handles them.
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
 without a marker only the manifest shows that the file is a generated copy.
-PromptScript 1.29.1 and older could list that copy under the target name after a
-second compile. If the bundled skill stays on the old text, delete the
+The manifest can list that copy under the target name instead, for example after
+a second compile with PromptScript 1.29.1 or older, after a compile with
+`--resources skills`, or when the manifest was deleted. Such a copy counts as
+your own skill. If the bundled skill stays on the old text, delete the
 `promptscript` directory in the universal skills directory (by default
 `.agents/skills/promptscript`) and compile once.
 
