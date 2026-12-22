@@ -166,6 +166,9 @@ The `params` field defines parameters for parameterized inheritance:
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
 
+Only the `params` field of `@meta` declares parameters. In any other place
+`{ name: string }` is an ordinary object whose values are type names, at any depth.
+
 ## Syntax Versions
 
 The `syntax` field in `@meta` declares which version of the PromptScript language the file uses. Versions follow semver.
