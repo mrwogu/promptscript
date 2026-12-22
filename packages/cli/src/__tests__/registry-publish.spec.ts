@@ -412,10 +412,22 @@ catalog:
   });
   it('should run every git call with the resolved git command', async () => {
     vi.mocked(getGitCommand).mockReturnValue(GIT_PATH);
+    mockExecFileSync.mockImplementation((_cmd: unknown, args: unknown) => {
+      const [command, argument] = args as string[];
+      if (command === 'rev-parse' && argument === '--show-toplevel') return '/test/registry';
+      return command === 'status' ? 'M registry-manifest.yaml' : '';
+    });
 
     await registryPublishCommand('/test/registry', { force: true }, mockServices);
 
-    expect(mockExecFileSync).toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+    for (const command of ['add', 'commit', 'push']) {
+      expect(mockExecFileSync).toHaveBeenCalledWith(
+        GIT_PATH,
+        expect.arrayContaining([command]),
+        expect.any(Object)
+      );
+    }
     for (const call of mockExecFileSync.mock.calls) {
       expect(call[0]).toBe(GIT_PATH);
     }
