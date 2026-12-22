@@ -14,6 +14,9 @@ import { tmpdir } from 'node:os';
 import { getLatestSyntaxVersion } from '@promptscript/core';
 import { upgradeCommand } from '../upgrade.js';
 
+const ps045Lines = (): unknown[] =>
+  vi.mocked(console.log).mock.calls.filter(([line]) => String(line).includes('PS045'));
+
 describe('upgradeCommand', () => {
   let tmpDir: string;
   let origCwd: string;
@@ -89,8 +92,6 @@ describe('upgradeCommand', () => {
         `@meta {\n  id: "test"\n  syntax: "${version}"\n}\n`
       );
     };
-    const notes = (): unknown[] =>
-      vi.mocked(console.log).mock.calls.filter(([line]) => String(line).includes('PS045'));
 
     it('should name PS045 once when files cross 1.6.0', async () => {
       writePrs('a.prs', '1.5.0');
@@ -98,7 +99,7 @@ describe('upgradeCommand', () => {
 
       await upgradeCommand({ dryRun: false });
 
-      expect(notes()).toEqual([
+      expect(ps045Lines()).toEqual([
         ['From 1.6.0, PS045 warns about {{name}} left in text. Run `prs validate` to see where.'],
       ]);
     });
@@ -108,7 +109,7 @@ describe('upgradeCommand', () => {
 
       await upgradeCommand({ dryRun: true });
 
-      expect(notes()).toHaveLength(1);
+      expect(ps045Lines()).toHaveLength(1);
     });
 
     it('should not name PS045 when no file crosses 1.6.0', async () => {
@@ -116,7 +117,7 @@ describe('upgradeCommand', () => {
 
       await upgradeCommand({ dryRun: false });
 
-      expect(notes()).toHaveLength(0);
+      expect(ps045Lines()).toHaveLength(0);
     });
   });
 

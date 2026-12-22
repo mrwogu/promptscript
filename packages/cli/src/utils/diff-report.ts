@@ -159,17 +159,29 @@ function parseMarkerMetadata(content: string): MarkerMetadata {
   return {};
 }
 
-/** The stamp of the first full marker line. Every other character of the line must stay. */
-const HEADER_MARKER_STAMP =
-  /^(<!-- PromptScript |# promptscript-generated: )(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z|static)(?= \| source: .* \| target: )/m;
+/** The first full marker line, with its stamp as the second group. */
+const HEADER_MARKER =
+  /^(<!-- PromptScript |# promptscript-generated: )([^ \n]+)(?= \| source: [^|\n]* \| target: )/m;
+
+/** A stamp as `markerStamp` writes it. */
+function isMarkerStamp(stamp: string): boolean {
+  if (stamp === 'static') return true;
+  const time = Date.parse(stamp);
+  return !Number.isNaN(time) && new Date(time).toISOString() === stamp;
+}
+
+function removeHeaderStamp(content: string): string {
+  return content.replace(HEADER_MARKER, (match: string, prefix: string, stamp: string) =>
+    isMarkerStamp(stamp) ? prefix : match
+  );
+}
 
 /**
  * Whether two contents differ in more than the stamp of the header marker. `stripMarkers` hides
  * anything that looks like a marker, so a CI gate cannot rely on it alone.
  */
 function differsBeyondStamp(existing: string, planned: string): boolean {
-  const normalize = (content: string): string => content.replace(HEADER_MARKER_STAMP, '$1');
-  return normalize(existing) !== normalize(planned);
+  return removeHeaderStamp(existing) !== removeHeaderStamp(planned);
 }
 
 function canonicalContent(content: string): string {

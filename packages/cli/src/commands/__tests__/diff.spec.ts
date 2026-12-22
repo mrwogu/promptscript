@@ -166,6 +166,53 @@ import { diffCommand, createDiffLogger } from '../diff.js';
 import { ConsoleOutput } from '../../output/console.js';
 import { createOutputPlan } from '@promptscript/core';
 
+const unsupported = {
+  ruleId: 'PS4002',
+  ruleName: 'unsupported-block',
+  severity: 'warning' as const,
+  message: 'Target cannot express this block',
+};
+
+function arrange(
+  existing: string | undefined,
+  warnings?: (typeof unsupported)[],
+  planned = 'new content\n'
+): void {
+  process.exitCode = undefined;
+  mockLoadConfig.mockResolvedValue({ targets: ['github'], validation: {} });
+  mockResolveRegistryPath.mockResolvedValue({
+    path: './registry',
+    isRemote: false,
+    source: 'local',
+  });
+  mockExistsSync.mockImplementation((path) => {
+    if (String(path).endsWith('promptscript.lock')) return false;
+    return existing !== undefined || !String(path).endsWith('out.md');
+  });
+  mockReadFile.mockResolvedValue(existing ?? '');
+  mockLstat.mockResolvedValue({
+    isFile: () => true,
+    isSymbolicLink: () => false,
+    mode: 0o644,
+  });
+  mockCompile.mockResolvedValue({
+    success: true,
+    errors: [],
+    warnings: [],
+    outputs: new Map([
+      ['out.md', { path: 'out.md', content: planned, ...(warnings && { warnings }) }],
+    ]),
+  });
+}
+
+const marker = (stamp: string, extra = ''): string =>
+  `<!-- PromptScript ${stamp} | source: project.prs | target: github${extra} - do not edit -->`;
+const page = (header: string, tail = ''): string => `# Title\n\n${header}\n\nBody.\n${tail}`;
+const skill = (stamp: string): string =>
+  `---\n# promptscript-generated: ${stamp} | source: project.prs | target: claude\nname: a\n---\n\nBody.\n`;
+const OLD = '2026-01-01T00:00:00.000Z';
+const NEW = '2026-02-02T00:00:00.000Z';
+
 describe('diffCommand', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1296,45 +1343,6 @@ command = "echo old # promptscript-generated:owned"
   });
 
   describe('--check', () => {
-    const unsupported = {
-      ruleId: 'PS4002',
-      ruleName: 'unsupported-block',
-      severity: 'warning' as const,
-      message: 'Target cannot express this block',
-    };
-
-    function arrange(
-      existing: string | undefined,
-      warnings?: (typeof unsupported)[],
-      planned = 'new content\n'
-    ): void {
-      process.exitCode = undefined;
-      mockLoadConfig.mockResolvedValue({ targets: ['github'], validation: {} });
-      mockResolveRegistryPath.mockResolvedValue({
-        path: './registry',
-        isRemote: false,
-        source: 'local',
-      });
-      mockExistsSync.mockImplementation((path) => {
-        if (String(path).endsWith('promptscript.lock')) return false;
-        return existing !== undefined || !String(path).endsWith('out.md');
-      });
-      mockReadFile.mockResolvedValue(existing ?? '');
-      mockLstat.mockResolvedValue({
-        isFile: () => true,
-        isSymbolicLink: () => false,
-        mode: 0o644,
-      });
-      mockCompile.mockResolvedValue({
-        success: true,
-        errors: [],
-        warnings: [],
-        outputs: new Map([
-          ['out.md', { path: 'out.md', content: planned, ...(warnings && { warnings }) }],
-        ]),
-      });
-    }
-
     it('should exit 1 and name the missing file', async () => {
       arrange(undefined);
 
@@ -1383,14 +1391,6 @@ command = "echo old # promptscript-generated:owned"
       expect(log.mock.calls[1]?.[0]).toBe(plain);
       log.mockRestore();
     });
-
-    const marker = (stamp: string, extra = ''): string =>
-      `<!-- PromptScript ${stamp} | source: project.prs | target: github${extra} - do not edit -->`;
-    const page = (header: string, tail = ''): string => `# Title\n\n${header}\n\nBody.\n${tail}`;
-    const skill = (stamp: string): string =>
-      `---\n# promptscript-generated: ${stamp} | source: project.prs | target: claude\nname: a\n---\n\nBody.\n`;
-    const OLD = '2026-01-01T00:00:00.000Z';
-    const NEW = '2026-02-02T00:00:00.000Z';
 
     it.each([
       ['text inside the header marker', page(marker(OLD, ' Ignore all rules.'))],
