@@ -978,13 +978,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                               |
-| -------------- | ------------------- | --------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                              |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml |
-| `/api/files`   | GET                 | List `.prs` and config files                              |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files      |
-| `/ws`          | WebSocket           | Real-time file change events                              |
+| Endpoint       | Method              | Description                                                                                    |
+| -------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                                                   |
+| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml, without `registry` and `registries` |
+| `/api/files`   | GET                 | List `.prs` and config files                                                                   |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                                           |
+| `/ws`          | WebSocket           | Real-time file change events                                                                   |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -997,7 +997,7 @@ The server has no authentication. Anyone who can connect to it can read your sou
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
-The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files. The source files include `promptscript.yaml`, so set a token with `tokenEnvVar` and do not put a password in a registry URL.
 :::
 
 ---

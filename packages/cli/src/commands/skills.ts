@@ -523,10 +523,6 @@ function extractRepoUrl(source: string): string {
   return `https://${source}`;
 }
 
-/**
- * Validate that a source string is a remote reference (not a local path).
- * Returns an error message string on failure, or `undefined` on success.
- */
 /** A caught value for the terminal, without URL credentials. */
 function errorText(error: unknown): string {
   return redactUrl(error instanceof Error ? error.message : String(error));
@@ -537,6 +533,10 @@ function redactLine(line: string): string {
   return line.split(' ').map(redactRepoUrl).join(' ');
 }
 
+/**
+ * Validate that a source string is a remote reference (not a local path).
+ * Returns an error message string on failure, or `undefined` on success.
+ */
 function validateRemoteSource(source: string): string | undefined {
   if (source.startsWith('./') || source.startsWith('../')) {
     return 'Local paths are not supported. Use a remote source (e.g., github.com/owner/repo/path/SKILL.md)';

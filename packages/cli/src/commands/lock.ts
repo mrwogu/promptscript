@@ -17,7 +17,6 @@ import {
   versionSatisfiesRange,
   type GitAuthOptions,
   redactRepoUrl,
-  redactUrl,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
 import { generateLockfileReferences } from './lock-references.js';
@@ -221,7 +220,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (options.dryRun) {
       spinner.succeed('Dry run — lockfile not written');
       ConsoleOutput.newline();
-      console.log(redactUrl(stringifyYaml(printableLockfile(lockfile))));
+      console.log(stringifyYaml(printableLockfile(lockfile)));
       return;
     }
 

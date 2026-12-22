@@ -101,6 +101,7 @@ vi.mock('../../utils/registry-resolver.js', () => ({
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  cacheIdentity: (await importOriginal<typeof import('@promptscript/resolver')>()).cacheIdentity,
   createGitRegistry: vi.fn((options: unknown) => {
     mockCreateRegistryOptions(options);
     return { resolveVersion: mockResolveVersion, getCommitHash: mockGetCommitHash };
@@ -1029,6 +1030,31 @@ describe('lockCommand', () => {
     logSpy.mockRestore();
     expect(printed).toContain('http://127.0.0.1:7603/org/skills');
     expect(printed).not.toContain('pwsecret');
+  });
+
+  it('keeps the SSH user in the lockfile that --dry-run prints', async () => {
+    const repository = 'ssh://git@host.example:2222/org/skills';
+    const pin = {
+      version: 'latest',
+      commit: 'b'.repeat(40),
+      integrity: `sha256-${'a'.repeat(64)}`,
+    };
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@company': 'github.com/company/base' },
+    });
+    mockExistsSync.mockReturnValue(true);
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({ version: 1, dependencies: { [repository]: { ...pin, source: 'md' } } })
+    );
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await lockCommand({ dryRun: true });
+
+    const printed = String(logSpy.mock.calls[0]?.[0]);
+    logSpy.mockRestore();
+    expect(printed).toContain(repository);
   });
 
   it('redacts the structure of the lockfile that --dry-run prints', async () => {

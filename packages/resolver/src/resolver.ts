@@ -89,7 +89,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
-import { redactRepoUrl, redactUrl } from './git-url-utils.js';
+import { redactRepoUrl } from './git-url-utils.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -330,11 +330,14 @@ function addParsedSkillMetadata(
   }
 }
 
-/** An import reference for a message: a registry marker starts with its URL. */
+/**
+ * An import reference for a message: a registry marker starts with its URL.
+ * Any other reference is a local path and stays as it is.
+ */
 function redactRef(ref: string): string {
   return ref.startsWith(REGISTRY_MARKER_PREFIX)
     ? REGISTRY_MARKER_PREFIX + redactRepoUrl(ref.slice(REGISTRY_MARKER_PREFIX.length))
-    : redactUrl(ref);
+    : ref;
 }
 
 /**
