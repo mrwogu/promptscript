@@ -134,6 +134,22 @@ async function compareOutput(
 }
 
 /**
+ * Fail the check for files that `prs diff` and `prs compile` treat as unchanged. Written to
+ * stderr, so the JSON report on stdout stays as it is.
+ */
+function reportMarkerDrift(paths: Set<string>): void {
+  if (paths.size === 0) return;
+  for (const path of paths) {
+    ConsoleOutput.error(`marker differs: ${path}`);
+  }
+  ConsoleOutput.error(
+    `${paths.size} file(s) differ in the marker or in marker-like text. prs compile keeps them: ` +
+      'delete the text or the file, then run prs compile.'
+  );
+  process.exitCode = 1;
+}
+
+/**
  * Show diff between current output files and what would be generated.
  */
 export async function diffCommand(options: DiffOptions): Promise<void> {
@@ -302,6 +318,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     });
 
     const check = options.check === true;
+    const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
         projectRoot,
@@ -319,12 +336,15 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        onMarkerDrift: (path) => markerDrift.add(path),
       });
 
     if (isJsonFormat) {
       const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
-      if (check && getOutdatedChanges(report).length > 0) process.exitCode = 1;
+      if (!check) return;
+      if (getOutdatedChanges(report).length > 0) process.exitCode = 1;
+      reportMarkerDrift(markerDrift);
       return;
     }
 
@@ -345,7 +365,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     const outdated = check ? getOutdatedChanges(await buildReport()) : [];
 
-    if (!hasDiff && outdated.length === 0) {
+    if (!hasDiff && outdated.length === 0 && markerDrift.size === 0) {
       pager.write('');
       pager.write(chalk.green('  ✓ All files are up to date'));
     }
@@ -363,6 +383,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       );
       process.exitCode = 1;
     }
+    if (check) reportMarkerDrift(markerDrift);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (isJsonFormat) {

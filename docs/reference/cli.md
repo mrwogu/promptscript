@@ -840,8 +840,14 @@ With `--check` the command also exits 1 when a generated file is out of date: a 
 differs (content or mode), should be removed, or is in the way and is not managed by PromptScript.
 `unsupported` entries do not count, because a compile does not clear them. The text output then lists
 each file as `kind: path`. The JSON document is the same as without `--check`, only the exit code
-differs. `--check` ignores generation markers, like the rest of `prs diff`. `prs compile --check`
-compares the bytes when `output.header` is `static` or `none`, and also checks `output.manifest`.
+differs.
+
+`--check` ignores only the time in the generation marker. It compares every other byte, so it also
+fails for a changed marker source or target and for text that only looks like a marker. `prs diff`
+without `--check` and `prs compile` treat such a file as unchanged. The command names it as
+`marker differs: path` on stderr, also with `--format json`. Delete the extra text or the file, then
+run `prs compile`. `prs compile --check` ignores marker-like text when `output.markers` is
+`timestamp`, compares the bytes when it is `static` or `none`, and also checks `output.manifest`.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier

@@ -95,6 +95,8 @@ export interface BuildCompilationDiffOptions {
   includeContent?: boolean;
   /** Directories of omitted outputs, from the compiler plan, so removed files are reported */
   omittedDirectories?: readonly OmittedManagedDirectory[];
+  /** Called for an unchanged file that differs in its marker or in marker-like text */
+  onMarkerDrift?: (path: string) => void;
 }
 
 interface MarkerMetadata {
@@ -155,6 +157,19 @@ function parseMarkerMetadata(content: string): MarkerMetadata {
     }
   }
   return {};
+}
+
+/** The stamp of the first full marker line. Every other character of the line must stay. */
+const HEADER_MARKER_STAMP =
+  /^(<!-- PromptScript |# promptscript-generated: )(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z|static)(?= \| source: .* \| target: )/m;
+
+/**
+ * Whether two contents differ in more than the stamp of the header marker. `stripMarkers` hides
+ * anything that looks like a marker, so a CI gate cannot rely on it alone.
+ */
+function differsBeyondStamp(existing: string, planned: string): boolean {
+  const normalize = (content: string): string => content.replace(HEADER_MARKER_STAMP, '$1');
+  return normalize(existing) !== normalize(planned);
 }
 
 function canonicalContent(content: string): string {
@@ -480,6 +495,9 @@ export async function buildCompilationDiff(
         canonicalContent(existingContent) === canonicalContent(planned.content);
       if (contentMatches && !modeChanged) {
         unchanged++;
+        if (differsBeyondStamp(existingContent ?? '', planned.content)) {
+          options.onMarkerDrift?.(path);
+        }
       } else if (existingContent !== undefined) {
         const owned = planned.safelyWritable || (contentMatches && modeChanged);
         changes.push({
