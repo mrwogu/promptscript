@@ -109,7 +109,6 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
     .hasLockfileCredentials,
   restoreLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
     .restoreLockfileCredentials,
-  cacheIdentity: (await importOriginal<typeof import('@promptscript/resolver')>()).cacheIdentity,
   createGitRegistry: vi.fn((options: unknown) => {
     mockCreateRegistryOptions(options);
     return { resolveVersion: mockResolveVersion, getCommitHash: mockGetCommitHash };

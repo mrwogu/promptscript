@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { isValidLockfile, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
+import type { NativeSkillOptions } from '@promptscript/resolver';
 import { openLockfile } from './lock-credentials.js';
 import { parse as parseYaml } from 'yaml';
 import { CONFIG_FILES } from '../config/loader.js';
@@ -11,11 +12,14 @@ import { CONFIG_FILES } from '../config/loader.js';
  * Default (undefined/true) is '.agents', false disables it, a string is a custom path.
  */
 export function resolveUniversalDir(
-  universalDir: string | boolean | undefined
-): { universalDir: string } | undefined {
+  universalDir: string | boolean | undefined,
+  isGeneratedCopy?: NativeSkillOptions['isGeneratedCopy']
+): NativeSkillOptions | undefined {
   if (universalDir === false) return undefined;
-  if (typeof universalDir === 'string') return { universalDir };
-  return { universalDir: '.agents' };
+  return {
+    universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
+    ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
+  };
 }
 
 /** Reference roots of a Git registry checkout, keyed by its repository URL. */
