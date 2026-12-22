@@ -1235,11 +1235,12 @@ written, and resource-only runs skip managed cleanup.
 - `none` writes no marker. PromptScript then knows its files from the manifest,
   so `none` turns `manifest` on. `header` needs a marker, so it is not added.
 
-The `source` in the marker is the entry path relative to the current directory.
-For an entry outside it, the path is relative to the project root, or only the
-file name.
+The `source` in the marker is the entry path relative to the project root, with
+`/` on every OS. For an entry outside the project root, it is only the file
+name.
 
-With `static` or `none`, a file whose content differs only in the marker is
+With `timestamp`, a file that differs only in the generation time is left as it
+is. With `static` or `none`, a file whose content differs only in the marker is
 rewritten, so switching from `timestamp` replaces the old timestamps once.
 Skill resource files (everything next to a generated `SKILL.md`, like
 templates, references and scripts) never get a marker.
@@ -1253,6 +1254,16 @@ with a warning. `--target` and `--build` runs only touch entries of their own
 target and build. Commit the manifest when CI runs `prs compile --check`, so
 the check also finds stale files. Hook files that PromptScript merges with your
 own entries are not listed; managed cleanup handles them.
+
+The manifest also tells the bundled `promptscript` skill apart from a skill of
+your own. A target such as `codex` writes it into the universal directory, and
+without a marker only the manifest shows that the file is a generated copy.
+The manifest can list that copy under the target name instead, for example after
+a second compile with PromptScript 1.29.1 or older, after a compile with
+`--resources skills`, or when the manifest was deleted. Such a copy counts as
+your own skill. If the bundled skill stays on the old text, delete the
+`promptscript` directory in the universal skills directory (by default
+`.agents/skills/promptscript`) and compile once.
 
 ### formatting
 

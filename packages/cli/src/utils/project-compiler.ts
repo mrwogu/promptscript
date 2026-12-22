@@ -25,6 +25,8 @@ export interface ProjectCompilerOptions {
   prettier?: NonNullable<CompilerOptions['prettier']>;
   /** Content of the bundled language skill */
   skillContent?: string;
+  /** Recognizes copies of the bundled skill without a marker */
+  isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
 }
 
 /**
@@ -52,7 +54,7 @@ export function createProjectCompiler(
       lockfile: options.lockfile,
       registries: config.registries,
       skillTargets: config.skillTargets,
-      skills: resolveUniversalDir(config.universalDir),
+      skills: resolveUniversalDir(config.universalDir, options.isGeneratedCopy),
     },
     validator: options.validator ?? config.validation,
     formatters: options.formatters,
