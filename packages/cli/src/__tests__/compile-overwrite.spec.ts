@@ -11,6 +11,7 @@ const {
   mockMkdir,
   mockReadFile,
   mockExistsSync,
+  mockLstatSync,
   mockIsTTY,
   mockCreateHookOutputSafely,
   mockRewriteHookOutputIfUnchanged,
@@ -26,6 +27,7 @@ const {
   const mockMkdir = vi.fn();
   const mockReadFile = vi.fn();
   const mockExistsSync = vi.fn();
+  const mockLstatSync = vi.fn();
   const mockIsTTY = vi.fn();
   const mockCreateHookOutputSafely = vi.fn();
   const mockRewriteHookOutputIfUnchanged = vi.fn();
@@ -46,6 +48,7 @@ const {
     mockMkdir,
     mockReadFile,
     mockExistsSync,
+    mockLstatSync,
     mockIsTTY,
     mockCreateHookOutputSafely,
     mockRewriteHookOutputIfUnchanged,
@@ -132,6 +135,7 @@ vi.mock('node:fs', async (importOriginal) => {
     existsSync: (path: string) =>
       path.endsWith('promptscript.lock') ? false : mockExistsSync(path),
     readFileSync: vi.fn().mockReturnValue(''),
+    lstatSync: mockLstatSync.mockImplementation(actual.lstatSync),
   };
 });
 
@@ -484,34 +488,48 @@ describe('compile command - overwrite protection', () => {
       );
     });
 
-    it('should report a guarded mode update failure for unchanged output', async () => {
-      const outputs = new Map([
-        [
-          'script.sh',
-          {
-            ...createMockOutput('script.sh', 'same content'),
-            mode: 0o755,
-          },
-        ],
-      ]);
-      mockCompile.mockResolvedValue({
-        success: true,
-        outputs,
-        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
-        warnings: [],
-        errors: [],
-      });
-      mockExistsSync.mockReturnValue(true);
-      mockReadFile.mockResolvedValue('same content');
-      mockRewriteHookOutputIfUnchanged.mockResolvedValueOnce(false);
+    // Windows has no executable bit, so compile never updates the mode there.
+    it.skipIf(process.platform === 'win32')(
+      'should report a guarded mode update failure for unchanged output',
+      async () => {
+        const outputs = new Map([
+          [
+            'script.sh',
+            {
+              ...createMockOutput('script.sh', 'same content'),
+              mode: 0o755,
+            },
+          ],
+        ]);
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs,
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('same content');
+        const realLstat = mockLstatSync.getMockImplementation()!;
+        mockLstatSync.mockImplementation((path: string, options?: object) =>
+          // Only the mode check asks for a missing file without an error.
+          options && path.endsWith('script.sh')
+            ? { isFile: () => true, isSymbolicLink: () => false, mode: 0o100644 }
+            : realLstat(path, options)
+        );
+        mockRewriteHookOutputIfUnchanged.mockResolvedValueOnce(false);
 
-      await compileCommand({}, mockServices);
+        await compileCommand({}, mockServices);
 
-      expect(process.exitCode).toBe(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('changed or became unsafe while PromptScript was updating its mode')
-      );
-    });
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(
+            'changed or became unsafe while PromptScript was updating its mode'
+          )
+        );
+        mockLstatSync.mockImplementation(realLstat);
+      }
+    );
 
     it('should overwrite a fully owned generated hook file', async () => {
       const path = '.github/hooks/promptscript.json';
