@@ -8,7 +8,7 @@ import {
   type Value,
 } from '@promptscript/core';
 import { isMap, parseDocument } from 'yaml';
-import { isSkillIncluded } from './base-formatter.js';
+import { isSafeFileName, isSkillIncluded } from './base-formatter.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -26,6 +26,11 @@ type ContractKey = (typeof CONTRACT_KEYS)[number];
  * They drop the contract even for a skill that comes from a SKILL.md file.
  */
 const FRONTMATTER_FILTERING_TARGETS: ReadonlySet<string> = new Set(['factory']);
+
+/** GitHub writes every skill name. Other targets skip unsafe ones. */
+function writesSkillName(target: string, name: string): boolean {
+  return target === 'github' || isSafeFileName(name);
+}
 
 function isRecord(value: Value | undefined): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -116,7 +121,8 @@ export function getSkillContractWarnings(
   const warnings: FormatterWarning[] = [];
 
   for (const [name, skill] of Object.entries(skills.entries)) {
-    if (name.startsWith('__') || !isRecord(skill) || !isSkillIncluded(name, options)) continue;
+    if (name.startsWith('__') || !isRecord(skill)) continue;
+    if (!writesSkillName(target, name) || !isSkillIncluded(name, options)) continue;
 
     const declared = CONTRACT_KEYS.filter((key) => hasFields(skill[key]));
     const rawFrontmatter = skill['__rawFrontmatter'];

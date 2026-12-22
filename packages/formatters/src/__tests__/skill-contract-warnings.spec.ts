@@ -15,6 +15,7 @@ const loc: SourceLocation = { file: 'contracts.prs', line: 1, column: 1 };
 const FILE_MARKER = 'contract-probe-from-skill-file';
 const INLINE_MARKER = 'contract-probe-inline';
 const PRS_MARKER = 'contract-probe-from-prs';
+const LEAD_MARKER = 'contract-probe-leading-slash';
 
 const RAW_FRONTMATTER = [
   'name: from-file',
@@ -64,6 +65,12 @@ const PRS_CONTRACT_SKILL: Value = {
   content: 'skill-body-prs-contract',
   outputs: { report: { description: PRS_MARKER, type: 'string' } },
   __rawFrontmatter: 'name: prs-contract',
+};
+
+const LEAD_SKILL: Value = {
+  description: 'Skill whose name starts with a slash',
+  content: 'skill-body-lead',
+  inputs: { query: { description: LEAD_MARKER, type: 'string' } },
 };
 
 const INLINE_SKILL: Value = {
@@ -244,6 +251,33 @@ describe('skill contract warnings', () => {
     ]);
   });
 
+  it.each(['bad/../name', 'unsafe/x', '/lead'])(
+    'stays quiet for the unsafe name %s that claude does not write',
+    (name) => {
+      // Arrange
+      const ast = createProgram({ [name]: INLINE_SKILL });
+
+      // Act
+      const warnings = getSkillContractWarnings(ast, 'claude', undefined);
+
+      // Assert
+      expect(warnings).toEqual([]);
+    }
+  );
+
+  it('warns for an unsafe name that github still writes', () => {
+    // Arrange
+    const ast = createProgram({ '/lead': INLINE_SKILL });
+
+    // Act
+    const warnings = getSkillContractWarnings(ast, 'github', undefined);
+
+    // Assert
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      'Target "github" does not write inputs of skill "/lead" to its skill file and will omit the contract.',
+    ]);
+  });
+
   it('ignores skills without a contract', () => {
     // Arrange
     const ast = createProgram({
@@ -353,6 +387,7 @@ describe('skill contract warnings', () => {
           'from-file': FROM_FILE_SKILL,
           'prs-contract': PRS_CONTRACT_SKILL,
           inline: INLINE_SKILL,
+          '/lead': LEAD_SKILL,
         });
         const targetConfig = includeSkills === undefined ? undefined : { includeSkills };
 
@@ -366,6 +401,7 @@ describe('skill contract warnings', () => {
           { skill: 'from-file', body: 'skill-body-from-file', marker: FILE_MARKER },
           { skill: 'prs-contract', body: 'skill-body-prs-contract', marker: PRS_MARKER },
           { skill: 'inline', body: 'skill-body-inline', marker: INLINE_MARKER },
+          { skill: '/lead', body: 'skill-body-lead', marker: LEAD_MARKER },
         ];
         for (const { skill, body, marker } of cases) {
           const label = `${target} ${version} skill "${skill}"`;
