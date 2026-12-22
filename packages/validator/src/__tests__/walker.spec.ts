@@ -12,7 +12,6 @@ import {
 } from '@promptscript/core';
 import { createTestProgram } from './object-block-helper.js';
 import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
-import { Validator } from '../validator.js';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
@@ -1037,57 +1036,5 @@ describe('walkText on text content nodes', () => {
     } as unknown as BlockContent;
 
     expect(visit(content)).toEqual([['intro', 1]]);
-  });
-});
-
-describe('walkText location files', () => {
-  const blockLoc: SourceLocation = { file: 'test.prs', line: 7, column: 1 };
-  const file = '/home/u/.promptscript/cache/git/db3defda18fafc0c197740438051c690d98b551a/SKILL.md';
-  const programWith = (path: string): Program =>
-    createTestProgram({
-      blocks: [
-        {
-          type: 'Block',
-          name: 'standards',
-          loc: blockLoc,
-          content: { type: 'TextContent', value: 'text', loc: blockLoc },
-        },
-        {
-          type: 'Block',
-          name: 'context',
-          loc: blockLoc,
-          content: {
-            type: 'ObjectContent',
-            loc: blockLoc,
-            properties: {
-              a: { type: 'TextContent', value: 'skill', loc: { file: path, line: 3, column: 1 } },
-            },
-          },
-        },
-      ],
-    });
-
-  it.each([
-    [false, ['text', 'skill']],
-    [true, ['text', 'skill', file]],
-  ])('should visit them only on request (%s)', (includeLocationFiles, expected) => {
-    const visited: string[] = [];
-
-    walkText(programWith(file), (text) => visited.push(text), { includeLocationFiles });
-
-    expect(visited).toEqual(expected);
-  });
-
-  it.each([
-    ['a registry cache path', file],
-    [
-      'a deep directory',
-      '/home/user/ProjectsForTheEnterpriseOrganizationWorkspace2024/AnotherVeryLongDirectoryNameHereToo/SKILL.md',
-    ],
-  ])('should give no finding for %s', (_name, path) => {
-    const result = new Validator().validate(programWith(path));
-
-    expect(result.all.map((message) => message.ruleId)).not.toContain('PS012');
-    expect(result.all.filter((message) => message.message.includes(path))).toEqual([]);
   });
 });

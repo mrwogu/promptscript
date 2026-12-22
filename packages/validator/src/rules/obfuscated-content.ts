@@ -667,7 +667,7 @@ export const obfuscatedContent: ValidationRule = {
   validate: (ctx) => {
     walkText(
       ctx.ast,
-      (text, loc, isLocationFile) => {
+      (text, loc) => {
         // Run the sanitization pipeline
         const encodedMatches = detectAndDecodeEncodings(text);
 
@@ -685,8 +685,7 @@ export const obfuscatedContent: ValidationRule = {
         // Skipped for imported (registry cache / vendored) content: a project
         // cannot fix a heuristic hit in someone else's skill, and --strict
         // would turn it into a hard failure.
-        // A long file path reads as Base64, so location files are only decoded.
-        if (isLocationFile || isExternalLocation(loc, ctx.config)) {
+        if (isExternalLocation(loc, ctx.config)) {
           return;
         }
 
@@ -710,7 +709,7 @@ export const obfuscatedContent: ValidationRule = {
           });
         }
       },
-      { skipSkillResources: true, includeLocationFiles: true }
+      { skipSkillResources: true }
     );
   },
 };

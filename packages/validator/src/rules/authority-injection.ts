@@ -648,7 +648,7 @@ export const authorityInjection: ValidationRule = {
           }
         }
       },
-      { skipSkillResources: true, includeLocationFiles: true }
+      { skipSkillResources: true }
     );
   },
 };

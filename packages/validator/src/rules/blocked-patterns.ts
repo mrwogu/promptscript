@@ -576,7 +576,7 @@ export const blockedPatterns: ValidationRule = {
           }
         }
       },
-      { skipSkillResources: true, includeLocationFiles: true }
+      { skipSkillResources: true }
     );
   },
 };

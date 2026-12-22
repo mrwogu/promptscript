@@ -304,7 +304,7 @@ export type SupportedLanguage = 'en' | 'pl' | 'es' | 'de' | 'fr' | 'pt' | 'ru' |
 export const suspiciousUrls: ValidationRule;
 
 // @public
-type TextCallback = (text: string, loc: SourceLocation, isLocationFile?: boolean) => void;
+type TextCallback = (text: string, loc: SourceLocation) => void;
 
 // @public
 export const unicodeSecurity: ValidationRule;
@@ -415,7 +415,6 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
 // @internal
 export interface WalkTextOptions {
     excludeProperties?: string[];
-    includeLocationFiles?: boolean;
     skipSkillResources?: boolean;
 }
 
