@@ -181,15 +181,20 @@ export abstract class BaseFormatter implements Formatter {
       content.type === 'ObjectContent' || content.type === 'MixedContent'
         ? (content.listItems ?? [])
         : [];
-    const items = listItems.map((item) => this.standardsExtractor.stringify(item));
-    this.appendGenericStandardItems(items, this.getProps(content), new Set());
+    // The parser keeps dash list entries under `items`; they need no label.
+    const props = this.getProps(content);
+    const field = props['items'];
+    const entries = Array.isArray(field) ? [...listItems, ...field] : listItems;
+    const items = entries.map((item) => this.standardsExtractor.stringify(item));
+    const knownKeys = new Set(Array.isArray(field) ? ['items'] : []);
+    this.appendGenericStandardItems(items, props, knownKeys);
     if (items.length === 0) return null;
     const titled = textSection !== null && resolveSourceSectionTitle(ast, 'knowledge');
     return { title: titled ? undefined : resolveSectionTitle(ast, 'knowledge'), items };
   }
 
   /**
-   * {@link knowledgeFields} rendered with the target's convention.
+   * The `knowledgeFields` result, rendered with the target's convention.
    */
   protected renderKnowledgeFields(
     ast: Program,

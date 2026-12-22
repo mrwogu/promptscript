@@ -76,6 +76,20 @@ describe('@knowledge fields', () => {
     }
   );
 
+  it('lists dash entries without a label', () => {
+    const dashed = program({
+      type: 'ObjectContent',
+      properties: { items: ['FIRST_MARKER', 'SECOND_MARKER'] },
+      loc,
+    });
+
+    const output = render('claude', dashed, {});
+
+    expect(output).toContain('- FIRST_MARKER');
+    expect(output).toContain('- SECOND_MARKER');
+    expect(output).not.toContain('Items:');
+  });
+
   it('factory split rules put them in the knowledge rule', () => {
     const output = render('factory', fieldsOnly, {
       version: 'full',

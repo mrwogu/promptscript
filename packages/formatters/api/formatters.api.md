@@ -213,6 +213,10 @@ export abstract class BaseFormatter implements Formatter {
     protected isSafeAgentName(name: string): boolean;
     protected isSafeName(name: string): boolean;
     protected isSafeSkillName(name: string): boolean;
+    protected knowledgeFields(ast: Program, textSection: string | null): {
+        title?: string;
+        items: string[];
+    } | null;
     protected mergeRequiredSkillFrontmatter(rawFrontmatter: string, name: string, description: string): string;
     // (undocumented)
     abstract readonly name: string;
@@ -226,6 +230,7 @@ export abstract class BaseFormatter implements Formatter {
     protected removeRawFrontmatterKeys(rawFrontmatter: string, keys: ReadonlySet<string>): string;
     protected renderCodeFence(content: string, lang?: string): string;
     protected renderExamplesSection(ast: Program, renderer: ConventionRenderer, sectionName?: string): string | null;
+    protected renderKnowledgeFields(ast: Program, textSection: string | null, renderer: ConventionRenderer): string | null;
     protected resolveSkillDir(defaultSkillBasePath: string, skillName: string, outputDir?: string, options?: FormatOptions): string;
     protected resolveTextValues(ast: Program): Program;
     protected sanitizeResourceFiles(resources: Array<{
