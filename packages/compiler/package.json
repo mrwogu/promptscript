@@ -45,8 +45,8 @@
     "@promptscript/formatters": "workspace:*",
     "@promptscript/resolver": "workspace:*",
     "@promptscript/validator": "workspace:*",
-    "chokidar": "^6.0.0",
-    "minimatch": "^11.0.8"
+    "chokidar": "^6.0.1",
+    "minimatch": "^11.0.19"
   },
   "publishConfig": {
     "access": "public",

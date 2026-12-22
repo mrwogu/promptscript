@@ -18,6 +18,9 @@ import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
 import type { Registry } from './registry.js';
+import { buildGitEnvironment } from './git-environment.js';
+import { getGitCommand } from './git-executable.js';
+import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import { parseVersionedPath, normalizeGitUrl } from './git-url-utils.js';
@@ -34,6 +37,23 @@ export const DEFAULT_GIT_TIMEOUT_MS = 60_000;
  * (e.g. large monorepo registries). See issue #455.
  */
 export const GIT_TIMEOUT_ENV_VAR = 'PROMPTSCRIPT_GIT_TIMEOUT';
+
+/**
+ * Config that beats the user's own. CRLF conversion would break the hash check of
+ * a clone, and another default remote name would break `fetch origin`. Hooks and
+ * the fsmonitor are disabled: a relative path to either is resolved inside the
+ * checkout.
+ */
+const GIT_CONFIG_OVERRIDES = [
+  'core.autocrlf=false',
+  'core.eol=lf',
+  'clone.defaultRemoteName=origin',
+  `core.hooksPath=${NULL_DEVICE}`,
+  'core.fsmonitor=false',
+];
+
+/** The overrides that simple-git rejects unless they are allowed by name. */
+const ALLOWED_CONFIG = ['core.hooksPath', 'core.fsmonitor'];
 
 /** Semver tag pattern: optional "v" prefix followed by major.minor.patch */
 const SEMVER_TAG_RE = /^v?\d+\.\d+\.\d+/;
@@ -165,6 +185,19 @@ export class GitRefNotFoundError extends Error {
     super(`Git ref not found: ${ref} in ${url}`);
     this.name = 'GitRefNotFoundError';
   }
+}
+
+/**
+ * On Windows, run Git by its absolute path: a bare `git` would be searched for
+ * in the working directory first. The unsafe flag is needed because simple-git
+ * rejects paths such as `C:\Program Files (x86)\...`; the path is our own lookup.
+ */
+function useAbsoluteGit(options: Partial<SimpleGitOptions>): void {
+  if (process.platform !== 'win32') {
+    return;
+  }
+  options.binary = getGitCommand();
+  options.unsafe = { ...options.unsafe, allowUnsafeCustomBinary: true };
 }
 
 /**
@@ -962,6 +995,8 @@ export class GitRegistry implements Registry {
         stdErr: false,
         stdOut: false,
       },
+      config: [...GIT_CONFIG_OVERRIDES],
+      allowConfig: [...ALLOWED_CONFIG],
     };
 
     if (baseDir) {
@@ -973,44 +1008,43 @@ export class GitRegistry implements Registry {
     // clone made from it, can be SSH. Git ignores the command over HTTPS.
     const sshKeyPath = this.auth?.type === 'ssh' ? this.auth.sshKeyPath : undefined;
 
+    const overrides: Record<string, string> = {};
+    if (token) {
+      const header = `http.${this.url}.extraHeader`;
+      const credentials = Buffer.from(`${token}:`).toString('base64');
+      overrides['GIT_CONFIG_COUNT'] = '2';
+      // The empty value drops the headers of the user's config for this URL, so
+      // that only one Authorization header is sent.
+      overrides['GIT_CONFIG_KEY_0'] = header;
+      overrides['GIT_CONFIG_VALUE_0'] = '';
+      overrides['GIT_CONFIG_KEY_1'] = header;
+      overrides['GIT_CONFIG_VALUE_1'] = `Authorization: Basic ${credentials}`;
+    }
+    if (sshKeyPath) {
+      const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
+      // IdentitiesOnly: otherwise ssh offers every agent key before this one.
+      overrides['GIT_SSH_COMMAND'] = `ssh -o IdentitiesOnly=yes -i '${keyPath}'`;
+    }
+
+    // Prevent interactive credential prompts from hanging indefinitely.
+    // Without this, git may invoke a GUI credential helper (e.g., GCM on
+    // Windows) or wait on stdin, blocking the process forever in a
+    // non-interactive CLI context. See issue #320. The user's GIT_* variables
+    // are filtered, see buildGitEnvironment.
+    const { env, allowEnvironment } = buildGitEnvironment(overrides);
+
     // simple-git rejects GIT_* variables set with env() unless they are
     // allowed here, and the config count and ssh command also need their
     // unsafe flag.
-    const allowEnvironment = ['GIT_TERMINAL_PROMPT'];
-    if (token) {
-      allowEnvironment.push('GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0');
-    }
-    if (sshKeyPath) {
-      allowEnvironment.push('GIT_SSH_COMMAND');
-    }
     options.allowEnvironment = allowEnvironment;
     options.unsafe = {
       allowUnsafeConfigEnvCount: Boolean(token),
       allowUnsafeSshCommand: Boolean(sshKeyPath),
     };
+    useAbsoluteGit(options);
 
     const git = simpleGit(options);
-
-    // Prevent interactive credential prompts from hanging indefinitely.
-    // Without these, git may invoke a GUI credential helper (e.g., GCM on
-    // Windows) or wait on stdin, blocking the process forever in a
-    // non-interactive CLI context. See issue #320.
-    git.env('GIT_TERMINAL_PROMPT', '0');
-    git.env('GCM_INTERACTIVE', 'never');
-
-    if (token) {
-      git.env('GIT_CONFIG_COUNT', '1');
-      git.env('GIT_CONFIG_KEY_0', `http.${this.url}.extraHeader`);
-      git.env(
-        'GIT_CONFIG_VALUE_0',
-        `Authorization: Basic ${Buffer.from(`${token}:`).toString('base64')}`
-      );
-    }
-
-    if (sshKeyPath) {
-      const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
-      git.env('GIT_SSH_COMMAND', `ssh -i '${keyPath}'`);
-    }
+    git.env(env);
 
     return git;
   }
@@ -1289,17 +1323,20 @@ export interface RemoteValidationOptions {
  * Create a non-interactive Git client with a hard operation timeout.
  */
 function createRemoteValidationGit(baseDir: string | undefined, timeout: number): SimpleGit {
+  const { env, allowEnvironment } = buildGitEnvironment({});
   const options: Partial<SimpleGitOptions> = {
     timeout: {
       block: timeout,
       stdErr: false,
       stdOut: false,
     },
-    allowEnvironment: ['GIT_TERMINAL_PROMPT'],
+    config: [...GIT_CONFIG_OVERRIDES],
+    allowConfig: [...ALLOWED_CONFIG],
+    allowEnvironment,
   };
+  useAbsoluteGit(options);
   const git = baseDir ? simpleGit(baseDir, options) : simpleGit(options);
-  git.env('GIT_TERMINAL_PROMPT', '0');
-  git.env('GCM_INTERACTIVE', 'never');
+  git.env(env);
   return git;
 }
 

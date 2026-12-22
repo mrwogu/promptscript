@@ -4,12 +4,13 @@ import { constants } from 'node:fs';
 import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { getGitCommand } from './git-executable.js';
 import { isInsideCachePath } from './reference-hasher.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
 const execFileAsync = promisify(execFile);
-const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
+export const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const MAX_GIT_STDERR_BYTES = 64 * 1024;
 const MAX_GIT_TREE_RECORD_BYTES = 1024 * 1024;
 const MAX_GIT_CONFIG_BYTES = 1024 * 1024;
@@ -90,9 +91,11 @@ async function readGitBooleanConfig(
   key: string,
   description: string
 ): Promise<boolean> {
+  // Outside the try: a missing Git is not an invalid config.
+  const git = getGitCommand();
   try {
     const result = await execFileAsync(
-      'git',
+      git,
       ['config', '--no-includes', '--file', filePath, '--bool', '--get', key],
       {
         env: {
@@ -140,6 +143,26 @@ async function resolveSafeRepositorySymlink(
   return targetPath;
 }
 
+/** The vendor directory of a local repository, which has no host or owner. */
+function localVendorPath(repoUrl: string, pathname: string): string {
+  const path = pathname.replace(/(?<!\/)\/+$/, '');
+  if (path === '') {
+    throw new Error(`Invalid Git repository URL: ${repoUrl}`);
+  }
+  const lastSegment = path.slice(path.lastIndexOf('/') + 1).replace(/\.git$/, '');
+  const name = lastSegment.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64);
+  const safeName = name === '' || name === '.' || name === '..' ? 'repository' : name;
+  // The whole path is hashed, `.git` included: `a` and `a.git` can both exist.
+  const hash = createHash('sha256').update(path).digest('hex').slice(0, 16);
+  return posix.join('file', `${safeName}-${hash}`);
+}
+
+/**
+ * The path of a repository inside the vendor directory: `host/owner/repo`, or
+ * `file/<name>-<hash of the path>` for a `file://` URL without a host.
+ *
+ * @throws Error when the URL has no usable host and path
+ */
 export function getVendorRepositoryRelativePath(repoUrl: string): string {
   const sshMatch = /^git@([^:]+):(.+)$/.exec(repoUrl);
   const candidate = sshMatch
@@ -152,6 +175,9 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     url = new URL(candidate.replace(/^git:\/\//, 'https://'));
   } catch {
     throw new Error(`Invalid Git repository URL: ${repoUrl}`);
+  }
+  if (url.protocol === 'file:' && url.hostname === '') {
+    return localVendorPath(repoUrl, url.pathname);
   }
   const host = url.port ? `${url.hostname}_${url.port}` : url.hostname;
   const segments = url.pathname
@@ -345,7 +371,7 @@ export async function verifyGitRepositoryCheckout(
     GIT_NO_LAZY_FETCH: '1',
     GIT_NO_REPLACE_OBJECTS: '1',
   };
-  const head = await execFileAsync('git', [...commonArgs, 'rev-parse', 'HEAD'], {
+  const head = await execFileAsync(getGitCommand(), [...commonArgs, 'rev-parse', 'HEAD'], {
     env: environment,
   });
   if (head.stdout.trim().toLowerCase() !== expectedCommit.toLowerCase()) {
@@ -353,10 +379,14 @@ export async function verifyGitRepositoryCheckout(
   }
 
   const trackedFiles = new Map<string, TrackedGitFile>();
-  const treeProcess = spawn('git', [...commonArgs, 'ls-tree', '-r', '-z', expectedCommit], {
-    env: environment,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const treeProcess = spawn(
+    getGitCommand(),
+    [...commonArgs, 'ls-tree', '-r', '-z', expectedCommit],
+    {
+      env: environment,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
   let processError: Error | null = null;
   const processCompletion = new Promise<GitProcessResult>((resolveProcess) => {
     treeProcess.once('error', (error: Error) => {
@@ -516,7 +546,7 @@ export async function verifyGitRepositoryCheckout(
     const paths = regularFiles.slice(index, index + batchSize);
     const filePaths = paths.map((path) => join(directory, ...path.split('/')));
     const objects = await execFileAsync(
-      'git',
+      getGitCommand(),
       [...commonArgs, 'hash-object', '--no-filters', '--', ...filePaths],
       { env: environment }
     );
