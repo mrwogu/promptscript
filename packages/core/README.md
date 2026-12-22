@@ -47,7 +47,6 @@ The `core` package is a foundational dependency used by `parser`, `resolver`, `v
 | **section-registry**     | Section contracts, with the `coding` and `general` profiles (`SECTION_PROFILES`)                             |
 | **target-catalog**       | Target definitions, families, and helpers (`isPromptTarget`, `CODING_TARGETS`)                               |
 | **errors**               | Error hierarchy (`PSError`, `ParseError`, `ResolveError`, `ValidationError`, etc.)                           |
-| **utils/diagnostic**     | Diagnostic formatting utilities                                                                              |
 | **utils/merge**          | Deep merge for AST nodes                                                                                     |
 | **utils/package**        | Package metadata helpers                                                                                     |
 | **utils/path**           | Path parsing and formatting                                                                                  |
@@ -65,7 +64,7 @@ The `core` package is a foundational dependency used by `parser`, `resolver`, `v
 | **logger**               | `Logger` interface for verbose/debug output                                                                  |
 | **template**             | Template interpolation for parameterized skills                                                              |
 
-The modules `block-merge`, `url-rules`, `provenance-files`, `model-profiles`, `utils/diagnostic`,
+The modules `block-merge`, `url-rules`, `provenance-files`, `model-profiles`,
 `utils/merge`, `utils/package`, `utils/path`, `utils/version`, `utils/levenshtein`,
 `utils/canonical-json` and `utils/sha256` are shared helpers marked `@internal`.
 In `template` the helpers `bindParams`, `interpolateAST` and `interpolateContent` are `@internal`

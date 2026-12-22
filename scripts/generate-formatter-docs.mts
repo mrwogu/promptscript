@@ -85,32 +85,6 @@ function parseTiersFromIndex(indexSource: string): Record<string, FormatterInfo[
   return tiers;
 }
 
-/** Display names for formatters that differ from auto-generated title case. */
-const DISPLAY_NAME_OVERRIDES: Record<string, string> = {
-  github: 'GitHub Copilot',
-  claude: 'Claude Code',
-  opencode: 'OpenCode',
-  antigravity: 'Antigravity',
-  factory: 'Factory AI',
-  gemini: 'Gemini CLI',
-  roo: 'Roo Code',
-  kilo: 'Kilo Code',
-  kiro: 'Kiro CLI',
-  'command-code': 'Command Code',
-  'mistral-vibe': 'Mistral Vibe',
-  openhands: 'OpenHands',
-  'qwen-code': 'Qwen Code',
-  openclaw: 'OpenClaw',
-  codebuddy: 'CodeBuddy',
-  mcpjam: 'MCPJam',
-  iflow: 'iFlow',
-  forgecode: 'ForgeCode',
-  hermes: 'Hermes Agent',
-  'gitlab-duo': 'GitLab Duo',
-  bundle: 'Prompt Bundle',
-  'prompt-text': 'Prompt Text',
-};
-
 const DEDICATED_PAGES = new Set([
   'claude',
   'github',
@@ -141,12 +115,6 @@ function buildFormatterRegistry(): FormatterInfo[] {
   const tiers = parseTiersFromIndex(indexSource);
   const formatters = Object.values(TARGET_DEFINITIONS).map((definition): FormatterInfo => {
     const name = definition.name;
-    const displayName =
-      DISPLAY_NAME_OVERRIDES[definition.name] ??
-      definition.name
-        .split('-')
-        .map((word) => word[0].toUpperCase() + word.slice(1))
-        .join(' ');
     const skillBasePath = definition.skillPath.basePath;
     const outputRoot = definition.outputPath.split('/')[0];
     // Placeholder fallback for AGENTS.md-only targets; retained for latent generic docs paths.
@@ -155,7 +123,7 @@ function buildFormatterRegistry(): FormatterInfo[] {
 
     return {
       name: definition.name,
-      displayName,
+      displayName: definition.displayName,
       tier: definition.family === 'prompt' ? 'prompt' : (tiers[definition.name] ?? 'tier-3'),
       outputPath: definition.outputPath,
       dotDir,
