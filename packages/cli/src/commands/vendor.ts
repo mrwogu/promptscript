@@ -29,6 +29,7 @@ import {
   VENDOR_MANIFEST_FILE,
   verifyVendoredGitRepository,
   type VendorManifest,
+  type VendorManifestEntry,
   redactRepoUrl,
   lockRepositoryUrl,
 } from '@promptscript/resolver';
@@ -185,20 +186,7 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
     }
     const issues: Array<{ repoUrl: string; issue: string }> = [];
     const expectedKeys = new Set(deps.map(([repoUrl]) => lockRepositoryUrl(repoUrl)));
-    let holdsCredentials = false;
-    const entries = new Map(
-      Object.entries(manifest.dependencies).map(([key, entry]) => {
-        const name = lockRepositoryUrl(key);
-        holdsCredentials ||= name !== key;
-        return [name, entry] as const;
-      })
-    );
-    if (holdsCredentials) {
-      console.warn(
-        'Warning: the vendor manifest holds a user name, password or token in a repository URL. ' +
-          '`prs vendor sync` removes it. Also change the secret, because it can be in your Git history.'
-      );
-    }
+    const entries = readVendorEntries(manifest);
 
     for (const [repoUrl, dep] of deps) {
       const manifestEntry = entries.get(lockRepositoryUrl(repoUrl));
@@ -247,6 +235,25 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
     ConsoleOutput.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
+}
+
+/** The manifest entries by the URL without credentials, with a warning for an old manifest. */
+function readVendorEntries(manifest: VendorManifest): Map<string, VendorManifestEntry> {
+  let holdsCredentials = false;
+  const entries = new Map(
+    Object.entries(manifest.dependencies).map(([key, entry]) => {
+      const name = lockRepositoryUrl(key);
+      holdsCredentials ||= name !== key;
+      return [name, entry] as const;
+    })
+  );
+  if (holdsCredentials) {
+    console.warn(
+      'Warning: the vendor manifest holds a user name, password or token in a repository URL. ' +
+        '`prs vendor sync` removes it. Also change the secret, because it can be in your Git history.'
+    );
+  }
+  return entries;
 }
 
 /** Load and validate the project lockfile. */

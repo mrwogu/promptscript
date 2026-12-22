@@ -99,6 +99,11 @@ describe('lockfile credentials', () => {
     ]);
 
     expect(Object.keys(restored.dependencies)).toEqual([url]);
+    const own = restoreLockfileCredentials({ version: 1, dependencies: { [second]: pin } }, [
+      url,
+      second,
+    ]);
+    expect(Object.keys(own.dependencies)).toEqual([second]);
     expect(restored.references).toBeUndefined();
     expect(hasLockfileCredentials({ version: 1, dependencies: {} })).toBe(false);
   });
