@@ -1,42 +1,214 @@
 import { basename } from 'node:path';
+import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
 import { parseMarkdownSections } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
 const GITHUB_PATHS = ['copilot-instructions.md', '.github/copilot-instructions.md'];
+const INSTRUCTIONS_FILE = /\.instructions\.md$/i;
 
-interface FrontmatterResult {
-  applyTo: string[];
+interface Frontmatter {
+  /** Undefined when the block is not valid YAML. */
+  data: Record<string, unknown> | undefined;
   body: string;
+  /** What the YAML parser said about the block. */
+  notes: string[];
 }
 
-function parseApplyToFrontmatter(content: string): FrontmatterResult | undefined {
-  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(content);
-  if (!match) return undefined;
+interface Yaml {
+  data: unknown;
+  notes: string[];
+}
 
-  const yaml = match[1]!;
-  const body = match[2]!;
+const FRONTMATTER = /^---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)([\s\S]*)$/;
+const KEY_LINE = /^["']?[A-Za-z_]/m;
+const TOP_KEY = /^["']?([\w-]+)["']?[ \t]*:(.*)$/;
+const LIST_ITEM = /^([ \t]*-[ \t]+)([^ \t].*)$/;
+const KEY_VALUE = /^([^:]*:[ \t]+)([^ \t].*)$/;
+const GLOB_KEYS = new Set(['applyTo', 'globs', 'paths']);
 
-  // Simple YAML parsing for applyTo array
-  const applyToMatch = /applyTo:\s*\n((?:\s+-\s+.*\n?)+)/m.exec(yaml);
-  if (!applyToMatch) return undefined;
+/**
+ * `*` starts a YAML alias and `!` a tag, but people write globs like `**\/*.ts` or
+ * `!src/**` without quotes. A glob with quotes of its own stays as it is, so it
+ * cannot give a wrong glob.
+ */
+function quoteValue(start: string, value: string, isGlob: boolean): string {
+  const comment = value.search(/[ \t]#/);
+  const end = comment < 0 ? value.length : comment;
+  const glob = value.slice(0, end).trimEnd();
+  const plain = /^(?:\*|![^!\s])/.test(glob) && !(isGlob && /["']/.test(glob));
+  return start + (plain ? JSON.stringify(glob) + value.slice(end) : value);
+}
 
-  const items = applyToMatch[1]!;
-  const applyTo: string[] = [];
-  for (const line of items.split('\n')) {
-    const itemMatch = /^\s+-\s+"?([^"\n]+)"?\s*$/.exec(line);
-    if (itemMatch) {
-      applyTo.push(itemMatch[1]!.trim());
+/** Quote the values of the glob keys and `description`. Other keys stay as they are. */
+function quoteGlobs(yaml: string): string {
+  let key = '';
+  let inList = false;
+  return yaml
+    .split('\n')
+    .map((line) => {
+      const top = TOP_KEY.exec(line);
+      if (top) {
+        key = top[1]!;
+        const value = top[2]!.trim();
+        inList = value === '' || value.startsWith('#');
+        const pair = GLOB_KEYS.has(key) || key === 'description' ? KEY_VALUE.exec(line) : null;
+        return pair ? quoteValue(pair[1]!, pair[2]!, GLOB_KEYS.has(key)) : line;
+      }
+      const item = LIST_ITEM.exec(line);
+      if (item) {
+        return inList && GLOB_KEYS.has(key) ? quoteValue(item[1]!, item[2]!, true) : line;
+      }
+      const text = line.trim();
+      if (text !== '' && text !== '-' && !text.startsWith('#')) inList = false;
+      return line;
+    })
+    .join('\n');
+}
+
+/** YAML reads `! a/**` as a tag and drops the `!`, so the negation would be lost. */
+function loneTagNotes(document: Document): string[] {
+  const notes: string[] = [];
+  for (const key of GLOB_KEYS) {
+    const node = document.get(key, true);
+    for (const item of isSeq(node) ? node.items : [node]) {
+      if (isScalar(item) && item.tag === '!') {
+        notes.push(`${key}: a value that starts with "! " was read without the "!"`);
+      }
     }
   }
+  return notes;
+}
 
-  if (applyTo.length === 0) return undefined;
+/** Parse without the warnings that Node would print. Throws on broken YAML. */
+function loadYaml(yaml: string): Yaml {
+  const document = parseDocument(yaml);
+  if (document.errors.length > 0) throw document.errors[0];
+  const notes = document.warnings.map((warning) => warning.message.split('\n')[0]!);
+  return { data: document.toJS() as unknown, notes: [...notes, ...loneTagNotes(document)] };
+}
 
-  return { applyTo, body };
+/** Try the text as it is, and with quoted globs when that gives a problem. */
+function parseYaml(yaml: string): Yaml {
+  let asWritten: Yaml | undefined;
+  try {
+    asWritten = loadYaml(yaml);
+    if (asWritten.notes.length === 0) return asWritten;
+  } catch {
+    // The quoted text is the second chance.
+  }
+  try {
+    return loadYaml(quoteGlobs(yaml));
+  } catch (error) {
+    if (asWritten) return asWritten;
+    throw error;
+  }
+}
+
+/** Split off the frontmatter. A block that is not a mapping is part of the text. */
+function readFrontmatter(content: string): Frontmatter {
+  const text = { data: {}, body: content, notes: [] };
+  const match = FRONTMATTER.exec(content);
+  if (!match) return text;
+  const [, yaml = '', body = ''] = match;
+  try {
+    const { data, notes } = parseYaml(yaml);
+    if (data === null || data === undefined) return { data: {}, body, notes };
+    return typeof data === 'object' && !Array.isArray(data)
+      ? { data: data as Record<string, unknown>, body, notes }
+      : text;
+  } catch {
+    return KEY_LINE.test(yaml) ? { data: undefined, body, notes: [] } : text;
+  }
+}
+
+function droppedKeys(data: Record<string, unknown>): string[] {
+  const used = new Set<string>();
+  // A missing or unusable applyTo has a warning of its own.
+  used.add('applyTo');
+  if (textOf(data['description']) !== undefined) used.add('description');
+  return Object.keys(data).filter((key) => !used.has(key));
+}
+
+/** Trimmed text, an empty string for no value, or undefined for another type. */
+function textOf(value: unknown): string | undefined {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'string' ? value.trim() : undefined;
+}
+
+/** Commas separate globs, except inside braces. */
+function splitGlobs(value: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const char of value) {
+    if (char === '{') depth++;
+    if (char === '}') depth--;
+    if ((char === ',' && depth === 0) || char === '\n') parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+function isEmptyItem(value: unknown): boolean {
+  return value === null || (typeof value === 'string' && value.trim() === '');
+}
+
+/** Globs of a string or a list of strings. Anything else gives none. */
+function parseGlobs(value: unknown): string[] {
+  const values: unknown[] = Array.isArray(value)
+    ? value.filter((item) => !isEmptyItem(item))
+    : [value];
+  return values.every((item) => typeof item === 'string') ? values.flatMap(splitGlobs) : [];
+}
+
+function instructionWarnings({ data, notes }: Frontmatter, applyTo: string[]): string[] {
+  const everywhere = 'so the file applies to every file';
+  if (!data) return [`frontmatter is not valid YAML, ${everywhere} and its keys were not imported`];
+
+  const warnings = notes.map((note) => `frontmatter: ${note}`);
+  const list = data['applyTo'];
+  if (Array.isArray(list) && list.some(isEmptyItem)) {
+    warnings.push('an empty applyTo list item was not imported');
+  }
+  if (applyTo.length === 0) warnings.push(`"applyTo" is missing or gives no glob, ${everywhere}`);
+  if (applyTo.some((glob) => /\s/.test(glob))) {
+    warnings.push('an applyTo glob has a space in it, check that it is one glob');
+  }
+  const dropped = droppedKeys(data).map((key) => `frontmatter key "${key}" was not imported`);
+  return [...warnings, ...dropped];
+}
+
+/** One `@guards` entry for the whole file. */
+function instructionSection(
+  frontmatter: Frontmatter,
+  applyTo: string[],
+  filename: string
+): MarkdownSection {
+  const { data, body } = frontmatter;
+  const entryName = deriveEntryName(filename);
+  const description = textOf(data?.['description']) || extractDescription(body, entryName);
+  const content = body.trim();
+  const warnings = instructionWarnings(frontmatter, applyTo);
+
+  return {
+    heading: entryName,
+    level: 1,
+    content,
+    rawLines: content.split('\n'),
+    metadata: {
+      type: 'instruction',
+      // Without a usable applyTo the text must not be lost, so it applies everywhere.
+      applyTo: applyTo.length > 0 ? applyTo : ['**'],
+      assumedApplyTo: applyTo.length === 0,
+      description,
+      entryName,
+      warnings,
+    },
+  };
 }
 
 function deriveEntryName(filename: string): string {
-  return basename(filename).replace(/\.instructions\.md$/i, '');
+  return basename(filename).replace(INSTRUCTIONS_FILE, '');
 }
 
 function extractDescription(body: string, entryName: string): string {
@@ -51,32 +223,20 @@ export const githubParser: FormatParser = {
     const normalized = filename.replace(/\\/g, '/').toLowerCase();
     if (GITHUB_PATHS.some((p) => normalized.endsWith(p))) return true;
     if (normalized.includes('.github/instructions/')) return true;
+    if (INSTRUCTIONS_FILE.test(normalized)) return true;
     if (content && /^---\s*\n[\s\S]*?applyTo:/m.test(content)) return true;
     return false;
   },
 
   parse(content: string, filename?: string): MarkdownSection[] {
-    const frontmatter = parseApplyToFrontmatter(content);
+    const text = content.replace(/^\uFEFF/, '');
 
-    if (frontmatter && filename) {
-      const entryName = deriveEntryName(filename);
-      const description = extractDescription(frontmatter.body, entryName);
-      const bodyContent = frontmatter.body.trim();
-
-      return [
-        {
-          heading: entryName,
-          level: 1,
-          content: bodyContent,
-          rawLines: bodyContent.split('\n'),
-          metadata: {
-            type: 'instruction',
-            applyTo: frontmatter.applyTo,
-            description,
-            entryName,
-          },
-        },
-      ];
+    if (filename) {
+      const frontmatter = readFrontmatter(text);
+      const applyTo = parseGlobs(frontmatter.data?.['applyTo']);
+      if (applyTo.length > 0 || INSTRUCTIONS_FILE.test(filename)) {
+        return [instructionSection(frontmatter, applyTo, filename)];
+      }
     }
 
     return parseMarkdownSections(content);

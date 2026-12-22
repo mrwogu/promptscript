@@ -1,7 +1,13 @@
 import type { ScoredSection } from './confidence.js';
+import { scanLines } from './markdown-fence.js';
+import { splitMarkdownItems } from './markdown-items.js';
+import { oneLine } from './one-line.js';
 
 export interface SourcedSection extends ScoredSection {
+  /** File name for comments and warnings. */
   source: string;
+  /** Full path. Two files can have the same name. */
+  path?: string;
 }
 
 export interface MergedBlock {
@@ -10,6 +16,8 @@ export interface MergedBlock {
   sources: string[];
   confidence: number;
   reviewComments: string[];
+  /** Sections of @guards. Each one is an entry with its own metadata. */
+  entries?: SourcedSection[];
 }
 
 export interface MergeResult {
@@ -35,6 +43,8 @@ export function mergeSections(sections: SourcedSection[]): MergeResult {
   for (const [block, blockSections] of grouped) {
     if (block === 'identity') {
       merged.set(block, mergeIdentity(blockSections));
+    } else if (block === 'guards') {
+      merged.set(block, { ...mergeWithAttribution(blockSections), entries: blockSections });
     } else if (block === 'knowledge') {
       merged.set(block, mergeWithAttribution(blockSections));
     } else {
@@ -59,7 +69,7 @@ function mergeIdentity(sections: SourcedSection[]): MergedBlock {
   const others = sorted.slice(1);
 
   const reviewComments = others.map(
-    (s) => `# REVIEW: alt from ${s.source}: "${s.content.trim().slice(0, 60)}..."`
+    (s) => `# REVIEW: alt from ${oneLine(s.source)}: "${oneLine(s.content).slice(0, 60)}..."`
   );
 
   return {
@@ -84,51 +94,84 @@ function mergeWithAttribution(sections: SourcedSection[]): MergedBlock {
   };
 }
 
+/** Blocks that are written as lists, so only whole items are duplicates. */
+const LIST_BLOCKS = new Set(['restrictions', 'standards']);
+
+/** A list item or a paragraph, or null for a thematic break. */
+type Unit = string | null;
+
 /**
- * Check if a line is a structural marker that should always be preserved
- * during deduplication. Removing repeated occurrences of these markers
- * (e.g. code fences, horizontal rules) would corrupt the Markdown structure.
+ * Drop a unit that an earlier file already has. Repeats within one file stay, because
+ * they can be steps of different lists.
  */
-function isStructuralMarker(line: string): boolean {
-  const trimmed = line.trim();
-  // Code fence markers: ``` optionally followed by a language identifier
-  if (/^```[^\s`]*$/.test(trimmed)) return true;
-  // Horizontal rules: ---, ***, ___ (exactly, no trailing text)
-  if (/^(---|\*\*\*|___)$/.test(trimmed)) return true;
-  return false;
-}
-
-function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {
-  const seenLines = new Set<string>();
-  const uniqueLines: string[] = [];
-  let deduped = 0;
-
+function dropSeenInOtherFiles(
+  sections: SourcedSection[],
+  split: (content: string) => Unit[]
+): { units: Unit[]; deduped: number } {
+  const byFile = new Map<string, Unit[]>();
   for (const s of sections) {
-    const lines = s.content.split('\n');
-    for (const line of lines) {
-      const normalized = line.trim().replace(/\s+/g, ' ');
-      if (normalized.length === 0) continue;
-      // Always preserve structural markers (code fences, horizontal rules)
-      // even if they appear multiple times across sections
-      if (isStructuralMarker(line)) {
-        uniqueLines.push(line);
-        continue;
-      }
-      if (seenLines.has(normalized)) {
-        deduped++;
-        continue;
-      }
-      seenLines.add(normalized);
-      uniqueLines.push(line);
+    const file = s.path ?? s.source;
+    byFile.set(file, [...(byFile.get(file) ?? []), ...split(s.content)]);
+  }
+
+  const seen = new Set<string>();
+  const units: Unit[] = [];
+  let deduped = 0;
+  for (const own of byFile.values()) {
+    // Indentation matters inside a multi-line unit.
+    const keyed = own.map((unit) => {
+      const key = unit?.includes('\n') ? unit : unit?.replaceAll(/\s+/g, ' ');
+      return { unit, key };
+    });
+    for (const { unit, key } of keyed) {
+      if (key !== undefined && seen.has(key)) deduped += unit!.split('\n').length;
+      else units.push(unit);
+    }
+    for (const { key } of keyed) {
+      if (key !== undefined) seen.add(key);
     }
   }
 
+  return { units, deduped };
+}
+
+/** Split at blank lines, but never inside a code fence. */
+function splitParagraphs(content: string): string[] {
+  const paragraphs: string[][] = [[]];
+  const lines = content.split('\n');
+  const states = scanLines(lines);
+  for (const [index, line] of lines.entries()) {
+    if (!states[index]!.inside && line.trim() === '') {
+      paragraphs.push([]);
+    } else {
+      paragraphs.at(-1)!.push(line);
+    }
+  }
+  return paragraphs.filter((lines) => lines.length > 0).map((lines) => lines.join('\n'));
+}
+
+function uniqueContent(
+  targetBlock: string,
+  sections: SourcedSection[]
+): { content: string; deduped: number } {
+  if (LIST_BLOCKS.has(targetBlock)) {
+    const { units, deduped } = dropSeenInOtherFiles(sections, splitMarkdownItems);
+    const lines = units.map((item) => (item === null ? '---' : `- ${item}`));
+    return { content: lines.join('\n'), deduped };
+  }
+  const { units, deduped } = dropSeenInOtherFiles(sections, splitParagraphs);
+  return { content: units.join('\n\n'), deduped };
+}
+
+function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {
+  const targetBlock = sections[0]!.targetBlock;
+  const { content, deduped } = uniqueContent(targetBlock, sections);
   const avgConfidence = sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length;
 
   return {
     block: {
-      targetBlock: sections[0]!.targetBlock,
-      content: uniqueLines.join('\n'),
+      targetBlock,
+      content,
       sources: sections.map((s) => s.source),
       confidence: avgConfidence,
       reviewComments: [],
