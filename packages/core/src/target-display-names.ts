@@ -1,4 +1,4 @@
-import type { KnownTarget } from '@promptscript/core';
+import type { KnownTarget } from './types/config.js';
 
 const LABELS = `
 github=GitHub Copilot
@@ -51,20 +51,22 @@ deep-agents=Deep Agents
 forgecode=ForgeCode
 hermes=Hermes Agent
 gitlab-duo=GitLab Duo
-bundle=Prompt bundle
-prompt-text=Prompt text
+bundle=Prompt Bundle
+prompt-text=Prompt Text
 `;
 
 /**
- * Display names of the targets, shared by the panels. Kept as one text block
- * on purpose: a 52-entry object literal with the catalog keys is reported by
- * Sonar as a copy of the output path map in core. See #577.
+ * Display names of the targets, read by the target catalog. Kept as one text
+ * block on purpose: a 52-entry object literal with the catalog keys is reported
+ * by Sonar as a copy of the output path map. See #577.
+ *
+ * @internal
  */
-export const TARGET_LABELS = Object.fromEntries(
+export const TARGET_DISPLAY_NAMES = Object.fromEntries(
   LABELS.trim()
     .split('\n')
     .map((line) => {
       const split = line.indexOf('=');
       return [line.slice(0, split), line.slice(split + 1)];
     })
-) as Record<KnownTarget, string>;
+) as Readonly<Record<KnownTarget, string>>;

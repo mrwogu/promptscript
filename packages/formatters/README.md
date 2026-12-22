@@ -17,7 +17,7 @@ Output formatters for 50 AI coding targets and two prompt targets.
 | Factory AI         | `AGENTS.md`                       |
 | OpenCode           | `OPENCODE.md`                     |
 | Gemini CLI         | `GEMINI.md`                       |
-| Grok               | `AGENTS.md`                       |
+| Grok Build         | `AGENTS.md`                       |
 
 **Tier 1 -- High priority agents** (via `MarkdownInstructionFormatter`):
 
@@ -45,7 +45,7 @@ Output formatters for 50 AI coding targets and two prompt targets.
 
 | Formatter    | Output Path                     |
 | :----------- | :------------------------------ |
-| Cortex       | `.cortex/rules/project.md`      |
+| Cortex Code  | `.cortex/rules/project.md`      |
 | Crush        | `AGENTS.md`                     |
 | Command Code | `.commandcode/rules/project.md` |
 | Kode         | `.kode/rules/project.md`        |
@@ -60,7 +60,7 @@ Output formatters for 50 AI coding targets and two prompt targets.
 | Neovate      | `.neovate/rules/project.md`     |
 | Pochi        | `.pochi/rules/project.md`       |
 | AdaL         | `.adal/rules/project.md`        |
-| iFlow        | `.iflow/rules/project.md`       |
+| iFlow CLI    | `.iflow/rules/project.md`       |
 | OpenClaw     | `INSTRUCTIONS.md`               |
 | CodeBuddy    | `.codebuddy/rules/project.md`   |
 | GitLab Duo   | `AGENTS.md`                     |
@@ -76,8 +76,8 @@ Output formatters for 50 AI coding targets and two prompt targets.
 | ForgeCode    | `AGENTS.md` |
 | Hermes Agent | `AGENTS.md` |
 | Jules        | `AGENTS.md` |
-| Kimi         | `AGENTS.md` |
-| Mimo         | `AGENTS.md` |
+| Kimi CLI     | `AGENTS.md` |
+| MiMo Code    | `AGENTS.md` |
 | Warp         | `AGENTS.md` |
 | Zed          | `AGENTS.md` |
 

@@ -181,25 +181,25 @@ Hand-crafted output logic for agents with unique file formats, skills, agents, a
 | [Kilo Code](kilo.md)            | Tier 2 | `.kilocode/rules/project.md`      | Yes    | No     | No    | No       |
 | [Kiro CLI](kiro.md)             | Tier 2 | `.kiro/steering/project.md`       | Yes    | No     | No    | No       |
 | [Trae](trae.md)                 | Tier 2 | `.trae/rules/project_rules.md`    | Yes    | No     | No    | No       |
-| [Adal](adal.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
+| [AdaL](adal.md)                 | Tier 3 | `.adal/rules/project.md`          | Yes    | No     | No    | No       |
 | [Aider](aider.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Amazon Q](amazon-q.md)         | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [CodeBuddy](codebuddy.md)       | Tier 3 | `.codebuddy/rules/project.md`     | Yes    | No     | No    | No       |
 | [Command Code](command-code.md) | Tier 3 | `.commandcode/rules/project.md`   | Yes    | No     | No    | Yes      |
-| [Cortex](cortex.md)             | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
+| [Cortex Code](cortex.md)        | Tier 3 | `.cortex/rules/project.md`        | Yes    | No     | No    | No       |
 | [Crush](crush.md)               | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
 | [Deep Agents](deep-agents.md)   | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Devin](devin.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [ForgeCode](forgecode.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [GitLab Duo](gitlab-duo.md)     | Tier 3 | `AGENTS.md`                       | Yes    | No     | No    | No       |
-| [Grok](grok.md)                 | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
+| [Grok Build](grok.md)           | Tier 3 | `AGENTS.md`                       | Yes    | Yes    | No    | Yes      |
 | [Hermes Agent](hermes.md)       | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [iFlow](iflow.md)               | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
+| [iFlow CLI](iflow.md)           | Tier 3 | `.iflow/rules/project.md`         | Yes    | No     | No    | No       |
 | [Jules](jules.md)               | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
-| [Kimi](kimi.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [Kimi CLI](kimi.md)             | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Kode](kode.md)                 | Tier 3 | `.kode/rules/project.md`          | Yes    | No     | No    | No       |
 | [MCPJam](mcpjam.md)             | Tier 3 | `.mcpjam/rules/project.md`        | Yes    | No     | No    | No       |
-| [Mimo](mimo.md)                 | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
+| [MiMo Code](mimo.md)            | Tier 3 | `AGENTS.md`                       | No     | No     | No    | No       |
 | [Mistral Vibe](mistral-vibe.md) | Tier 3 | `.vibe/rules/project.md`          | Yes    | No     | No    | No       |
 | [Mux](mux.md)                   | Tier 3 | `.mux/rules/project.md`           | No     | No     | No    | No       |
 | [Neovate](neovate.md)           | Tier 3 | `.neovate/rules/project.md`       | No     | No     | No    | No       |
