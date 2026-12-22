@@ -66,13 +66,38 @@ function checkFloatingModels(ctx: RuleContext): void {
   }
 }
 
+const SAMPLING_PARAMS = ['temperature', 'topP', 'topK'] as const;
+
+function checkSamplingParams(ctx: RuleContext): void {
+  const catalog = getModelCatalog(ctx.config.models);
+  for (const prompt of getPromptExtraction(ctx).prompts) {
+    const model = prompt.model;
+    if (!model) continue;
+    const resolution = catalog.resolve(model.ref);
+    if (!resolution || resolution.kind === 'inherit') continue;
+    if (!resolution.profile.rejectsSampling) continue;
+    const set = SAMPLING_PARAMS.filter((name) => model.params[name] !== undefined);
+    if (set.length === 0) continue;
+    const names = set.join(', ');
+    ctx.report({
+      message: `Prompt "${prompt.name}": ${resolution.profile.id} rejects ${names}`,
+      location: prompt.loc,
+      severity: 'warning',
+      suggestion:
+        `Remove ${names} and guide the model in the prompt text. ` +
+        'Set rejectsSampling: false in models.profiles if your provider accepts them.',
+    });
+  }
+}
+
 /**
  * PS042: Valid prompt definitions.
  *
  * Checks every `@prompts` entry: key, description, messages, `compose`,
  * `model` and its parameters, `inputs`, `output` and governance values.
  * Also checks governance defaults in `@meta`, the shape of `@meta.id` when
- * prompts exist, and floating model aliases (an error at high or critical risk).
+ * prompts exist, floating model aliases (an error at high or critical risk),
+ * and sampling parameters the model rejects (a warning).
  */
 export const validPromptDefinition: ValidationRule = {
   id: 'PS042',
@@ -92,5 +117,6 @@ export const validPromptDefinition: ValidationRule = {
     }
     checkMeta(ctx);
     checkFloatingModels(ctx);
+    checkSamplingParams(ctx);
   },
 };
