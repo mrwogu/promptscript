@@ -426,9 +426,11 @@ export function makeTextContent(value: string, file?: string): TextContent;
 // @public
 export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
+    isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
-    onSkillSource?: (skillMdPath: string) => void;
+    onInlineSkill?: (skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string) => void;
     projectRoot?: string;
     universalDir?: string;
 }

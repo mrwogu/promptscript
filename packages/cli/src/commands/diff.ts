@@ -360,7 +360,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       new Set(finalized.outputs.keys()),
       outputRoot,
       {
-        ...(options.build !== undefined ? { build: options.build } : {}),
+        ...(options.build ? { build: options.build } : {}),
         ...(options.target ? { targets: new Set([options.target]) } : {}),
       },
       universalDir

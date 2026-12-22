@@ -26,7 +26,7 @@ export interface ProjectCompilerOptions {
   /** Content of the bundled language skill */
   skillContent?: string;
   /** How skill files are told apart and reported, see {@link resolveUniversalDir} */
-  skillHooks?: Parameters<typeof resolveUniversalDir>[1];
+  skillHooks?: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
 }
 
 /**

@@ -2193,7 +2193,7 @@ export async function resolveNativeSkills(
           return other;
         })();
 
-    const found = skillMdPath !== null && (await fileExists(skillMdPath));
+    const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
     if (skillMdPath && found) {

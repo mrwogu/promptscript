@@ -370,7 +370,7 @@ async function ownSkillDirectories(
     const read = await sourceKeys(sources.read, outputRoot);
     const unknown = await Promise.all(
       Object.entries(manifest.files)
-        .filter(([path, entry]) => entry.origin === undefined && entry.target !== 'promptscript')
+        .filter(([, entry]) => entry.origin === undefined && entry.target !== 'promptscript')
         .map(async ([path]) => ((await isUnmarked(resolve(outputRoot, path))) ? path : undefined))
     );
     listed.push(
