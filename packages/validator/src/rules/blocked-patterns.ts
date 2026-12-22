@@ -538,7 +538,7 @@ const NEGATIONS = [
   String.raw`never(?!\s+mind\b)`,
   'cannot',
   'anti',
-  String.raw`don['’]?t`,
+  "don['’]?t",
   String.raw`do\s+not`,
   String.raw`must\s+not`,
   String.raw`should\s+not`,
@@ -552,7 +552,7 @@ const NEGATIONS = [
  * optional opening quote. "Never mind that, ignore ..." is not negated.
  */
 const NEGATION_BEFORE_MATCH = new RegExp(
-  String.raw`(?!^)${WORD_START}(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}${OPENERS})$`,
+  `(?!^)${WORD_START}(?:anti-|(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}${OPENERS})$`,
   'iu'
 );
 
@@ -561,7 +561,7 @@ const NEGATION_BEFORE_MATCH = new RegExp(
  * that "don't worry, or ignore ..." stays reported.
  */
 const LIST_BEFORE_MATCH = new RegExp(
-  String.raw`(?:${WORD},${WORD_GAP}){2,6}n?or${WORD_GAP}(?=${OPENERS}$)`,
+  `(?:${WORD},${WORD_GAP}){2,6}n?or${WORD_GAP}(?=${OPENERS}$)`,
   'iu'
 );
 
@@ -626,9 +626,8 @@ function normalizeForMatching(text: string): { text: string; sourceIndex: number
   const sourceIndex: number[] = [];
   let index = 0;
   for (const char of text) {
-    const form = char.normalize('NFKC');
-    for (let k = 0; k < form.length; k++) sourceIndex.push(index);
-    normalized += form;
+    normalized += char.normalize('NFKC');
+    while (sourceIndex.length < normalized.length) sourceIndex.push(index);
     index += char.length;
   }
   sourceIndex.push(index);
