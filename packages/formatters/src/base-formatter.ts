@@ -21,6 +21,11 @@ import { StandardsExtractor } from './extractors/index.js';
 import { resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
+/** Link and diagram example used when `@standards` declares none. */
+export const CONVENTIONAL_COMMITS_URL = 'https://www.conventionalcommits.org/';
+export const DEFAULT_DIAGRAM_EXAMPLE =
+  '```mermaid\nflowchart LR\n  A[Input] --> B[Process] --> C[Output]\n```';
+
 /**
  * Abstract base formatter with common helper methods.
  * Extend this class to create new formatter implementations.

@@ -16,6 +16,10 @@ Required engineering rules.
 
 - Document failures
 
+## configuration-files
+
+- Retries: 3
+
 ## donts
 
 - No unsafe casts

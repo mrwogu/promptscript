@@ -1,5 +1,9 @@
 import type { Block, Program, Value } from '@promptscript/core';
-import { BaseFormatter } from '../base-formatter.js';
+import {
+  BaseFormatter,
+  CONVENTIONAL_COMMITS_URL,
+  DEFAULT_DIAGRAM_EXAMPLE,
+} from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
@@ -842,9 +846,9 @@ ${body}`;
 
     const format = gitObj['format'];
     if (format) {
-      items.push(
-        `Use [${this.valueToString(format)}](https://www.conventionalcommits.org/) format`
-      );
+      // The link already shows a declared reference, so it gets no line of its own.
+      const reference = this.valueToString(gitObj['reference'] ?? CONVENTIONAL_COMMITS_URL);
+      items.push(`Use [${this.valueToString(format)}](${reference}) format`);
     }
 
     const maxLen = gitObj['maxSubjectLength'];
@@ -869,6 +873,19 @@ ${body}`;
       items.push(`Example: \`${this.valueToString(example)}\``);
     }
 
+    this.appendGenericStandardItems(
+      items,
+      gitObj,
+      new Set([
+        'format',
+        'maxSubjectLength',
+        'types',
+        'scope',
+        'example',
+        ...(format ? ['reference'] : []),
+      ])
+    );
+
     if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}
@@ -889,6 +906,10 @@ ${items.map((i) => '- ' + i).join('\n')}`;
 
     const configObj = config as Record<string, Value>;
     const subsections: string[] = [];
+
+    const custom: string[] = [];
+    this.appendGenericStandardItems(custom, configObj, new Set(['eslint', 'viteRoot']));
+    if (custom.length > 0) subsections.push(custom.map((i) => '- ' + i).join('\n'));
 
     const eslint = configObj['eslint'];
     if (eslint) {
@@ -1017,6 +1038,11 @@ ${this.stripAllIndent(content)}`;
       'Ensure code examples in documentation remain accurate after modifications'
     );
     if (codeExamples) items.push(codeExamples);
+    this.appendGenericStandardItems(
+      items,
+      docsObj,
+      new Set(['verifyBefore', 'verifyAfter', 'codeExamples'])
+    );
     items.push('If adding new features, add corresponding documentation in `docs/`');
     items.push('If changing existing behavior, update affected documentation sections');
 
@@ -1055,10 +1081,10 @@ ${items.map((i) => '- ' + i).join('\n')}`;
       items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
     }
 
+    this.appendGenericStandardItems(items, diagObj, new Set(['format', 'types', 'example']));
     items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
-    items.push(
-      'Example:\n  ```mermaid\n  flowchart LR\n    A[Input] --> B[Process] --> C[Output]\n  ```'
-    );
+    const example = this.valueToString(diagObj['example'] ?? DEFAULT_DIAGRAM_EXAMPLE);
+    items.push(`Example:\n  ${example.replaceAll('\n', '\n  ')}`);
 
     if (items.length === 0) return null;
 

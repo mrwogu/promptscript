@@ -107,3 +107,74 @@ describe('@standards sections written as a list or a string', () => {
     }
   });
 });
+
+describe('custom keys of @standards sections', () => {
+  const ast = createProgram([
+    createBlock(
+      'standards',
+      {
+        type: 'ObjectContent',
+        properties: {
+          git: { branch: 'GIT_MARKER' },
+          config: { prettier: 'CONFIG_MARKER' },
+          documentation: { adr: 'DOC_MARKER' },
+          diagrams: { style: 'DIAGRAM_MARKER' },
+        },
+        loc,
+      },
+      1
+    ),
+  ]);
+
+  it.each(cases)('$name $version keeps them', ({ name, version }) => {
+    const output = render(name, ast, { version });
+
+    for (const marker of ['GIT_MARKER', 'CONFIG_MARKER', 'DOC_MARKER', 'DIAGRAM_MARKER']) {
+      expect(output, marker).toContain(marker);
+    }
+  });
+});
+
+describe('@standards keys that replace a built-in default', () => {
+  const ast = createProgram([
+    createBlock(
+      'standards',
+      {
+        type: 'ObjectContent',
+        properties: {
+          git: { format: 'Gitmoji', reference: 'https://example.com/REF_MARKER' },
+          diagrams: { format: 'Mermaid', example: 'graph TD\n  EXAMPLE_MARKER --> B' },
+        },
+        loc,
+      },
+      1
+    ),
+  ]);
+
+  it.each(cases)('$name $version keeps the values', ({ name, version }) => {
+    const output = render(name, ast, { version: version ?? 'simple' });
+    expect(output).toContain('REF_MARKER');
+    expect(output).toContain('EXAMPLE_MARKER');
+  });
+
+  it.each(['github', 'antigravity'])('%s uses them instead of the defaults', (name) => {
+    const output = render(name, ast, {});
+
+    expect(output.split('REF_MARKER')).toHaveLength(2);
+    expect(output.split('EXAMPLE_MARKER')).toHaveLength(2);
+    expect(output).not.toContain('conventionalcommits.org');
+    expect(output).not.toContain('flowchart LR');
+  });
+
+  it.each(['github', 'antigravity'])('%s lists a reference without a format', (name) => {
+    const withoutFormat = createProgram([
+      createBlock(
+        'standards',
+        { type: 'ObjectContent', properties: { git: { reference: 'REF_MARKER' } }, loc },
+        1
+      ),
+    ]);
+
+    expect(render(name, withoutFormat, {})).toContain('Reference: REF_MARKER');
+  });
+});
