@@ -751,14 +751,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       }
     }
 
-    const knowledgeText = this.knowledgeContent(ast, renderer, false);
-    const fields = this.knowledgeFields(ast, null);
-    const knowledge = [
-      fields && renderer.escapeText(renderer.renderList(fields.items)),
-      knowledgeText?.trim(),
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    const knowledge = this.splitKnowledge(ast, renderer);
     if (knowledge) {
       files.push({
         label: 'Knowledge',
@@ -786,6 +779,14 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     }
 
     return files;
+  }
+
+  /** The fields of `@knowledge`, then its text. The fields go first, so no heading takes them. */
+  private splitKnowledge(ast: Program, renderer: ConventionRenderer): string {
+    const text = this.knowledgeContent(ast, renderer, false);
+    const fields = this.knowledgeFields(ast, null);
+    const list = fields && renderer.escapeText(renderer.renderList(fields.items));
+    return [list, text?.trim()].filter(Boolean).join('\n\n');
   }
 
   private addSplitRulesIndex(

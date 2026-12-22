@@ -1,5 +1,6 @@
 import { listItem } from './list-item.js';
 import { createFenceTracker } from './code-fences.js';
+import { escapeOutsideCodeSpans } from './code-spans.js';
 import type {
   OutputConvention,
   PrettierMarkdownOptions,
@@ -247,38 +248,15 @@ export class ConventionRenderer {
   }
 
   /**
-   * Escape markdown special characters for Prettier compatibility.
-   * - Escapes __ to \_\_ (to avoid emphasis)
-   * - Escapes * in glob patterns (like packages/*) outside backticks
-   * Fenced code is kept as written.
+   * Escape markdown special characters for Prettier compatibility. Fenced and
+   * inline code is kept as written.
    */
   private escapeMarkdownSpecialChars(content: string): string {
     const track = createFenceTracker();
     return content
       .split('\n')
-      .map((line) => {
-        if (track(line) !== 'text') return line;
-        let result = line.replace(/__/g, '\\_\\_');
-        result = this.escapeGlobAsteriskOutsideBackticks(result);
-        return result;
-      })
+      .map((line) => (track(line) === 'text' ? escapeOutsideCodeSpans(line) : line))
       .join('\n');
-  }
-
-  /**
-   * Escape glob asterisks (like packages/* or .cursor/rules/*.md) outside of backticks.
-   */
-  private escapeGlobAsteriskOutsideBackticks(line: string): string {
-    const parts = line.split('`');
-    return parts
-      .map((part, index) => {
-        // Even indices are outside backticks, odd indices are inside
-        if (index % 2 === 0) {
-          return part.replace(/\/\*/g, '/\\*');
-        }
-        return part;
-      })
-      .join('`');
   }
 
   private indentContent(content: string, renderer: SectionRenderer, level: number): string {

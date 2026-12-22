@@ -1,3 +1,4 @@
+import { escapeOutsideCodeSpans } from '../code-spans.js';
 import { bulletList, listItem } from '../list-item.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
@@ -48,11 +49,6 @@ export const ANTIGRAVITY_VERSIONS = {
  * Re-verify at https://antigravity.google/docs if a formal spec is published.
  */
 const MAX_CHARS = 12000;
-
-/** Escape markdown special characters for Prettier compatibility. */
-function escapeForPrettier(text: string): string {
-  return text.replaceAll('__', String.raw`\_\_`).replaceAll('/*', String.raw`/\*`);
-}
 
 /**
  * Formatter for Google Antigravity rules.
@@ -854,7 +850,7 @@ ${bulletList(items)}`;
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const value = escapeForPrettier(this.standardsExtractor.stringify(vite));
+      const value = escapeOutsideCodeSpans(this.standardsExtractor.stringify(vite));
       subsections.push(`### Vite/Vitest\n\n- Vite root: ${value}`);
     }
 
@@ -980,7 +976,7 @@ ${bulletList(items)}`;
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const items = this.diagramGuideItems(diag as Record<string, Value>, escapeForPrettier);
+    const items = this.diagramGuideItems(diag as Record<string, Value>, escapeOutsideCodeSpans);
 
     if (items.length === 0) return null;
 

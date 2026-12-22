@@ -1233,12 +1233,8 @@ ${body}`;
         const safeDescription = example.description.replace(/[\r\n]+/g, ' ').trim();
         parts.push(safeDescription);
       }
-      parts.push('');
-      parts.push('**Input:**');
-      parts.push(this.renderCodeFence(example.input.trim()));
-      parts.push('');
-      parts.push('**Output:**');
-      parts.push(this.renderCodeFence(example.output.trim()));
+      parts.push('', '**Input:**', this.renderCodeFence(example.input.trim()));
+      parts.push('', '**Output:**', this.renderCodeFence(example.output.trim()));
     }
 
     return parts.join('\n');

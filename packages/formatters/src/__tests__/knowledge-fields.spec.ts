@@ -109,6 +109,17 @@ describe('@knowledge fields', () => {
     }
   );
 
+  it.each(['claude', 'github', 'cursor', 'antigravity', 'factory'])(
+    '%s keeps inline code in the text as written',
+    (name) => {
+      const ast = program({ type: 'TextContent', value: 'Call `__init__` or __x__.', loc });
+
+      const output = renderTarget(name, ast, {});
+
+      expect(output.split('\n')).toContain('Call `__init__` or \\_\\_x\\_\\_.');
+    }
+  );
+
   describe('escaping', () => {
     const properties = { extra: '__tests__', glob: 'src/*' };
     const escaped = String.raw`- Extra: \_\_tests\_\_
@@ -160,7 +171,7 @@ describe('@knowledge fields', () => {
       const output = renderTarget('factory', ast, split);
 
       expect(output).toContain(String.raw`- \_\_name\_\_`);
-      expect(output).toContain('in src/\\*');
+      expect(output.split('\n')).toContain('- `__x__` in src/\\*');
     });
   });
 

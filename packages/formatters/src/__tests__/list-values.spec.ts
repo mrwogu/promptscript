@@ -13,7 +13,7 @@ const object = (properties: Record<string, Value>): BlockContent => ({
   properties,
   loc,
 });
-const text = (value: string): Value => ({ type: 'TextContent', value, loc }) as Value;
+const text = (value: string): Value => ({ type: 'TextContent', value, loc });
 const block = (name: string, properties: Record<string, Value>): Block =>
   createBlock(name, object(properties), 1);
 const program = (...blocks: Block[]): Program => createProgram(blocks);

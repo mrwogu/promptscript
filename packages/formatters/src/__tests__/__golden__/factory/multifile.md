@@ -143,12 +143,12 @@ pnpm run test       # Run all tests
 ### ESLint
 
 - All package configs inherit from `eslint.base.config.cjs`
-- Use `createBaseConfig(\_\_dirname)` from base config
+- Use `createBaseConfig(__dirname)` from base config
 - Modify base config instead of duplicating rules
 
 ### Vite/Vitest
 
-- Use `\_\_dirname` for root option
+- Use `__dirname` for root option
 - Do NOT use `import.meta.dirname` (causes TS errors)
 
 ## Don'ts
@@ -160,7 +160,7 @@ pnpm run test       # Run all tests
 - Don't leave TODO without issue reference
 - Don't create packages manually - use Nx generators (nx g @nx/js:lib)
 - Don't create custom ESLint rules in package configs - extend base config
-- Don't use `import.meta.dirname` in vite/vitest configs - use `\_\_dirname`
+- Don't use `import.meta.dirname` in vite/vitest configs - use `__dirname`
 - Don't use ASCII art diagrams - always use Mermaid
 - Don't reference line numbers in test names or comments
 - Don't make code changes without verifying documentation consistency

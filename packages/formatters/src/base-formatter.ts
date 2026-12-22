@@ -24,6 +24,7 @@ import {
   stripFenceIndent,
   trimOutsideCodeFences,
 } from './code-fences.js';
+import { escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -851,7 +852,7 @@ export abstract class BaseFormatter implements Formatter {
       let processedLine = unindentedLine;
 
       // Escape markdown special characters in path-like content, outside code spans
-      processedLine = this.mapOutsideCodeSpans(processedLine, (part) =>
+      processedLine = mapOutsideCodeSpans(processedLine, (part) =>
         // __name__ -> \_\_name\_\_ (prevents bold)
         part.replace(/__([^_]+)__/g, String.raw`\_\_$1\_\_`)
       );
@@ -908,56 +909,12 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Apply `transform` to the parts of a line that are outside inline code
-   * spans. Code spans open and close with backtick runs of the same length.
-   */
-  private mapOutsideCodeSpans(line: string, transform: (part: string) => string): string {
-    if (!line.includes('`')) return transform(line);
-    let output = '';
-    let index = 0;
-    let textStart = 0;
-    while (index < line.length) {
-      if (line[index] !== '`') {
-        index++;
-        continue;
-      }
-      let runEnd = index;
-      while (line[runEnd] === '`') runEnd++;
-      const fence = line.slice(index, runEnd);
-      const close = this.findClosingBacktickRun(line, runEnd, fence.length);
-      if (close === -1) {
-        index = runEnd;
-        continue;
-      }
-      output += transform(line.slice(textStart, index)) + line.slice(index, close + fence.length);
-      index = close + fence.length;
-      textStart = index;
-    }
-    return output + transform(line.slice(textStart));
-  }
-
-  private findClosingBacktickRun(line: string, from: number, length: number): number {
-    let index = from;
-    while (index < line.length) {
-      if (line[index] !== '`') {
-        index++;
-        continue;
-      }
-      let runEnd = index;
-      while (line[runEnd] === '`') runEnd++;
-      if (runEnd - index === length) return index;
-      index = runEnd;
-    }
-    return -1;
-  }
-
-  /**
    * Escape glob asterisks (like packages/* or .cursor/rules/*.md) outside of backticks.
    * Prettier escapes these to prevent them from being interpreted as emphasis markers.
    */
   private escapeGlobAsteriskOutsideBackticks(line: string): string {
     // Escape * when preceded by / (glob patterns like packages/* or .cursor/rules/*.md)
-    return this.mapOutsideCodeSpans(line, (part) => part.replaceAll('/*', String.raw`/\*`));
+    return mapOutsideCodeSpans(line, (part) => part.replaceAll('/*', String.raw`/\*`));
   }
 
   /**
@@ -994,22 +951,14 @@ export abstract class BaseFormatter implements Formatter {
       }
 
       // Outside code blocks, strip all leading whitespace
-      let stripped = trimmedEnd.trimStart();
-
-      // Escape markdown special characters for Prettier compatibility
-      // Escape __ to \_\_ (to avoid emphasis parsing)
-      stripped = stripped.replace(/__/g, '\\_\\_');
-      // Escape * in glob patterns outside backticks
-      stripped = this.escapeGlobAsteriskOutsideBackticks(stripped);
+      const stripped = escapeOutsideCodeSpans(trimmedEnd.trimStart());
 
       // Add blank line before list item if previous line was non-empty and not a list
       const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
       const isListItem = stripped.startsWith('- ') || /^\d+\.\s/.test(stripped);
       const isPrevList = prevLine.startsWith('- ') || /^\d+\.\s/.test(prevLine);
       const prevEndsWithColon = prevLine.trimEnd().endsWith(':');
-      if (isListItem && prevLine && !isPrevList) {
-        result.push('');
-      } else if (isListItem && prevEndsWithColon) {
+      if (isListItem && ((prevLine && !isPrevList) || prevEndsWithColon)) {
         result.push('');
       }
 
@@ -1366,14 +1315,8 @@ export abstract class BaseFormatter implements Formatter {
         parts.push('');
         parts.push(safeDescription);
       }
-      parts.push('');
-      parts.push('**Input:**');
-      parts.push('');
-      parts.push(this.renderCodeFence(example.input.trim()));
-      parts.push('');
-      parts.push('**Output:**');
-      parts.push('');
-      parts.push(this.renderCodeFence(example.output.trim()));
+      parts.push('', '**Input:**', '', this.renderCodeFence(example.input.trim()));
+      parts.push('', '**Output:**', '', this.renderCodeFence(example.output.trim()));
     }
 
     const content = parts.join('\n');
@@ -1663,14 +1606,8 @@ export abstract class BaseFormatter implements Formatter {
           lines.push('');
           lines.push(safeDescription);
         }
-        lines.push('');
-        lines.push('**Input:**');
-        lines.push('');
-        lines.push(this.renderCodeFence(example.input.trim()));
-        lines.push('');
-        lines.push('**Output:**');
-        lines.push('');
-        lines.push(this.renderCodeFence(example.output.trim()));
+        lines.push('', '**Input:**', '', this.renderCodeFence(example.input.trim()));
+        lines.push('', '**Output:**', '', this.renderCodeFence(example.output.trim()));
       }
     }
 

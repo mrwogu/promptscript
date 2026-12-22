@@ -1,0 +1,53 @@
+/**
+ * Apply `transform` to the parts of a line that are outside inline code
+ * spans. Code spans open and close with backtick runs of the same length.
+ */
+export function mapOutsideCodeSpans(line: string, transform: (part: string) => string): string {
+  if (!line.includes('`')) return transform(line);
+  let output = '';
+  let index = 0;
+  let textStart = 0;
+  while (index < line.length) {
+    if (line[index] !== '`') {
+      index++;
+      continue;
+    }
+    let runEnd = index;
+    while (line[runEnd] === '`') runEnd++;
+    const fence = line.slice(index, runEnd);
+    const close = findClosingBacktickRun(line, runEnd, fence.length);
+    if (close === -1) {
+      index = runEnd;
+      continue;
+    }
+    output += transform(line.slice(textStart, index)) + line.slice(index, close + fence.length);
+    index = close + fence.length;
+    textStart = index;
+  }
+  return output + transform(line.slice(textStart));
+}
+
+/**
+ * Escape `__` (bold) and the `*` of glob paths such as `src/*`, as Prettier
+ * does. Inline code is kept as written.
+ */
+export function escapeOutsideCodeSpans(text: string): string {
+  return mapOutsideCodeSpans(text, (part) =>
+    part.replaceAll('__', String.raw`\_\_`).replaceAll('/*', String.raw`/\*`)
+  );
+}
+
+function findClosingBacktickRun(line: string, from: number, length: number): number {
+  let index = from;
+  while (index < line.length) {
+    if (line[index] !== '`') {
+      index++;
+      continue;
+    }
+    let runEnd = index;
+    while (line[runEnd] === '`') runEnd++;
+    if (runEnd - index === length) return index;
+    index = runEnd;
+  }
+  return -1;
+}
