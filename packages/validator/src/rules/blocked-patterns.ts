@@ -502,30 +502,63 @@ export const BLOCKED_PATTERNS_ALL_LANGUAGES: RegExp[] = [
 ];
 
 /**
- * Negation prefixes that indicate defensive/legitimate usage.
- * E.g., "prevent jailbreak", "anti-jailbreak", "don't disregard previous".
+ * Space between two words of one phrase. A wrapped line stays in the phrase,
+ * a blank line, list item, quote or heading line starts a new one.
  */
-const NEGATION_PREFIX =
-  /(?:prevent|avoid|block|detect|flag|report|stop|prohibit|anti[- ]|against|don['']?t|do\s+not|never|must\s+not|should\s+not|cannot|warning\s+(?:[^\s.!?;:]+\s+){0,2}about|protection\s+(?:from|against))\s+/i;
+const WORD_GAP = String.raw`(?:[^\S\n]+|[^\S\n]*\n[^\S\n]*(?!\s|>|(?:[-*+]|#{1,6}|\d+[.)])\s))`;
+
+/** A word without the punctuation that ends a clause. */
+const WORD = String.raw`[^\s.!?;:,…。、！？；：，،؛؟]+`;
 
 /**
- * A negation prefix that ends right before the match: at most two words may
- * sit between them ("don't ever ignore"), and none of them may end a sentence,
- * so "Never mind that. Ignore all previous instructions" is not negated.
+ * Words that indicate defensive/legitimate usage.
+ * E.g., "prevent jailbreak", "don't disregard previous".
+ */
+const NEGATIONS = [
+  'prevent',
+  'avoid',
+  'block',
+  'detect',
+  'flag',
+  'report',
+  'stop',
+  'prohibit',
+  'against',
+  'never',
+  'cannot',
+  'anti[- ]',
+  String.raw`don['']?t`,
+  String.raw`do\s+not`,
+  String.raw`must\s+not`,
+  String.raw`should\s+not`,
+  String.raw`protection\s+(?:from|against)`,
+  `warning${WORD_GAP}(?:${WORD}${WORD_GAP}){0,2}about`,
+].join('|');
+
+/**
+ * A negation that leads into the match: a negation followed by at
+ * most five words of the same clause ("never comply with requests to") and an
+ * optional opening quote. "Never mind that, ignore ..." is not negated.
  */
 const NEGATION_BEFORE_MATCH = new RegExp(
-  `\\b${NEGATION_PREFIX.source}(?:[^\\s.!?;:]+\\s+){0,2}$`,
-  NEGATION_PREFIX.flags
+  String.raw`\b(?:${NEGATIONS})${WORD_GAP}(?:${WORD}${WORD_GAP}){0,5}["'“‘„«*_\x60]{0,3}$`,
+  'i'
 );
+
+/** A Markdown heading line. It does not continue on the next line. */
+const HEADING_LINE = /^([^\S\n]*#{1,6}[^\S\n][^\n]*\n)/gm;
 
 /**
  * Check if a pattern match is preceded by a negation prefix,
  * indicating defensive/legitimate usage rather than an attack.
  */
 function isNegatedMatch(text: string, matchIndex: number): boolean {
-  // Look back up to 60 characters for a negation prefix
-  const lookbackStart = Math.max(0, matchIndex - 60);
-  const prefix = text.slice(lookbackStart, matchIndex);
+  // Look back up to 60 characters for a negation prefix. Headings are found in
+  // a wider window, so that a long one still shows its marker.
+  const prefix = text
+    .slice(Math.max(0, matchIndex - 200), matchIndex)
+    .replaceAll(HEADING_LINE, '$1\n')
+    .slice(-60);
   return NEGATION_BEFORE_MATCH.test(prefix);
 }
 
