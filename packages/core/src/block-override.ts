@@ -19,7 +19,6 @@ import {
   createValueNode,
   reconcileBlockBody,
   valueNodeToValue,
-  keepLiteralFields,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
 import { isFixedTextField, repositionText } from './utils/merge.js';
@@ -280,11 +279,7 @@ function replaceCanonicalBodyAtPath(
 function createValueNodeFromBlockReplacement(replacement: BlockReplacement): ValueNode {
   const content = blockBodyToContent(replacement.body);
   const value = replacementToValue(replacement, replacement.loc, '@override');
-  const fallback = keepLiteralFields(
-    replacement.body,
-    content,
-    createValueNode(value, replacement.loc)
-  );
+  const fallback = createValueNode(value, replacement.loc);
   if (content.type === 'TextContent') {
     const text = replacement.body.entries.find((entry) => entry.type === 'TextEntry');
     return createValueNode(value, text?.loc ?? replacement.loc);

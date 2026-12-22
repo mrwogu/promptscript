@@ -91,32 +91,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Whether a text shaped object has parts written in a file. A node built from a text
- * value alone gives `type`, `value` and `loc` one position.
- *
- * @internal Used by the validator walker.
- */
-export function hasWrittenLocField(node: ValueNode | undefined): boolean {
-  if (node?.type !== 'ObjectValueNode') return false;
-  const positions = ['type', 'value', 'loc'].map((name) => {
-    const loc = node.fields.find((field) => field.name === name)?.loc;
-    return loc && `${loc.file}:${loc.line}:${loc.column}`;
-  });
-  return new Set(positions).size > 1;
-}
-
-/** Whether the object node already holds a part of the text value in a key of its own. */
-function holdsTextParts(node: ObjectValueNode, text: string): boolean {
-  return node.fields.some(
-    ({ name, value }) =>
-      name === 'loc' ||
-      (value.type === 'ScalarValueNode' &&
-        ((name === 'type' && value.value === 'TextContent') ||
-          (name === 'value' && value.value === text)))
-  );
-}
-
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
   const allowedKeys = new Set(allowed);
   return Object.keys(value).every((key) => allowedKeys.has(key));
@@ -216,7 +190,20 @@ export function createValueNode(value: Value, fallbackLoc: SourceLocation): Valu
     });
   }
 
-  const fields = Object.entries(value).map<ObjectFieldNode>(([name, item]) => {
+  return createObjectNode(value as Record<string, Value>, fallbackLoc, loc);
+}
+
+function createObjectNode(
+  record: Record<string, Value>,
+  fallbackLoc: SourceLocation,
+  loc: SourceLocation
+): ObjectValueNode {
+  const fields = Object.entries(record).map<ObjectFieldNode>(([name, item]) => {
+    // The keys of mixed content properties are fields, so `loc` there is not a position.
+    if (name === 'properties' && record['type'] === 'MixedContent' && isRecord(item)) {
+      const value = createObjectNode(item as Record<string, Value>, loc, loc);
+      return { type: 'ObjectFieldNode', name, value, loc };
+    }
     const itemLoc = valueLocation(item, fallbackLoc);
     return {
       type: 'ObjectFieldNode',
@@ -482,11 +469,10 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     });
   }
 
-  // A `loc` key from a file must not turn into the position of a text node.
   if (
     node.type === 'ObjectValueNode' &&
     isRecord(value) &&
-    (!isTextContent(value) || holdsTextParts(node, value.value)) &&
+    !isTextContent(value) &&
     !isTemplateExpression(value) &&
     !isTypeExpression(value)
   ) {
@@ -1064,34 +1050,9 @@ function blockContentToValue(content: BlockContent): Value {
   return deepClone(content.properties);
 }
 
-/**
- * A literal shaped like a text node keeps its fields, so a written `loc` stays visible.
- *
- * @internal Used by block override and block composition.
- */
-export function keepLiteralFields(
-  body: BlockBody,
-  content: BlockContent,
-  node: ValueNode
-): ValueNode {
-  if (content.type !== 'ObjectContent' || node.type !== 'TextValueNode') return node;
-  return {
-    type: 'ObjectValueNode',
-    fields: body.entries
-      .filter((entry): entry is FieldEntry => entry.type === 'FieldEntry')
-      .map((entry) => ({
-        type: 'ObjectFieldNode' as const,
-        name: entry.name,
-        value: deepClone(entry.value),
-        loc: deepClone(entry.loc),
-      })),
-    loc: deepClone(body.loc),
-  };
-}
-
 function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode {
   const value = blockContentToValue(content);
-  const fallback = keepLiteralFields(body, content, createValueNode(value, body.loc));
+  const fallback = createValueNode(value, body.loc);
   if (fallback.type === 'ArrayValueNode') {
     const listEntries = body.entries.filter(
       (entry): entry is ListEntry => entry.type === 'ListEntry'

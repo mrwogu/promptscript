@@ -14,12 +14,7 @@ import type {
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
-import {
-  blockBodyToContent,
-  hasWrittenLocField,
-  isSourceLocation,
-  valueNodeToValue,
-} from '@promptscript/core';
+import { blockBodyToContent, isSourceLocation, valueNodeToValue } from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -335,8 +330,7 @@ function walkValue(
   exclude?: Set<string>,
   node?: ValueNode
 ): void {
-  // The node of a TextContent shaped value takes its position from `loc`, which can be any value.
-  const valueLoc = isContentLocation(node?.loc) ? node.loc : loc;
+  const valueLoc = node?.loc ?? loc;
   if (typeof value === 'string') {
     callback(value, valueLoc);
   } else if (Array.isArray(value)) {
@@ -356,8 +350,8 @@ function walkValue(
 
 /**
  * Report the text of a TextContent node. `@extend` can add keys to such a node, and they ship too,
- * so returns the fields that are left to walk. A `loc` that is not the location of the node is a
- * key the author wrote, so it is left to walk as well.
+ * so returns the fields that are left to walk. A `loc` that is not a location is a key from a
+ * file, so it is left to walk as well.
  */
 function walkTextContent(
   value: Record<string, Value>,
@@ -367,7 +361,7 @@ function walkTextContent(
 ): Record<string, Value> {
   const { type, value: text, loc: textLoc, ...rest } = value;
   if (type !== 'TextContent' || typeof text !== 'string') return value;
-  if (isContentLocation(textLoc) && !hasWrittenLocField(node)) {
+  if (isSourceLocation(textLoc)) {
     callback(text, textLoc);
     return rest;
   }
@@ -377,13 +371,6 @@ function walkTextContent(
       : undefined;
   callback(text, written?.value.loc ?? loc);
   return textLoc === undefined ? rest : { ...rest, loc: textLoc };
-}
-
-const LOCATION_KEYS: ReadonlySet<string> = new Set(['file', 'line', 'column', 'offset']);
-
-/** A source location and nothing more. */
-function isContentLocation(value: unknown): value is SourceLocation {
-  return isSourceLocation(value) && Object.keys(value).every((key) => LOCATION_KEYS.has(key));
 }
 
 /**

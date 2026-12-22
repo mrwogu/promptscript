@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hasWrittenLocField, type ValueNode } from '@promptscript/core';
-import { Resolver } from '../resolver.js';
+import { Resolver, type ResolvedAST } from '../resolver.js';
+import { parseSkillMd } from '../skills.js';
 
 const directories: string[] = [];
 
@@ -13,82 +13,67 @@ afterEach(() => {
   }
 });
 
-describe('a loc key written over a text value', () => {
-  it.each([
-    'standards.a { loc: { file: "other.prs", line: 1, column: 1 } }',
-    'standards.a { loc!: { file: "other.prs", line: 1, column: 1 } }',
-    'standards.a.loc { file: "other.prs" line: 1 column: 1 }',
-  ])('should keep the position of the text with @extend %s', async (extension) => {
-    const root = mkdtempSync(join(tmpdir(), 'promptscript-text-position-'));
-    directories.push(root);
-    const entry = join(root, 'project.prs');
-    writeFileSync(
-      entry,
-      `@meta { id: "t" syntax: "1.4.0" }
-@standards {
-  a: """
-plain
-  """
+async function resolveProject(source: string): Promise<{ entry: string; result: ResolvedAST }> {
+  const root = mkdtempSync(join(tmpdir(), 'promptscript-text-position-'));
+  directories.push(root);
+  const entry = join(root, 'project.prs');
+  writeFileSync(entry, `@meta { id: "t" syntax: "1.4.0" }\n${source}\n`);
+  const resolver = new Resolver({ registryPath: root, projectRoot: root });
+  return { entry, result: await resolver.resolve(entry) };
 }
-@extend ${extension}
-`
-    );
-    const resolver = new Resolver({ registryPath: root, projectRoot: root });
 
-    const result = await resolver.resolve(entry);
+const TEXT = '@standards {\n  a: """\nplain\n  """\n}';
+
+describe('writing over a text value', () => {
+  it.each([
+    'standards.a { loc: "here" }',
+    'standards.a { loc!: "here" }',
+    'standards.a { loc: { city: "x" } }',
+  ])('should keep the position of the text with @extend %s', async (extension) => {
+    const { entry, result } = await resolveProject(`${TEXT}\n@extend ${extension}`);
 
     expect(result.errors).toEqual([]);
     expect(result.ast?.blocks[0]?.content).toMatchObject({
       properties: { a: { loc: { file: entry, line: 4 } } },
     });
   });
+
+  it.each([
+    '@extend standards.a.value { rule: "x" }',
+    '@extend standards.a.value { - "x" }',
+    '@extend standards.a { value: ["x"] }',
+    '@extend standards.a { value: null }',
+    '@extend standards.a { value!: { rule: "x" } }',
+    '@extend standards { a: { value: { rule: "x" } } }',
+    '@extend standards.a.value {\n  """new"""\n  rule: "x"\n}',
+    '@override standards.a.value { rule: "x" }',
+    '@override standards.a.value { null }',
+    '@override standards.a.value { ["x"] }',
+  ])('should refuse something that is not text: %s', async (statement) => {
+    // An @extend throws and an @override reports, as their other failures do.
+    const messages = await resolveProject(`${TEXT}\n${statement}`).then(
+      ({ result }) => result.errors.map((error) => error.message).join(),
+      (error: unknown) => String(error)
+    );
+
+    expect(messages).toContain('The value of a text can only be replaced with text');
+  });
 });
 
-describe('an object shaped like a text value', () => {
-  const written = 'loc: { file: "other.prs", line: 1, column: 1 }';
-  it.each([
-    [
-      'a new key',
-      ['b'],
-      `@standards { a: "x" }\n@extend standards.b { type: "TextContent" value: "X" ${written} }`,
-    ],
-    [
-      'a new path',
-      ['m', 'k'],
-      `@standards { a: "x" }\n@extend standards.m.k { type: "TextContent" value: "X" ${written} }`,
-    ],
-    [
-      'a type added later',
-      ['a'],
-      `@standards { a: { value: "X", ${written} } }\n@extend standards.a { type: "TextContent" }`,
-    ],
-    [
-      'a type and a loc added later',
-      ['a'],
-      `@standards { a: { value: "X" } }\n@extend standards.a { type: "TextContent" ${written} }`,
-    ],
-    [
-      'a loc added later',
-      ['a'],
-      `@standards { a: { type: "TextContent", value: "X" } }\n@extend standards.a { ${written} }`,
-    ],
-  ])('should keep its written fields with %s', async (_name, path, source) => {
-    const root = mkdtempSync(join(tmpdir(), 'promptscript-text-position-'));
-    directories.push(root);
-    const entry = join(root, 'project.prs');
-    writeFileSync(entry, `@meta { id: "t" syntax: "1.4.0" }\n${source}\n`);
-    const resolver = new Resolver({ registryPath: root, projectRoot: root });
+describe('a default in SKILL.md frontmatter', () => {
+  const skill = (field: string, loc: string): string =>
+    `---\nname: s\ndescription: d\n${field}:\n  a:\n    type: string\n    default:\n      b:\n        loc: ${loc}\n---\nx\n`;
 
-    const result = await resolver.resolve(entry);
-
-    expect(result.errors).toEqual([]);
-    const body = result.ast?.blocks[0]?.canonicalBody;
-    let node: ValueNode | undefined;
-    for (const name of path) {
-      const fields = node?.type === 'ObjectValueNode' ? node.fields : (body?.entries ?? []);
-      const found = fields.find((field) => 'name' in field && field.name === name);
-      node = found && 'value' in found ? found.value : undefined;
+  it.each(['params', 'inputs', 'outputs'])(
+    'should refuse the keys reserved for source positions in %s',
+    (field) => {
+      expect(() => parseSkillMd(skill(field, '{ file: x, line: 1 }'), 'SKILL.md')).toThrow(
+        'reserved for source positions'
+      );
     }
-    expect(hasWrittenLocField(node)).toBe(true);
+  );
+
+  it('should accept other keys under loc', () => {
+    expect(() => parseSkillMd(skill('params', '{ city: x }'), 'SKILL.md')).not.toThrow();
   });
 });

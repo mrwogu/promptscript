@@ -37,6 +37,8 @@ import {
   createCanonicalOverrideBlock,
   createCanonicalProgram,
   createValueNode,
+  findPositionKey,
+  isPositionKey,
   interpolateEnvVars,
   normalizeLegacyHeadingEntries,
   SYNTAX_FEATURES,
@@ -247,6 +249,20 @@ interface ParsedField {
 interface ParsedBlockContent {
   body: BlockBody;
   replacements: ReplaceModifier[];
+}
+
+const LOC_FIELD = 'under "loc"';
+
+function fieldNames(entries: readonly BlockEntry[]): string[] {
+  return entries.flatMap((entry) => (entry.type === 'FieldEntry' ? [entry.name] : []));
+}
+
+/** The keys an @override writes at its target. */
+function replacedNames(replacement: OverrideReplacement): string[] {
+  if (replacement.type === 'BlockReplacement') return fieldNames(replacement.body.entries);
+  return replacement.value.type === 'ObjectValueNode'
+    ? replacement.value.fields.map((field) => field.name)
+    : [];
 }
 
 interface ParsedRestrictionItem {
@@ -634,6 +650,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const entries = targetPath.includes('.')
       ? body.entries
       : this.normalizeLegacyHeading(targetPath, body.entries);
+    this.rejectPositionPath(targetPath, fieldNames(body.entries), this.loc(ctx.At[0]!));
     return createCanonicalExtendBlock(
       targetPath,
       createBlockBody(entries, this.loc(ctx.LBrace[0]!)),
@@ -659,6 +676,7 @@ class PromptScriptVisitor extends BaseVisitor {
         loc: directiveLoc,
       });
     }
+    this.rejectPositionPath(targetPath, replacedNames(replacement), directiveLoc);
     return createCanonicalOverrideBlock(targetPath, replacement, directiveLoc);
   }
 
@@ -837,6 +855,10 @@ class PromptScriptVisitor extends BaseVisitor {
     const defaultValue = values.length > 1 ? this.visit(values[1]!) : undefined;
     const loc = this.loc(keyToken);
     this.rejectProtoKey(name, loc);
+    if (name === 'loc') {
+      this.rejectPositionKey(findPositionKey(valueResult), LOC_FIELD, loc);
+      this.rejectPositionKey(findPositionKey(defaultValue), LOC_FIELD, loc);
+    }
 
     // Special handling for 'params' field in @meta block
     // Check if the value was parsed as a paramDefList (returns ParamDefinition[])
@@ -899,6 +921,32 @@ class PromptScriptVisitor extends BaseVisitor {
       message: 'The field name "__proto__" is reserved. Rename the field.',
       loc,
     });
+  }
+
+  private rejectPositionKey(key: string | undefined, where: string, loc: SourceLocation): void {
+    if (key === undefined) return;
+    this.diagnostics.push({
+      message: `The key "${key}" ${where} is reserved for source positions. Rename the key.`,
+      loc,
+    });
+  }
+
+  /**
+   * An @extend or @override path can reach under a `loc` field without writing
+   * `loc` itself, so the keys it would create there are checked too. The first
+   * path segment is a block name, not a field.
+   */
+  private rejectPositionPath(
+    targetPath: string,
+    written: readonly string[],
+    loc: SourceLocation
+  ): void {
+    const segments = targetPath.split('.');
+    const at = segments.indexOf('loc', 1);
+    if (at === -1) return;
+    const next = segments[at + 1];
+    const keys = next === undefined ? written : [next];
+    this.rejectPositionKey(keys.find(isPositionKey), LOC_FIELD, loc);
   }
 
   /** Overflowing literals (e.g. 400 digits) become Infinity, which no later stage can represent. */
@@ -1112,11 +1160,14 @@ class PromptScriptVisitor extends BaseVisitor {
    * paramArg → ParamArgument
    */
   paramArg(ctx: ParamArgCstCtx): ParamArgument {
+    const value = this.visit(ctx.value[0]!) as Value;
+    const loc = this.loc(ctx.Identifier[0]!);
+    this.rejectPositionKey(findPositionKey(value), 'of a template argument', loc);
     return {
       type: 'ParamArgument',
       name: ctx.Identifier[0]!.image,
-      value: this.visit(ctx.value[0]!),
-      loc: this.loc(ctx.Identifier[0]!),
+      value,
+      loc,
     };
   }
 
@@ -1138,6 +1189,11 @@ class PromptScriptVisitor extends BaseVisitor {
     const optional = ctx.Question !== undefined;
     const paramType = this.visit(ctx.paramType[0]!);
     const defaultValue = ctx.value ? this.visit(ctx.value[0]!) : undefined;
+    this.rejectPositionKey(
+      findPositionKey(defaultValue),
+      'of a parameter default',
+      this.loc(ctx.Identifier[0]!)
+    );
 
     return {
       type: 'ParamDefinition',

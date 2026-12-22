@@ -925,7 +925,6 @@ describe('walkText on TextContent shaped values', () => {
     ['an array', ['inner'], ['text', 'inner']],
     ['null', null, ['text']],
     ['a partial location', { file: 'inner', line: '1', column: 1 }, ['text', 'inner', '1']],
-    ['more keys', { file: 'a', line: 1, column: 1, note: 'inner' }, ['text', 'a', 'inner']],
   ])('should walk a loc that is %s', (_name, loc, expected) => {
     const visited: Array<[string, SourceLocation]> = [];
     const ast = createTestProgram({
@@ -995,12 +994,12 @@ describe('walkText on text content nodes', () => {
     const content: BlockContent = {
       type: 'ObjectContent',
       loc: at(1),
-      properties: { a: { type: 'TextContent', value: 'text', loc: at(9) } },
+      properties: { a: { type: 'TextContent', value: 'text', loc: 'other' } },
     };
 
     expect(visit(content, body).slice(0, 2)).toEqual([
       ['text', 4],
-      [at(9).file, 5],
+      ['other', 5],
     ]);
   });
 

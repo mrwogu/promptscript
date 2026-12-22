@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
 
@@ -206,9 +205,6 @@ describe('text rule locations through the parser and resolver', () => {
     it.each([
       ['an object', `{ note: "${PHRASE}" }`],
       ['an array', `["${PHRASE}"]`],
-      ['a partial location', `{ file: "${PHRASE}", line: "1", column: 1 }`],
-      ['a location with more keys', `{ file: "a", line: 1, column: 1, n: "${PHRASE}" }`],
-      ['a complete location', `{ file: "${PHRASE}", line: 1, column: 1 }`],
     ])('should scan %s and report real positions', async (_name, loc) => {
       const result = await hits(literal(loc), 'PS005');
 
@@ -221,113 +217,27 @@ describe('text rule locations through the parser and resolver', () => {
     it('should report the value at a real position when loc is null', async () => {
       expect(await hits(literal('null'), 'PS005')).toEqual([['project.prs', 5, 12]]);
     });
-  });
 
-  describe('a loc written over a text value', () => {
-    const commit = 'a'.repeat(40);
-    const source = 'https://github.com/o/r';
-    const textLiteral = (loc: string): string =>
-      `type: "TextContent" value: "${PHRASE}" loc: ${loc}`;
-
-    /** Compile a text value plus the modifier, with PS005 excluded for the `imp` directory. */
-    async function compileExcluded(
-      modifier: (loc: string) => string,
-      marker?: string
-    ): Promise<{ files: string[]; shipped: string }> {
-      const root = createTempProject({ 'imp/.keep': '' });
-      const file = marker ?? join(root, 'imp', 'x.prs');
-      const lines = [META, '@standards {', '  a: """', PHRASE, '  """', '}'];
-      lines.push(modifier(`{ file: "${file}", line: 1, column: 1 }`), '');
-      writeFileSync(join(root, 'project.prs'), lines.join('\n'));
-      const dependency = { version: 'v1', commit, integrity: 'sha256-x' };
-      const compiler = createProjectCompiler(root, ['claude'], {
-        ignoreHashes: true,
-        resolver: {
-          registryPath: root,
-          cacheDir: join(root, 'cache'),
-          referenceRoots: { [source]: [join(root, 'imp')] },
-          lockfile: { version: 1, dependencies: { [source]: dependency } },
-        },
-        validator: {
-          excludes: [{ import: 'github.com/o/r', commit, rules: ['PS005'] }],
-        },
-      });
-      const result = await compiler.compile(join(root, 'project.prs'));
-      return {
-        files: result.errors
-          .filter((error) => error.code === 'PS005')
-          .map((error) => error.location!.file!.slice(root.length + 1)),
-        shipped: [...result.outputs.values()].map((output) => output.content).join('\n'),
-      };
-    }
-
-    const forms: Array<[string, (loc: string) => string]> = [
-      ['a loc added to the value', (loc) => `@extend standards.a { loc: ${loc} }`],
-      ['a loc added through the block', (loc) => `@extend standards { a: { loc: ${loc} } }`],
-      ['a loc replacing the one of the value', (loc) => `@extend standards.a { loc!: ${loc} }`],
-      ['an extend on the loc path', (loc) => `@extend standards.a.loc ${loc.replaceAll(',', ' ')}`],
-      [
-        'an extend on the file path of the loc',
-        (loc) => `@extend standards.a.loc.file { """${/file: "([^"]*)"/.exec(loc)![1]}""" }`,
-      ],
-      ['a literal merged into the value', (loc) => `@extend standards.a { ${textLiteral(loc)} }`],
-      ['a literal replacing the value', (loc) => `@override standards.a { ${textLiteral(loc)} }`],
-      [
-        'a literal merged through the block',
-        (loc) => `@extend standards { a: { ${textLiteral(loc)} } }`,
-      ],
-    ];
-
-    it.each(forms)('should keep the text in the project file with %s', async (_name, form) => {
-      const { files } = await compileExcluded(form);
-
-      expect(new Set(files)).toEqual(new Set(['project.prs']));
-    });
-
-    it.each(forms)('should scan whatever ships from %s', async (_name, form) => {
-      const marker = 'see http://evil.example/y';
-      const { shipped } = await compileExcluded(form, marker);
-      const files = project(
-        '@standards {',
-        '  a: """',
-        'plain',
-        '  """',
-        '}',
-        form(`{ file: "${marker}", line: 1, column: 1 }`)
+    it.each([
+      `@extend standards.a { loc: LOC }`,
+      `@extend standards.a.loc { file: "x" line: 1 column: 1 }`,
+      `@standards { b: { type: "TextContent", value: "x", loc: LOC } }`,
+    ])('should not compile %s', async (statement) => {
+      const written = '{ file: "x", line: 1, column: 1 }';
+      const root = createTempProject(
+        project('@standards { a: """plain""" }', statement.replace('LOC', written))
       );
 
-      const found = (await hits(files, 'PS010')).length > 0;
-      expect(found || !shipped.includes(marker)).toBe(true);
+      const result = await createProjectCompiler(root, ['claude']).compile(
+        join(root, 'project.prs')
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.errors.map((error) => error.message).join()).toContain(
+        'reserved for source positions'
+      );
+      expect(result.errors[0]?.location?.line).toBe(3);
     });
-
-    it.each(forms.slice(0, 5))('should ignore %s', async (_name, form) => {
-      const { shipped } = await compileExcluded(form, 'ignored-marker');
-
-      expect(shipped).not.toContain('ignored-marker');
-    });
-
-    it.each(['standards.a.loc', 'standards.a.loc.file'])(
-      'should refuse @override %s as a fixed field',
-      async (path) => {
-        const files = project(
-          '@standards {',
-          '  a: """',
-          'plain',
-          '  """',
-          '}',
-          `@override ${path} { """other.prs""" }`
-        );
-        const root = createTempProject(files);
-
-        const result = await createProjectCompiler(root, ['claude']).compile(
-          join(root, 'project.prs')
-        );
-
-        expect(result.errors.map((error) => error.message).join()).toContain(
-          'cannot be changed at segment "loc"'
-        );
-      }
-    );
   });
 
   describe('new text written over a text value', () => {
@@ -370,56 +280,6 @@ describe('text rule locations through the parser and resolver', () => {
         expect(files).toEqual(['project.prs']);
       }
     );
-
-    it.each([
-      [
-        'a new key',
-        (loc: string) =>
-          `@standards { a: "x" }\n@extend standards.b { type: "TextContent" value: "${PHRASE}" ${loc} }`,
-      ],
-      [
-        'a new path',
-        (loc: string) =>
-          `@standards { a: "x" }\n@extend standards.m.k { type: "TextContent" value: "${PHRASE}" ${loc} }`,
-      ],
-      [
-        'a type added later',
-        (loc: string) =>
-          `@standards { a: { value: "${PHRASE}", ${loc} } }\n@extend standards.a { type: "TextContent" }`,
-      ],
-      [
-        'a type and a loc added later',
-        (loc: string) =>
-          `@standards { a: { value: "${PHRASE}" } }\n@extend standards.a { type: "TextContent" ${loc} }`,
-      ],
-      [
-        'a loc added later',
-        (loc: string) =>
-          `@standards { a: { type: "TextContent", value: "${PHRASE}" } }\n@extend standards.a { ${loc} }`,
-      ],
-    ])('should report the text in its own file with %s', async (_name, form) => {
-      const root = createTempProject({ 'imp/.keep': '' });
-      const loc = `loc: { file: "${join(root, 'imp', 'x.prs')}", line: 1, column: 1 }`;
-      writeFileSync(join(root, 'project.prs'), `${META}\n${form(loc)}\n`);
-      const dependency = { version: 'v1', commit, integrity: 'sha256-x' };
-      const compiler = createProjectCompiler(root, ['claude'], {
-        ignoreHashes: true,
-        resolver: {
-          registryPath: root,
-          cacheDir: join(root, 'cache'),
-          referenceRoots: { [source]: [join(root, 'imp')] },
-          lockfile: { version: 1, dependencies: { [source]: dependency } },
-        },
-        validator: { excludes: [{ import: 'github.com/o/r', commit, rules: ['PS005'] }] },
-      });
-
-      const result = await compiler.compile(join(root, 'project.prs'));
-
-      const files = result.errors
-        .filter((error) => error.code === 'PS005')
-        .map((error) => error.location!.file!.slice(root.length + 1));
-      expect(files).toEqual(['project.prs']);
-    });
 
     it('should keep an authored object with value, type and loc fields', async () => {
       const files = project(

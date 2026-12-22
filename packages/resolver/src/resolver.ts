@@ -2010,12 +2010,9 @@ export class Resolver {
         const source = await this.loader.load(resolvedFullPath);
         const parseResult = parse(source, { filename: resolvedFullPath });
 
+        errors.push(...parseResult.errors.map((e) => fromParseError(e)));
         if (parseResult.ast) {
           resolvedAST = stampSkillBaseSource(parseResult.ast, resolvedFullPath);
-        } else {
-          for (const e of parseResult.errors) {
-            errors.push(fromParseError(e));
-          }
         }
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to

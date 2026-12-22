@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { createValueNode, isSourceLocation } from '../canonical-ast.js';
+import type { SourceLocation } from '../types/index.js';
+import { deepMerge } from '../utils/merge.js';
+
+const at = (line: number): SourceLocation => ({ file: 'a.prs', line, column: 1 });
+
+describe('a source location', () => {
+  it('accepts only the fields of a source location', () => {
+    expect(isSourceLocation(at(1))).toBe(true);
+    expect(isSourceLocation({ file: 'a.prs', line: '1', column: 1 })).toBe(false);
+  });
+});
+
+describe('a node of mixed content', () => {
+  it('does not take its position from a property named loc', () => {
+    const node = createValueNode(
+      {
+        type: 'MixedContent',
+        properties: { loc: at(9) as never, a: 'x' },
+        loc: at(2),
+      } as never,
+      at(1)
+    );
+
+    expect(node).toMatchObject({
+      fields: expect.arrayContaining([expect.objectContaining({ name: 'properties', loc: at(2) })]),
+    });
+  });
+});
+
+describe('merging a loc key into a text value', () => {
+  const text = { type: 'TextContent', value: 'text', loc: at(2) };
+
+  it('keeps the position of the text', () => {
+    expect(deepMerge({ a: text }, { a: { loc: at(9) } as never }).a.loc).toEqual(at(2));
+  });
+
+  it('merges the loc of any other object', () => {
+    const merged = deepMerge({ a: { type: 'x', loc: at(2) } }, { a: { loc: at(9) } as never });
+
+    expect(merged.a.loc).toEqual(at(9));
+  });
+});
+
+describe('merging new text into a text value', () => {
+  const text = { type: 'TextContent', value: 'old', loc: at(2) };
+  const merge = (child: Record<string, unknown>) =>
+    deepMerge({ a: text }, { a: child as never }, { childLoc: at(9) }).a;
+
+  it('moves the node to where the new text was written', () => {
+    expect(merge({ value: 'new' })).toEqual({ ...text, value: 'new', loc: at(9) });
+  });
+
+  it.each([[{ other: 'x' }], [['x']], [null], [1]])('refuses %j written as its value', (value) => {
+    expect(() => merge({ value })).toThrow('The value of a text can only be replaced with text');
+  });
+
+  it('keeps a text block written as the value, with its own position', () => {
+    const block = { type: 'TextContent', value: 'new', loc: at(5) };
+
+    expect(merge({ value: block })).toEqual({ ...text, value: block });
+  });
+
+  it('ignores a written type', () => {
+    expect(merge({ type: 'other' })).toEqual(text);
+  });
+});

@@ -2,6 +2,7 @@ import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
+  findPositionKey,
   isGeneratedByPromptScript,
   ResolveError,
   stripFrontmatterMarkerLines,
@@ -985,6 +986,15 @@ function toPromptValue(
   if (isRecord(value)) {
     const result = createSafeRecord<Value>();
     for (const [key, item] of Object.entries(value)) {
+      const reserved = key === 'loc' ? findPositionKey(item) : undefined;
+      if (reserved !== undefined) {
+        throw frontmatterError(
+          `${context} default: the key "${reserved}" under "loc" is reserved for source positions. ` +
+            'Rename the key.',
+          sourceFile,
+          location
+        );
+      }
       result[key] = toPromptValue(item, context, sourceFile, location);
     }
     return result;
