@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { PSLexer } from './lexer/lexer.js';
-import { findUnclosedFence } from './lexer/text-block.js';
+import type { ILexingError, Lexer } from 'chevrotain';
+import { PSLexer, TripleQuoteLexer, tokenize } from './lexer/lexer.js';
+import { findQuoteHint, longFenceLength } from './lexer/text-block.js';
+import { TextBlock } from './lexer/tokens.js';
 import { collectComments, type Comment } from './comments.js';
 import { acquireParser, releaseParser } from './grammar/parser-pool.js';
 import { createVisitor, type EnvProvider } from './grammar/visitor.js';
@@ -90,23 +92,87 @@ export interface CanonicalParseResult {
  * ```
  */
 export function parseCanonical(source: string, options: ParseOptions = {}): CanonicalParseResult {
-  const result = parseSource(source, options);
-  const hint = result.errors.length > 0 ? unclosedFenceError(source, options.filename) : undefined;
-  return hint ? { ...result, errors: [hint, ...result.errors] } : result;
+  return readSource(source, options).result;
 }
 
-/** A long fence without its closing line surfaces as errors far from the cause, so name it. */
-function unclosedFenceError(source: string, filename = '<unknown>'): ParseError | undefined {
-  const unclosed = findUnclosedFence(source, PSLexer.tokenize(source).tokens);
-  if (!unclosed) return undefined;
-  const fence = '"'.repeat(unclosed.length);
-  return new ParseError(
-    `Unclosed text block fence ${fence}. Close it with a line that starts with exactly ${fence}.`,
-    { file: filename, line: unclosed.token.startLine!, column: unclosed.token.startColumn! }
+/** Without such a line there is no long fence, so there is nothing to read another way. */
+const MAY_HOLD_FENCE = /"{4}[ \t]*\r?\n/;
+
+/**
+ * Parse with long fences. A source that is also valid with only `"""` blocks was
+ * written before long fences, and keeps that meaning.
+ */
+function readSource(
+  source: string,
+  options: ParseOptions
+): { result: CanonicalParseResult; tripleQuotesOnly: boolean } {
+  if (MAY_HOLD_FENCE.test(source)) {
+    const older = parseSource(source, options, TripleQuoteLexer);
+    if (older.errors.length === 0) return { result: older, tripleQuotesOnly: true };
+  }
+  const result = parseSource(source, options, PSLexer);
+  const hinted =
+    result.errors.length > 0 ? withQuoteHint(result, source, options.filename) : result;
+  return { result: hinted, tripleQuotesOnly: false };
+}
+
+/** Quote mistakes surface as errors far from the cause, so name the cause too. */
+function withQuoteHint(
+  result: CanonicalParseResult,
+  source: string,
+  filename = '<unknown>'
+): CanonicalParseResult {
+  const hint = findQuoteHint(source, tokenize(source).tokens);
+  if (!hint) return result;
+  const error = new ParseError(hint.message, {
+    file: filename,
+    line: hint.token.startLine!,
+    column: hint.token.startColumn!,
+  });
+  return {
+    ...result,
+    errors: hint.certain ? [error, ...result.errors] : [...result.errors, error],
+  };
+}
+
+/**
+ * Blank out every long fence text block, keeping offsets and line breaks, so a
+ * scanner that only knows `"""` can read the source.
+ *
+ * @param source - Source code to mask
+ * @returns Source of the same length in which each long fence is a `"""` block
+ */
+export function maskLongFences(source: string): string {
+  const fences = tokenize(source).tokens.filter(
+    (token) => token.tokenType === TextBlock && longFenceLength(token.image) !== undefined
   );
+  if (fences.length === 0 || readSource(source, {}).tripleQuotesOnly) return source;
+  let masked = '';
+  let copied = 0;
+  for (const token of fences) {
+    const blank = token.image.slice(3, -3).replaceAll(/[^\r\n]/g, ' ');
+    masked += `${source.slice(copied, token.startOffset)}"""${blank}"""`;
+    copied = token.startOffset + token.image.length;
+  }
+  return masked + source.slice(copied);
 }
 
-function parseSource(source: string, options: ParseOptions): CanonicalParseResult {
+function toLexError(err: ILexingError, source: string, filename: string): ParseError {
+  let message = `Lexer: ${err.message}`;
+
+  // Detect ".word/" pattern — user likely meant "./" relative path prefix
+  if (err.message.includes('unexpected character: ->/<-') && err.offset != null) {
+    const before = source.slice(Math.max(0, err.offset - 60), err.offset);
+    if (/\.\w+$/.test(before)) {
+      message += ` Hint: relative paths must start with "./" or "../" (e.g., "./path/to/file")`;
+    }
+  }
+
+  // Chevrotain lexer errors always have line/column when source has content
+  return new ParseError(message, { file: filename, line: err.line!, column: err.column! });
+}
+
+function parseSource(source: string, options: ParseOptions, lexer: Lexer): CanonicalParseResult {
   const {
     filename = '<unknown>',
     tolerant = false,
@@ -115,32 +181,10 @@ function parseSource(source: string, options: ParseOptions): CanonicalParseResul
     envProvider,
   } = options;
   const isRecoveryMode = tolerant || recovery;
-  const errors: ParseError[] = [];
-
   // Lexing phase
-  const lexResult = PSLexer.tokenize(source);
+  const lexResult = lexer.tokenize(source);
+  const errors = lexResult.errors.map((err) => toLexError(err, source, filename));
   const comments = collectComments(lexResult, filename, source);
-
-  for (const err of lexResult.errors) {
-    let message = `Lexer: ${err.message}`;
-
-    // Detect ".word/" pattern — user likely meant "./" relative path prefix
-    if (err.message.includes('unexpected character: ->/<-') && err.offset != null) {
-      const before = source.slice(Math.max(0, err.offset - 60), err.offset);
-      if (/\.\w+$/.test(before)) {
-        message += ` Hint: relative paths must start with "./" or "../" (e.g., "./path/to/file")`;
-      }
-    }
-
-    errors.push(
-      new ParseError(message, {
-        file: filename,
-        // Chevrotain lexer errors always have line/column when source has content
-        line: err.line!,
-        column: err.column!,
-      })
-    );
-  }
 
   if (errors.length > 0 && !isRecoveryMode) {
     return { ast: null, errors, comments };

@@ -7,7 +7,12 @@ import type { CustomPatternMatcherFunc, IToken } from 'chevrotain';
 const FENCE_OPENER = /(?<!")"{4,}(?=[ \t]*\r?\n)/y;
 /** A run of quotes that can close a long fence: the first thing on its line. */
 const FENCE_CLOSER = /(?<=\n)[ \t]*("{4,})(?!")/g;
-const TRIPLE_QUOTED = /"""[\s\S]*?"""/y;
+/** @internal */
+export const TRIPLE_QUOTED = /"""[\s\S]*?"""/y;
+/** Six, nine, ... quotes at the end of a line: empty blocks that look like a fence. */
+const EMPTY_BLOCKS_RUN = /(?<!")(?:"""){2,}(?=[ \t]*(?:\r?\n|$))/y;
+/** A line that opens a block, which text rarely holds. */
+const BLOCK_HEADER_LINE = /^[ \t]*@\w[^\n{]*\{[ \t]*\r?$/m;
 
 /** Closer end offsets by quote count, built once per tokenize call. */
 const closerCache = new WeakMap<object, Map<number, number[]>>();
@@ -51,7 +56,12 @@ function closerAfter(ends: number[], offset: number, length: number): number | u
  *
  * @internal
  */
-export const matchTextBlock: CustomPatternMatcherFunc = (text, offset, _tokens, groups) => {
+export const matchTextBlock: CustomPatternMatcherFunc = (
+  text,
+  offset,
+  _tokens,
+  groups
+): RegExpExecArray | null => {
   const length = openerAt(text, offset);
   if (length !== undefined) {
     let closers = closerCache.get(groups);
@@ -60,7 +70,7 @@ export const matchTextBlock: CustomPatternMatcherFunc = (text, offset, _tokens, 
       closerCache.set(groups, closers);
     }
     const end = closerAfter(closers.get(length) ?? [], offset, length);
-    if (end !== undefined) return [text.slice(offset, end)];
+    if (end !== undefined) return [text.slice(offset, end)] as RegExpExecArray;
   }
   TRIPLE_QUOTED.lastIndex = offset;
   return TRIPLE_QUOTED.exec(text);
@@ -77,21 +87,58 @@ export function longFenceLength(image: string): number | undefined {
   return length !== undefined && image.endsWith('"'.repeat(length)) ? length : undefined;
 }
 
-/**
- * First token that looks like the opener of a long fence but did not become one,
- * which means its closing line is missing.
- *
- * @internal
- */
-export function findUnclosedFence(
-  source: string,
-  tokens: readonly IToken[]
-): { token: IToken; length: number } | undefined {
+/** A problem with quotes that probably caused a parse to fail. */
+export interface QuoteHint {
+  message: string;
+  token: IToken;
+  /** True when no other quotes in the source can be the cause. */
+  certain: boolean;
+}
+
+function unclosedFence(source: string, tokens: readonly IToken[]): QuoteHint | undefined {
+  let closedBefore = false;
+  let runsOn: IToken | undefined;
   for (const token of tokens) {
     const length = openerAt(source, token.startOffset);
-    if (length !== undefined && longFenceLength(token.image) === undefined) {
-      return { token, length };
+    if (length === undefined) continue;
+    if (longFenceLength(token.image) !== undefined) {
+      closedBefore = true;
+      if (BLOCK_HEADER_LINE.test(token.image)) runsOn ??= token;
+      continue;
+    }
+    const fence = '"'.repeat(length);
+    return {
+      message:
+        `Unclosed text block fence ${fence}. Close it with a line that starts with exactly ` +
+        `${fence}. A text line that starts with the same quotes closes the block early, ` +
+        'so use a longer fence for such text.',
+      token: runsOn ?? token,
+      certain: !closedBefore && !source.includes('"""', token.startOffset + length),
+    };
+  }
+  return undefined;
+}
+
+function emptyBlocksRun(source: string, tokens: readonly IToken[]): QuoteHint | undefined {
+  for (const token of tokens) {
+    EMPTY_BLOCKS_RUN.lastIndex = token.startOffset;
+    const run = EMPTY_BLOCKS_RUN.exec(source)?.[0];
+    if (run) {
+      return {
+        message: `${run} is read as empty """ blocks, not a fence. Use a fence of 4, 5 or 7 quotes.`,
+        token,
+        certain: false,
+      };
     }
   }
   return undefined;
+}
+
+/**
+ * Explain the quotes that probably made a source fail to parse.
+ *
+ * @internal
+ */
+export function findQuoteHint(source: string, tokens: readonly IToken[]): QuoteHint | undefined {
+  return unclosedFence(source, tokens) ?? emptyBlocksRun(source, tokens);
 }

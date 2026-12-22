@@ -1,6 +1,6 @@
 import { Lexer, ILexingResult } from 'chevrotain';
 import { allTokens, TextBlock } from './tokens.js';
-import { longFenceLength } from './text-block.js';
+import { TRIPLE_QUOTED } from './text-block.js';
 
 /**
  * PromptScript Lexer instance.
@@ -12,6 +12,17 @@ export const PSLexer = new Lexer(allTokens, {
 });
 
 /**
+ * Reads only `"""` text blocks, as the language did before long fences. The
+ * clone keeps the token type index, so the parser takes its tokens.
+ *
+ * @internal
+ */
+export const TripleQuoteLexer = new Lexer(
+  allTokens.map((type) => (type === TextBlock ? { ...type, PATTERN: TRIPLE_QUOTED } : type)),
+  { positionTracking: 'full' }
+);
+
+/**
  * Tokenize PromptScript source code.
  *
  * @param source - Source code to tokenize
@@ -19,23 +30,4 @@ export const PSLexer = new Lexer(allTokens, {
  */
 export function tokenize(source: string): ILexingResult {
   return PSLexer.tokenize(source);
-}
-
-/**
- * Blank out every long fence text block, keeping offsets and line breaks, so a
- * scanner that only knows `"""` can read the source.
- *
- * @param source - Source code to mask
- * @returns Source of the same length in which each long fence is a `"""` block
- */
-export function maskLongFences(source: string): string {
-  let masked = '';
-  let copied = 0;
-  for (const token of tokenize(source).tokens) {
-    if (token.tokenType !== TextBlock || longFenceLength(token.image) === undefined) continue;
-    const blank = token.image.slice(3, -3).replaceAll(/[^\r\n]/g, ' ');
-    masked += `${source.slice(copied, token.startOffset)}"""${blank}"""`;
-    copied = token.startOffset + token.image.length;
-  }
-  return masked + source.slice(copied);
 }

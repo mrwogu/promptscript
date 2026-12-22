@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { CanonicalProgram, TextContent } from '@promptscript/core';
-import { maskLongFences, tokenize } from '../lexer/index.js';
-import { parse, parseCanonical } from '../parse.js';
+import { tokenize } from '../lexer/index.js';
+import { maskLongFences, parse, parseCanonical } from '../parse.js';
 import { printProgram } from '../printer.js';
 
 const Q3 = '"""';
@@ -119,16 +119,44 @@ describe('long text fence', () => {
     expect(result.ast!.syntaxFeatures ?? []).toEqual([]);
   });
 
+  it('puts the hint first when nothing can have closed the quotes', () => {
+    const result = parse(`@identity {\n  ${Q4}\n  abc\n}\n`, { filename: 'a.prs' });
+
+    expect(result.errors[0]!.message).toContain(`Unclosed text block fence ${Q4}`);
+    expect(result.errors[0]!.location).toMatchObject({ file: 'a.prs', line: 2, column: 3 });
+  });
+
   it.each([
-    ['no closer', `${Q4}\nabc`],
     ['a longer run', `${Q4}\nabc\n${Q4}"`],
     ['a closer after text', `${Q4}\nabc ${Q4}`],
-  ])('reports an unclosed fence with %s', (_name, body) => {
-    const result = parse(`@identity {\n  ${body}\n}\n`, { filename: 'a.prs' });
+    ['a content line that closes early', `${Q4}\na\n${Q4}python\nb\n${Q4}`],
+    ['an unrelated error beside an old block', `${Q4}\nHello\n${Q3}\na: `],
+  ])('puts the hint after the real errors for %s', (_name, body) => {
+    const result = parse(`@identity {\n${body}\n}\n`);
+    const messages = result.errors.map((error) => error.message);
 
-    expect(result.errors[0]!.message).toContain('Unclosed text block fence');
-    expect(result.errors[0]!.message).toContain(Q4);
-    expect(result.errors[0]!.location).toMatchObject({ file: 'a.prs', line: 2, column: 3 });
+    expect(messages.length).toBeGreaterThan(1);
+    expect(messages[0]).not.toContain('Unclosed');
+    expect(messages.at(-1)).toContain('Unclosed text block fence');
+  });
+
+  it('points at the first fence when it runs into the next block', () => {
+    const source = `@identity {\n  ${Q4}\n  a\n}\n@context {\n  ${Q4}\n  b ${Q3}d${Q3}\n  ${Q4}\n}\n`;
+
+    const hint = parse(source).errors.find((error) => error.message.includes('Unclosed'));
+
+    expect(hint!.location).toMatchObject({ line: 2, column: 3 });
+  });
+
+  it.each([6, 9])('explains a run of %i quotes used as a fence', (length) => {
+    const fence = '"'.repeat(length);
+
+    const result = parse(identity(`  ${fence}\n  Use ${Q3} here\n  ${fence}`));
+
+    const hint = result.errors.at(-1)!;
+    expect(hint.message).toContain(`${fence} is read as empty ${Q3} blocks`);
+    expect(hint.message).toContain('4, 5 or 7');
+    expect(hint.location).toMatchObject({ line: 2, column: 3 });
   });
 
   it('does not report a fence when the file fails for another reason', () => {
@@ -154,6 +182,52 @@ describe('long text fence', () => {
 
     expect(masked).toBe(`a: ${Q3} \r\n${' '.repeat(10)}\r\n ${Q3}\nb: ${Q3}{${Q3}\n`);
     expect(masked).toHaveLength(source.length);
+  });
+});
+
+describe('files that only parse with triple quote blocks', () => {
+  const twoBlocks = (opener: string): string =>
+    `@identity {\n  ${opener}\n  Hello\n  ${Q3}\n}\n@context {\n  ${opener}\n  World\n  ${Q3}\n}\n`;
+
+  it.each([4, 5])('keep their meaning with two openers of %i quotes', (length) => {
+    const source = twoBlocks('"'.repeat(length));
+    const extra = '"'.repeat(length - 3);
+
+    const result = parse(source);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.blocks.map((block) => (block.content as TextContent).value)).toEqual([
+      `${extra}\n  Hello`,
+      `${extra}\n  World`,
+    ]);
+    expect(result.ast!.syntaxFeatures ?? []).toEqual([]);
+    expect(maskLongFences(source)).toBe(source);
+    const printed = printProgram(parseCanonical(source).ast!);
+    expect(parse(printed).ast!.blocks.map((block) => (block.content as TextContent).value)).toEqual(
+      [`${extra}\n  Hello`, `${extra}\n  World`]
+    );
+  });
+});
+
+describe('sources that parse both ways', () => {
+  it.each([
+    ['text after a closer', `@identity {\n${Q4}\nt\n${Q3}\n}\n@context {\n${Q4}xa: \n${Q3}\n}\n`],
+    [
+      'a comment after a closer',
+      `@identity {\n${Q4}\nt\n${Q3}\n}\n@context {\n${Q4}#c: \n${Q3}\n}\n`,
+    ],
+  ])('keep the triple quote meaning with %s', (_name, source) => {
+    const result = parse(source);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.syntaxFeatures ?? []).toEqual([]);
+    expect((result.ast!.blocks[0]!.content as TextContent).value).toBe('"\nt');
+  });
+
+  it('uses the long fence when the triple quote reading fails', () => {
+    const source = identity(`${Q4}\n@context {\n  ${Q3}x${Q3}\n}\n${Q4}`);
+
+    expect(textOf(source)).toBe(`@context {\n  ${Q3}x${Q3}\n}`);
   });
 });
 
