@@ -1,4 +1,6 @@
 import type { ScoredSection } from './confidence.js';
+import { fenceAfter } from './markdown-fence.js';
+import { splitMarkdownItems } from './markdown-items.js';
 
 export interface SourcedSection extends ScoredSection {
   source: string;
@@ -84,51 +86,68 @@ function mergeWithAttribution(sections: SourcedSection[]): MergedBlock {
   };
 }
 
-/**
- * Check if a line is a structural marker that should always be preserved
- * during deduplication. Removing repeated occurrences of these markers
- * (e.g. code fences, horizontal rules) would corrupt the Markdown structure.
- */
-function isStructuralMarker(line: string): boolean {
-  const trimmed = line.trim();
-  // Code fence markers: ``` optionally followed by a language identifier
-  if (/^```[^\s`]*$/.test(trimmed)) return true;
-  // Horizontal rules: ---, ***, ___ (exactly, no trailing text)
-  if (/^(---|\*\*\*|___)$/.test(trimmed)) return true;
-  return false;
-}
+/** Blocks that are written as lists, so only whole items are duplicates. */
+const LIST_BLOCKS = new Set(['restrictions', 'standards']);
 
-function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {
-  const seenLines = new Set<string>();
-  const uniqueLines: string[] = [];
+function uniqueListItems(sections: SourcedSection[]): { lines: string[]; deduped: number } {
+  const seen = new Set<string>();
+  const lines: string[] = [];
   let deduped = 0;
 
-  for (const s of sections) {
-    const lines = s.content.split('\n');
-    for (const line of lines) {
-      const normalized = line.trim().replace(/\s+/g, ' ');
-      if (normalized.length === 0) continue;
-      // Always preserve structural markers (code fences, horizontal rules)
-      // even if they appear multiple times across sections
-      if (isStructuralMarker(line)) {
-        uniqueLines.push(line);
-        continue;
-      }
-      if (seenLines.has(normalized)) {
-        deduped++;
-        continue;
-      }
-      seenLines.add(normalized);
-      uniqueLines.push(line);
+  for (const item of sections.flatMap((s) => splitMarkdownItems(s.content))) {
+    if (item === null) {
+      lines.push('---');
+      continue;
+    }
+    // Indentation matters inside a multi-line item.
+    const key = item.includes('\n') ? item : item.replace(/\s+/g, ' ');
+    if (seen.has(key)) {
+      deduped += item.split('\n').length;
+    } else {
+      seen.add(key);
+      lines.push(`- ${item}`);
     }
   }
 
+  return { lines, deduped };
+}
+
+/** Split at blank lines, but never inside a code fence. */
+function splitParagraphs(content: string): string[] {
+  const paragraphs: string[][] = [[]];
+  let fence: string | null = null;
+  for (const line of content.split('\n')) {
+    if (fence === null && line.trim() === '') {
+      paragraphs.push([]);
+    } else {
+      paragraphs.at(-1)!.push(line);
+      fence = fenceAfter(line, fence);
+    }
+  }
+  return paragraphs.filter((lines) => lines.length > 0).map((lines) => lines.join('\n'));
+}
+
+function uniqueParagraphs(sections: SourcedSection[]): { lines: string[]; deduped: number } {
+  const all = sections.flatMap((s) => splitParagraphs(s.content));
+  const unique = [...new Set(all)];
+  const countLines = (paragraphs: string[]): number => paragraphs.join('\n').split('\n').length;
+
+  return {
+    lines: [unique.join('\n\n')],
+    deduped: all.length > unique.length ? countLines(all) - countLines(unique) : 0,
+  };
+}
+
+function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {
+  const targetBlock = sections[0]!.targetBlock;
+  const unique = LIST_BLOCKS.has(targetBlock) ? uniqueListItems : uniqueParagraphs;
+  const { lines, deduped } = unique(sections);
   const avgConfidence = sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length;
 
   return {
     block: {
-      targetBlock: sections[0]!.targetBlock,
-      content: uniqueLines.join('\n'),
+      targetBlock,
+      content: lines.join('\n'),
       sources: sections.map((s) => s.source),
       confidence: avgConfidence,
       reviewComments: [],

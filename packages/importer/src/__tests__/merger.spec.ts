@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mergeSections, type SourcedSection } from '../merger.js';
 import { classifyConfidence } from '../confidence.js';
+import { splitMarkdownItems } from '../markdown-items.js';
 
 function section(
   targetBlock: string,
@@ -148,5 +149,63 @@ describe('mergeSections', () => {
     const standards = result.merged.get('standards')!;
     const fenceCount = (standards.content.match(/```/g) ?? []).length;
     expect(fenceCount).toBe(4);
+  });
+
+  it.each(['restrictions', 'standards'])('unions whole items of @%s', (block) => {
+    const first = [
+      'Run:',
+      '```bash',
+      'if x; then',
+      '  go',
+      'fi',
+      '```',
+      '',
+      '- Never:',
+      '  - push',
+      '',
+      '  Because of CI.',
+      '- | A |',
+      '  | - |',
+      '1. Lint',
+      '   - all',
+      '',
+      '---',
+      '~~~',
+      'go',
+      '~~~',
+    ].join('\n');
+    const second =
+      'Then:\n\n```bash\nif y; then\n  go\nfi\n```\n\n- Never:\n  - pull\n1. Lint\n   - all';
+
+    const result = mergeSections([
+      section(block, first, 'CLAUDE.md'),
+      section(block, second, '.cursorrules'),
+    ]);
+
+    const merged = result.merged.get(block)!.content;
+    expect(splitMarkdownItems(merged)).toEqual([
+      ...splitMarkdownItems(first),
+      'Then:',
+      '```bash\n  if y; then\n    go\n  fi\n  ```',
+      'Never:\n  - pull',
+    ]);
+    expect(result.deduplicatedCount).toBe(2);
+  });
+
+  it('unions whole paragraphs and code blocks of text blocks', () => {
+    const fence = (condition: string): string =>
+      `\`\`\`bash\nif ${condition}; then\n\n  go\nfi\n\`\`\``;
+    const first = `First:\n\n${fence('x')}\n\n\nShared\nparagraph.`;
+    const second = `Second:\n\n${fence('y')}\n\nShared\nparagraph.`;
+
+    const result = mergeSections([
+      section('context', first, 'CLAUDE.md'),
+      section('context', second, '.cursorrules'),
+    ]);
+
+    expect(result.merged.get('context')!.content).toBe(
+      `First:\n\n${fence('x')}\n\nShared\nparagraph.\n\nSecond:\n\n${fence('y')}`
+    );
+    expect(result.deduplicatedCount).toBe(2);
   });
 });
