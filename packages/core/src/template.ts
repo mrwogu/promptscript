@@ -29,7 +29,7 @@ import {
   reconcileValueNode,
   valueNodeToValue,
 } from './canonical-ast.js';
-import { isSourceLocation } from './utils/source-location.js';
+import { isSourceLocation, replacedText, reshapedLocation } from './utils/source-location.js';
 
 /**
  * Context for template interpolation.
@@ -247,27 +247,37 @@ export function interpolateText(text: string, ctx: TemplateContext): string {
 
 /** `keepUnknown` leaves a name without a value as it is written. */
 function replaceVariables(text: string, ctx: TemplateContext, keepUnknown: boolean): string {
+  return text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
+    variableText(match, varName, ctx, keepUnknown)
+  );
+}
+
+/** The text which replaces one variable. */
+function variableText(
+  match: string,
+  varName: string,
+  ctx: TemplateContext,
+  keepUnknown: boolean
+): string {
   // Dotted names such as the runtime slot {{input.name}} are never compile time
   // variables, so they pass through untouched.
-  return text.replace(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) => {
-    if (varName.includes('.')) return match;
-    const value = ctx.params.get(varName);
-    if (value === undefined) {
-      if (keepUnknown) return match;
-      throw new UndefinedVariableError(varName, ctx.sourceFile);
-    }
-    return valueToText(value);
-  });
+  if (varName.includes('.')) return match;
+  const value = ctx.params.get(varName);
+  if (value === undefined) {
+    if (keepUnknown) return match;
+    throw new UndefinedVariableError(varName, ctx.sourceFile);
+  }
+  return valueToText(value);
 }
 
 /**
- * Fill a part, and note when its lines no longer match the file. A name without a
- * value stays, because filling the whole value already reports it when it must.
+ * Fill a part, and remember where its variables were. A name without a value
+ * stays, because filling the whole value already reports it when it must.
  */
 function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
-  const text = replaceVariables(part.text, ctx, true);
-  const reshaped = text.split('\n').length !== part.text.split('\n').length;
-  return { ...part, text, ...(reshaped && { reshaped }) };
+  return replacedText(part, TEMPLATE_VARIABLE_PATTERN, (match, varName) =>
+    variableText(match, varName, ctx, true)
+  );
 }
 
 /**
@@ -286,12 +296,10 @@ function interpolateTextNode(
       ...text.loc,
       [TEXT_PARTS]: parts.map((part) => interpolatePart(part, ctx)),
     };
-  } else if (result.value.split('\n').length !== text.value.split('\n').length) {
-    // A later join copies this part, so it has to know that its lines moved
-    result.loc = {
-      ...text.loc,
-      [TEXT_PARTS]: [{ text: result.value, loc: text.loc, reshaped: true }],
-    };
+  } else {
+    // A later join copies this part, so it has to know what was filled
+    const filled = interpolatePart({ text: text.value, loc: text.loc }, ctx);
+    if (filled.from) result.loc = { ...text.loc, [TEXT_PARTS]: [filled] };
   }
   return result;
 }
@@ -307,9 +315,22 @@ function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode 
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
   const parts = node.loc[TEXT_PARTS];
-  if (!parts) return node;
+  if (!parts) return placeFilledScalar(node, ctx);
   const filled = parts.map((part) => interpolatePart(part, ctx));
   return { ...node, loc: { ...node.loc, [TEXT_PARTS]: filled } };
+}
+
+/** Remember what parameters filled in a string or a bare variable. */
+function placeFilledScalar(node: ValueNode, ctx: TemplateContext): ValueNode {
+  if (node.type === 'ScalarValueNode' && typeof node.value === 'string') {
+    const filled = interpolatePart({ text: node.value, loc: node.loc }, ctx);
+    return filled.from ? { ...node, loc: { ...node.loc, [TEXT_PARTS]: [filled] } } : node;
+  }
+  if (node.type !== 'TemplateValueNode') return node;
+  const value = interpolateValue(valueNodeToValue(node), ctx);
+  if (typeof value !== 'string' || !value.includes('\n')) return node;
+  // The whole value is the parameter, so it has one place in the file
+  return { ...node, loc: reshapedLocation(value, node.loc) };
 }
 
 /** Fill the placeholders of a canonical value. */

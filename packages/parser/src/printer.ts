@@ -248,7 +248,7 @@ function printValueNode(
         const last = node.elements.length - 1;
         const items = node.elements.map<Placed>((element, index) => ({
           loc: element.loc,
-          holds: isContainer(element.value),
+          holds: () => isContainer(element.value),
           print: (own) => [
             inner +
               printValueNode(
@@ -285,7 +285,7 @@ function printValueNode(
           const head = `${inner}${printKey(field.name)}${field.optional ? '?' : ''}: `;
           return {
             loc: field.loc,
-            holds: isContainer(field.value),
+            holds: (comment) => isContainer(partAround(field, comment)),
             print: (own) => [printField(head, field, inner, ctx, own, depth + 1)],
           };
         });
@@ -425,8 +425,8 @@ interface Placed {
   readonly loc: SourceLocation;
   /** Prints the item, given the comments that sit inside it (only when `holds`). */
   readonly print: (inside: readonly Comment[]) => string[];
-  /** True when the item can place comments nested inside it; others leave them to their neighbours. */
-  readonly holds: boolean;
+  /** Whether the item can place a comment nested inside it; others leave it to their neighbours. */
+  readonly holds: (comment: Comment) => boolean;
 }
 
 /** Entries of a block sit one level inside it. */
@@ -463,7 +463,7 @@ function withComments(
     const leading = rest.filter((c) => offsetOf(c.loc) < start && !isStray(c, depth));
     rest = rest.filter((c) => offsetOf(c.loc) >= start);
     const isInside = (c: Comment): boolean =>
-      item.holds && c.depth > depth && offsetOf(c.loc) < end;
+      c.depth > depth && offsetOf(c.loc) < end && item.holds(c);
     const inside = rest.filter(isInside);
     // A blank line nested in an item that cannot place it must not block a comment trailing the item.
     rest = rest.filter((c) => !isInside(c) && !(isStray(c, depth) && offsetOf(c.loc) < end));
@@ -518,19 +518,19 @@ function printMeta(
     const head = `${INDENT}${printKey(key)}: `;
     return {
       loc: locOf(key),
-      holds: false,
+      holds: () => false,
       print: () => [head + printValue(value, INDENT, ctx, PRINT_WIDTH - head.length)],
     };
   });
   if (params) {
     items.push({
       loc: locOf('params'),
-      holds: true,
+      holds: () => true,
       print: (inside) => {
         const inner = INDENT + INDENT;
         const defs = params.map<Placed>((def) => ({
           loc: def.loc,
-          holds: false,
+          holds: () => false,
           print: () => [inner + printParamDefinition(def, inner, ctx)],
         }));
         const groups = withComments(defs, inside, inner, BLOCK_DEPTH + 1);
@@ -556,6 +556,18 @@ function defaultHeadWidth(node: ValueNode, indent: string, ctx: PrintContext): n
   return headWidth(printValueNode(node, indent, ctx, Infinity));
 }
 
+/** The part of a field which a comment nested in it sits in: the value or the default. */
+function partAround(
+  field: Pick<FieldEntry, 'value' | 'defaultValue'>,
+  comment: Comment
+): ValueNode {
+  const { value, defaultValue } = field;
+  if (!defaultValue) return value;
+  const start = offsetOf(defaultValue.loc);
+  // A default without a position of its own has the one of the field, which is before the value
+  return start > offsetOf(value.loc) && offsetOf(comment.loc) > start ? defaultValue : value;
+}
+
 /** Print a field after its key: the value and, if there is one, the `= default`. */
 function printField(
   head: string,
@@ -573,17 +585,23 @@ function printField(
     indent,
     ctx,
     PRINT_WIDTH - column - reserve,
-    comments,
+    comments.filter((comment) => partAround(field, comment) === field.value),
     depth
   );
   // The default value follows the last line of the first value.
   const used = value.includes('\n')
     ? value.length - value.lastIndexOf('\n') - 1
     : column + value.length;
-  const fallback = field.defaultValue
-    ? ` = ${printValueNode(field.defaultValue, indent, ctx, PRINT_WIDTH - used - 3)}`
-    : '';
-  return `${head}${value}${fallback}`;
+  if (!field.defaultValue) return `${head}${value}`;
+  const fallback = printValueNode(
+    field.defaultValue,
+    indent,
+    ctx,
+    PRINT_WIDTH - used - 3,
+    comments.filter((comment) => partAround(field, comment) === field.defaultValue),
+    depth
+  );
+  return `${head}${value} = ${fallback}`;
 }
 
 function fieldMarker(entry: FieldEntry, replaced: ReadonlySet<string>): string {
@@ -649,8 +667,8 @@ function printEntries(
       entry.type === 'PresentationEntry' && entry.source === 'legacy' && next?.type === 'TextEntry'
         ? next.text
         : '';
-    const holds =
-      (entry.type === 'FieldEntry' || entry.type === 'ListEntry') && isContainer(entry.value);
+    const holds = (comment: Comment): boolean =>
+      entry.type === 'FieldEntry' && isContainer(partAround(entry, comment));
     return [
       {
         loc: entry.loc,
@@ -709,7 +727,7 @@ function printOverride(
         [
           {
             loc: replacement.value.loc,
-            holds: isContainer(replacement.value),
+            holds: () => isContainer(replacement.value),
             print: (inside) => [
               INDENT +
                 printValueNode(replacement.value, INDENT, ctx, PRINT_WIDTH - INDENT.length, inside),
@@ -849,12 +867,12 @@ function renderProgram(
     if (operation === undefined) {
       return {
         loc,
-        holds: true,
+        holds: () => true,
         print: (inside) => printMeta(program.meta!, inside, ctx),
       };
     }
     const holds = operation.type !== 'InheritOperation' && operation.type !== 'UseOperation';
-    return { loc, holds, print: (inside) => printOperation(operation, inside, ctx) };
+    return { loc, holds: () => holds, print: (inside) => printOperation(operation, inside, ctx) };
   });
   // Declarations are only separated by a blank line when the source had one.
   // Only whole lines equal to the marker are blank lines; the same bytes in a string stay content.

@@ -184,12 +184,8 @@ function valueReplacementToBlockBody(
   }
   if (node.type === 'ObjectValueNode') {
     return createBlockBody(
-      node.fields.map((field) => ({
-        type: 'FieldEntry',
-        name: field.name,
-        value: deepClone(field.value),
-        loc: deepClone(field.loc),
-      })),
+      // The whole field, so that its optional mark and its default stay
+      node.fields.map((field) => ({ ...deepClone(field), type: 'FieldEntry' })),
       node.loc,
       { projection: 'ObjectContent' }
     );
@@ -310,14 +306,7 @@ function createValueNodeFromBlockReplacement(replacement: BlockReplacement): Val
       ...fallback,
       fields: fallback.fields.map((field) => {
         const entry = entries.get(field.name);
-        return entry
-          ? {
-              type: 'ObjectFieldNode',
-              name: field.name,
-              value: deepClone(entry.value),
-              loc: deepClone(entry.loc),
-            }
-          : field;
+        return entry ? { ...deepClone(entry), type: 'ObjectFieldNode' } : field;
       }),
     };
   }

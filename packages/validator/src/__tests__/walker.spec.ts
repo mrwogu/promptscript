@@ -1066,3 +1066,42 @@ describe('offsetLocation in a joined text', () => {
     });
   });
 });
+
+describe('a part made by filling another one', () => {
+  const written = { file: 'b.prs', line: 3, column: 1 };
+  // "{{p}} x" with a value of two lines for p
+  const part = {
+    text: 'a\nb x',
+    loc: written,
+    from: {
+      part: { text: '{{p}} x', loc: written },
+      edits: [{ at: 0, length: 3, sourceLength: 5 }],
+    },
+  };
+  const at = (index: number): [number, number] => {
+    const loc = { file: 'a.prs', line: 1, column: 1, [TEXT_PARTS]: [part] };
+    const found = offsetLocation(loc, part.text, index);
+    return [found.line, found.column];
+  };
+
+  it.each([
+    ['inside the value', 2, [3, 1]],
+    ['after the value', 4, [3, 7]],
+  ])('should trace a position %s to the file', (_form, index, expected) => {
+    expect(at(index)).toEqual(expected);
+  });
+
+  it('should keep a position before the first replacement', () => {
+    const later = {
+      text: 'x a',
+      loc: written,
+      from: {
+        part: { text: 'x {{p}}', loc: written },
+        edits: [{ at: 2, length: 1, sourceLength: 5 }],
+      },
+    };
+    const loc = { file: 'a.prs', line: 1, column: 1, [TEXT_PARTS]: [later] };
+
+    expect(offsetLocation(loc, later.text, 0)).toMatchObject({ line: 3, column: 1 });
+  });
+});
