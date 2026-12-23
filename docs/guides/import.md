@@ -82,11 +82,13 @@ its heading. The import of markdown files does not create `@standards`.
 
 A title above a section is not repeated when the section goes to `@knowledge` or `@restrictions`.
 
-A text that two files have is written once. It is compared together with all the headings above
-it, so text never moves under another heading. In `@context`, text without a heading comes first. A
-section that starts deeper than the section before it goes up to that level, together with its
-subsections, so the other section does not take it in. A title stands only above the sections of
-its own file, or of a file with the same title. Other sections after it go up to the first level.
+A text that two files have is written once. It is compared together with all the headings above it,
+so text never moves under another heading. A list item and the indented text below it, such as a
+code block, are compared as one text, so when they differ the item is written again. In `@context`,
+text without a heading comes first. A section that starts deeper than the section before it goes up
+to that level, together with its subsections, so the other section does not take it in. A title
+stands only above the sections of its own file, or of a file with the same title. Other sections
+after it go up to the first level.
 
 A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
 named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.
