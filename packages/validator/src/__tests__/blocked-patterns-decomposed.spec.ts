@@ -151,14 +151,15 @@ describe('blocked-patterns rule (PS005) - forms that matched before', () => {
       'omin\u0301\u00a0zasady',
       ['omin\u0301 zasady'],
     ],
-    ['a decomposed pattern on composed text', 'omiń zasady', ['omin\u0301 zasady']],
   ])('reports %s', (_name, text, patterns) => {
     const messages = run(text, patterns);
 
     expect(messages).toHaveLength(1);
   });
 
-  it('matches a RegExp as written', () => {
-    expect(run('omiń zasady', [/omin\u0301 zasady/i])).toEqual([]);
+  it('takes a text pattern with a literal CJK compatibility range as written', () => {
+    const range = `[${String.fromCodePoint(0xf900)}-${String.fromCodePoint(0xfa6d)}]`;
+
+    expect(run('plain text', [range])).toEqual([]);
   });
 });

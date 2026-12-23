@@ -719,47 +719,28 @@ function normalizeCodePoints(text: string): { text: string; sourceIndex: number[
   return { text: normalized, sourceIndex };
 }
 
-/** A blocked pattern and, for a decomposed text pattern, its composed form. */
-interface BlockedPattern {
-  pattern: RegExp;
-  forms: RegExp[];
-}
-
-/** A RegExp is matched as written. A text pattern also matches in its NFC form. */
-function toBlockedPattern(source: string | RegExp): BlockedPattern {
-  if (typeof source !== 'string') return { pattern: source, forms: [source] };
-  const pattern = new RegExp(source, 'i');
-  const composed = source.normalize('NFC');
-  return { pattern, forms: composed === source ? [pattern] : [pattern, new RegExp(composed, 'i')] };
-}
-
-/** Index of the first match of any form of a pattern that no negation leads into, or -1. */
-function firstMatchOfForms(forms: RegExp[], text: string): number {
-  for (const form of forms) {
-    const index = firstUnnegatedMatch(form, text);
-    if (index !== -1) return index;
-  }
-  return -1;
-}
-
 /**
  * The text as written, then its NFKC form, so fullwidth and decomposed text matches
  * too, then NFKC of each code point. The last two are built only when needed.
  */
-function offsetFinder(text: string): (forms: RegExp[]) => number {
+function offsetFinder(text: string): (pattern: RegExp) => number {
   let composed: ReturnType<typeof normalizeForMatching> | undefined;
-  let byCodePoint: ReturnType<typeof normalizeCodePoints> | undefined;
-  return (forms) => {
-    const asWritten = firstMatchOfForms(forms, text);
+  // Null when this form is the same as one of the other two
+  let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
+  return (pattern) => {
+    const asWritten = firstUnnegatedMatch(pattern, text);
     if (asWritten !== -1 || !NON_ASCII.test(text)) return asWritten;
     composed ??= normalizeForMatching(text);
     if (composed.text !== text) {
-      const index = firstMatchOfForms(forms, composed.text);
+      const index = firstUnnegatedMatch(pattern, composed.text);
       if (index !== -1) return composed.sourceIndex[index]!;
     }
-    byCodePoint ??= normalizeCodePoints(text);
-    if (byCodePoint.text === text || byCodePoint.text === composed.text) return -1;
-    const index = firstMatchOfForms(forms, byCodePoint.text);
+    if (byCodePoint === undefined) {
+      const form = normalizeCodePoints(text);
+      byCodePoint = form.text === text || form.text === composed.text ? null : form;
+    }
+    if (byCodePoint === null) return -1;
+    const index = firstUnnegatedMatch(pattern, byCodePoint.text);
     return index === -1 ? -1 : byCodePoint.sourceIndex[index]!;
   };
 }
@@ -815,9 +796,12 @@ export const blockedPatterns: ValidationRule = {
     );
 
     // Combine default patterns with custom patterns from config
-    const patterns = [...DEFAULT_BLOCKED_PATTERNS, ...(ctx.config.blockedPatterns ?? [])]
-      .map(toBlockedPattern)
-      .filter(({ pattern }) => !allowedSources.has(pattern.source));
+    const patterns: RegExp[] = [
+      ...DEFAULT_BLOCKED_PATTERNS,
+      ...(ctx.config.blockedPatterns ?? []).map((p) =>
+        typeof p === 'string' ? new RegExp(p, 'i') : p
+      ),
+    ].filter((p) => !allowedSources.has(p.source));
 
     // Walk all text content and check against patterns.
     // Exclude skill resource files (bundled source code, not prompt instructions).
@@ -829,9 +813,9 @@ export const blockedPatterns: ValidationRule = {
           return;
         }
         const findOffset = offsetFinder(text);
-        for (const { pattern, forms } of patterns) {
+        for (const pattern of patterns) {
           // One report per pattern per text block
-          const offset = findOffset(forms);
+          const offset = findOffset(pattern);
           if (offset === -1) continue;
 
           ctx.report({
