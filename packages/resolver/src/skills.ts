@@ -2148,6 +2148,14 @@ async function discoverSkillDirs(
 
 const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
 
+/** The files which give the values of a skill, for the warning about a difference. */
+interface SkillValueSource {
+  skillName: string;
+  skillMdPath: string;
+  /** The .prs file in which the value of a key is written. */
+  prsFile: (key: string) => string | undefined;
+}
+
 /**
  * The .prs description, inputs and outputs win over the SKILL.md ones.
  * Formatters copy the raw SKILL.md frontmatter, so the values in it are
@@ -2159,9 +2167,7 @@ function rawFrontmatterWithPrsValues(
   rawFrontmatter: string,
   skill: Record<string, Value>,
   otherSkillMd: ParsedSkillMd | undefined,
-  skillName: string,
-  skillMdPath: string,
-  prsFile: (key: string) => string | undefined,
+  source: SkillValueSource,
   logger: Logger
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
@@ -2190,7 +2196,7 @@ function rawFrontmatterWithPrsValues(
   const update = setFrontmatterValues(rawFrontmatter, values);
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
-  warnReplacedKeys(replacedKeys, update.text, skill, skillName, skillMdPath, prsFile, logger);
+  warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
   return update;
 }
 
@@ -2215,9 +2221,7 @@ function warnReplacedKeys(
   keys: readonly string[],
   updated: string,
   skill: Record<string, Value>,
-  skillName: string,
-  skillMdPath: string,
-  prsFile: (key: string) => string | undefined,
+  source: SkillValueSource,
   logger: Logger
 ): void {
   // The entry file resolves imported skills again; warn once per change.
@@ -2227,7 +2231,7 @@ function warnReplacedKeys(
     if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
     const verb = key === 'description' ? 'differs' : 'differ';
     logger.warn(
-      `Skill '${skillName}': ${key} in ${prsFile(key) ?? 'the .prs file'} ${verb} from ${skillMdPath}. ` +
+      `Skill '${source.skillName}': ${key} in ${source.prsFile(key) ?? 'the .prs file'} ${verb} from ${source.skillMdPath}. ` +
         `Using the .prs ${key}.`
     );
   }
@@ -2762,9 +2766,7 @@ export async function resolveNativeSkills(
             parsed.rawFrontmatter,
             skillObj,
             await readOtherSkillMd(skillObj, skillMdPath),
-            skillName,
-            skillMdPath,
-            (key) => fileOf(skillName, key),
+            { skillName, skillMdPath, prsFile: (key) => fileOf(skillName, key) },
             logger
           );
           frontmatterUpdates.set(skillName, update);
