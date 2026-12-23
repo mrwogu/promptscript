@@ -637,6 +637,18 @@ export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>
   };
 }
 
+/** The node which gives a merged object its place. */
+function selectObjectNode(
+  base: ObjectValueNode,
+  incoming: ObjectValueNode,
+  precedence: 'base' | 'incoming',
+  merged: readonly ObjectFieldNode[]
+): ObjectValueNode {
+  // An empty object writes nothing, so what the base has keeps its place
+  const isUnchanged = incoming.fields.length === 0 && merged.length > 0;
+  return precedence === 'incoming' && !isUnchanged ? incoming : base;
+}
+
 /** @internal Used by the resolver for block composition. */
 export function mergeValueNodeLocations(
   base: ValueNode | undefined,
@@ -775,7 +787,7 @@ export function mergeValueNodeLocations(
       if (!Object.hasOwn(record, field.name)) orderedFields.push(field);
     }
     return deepFreeze<ObjectValueNode>({
-      ...deepClone(precedence === 'incoming' ? incoming : base),
+      ...deepClone(selectObjectNode(base, incoming, precedence, orderedFields)),
       fields: orderedFields,
     });
   }
@@ -1356,6 +1368,37 @@ function mergeValueNodeAtPath(
     ...deepClone(base),
     fields,
   };
+}
+
+/**
+ * The list which an `@extend` with a path writes. The parser gives such a body
+ * as an object with `items`, which it stays when the target is an object. An
+ * empty body is an empty list when the target is a list.
+ *
+ * @param isListProperty - The path names a list, whatever the target holds now
+ * @internal Shared by the resolvers.
+ */
+export function listContentAtPath(
+  body: BlockBody | undefined,
+  base: BlockContent,
+  path: readonly string[],
+  loc: SourceLocation,
+  isListProperty = false
+): ArrayContent | undefined {
+  if (!body) return undefined;
+  const entries = body.entries.filter((entry) => entry.type !== 'PresentationEntry');
+  const items = entries.filter((entry): entry is ListEntry => entry.type === 'ListEntry');
+  if (items.length !== entries.length) return undefined;
+
+  let target: unknown =
+    base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
+  for (const key of path) {
+    target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+  }
+  const isObject = isRecord(target) && !isTextContent(target as Value);
+  const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;
+  if (!isList) return undefined;
+  return { type: 'ArrayContent', elements: items.map((item) => valueNodeToValue(item.value)), loc };
 }
 
 /** @internal Used by the resolver for block composition. */

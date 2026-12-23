@@ -121,6 +121,31 @@ describe('commands/inspect', () => {
     expect(output).toContain('description');
   });
 
+  it.each([{}, { layers: true }, { format: 'json' }])(
+    'should not show resolver data as a property (%o)',
+    async (options) => {
+      mockResolve.mockResolvedValue(
+        makeResolvedAst({
+          'code-review': {
+            description: 'Review code',
+            __rawFrontmatter: 'description: Review code',
+            __resolvedRequires: [],
+          },
+        })
+      );
+
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand('code-review', options as InspectOptions);
+
+      const output = vi
+        .mocked(console.log)
+        .mock.calls.map(([line]) => String(line))
+        .join('\n');
+      expect(output).toContain('description');
+      expect(output).not.toContain('__');
+    }
+  );
+
   it('should use the defining file as the base layer', async () => {
     mockResolve.mockResolvedValue(
       makeResolvedAst({
