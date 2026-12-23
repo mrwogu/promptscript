@@ -13,24 +13,77 @@ export const PRS_LANGUAGE_ID = 'promptscript';
 const CONTROL_DIRECTIVES = ['@meta', '@inherit', '@extend', '@use', ...CONTEXTUAL_DIRECTIVES];
 const BLOCK_DIRECTIVES = BLOCK_TYPES.map((blockType) => `@${blockType}`);
 
+type Rules = Monaco.languages.IMonarchLanguageRule[];
+
+/** The states that code and slots inside a text block move to. */
+interface NestedStates {
+  plain: string;
+  code: string;
+  slot: string;
+}
+
 /** Rules shared by both text block forms. */
-const TEXT_BODY_RULES: Monaco.languages.IMonarchLanguageRule[] = [
-  // Fenced code hands its body to the language named by the info string.
-  // Monaco colours it only when that language is registered; the plain
-  // fence rule keeps the delimiters styled either way.
-  [/(```)([\w+#.-]+)/, { token: 'string.fence', next: '@embeddedCode.$2', nextEmbedded: '$2' }],
-  [/```/, 'string.fence', '@plainFence'],
-  // \{{ is an escaped brace pair, not the start of a template or slot
-  [/\\\{\{/, 'string.escape'],
-  [/\{\{/, 'variable.template', '@templateExpressionInString'],
-  // Environment variables inside multiline strings
-  [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],
-  [/[^"{$`\\]+/, 'string'],
-  [/\\/, 'string'],
-  [/\$(?!\{)/, 'string'],
-  [/\{(?!\{)/, 'string'],
-  [/`/, 'string'],
+function textBodyRules({ plain, code, slot }: NestedStates): Rules {
+  return [
+    // Fenced code hands its body to the language named by the info string.
+    // Monaco colours it only when that language is registered; the plain
+    // fence rule keeps the delimiters styled either way.
+    [/(```)([\w+#.-]+)/, { token: 'string.fence', next: code, nextEmbedded: '$2' }],
+    [/```/, 'string.fence', plain],
+    // \{{ is an escaped brace pair, not the start of a template or slot
+    [/\\\{\{/, 'string.escape'],
+    [/\{\{/, 'variable.template', slot],
+    // Environment variables inside multiline strings
+    [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],
+    [/[^"{$`\\]+/, 'string'],
+    [/\\/, 'string'],
+    [/\$(?!\{)/, 'string'],
+    [/\{(?!\{)/, 'string'],
+    [/`/, 'string'],
+  ];
+}
+
+/** A slot after its opening braces; `rest` follows its first name. */
+function slotRules(rest: string): Rules {
+  return [
+    // Runtime slot namespace, only right after the opening braces: {{input.name}}
+    [/input\.(?=[a-zA-Z_])/, { token: 'variable.slot', switchTo: rest }],
+    [/[a-zA-Z_][\w-]*/, { token: 'variable.name', switchTo: rest }],
+    [/\}\}/, 'variable.template', '@pop'],
+  ];
+}
+
+const SLOT_REST_RULES: Rules = [
+  [/[a-zA-Z_][\w-]*/, 'variable.name'],
+  [/\./, 'delimiter'],
+  [/\}\}/, 'variable.template', '@pop'],
 ];
+
+/**
+ * Code and slots left open inside a text block still end at its closing quotes.
+ * `closer` consumes those quotes, `ahead` stops in front of them.
+ */
+function nestedStates(
+  names: NestedStates & { rest: string },
+  closer: RegExp,
+  ahead: RegExp
+): Record<string, Rules> {
+  const close: Monaco.languages.IMonarchLanguageRule = [closer, 'string', '@popall'];
+  return {
+    [names.plain]: [
+      close,
+      [/```/, 'string.fence', '@pop'],
+      [/[^`"]+/, 'string'],
+      [/[`"]/, 'string'],
+    ],
+    [names.code]: [
+      [ahead, { token: '', next: '@pop', nextEmbedded: '@pop' }],
+      [/```/, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
+    ],
+    [names.slot]: [close, ...slotRules(`@${names.rest}`)],
+    [names.rest.split('.')[0]!]: [close, ...SLOT_REST_RULES],
+  };
+}
 
 /**
  * PRS language tokens configuration for Monaco editor.
@@ -176,7 +229,20 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       [/'/, 'string', '@pop'],
     ],
 
-    multilineString: [...TEXT_BODY_RULES, [/"""/, 'string', '@pop'], [/"/, 'string']],
+    multilineString: [
+      ...textBodyRules({
+        plain: '@plainFence',
+        code: '@embeddedCode.$2',
+        slot: '@templateInBlock',
+      }),
+      [/"""/, 'string', '@pop'],
+      [/"/, 'string'],
+    ],
+    ...nestedStates(
+      { plain: 'plainFence', code: 'embeddedCode', slot: 'templateInBlock', rest: 'templateRest' },
+      /"""/,
+      /(?=""")/
+    ),
 
     // A long fence closes on a line that starts with the same number of quotes.
     fencedString: [
@@ -184,36 +250,23 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
         /^\s*("{4,})(?!")/,
         { cases: { '$1==$S2': { token: 'string', next: '@pop' }, '@default': 'string' } },
       ],
-      ...TEXT_BODY_RULES,
+      // $S2 is the opening fence, the nested states keep it.
+      ...textBodyRules({
+        plain: '@fencedPlain.$S2',
+        code: '@fencedCode.$S2.$2',
+        slot: '@fencedSlot.$S2',
+      }),
       [/"/, 'string'],
     ],
+    ...nestedStates(
+      { plain: 'fencedPlain', code: 'fencedCode', slot: 'fencedSlot', rest: 'fencedSlotRest.$S2' },
+      /^\s*$S2(?!")/,
+      /^(?=\s*$S2(?!"))/
+    ),
 
-    // A line of four or more quotes may close the text block around the code, so
-    // leave the code there and let the block decide.
-    embeddedCode: [
-      [/^(?=\s*"{4,}(?!"))/, { token: '', next: '@pop', nextEmbedded: '@pop' }],
-      [/```/, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
-    ],
+    templateExpressionInString: slotRules('@templateExpressionRest'),
 
-    plainFence: [
-      [/^(?=\s*"{4,}(?!"))/, { token: '', next: '@pop' }],
-      [/```/, 'string.fence', '@pop'],
-      [/[^`]+/, 'string'],
-      [/`/, 'string'],
-    ],
-
-    templateExpressionInString: [
-      // Runtime slot namespace, only right after the opening braces: {{input.name}}
-      [/input\.(?=[a-zA-Z_])/, { token: 'variable.slot', switchTo: '@templateExpressionRest' }],
-      [/[a-zA-Z_][\w-]*/, { token: 'variable.name', switchTo: '@templateExpressionRest' }],
-      [/\}\}/, 'variable.template', '@pop'],
-    ],
-
-    templateExpressionRest: [
-      [/[a-zA-Z_][\w-]*/, 'variable.name'],
-      [/\./, 'delimiter'],
-      [/\}\}/, 'variable.template', '@pop'],
-    ],
+    templateExpressionRest: SLOT_REST_RULES,
   },
 };
 

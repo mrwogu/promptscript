@@ -468,20 +468,18 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
 /**
  * What a later step can still give to the skills of a file. Only the entry file
  * has every skill argument: a parent or an import can take one from its
- * parameters, or get it from the file which uses it. A composed file has no such
- * file, only its parameters are still to be bound. After an error the arguments
- * may be incomplete, so that error is the only one to report.
+ * parameters, or get it from the file which uses it. The skill which a
+ * composition takes from a file gets nothing later. After an error the
+ * arguments may be incomplete, so that error is the only one to report.
  */
 function deferral(
   isEntry: boolean,
   composition: CompositionResolutionContext | undefined,
   errors: readonly ResolveError[]
-): { deferParams: boolean; deferTemplates: boolean } {
+): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
   const failed = errors.length > 0;
-  return {
-    deferParams: failed || (!isEntry && !composition),
-    deferTemplates: failed || !isEntry,
-  };
+  const later = failed || !isEntry;
+  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
 }
 
 /**

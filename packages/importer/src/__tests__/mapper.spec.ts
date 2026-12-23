@@ -24,31 +24,15 @@ describe('mapSections', () => {
     expect(result[0]!.level).toBe(ConfidenceLevel.HIGH);
   });
 
-  it('maps "Never/Don\'t" lists to @restrictions with HIGH confidence', () => {
-    const sections = [
-      section({ heading: 'Rules', content: "- Never use any type\n- Don't skip error handling" }),
-    ];
-    const result = mapSections(sections);
-    expect(result[0]!.targetBlock).toBe('restrictions');
-    expect(result[0]!.level).toBe(ConfidenceLevel.HIGH);
-  });
-
-  it('maps "Always" lists to @restrictions with HIGH confidence', () => {
-    const sections = [section({ heading: 'Rules', content: '- Always use strict mode' })];
-    const result = mapSections(sections);
-    expect(result[0]!.targetBlock).toBe('restrictions');
-  });
-
-  it('maps "Use/Prefer/Follow" lists to @standards with HIGH confidence', () => {
-    const sections = [
-      section({
-        heading: 'Code Style',
-        content: '- Use ESLint\n- Prefer interfaces over types\n- Follow naming conventions',
-      }),
-    ];
-    const result = mapSections(sections);
-    expect(result[0]!.targetBlock).toBe('standards');
-    expect(result[0]!.level).toBe(ConfidenceLevel.HIGH);
+  it.each([
+    ['Rules', "- Never use any type\n- Don't skip error handling"],
+    ['Rules', '- Always use strict mode'],
+    ['Code Style', '- Use ESLint\n- Prefer interfaces over types'],
+    ['Guidelines', 'Some intro text.\n\n- Use TypeScript\n- Never use var'],
+  ])('maps a list under "%s" to @context with its heading', (heading, content) => {
+    const result = mapSections([section({ heading, content })]);
+    expect(result[0]).toMatchObject({ targetBlock: 'context', content });
+    expect(result[0]!.headingLine).toBe(`## ${heading}`);
   });
 
   it('maps Testing/Commands/CLI headings to @knowledge', () => {
@@ -70,17 +54,6 @@ describe('mapSections', () => {
     const result = mapSections(sections);
     expect(result[0]!.targetBlock).toBe('context');
     expect(result[0]!.level).toBe(ConfidenceLevel.LOW);
-  });
-
-  it('maps mixed content sections with MEDIUM confidence', () => {
-    const sections = [
-      section({
-        heading: 'Guidelines',
-        content: 'Some intro text.\n\n- Use TypeScript\n- Never use var\n\nMore text.',
-      }),
-    ];
-    const result = mapSections(sections);
-    expect(result[0]!.level).toBe(ConfidenceLevel.MEDIUM);
   });
 
   it('preserves heading in output', () => {

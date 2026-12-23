@@ -63,29 +63,38 @@
       "name": "entity.name.import.relative.prs"
     },
     "long-fence-string": {
-      "begin": "(?<!\")(?!(?:\"\"\")+(?!\"))(\"{4,})[ \\t]*$",
+      "begin": "(?<!\")(?!(?:\"\"\")+(?!\"))(?=(\"{4,})[ \\t]*$)\"",
       "end": "^[ \\t]*(\\1)(?!\")",
       "name": "string.quoted.triple.prs",
       "patterns": [{ "include": "#long-fence-body" }]
     },
     "long-fence-body": {
-      "begin": "^",
-      "while": "^(?![ \\t]*\"{4,}(?!\"))",
-      "patterns": [
-        { "include": "#fenced-code" },
-        { "include": "#escaped-slot" },
-        { "include": "#template-in-string" },
-        { "include": "#env-variable" },
-        {
-          "match": "[^\"{}$`\\\\]+",
-          "name": "string.quoted.triple.prs"
-        }
-      ]
+      "comment": "The outer rule takes one quote and this one the rest. Its while rule ends open code and open slots at the closing line.",
+      "begin": "\\G(\"{3,})[ \\t]*$",
+      "while": "^(?![ \\t]*\"\\1(?!\"))",
+      "patterns": [{ "include": "#text-body" }]
     },
     "triple-string": {
       "begin": "\"\"\"",
       "end": "\"\"\"",
       "name": "string.quoted.triple.prs",
+      "patterns": [
+        {
+          "comment": "A code fence right before the closing quotes does not open code",
+          "match": "`{3,}(?=[ \\t]*\"\"\")",
+          "name": "punctuation.definition.fence.prs"
+        },
+        { "include": "#triple-lines" },
+        { "include": "#text-body" }
+      ]
+    },
+    "triple-lines": {
+      "comment": "The while rule ends open code and open slots before a line with the closing quotes",
+      "begin": "(?:\\G|^)(?!.*\"\"\")",
+      "while": "^(?!.*\"\"\")",
+      "patterns": [{ "include": "#text-body" }]
+    },
+    "text-body": {
       "patterns": [
         { "include": "#fenced-code" },
         { "include": "#escaped-slot" },

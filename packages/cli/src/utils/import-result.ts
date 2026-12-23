@@ -9,7 +9,9 @@ export function assertCompleteImport(result: MultiImportResult, selectedCount: n
   const { perFileReports, warnings } = result;
   const complete =
     perFileReports.length === selectedCount &&
-    perFileReports.every((report) => report.sectionCount > 0 || report.pointsTo !== undefined) &&
+    perFileReports.every(
+      (report) => report.sectionCount > 0 || report.pointsTo !== undefined || report.empty
+    ) &&
     perFileReports.some((report) => report.sectionCount > 0);
   if (complete) return;
   const reasons = [...warnings];

@@ -1107,7 +1107,7 @@ export function interpolateSkillContent(
   content: string,
   params: ParamDefinition[] | undefined,
   args: Record<string, Value>,
-  { skill, deferred = false }: SkillInterpolation = {}
+  { skill, deferred = false, composedIn }: SkillInterpolation = {}
 ): string {
   if (!params || params.length === 0) {
     return content;
@@ -1124,9 +1124,10 @@ export function interpolateSkillContent(
     } else if (!param.optional) {
       const owner = skill ? ` of skill '${skill}'` : '';
       const extension = `@extend skills.${skill ?? '<name>'} { ${param.name}: "..." }`;
+      const where = composedIn ? ` in ${composedIn}` : '';
       throw new ResolveError(
         `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills ` +
-          `or with ${extension}, or add a default in SKILL.md (required: false is not read).`,
+          `or with ${extension}${where}, or add a default in SKILL.md.`,
         param.loc
       );
     }
@@ -1157,6 +1158,46 @@ export interface SkillInterpolation {
   skill?: string;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferred?: boolean;
+  /** Where to write an `@extend` for the skill of a composed file. */
+  composedIn?: string;
+}
+
+/**
+ * The skill which an inline `@use` takes from a file: the one named after the
+ * file, else the first one.
+ *
+ * @internal
+ */
+export function composedSkillName(names: readonly string[], filePath: string): string | undefined {
+  const fileName = basename(filePath)
+    .replace(/\.prs$/, '')
+    .replace(/\.md$/, '');
+  return names.find((name) => name === fileName) ?? names[0];
+}
+
+function pickedSkill(
+  options: NativeSkillOptions | undefined,
+  skills: Record<string, Value>,
+  sourceFile: string
+): string | undefined {
+  return options?.composed ? composedSkillName(Object.keys(skills), sourceFile) : undefined;
+}
+
+function recordTemplateParams(
+  skill: Record<string, Value>,
+  composed: boolean,
+  parsed: ParsedSkillMd,
+  args: Record<string, Value>
+): void {
+  delete skill['__templateArgs'];
+  if (composed) skill['__templateArgs'] = templateParams(parsed, args);
+}
+
+/** Parameters which put a `{{template}}` into the text of a SKILL.md. */
+function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
+  return (parsed.params ?? [])
+    .map((param) => param.name)
+    .filter((name) => parsed.content.includes(`{{${name}}}`) && findTemplate(args[name]!));
 }
 
 /**
@@ -1904,6 +1945,8 @@ export interface NativeSkillOptions {
   deferParams?: boolean;
   /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
   deferTemplates?: boolean;
+  /** The file is composed with an inline `@use`, which takes one of its skills. */
+  composed?: boolean;
 }
 
 /**
@@ -2195,6 +2238,14 @@ export async function resolveNativeSkills(
     }
   }
 
+  // A composed file gives away one skill, and nothing reads that file again.
+  const picked = pickedSkill(options, updatedProperties, sourceFile);
+
+  // Nothing can be written after the skill of a composed SKILL.md or directory.
+  const extendIn = skillsBlock?.loc.file.endsWith('.prs')
+    ? 'the composed file'
+    : 'a .prs file which you compose instead';
+
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
     if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue)) {
@@ -2260,14 +2311,19 @@ export async function resolveNativeSkills(
 
         // A file which uses this one can still give a missing value, so keep
         // only the place of the body. The final file reads SKILL.md again.
-        const waits = options?.deferParams === true && lacksArgument(parsed.params, skillArgs);
+        const composed = skillName === picked;
+        const deferParams = options?.deferParams === true && !composed;
+        const waits = deferParams && lacksArgument(parsed.params, skillArgs);
         const deferred = options?.deferTemplates === true;
         const fill = (text: string): string => {
           if (waits) return '';
           if (!parsed.params) return text;
-          const how = { skill: skillName, deferred };
+          const how = { skill: skillName, deferred, composedIn: composed ? extendIn : undefined };
           return interpolateSkillContent(text, parsed.params, skillArgs, how);
         };
+
+        // The composition checks these after it binds the arguments of its `@use`.
+        recordTemplateParams(updatedSkill, composed, parsed, skillArgs);
 
         // Use native content (with interpolation if params defined)
         if (parsed.content) {
