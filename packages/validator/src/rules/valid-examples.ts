@@ -36,9 +36,18 @@ export const validExamples: ValidationRule = {
       if (!isRecord(skillValue)) continue;
 
       const examples = skillValue['examples'];
-      if (!isRecord(examples)) continue;
+      if (examples === undefined) continue;
 
-      validateExamplesObject(examples, skillsBlock, [skillName, 'examples'], ctx.report);
+      const path = [skillName, 'examples'];
+      if (isRecord(examples)) {
+        validateExamplesObject(examples, skillsBlock, path, ctx.report);
+        continue;
+      }
+      ctx.report({
+        message: `Skill "${skillName}" has ${kindOf(examples)} as "examples", but it must be an object with named examples.`,
+        location: locationOf(skillsBlock, path),
+        suggestion: 'Write it as { name: { input: "..." output: "..." } }.',
+      });
     }
   },
 };
@@ -99,7 +108,10 @@ function fieldProblem(
   };
 }
 
-/** Location of a value inside a block, or of the block when it is not known. */
+/**
+ * Location of a value inside a block. When a name of the path is missing, it is
+ * the location of the last object found, or of the block when there is none.
+ */
 function locationOf(block: Block, path: readonly string[]): SourceLocation {
   const [first, ...rest] = path;
   // The last field of a name wins, as in the value itself
@@ -109,7 +121,9 @@ function locationOf(block: Block, path: readonly string[]): SourceLocation {
   let node: ValueNode | undefined = entry?.type === 'FieldEntry' ? entry.value : undefined;
   for (const name of rest) {
     const fields = node?.type === 'ObjectValueNode' ? node.fields : [];
-    node = fields.filter((field) => field.name === name).at(-1)?.value;
+    const next = fields.filter((field) => field.name === name).at(-1)?.value;
+    if (!next) break;
+    node = next;
   }
   return node?.loc ?? block.loc;
 }
@@ -125,8 +139,8 @@ function validateExamplesObject(
 ): void {
   const [skillName] = path;
   for (const [exampleName, example] of Object.entries(examples)) {
-    // Names that the resolver writes
-    if (exampleName.startsWith('__')) continue;
+    // The resolver writes this name, all others are from the user
+    if (exampleName === '__layerTrace') continue;
 
     const prefix =
       skillName === undefined

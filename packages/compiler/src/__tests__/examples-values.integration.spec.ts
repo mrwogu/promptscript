@@ -30,6 +30,22 @@ const BASE = `@meta { id: "base" syntax: "1.2.0" }
     input: "in"
     output: { c: "3" }
   }
+  incomplete: {
+    input: "in"
+  }
+}
+@skills {
+  listed: {
+    description: "d"
+    content: "c"
+    examples: ["a", "b"]
+  }
+  nested: {
+    description: "d"
+    examples: {
+      partial: { output: "out" }
+    }
+  }
 }
 `;
 
@@ -91,6 +107,19 @@ describe('an example with a value that is not text', () => {
     expect(warnings).toContainEqual({
       message: 'Example "inherited" has an object as "output", but it must be text.',
       at: 'base.prs:5',
+    });
+    expect(warnings).toContainEqual({
+      message: 'Example "incomplete" is missing required "output" field.',
+      at: 'base.prs:7',
+    });
+    expect(warnings).toContainEqual({
+      message:
+        'Skill "listed" has a list as "examples", but it must be an object with named examples.',
+      at: 'base.prs:15',
+    });
+    expect(warnings).toContainEqual({
+      message: 'Skill "nested", example "partial" is missing required "input" field.',
+      at: 'base.prs:20',
     });
   });
 

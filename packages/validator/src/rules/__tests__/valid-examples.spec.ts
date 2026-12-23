@@ -142,43 +142,29 @@ describe('PS023: valid-examples', () => {
     expect(messages).toHaveLength(0);
   });
 
-  it('should skip skill examples that are not objects (string)', () => {
+  it.each([
+    ['a string', 'not an object', 'text'],
+    ['a text block', { type: 'TextContent', value: 'some text', loc }, 'text'],
+    ['a list', ['item1', 'item2'], 'a list'],
+    ['null', null, 'null'],
+  ])('should report skill examples written as %s', (_name, value, kind) => {
     const ast = makeAst([
-      makeSkillsBlock({
-        'my-skill': {
-          description: 'A skill',
-          examples: 'not an object',
-        },
-      }),
+      makeSkillsBlock({ 'my-skill': { description: 'A skill', examples: value } }),
     ]);
-    const messages = validate(ast);
-    expect(messages).toHaveLength(0);
+
+    expect(validate(ast)).toEqual([
+      {
+        message: `Skill "my-skill" has ${kind} as "examples", but it must be an object with named examples.`,
+        location: loc,
+        suggestion: 'Write it as { name: { input: "..." output: "..." } }.',
+      },
+    ]);
   });
 
-  it('should skip skill examples that are arrays', () => {
-    const ast = makeAst([
-      makeSkillsBlock({
-        'my-skill': {
-          description: 'A skill',
-          examples: ['item1', 'item2'],
-        },
-      }),
-    ]);
-    const messages = validate(ast);
-    expect(messages).toHaveLength(0);
-  });
+  it('should pass when a skill has no examples', () => {
+    const ast = makeAst([makeSkillsBlock({ 'my-skill': { description: 'A skill' } })]);
 
-  it('should skip skill examples that are AST nodes', () => {
-    const ast = makeAst([
-      makeSkillsBlock({
-        'my-skill': {
-          description: 'A skill',
-          examples: { type: 'TextContent', value: 'some text', loc },
-        },
-      }),
-    ]);
-    const messages = validate(ast);
-    expect(messages).toHaveLength(0);
+    expect(validate(ast)).toEqual([]);
   });
 
   it('should skip skill entries that are not objects', () => {
@@ -260,7 +246,16 @@ describe('PS023: valid-examples', () => {
     ]);
   });
 
-  it('should skip the internal names of an examples object', () => {
+  it('should check examples with a name in double underscores', () => {
+    const ast = makeAst([makeExamplesBlock({ __init__: { input: 'a' }, __call__: 'text' })]);
+
+    expect(validate(ast).map(({ message }) => message)).toEqual([
+      'Example "__init__" is missing required "output" field.',
+      'Example "__call__" is text, but it must be an object with "input" and "output".',
+    ]);
+  });
+
+  it('should skip the layer trace of an examples object', () => {
     const ast = makeAst([makeExamplesBlock({ __layerTrace: ['a'] })]);
 
     expect(validate(ast)).toEqual([]);
