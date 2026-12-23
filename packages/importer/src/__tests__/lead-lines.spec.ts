@@ -68,13 +68,54 @@ describe('lines that lead to a list', () => {
     ['a list with indented items', '  - Install', '  - Build'],
     ['a nested list', '- Install\n\n  - Again', '- Build\n\n  - Again'],
     ['a code block', FENCE, OTHER_FENCE],
-    ['indented code', '    pnpm test', '    pnpm lint'],
     ['a table', '| a |\n| - |', '| b |\n| - |'],
     ['a quote', '> Install', '> Build'],
   ])('repeats the lead line of %s', async (_name, shared, own) => {
     const text = await addedBy(['Run:', shared], ['Always:', '- Test', 'Run:', shared, own]);
 
     expect(text).toBe(added('Always:', '- Test', 'Run:', own));
+  });
+
+  describe('indented code', () => {
+    it.each([
+      ['spaces', '    pnpm a', '    pnpm b'],
+      ['tabs', '\tpnpm a', '\tpnpm b'],
+    ])('is compared as one block with %s', async (_name, first, second) => {
+      const code = `${first}\n\n${second}`;
+
+      expect(await addedBy(['Run:', code], ['Run:', code, 'End.'])).toBe(added('End.'));
+      expect(await addedBy(['Run:', first], ['Always:', '- Test', 'Run:', code])).toBe(
+        added('Always:', '- Test', 'Run:', code)
+      );
+    });
+
+    it('is not joined with a text or a comment after it', async () => {
+      const code = '    pnpm a';
+
+      expect(await addedBy(['Run:', code], ['Run:', code, 'Text.', code])).toBe(
+        added('Text.', code)
+      );
+      expect(await addedBy(['Run:', code], ['Run:', code, '<!-- a -->', '    pnpm b'])).toBe(
+        added('Run:', '<!-- a -->', '    pnpm b')
+      );
+    });
+
+    it.each([
+      ['a code block', 'Run:\n\n    a\n\n\n\n    b\n\nEnd.'],
+      ['a deeper line', 'Run:\n\n    a\n\n\n        b\n\n\n    c'],
+      ['tabs', 'Run:\n\n\ta\n\n\n\tb'],
+      ['a list item', '- Run:\n\n      a\n\n\n\n      b\n\n- End'],
+      ['a numbered item', '1. Run:\n\n       a\n\n\n       b'],
+      ['a fence in an item', '- Run:\n\n  ```\n  a\n\n\n\n  b\n  ```'],
+    ])('keeps the blank lines inside %s', async (_name, text) => {
+      expect(textOf(await importTexts(style(text)))).toBe(style(text).trimEnd());
+    });
+
+    it('does not compare the blank lines between paragraphs of an item', async () => {
+      const item = (blanks: string): string => `- Run:\n${blanks}\n  In the root.`;
+
+      expect(await addedBy([item('')], [item('\n\n')])).toBe('');
+    });
   });
 
   it.each(['**Do not:**', 'Never do this', 'Never do the following.', '---'])(
@@ -307,6 +348,51 @@ describe('lines that lead to a list', () => {
       expect(items(merged).filter((text) => !text.startsWith('<!--'))).toEqual([
         ...first,
         ...['In tests:', 'Mock', 'In docs:', 'Shout'],
+      ]);
+    });
+
+    it.each([
+      ['spaces', '    git push --force', '    git push -f'],
+      ['tabs', '\tgit push --force', '\tgit push -f'],
+    ])('reads a line above indented code with %s as a lead line', async (_name, one, two) => {
+      const code = String.raw`\n\n      git push --force`;
+      const more = String.raw`${code}\n\n      git push -f`;
+      const source = donts('Allowed in tests:', one, two, '---', '- Force push');
+
+      const single = importContent(source, 'CLAUDE.md').prsContent;
+      const merged = await importTexts(source, donts('Never:', one, '- Force push', '- Amend'));
+
+      const own = ['Force push', `Allowed in tests:${more}`];
+      expect(itemsOf(single)).toEqual(own);
+      expect(items(merged)).toEqual([...own, `Never:${code}`, 'Force push', 'Amend']);
+    });
+
+    it('writes a paragraph after indented code before its lead line', () => {
+      const source = donts('Allowed in tests:', '    git push --force', 'Never push.');
+
+      expect(itemsOf(importContent(source, 'CLAUDE.md').prsContent)).toEqual([
+        'Never push.',
+        String.raw`Allowed in tests:\n\n      git push --force`,
+      ]);
+    });
+
+    it('repeats the line above indented code for an item that is left', async () => {
+      const lead = ['Allowed in tests:', '    git push'];
+      const result = await importTexts(
+        donts(...lead, '- Reset', 'End.'),
+        donts('In docs:', '- Shout', ...lead, '- Reset', '- Amend')
+      );
+
+      expect(items(result).slice(-4)).toEqual(['In docs:', 'Shout', 'Allowed in tests:', 'Amend']);
+    });
+
+    it('keeps an indented paragraph and code in their list item', () => {
+      const source = donts('- Push:\n\n  Ask first.', '- Reset:\n\n      git reset', '- Amend');
+
+      expect(itemsOf(importContent(source, 'CLAUDE.md').prsContent)).toEqual([
+        String.raw`Push:\n\n  Ask first.`,
+        String.raw`Reset:\n\n      git reset`,
+        'Amend',
       ]);
     });
 

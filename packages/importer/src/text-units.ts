@@ -93,6 +93,10 @@ interface Block {
   lines: string[];
   /** The smallest indent outside of code fences. */
   indent: number;
+  /** Blank lines above the block. */
+  blanks: number;
+  /** The last part of the block is indented code, so blank lines below it can belong to it. */
+  endsWithCode: boolean;
   /** Lines before the first list item or code fence, when text stands directly above it. */
   leadLines: number;
 }
@@ -104,6 +108,9 @@ const TABLE_OR_QUOTE = /^\s*[|>]/;
 const ENDS_WITH_COLON = /[:\uFF1A][*_]*$/;
 /** Text with this indent would belong to a list item above it. */
 const NESTED_INDENT = 2;
+/** Text that is this much deeper than the text around it is code. */
+const CODE_INDENT = 4;
+const ITEM_START = /^\s*(?:[-*+]|\d{1,9}[.)])\s{1,4}/;
 
 /** One stray space does not nest a list item. */
 function continuesText(line: string, indent: number): boolean {
@@ -121,39 +128,66 @@ function kindOf(lines: string[]): Kind {
   return TABLE_OR_QUOTE.test(first) || indentOf(first) >= NESTED_INDENT ? 'other' : 'text';
 }
 
+/** Whether a block is indented code, on its own or in the list item that starts `above`. */
+function isCodeIn(block: Block, above?: Block): boolean {
+  const column = ITEM_START.exec(above?.lines[0] ?? '')?.[0].length ?? 0;
+  return block.kind !== 'code' && block.indent >= column + CODE_INDENT;
+}
+
+function emptyBlock(blanks: number): Block {
+  return { kind: 'text', lines: [], indent: Infinity, blanks, leadLines: 0, endsWithCode: false };
+}
+
+/** Sets what follows from all lines of a block. */
+function classify(block: Block): void {
+  block.kind = kindOf(block.lines);
+  if (block.kind !== 'text') block.leadLines = 0;
+  block.endsWithCode = block.kind === 'other' && isCodeIn(block);
+}
+
 /** Split at blank lines, but never inside a code fence. */
 function splitBlocks(content: string): Block[] {
   const blocks: Block[] = [];
   const lines = content.split('\n');
   const states = scanLines(lines);
-  let isAfterBlank = true;
+  let blanks = 0;
   for (const [index, line] of lines.entries()) {
     const { inside } = states[index]!;
     if (!inside && line.trim() === '') {
-      isAfterBlank = true;
+      blanks++;
       continue;
     }
-    if (isAfterBlank) blocks.push({ kind: 'text', lines: [], indent: Infinity, leadLines: 0 });
-    isAfterBlank = false;
+    if (blanks > 0 || blocks.length === 0) {
+      blocks.push(emptyBlock(blanks));
+    }
+    blanks = 0;
     const block = blocks.at(-1)!;
     const isStart = !inside && (LIST_ITEM.test(line) || FENCE.test(line));
     if (isStart && block.leadLines === 0) block.leadLines = block.lines.length;
     if (!inside) block.indent = Math.min(block.indent, indentOf(line));
     block.lines.push(line);
   }
-  for (const block of blocks) {
-    block.kind = kindOf(block.lines);
-    if (block.kind !== 'text') block.leadLines = 0;
-  }
+  blocks.forEach(classify);
   return blocks;
 }
 
 /** Whether a block belongs to the one above it, with only comments between them. */
-function belongsTo(block: Block, above: Block): boolean {
+function belongsTo(block: Block, above: Block, isDirect: boolean): boolean {
   if (above.kind === 'text' && above.leadLines === 0) return false;
   if (continuesText(block.lines[0]!, above.indent)) return true;
+  // Blank lines do not end indented code, but a comment does
+  if (isDirect && above.kind === 'other' && above.endsWithCode && isCodeIn(block)) return true;
   // Code below an item is often written without the indent that it needs
   return block.kind === 'code' && (above.kind === 'list' || above.leadLines > 0);
+}
+
+/** Blank lines inside indented code are part of it. Everywhere else one is enough. */
+function append(part: Block, above: Block): void {
+  const isCode = isCodeIn(part, above);
+  const blanks = isCode && above.endsWithCode ? part.blanks : 1;
+  above.lines.push(...Array<string>(blanks).fill(''), ...part.lines);
+  above.indent = Math.min(above.indent, part.kind === 'comment' ? Infinity : part.indent);
+  above.endsWithCode = isCode;
 }
 
 /**
@@ -166,11 +200,8 @@ function joinBlocks(blocks: Block[]): Block[] {
   let owner = -1;
   for (const block of blocks) {
     const above = joined[owner];
-    if (above && belongsTo(block, above)) {
-      for (const part of [...joined.splice(owner + 1), block]) {
-        above.lines.push('', ...part.lines);
-        above.indent = Math.min(above.indent, part.kind === 'comment' ? Infinity : part.indent);
-      }
+    if (above && belongsTo(block, above, owner === joined.length - 1)) {
+      for (const part of [...joined.splice(owner + 1), block]) append(part, above);
       continue;
     }
     joined.push(block);
@@ -293,6 +324,12 @@ export function splitTextUnits(content: string, scope: string, ids: ScopeIds): T
   return new UnitBuilder(scope, ids).build(parts);
 }
 
+/** `splitTypedItems` indents the lines below a paragraph, and code by four more spaces. */
+function startsItemCode(line: string, index: number, lines: string[]): boolean {
+  const isIndented = lines[index - 1] === '' && indentOf(line) >= NESTED_INDENT + CODE_INDENT;
+  return isIndented || FENCE.test(line);
+}
+
 /**
  * The items of a list block, each with its lead line. A list block cannot hold a thematic break,
  * so it only ends the lines above it: the items after it have no lead line.
@@ -304,8 +341,9 @@ export function splitItemUnits(content: string, ids: ScopeIds): TextUnit[] {
     if (isBullet) return { kind: 'list', text };
     const lines = text.split('\n');
     const kind = kindOf(lines);
-    const fence = kind === 'text' ? lines.findIndex((line) => FENCE.test(line)) : -1;
-    return fence > 0 ? { kind, text, leadText: lines.slice(0, fence).join('\n') } : { kind, text };
+    const code = kind === 'text' ? lines.findIndex(startsItemCode) : -1;
+    if (code <= 0) return { kind, text };
+    return { kind, text, leadText: lines.slice(0, code).join('\n').trimEnd() };
   });
   return new UnitBuilder('', ids).build(parts);
 }
