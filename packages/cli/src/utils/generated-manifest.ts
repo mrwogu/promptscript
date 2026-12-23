@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
-import { dirname, isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
+import { isAbsolute, posix, relative, resolve, win32 } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
 import {
   collectSkillResourcePaths,
