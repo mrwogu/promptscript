@@ -127,3 +127,16 @@ describe('an edited resource of a generated skill', () => {
     expect(await read(`${UNIVERSAL}/references/r.md`)).toContain('New reference.');
   });
 });
+
+describe('a build with its own output directory', () => {
+  it('does not read the generated copy of the project', async () => {
+    await createProject(['claude', 'codex']);
+    await compile();
+    await rm(SOURCE, { recursive: true });
+    await project('@skills { alpha: { description: "Alpha skill" content: """New inline.""" } }\n');
+
+    await compile({ build: 'docs' });
+
+    expect(await read(`out/${CLAUDE}/SKILL.md`)).toContain('New inline.');
+  });
+});

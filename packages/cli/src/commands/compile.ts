@@ -1046,7 +1046,7 @@ async function compileCommandWithResult(
     const outputBase = resolveOutputBase(projectRoot, configuredOutput);
 
     const localPath = resolve(projectRoot, '.promptscript');
-    const skills = await trackSkillSources(outputBase);
+    const skills = await trackSkillSources(outputBase, projectRoot);
     const universal = resolveUniversalDir(config.universalDir, skills.hooks);
     const compiler = new Compiler({
       resolver: {

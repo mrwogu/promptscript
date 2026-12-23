@@ -1295,7 +1295,8 @@ file that an earlier release already marked counts as generated, so remove the
 marker to make it your own again. In a skill directory, a file that equals the
 output is listed in the manifest only when `prs compile` wrote it, or when it was
 listed before. A build with its own output directory has its own manifest and
-copies.
+copies. It does not read a generated copy from the universal directory of the
+project back.
 
 In a project that writes the manifest, a resource of a skill that was edited is
 not overwritten without `--force`.

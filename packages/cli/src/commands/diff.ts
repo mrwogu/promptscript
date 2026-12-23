@@ -260,7 +260,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       config.includePromptScriptSkill === false ? undefined : await loadBundledSkillContent(logger);
     const outputRoot = resolve(projectRoot, buildProfile?.output ?? config.output?.baseDir ?? '.');
 
-    const skills = await trackSkillSources(outputRoot);
+    const skills = await trackSkillSources(outputRoot, projectRoot);
     const compiler = createProjectCompiler(config, {
       projectRoot,
       registry,

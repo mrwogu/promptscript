@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, relative } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { ConsoleOutput } from '../output/console.js';
-import { findGeneratedSkillCopies } from './generated-manifest.js';
+import { findGeneratedSkillCopies, type GeneratedSkillCopies } from './generated-manifest.js';
 import type { resolveUniversalDir } from './project-config.js';
 
 /** What the resolver reports about the sources of skills in one run. */
@@ -20,12 +20,31 @@ export interface TrackedSkillSources {
 
 /**
  * Collect the skill sources of a run, and tell generated copies apart by the
- * manifest of the output directory.
+ * manifests. A build with its own output directory also reads the universal
+ * directory of the project, which the manifest of the project lists.
  *
  * @param outputRoot - Output directory of the run
+ * @param projectRoot - Directory that holds the universal directory
  */
-export async function trackSkillSources(outputRoot: string): Promise<TrackedSkillSources> {
-  const copies = await findGeneratedSkillCopies(outputRoot);
+export async function trackSkillSources(
+  outputRoot: string,
+  projectRoot: string = outputRoot
+): Promise<TrackedSkillSources> {
+  const roots = [...new Set([resolve(outputRoot), resolve(projectRoot)])];
+  const found = await Promise.all(roots.map((root) => findGeneratedSkillCopies(root)));
+  const either = (
+    name: keyof GeneratedSkillCopies
+  ): GeneratedSkillCopies[typeof name] | undefined => {
+    const tests = found.map((copies) => copies[name]).filter((test) => test !== undefined);
+    if (tests.length === 0) return undefined;
+    return (path, content) => tests.some((test) => test(path, content));
+  };
+  const isGeneratedCopy = either('isGeneratedCopy');
+  const isCopyOfSource = either('isCopyOfSource');
+  const copies = {
+    ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
+    ...(isCopyOfSource ? { isCopyOfSource } : {}),
+  };
   const read: string[] = [];
   const readNames = new Set<string>();
   const inlineNames = new Set<string>();
