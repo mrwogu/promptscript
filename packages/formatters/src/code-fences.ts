@@ -18,6 +18,8 @@ export function isListLine(line: string): boolean {
  */
 export function createFenceTracker(): (line: string) => FenceLine {
   let fence = '';
+  // As in CommonMark, a closer is at most three columns deeper than its opener
+  let closerLimit = 0;
   // Content columns of the list items around the line, the innermost last.
   let items: number[] = [];
   return (line) => {
@@ -30,7 +32,8 @@ export function createFenceTracker(): (line: string) => FenceLine {
     }
     if (fence) {
       const marker = MARKER.exec(trimmed)?.[1];
-      if (marker?.startsWith(fence) && marker === trimmed) {
+      const isCloser = widthOf(line.slice(0, indentOf(line))) <= closerLimit;
+      if (isCloser && marker?.startsWith(fence) && marker === trimmed) {
         fence = '';
         return 'close';
       }
@@ -46,6 +49,7 @@ export function createFenceTracker(): (line: string) => FenceLine {
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
     fence = marker;
+    closerLimit = Math.max(widthOf(line.slice(0, indentOf(line))), items.at(-1) ?? 0) + 3;
     return 'open';
   };
 }
