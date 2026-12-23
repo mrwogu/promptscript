@@ -34,6 +34,13 @@ async function resolve(files: Record<string, string>): Promise<ResolvedAST> {
   return resolver.resolve(join(root, 'p.prs'));
 }
 
+const reviewSkill = async (files: Record<string, string>): Promise<Record<string, unknown>> => {
+  const result = await resolve(files);
+  expect(result.errors).toEqual([]);
+  const skills = result.canonicalAst!.blocks.find((block) => block.name === 'skills')!;
+  return (skills.content as ObjectContent).properties['review'] as Record<string, unknown>;
+};
+
 describe('a {{name}} in the files of a skill of a parameterized parent', () => {
   const parent = `${PARENT}@skills { review: { params: { language: {{lang}} } } }\n`;
 
@@ -76,16 +83,8 @@ describe('a {{name}} in an imported SKILL.md which a parent has a value for', ()
     '---\nname: review\ndescription: Reviews {{lang}}\nlicense: L {{lang}}\n---\nBODY {{lang}}\n';
   const META = '@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n';
 
-  /** The values of the `review` skill, with its copies of files. */
-  async function review(files: Record<string, string>): Promise<Record<string, unknown>> {
-    const result = await resolve(files);
-    expect(result.errors).toEqual([]);
-    const skills = result.canonicalAst!.blocks.find((block) => block.name === 'skills')!;
-    return (skills.content as ObjectContent).properties['review'] as Record<string, unknown>;
-  }
-
   it('should fill the raw frontmatter', async () => {
-    const skill = await review({
+    const skill = await reviewSkill({
       'ext/review.md': EXT,
       'b.prs': `${META}@use ./ext/review.md\n`,
     });
@@ -95,7 +94,7 @@ describe('a {{name}} in an imported SKILL.md which a parent has a value for', ()
   });
 
   it('should fill the frontmatter and the resource files of an extended skill', async () => {
-    const skill = await review({
+    const skill = await reviewSkill({
       'ext/review/SKILL.md': EXT,
       'ext/review/notes.md': 'Use {{lang}} and {{other}} here.\n',
       'b.prs': `${META}@use ./ext\n@extend skills.review { content: "E" }\n`,
@@ -103,5 +102,93 @@ describe('a {{name}} in an imported SKILL.md which a parent has a value for', ()
 
     expect(JSON.stringify(skill['resources'])).toContain('Use py and {{other}} here.');
     expect(skill['__rawFrontmatter']).toContain('Reviews py');
+  });
+});
+
+describe('a {{name}} in the parsed frontmatter of a skill of a parameterized parent', () => {
+  const file = (extra = ''): string =>
+    `---\nname: review\ndescription: Reviews {{language}}\nmetadata: { a: "M {{language}}" }\nparams:\n  language:\n    type: string\n${extra}---\nBODY {{language}}\n`;
+  const DEFAULT = file('    default: go\n');
+  const META = '@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n';
+  const ARGUMENT = `${META}@skills { review: { params: { language: {{lang}} } } }\n`;
+
+  it.each([
+    ['a native skill with an argument', { [SKILL]: file(), 'b.prs': ARGUMENT }, 'Reviews py'],
+    [
+      'a native skill with a default',
+      { [SKILL]: DEFAULT, 'b.prs': `${META}@skills { review: {} }\n` },
+      'Reviews go',
+    ],
+    [
+      'an imported skill',
+      { 'ext/review/SKILL.md': DEFAULT, 'b.prs': `${META}@use ./ext/review/SKILL.md\n` },
+      'Reviews {{language}}',
+    ],
+    [
+      'an imported directory',
+      { 'ext/review/SKILL.md': DEFAULT, 'b.prs': `${META}@use ./ext\n` },
+      'Reviews {{language}}',
+    ],
+    [
+      'two levels of @inherit',
+      {
+        [SKILL]: file(),
+        'c.prs': ARGUMENT.replace('id: "b"', 'id: "c"'),
+        'b.prs': `${META}@inherit ./c(lang: "rs")\n`,
+      },
+      'Reviews rs',
+    ],
+  ])('should build %s', async (_form, files, description) => {
+    const skill = await reviewSkill(files);
+
+    expect(skill['description']).toBe(description);
+    expect(skill['metadata']).toEqual({ a: 'M {{language}}' });
+  });
+
+  it('should give the value of the parent to a name which it has', async () => {
+    const skill = await reviewSkill({
+      'ext/review/SKILL.md': '---\nname: review\ndescription: For {{lang}} and {{x}}\n---\nBODY\n',
+      'b.prs': `${META}@use ./ext/review/SKILL.md\n`,
+    });
+
+    expect(skill['description']).toBe('For py and {{x}}');
+  });
+
+  it('should report a required parameter without a value', async () => {
+    const files = { [SKILL]: file(), 'b.prs': `${META}@skills { review: {} }\n` };
+
+    await expect(resolve(files)).rejects.toThrow('Missing required skill parameter: language');
+  });
+
+  it('should still refuse another unknown name written in the .prs file', async () => {
+    const result = await resolve({
+      [SKILL]: file(),
+      'b.prs': `${META}@skills { review: { description: "{{nope}}" language: "go" } }\n`,
+    });
+
+    expect(result.errors.map((error) => error.message).join()).toContain('{{nope}}');
+  });
+});
+
+describe('resources of a skill written in a parameterized .prs file', () => {
+  const META = '@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n';
+  const extend = (content: string): string =>
+    `${META}@skills { review: {} }\n@extend skills.review { resources: [{ relativePath: "x.md" content: ${content} }] }\n`;
+  const skill = '---\nname: review\ndescription: Reviews\n---\nBODY\n';
+
+  it('should fill a template expression', async () => {
+    const result = await resolve({ [SKILL]: skill, 'b.prs': extend('{{lang}}') });
+
+    expect(result.errors).toEqual([]);
+    const skills = result.canonicalAst!.blocks.find((block) => block.name === 'skills')!;
+    expect((skills.content as ObjectContent).properties['review']).toMatchObject({
+      resources: [{ relativePath: 'x.md', content: 'py' }],
+    });
+  });
+
+  it('should refuse an unknown name', async () => {
+    const result = await resolve({ [SKILL]: skill, 'b.prs': extend('"{{nope}}"') });
+
+    expect(result.errors.map((error) => error.message).join()).toContain('{{nope}}');
   });
 });

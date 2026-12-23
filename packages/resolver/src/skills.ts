@@ -8,6 +8,7 @@ import {
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
   valueToText,
+  TEMPLATE_VARIABLE_PATTERN,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -1191,6 +1192,23 @@ function recordTemplateParams(
 ): void {
   delete skill['__templateArgs'];
   if (composed) skill['__templateArgs'] = templateParams(parsed, args);
+}
+
+/**
+ * The `{{name}}`s of the parsed frontmatter, listed under `__fileNames` so that
+ * binding the parameters of a file leaves them to the skill. Without one there
+ * is no key.
+ *
+ * @internal
+ */
+export function recordFileNames(skill: Record<string, Value>, parsed: ParsedSkillMd): void {
+  const values = Object.entries(parsed).filter(
+    ([key]) => key !== 'rawFrontmatter' && key !== 'content'
+  );
+  const found = JSON.stringify(values).matchAll(TEMPLATE_VARIABLE_PATTERN);
+  const names = [...new Set(Array.from(found, (match) => match[1]!))];
+  delete skill['__fileNames'];
+  if (names.length > 0) skill['__fileNames'] = names;
 }
 
 /** Parameters which put a `{{template}}` into the text of a SKILL.md. */
@@ -2381,6 +2399,7 @@ export async function resolveNativeSkills(
         if (parsed.license !== undefined && !skillObj['license']) {
           updatedSkill['license'] = parsed.license;
         }
+        recordFileNames(updatedSkill, parsed);
 
         // Discover resource files alongside SKILL.md
         const skillDir = dirname(skillMdPath);

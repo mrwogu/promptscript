@@ -2,7 +2,12 @@ import { readFile, readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
 import { ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
-import { commandValueFromFile, parseMarkdownFrontmatter, parseSkillMd } from './skills.js';
+import {
+  commandValueFromFile,
+  parseMarkdownFrontmatter,
+  parseSkillMd,
+  recordFileNames,
+} from './skills.js';
 import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
@@ -45,6 +50,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
+  recordFileNames(skillProps, parsed);
 }
 
 /**

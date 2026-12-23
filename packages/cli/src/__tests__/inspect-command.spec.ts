@@ -112,7 +112,7 @@ describe('commands/inspect', () => {
     );
 
     const { inspectCommand } = await import('../commands/inspect.js');
-    await inspectCommand('code-review', {} as InspectOptions);
+    await inspectCommand('code-review', {});
 
     expect(process.exitCode).toBeUndefined();
     expect(console.log).toHaveBeenCalled();
@@ -145,6 +145,21 @@ describe('commands/inspect', () => {
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');
     expect(output).toContain('Layer 1 -- skills.prs (base)');
     expect(output).not.toContain('__baseSource');
+  });
+
+  it('should not list the resolver keys of a skill', async () => {
+    mockResolve.mockResolvedValue(
+      makeResolvedAst({
+        'code-review': { description: 'For {{language}}', __fileNames: ['language'] },
+      })
+    );
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('code-review', {});
+
+    const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');
+    expect(output).toContain('For {{language}}');
+    expect(output).not.toContain('__fileNames');
   });
 
   it('should show layer-level view with --layers', async () => {
@@ -324,7 +339,7 @@ describe('commands/inspect', () => {
     );
 
     const { inspectCommand } = await import('../commands/inspect.js');
-    await inspectCommand('code-review', {} as InspectOptions);
+    await inspectCommand('code-review', {});
 
     expect(process.exitCode).toBeUndefined();
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');

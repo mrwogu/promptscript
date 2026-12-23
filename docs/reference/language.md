@@ -185,7 +185,7 @@ with its own `content`. To keep that content, remove or rename the `SKILL.md`.
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 
-When a parameterized file is bound, a `{{name}}` in the body, the raw
+When a parameterized file is bound, a `{{name}}` in the body, the
 frontmatter or a resource file of a `SKILL.md` takes the value of the parameter
 `name` of that file. A `{{name}}` which no parameter has stays as it is written.
 A `{{name}}` in the `params` of a skill takes the value of the

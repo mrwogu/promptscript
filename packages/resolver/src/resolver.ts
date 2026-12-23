@@ -66,6 +66,7 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
+  recordFileNames,
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
@@ -328,6 +329,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
+  recordFileNames(skillProps, parsed);
 }
 
 /**

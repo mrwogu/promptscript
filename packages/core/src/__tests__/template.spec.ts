@@ -1250,7 +1250,9 @@ describe('interpolateContent of a skill read from a SKILL.md', () => {
       a: {
         content: { type: 'TextContent', value: '{{lang}} {{other}}', loc: { ...loc, file } },
         __rawFrontmatter: 'description: {{other}}',
-        resources: [{ relativePath: 'n.md', content: '{{other}}' }],
+        resources: [
+          { relativePath: 'n.md', content: '{{other}}', origin: '/project/skills/a/n.md' },
+        ],
       },
     },
     loc,
@@ -1273,5 +1275,22 @@ describe('interpolateContent of a skill read from a SKILL.md', () => {
     delete (content.properties['a'] as Record<string, Value>)['__rawFrontmatter'];
 
     expect(() => interpolateContent(content, ctx)).toThrow('{{other}}');
+  });
+});
+
+describe('the names of the frontmatter of a skill', () => {
+  it('should stay as written unless they have a value', () => {
+    const filled = interpolateContent(
+      {
+        type: 'ObjectContent',
+        properties: {
+          review: { description: '{{a}} {{b}}', __fileNames: ['a', 'b'] },
+        },
+        loc: { file: 'a.prs', line: 1, column: 1 },
+      },
+      { params: new Map([['b', 'B']]), sourceFile: 'a.prs' }
+    );
+
+    expect(filled).toMatchObject({ properties: { review: { description: '{{a}} B' } } });
   });
 });

@@ -315,14 +315,17 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
  */
 function interpolateObject(
   object: Record<string, Value>,
-  ctx: TemplateContext
+  outer: TemplateContext
 ): Record<string, Value> {
+  const ctx = keepFileNames(object, outer);
   const body = skillFileBody(object);
   const fromFile = body !== undefined || '__rawFrontmatter' in object;
   const result: Record<string, Value> = {};
   for (const [key, value] of Object.entries(object)) {
-    if (fromFile && (key === '__rawFrontmatter' || key === 'resources')) {
+    if (fromFile && key === '__rawFrontmatter') {
       result[key] = fillKnown(value, ctx);
+    } else if (fromFile && key === 'resources' && Array.isArray(value)) {
+      result[key] = value.map((resource) => fillResource(resource, ctx));
     } else if (key === 'content' && body) {
       result[key] = { ...body, value: replaceVariables(body.value, ctx, true) };
     } else {
@@ -330,6 +333,18 @@ function interpolateObject(
     }
   }
   return result;
+}
+
+/**
+ * The context of a skill. The resolver lists in `__fileNames` the names which
+ * the frontmatter of its SKILL.md holds. Such a name stays as it is written
+ * unless it has a value, and the skill fills it later.
+ */
+function keepFileNames(object: Record<string, Value>, ctx: TemplateContext): TemplateContext {
+  const names = object['__fileNames'];
+  if (!Array.isArray(names)) return ctx;
+  const kept = names.map((name): [string, Value] => [String(name), `{{${String(name)}}}`]);
+  return { ...ctx, params: new Map([...kept, ...ctx.params]) };
 }
 
 /** Fill the known names in every string of a value. */
@@ -344,6 +359,15 @@ function fillKnown(value: Value, ctx: TemplateContext): Value {
     filled = Object.fromEntries(entries.map(([key, item]) => [key, fillKnown(item, ctx)]));
   }
   return filled;
+}
+
+/**
+ * A resource file read from disk has an `origin`. It keeps a name without a
+ * value. A resource written in a .prs file must know all its names.
+ */
+function fillResource(resource: Value, ctx: TemplateContext): Value {
+  const fromDisk = typeof resource === 'object' && resource !== null && 'origin' in resource;
+  return fromDisk ? fillKnown(resource, ctx) : interpolateValue(resource, ctx);
 }
 
 /** The body of a skill, when it was read from a SKILL.md. */
