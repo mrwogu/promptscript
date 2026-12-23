@@ -20,6 +20,7 @@ import {
 } from '@promptscript/core';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
+import { isValidSemver } from '@promptscript/validator';
 import { parse as parseYaml } from 'yaml';
 
 const PS_CODE = /^PS\d{3,4}$/;
@@ -509,10 +510,9 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     const declaredVersion = parseResult.ast.meta.fields['syntax'];
     if (typeof declaredVersion !== 'string') continue;
 
-    try {
-      compareVersions(declaredVersion, '1.0.0');
-    } catch {
+    if (!isValidSemver(declaredVersion)) {
       console.log(`Skipping: ${filePath} has an invalid syntax version "${declaredVersion}"`);
+      skippedCount++;
       continue;
     }
 
@@ -564,9 +564,10 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     }
   }
 
-  if (fixedCount === 0) {
-    if (skippedCount === 0) console.log('No syntax version fixes needed.');
+  if (fixedCount === 0 && skippedCount === 0) {
+    console.log('No syntax version fixes needed.');
   } else {
-    console.log(`\n${fixedCount} file(s) fixed.`);
+    if (skippedCount > 0) console.log(`\n${skippedCount} file(s) skipped.`);
+    if (fixedCount > 0) console.log(`\n${fixedCount} file(s) fixed.`);
   }
 }

@@ -553,6 +553,57 @@ describe('validateCommand --fix', () => {
       'syntax: "1.1.0"'
     );
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it('should skip a leading-zero syntax version even when the file has an @agents block', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    const source = `@meta {
+  id: "test"
+  syntax: "01.0.0"
+}
+
+@agents {
+  helper: {
+    description: "A helper"
+    content: "You are a helper."
+  }
+}
+`;
+    writeFileSync(join(tmpDir, '.promptscript', 'project.prs'), source);
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toBe(source);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it('should fix a valid syntax version with build metadata', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    writeFileSync(
+      join(tmpDir, '.promptscript', 'project.prs'),
+      `@meta {
+  id: "test"
+  syntax: "1.0.0+build.1"
+}
+
+@agents {
+  helper: {
+    description: "A helper"
+    content: "You are a helper."
+  }
+}
+`
+    );
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toContain(
+      'syntax: "1.1.0"'
+    );
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Skipping'));
   });
 
   it('should reject an invalid lockfile before fixing files', async () => {
