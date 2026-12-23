@@ -142,7 +142,7 @@ const TARGET_DEFINITION_BASE = {
     skillPath: { basePath: null, fileName: null },
     features: {
       defaultEnabled: true,
-      defaultVersion: 'frontmatter',
+      defaultVersion: 'simple',
       hasSkills: false,
       hasAgents: false,
       hasCommands: true,
