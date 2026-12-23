@@ -2,6 +2,7 @@
  * Tests for template interpolation engine.
  */
 import { describe, it, expect } from 'vitest';
+import { TEXT_PARTS } from '../types/index.js';
 import type {
   ParamDefinition,
   ParamArgument,
@@ -1266,6 +1267,22 @@ describe('interpolateContent of a skill read from a SKILL.md', () => {
         },
       },
     });
+  });
+
+  it('should keep an unknown name in the parts of its body', () => {
+    const content = skillWith(loc.file);
+    const skill = content.properties['a'] as Record<string, unknown>;
+    const parts = [{ text: '{{lang}} {{other}}', loc }];
+    skill['content'] = {
+      type: 'TextContent',
+      value: '{{lang}} {{other}}',
+      loc: { ...loc, [TEXT_PARTS]: parts },
+    };
+
+    const filled = interpolateContent(content, ctx) as ObjectContent;
+
+    const body = (filled.properties['a'] as Record<string, unknown>)['content'] as TextContent;
+    expect(body.loc[TEXT_PARTS]).toEqual([{ text: 'py {{other}}', loc }]);
   });
 
   it('should refuse an unknown name in a body written in a .prs file', () => {

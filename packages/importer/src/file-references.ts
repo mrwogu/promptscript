@@ -1,4 +1,5 @@
 import { basename, dirname, resolve } from 'node:path';
+import { withoutByteOrderMark } from './byte-order-mark.js';
 import { scanLines, type LineState } from './markdown-fence.js';
 import { readFrontmatter } from './parsers/github.js';
 
@@ -7,7 +8,7 @@ import { readFrontmatter } from './parsers/github.js';
  * Four or more leading spaces make an indented code block, so those lines do not match.
  */
 const REFERENCE_LINE = /^ {0,3}@(\S+)\s*$/;
-const HEADING_LINE = /^#{1,6}\s/;
+const HEADING_LINE = /^ {0,3}#{1,6}\s/;
 /** The start of an HTML block that shows its text as it is written. */
 const RAW_HTML_START =
   /^[ \t]{0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?<(pre|script|style|textarea)(?=[\s/>]|$)/i;
@@ -39,7 +40,7 @@ function rawHtmlLines(lines: string[], states: LineState[]): Set<number> {
 
 /** How many lines the frontmatter takes, which is not Markdown text. */
 function frontmatterLength(content: string): number {
-  const text = content.replace(/^\uFEFF/, '');
+  const text = withoutByteOrderMark(content);
   return text.split('\n').length - readFrontmatter(text).body.split('\n').length;
 }
 
@@ -47,7 +48,7 @@ function frontmatterLength(content: string): number {
 function findLostHeadings(headings: string[], filePath: string): string[] {
   const fileName = basename(filePath).toLowerCase();
   return headings
-    .map((line) => line.replace(/^#+/, '').trim())
+    .map((line) => line.replace(/^ *#+/, '').trim())
     .filter((text) => text.toLowerCase() !== fileName);
 }
 

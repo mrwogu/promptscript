@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import type { ILexingError, Lexer } from 'chevrotain';
-import { PSLexer, TripleQuoteLexer, tokenize } from './lexer/lexer.js';
+import type { ILexingError, IToken, Lexer } from 'chevrotain';
+import { PSLexer, TripleQuoteLexer, lex, tokenize } from './lexer/lexer.js';
 import { findQuoteHint, longFenceLength } from './lexer/text-block.js';
 import { LBrace, Meta, RBrace, TextBlock } from './lexer/tokens.js';
 import { collectComments, type Comment } from './comments.js';
@@ -193,6 +193,17 @@ function withQuoteHint(
 }
 
 /**
+ * The tokens of a source in the reading that {@link parse} picks for it, for
+ * tools that need the places of its declarations.
+ *
+ * @internal
+ */
+export function readTokens(source: string): IToken[] {
+  const older = MAY_HOLD_FENCE.test(source) && readSource(source, {}).tripleQuotesOnly;
+  return lex(older ? TripleQuoteLexer : PSLexer, source).tokens;
+}
+
+/**
  * Blank out every long fence text block, keeping offsets and line breaks, so a
  * scanner that only knows `"""` can read the source.
  *
@@ -239,7 +250,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Canon
   } = options;
   const isRecoveryMode = tolerant || recovery;
   // Lexing phase
-  const lexResult = lexer.tokenize(source);
+  const lexResult = lex(lexer, source);
   const errors = lexResult.errors.map((err) => toLexError(err, source, filename));
   const comments = collectComments(lexResult, filename, source);
 

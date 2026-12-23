@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { importContent } from '../importer.js';
+import { importContent, importFile } from '../importer.js';
 import { importMultipleFiles, type MultiImportResult } from '../multi-importer.js';
+import { parseMarkdownSections } from '../parsers/markdown.js';
 
 describe('heading text', () => {
   let dir: string;
@@ -31,6 +32,105 @@ describe('heading text', () => {
   }
 
   const lines = (text: string): string[] => text.split('\n').map((line) => line.trim());
+
+  describe('a heading after a byte order mark', () => {
+    const TEXT = "## Don'ts\n\n- Push\n";
+    const RULE = '---\nalwaysApply: true\n---\n';
+    const SCOPED = '---\nglobs: src/**\napplyTo: src/**\n---\n';
+
+    it.each([
+      ['CLAUDE.md', 'CLAUDE.md', `\uFEFF${TEXT}`],
+      ['.cursorrules', '.cursorrules', `\uFEFF${TEXT}`],
+      ['a file with four marks', 'CLAUDE.md', `${'\uFEFF'.repeat(4)}${TEXT}`],
+      ['AGENTS.md', 'AGENTS.md', `\uFEFF${TEXT}`],
+      ['the Copilot file', '.github/copilot-instructions.md', `\uFEFF${TEXT}`],
+      ['a file with Windows line endings', 'CLAUDE.md', `\uFEFF${TEXT.replaceAll('\n', '\r\n')}`],
+      ['a Cursor rule', '.cursor/rules/a.mdc', `\uFEFF${RULE}\n${TEXT}`],
+      ['the frontmatter of a rule', '.cursor/rules/a.mdc', `${RULE}\uFEFF${TEXT}`],
+      ['a blank line of a rule', '.cursor/rules/a.mdc', `\uFEFF${RULE}\n\uFEFF${TEXT}`],
+    ])('is read in %s', async (_name, path, content) => {
+      const { result, output } = await importSources({ [path]: content });
+      const single = await importFile(join(dir, path));
+
+      expect(result.files.get('restrictions.prs')).toContain('- "Push"');
+      expect(single.prsContent).toContain('@restrictions {\n  - "Push"');
+      expect(importContent(content.replaceAll('\r\n', '\n'), path).prsContent).toBe(
+        single.prsContent
+      );
+      expect(output + single.prsContent).not.toContain('\uFEFF');
+    });
+
+    it.each(['.cursor/rules/a.mdc', '.github/instructions/a.instructions.md'])(
+      'gives the scoped rule %s its description',
+      async (path) => {
+        const { output } = await importSources({ [path]: `${SCOPED}\uFEFF# Web rules\n\nText.\n` });
+
+        expect(output).toContain('description: "Web rules"');
+        expect(output).not.toContain('\uFEFF');
+      }
+    );
+  });
+
+  describe('a heading with an indent', () => {
+    const RULE = '---\nalwaysApply: true\n---\n\n';
+    const indented = (indent: string): string =>
+      `${indent}## Don'ts\n\n- Push\n\n---\n\nOther.\n\n${indent}## Commands\n\nRun vitest.\n`;
+
+    describe.each([
+      ['a Cursor rule', '.cursor/rules/a.mdc', RULE],
+      ['.cursorrules', '.cursorrules', ''],
+      ['CLAUDE.md', 'CLAUDE.md', ''],
+      ['AGENTS.md', 'AGENTS.md', ''],
+      ['the Copilot file', '.github/copilot-instructions.md', ''],
+    ])('in %s', (_name, path, start) => {
+      it.each([' ', '  ', '   '])('is a heading with "%s"', async (indent) => {
+        const { result } = await importSources({ [path]: start + indented(indent) });
+        const plain = await importSources({ [path]: start + indented('') });
+
+        expect(result.files.get('restrictions.prs')).toContain('- "Push"');
+        expect([...result.files]).toEqual([...plain.result.files]);
+        expect(importContent(start + indented(indent), path).prsContent).toBe(
+          importContent(start + indented(''), path).prsContent
+        );
+      });
+
+      it('is code with four spaces', async () => {
+        const { result, output } = await importSources({ [path]: start + indented('    ') });
+
+        expect(result.files.has('restrictions.prs')).toBe(false);
+        expect(output).toContain("    ## Don'ts");
+      });
+    });
+
+    it('is a part of the list item that it is in', () => {
+      const source = '## Style\n\n- One\n\n  ## Inner\n\n  Text.\n\n ## Commands\n\nRun vitest.\n';
+
+      const sections = parseMarkdownSections(source);
+
+      expect(sections.map(({ heading }) => heading)).toEqual(['Style', 'Commands']);
+      expect(sections[0]!.content).toContain('  ## Inner');
+    });
+
+    it('gives a scoped rule its description, but not from a code block', () => {
+      const imported = (body: string): string =>
+        importContent(`---\nglobs: src/**\n---\n\n${body}`, 'a.mdc').prsContent;
+
+      expect(imported('  # Web rules\n\nText.\n')).toContain('description: "Web rules"');
+      expect(imported('# Web rules\r\n\r\nText.\r\n')).toContain('description: "Web rules"');
+      expect(imported('- Run:\n\n  ```sh\n  # Install\n  ```\n')).toContain(
+        'description: "a rules"'
+      );
+    });
+
+    it('does not keep a file that only references another one', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '  # Shop\n\n@AGENTS.md\n',
+        'AGENTS.md': '## Style\n\n- One\n',
+      });
+
+      expect(result.warnings.join('\n')).toContain('"Shop"');
+    });
+  });
 
   it.each([
     ['context', '## Never push to main\n\n- Use tabs\n', '## Never push to main'],
@@ -314,6 +414,136 @@ describe('heading text', () => {
           // A plain restriction section becomes the list of @restrictions, without its heading
           .filter((chain) => !isRestriction(chain, restricted));
         expect(missing, `seed ${seed}: ${JSON.stringify(sources)}`).toEqual([]);
+      }
+    }, 60_000);
+  });
+
+  describe('lists of two files', () => {
+    const fence = '  ```sh\n  pnpm test\n  ```';
+    const style = (...items: string[]): string => `## Style\n\n${items.join('\n')}\n`;
+    const count = (output: string, line: string): number =>
+      lines(output).filter((found) => found === line).length;
+
+    it('keeps the lines that lead to a code block when the lists differ after it', async () => {
+      const list = (last: string): string => style('- Use tabs', '- Run:', '', fence, `- ${last}`);
+      const { result, output } = await importSources({
+        'CLAUDE.md': list('Keep lines short'),
+        'AGENTS.md': list('No semicolons'),
+      });
+
+      const second = lines(output.slice(output.lastIndexOf('## Style'))).join('\n');
+      expect(second).toContain(lines(list('No semicolons')).join('\n').trimEnd());
+      expect(count(output, '- Run:')).toBe(2);
+      expect(result.deduplicatedCount).toBe(0);
+    });
+
+    it.each([
+      ['a code block', fence, '  ```sh\n  pnpm lint\n  ```'],
+      ['a paragraph', '  In the root.', '  In the package.'],
+      ['a nested list', '  - vitest', '  - eslint'],
+      ['a tab', '\tIn the root.', '\tIn the package.'],
+      ['two paragraphs', '  Then:\n\n  In the root.', '  Then:\n\n  In the package.'],
+    ])('keeps an item with %s that differs', async (_name, first, second) => {
+      const { output } = await importSources({
+        'CLAUDE.md': style('- Run:', '', first),
+        'AGENTS.md': style('- Run:', '', second),
+      });
+
+      expect(lines(output).join('\n')).toContain(
+        lines(`## Style\n\n- Run:\n\n${second}`).join('\n')
+      );
+    });
+
+    it('writes equal lists once and only the extra item again', async () => {
+      const list = ['- Use tabs', '- Run:', '', fence];
+      const { output } = await importSources({
+        'CLAUDE.md': style(...list),
+        'AGENTS.md': style(...list, '', '- No semicolons'),
+      });
+
+      expect(count(output, '- Use tabs')).toBe(1);
+      expect(count(output, 'pnpm test')).toBe(1);
+      expect(output).toContain('## Style\n    \n    - No semicolons');
+    });
+
+    it.each([
+      ['items', '- Use tabs', '- Keep lines short', '- No semicolons'],
+      ['numbered items', '1. Use tabs', '2. Keep lines short', '3. No semicolons'],
+      ['indented items', '  - Use tabs', '  - Keep lines short', '  - No semicolons'],
+      ['items with one stray space', '- Use tabs', ' - Keep lines short', '- No semicolons'],
+    ])('compares %s with blank lines between them one by one', async (_name, ...items) => {
+      const [first, second, third] = items;
+      const { output } = await importSources({
+        'CLAUDE.md': style(first.replace('Use tabs', 'Other'), '', first),
+        'AGENTS.md': style(first, '', second, '', third),
+      });
+
+      for (const item of items) expect(count(output, item.trim())).toBe(1);
+    });
+
+    it('does not put a code block into the list above its paragraph', async () => {
+      const { output } = await importSources({
+        'CLAUDE.md': '## Style\n\nFor example:\n',
+        'AGENTS.md': '## Style\n\n- Use tabs\n\nFor example:\n\n    let a;\n',
+      });
+
+      expect(output).toContain('- Use tabs\n    \n    For example:\n    \n        let a;');
+    });
+
+    it('keeps the item above the text of an identity that is not kept', async () => {
+      const { output } = await importSources({
+        'CLAUDE.md': 'You are a developer of the whole large shop.\n\n- Run:\n\n  In the root.\n',
+        'AGENTS.md': 'You are a developer.\n\n- Run:\n\n  In the package.\n',
+      });
+
+      expect(lines(output).join('\n')).toContain('- Run:\n\nIn the package.');
+    });
+
+    it('keeps every line under the same heading and item', async () => {
+      let state = 11;
+      const next = (bound: number): number => {
+        state = (state * 48271) % 2147483647;
+        return state % bound;
+      };
+      const block = (pad: string): string =>
+        [
+          `${pad}\`\`\`sh\n${pad}run ${next(3)}\n\n${pad}- code ${next(3)}\n${pad}\`\`\``,
+          `${pad}More ${next(3)}.`,
+          `${pad}- Nested ${next(3)}\n\n${pad}  Deep ${next(3)}.`,
+        ][next(3)]!;
+      const file = (): string => {
+        const parts: string[] = [];
+        for (let index = 0; index < 7; index++) {
+          if (index === 0 || next(4) === 0) parts.push(`\n## Part ${next(2)}\n`);
+          const isText = next(4) === 0;
+          parts.push(isText ? `\nText ${next(3)}.\n` : `- Item ${next(3)}`);
+          if (next(2) === 0) parts.push(`\n${block(isText ? '    ' : '  ')}`);
+          if (next(3) === 0) parts.push('');
+        }
+        return `${parts.join('\n')}\n`;
+      };
+      /** Each line below its heading and the items or the text it belongs to. */
+      const owners = (markdown: string): string[] => {
+        const found = new Set<string>();
+        let above: [indent: number, line: string][] = [];
+        for (const line of markdown.split('\n')) {
+          const text = line.trim();
+          const indent = line.length - line.trimStart().length;
+          if (text === '') continue;
+          if (text.startsWith('## ')) above = [[-1, text]];
+          else above = [...above.filter(([outer]) => outer < indent), [indent, text]];
+          found.add(above.map(([, owner]) => owner).join(' > '));
+        }
+        return [...found].sort((a, b) => a.localeCompare(b));
+      };
+
+      for (let trial = 0; trial < 150; trial++) {
+        const texts = [file(), file()];
+        const { result } = await importSources({ 'CLAUDE.md': texts[0]!, 'AGENTS.md': texts[1]! });
+
+        const body = (result.files.get('context.prs') ?? '').split('"""')[1] ?? '';
+        const written = body.replaceAll('\n    ', '\n');
+        expect(owners(written), texts.join('=====\n')).toEqual(owners(texts.join('\n')));
       }
     }, 60_000);
   });

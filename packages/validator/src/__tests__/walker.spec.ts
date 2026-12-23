@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { createTestProgram } from './object-block-helper.js';
+import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 import {
   blockBodyToContent,
   createBlockBody,
@@ -9,9 +11,8 @@ import {
   type ValueNode,
   type Program,
   type SourceLocation,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { createTestProgram } from './object-block-helper.js';
-import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
@@ -1035,5 +1036,33 @@ describe('walkText on text content nodes', () => {
     } as unknown as BlockContent;
 
     expect(visit(content)).toEqual([['intro', 1]]);
+  });
+});
+
+describe('offsetLocation in a joined text', () => {
+  const base: SourceLocation = {
+    file: 'b.prs',
+    line: 20,
+    column: 1,
+    [TEXT_PARTS]: [
+      { text: 'one', loc: { file: 'a.prs', line: 3, column: 5 } },
+      { text: 'two', loc: { file: 'b.prs', line: 20, column: 1 } },
+    ],
+  };
+
+  it('should use the position of the part which holds the character', () => {
+    expect(offsetLocation(base, 'one\n\ntwo', 1)).toMatchObject({
+      file: 'a.prs',
+      line: 3,
+      column: 6,
+    });
+  });
+
+  it('should count from the base for a character outside every part', () => {
+    expect(offsetLocation(base, 'one\n\ntwo ', 8)).toMatchObject({
+      file: 'b.prs',
+      line: 22,
+      column: 4,
+    });
   });
 });
