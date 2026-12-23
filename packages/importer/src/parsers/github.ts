@@ -7,7 +7,7 @@ import type { MarkdownSection } from './markdown.js';
 const GITHUB_PATHS = ['copilot-instructions.md', '.github/copilot-instructions.md'];
 const INSTRUCTIONS_FILE = /\.instructions\.md$/i;
 
-interface Frontmatter {
+export interface Frontmatter {
   /** Undefined when the block is not valid YAML. */
   data: Record<string, unknown> | undefined;
   body: string;
@@ -106,7 +106,7 @@ function parseYaml(yaml: string): Yaml {
 }
 
 /** Split off the frontmatter. A block that is not a mapping is part of the text. */
-function readFrontmatter(content: string): Frontmatter {
+export function readFrontmatter(content: string): Frontmatter {
   const text = { data: {}, body: content, notes: [] };
   const match = FRONTMATTER.exec(content);
   if (!match) return text;
@@ -131,7 +131,7 @@ function droppedKeys(data: Record<string, unknown>): string[] {
 }
 
 /** Trimmed text, an empty string for no value, or undefined for another type. */
-function textOf(value: unknown): string | undefined {
+export function textOf(value: unknown): string | undefined {
   if (value === undefined || value === null) return '';
   return typeof value === 'string' ? value.trim() : undefined;
 }
@@ -149,12 +149,12 @@ function splitGlobs(value: string): string[] {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
-function isEmptyItem(value: unknown): boolean {
+export function isEmptyItem(value: unknown): boolean {
   return value === null || (typeof value === 'string' && value.trim() === '');
 }
 
 /** Globs of a string or a list of strings. Anything else gives none. */
-function parseGlobs(value: unknown): string[] {
+export function parseGlobs(value: unknown): string[] {
   const values: unknown[] = Array.isArray(value)
     ? value.filter((item) => !isEmptyItem(item))
     : [value];
@@ -211,7 +211,7 @@ function deriveEntryName(filename: string): string {
   return basename(filename).replace(INSTRUCTIONS_FILE, '');
 }
 
-function extractDescription(body: string, entryName: string): string {
+export function extractDescription(body: string, entryName: string): string {
   const headingMatch = /^#\s+(.+)$/m.exec(body);
   return headingMatch ? headingMatch[1]!.trim() : `${entryName} rules`;
 }
