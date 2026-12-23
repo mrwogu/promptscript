@@ -2,11 +2,16 @@ import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
+  TEXT_PARTS,
+  blockContentToBody,
+  createValueNode,
   findPositionKey,
   isGeneratedByPromptScript,
+  reconcileBlockBody,
   ResolveError,
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
+  valueNodeToValue,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -20,6 +25,9 @@ import type {
   ParamType,
   SkillContractField,
   SourceLocation,
+  BlockBody,
+  ValueNode,
+  TextPart,
 } from '@promptscript/core';
 import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -84,6 +92,7 @@ interface ParsedYamlFrontmatter {
   fieldLocations: ReadonlyMap<string, SourceLocation>;
   fieldItemLocations: ReadonlyMap<string, readonly SourceLocation[]>;
   fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>;
+  blockLocations: ReadonlyMap<string, SourceLocation>;
 }
 
 const MAX_FRONTMATTER_BYTES = 256 * 1024;
@@ -113,6 +122,8 @@ export interface SkillFrontmatterLocations {
   frontmatter: SourceLocation;
   fields: ReadonlyMap<string, SourceLocation>;
   items: ReadonlyMap<string, readonly SourceLocation[]>;
+  /** Where the text of each block scalar starts, on the line after its key. */
+  blocks: ReadonlyMap<string, SourceLocation>;
 }
 
 const parsedSkillFrontmatterLocations = new WeakMap<ParsedSkillMd, SkillFrontmatterLocations>();
@@ -186,6 +197,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       frontmatter: frontmatter.location,
       fields: yamlFrontmatter.fieldLocations,
       items: yamlFrontmatter.fieldItemLocations,
+      blocks: yamlFrontmatter.blockLocations,
     });
     return result;
   }
@@ -334,6 +346,7 @@ function parseYamlFrontmatter(
     fields: fieldLocations,
     items: fieldItemLocations,
     values: fieldValueLocations,
+    blocks: blockLocations,
   } = getTopLevelFieldLocations(document.contents, sourceFile, frontmatter);
 
   let value: unknown;
@@ -349,7 +362,7 @@ function parseYamlFrontmatter(
   }
 
   if (document.contents === null) {
-    return { fields: {}, fieldLocations, fieldItemLocations, fieldValueLocations };
+    return { fields: {}, fieldLocations, fieldItemLocations, fieldValueLocations, blockLocations };
   }
   if (!isRecord(value)) {
     throw frontmatterError(
@@ -359,7 +372,13 @@ function parseYamlFrontmatter(
     );
   }
 
-  return { fields: value, fieldLocations, fieldItemLocations, fieldValueLocations };
+  return {
+    fields: value,
+    fieldLocations,
+    fieldItemLocations,
+    fieldValueLocations,
+    blockLocations,
+  };
 }
 
 function getYamlLocation(
@@ -393,12 +412,19 @@ function getTopLevelFieldLocations(
   fields: ReadonlyMap<string, SourceLocation>;
   items: ReadonlyMap<string, readonly SourceLocation[]>;
   values: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>;
+  blocks: ReadonlyMap<string, SourceLocation>;
 } {
+  const blockLocations = new Map<string, SourceLocation>();
   const fieldLocations = new Map<string, SourceLocation>();
   const fieldItemLocations = new Map<string, readonly SourceLocation[]>();
   const fieldValueLocations = new Map<string, ReadonlyMap<string, SourceLocation>>();
   if (!isCollection(node)) {
-    return { fields: fieldLocations, items: fieldItemLocations, values: fieldValueLocations };
+    return {
+      fields: fieldLocations,
+      items: fieldItemLocations,
+      values: fieldValueLocations,
+      blocks: blockLocations,
+    };
   }
 
   for (const item of node.items) {
@@ -408,6 +434,8 @@ function getTopLevelFieldLocations(
 
     const keyLocation = getNodeLocation(item.key, sourceFile, frontmatter);
     fieldLocations.set(key, keyLocation);
+    const block = getBlockTextLocation(item.value, sourceFile, frontmatter);
+    if (block) blockLocations.set(key, block);
     if (isCollection(item.value)) {
       fieldItemLocations.set(
         key,
@@ -417,7 +445,24 @@ function getTopLevelFieldLocations(
     }
   }
 
-  return { fields: fieldLocations, items: fieldItemLocations, values: fieldValueLocations };
+  return {
+    fields: fieldLocations,
+    items: fieldItemLocations,
+    values: fieldValueLocations,
+    blocks: blockLocations,
+  };
+}
+
+/** Where the text of a `|` or `>` scalar starts: after its indentation, one line down. */
+function getBlockTextLocation(
+  node: unknown,
+  sourceFile: string,
+  frontmatter: SkillFrontmatterBlock
+): SourceLocation | undefined {
+  if (!isScalar(node) || !node.type?.startsWith('BLOCK_')) return undefined;
+  const { line } = getNodeLocation(node, sourceFile, frontmatter);
+  const text = frontmatter.raw.split('\n')[line - frontmatter.yamlLocation.line + 1] ?? '';
+  return { file: sourceFile, line: line + 1, column: text.length - text.trimStart().length + 1 };
 }
 
 /**
@@ -2032,18 +2077,52 @@ function rawFrontmatterWithPrsDescription(
   return updated;
 }
 
+/** Where the top-level `description` value of raw YAML frontmatter is written. */
+function frontmatterDescriptionRange(rawFrontmatter: string): [number, number] | undefined {
+  const document = parseDocument(rawFrontmatter);
+  const items = isMap(document.contents) ? document.contents.items : [];
+  const value = items.find((item) => isScalar(item.key) && item.key.value === 'description')?.value;
+  return isNode(value) && value.range ? [value.range[0], value.range[1]] : undefined;
+}
+
+/**
+ * The parts of raw frontmatter in which the .prs description replaced the one of
+ * SKILL.md. The new description is placed in the .prs file, and the text around
+ * it where SKILL.md writes it.
+ */
+function rawFrontmatterParts(
+  original: string,
+  updated: string,
+  written: SourceLocation,
+  description: SourceLocation
+): TextPart[] | undefined {
+  if (original === updated) return undefined;
+  // Only a description with a known range is ever replaced
+  const [start, end] = frontmatterDescriptionRange(original)!;
+  const lines = original.slice(0, end).split('\n');
+  const after = {
+    file: written.file,
+    line: written.line + lines.length - 1,
+    column: lines.at(-1)!.length + 1,
+  };
+  const rest = original.length - end;
+  return [
+    { text: updated.slice(0, start), loc: written },
+    { text: updated.slice(start, updated.length - rest), loc: description },
+    { text: original.slice(end), loc: after },
+  ];
+}
+
 /**
  * Replace the top-level `description` value of raw YAML frontmatter, keeping
  * the rest of the text as it is.
  */
 function replaceFrontmatterDescription(rawFrontmatter: string, description: string): string {
   // The raw text was already parsed as a valid SKILL.md frontmatter mapping.
-  const document = parseDocument(rawFrontmatter);
-  const items = isMap(document.contents) ? document.contents.items : [];
-  const value = items.find((item) => isScalar(item.key) && item.key.value === 'description')?.value;
-  if (!isNode(value) || !value.range) return rawFrontmatter;
+  const range = frontmatterDescriptionRange(rawFrontmatter);
+  if (!range) return rawFrontmatter;
 
-  const [start, end] = value.range;
+  const [start, end] = range;
   const original = rawFrontmatter.slice(start, end);
   const trailing = original.endsWith('\n') ? '\n' : '';
   return (
@@ -2163,6 +2242,10 @@ export async function resolveNativeSkills(
     }
   }
 
+  /** Positions in SKILL.md of the values each skill took from its frontmatter. */
+  const nativeLocations = new Map<string, Map<string, SourceLocation>>();
+  const nativeRawFrontmatter = new Map<string, string>();
+
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
     if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue)) {
@@ -2278,6 +2361,7 @@ export async function resolveNativeSkills(
         }
 
         if (parsed.rawFrontmatter !== undefined) {
+          nativeRawFrontmatter.set(skillName, parsed.rawFrontmatter);
           updatedSkill['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
             parsed.rawFrontmatter,
             parsed.description,
@@ -2292,6 +2376,11 @@ export async function resolveNativeSkills(
         if (parsed.license !== undefined && !skillObj['license']) {
           updatedSkill['license'] = parsed.license;
         }
+
+        nativeLocations.set(
+          skillName,
+          frontmatterValueLocations(skillObj, updatedSkill, frontmatterLocations, skillMdPath)
+        );
 
         // Discover resource files alongside SKILL.md
         const skillDir = dirname(skillMdPath);
@@ -2402,6 +2491,11 @@ export async function resolveNativeSkills(
       properties: updatedProperties,
     },
   };
+  updatedSkillsBlock.canonicalBody = withNativeLocations(
+    updatedSkillsBlock,
+    nativeLocations,
+    nativeRawFrontmatter
+  );
 
   // Replace or add skills block in AST
   const updatedBlocks = skillsBlock
@@ -2411,6 +2505,104 @@ export async function resolveNativeSkills(
   return {
     ...ast,
     blocks: updatedBlocks,
+  };
+}
+
+/** Keys of a skill that can come from SKILL.md frontmatter, with their YAML names. */
+const FRONTMATTER_KEYS: ReadonlyArray<readonly [skillKey: string, yamlKey: string]> = [
+  ['description', 'description'],
+  ['params', 'params'],
+  ['inputs', 'inputs'],
+  ['outputs', 'outputs'],
+  ['references', 'references'],
+  ['scripts', 'scripts'],
+  ['compatibility', 'compatibility'],
+  ['metadata', 'metadata'],
+  ['allowedTools', 'allowed-tools'],
+  ['license', 'license'],
+];
+
+/**
+ * Where the frontmatter values of a skill are written. `__rawFrontmatter` starts
+ * on the line after the opening `---`.
+ */
+function frontmatterValueLocations(
+  declared: Record<string, Value>,
+  updated: Record<string, Value>,
+  locations: SkillFrontmatterLocations | undefined,
+  skillMdPath: string
+): Map<string, SourceLocation> {
+  const result = new Map<string, SourceLocation>([
+    // The raw frontmatter starts on the line after the opening delimiter
+    [
+      '__rawFrontmatter',
+      { file: skillMdPath, line: (locations?.frontmatter.line ?? 1) + 1, column: 1 },
+    ],
+  ]);
+  for (const [skillKey, yamlKey] of FRONTMATTER_KEYS) {
+    const location = locations?.blocks.get(yamlKey) ?? locations?.fields.get(yamlKey);
+    if (location && updated[skillKey] !== declared[skillKey]) result.set(skillKey, location);
+  }
+  return result;
+}
+
+/**
+ * A value read from SKILL.md. Its texts are reported in that file, while its
+ * position stays in the project, which is what exclusions and the external
+ * content skip look at.
+ */
+function placeInSkillFile(node: ValueNode, written: SourceLocation): ValueNode {
+  const place = <T extends { value: ValueNode }>(item: T): T => ({
+    ...item,
+    value: placeInSkillFile(item.value, written),
+  });
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
+  if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
+  return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [{ text: node.value, loc: written }] } };
+}
+
+/**
+ * The canonical body of the skills block, with the values read from SKILL.md
+ * placed in that file, so that a finding in them names it.
+ */
+function withNativeLocations(
+  block: Block,
+  locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  rawFrontmatter: ReadonlyMap<string, string>
+): BlockBody {
+  const body = reconcileBlockBody(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    block.content
+  );
+  const place = (name: string, node: ValueNode): ValueNode => {
+    const found = locations.get(name);
+    if (!found || node.type !== 'ObjectValueNode') return node;
+    const description = node.fields.find((field) => field.name === 'description')?.value.loc;
+    return {
+      ...node,
+      fields: node.fields.map((field) => {
+        const written = found.get(field.name);
+        if (!written) return field;
+        const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
+        const placed = placeInSkillFile(value, written);
+        if (field.name !== '__rawFrontmatter' || !description) return { ...field, value: placed };
+        const parts = rawFrontmatterParts(
+          rawFrontmatter.get(name)!,
+          valueNodeToValue(field.value) as string,
+          written,
+          description
+        );
+        if (!parts) return { ...field, value: placed };
+        return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
+      }),
+    };
+  };
+  return {
+    ...body,
+    entries: body.entries.map((entry) =>
+      entry.type === 'FieldEntry' ? { ...entry, value: place(entry.name, entry.value) } : entry
+    ),
   };
 }
 
