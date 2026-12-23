@@ -394,7 +394,11 @@ describe('PS033: small values', () => {
       'targets.factory.reasoningEffort must be a string',
     ],
     ['an empty nickname', { nicknameCandidates: [''] }, 'nicknameCandidates must not be empty'],
-    ['two tools in one item', { tools: ['Read\nWrite'] }, 'tools must name its tools'],
+    [
+      'two tools in one item',
+      { tools: ['Read\nWrite'] },
+      String.raw`tools item "Read\nWrite" must name one tool`,
+    ],
   ])('rejects %s', (_, fields, message) => {
     expect(messagesFor(fields)).toEqual([`Agent "reviewer": ${message}`]);
   });
@@ -407,5 +411,26 @@ describe('PS033: small values', () => {
 describe('PS033: list items that do not name one tool', () => {
   it.each(['\n,\n', '{{x}}\n-', 'Read, Write', '-', ','])('rejects %j', (item) => {
     expect(validate({ reviewer: { tools: [item] } })).toHaveLength(1);
+  });
+});
+
+describe('PS033: the message for an item with several names', () => {
+  const messagesFor = (item: string): string[] =>
+    validate({ reviewer: { disallowedTools: ['Read', item] } }).map(({ message }) => message);
+
+  it('names the item', () => {
+    expect(messagesFor('Read, Write')).toEqual([
+      'Agent "reviewer": disallowedTools item "Read, Write" must name one tool',
+    ]);
+  });
+
+  it('shortens a long item', () => {
+    expect(messagesFor(`Read, ${'x'.repeat(100)}`)).toEqual([
+      `Agent "reviewer": disallowedTools item "Read, ${'x'.repeat(51)}..." must name one tool`,
+    ]);
+  });
+
+  it('accepts a parenthesis inside quotes', () => {
+    expect(messagesFor("Bash(echo ':)', x)")).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import {
   splitToolList,
+  toolListItem,
   toNativeAgentName,
   type Program,
   type TargetConfig,
@@ -76,8 +77,7 @@ export function mapAgentToolNames(tools: readonly string[], target: string): str
 
 /** A list item that names one tool is that name, on one line and without a marker. */
 function toolItem(item: Value): Value {
-  const tools = splitToolList(textField(item) ?? '');
-  return tools.length === 1 ? tools[0]! : item;
+  return toolListItem(textField(item) ?? '') ?? item;
 }
 
 function mapToolValue(value: Value, target: string): Value {

@@ -83,3 +83,33 @@ describe('an empty tool list added by @extend', () => {
     );
   });
 });
+
+describe('an imported agent with list fields written over several lines', () => {
+  it.each([
+    ['plain lines', '  Bash\n  Write'],
+    ['marked lines', '  - Bash\n  - Write'],
+  ])('compiles %s', async (_, lines) => {
+    const fields = ['tools', 'disallowedTools', 'skills', 'mcpServers'];
+    const root = createTempProject({
+      '.promptscript/project.prs': `@meta { id: "a" syntax: "1.2.0" }\n`,
+      '.promptscript/agents/helper.md': `---
+name: helper
+description: d
+${fields.map((field) => `${field}: |\n${lines}`).join('\n')}
+---
+
+c
+`,
+    });
+    const compiler = createProjectCompiler(root, [{ name: 'claude', config: { version: 'full' } }]);
+
+    const result = await compiler.compile(`${root}/.promptscript/project.prs`);
+
+    expect(result.errors).toEqual([]);
+    const agent = result.outputs.get('.claude/agents/helper.md')!.content;
+    expect(agent).toContain("tools: ['Bash', 'Write']\n");
+    expect(agent).toContain("disallowedTools: ['Bash', 'Write']\n");
+    expect(agent).toContain('skills:\n  - Bash\n  - Write\n');
+    expect(agent).toContain("mcpServers: ['Bash', 'Write']\n");
+  });
+});

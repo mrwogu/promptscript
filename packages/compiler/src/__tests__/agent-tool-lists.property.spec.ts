@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitToolList, type Program, type Value } from '@promptscript/core';
+import { splitToolList, toolListItem, type Program, type Value } from '@promptscript/core';
 import { ClaudeFormatter, FactoryFormatter, GitHubFormatter } from '@promptscript/formatters';
 import { validate } from '@promptscript/validator';
 import { parse as parseYaml } from 'yaml';
@@ -76,17 +76,19 @@ const tokens: Array<[string, string]> = [
   ['toString', 'toString'],
 ];
 
-function check(text: string, names: string[]): void {
+function check(text: string, names: string[], item = toolListItem(text)): void {
   for (const [index, form] of forms.entries()) {
     const ast = program(form(text));
-    // One list item names one tool.
-    const accepted = names.length > 0 && (index < 2 || names.length === 1);
+    // One list item names one tool, which may be the item as written.
+    const itemNames = item === undefined ? [] : [item];
+    const listNames = index < 2 ? names : itemNames;
+    const accepted = listNames.length > 0;
     expect(isAccepted(ast), JSON.stringify([index, text])).toBe(accepted);
     if (!accepted) continue;
     for (const { formatter, expected } of targets) {
       const target = formatter();
       expect(written(target, ast), JSON.stringify([target.name, index, text])).toEqual(
-        expected(names)
+        expected(listNames)
       );
     }
   }
@@ -100,7 +102,21 @@ describe('agent tool lists, from the text to the agent file', { timeout: 60_000 
       const separator = pick([', ', ',', '\n', '\r\n', '\n- ', ',\r\n- ', '\n\n  - ']);
       const text = `${pick(['', '- ', '  ', '\n'])}${chosen.map(([token]) => token).join(separator)}${pick(['', ',', '\n', '\n-'])}`;
 
-      check(text, [...new Set(chosen.map(([, name]) => name))]);
+      const expected = [...new Set(chosen.map(([, name]) => name))];
+      // Only a list with one token is one item.
+      check(text, expected, expected.length === 1 ? expected[0] : undefined);
+    }
+  });
+
+  it('keeps an item whose parenthesis inside quotes splits it', () => {
+    for (const item of ["Bash(echo ':)', x)", 'Bash(grep ")" , a:*)', "Bash(x ')', 'y, z')"]) {
+      const ast = program([item, 'Read']);
+
+      expect(isAccepted(ast), item).toBe(true);
+      for (const { formatter, expected } of targets) {
+        const target = formatter();
+        expect(written(target, ast), target.name).toEqual(expected([item, 'Read']));
+      }
     }
   });
 

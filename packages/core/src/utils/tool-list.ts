@@ -67,3 +67,27 @@ function closedParentheses(text: string): ReadonlySet<number> {
   }
   return closed;
 }
+
+/**
+ * The tool that one item of a list names, undefined when it names none or
+ * several. A one line item whose split leaves a part that is no name by itself,
+ * such as `Bash(echo ':)', x)`, is one tool as written.
+ *
+ * @internal
+ */
+export function toolListItem(item: string): string | undefined {
+  const names = splitToolList(item);
+  if (names.length <= 1) return names[0];
+  const written = item.trim();
+  return /[\r\n]/.test(written) || names.every(isCompleteName) ? undefined : written;
+}
+
+/** A name, with nothing after the parenthesis that closes the first one. */
+function isCompleteName(name: string): boolean {
+  let depth = 0;
+  for (let index = name.indexOf('('); index >= 0 && index < name.length; index++) {
+    if (name[index] === '(') depth++;
+    if (name[index] === ')' && --depth === 0) return index === name.length - 1;
+  }
+  return !name.includes('(') && !name.includes(')');
+}

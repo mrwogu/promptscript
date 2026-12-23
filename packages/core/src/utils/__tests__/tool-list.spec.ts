@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitToolList } from '../tool-list.js';
+import { splitToolList, toolListItem } from '../tool-list.js';
 
 describe('splitToolList', () => {
   it('should split on commas and trim items', () => {
@@ -62,4 +62,24 @@ describe('splitToolList markers', () => {
 
     expect(items).toHaveLength(1);
   }, 5000);
+});
+
+describe('toolListItem', () => {
+  it.each([
+    ['Read', 'Read'],
+    ['- Read,', 'Read'],
+    ['Bash(a:*,\n b:*)', 'Bash(a:*, b:*)'],
+    ["Bash(echo ':)', x)", "Bash(echo ':)', x)"],
+    [" Bash(echo ':)', x)\n", "Bash(echo ':)', x)"],
+    ['a), b', 'a), b'],
+  ])('reads %j as one tool', (item, name) => {
+    expect(toolListItem(item)).toBe(name);
+  });
+
+  it.each(['Read, Write', 'Bash(a:*), Bash(b:*)', 'Bash((a), b), Read', "Bash(':)',\nx)", ',', ''])(
+    'reads no single tool in %j',
+    (item) => {
+      expect(toolListItem(item)).toBeUndefined();
+    }
+  );
 });

@@ -1,5 +1,11 @@
 import type { ValidationRule } from '../types.js';
-import { isKnownTarget, splitToolList, textField, type Value } from '@promptscript/core';
+import {
+  isKnownTarget,
+  splitToolList,
+  textField,
+  toolListItem,
+  type Value,
+} from '@promptscript/core';
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
@@ -41,10 +47,14 @@ function isName(name: string | undefined): name is string {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
-/** One item of a list names one tool. */
-function isListItem(item: Value): boolean {
-  const names = splitToolList(textField(item) ?? '');
-  return names.length === 1 && isName(names[0]);
+/** The text of the first item that names several tools, quoted and shortened. */
+function itemWithSeveralNames(value: Value): string | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const text = value
+    .map((item) => textField(item) ?? '')
+    .find((item) => splitToolList(item).length > 1 && toolListItem(item) === undefined);
+  if (text === undefined) return undefined;
+  return JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}...` : text);
 }
 
 /**
@@ -52,7 +62,9 @@ function isListItem(item: Value): boolean {
  * accepted here, {@link checkScopedFields} rejects it in some target overrides.
  */
 function namesTools(value: Value): boolean {
-  if (Array.isArray(value)) return value.every(isListItem);
+  if (Array.isArray(value)) {
+    return value.every((item) => isName(toolListItem(textField(item) ?? '')));
+  }
   const names = splitToolList(textField(value) ?? '');
   return names.length > 0 && names.every(isName);
 }
@@ -104,12 +116,14 @@ function checkToolLists(
 ): void {
   for (const field of TOOL_FIELDS) {
     const value = fields[field];
-    if (value !== undefined && !namesTools(value)) {
-      report(
-        `${prefix}${field} must name its tools`,
-        'Write a list such as ["Read", "Grep"], or leave the field out.'
-      );
-    }
+    if (value === undefined || namesTools(value)) continue;
+    const item = itemWithSeveralNames(value);
+    report(
+      item === undefined
+        ? `${prefix}${field} must name its tools`
+        : `${prefix}${field} item ${item} must name one tool`,
+      'Write a list such as ["Read", "Grep"], or leave the field out.'
+    );
   }
   const tools = fields['tools'];
   if (target && NO_EMPTY_TOOLS.has(target) && Array.isArray(tools) && tools.length === 0) {
