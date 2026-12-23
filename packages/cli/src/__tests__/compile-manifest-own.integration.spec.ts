@@ -247,3 +247,46 @@ describe('a listed resource that was edited, when its skill is removed', () => {
     expect(output()).not.toContain('does not list them');
   });
 });
+
+describe('diff of a CRLF copy which another source replaced', () => {
+  it('reports no modification, like compile which keeps the file', async () => {
+    await createProject('none');
+    await writeSkill(LOCAL);
+    expect(await compile()).toBeUndefined();
+    const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+      files: Record<string, { origin?: string }>;
+    };
+    const paths = [`${UNIVERSAL}/SKILL.md`, `${UNIVERSAL}/references/r.md`];
+    for (const path of paths) {
+      manifest.files[path] = { ...manifest.files[path], origin: 'file' };
+      await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+    }
+    await write(GENERATED_MANIFEST_FILE, JSON.stringify(manifest));
+    vi.mocked(console.log).mockClear();
+
+    await diffCommand({ pager: false });
+    const text = output();
+    expect(await compile()).toBeUndefined();
+
+    expect(text).not.toContain('(modified)');
+    expect(await read(paths[1] as string)).toContain('\r\n');
+  });
+});
+
+describe('an unknown resource kind with JSON output', () => {
+  it('gives an error document', async () => {
+    await enterDirectory();
+    await configure('none', '  resources: [bogus]\n');
+    await project();
+
+    await diffCommand({ format: 'json' });
+
+    const report = JSON.parse(vi.mocked(console.log).mock.calls.join('\n')) as {
+      success: boolean;
+      errors: Array<{ message: string }>;
+    };
+    expect(process.exitCode).toBe(1);
+    expect(report.success).toBe(false);
+    expect(report.errors[0]?.message).toContain('Unknown resource kind(s): bogus.');
+  });
+});

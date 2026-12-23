@@ -20,6 +20,7 @@ import {
 import { isSameOutput, stripMarkers } from './markers.js';
 import {
   createOwnershipCheck,
+  type GeneratedManifest,
   readGeneratedManifest,
   withoutReplacedSources,
   type ReadSources,
@@ -448,6 +449,24 @@ export function getOutdatedChanges(report: CompilationDiffReport): CompilationDi
   return report.changes.filter((change) => change.kind !== 'unsupported');
 }
 
+/**
+ * The ownership check of both diff formats. Like compile, it does not take the
+ * entries of a replaced source for proof of ownership.
+ */
+export async function createDiffOwnershipCheck(
+  options: Pick<BuildCompilationDiffOptions, 'outputs' | 'skillSources' | 'keepsManifest'>,
+  outputRoot: string,
+  manifest: GeneratedManifest | undefined
+): Promise<(path: string, content: string) => boolean> {
+  const sources = options.skillSources ?? { read: [], inline: new Set(), from: new Map() };
+  return createOwnershipCheck(
+    options.outputs,
+    outputRoot,
+    manifest && (await withoutReplacedSources(manifest, sources, outputRoot)),
+    options.keepsManifest
+  );
+}
+
 export async function buildCompilationDiff(
   options: BuildCompilationDiffOptions
 ): Promise<CompilationDiffReport> {
@@ -459,17 +478,7 @@ export async function buildCompilationDiff(
   const warningKeys = new Set(warnings.map(warningKey));
   const skillResources = collectSkillResourcePaths(options.outputs.keys());
   const manifest = await readGeneratedManifest(outputRoot);
-  const isOwned = await createOwnershipCheck(
-    options.outputs,
-    outputRoot,
-    manifest &&
-      (await withoutReplacedSources(
-        manifest,
-        options.skillSources ?? { read: [], inline: new Set(), from: new Map() },
-        outputRoot
-      )),
-    options.keepsManifest
-  );
+  const isOwned = await createDiffOwnershipCheck(options, outputRoot, manifest);
   let unchanged = 0;
 
   for (const output of options.outputs.values()) {

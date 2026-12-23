@@ -12,6 +12,7 @@ import { isSameOutput, stripMarkers, type OutputComparison } from '../utils/mark
 import { resolvePrettierOptions } from '../prettier/loader.js';
 import {
   buildCompilationDiff,
+  createDiffOwnershipCheck,
   createCompilationDiffErrorReport,
   getOutdatedChanges,
   getPlannedContent,
@@ -23,7 +24,6 @@ import {
   findStaleManifestFiles,
   readGeneratedManifest,
   universalSkillsKeys,
-  createOwnershipCheck,
   withRecordedHashes,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
@@ -348,8 +348,24 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     // A resource-only run plans a part of the outputs, so it removes nothing.
     const resourceSelection = parseResourceSelection(config.output?.resources);
     if (resourceSelection.invalid.length > 0) {
-      spinner.fail('Invalid resource selection');
-      ConsoleOutput.error(unknownResourceKindsMessage(resourceSelection.invalid));
+      const message = unknownResourceKindsMessage(resourceSelection.invalid);
+      if (isJsonFormat) {
+        console.log(
+          JSON.stringify(
+            createCompilationDiffErrorReport(
+              [{ name: 'ResourceError', code: 'DIFF0004', message }],
+              [],
+              projectRoot,
+              options.includeContent
+            ),
+            null,
+            2
+          )
+        );
+      } else {
+        spinner.fail('Invalid resource selection');
+        ConsoleOutput.error(message);
+      }
       process.exitCode = 1;
       return;
     }
@@ -457,11 +473,14 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     // Compare outputs with existing files
     const skillResources = collectSkillResourcePaths(outputs.keys());
-    const isOwned = await createOwnershipCheck(
-      outputs,
+    const isOwned = await createDiffOwnershipCheck(
+      {
+        outputs,
+        skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
+        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+      },
       outputRoot,
-      await readGeneratedManifest(outputRoot),
-      config.output?.manifest === true || config.output?.markers === 'none'
+      await readGeneratedManifest(outputRoot)
     );
     for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
