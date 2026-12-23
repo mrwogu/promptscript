@@ -245,12 +245,23 @@ describe('findLockedDependency', () => {
     );
   });
 
-  it('names prs skills update when one of them holds skills', () => {
+  it('names prs lock also when one of them holds skills, as that repairs it', () => {
     const skills = { ...other, skills: ['host.example/org/repo/a/SKILL.md'] };
 
     expect(() => findLockedDependency({ [ssh]: pin, [https]: skills }, scp)).toThrow(
-      /Run `prs skills update`/
+      /Run `prs lock`/
     );
+  });
+
+  it('tells a command that resolves again instead of stopping', () => {
+    const messages: string[] = [];
+
+    const found = findLockedDependency({ [ssh]: pin, [https]: other }, scp, {
+      onConflict: (message) => messages.push(message),
+    });
+
+    expect(found).toBeUndefined();
+    expect(messages).toEqual([expect.stringContaining('different pins')]);
   });
 
   it('finds an md entry of the path and an entry by its clone URL', () => {

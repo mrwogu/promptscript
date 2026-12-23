@@ -36,6 +36,7 @@ import {
   hashContent,
   createGitRegistry,
   repositoryKey,
+  lockRepositoryUrl,
   findLockedDependency,
   type LockConflictHandler,
   type SkillValidationIssue,
@@ -169,19 +170,39 @@ function isSkillMetadataEntry(key: string, dependency: LockfileDependency): bool
 
 function findSkillOwnerEntry(
   lockfile: Lockfile,
-  repoUrl: string
+  repoUrl: string,
+  onConflict: LockConflictHandler
 ): [string, LockfileDependency] | undefined {
   const owners = Object.entries(lockfile.dependencies).filter(
     ([, dependency]) => dependency.skills !== undefined
   );
-  return findLockedDependency(Object.fromEntries(owners), repoUrl);
+  return findLockedDependency(Object.fromEntries(owners), repoUrl, { onConflict });
 }
 
-function findRepoEntry(
+/**
+ * The entries of the repository that a skill is pinned with. When other ways to
+ * write the URL have different pins, none of them is taken: each keeps its own,
+ * and only what asks for this very URL has to fit the skill.
+ */
+function findSkillRepository(
   lockfile: Lockfile,
   repoUrl: string
-): [string, LockfileDependency] | undefined {
-  return findLockedDependency(lockfile.dependencies, repoUrl);
+): {
+  ownerEntry: [string, LockfileDependency] | undefined;
+  existingRepoEntry: [string, LockfileDependency] | undefined;
+  sharesPin: (url: string) => boolean;
+} {
+  // The lookups find nothing then, instead of stopping the command
+  const onConflict = (): void => undefined;
+  const pins = Object.entries(lockfile.dependencies)
+    .filter(([key]) => repositoryKey(key) === repositoryKey(repoUrl))
+    .map(([, { version, commit }]) => `${version} ${commit}`);
+  const nameOf = new Set(pins).size > 1 ? lockRepositoryUrl : repositoryKey;
+  return {
+    ownerEntry: findSkillOwnerEntry(lockfile, repoUrl, onConflict),
+    existingRepoEntry: findLockedDependency(lockfile.dependencies, repoUrl, { onConflict }),
+    sharesPin: (url) => nameOf(url) === nameOf(repoUrl),
+  };
 }
 
 async function collectProjectRemoteImports(entryFile?: string): Promise<RemoteImport[]> {
@@ -1491,8 +1512,7 @@ export async function skillsAddCommand(
     const lockfile = await loadLockfile(originalLockfileContent);
     const parsedSource = parseSkillSource(source);
     const repoUrl = extractRepoUrl(source);
-    const ownerEntry = findSkillOwnerEntry(lockfile, repoUrl);
-    const existingRepoEntry = findRepoEntry(lockfile, repoUrl);
+    const { ownerEntry, existingRepoEntry, sharesPin } = findSkillRepository(lockfile, repoUrl);
     const gitUrl = sshCloneUrl ?? ownerEntry?.[1].gitUrl ?? existingRepoEntry?.[1].gitUrl;
     const requestedVersions = [parsedSource.version];
     const repoSkills: string[] = [];
@@ -1500,7 +1520,7 @@ export async function skillsAddCommand(
       if (
         isSkillMetadataEntry(key, dependency) &&
         key !== source &&
-        repositoryKey(extractRepoUrl(key)) === repositoryKey(repoUrl)
+        sharesPin(extractRepoUrl(key))
       ) {
         repoSkills.push(key);
         requestedVersions.push(parseSkillSource(key).version);
@@ -1508,7 +1528,7 @@ export async function skillsAddCommand(
     }
     const projectImports = await collectProjectRemoteImports(entryFile);
     for (const remoteImport of projectImports) {
-      if (repositoryKey(remoteImport.repoUrl) === repositoryKey(repoUrl)) {
+      if (sharesPin(remoteImport.repoUrl)) {
         requestedVersions.push(remoteImport.version || 'latest');
       }
     }
@@ -1740,7 +1760,8 @@ export async function skillsRemoveCommand(
         }
         hasOtherRepoImports = true;
       }
-      ownerEntry = findSkillOwnerEntry(lockfile, removedRepoUrl);
+      // Owners with different pins stay as they are
+      ownerEntry = findSkillOwnerEntry(lockfile, removedRepoUrl, () => undefined);
       const repoDependency = ownerEntry?.[1];
       remainingRepoSkills = hasSameImportRemaining
         ? repoDependency?.skills
@@ -1905,12 +1926,11 @@ export async function skillsUpdateCommand(
     for (const repoUrl of repoUrls) {
       const repoEntries = mdEntries.filter(([key]) => extractRepoUrl(key) === repoUrl);
       try {
-        const ownerEntry = findSkillOwnerEntry(lockfile, repoUrl);
-        const existingRepoEntry = findRepoEntry(lockfile, repoUrl);
+        const { ownerEntry, existingRepoEntry, sharesPin } = findSkillRepository(lockfile, repoUrl);
         const gitUrl = ownerEntry?.[1].gitUrl ?? existingRepoEntry?.[1].gitUrl;
         const requestedVersions = repoEntries.map(([key]) => parseSkillSource(key).version);
         for (const remoteImport of projectImports) {
-          if (repositoryKey(remoteImport.repoUrl) === repositoryKey(repoUrl)) {
+          if (sharesPin(remoteImport.repoUrl)) {
             requestedVersions.push(remoteImport.version || 'latest');
           }
         }

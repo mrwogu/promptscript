@@ -180,7 +180,9 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     const dependencies: Record<string, LockfileDependency> = {};
     for (const [repoUrl, requested] of requestedDependencies) {
-      const previous = findLockedDependency(existing.dependencies, repoUrl)?.[1];
+      const previous = findLockedDependency(existing.dependencies, repoUrl, {
+        onConflict: (message) => ConsoleOutput.warning(`${message} It is resolved again.`),
+      })?.[1];
       const resolved = await resolveRemoteDependency(
         repoUrl,
         [...requested.versions],

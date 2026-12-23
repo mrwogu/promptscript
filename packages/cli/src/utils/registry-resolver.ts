@@ -89,7 +89,8 @@ export async function resolveRegistryPath(
     const lockedRepository = findLockedDependency(
       options.lockfile?.dependencies ?? {},
       gitConfig.url,
-      { gitUrl: true }
+      // Lock generation resolves such a repository again, and reports it there
+      { gitUrl: true, ...(options.allowMissingLockEntry ? { onConflict: () => undefined } : {}) }
     );
     if (
       lockedRepository &&

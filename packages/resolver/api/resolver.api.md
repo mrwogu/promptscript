@@ -427,6 +427,7 @@ export type LockConflictHandler = (message: string) => void;
 // @public
 export interface LockLookupOptions {
     gitUrl?: boolean;
+    onConflict?: LockConflictHandler;
     path?: string;
 }
 
