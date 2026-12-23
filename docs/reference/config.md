@@ -1281,6 +1281,8 @@ directory into the universal directory, and no other source has the skill,
 Delete its directory if you do not need it. When a `.prs` file or a registry also
 has the skill, `prs compile` reports a conflict instead and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.
+They stay in the universal directory: `prs compile` names each of them once and
+no longer lists them, so delete them if you do not need them.
 
 A skill that you wrote there by hand stays a source while no other source has the
 skill, with any marker mode: it gets no marker, and it is not removed when you
@@ -1294,11 +1296,12 @@ its directory. A file that you add there is not copied to other targets, and
 `prs compile` never deletes it.
 
 In a project that keeps a manifest (`manifest: true` or `markers: none`), a
-resource file next to a `SKILL.md` is overwritten without `--force` only when the
-manifest lists it unchanged. A manifest left over from earlier settings does not
-count. Without a manifest, an edited resource next to an unchanged `SKILL.md` is
-overwritten. A difference in CRLF line endings does not make a file yours, but a
-stale file with CRLF line endings is kept with a warning.
+resource file next to a `SKILL.md` is overwritten without `--force` only when
+the manifest lists it unchanged. A manifest left over from earlier settings does
+not count. Without a manifest, an edited resource next to an unchanged
+`SKILL.md` is overwritten. So is a resource that you edit after the manifest was
+lost, before the next compile. A difference in CRLF line endings does not make a
+file yours, but a stale file with CRLF line endings is kept with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its
@@ -1306,8 +1309,8 @@ source. A file that an earlier release already marked counts as generated, so
 remove the marker to make it your own again. In a skill directory, a file that
 equals the output is listed in the manifest only when `prs compile` wrote it, or
 when it was listed before. A build with its own output directory has its own
-manifest and copies. It does not read
-a generated copy from the universal directory of the project back.
+manifest and copies. It does not read a generated
+copy from the universal directory of the project back.
 
 When you turn `universalDir` off and the source of a copy is gone, `prs compile`
 keeps the copy in the universal directory and warns.

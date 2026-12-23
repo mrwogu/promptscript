@@ -398,7 +398,7 @@ async function syncGeneratedManifest(
   for (const path of stale.orphaned ?? []) {
     ConsoleOutput.warning(
       `Kept ${resolve(outputRoot, path)}: the file it was generated from is gone. ` +
-        `Delete ${posix.dirname(path)} if you do not need it.`
+        `Delete ${path.endsWith('/SKILL.md') ? posix.dirname(path) : path} if you do not need it.`
     );
   }
   for (const path of stale.edited) {

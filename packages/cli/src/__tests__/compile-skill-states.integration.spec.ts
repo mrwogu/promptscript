@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
@@ -82,7 +82,7 @@ interface Case {
 }
 
 /** Three edits of one source file, each reaching every copy. */
-async function editThrice(file: string, { state, copies }: Case): Promise<void> {
+async function editThrice(file: string, { mode, state, copies }: Case): Promise<void> {
   let forced = 0;
   for (const text of ['Second.', 'Third.', 'Fourth.']) {
     await write(`${LOCAL}/${file}`, file === 'SKILL.md' ? skillFile(text) : `${text}\n`);
@@ -90,8 +90,8 @@ async function editThrice(file: string, { state, copies }: Case): Promise<void> 
     await expectSettled();
     for (const copy of copies) expect(await read(`${copy}/${file}`)).toContain(text);
   }
-  // Only a lost manifest may need --force, and only once.
-  expect(forced).toBeLessThanOrEqual(state === 'lost' ? 1 : 0);
+  // Without markers a lost manifest proves nothing, so --force is needed once.
+  expect(forced).toBe(mode === 'none' && state === 'lost' ? 1 : 0);
 }
 
 const ACTIONS: Record<Action, (current: Case) => Promise<void>> = {
@@ -101,10 +101,11 @@ const ACTIONS: Record<Action, (current: Case) => Promise<void>> = {
     await rm(LOCAL, { recursive: true });
     await expectSettled();
     // Without a manifest nothing is removed. Without markers the universal copy
-    // becomes the source, and a lost manifest proves nothing.
-    if (kept || (mode === 'none' && (state === 'lost' || targets.length > 1))) return;
+    // becomes the source, so claude keeps its files too, and a lost manifest
+    // proves nothing.
+    const stays = kept || (mode === 'none' && (state === 'lost' || targets.length > 1));
     for (const path of copies.flatMap((copy) => [`${copy}/SKILL.md`, `${copy}/references/r.md`])) {
-      expect(existsSync(path), path).toBe(false);
+      expect(existsSync(path), path).toBe(stays);
     }
   },
   'user files': async ({ kept }) => {
@@ -113,7 +114,10 @@ const ACTIONS: Record<Action, (current: Case) => Promise<void>> = {
     await write(own, 'Mine.\n');
     await write(edited, 'Mine.\n');
     // Without a manifest a resource next to its skill file is replaced, as before.
-    if (!kept) {
+    if (kept) {
+      expect(await compile()).toBeUndefined();
+      expect(await read(edited)).toContain('Reference.');
+    } else {
       expect(await compile()).toBe(1);
       expect(await read(edited)).toBe('Mine.\n');
     }
@@ -180,5 +184,176 @@ describe('a clone with CRLF line endings', () => {
 
     expect(await compile()).toBeUndefined();
     expect(await read(path)).toContain('Second.\n');
+  });
+});
+
+describe('a resource edited after the manifest was lost', () => {
+  it.each(['none', 'static', 'timestamp'] as const)(
+    'is overwritten, as before: markers %s',
+    async (mode) => {
+      await createProject(['claude', 'codex'], mode, true);
+      await expectSettled();
+      await rm(GENERATED_MANIFEST_FILE);
+      const path = `${CLAUDE}/references/r.md`;
+      await write(path, 'Mine.\n');
+
+      expect(await compile()).toBeUndefined();
+      expect(await read(path)).toContain('Reference.');
+    }
+  );
+});
+
+/** Project source, with an inline skill when a text is given. */
+const inline = (text: string): Promise<void> => {
+  const skills = `@skills { alpha: { description: "Alpha skill" content: """${text}""" } }\n`;
+  return write(
+    '.promptscript/project.prs',
+    `@meta { id: "t" syntax: "1.0.0" }\n@identity { """Tester.""" }\n${text ? skills : ''}`
+  );
+};
+
+const BOTH = ['claude', 'codex'];
+
+async function start(mode: Mode, targets = BOTH): Promise<void> {
+  await createProject(targets, mode, true);
+  await expectSettled();
+}
+
+describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => {
+  it.each(['SKILL.md', 'references/r.md'])('keeps %s of the user in .agents', async (file) => {
+    await start(mode);
+    const path = `${UNIVERSAL}/${file}`;
+    await write(path, file === 'SKILL.md' ? skillFile('Mine.') : 'Mine.\n');
+
+    await compile();
+    await compile();
+
+    expect(await read(path)).toContain('Mine.');
+  });
+
+  it('moves from inline to a local file and back without --force twice', async () => {
+    await createProject(BOTH, mode, true);
+    await rm(LOCAL, { recursive: true });
+    await inline('Inline.');
+    await expectSettled();
+
+    await inline('');
+    await write(`${LOCAL}/SKILL.md`, skillFile('Local.'));
+    await write(`${LOCAL}/references/r.md`, 'Reference.\n');
+    expect(await compileForcing()).toBe(0);
+    await expectSettled();
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Local.');
+
+    await rm(LOCAL, { recursive: true });
+    await inline('Inline again.');
+    expect(await compileForcing()).toBe(mode === 'none' ? 1 : 0);
+    await expectSettled();
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Inline again.');
+    expect(existsSync(`${CLAUDE}/references/r.md`)).toBe(false);
+    // Without a marker the old copy can be a moved source, so its files stay.
+    expect(existsSync(`${UNIVERSAL}/references/r.md`)).toBe(mode === 'none');
+    await inline('Inline once more.');
+    await expectSettled();
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Inline once more.');
+  });
+
+  it('warns about each file it leaves of the old copy', async () => {
+    await start(mode);
+    await rm(LOCAL, { recursive: true });
+    await inline('Inline.');
+    const warn = vi.mocked(console.warn);
+    const log = vi.mocked(console.log);
+
+    await compileForcing();
+
+    const output = [...warn.mock.calls, ...log.mock.calls].join('\n');
+    expect(output.includes(`Kept ${process.cwd()}/${UNIVERSAL}/references/r.md`)).toBe(
+      mode === 'none'
+    );
+  });
+
+  it('removes one of two skills and keeps the other', async () => {
+    await createProject(BOTH, mode, true);
+    const other = '.promptscript/skills/beta';
+    await write(`${other}/SKILL.md`, skillFile('Beta.').replace('alpha', 'beta'));
+    await write(`${other}/references/r.md`, 'Beta reference.\n');
+    await expectSettled();
+
+    await rm(LOCAL, { recursive: true });
+    await expectSettled();
+
+    expect(await read('.claude/skills/beta/references/r.md')).toContain('Beta reference.');
+    expect(await read('.agents/skills/beta/SKILL.md')).toContain('Beta.');
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(mode === 'none');
+  });
+
+  it('keeps working with a manifest that records no origin', async () => {
+    await start(mode);
+    const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+      files: Record<string, { origin?: string; source?: string }>;
+    };
+    for (const entry of Object.values(manifest.files)) {
+      delete entry.origin;
+      delete entry.source;
+    }
+    await write(GENERATED_MANIFEST_FILE, JSON.stringify(manifest));
+
+    for (const text of ['Second.', 'Third.']) {
+      await write(`${LOCAL}/SKILL.md`, skillFile(text));
+      await write(`${LOCAL}/references/r.md`, `${text}\n`);
+      expect(await compileForcing()).toBe(0);
+      await expectSettled();
+      expect(await read(`${CLAUDE}/SKILL.md`)).toContain(text);
+      expect(await read(`${UNIVERSAL}/references/r.md`)).toContain(text);
+    }
+  });
+
+  it('follows a renamed resource', async () => {
+    await start(mode, ['claude']);
+    await rm(`${LOCAL}/references/r.md`);
+    await write(`${LOCAL}/references/s.md`, 'Renamed.\n');
+    await write(`${LOCAL}/SKILL.md`, skillFile('First.').replace('r.md', 's.md'));
+
+    expect(await compileForcing()).toBe(0);
+    await expectSettled();
+
+    expect(existsSync(`${CLAUDE}/references/r.md`)).toBe(false);
+    expect(await read(`${CLAUDE}/references/s.md`)).toContain('Renamed.');
+  });
+
+  it('compiles one target without --force', async () => {
+    await start(mode);
+    for (const text of ['Second.', 'Third.']) {
+      await write(`${LOCAL}/references/r.md`, `${text}\n`);
+      expect(await compile({ target: 'claude' })).toBeUndefined();
+      expect(await read(`${CLAUDE}/references/r.md`)).toContain(text);
+    }
+    await expectSettled();
+    expect(await read(`${UNIVERSAL}/references/r.md`)).toContain('Third.');
+  });
+
+  it('builds into its own output directory without --force', async () => {
+    await start(mode);
+    const builds = 'builds:\n  docs:\n    output: out\n    targets:\n      - claude\n';
+    await write('promptscript.yaml', `${await read('promptscript.yaml')}${builds}`);
+    for (const text of ['Second.', 'Third.', 'Fourth.']) {
+      await write(`${LOCAL}/references/r.md`, `${text}\n`);
+      expect(await compile({ build: 'docs' })).toBeUndefined();
+      expect(await read(`out/${CLAUDE}/references/r.md`)).toContain(text);
+    }
+    await expectSettled();
+  });
+
+  it('keeps a removed skill with a warning after a checkout with CRLF', async () => {
+    await start(mode, ['claude']);
+    const files = [`${CLAUDE}/SKILL.md`, `${CLAUDE}/references/r.md`];
+    for (const path of files) await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+    await rm(LOCAL, { recursive: true });
+
+    await compile();
+
+    for (const path of files) expect(existsSync(path), path).toBe(true);
+    const output = [...vi.mocked(console.warn).mock.calls, ...vi.mocked(console.log).mock.calls];
+    expect(output.join('\n')).toContain('Kept stale generated file');
   });
 });

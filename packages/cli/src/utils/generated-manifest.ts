@@ -265,6 +265,32 @@ async function findUnmarkedOrphans(
 }
 
 /**
+ * Files of orphaned copies that stay on disk and leave the manifest in this run,
+ * so this run is the only one that can name them.
+ */
+async function findLeftOrphanFiles(
+  manifest: GeneratedManifest,
+  sources: ReadSources,
+  outputRoot: string,
+  plannedPaths: ReadonlySet<string>,
+  scope: ManifestScope
+): Promise<string[]> {
+  const skills = await findUnmarkedOrphans(manifest, sources, outputRoot);
+  const directories = skills.map((path) => `${posix.dirname(path)}/`);
+  const left = await Promise.all(
+    Object.entries(manifest.files)
+      .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
+      .filter(([path]) => directories.some((directory) => path.startsWith(directory)))
+      .map(async ([path]) =>
+        (await hashFileOnDisk(resolve(outputRoot, path))) === undefined ? undefined : path
+      )
+  );
+  const found = left.filter((path): path is string => path !== undefined);
+  found.sort(compareCodeUnits);
+  return found;
+}
+
+/**
  * The manifest to judge overwrites with. A skill that was its own source, or an
  * orphaned copy, was not read in this run and is replaced by another source of
  * the same name. Its files can be files of the user, so the manifest does not
@@ -366,7 +392,7 @@ export interface StaleManifestFiles {
   unchanged: string[];
   /** Edited by hand since generated: kept and reported */
   edited: string[];
-  /** Skill files kept because the file they were generated from is gone */
+  /** Files of skill copies kept because the file they were generated from is gone */
   orphaned?: string[];
 }
 
@@ -404,11 +430,8 @@ export async function findStaleManifestFiles(
     else stale.edited.push(path);
   });
   const orphaned = sources
-    ? (await findUnmarkedOrphans(manifest, sources, outputRoot)).filter(
-        (path) => !plannedPaths.has(path) && isInScope(manifest.files[path]!, scope)
-      )
+    ? await findLeftOrphanFiles(manifest, sources, outputRoot, plannedPaths, scope)
     : [];
-  orphaned.sort(compareCodeUnits);
   if (orphaned.length > 0) stale.orphaned = orphaned;
   return stale;
 }
