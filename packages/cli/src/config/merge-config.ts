@@ -1,8 +1,79 @@
 import type { PromptScriptConfig, UserConfig } from '@promptscript/core';
+import { registryPlace } from './registry-place.js';
+
+/**
+ * Whether credentials of the lower layer, set for `from`, may be used for `to`.
+ * Credentials without a URL of their own are not tied to a host.
+ */
+function keepsPlace(from: string | undefined, to: string | undefined): boolean {
+  if (from === undefined || to === undefined || from === to) return true;
+  const place = registryPlace(from);
+  return place !== undefined && place === registryPlace(to);
+}
+
+const printed = new Set<string>();
+
+/** A command can load the config more than once. Stderr keeps JSON output clean. */
+function warnOnce(message: string): void {
+  if (printed.has(message)) return;
+  printed.add(message);
+  console.warn(message);
+}
+
+/** Forget which warnings were printed. */
+export function resetRegistryWarnings(): void {
+  printed.clear();
+}
+
+function placeName(url: string): string {
+  return registryPlace(url) ?? 'a URL without a clear host';
+}
+
+function warnDroppedAuth(key: string, from: string, to: string): void {
+  warnOnce(
+    `Warning: registry ${key} set for ${placeName(from)} is not used for ${placeName(to)}. ` +
+      `To authenticate there, set ${key} in the same config file as that URL.`
+  );
+}
+
+type Registry = NonNullable<PromptScriptConfig['registry']>;
+type GitConfig = NonNullable<Registry['git']>;
+
+/**
+ * Merge the git section. Credentials and the fallback URL of the lower layer
+ * belong to its host and are not inherited by another one.
+ */
+function mergeGit(lower: GitConfig | undefined, upper: GitConfig): GitConfig {
+  let base = lower;
+  if (base && !keepsPlace(base.url, upper.url)) {
+    if (base.auth && !upper.auth) warnDroppedAuth('git.auth', base.url, upper.url);
+    base = { ...base };
+    delete base.auth;
+    delete base.fallbackUrl;
+  }
+  // Auth is replaced atomically (not field-merged) since partial auth configs are invalid
+  const auth = upper.auth ?? base?.auth;
+  return { ...base, ...upper, ...(auth ? { auth } : {}) };
+}
+
+/**
+ * Backends are picked in the order git, url, path. A source that selects url or
+ * path drops the target backends picked before it, or the lower priority
+ * registry would still win.
+ */
+function dropEarlierBackends(merged: Registry, source: Registry): void {
+  if (source.git || (source.path === undefined && source.url === undefined)) return;
+  delete merged.git;
+  if (source.url === undefined && merged.url !== undefined) {
+    delete merged.url;
+    delete merged.auth;
+  }
+}
 
 /**
  * Deep merge two registry config objects.
- * Source values override target values.
+ * Source values override target values. Credentials of the target are not
+ * inherited when the source moves the registry to another host.
  */
 export function deepMergeRegistry(
   target: PromptScriptConfig['registry'],
@@ -12,26 +83,18 @@ export function deepMergeRegistry(
   if (!target) return source;
 
   const merged = { ...target };
+  dropEarlierBackends(merged, source);
 
-  // Backends are picked in the order git, url, path. A source that selects
-  // url or path drops the target backends picked before it, or the lower
-  // priority registry would still win
-  if (!source.git && (source.path !== undefined || source.url !== undefined)) {
-    delete merged.git;
-    if (source.url === undefined) delete merged.url;
+  if (merged.auth && !keepsPlace(merged.url, source.url)) {
+    if (!source.auth) warnDroppedAuth('auth', merged.url!, source.url!);
+    delete merged.auth;
   }
 
   if (source.path !== undefined) merged.path = source.path;
   if (source.url !== undefined) merged.url = source.url;
 
   if (source.git) {
-    // Auth is replaced atomically (not field-merged) since partial auth configs are invalid
-    const mergedAuth = source.git.auth ?? merged.git?.auth;
-    merged.git = {
-      ...merged.git,
-      ...source.git,
-      ...(mergedAuth ? { auth: mergedAuth } : {}),
-    };
+    merged.git = mergeGit(merged.git, source.git);
   }
 
   if (source.cache) {
@@ -43,6 +106,30 @@ export function deepMergeRegistry(
   }
 
   return merged;
+}
+
+/**
+ * Note a project that reads the user's token variable for another host. It is
+ * allowed, so this only tells where the variable is read for.
+ */
+function noteSharedTokenVariable(
+  userGit: NonNullable<UserConfig['registry']>['git'],
+  project: PromptScriptConfig['registry']
+): void {
+  const variable = userGit?.auth?.tokenEnvVar;
+  if (!variable) return;
+  const uses = [
+    { url: project?.git?.url, auth: project?.git?.auth },
+    { url: project?.url, auth: project?.auth },
+  ];
+  for (const { url, auth } of uses) {
+    if (auth?.tokenEnvVar !== variable || url === undefined) continue;
+    if (keepsPlace(userGit.url, url)) continue;
+    warnOnce(
+      `Note: this project reads ${variable} for ${placeName(url)}. ` +
+        `Your user config reads it for ${placeName(userGit.url)}.`
+    );
+  }
 }
 
 /**
@@ -104,6 +191,8 @@ export function mergeConfigs(
       merged.telemetry = explicitTelemetry;
     }
   }
+
+  noteSharedTokenVariable(userConfig.registry?.git, projectConfig.registry);
 
   // Apply user config registry as base (lowest priority for registry)
   if (userConfig.registry) {

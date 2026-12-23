@@ -89,6 +89,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
+import { redactRepoUrl } from './git-url-utils.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -327,6 +328,16 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
+}
+
+/**
+ * An import reference for a message: a registry marker starts with its URL.
+ * Any other reference is a local path and stays as it is.
+ */
+function redactRef(ref: string): string {
+  return ref.startsWith(REGISTRY_MARKER_PREFIX)
+    ? REGISTRY_MARKER_PREFIX + redactRepoUrl(ref.slice(REGISTRY_MARKER_PREFIX.length))
+    : ref;
 }
 
 /**
@@ -1407,7 +1418,7 @@ export class Resolver {
 
     const parentPath = this.loader.resolveRef(ast.inherit.path, absPath);
     this.logger.verbose(`Resolving inherit: ${ast.inherit.path.raw}`);
-    this.logger.verbose(`  → ${parentPath}`);
+    this.logger.verbose(`  → ${redactRef(parentPath)}`);
 
     try {
       let parent: ResolvedAST;
@@ -1423,7 +1434,7 @@ export class Resolver {
         ...prefixProvenance(parent.provenance, {
           operation: 'inherit',
           source: deepClone(ast.inherit.loc),
-          target: parentPath,
+          target: redactRef(parentPath),
           reference: ast.inherit.path.raw,
         } satisfies ProvenanceLink).entries
       );
@@ -1432,17 +1443,17 @@ export class Resolver {
         // Handle parameterized inheritance
         let resolvedParent = parent.ast;
         if (parent.ast.meta?.params || ast.inherit.params) {
-          this.logger.debug(`Binding template parameters for ${parentPath}`);
+          this.logger.debug(`Binding template parameters for ${redactRef(parentPath)}`);
           try {
             const params = bindParams(
               ast.inherit.params,
               parent.ast.meta?.params,
-              parentPath,
+              redactRef(parentPath),
               ast.inherit.loc
             );
 
             if (params.size > 0) {
-              const ctx: TemplateContext = { params, sourceFile: parentPath };
+              const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
               resolvedParent = interpolateAST(parent.ast, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
@@ -1502,7 +1513,7 @@ export class Resolver {
     for (const use of ast.uses) {
       const importPath = this.loader.resolveRef(use.path, absPath);
       this.logger.verbose(`Resolving import: ${use.path.raw}`);
-      this.logger.verbose(`  → ${importPath}`);
+      this.logger.verbose(`  → ${redactRef(importPath)}`);
 
       try {
         let imported: ResolvedAST;
@@ -1521,7 +1532,7 @@ export class Resolver {
           ...prefixProvenance(imported.provenance, {
             operation: 'use',
             source: deepClone(use.loc),
-            target: importPath,
+            target: redactRef(importPath),
             reference: use.path.raw,
             ...(use.alias ? { alias: use.alias } : {}),
           } satisfies ProvenanceLink).entries
@@ -1537,17 +1548,17 @@ export class Resolver {
 
           // Handle template parameter interpolation with remaining (non-reserved) params
           if (imported.ast.meta?.params || remaining.length > 0) {
-            this.logger.debug(`Binding template parameters for ${importPath}`);
+            this.logger.debug(`Binding template parameters for ${redactRef(importPath)}`);
             try {
               const params = bindParams(
                 remaining.length > 0 ? remaining : undefined,
                 imported.ast.meta?.params,
-                importPath,
+                redactRef(importPath),
                 use.loc
               );
 
               if (params.size > 0) {
-                const ctx: TemplateContext = { params, sourceFile: importPath };
+                const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
                 resolvedImport = interpolateAST(imported.ast, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
@@ -1745,13 +1756,13 @@ export class Resolver {
 
     const parsed = parseRegistryMarker(marker);
     if (!parsed) {
-      errors.push(new ResolveError(`Invalid registry marker: ${marker}`));
+      errors.push(new ResolveError(`Invalid registry marker: ${redactRef(marker)}`));
       return {
         ast: null,
         canonicalAst: null,
         sources: [marker],
         errors: [],
-        provenance: emptyProvenance(marker),
+        provenance: emptyProvenance(redactRef(marker)),
       };
     }
 
@@ -1760,7 +1771,7 @@ export class Resolver {
 
     // Check internal AST cache
     if (this.cacheEnabled && this.cache.has(marker)) {
-      this.logger.debug(`Cache hit (AST): ${marker}`);
+      this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
       return this.cache.get(marker)!;
     }
 
@@ -1795,7 +1806,7 @@ export class Resolver {
       const lockedCommit = lockfileCommit ?? markerCommit;
       if (this.options.lockfile && !lockfileCommit) {
         throw new Error(
-          `Remote dependency is not pinned by the lockfile: ${repoUrl}. ` +
+          `Remote dependency is not pinned by the lockfile: ${redactRepoUrl(repoUrl)}. ` +
             `Run 'prs lock' to pin it, then re-run this command.`
         );
       }
@@ -1824,7 +1835,7 @@ export class Resolver {
       if (this.options.vendorDir && vendorManifest) {
         if (!lockEntry || !lockedCommit) {
           throw new Error(
-            `Vendored dependency is not pinned by the lockfile: ${repoUrl}. ` +
+            `Vendored dependency is not pinned by the lockfile: ${redactRepoUrl(repoUrl)}. ` +
               `Run 'prs lock' to pin it, then re-run this command.`
           );
         }
@@ -1837,10 +1848,10 @@ export class Resolver {
       }
 
       if (vendoredPath) {
-        this.logger.debug(`Vendor hit: ${repoUrl}@${effectiveVersion}`);
+        this.logger.debug(`Vendor hit: ${redactRepoUrl(repoUrl)}@${effectiveVersion}`);
         cachePath = vendoredPath;
       } else if (await this.registryCache.has(repoUrl, effectiveVersion)) {
-        this.logger.debug(`Registry cache hit: ${repoUrl}@${effectiveVersion}`);
+        this.logger.debug(`Registry cache hit: ${redactRepoUrl(repoUrl)}@${effectiveVersion}`);
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // If lockfile pins a specific commit, verify the cached repo matches
@@ -1855,12 +1866,12 @@ export class Resolver {
           if (!cacheMatchesLock) {
             if (this.options.readOnly) {
               throw new Error(
-                `Cached registry ${repoUrl}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
+                `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not match locked commit ${lockedCommit}. ` +
                   'Read-only resolution cannot repair the registry cache.'
               );
             }
             this.logger.verbose(
-              `Registry cache does not match locked commit for ${repoUrl}. Re-cloning.`
+              `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
             );
             const gitRegistry = await this.cloneRegistryIntoCache(
               repoUrl,
@@ -1877,11 +1888,13 @@ export class Resolver {
       } else {
         if (this.options.readOnly) {
           throw new Error(
-            `Registry ${repoUrl}@${effectiveVersion} is not available in the existing cache. ` +
+            `Registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} is not available in the existing cache. ` +
               'Read-only resolution cannot clone remote registries. Run `prs vendor sync` or `prs compile` first.'
           );
         }
-        this.logger.verbose(`Registry cache miss, cloning: ${repoUrl}@${tag ?? 'default'}`);
+        this.logger.verbose(
+          `Registry cache miss, cloning: ${redactRepoUrl(repoUrl)}@${tag ?? 'default'}`
+        );
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // Clone using GitRegistry (partial sparse clone when a cone is known)
@@ -1938,7 +1951,7 @@ export class Resolver {
             canonicalAst: null,
             sources: [marker],
             errors,
-            provenance: emptyProvenance(marker),
+            provenance: emptyProvenance(redactRef(marker)),
           };
         }
         if (
@@ -1956,7 +1969,7 @@ export class Resolver {
             canonicalAst: null,
             sources: [marker],
             errors,
-            provenance: emptyProvenance(marker),
+            provenance: emptyProvenance(redactRef(marker)),
           };
         }
       }
@@ -1976,10 +1989,14 @@ export class Resolver {
           const fileMissing = !isRoot && !existsSync(resolvedFullPath);
           const dirMissing = !isRoot && !existsSync(join(cachePath, subPath));
           if (isRoot) {
-            this.logger.verbose(`Materializing full checkout for root import: ${repoUrl}`);
+            this.logger.verbose(
+              `Materializing full checkout for root import: ${redactRepoUrl(repoUrl)}`
+            );
             await gitRegistry.disableSparseCheckout(cachePath);
           } else if (fileMissing || dirMissing) {
-            this.logger.verbose(`Widening sparse checkout for ${repoUrl}: ${subPath}`);
+            this.logger.verbose(
+              `Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`
+            );
             const paths = new Set<string>();
             if (sparseCone) {
               paths.add(sparseCone);
@@ -2022,7 +2039,7 @@ export class Resolver {
         // directory auto-discovery (subPath is a file, not a directory).
         errors.push(
           new ResolveError(
-            `Cannot resolve registry import: file '${subPath}' not found in ${repoUrl} (looked for ${resolvedFullPath}). Verify the path inside the repository.`
+            `Cannot resolve registry import: file '${subPath}' not found in ${redactRepoUrl(repoUrl)} (looked for ${resolvedFullPath}). Verify the path inside the repository.`
           )
         );
       } else {
@@ -2046,14 +2063,14 @@ export class Resolver {
             canonicalAst: null,
             sources: [marker],
             errors,
-            provenance: emptyProvenance(marker),
+            provenance: emptyProvenance(redactRef(marker)),
           };
         }
 
         if (!isRoot && !existsSync(discoverDir)) {
           errors.push(
             new ResolveError(
-              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${repoUrl}.`
+              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${redactRepoUrl(repoUrl)}.`
             )
           );
         } else {
@@ -2079,10 +2096,12 @@ export class Resolver {
 
             if (!resolvedAST) {
               const where = isRoot ? '<repository root>' : `'${subPath}'`;
-              const hint = isRoot ? ` Specify a sub-path (e.g. ${repoUrl}/skills/<name>).` : '';
+              const hint = isRoot
+                ? ` Specify a sub-path (e.g. ${redactRepoUrl(repoUrl)}/skills/<name>).`
+                : '';
               errors.push(
                 new ResolveError(
-                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${repoUrl}.${hint}`
+                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${redactRepoUrl(repoUrl)}.${hint}`
                 )
               );
             }
@@ -2097,8 +2116,8 @@ export class Resolver {
         dependencies: [...dependencies],
         errors: [],
         provenance: resolvedAST
-          ? collectProvenance(resolvedAST, { entry: marker })
-          : emptyProvenance(marker),
+          ? collectProvenance(resolvedAST, { entry: redactRef(marker) })
+          : emptyProvenance(redactRef(marker)),
       };
       if (resolvedAST) {
         collectDependencyPaths(resolvedAST, dependencies);
@@ -2430,7 +2449,9 @@ export class Resolver {
         if (hasVendorManifest && this.options.vendorDir) {
           const dependency = lockfile.dependencies[repoUrl];
           if (!dependency) {
-            throw new Error(`Vendored reference repository is not pinned: ${repoUrl}`);
+            throw new Error(
+              `Vendored reference repository is not pinned: ${redactRepoUrl(repoUrl)}`
+            );
           }
           const vendoredPath = await resolveVendoredRepository(
             this.options.vendorDir,
@@ -2439,7 +2460,7 @@ export class Resolver {
             dependency.commit
           );
           if (!vendoredPath) {
-            throw new Error(`Vendored reference repository is missing: ${repoUrl}`);
+            throw new Error(`Vendored reference repository is missing: ${redactRepoUrl(repoUrl)}`);
           }
           repositoryPath = vendoredPath;
         } else {

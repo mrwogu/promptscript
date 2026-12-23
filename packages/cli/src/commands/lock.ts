@@ -13,9 +13,12 @@ import {
   isSemverRange,
   normalizeGitUrl,
   validateRemoteAccess,
+  warnFallbackUsed,
   versionSatisfiesRange,
   type GitAuthOptions,
+  redactRepoUrl,
 } from '@promptscript/resolver';
+import { printableLockfile } from '../utils/printable-config.js';
 import { generateLockfileReferences } from './lock-references.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import {
@@ -172,7 +175,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       );
       if (previous?.skills?.length && previous.commit !== resolved.commit) {
         throw new Error(
-          `${repoUrl} contains managed skills. Run "prs skills update" to refresh it atomically.`
+          `${redactRepoUrl(repoUrl)} contains managed skills. Run "prs skills update" to refresh it atomically.`
         );
       }
       dependencies[repoUrl] = resolved;
@@ -217,7 +220,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (options.dryRun) {
       spinner.succeed('Dry run — lockfile not written');
       ConsoleOutput.newline();
-      console.log(stringifyYaml(lockfile));
+      console.log(stringifyYaml(printableLockfile(lockfile)));
       return;
     }
 
@@ -307,9 +310,12 @@ export async function resolveRemoteDependency(
           ? await validateRemoteAccess(remoteUrl, resolvedRef, { timeout: options.timeout })
           : await validateRemoteAccess(remoteUrl, resolvedRef);
       if (!validation.accessible || !validation.headCommit) {
-        throw new Error(validation.error ?? `Could not resolve a commit for ${repoUrl}`);
+        throw new Error(
+          validation.error ?? `Could not resolve a commit for ${redactRepoUrl(repoUrl)}`
+        );
       }
 
+      if (candidate !== repoUrl) warnFallbackUsed(repoUrl, candidate);
       return {
         version: resolvedVersion,
         commit: validation.headCommit,
@@ -327,7 +333,7 @@ export async function resolveRemoteDependency(
     }
   }
 
-  throw lastError ?? new Error(`Could not resolve ${repoUrl}`);
+  throw lastError ?? new Error(`Could not resolve ${redactRepoUrl(String(repoUrl))}`);
 }
 
 async function resolveRequestedVersion(
@@ -352,12 +358,16 @@ async function resolveRequestedVersion(
     });
     const matchedVersion = await registry.resolveVersion(remoteUrl, explicitVersions);
     if (!matchedVersion) {
-      throw new Error(`No remote version of ${repoUrl} matches ${explicitVersions.join(', ')}`);
+      throw new Error(
+        `No remote version of ${redactRepoUrl(repoUrl)} matches ${explicitVersions.join(', ')}`
+      );
     }
     return matchedVersion;
   } else if (explicitVersions.length === 1) {
     return explicitVersions[0]!;
   }
 
-  throw new Error(`Conflicting versions requested for ${repoUrl}: ${explicitVersions.join(', ')}`);
+  throw new Error(
+    `Conflicting versions requested for ${redactRepoUrl(repoUrl)}: ${explicitVersions.join(', ')}`
+  );
 }
