@@ -1,10 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Lockfile } from '@promptscript/core';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
@@ -12,45 +10,33 @@ import { lockCommand } from '../lock.js';
 import { vendorCheckCommand, vendorSyncCommand } from '../vendor.js';
 import { validateCommand } from '../validate.js';
 import { serveGit } from './git-http-backend.js';
+import {
+  gitIn,
+  commitWork,
+  listen,
+  enterProject,
+  leaveProject,
+  configure,
+  writeEntry,
+  printed,
+  clearOutput,
+  succeeds,
+  lock,
+  compile,
+} from './lock-test-project.js';
 
 const PASSWORD = 'pwsecret';
 const WARNING = 'If it is a password or token, change it';
 
 describe.skipIf(process.platform === 'win32')('registry passwords and the lockfile', () => {
-  const originalCwd = process.cwd();
-  const originalHome = process.env['HOME'];
   let served: string;
   let server: Server;
   let host: string;
   let project: string;
-  let output: string[];
 
   const registryUrl = (userInfo: string): string => `http://${userInfo}${host}/org/repo.git`;
-  const configure = (url: string): Promise<void> =>
-    writeFile(
-      'promptscript.yaml',
-      [
-        'id: t',
-        "syntax: '1.0.0'",
-        'includePromptScriptSkill: false',
-        'registries:',
-        `  '@x': '${url}'`,
-        'targets:',
-        '  - claude',
-        '',
-      ].join('\n')
-    );
+  const configureRegistry = (url: string): Promise<void> => configure(`  '@x': '${url}'`);
   const read = (file: string): Promise<string> => readFile(join(project, file), 'utf-8');
-  const succeeds = async (command: () => Promise<unknown>): Promise<string> => {
-    output = [];
-    process.exitCode = undefined;
-    await command();
-    const printed = output.join('\n');
-    expect(process.exitCode ?? 0, printed).toBe(0);
-    return printed;
-  };
-  const lock = (): Promise<string> => succeeds(() => lockCommand({}));
-  const compile = (): Promise<string> => succeeds(() => compileCommand({ force: true }));
   /** The lockfile as earlier versions wrote it: the password in the key. */
   const writeOldLock = async (): Promise<void> => {
     const text = await read('promptscript.lock');
@@ -61,9 +47,7 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
 
   beforeAll(async () => {
     served = await mkdtemp(join(tmpdir(), 'prs-lock-served-'));
-    const git = (...args: string[]): void => {
-      execFileSync('git', args, { cwd: served, stdio: 'pipe' });
-    };
+    const git = gitIn(served);
     git('init', '--initial-branch=main', 'work');
     await mkdir(join(served, 'work', 'std'));
     await writeFile(
@@ -77,36 +61,18 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
         '@skills { a: { description: "d" content: "c" references: ["references/r.md"] } }\n'
     );
     await writeFile(join(served, 'work', 'skills', 'references', 'r.md'), 'reference\n');
-    git('-C', 'work', 'add', '.');
-    const commit = (message: string): void =>
-      git(
-        '-C',
-        'work',
-        '-c',
-        'user.name=t',
-        '-c',
-        'user.email=t@t.invalid',
-        'commit',
-        '-m',
-        message
-      );
-    commit('a');
-    git('-C', 'work', 'tag', '1.0.0');
+    commitWork(served, 'a', '1.0.0');
     await writeFile(join(served, 'work', 'second.txt'), 'second\n');
-    git('-C', 'work', 'add', '.');
-    commit('b');
-    git('-C', 'work', 'tag', '2.0.0');
+    commitWork(served, 'b', '2.0.0');
     git('clone', '--bare', 'work', 'org/repo.git');
-    server = createServer((request, response) => {
+    ({ server, host } = await listen(served, (request, response) => {
       if (request.url?.startsWith('/private/')) {
         response.writeHead(401, { 'www-authenticate': 'Basic realm="git"' });
         response.end();
         return;
       }
       serveGit(served, request, response);
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }));
   });
 
   afterAll(async () => {
@@ -115,30 +81,13 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
   });
 
   beforeEach(async () => {
-    project = await mkdtemp(join(tmpdir(), 'prs-lock-project-'));
-    process.env['HOME'] = join(project, 'home');
-    process.chdir(project);
-    await mkdir('.promptscript');
-    await writeFile(
-      '.promptscript/project.prs',
-      '@meta { id: "p" syntax: "1.0.0" }\n@inherit @x/std/sec\n'
-    );
-    await configure(registryUrl(`bot:${PASSWORD}@`));
-    output = [];
-    const capture = (...values: unknown[]): void => {
-      output.push(values.map(String).join(' '));
-    };
-    vi.spyOn(console, 'log').mockImplementation(capture);
-    vi.spyOn(console, 'warn').mockImplementation(capture);
-    vi.spyOn(console, 'error').mockImplementation(capture);
+    project = await enterProject('prs-lock-project-');
+    await writeEntry('@inherit @x/std/sec');
+    await configureRegistry(registryUrl(`bot:${PASSWORD}@`));
   });
 
   afterEach(async () => {
-    vi.restoreAllMocks();
-    process.chdir(originalCwd);
-    process.env['HOME'] = originalHome;
-    process.exitCode = undefined;
-    await rm(project, { recursive: true, force: true });
+    await leaveProject(project);
   });
 
   it('keeps the password out of the lockfile and the vendor manifest', async () => {
@@ -214,26 +163,9 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
   });
 
   const configureTwo = (): Promise<void> =>
-    writeFile(
-      'promptscript.yaml',
-      [
-        'id: t',
-        "syntax: '1.0.0'",
-        'includePromptScriptSkill: false',
-        'registries:',
-        `  '@x': '${registryUrl('good:PW1@')}'`,
-        `  '@y': '${registryUrl('good:PW2@')}'`,
-        'targets:',
-        '  - claude',
-        '',
-      ].join('\n')
-    );
+    configure(`  '@x': '${registryUrl('good:PW1@')}'`, `  '@y': '${registryUrl('good:PW2@')}'`);
   const imports = (first: string, second: string): Promise<void> =>
-    writeFile(
-      '.promptscript/project.prs',
-      `@meta { id: "p" syntax: "1.0.0" }\n@use @x/std/sec@${first} as one\n` +
-        `@use @y/std/sec@${second} as two\n`
-    );
+    writeEntry(`@use @x/std/sec@${first} as one\n@use @y/std/sec@${second} as two`);
 
   it('does not pick one of two versions when two registries differ in credentials', async () => {
     await configureTwo();
@@ -243,16 +175,13 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
     await lockCommand({});
 
     expect(process.exitCode).toBe(1);
-    expect(output.join('\n')).toMatch(/1\.0\.0, 2\.0\.0/);
-    expect(output.join('\n')).not.toMatch(/PW1|PW2/);
+    expect(printed()).toMatch(/1\.0\.0, 2\.0\.0/);
+    expect(printed()).not.toMatch(/PW1|PW2/);
   });
 
   it('verifies the references of a skill imported through the second registry', async () => {
     await configureTwo();
-    await writeFile(
-      '.promptscript/project.prs',
-      '@meta { id: "p" syntax: "1.0.0" }\n@use @x/std/sec as one\n@use @y/skills/a\n'
-    );
+    await writeEntry('@use @x/std/sec as one\n@use @y/skills/a');
     await lock();
     const lockfile = parseYaml(await read('promptscript.lock')) as Lockfile;
     const [key, reference] = Object.entries(lockfile.references ?? {})[0]!;
@@ -260,11 +189,10 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
 
     lockfile.references = { [key]: { ...reference, hash: `sha256-${'0'.repeat(64)}` } };
     await writeFile('promptscript.lock', stringifyYaml(lockfile));
-    output = [];
-    process.exitCode = undefined;
+    clearOutput();
     await compileCommand({ force: true });
 
-    expect(process.exitCode, output.join('\n')).toBe(1);
+    expect(process.exitCode, printed()).toBe(1);
   });
 
   it('asks for prs lock when an old lockfile has two different pins of one repository', async () => {
@@ -284,31 +212,26 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
         },
       })
     );
-    output = [];
-    process.exitCode = undefined;
+    clearOutput();
 
     await compileCommand({ force: true });
 
     expect(process.exitCode).toBe(1);
-    expect(output.join('\n')).toContain('two entries');
-    expect(output.join('\n')).toContain('prs lock');
+    expect(printed()).toContain('two entries');
+    expect(printed()).toContain('prs lock');
     expect(await lock()).toContain('two entries');
     await compile();
   });
 
   it('does not print a token written without a scheme', async () => {
-    await configure(`tok3nvalue@${host}/org/repo`);
-    await writeFile(
-      '.promptscript/project.prs',
-      '@meta { id: "p" syntax: "1.0.0" }\n@use @x/std/sec@1.0.0 as one\n' +
-        '@use @x/std/sec@2.0.0 as two\n'
-    );
+    await configureRegistry(`tok3nvalue@${host}/org/repo`);
+    await writeEntry('@use @x/std/sec@1.0.0 as one\n' + '@use @x/std/sec@2.0.0 as two');
     process.exitCode = undefined;
 
     await lockCommand({});
 
     expect(process.exitCode).toBe(1);
-    expect(output.join('\n')).not.toContain('tok3nvalue');
+    expect(printed()).not.toContain('tok3nvalue');
   });
 
   it.each([
@@ -317,7 +240,7 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
   ])('still finds the pin when the password is %s in the config', async (_name, userInfo) => {
     await lock();
     await writeOldLock();
-    await configure(registryUrl(userInfo));
+    await configureRegistry(registryUrl(userInfo));
 
     expect(await compile()).toContain(WARNING);
     await lock();
