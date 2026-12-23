@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BlockBody, BlockEntry, Program } from '../types/ast.js';
+import type { BlockBody, BlockContent, BlockEntry, Program, Value } from '../types/ast.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
 import {
   composeBlockBodies,
@@ -1384,6 +1384,36 @@ describe('canonical AST compatibility', () => {
       throw new Error('Expected mixed summary field');
     }
     expect(summary.value.fields.find((field) => field.name === 'text')?.loc).toEqual(incomingLoc);
+  });
+
+  it('keeps the optional mark and default of fields merged at an extension path', () => {
+    const field = {
+      type: 'FieldEntry' as const,
+      name: 'y',
+      value: createValueNode('b', LOC),
+      optional: true,
+      defaultValue: createValueNode('c', LOC),
+      loc: LOC,
+    };
+    const objectContent = (properties: Record<string, Value>) => ({
+      type: 'ObjectContent' as const,
+      properties,
+      loc: LOC,
+    });
+    const merge = (incomingContent: BlockContent, merged: Value): BlockBody =>
+      reconcileBlockBodyAtPath(
+        undefined,
+        createBlockBody([field], LOC),
+        objectContent({ a: { x: 1 } }),
+        incomingContent,
+        objectContent({ a: merged }),
+        ['a']
+      );
+    const marked = { name: 'y', optional: true, defaultValue: { value: 'c' } };
+
+    const plain = merge(objectContent({ y: 'b' }), { x: 1, y: 'b' });
+
+    expect(plain.entries[0]).toMatchObject({ value: { fields: [{ name: 'x' }, marked] } });
   });
 
   it('round-trips canonical extensions and program compatibility metadata', () => {
