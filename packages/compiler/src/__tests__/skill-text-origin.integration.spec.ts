@@ -103,6 +103,34 @@ describe.each([
     expect(await findings(files, rule)).toEqual([`${LOCAL}:5`]);
   });
 
+  it.each(
+    [IMPORT, 'imp/y.md'].flatMap((path) =>
+      [
+        '@extend skills { y: { inputs: # } }',
+        '@extend skills.y { inputs: # }',
+        '@skills { y: { inputs: # } }',
+      ].map((statement) => [path, statement] as const)
+    )
+  )('should report a field name without a local file: %s, %s', async (path, statement) => {
+    const line = statement.replace('#', `{ "${text}": { description: "P" } }`);
+    const files = { [path]: imported, [PROJECT]: prs(`@use ./${path}`, line) };
+
+    expect(await findings(files, rule)).toEqual([`${PROJECT}:3`]);
+  });
+
+  it('should cover a field name of the import next to a field of the project', async () => {
+    const files = {
+      [IMPORT]: md('description: d', 'inputs:', `  "${text}": { description: "I" }`),
+      [LOCAL]: md('description: n'),
+      [PROJECT]: prs(
+        '@use ./imp/y/SKILL.md',
+        '@extend skills.y { inputs: { new: { description: "P" } } }'
+      ),
+    };
+
+    expect(await findings(files, rule)).toEqual([]);
+  });
+
   it('should cover the field when no other file has the text', async () => {
     const files = {
       [IMPORT]: imported,
@@ -289,6 +317,106 @@ describe('texts of an import, a local file and the project in random combination
       );
       expect(found).toEqual(expect.arrayContaining(live.map(([, place]) => place)));
       expect(found.filter((place) => place.startsWith('imp/'))).toEqual([]);
+    }
+  );
+});
+
+describe.each([
+  ['PS005', PHRASE],
+  ['PS012', BASE64],
+])('%s in names and options of a contract in random combinations', (rule, text) => {
+  const EXTERNAL = 'imp/y.md';
+  const LIBRARY = 'imp/lib.prs';
+  /** The names and options which the project wrote, each with its lines. */
+  type Written = Map<string, string[]>;
+
+  function generator(seed: number): (limit: number) => number {
+    let state = seed * 7919;
+    return (limit) => {
+      state = (state * 48271) % 2147483647;
+      return state % limit;
+    };
+  }
+
+  /** A contract in which some names and options hold the text of the rule. */
+  function contract(random: (limit: number) => number): { names: string[]; option?: string } {
+    const names = [`${text} a`, `${text} b`, 'one', 'two'].filter(() => random(2) === 0);
+    return { names, ...(random(3) === 0 ? { option: `${text} o${random(2)}` } : {}) };
+  }
+
+  function record(written: Written, place: string, value: ReturnType<typeof contract>): void {
+    for (const text of [...value.names, ...(value.option ? [value.option] : [])]) {
+      written.set(text, [...(written.get(text) ?? []), place]);
+    }
+  }
+
+  const markdown = (value: ReturnType<typeof contract>, isFlow: boolean): string => {
+    const fields: Record<string, unknown> = Object.fromEntries(
+      value.names.map((name) => [name, { description: 'D' }])
+    );
+    if (value.option) {
+      fields['pick'] = { description: 'D', type: 'enum', options: [value.option, 'b'] };
+    }
+    const inputs = JSON.stringify(fields);
+    const lines = isFlow
+      ? [`{ name: y, description: d, inputs: ${inputs} }`]
+      : ['name: y', 'description: d', `inputs: ${inputs}`];
+    return ['---', ...lines, '---', 'body', ''].join('\n');
+  };
+
+  const library = (value: ReturnType<typeof contract>): string => {
+    const fields = value.names.map((name) => `${JSON.stringify(name)}: { description: "D" }`);
+    if (value.option) {
+      fields.push(`pick: { description: "D" type: enum(${JSON.stringify(value.option)}, "b") }`);
+    }
+    return `{ ${fields.join(' ')} }`;
+  };
+
+  it.each(Array.from({ length: 80 }, (_, index) => index + 1))(
+    'should report exactly the ones of the project (seed %i)',
+    async (seed) => {
+      const random = generator(seed);
+      const files: Files = {};
+      const own: Written = new Map();
+      const source = [IMPORT, EXTERNAL, LIBRARY][random(3)]!;
+      const imported = contract(random);
+      files[source] =
+        source === LIBRARY
+          ? prs(`@skills { y: { description: "d" content: "c" inputs: ${library(imported)} } }`)
+          : markdown(imported, random(2) === 0);
+      if (random(2) === 0) {
+        const local = contract(random);
+        const isFlow = random(2) === 0;
+        files[LOCAL] = markdown(local, isFlow);
+        record(own, `${LOCAL}:${isFlow ? 2 : 4}`, local);
+      }
+      const lines = [`@use ./${source}`];
+      for (const [prefix, suffix] of [
+        ['@extend skills.y { inputs: ', ' }'],
+        ['@extend skills { y: { inputs: ', ' } }'],
+      ] as const) {
+        if (random(2) === 0) continue;
+        const project = contract(random);
+        lines.push(`${prefix}${library(project)}${suffix}`);
+        record(own, `${PROJECT}:${lines.length + 1}`, project);
+      }
+      files[PROJECT] = prs(...lines);
+
+      const skill = await resolveSkill(files);
+      const found = await findings(files, rule);
+
+      // A name is scanned in the frontmatter, and an option in the contract too
+      const raw = String(skill['__rawFrontmatter'] ?? '');
+      const pick = JSON.stringify((skill['inputs'] as Record<string, unknown>)['pick'] ?? '');
+      // The project changed nothing in frontmatter which is still the one of the import
+      const isImported = !files[LOCAL] && files[source]!.includes(`---\n${raw}\n---`);
+      const live = [...own.keys()].filter(
+        (name) =>
+          name.startsWith(text) && ((raw.includes(name) && !isImported) || pick.includes(name))
+      );
+      if (live.length === 0) expect(found).toEqual([]);
+      else expect(found.length).toBeGreaterThan(0);
+      expect(found.filter((place) => ![...own.values()].flat().includes(place))).toEqual([]);
     }
   );
 });

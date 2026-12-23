@@ -34,6 +34,37 @@ describe('textToScan', () => {
     );
   });
 
+  it('should scan the parts of other places in a text of a skipped place', () => {
+    const copies = [{ at: 0, length: 3, loc: at('import.md') }];
+    const loc = {
+      ...joined(
+        { text: 'one', loc: at('import.md') },
+        { text: 'two', loc: at('own.md') },
+        // A part with copies was made from several places, so the rest is scanned
+        { text: 'six ten', loc: at('import.md'), copies }
+      ),
+      file: 'import.md',
+    };
+
+    expect(textToScan('one\n\ntwo\nsix ten', loc, isImported)).toBe('   \n\ntwo\n    ten');
+  });
+
+  it('should not scan a text of a skipped place whose parts are all skipped', () => {
+    const loc = { ...joined({ text: 'one', loc: at('import.md') }), file: 'import.md' };
+
+    expect(textToScan('one', loc, isImported)).toBeUndefined();
+  });
+
+  it('should still find a part after a text which is in no part', () => {
+    const copies = [{ at: 0, length: 3, loc: at('import.md') }];
+    const loc = {
+      ...joined({ text: 'lost', loc: at('own.md') }, { text: 'two', loc: at('own.md'), copies }),
+      file: 'import.md',
+    };
+
+    expect(textToScan('one two', loc, isImported)).toBe('    two');
+  });
+
   it('should keep the line breaks of a blanked range', () => {
     const copies = [{ at: 0, length: 7, loc: at('import.md') }];
     const loc = joined({ text: 'one\ntwo', loc: at('own.md'), copies });

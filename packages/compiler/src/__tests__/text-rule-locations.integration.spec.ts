@@ -291,8 +291,8 @@ describe('text rule locations through the parser and resolver', () => {
       const places = found.map(([file, line]) => `${file}:${line}`);
       expect(places).toContain(`${path}:6`);
       expect(places).toContain('project.prs:6');
-      // The raw frontmatter names the line of the contract, which has both fields
-      expect(new Set(places)).toEqual(new Set([`${path}:6`, 'project.prs:6', 'project.prs:5']));
+      // The first finding in the raw frontmatter is the text of the import
+      expect(new Set(places)).toEqual(new Set([`${path}:6`, 'project.prs:6']));
     });
 
     it('should name the exact line after a filled block text', async () => {

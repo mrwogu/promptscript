@@ -1,4 +1,4 @@
-import type { SourceLocation, TextContent, TextEdit, TextPart } from '../types/index.js';
+import type { SourceLocation, TextContent, TextCopy, TextEdit, TextPart } from '../types/index.js';
 import { TEXT_PARTS } from '../types/source.js';
 
 /**
@@ -106,7 +106,25 @@ export function replacedText(
     grown += value.length - match.length;
     return value;
   });
-  return edits.length === 0 ? part : { text, loc: part.loc, from: { part, edits } };
+  if (edits.length === 0) return part;
+  const copies = part.copies?.map((copy) => movedCopy(copy, edits));
+  return { text, loc: part.loc, from: { part, edits }, ...(copies && { copies }) };
+}
+
+/** The same copy in a text of which other ranges, or ranges in the copy, were replaced. */
+function movedCopy(copy: TextCopy, edits: readonly TextEdit[]): TextCopy {
+  const end = copy.at + copy.length;
+  let at = copy.at;
+  let length = copy.length;
+  let grown = 0;
+  for (const edit of edits) {
+    const change = edit.length - edit.sourceLength;
+    const start = edit.at - grown;
+    if (start < copy.at) at += change;
+    else if (start < end) length += change;
+    grown += change;
+  }
+  return { ...copy, at, length };
 }
 
 /**

@@ -2409,7 +2409,12 @@ function rawFrontmatterWithPrsValues(
     if (contract !== undefined) values[key] = contract;
   }
 
-  const update = setFrontmatterValues(rawFrontmatter, values);
+  const files = new Map<string, FileValue>();
+  for (const key of CONTRACT_KEYS) {
+    const file = fileOfValue(skill, key);
+    if (file !== undefined) files.set(key, { file, value: recorded?.[key] });
+  }
+  const update = { ...setFrontmatterValues(rawFrontmatter, values), files };
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
   warnReplacedKeys(replacedKeys, update.text, skill, skillName, skillMdPath, logger);
@@ -2473,6 +2478,30 @@ interface FrontmatterUpdate {
   text: string;
   /** Not set when the whole frontmatter was printed again. */
   edits?: readonly FrontmatterEdit[];
+  /** The fields which a .prs file gave. */
+  keys: readonly string[];
+  /** The contracts which other skill files gave to the skill. */
+  files: ReadonlyMap<string, FileValue>;
+}
+
+/** Raw frontmatter of a skill, and whether its file is one of the project. */
+interface PlacedUpdate extends FrontmatterUpdate {
+  isProjectFile: boolean;
+}
+
+/** An imported skill without a local file has the frontmatter of the import. */
+function placedUpdate(
+  update: FrontmatterUpdate,
+  skillMdPath: string | null,
+  isLocal: boolean
+): PlacedUpdate {
+  return { ...update, isProjectFile: isLocal && update.original.loc.file === skillMdPath };
+}
+
+/** What the canonical tree holds for a value in raw frontmatter. */
+interface FrontmatterSource {
+  text: TextPart;
+  value: ValueNode;
 }
 
 /**
@@ -2481,61 +2510,270 @@ interface FrontmatterUpdate {
  * them where SKILL.md writes it.
  */
 function rawFrontmatterParts(
-  update: FrontmatterUpdate,
-  source: (key: string) => { text: TextPart; value: ValueNode } | undefined
+  update: PlacedUpdate,
+  source: (key: string) => FrontmatterSource | undefined
 ): TextPart[] | undefined {
-  const { original, text, edits } = update;
-  if (edits === undefined) return [{ text, loc: original.loc, reshaped: true }];
-  if (edits.length === 0) return original.from && [original];
+  const { original, text, edits, keys } = update;
+  if (keys.length === 0) return original.from && [original];
 
-  const own = frontmatterValues(original.text);
+  const own = parseDocument(original.text).contents;
   const contents = parseDocument(text).contents;
   const parts: TextPart[] = [];
   let position = 0;
-  let start = 0;
-  for (const edit of edits) {
-    const before = slicePart(original, position, edit.start);
-    parts.push(before);
-    start += before.text.length;
-    const from = source(edit.key);
-    const part =
-      from && edit.key === 'description'
-        ? quotedPart(from.text, edit.text)
-        : { text: edit.text, loc: from?.text.loc ?? original.loc, reshaped: true };
-    const written = isMap(contents) ? contents.get(edit.key, true) : undefined;
-    const copies = copiedTexts(written, from?.value, own[edit.key]);
-    parts.push({ ...part, copies: copies.map((copy) => ({ ...copy, at: copy.at - start })) });
-    start += edit.text.length;
-    position = edit.end;
+  let originalEnd = 0;
+  const addFileText = (end: number, originalStart?: number): void => {
+    // The lines of a text which was printed again are not the ones of the file
+    const printed = { text: text.slice(position, end), loc: original.loc, reshaped: true };
+    parts.push(edits ? slicePart(original, originalEnd, originalStart) : printed);
+  };
+  for (const range of edits ? editedRanges(edits) : printedRanges(contents, keys)) {
+    addFileText(range.start, range.original?.start);
+    const written = fieldPair(contents, range.key)?.value;
+    parts.push(...writtenParts(range, update, written, own, source(range.key)));
+    position = range.end;
+    originalEnd = range.original?.end ?? 0;
   }
-  parts.push(slicePart(original, position));
+  addFileText(text.length);
   return parts;
 }
 
+/** A range of the new raw frontmatter which holds a value of a .prs file. */
+interface WrittenRange {
+  key: string;
+  start: number;
+  end: number;
+  /** The range which it replaced. Not set when the frontmatter was printed again. */
+  original?: { start: number; end: number };
+}
+
+function editedRanges(edits: readonly FrontmatterEdit[]): WrittenRange[] {
+  let grown = 0;
+  return edits.map(({ key, start, end, text }) => {
+    const at = start + grown;
+    grown += text.length - (end - start);
+    return { key, start: at, end: at + text.length, original: { start, end } };
+  });
+}
+
+/** The ranges of the fields `keys` in frontmatter which was printed again. */
+function printedRanges(contents: unknown, keys: readonly string[]): WrittenRange[] {
+  const items = isMap(contents) ? contents.items : [];
+  return items.flatMap((pair) => {
+    const key = getScalarString(pair.key);
+    const start = isNode(pair.key) ? pair.key.range?.[0] : undefined;
+    const end = isNode(pair.value) ? pair.value.range?.[1] : undefined;
+    if (key === undefined || start === undefined || end === undefined) return [];
+    return keys.includes(key) ? [{ key, start, end }] : [];
+  });
+}
+
 /**
- * The strings of a written value which repeat the texts of `source`. A string
- * which SKILL.md itself has in the same place, a key and a value of another form
- * are no certain copies.
+ * The parts of a written value. Each field of a contract has a part of its own,
+ * and so has each text which the file itself has in the same place, so a finding
+ * names the file which wrote the text.
  */
-function copiedTexts(written: unknown, source: ValueNode | undefined, own: unknown): TextCopy[] {
-  if (isMap(written) && source?.type === 'ObjectValueNode') {
+function writtenParts(
+  { key, start, end, original: replaced }: WrittenRange,
+  { original, text, files, isProjectFile }: PlacedUpdate,
+  written: unknown,
+  own: unknown,
+  from: FrontmatterSource | undefined
+): TextPart[] {
+  const known = { node: from?.value, own: fieldPair(own, key)?.value, file: files.get(key) };
+  const copies = copiedTexts(written, known, { loc: original.loc, isProjectFile });
+  const within = (part: TextPart, at: number): TextPart => {
+    const partEnd = at + part.text.length;
+    const inside = copies.filter((copy) => copy.at >= at && copy.at < partEnd);
+    return {
+      ...part,
+      copies: inside.map((copy) => ({ at: copy.at - at, length: copy.length, loc: copy.loc })),
+    };
+  };
+  if (from && replaced && key === 'description') {
+    return [within(quotedPart(from.text, text.slice(start, end)), start)];
+  }
+
+  const places = partPlaces(written, copies, from?.value, original.loc);
+  const starts = [[start, places.value] as const, ...places.fields].filter(([at]) => at < end);
+  return starts.map(([at, { loc, ownStart }], index) => {
+    const partText = text.slice(at, starts[index + 1]?.[0] ?? end);
+    const part =
+      ownStart === undefined
+        ? { text: partText, loc, reshaped: true }
+        : partInFile(original, partText, ownStart);
+    return within(part, at);
+  });
+}
+
+/** Where a written value starts to hold the text of another place. */
+function partPlaces(
+  written: unknown,
+  copies: readonly WrittenCopy[],
+  node: ValueNode | undefined,
+  fileLoc: SourceLocation
+): { value: HeldPlace; fields: (readonly [number, HeldPlace])[] } {
+  const loc = node ? (outsidePlace(node, fileLoc.file) ?? node.loc) : fileLoc;
+  const fields = new Map<number, HeldPlace>();
+  for (const pair of isMap(written) ? written.items : []) {
+    const [start, end] = [pair.key, pair.value].map((item) => (isNode(item) ? item.range : null));
+    if (!start || !end) continue;
+    const field = fieldNode(node, getScalarString(pair.key) ?? '');
+    const place = { loc: field ? fieldPlace(field, fileLoc.file) : loc };
+    fields.set(start[0], place);
+    // The texts which the file has too split the field
+    const own = copies.filter(
+      (copy) => copy.ownStart !== undefined && copy.at >= start[0] && copy.at < end[1]
+    );
+    for (const { at, length, loc: ownLoc, ownStart } of own) {
+      fields.set(at, { loc: ownLoc, ownStart });
+      fields.set(at + length, place);
+    }
+  }
+  const sorted = [...fields].sort(([first], [second]) => first - second);
+  return { value: { loc }, fields: sorted };
+}
+
+function fieldPair(map: unknown, name: string): { key: unknown; value: unknown } | undefined {
+  return isMap(map) ? map.items.find((pair) => getScalarString(pair.key) === name) : undefined;
+}
+
+/** A text which stands for the one at `start` of the file text. */
+function partInFile(original: TextPart, text: string, start: number): TextPart {
+  const edits = [
+    { at: 0, length: 0, sourceLength: start },
+    { at: 0, length: text.length, sourceLength: 0 },
+  ];
+  return { text, loc: original.loc, from: { part: original, edits } };
+}
+
+/** The place of a field, or of the first one in it which is not in `file`. */
+function fieldPlace(field: ObjectFieldNode, file: string): SourceLocation {
+  return field.loc.file === file ? (outsidePlace(field.value, file) ?? field.loc) : field.loc;
+}
+
+/** The place of a value, or of the first field in it, which is not in `file`. */
+function outsidePlace(node: ValueNode, file: string): SourceLocation | undefined {
+  if (node.loc.file !== file) return node.loc;
+  if (node.type !== 'ObjectValueNode') return undefined;
+  for (const field of node.fields) {
+    const loc = field.loc.file === file ? outsidePlace(field.value, file) : field.loc;
+    if (loc) return loc;
+  }
+  return undefined;
+}
+
+/** A value which a skill file gave. */
+interface FileValue {
+  file: string;
+  value: unknown;
+}
+
+/** What is known of a value in raw frontmatter. */
+interface KnownValue {
+  /** The value in the canonical tree. */
+  node?: ValueNode;
+  /** The YAML value which the skill file itself has in this place. */
+  own: unknown;
+  /** The value which another skill file gave, for example an import. */
+  file?: FileValue;
+}
+
+/** Where a written text or name is held. */
+interface HeldPlace {
+  loc: SourceLocation;
+  /** Where the raw frontmatter of the skill file itself has the text. */
+  ownStart?: number;
+}
+
+type WrittenCopy = TextCopy & HeldPlace;
+
+/** The skill file of raw frontmatter. */
+type OwnFile = { loc: SourceLocation } & Pick<PlacedUpdate, 'isProjectFile'>;
+
+/**
+ * The ranges of a written value which repeat a text or a name held elsewhere.
+ * One which the skill file itself has in the same place is held there. One
+ * of which the place is not certain is no copy, so it is always scanned.
+ */
+function copiedTexts(written: unknown, known: KnownValue, ownFile: OwnFile): WrittenCopy[] {
+  if (isMap(written)) {
     return written.items.flatMap((pair) => {
       const name = getScalarString(pair.key);
-      const field = source.fields.find((candidate) => candidate.name === name);
-      const ownValue = isRecord(own) && field ? own[field.name] : undefined;
-      return copiedTexts(pair.value, field?.value, ownValue);
+      if (name === undefined) return [];
+      const key = copyOf(pair.key, namePlace(name, known, ownFile));
+      return [...key, ...copiedTexts(pair.value, knownField(name, known), ownFile)];
     });
   }
-  if (isSeq(written) && source?.type === 'ArrayValueNode') {
+  if (isSeq(written)) {
+    const elements = known.node?.type === 'ArrayValueNode' ? known.node.elements : [];
+    const ownItems = isSeq(known.own) ? known.own.items : [];
     return written.items.flatMap((item, index) =>
-      copiedTexts(item, source.elements[index]?.value, Array.isArray(own) ? own[index] : undefined)
+      copiedTexts(item, { node: elements[index]?.value, own: ownItems[index] }, ownFile)
     );
   }
-  if (!isScalar(written) || typeof written.value !== 'string' || !written.range) return [];
-  if (!source || own === written.value) return [];
-  if (toFrontmatterValue(valueNodeToValue(source)) !== written.value) return [];
-  const [at, end] = written.range;
-  return [{ at, length: end - at, loc: source.loc }];
+  const text = getScalarString(written);
+  return text === undefined ? [] : copyOf(written, textPlace(text, known, ownFile));
+}
+
+function copyOf(written: unknown, held: HeldPlace | undefined): WrittenCopy[] {
+  const range = isNode(written) ? written.range : undefined;
+  return range && held ? [{ at: range[0], length: range[1] - range[0], ...held }] : [];
+}
+
+function ownPlace(own: unknown, ownFile: OwnFile): HeldPlace {
+  return { loc: ownFile.loc, ownStart: isNode(own) ? own.range?.[0] : undefined };
+}
+
+function textPlace(
+  text: string,
+  { node, own }: KnownValue,
+  ownFile: OwnFile
+): HeldPlace | undefined {
+  if (getScalarString(own) === text) return ownPlace(own, ownFile);
+  const isCopy = node && toFrontmatterValue(valueNodeToValue(node)) === text;
+  return isCopy ? { loc: node.loc } : undefined;
+}
+
+function namePlace(
+  name: string,
+  { node, own, file }: KnownValue,
+  ownFile: OwnFile
+): HeldPlace | undefined {
+  const field = fieldNode(node, name);
+  const ownPair = fieldPair(own, name);
+  if (ownPair) {
+    // The project can write a name of an import too
+    const isOther = !ownFile.isProjectFile && field && field.loc.file !== ownFile.loc.file;
+    return isOther ? undefined : ownPlace(ownPair.key, ownFile);
+  }
+  if (!field) return undefined;
+  if (file?.file === field.loc.file) {
+    return isRecord(file.value) && Object.hasOwn(file.value, name) ? { loc: field.loc } : undefined;
+  }
+  // A field which a merge made has the place of its value, and not of a name
+  const isWritten = JSON.stringify(field.loc) !== JSON.stringify(field.value.loc);
+  return isWritten && field.loc.file.endsWith('.prs') ? { loc: field.loc } : undefined;
+}
+
+function fieldNode(node: ValueNode | undefined, name: string): ObjectFieldNode | undefined {
+  return node?.type === 'ObjectValueNode'
+    ? node.fields.filter((field) => field.name === name).at(-1)
+    : undefined;
+}
+
+/** What is known of a field. The options of a field can be the ones of its type. */
+function knownField(name: string, { node, own, file }: KnownValue): KnownValue {
+  const field = fieldNode(node, name)?.value;
+  const type = name === 'options' && !field ? fieldNode(node, 'type')?.value : undefined;
+  const options =
+    type?.type === 'TypeExpressionValueNode' ? type.expression.constraints?.options : undefined;
+  return {
+    node: type && options ? createValueNode([...options] as Value[], type.loc) : field,
+    own: fieldPair(own, name)?.value,
+    ...(file && {
+      file: { file: file.file, value: isRecord(file.value) ? file.value[name] : undefined },
+    }),
+  };
 }
 
 /** The part of a text from `start` to `end`. */
@@ -2683,7 +2921,8 @@ function mergeContract(
 function setFrontmatterValues(
   filled: TextPart,
   values: Record<string, unknown>
-): FrontmatterUpdate {
+): Omit<FrontmatterUpdate, 'files'> {
+  const keys = Object.keys(values);
   const original = filled.text;
   // The raw text was already parsed as a valid SKILL.md frontmatter mapping.
   const document = parseDocument(original);
@@ -2709,13 +2948,13 @@ function setFrontmatterValues(
     const written: unknown = result.toJS();
     const expected = { ...frontmatterValues(original), ...values };
     if (isRecord(written) && hasSameEntries(expected, written))
-      return { original: filled, text, edits };
+      return { original: filled, text, edits, keys };
   }
 
   for (const [key, value] of Object.entries(values)) {
     document.set(key, document.createNode(value, { aliasDuplicateObjects: false }));
   }
-  return { original: filled, text: document.toString({ lineWidth: 0 }).trimEnd() };
+  return { original: filled, text: document.toString({ lineWidth: 0 }).trimEnd(), keys };
 }
 
 function frontmatterEdit(
@@ -3356,7 +3595,7 @@ export async function resolveNativeSkills(
 
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, ValuePlace>>();
-  const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
+  const frontmatterUpdates = new Map<string, PlacedUpdate>();
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
   const skillNodes = valueNodes(skillsBlock);
@@ -3421,7 +3660,10 @@ export async function resolveNativeSkills(
       updatedProperties[skillName] = loaded.skill;
       const isLocal = isInLocalSkills(skillMdPath, localPath, universalSkillsDir);
       nativeLocations.set(skillName, heldPlaces(loaded.locations, skillMdPath, isLocal));
-      if (loaded.rawFrontmatter) frontmatterUpdates.set(skillName, loaded.rawFrontmatter);
+      if (loaded.rawFrontmatter) {
+        const update = placedUpdate(loaded.rawFrontmatter, skillMdPath, isLocal);
+        frontmatterUpdates.set(skillName, update);
+      }
       nativeStrings.set(skillName, loaded.strings);
       hasUpdates = true;
     }
@@ -3624,7 +3866,7 @@ function placeParts(
 function withNativeLocations(
   block: Block,
   locations: ReadonlyMap<string, ReadonlyMap<string, ValuePlace>>,
-  frontmatterUpdates: ReadonlyMap<string, FrontmatterUpdate>,
+  frontmatterUpdates: ReadonlyMap<string, PlacedUpdate>,
   frontmatterStrings: ReadonlyMap<string, SkillFrontmatterLocations['strings']>,
   finish: (skill: ValueNode) => ValueNode = (skill) => skill
 ): BlockBody {
