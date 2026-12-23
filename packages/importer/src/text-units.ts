@@ -185,7 +185,7 @@ function belongsTo(block: Block, above: Block, isDirect: boolean): boolean {
 function append(part: Block, above: Block): void {
   const isCode = isCodeIn(part, above);
   const blanks = isCode && above.endsWithCode ? part.blanks : 1;
-  above.lines.push(...Array<string>(blanks).fill(''), ...part.lines);
+  above.lines.push(...new Array<string>(blanks).fill(''), ...part.lines);
   above.indent = Math.min(above.indent, part.kind === 'comment' ? Infinity : part.indent);
   above.endsWithCode = isCode;
 }
@@ -341,7 +341,8 @@ export function splitItemUnits(content: string, ids: ScopeIds): TextUnit[] {
     if (isBullet) return { kind: 'list', text };
     const lines = text.split('\n');
     const kind = kindOf(lines);
-    const code = kind === 'text' ? lines.findIndex(startsItemCode) : -1;
+    const code =
+      kind === 'text' ? lines.findIndex((line, index) => startsItemCode(line, index, lines)) : -1;
     if (code <= 0) return { kind, text };
     return { kind, text, leadText: lines.slice(0, code).join('\n').trimEnd() };
   });
