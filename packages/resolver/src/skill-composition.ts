@@ -24,7 +24,7 @@ import {
   reconcileBlockBody,
   ResolveError,
 } from '@promptscript/core';
-import { findTemplate } from './skills.js';
+import { composedSkillName, findTemplate } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -297,23 +297,30 @@ function bindSubSkillParams(
 
 /**
  * A composed file is not read again after its `@use` arguments are bound, so a
- * `{{template}}` which a skill argument still holds stays in the skill text.
+ * `{{template}}` still held by a value which goes into the composed text stays
+ * there.
  */
-function rejectUnfilledTemplates(ast: Program): void {
-  const content = ast.blocks.find((block) => block.name === 'skills')?.content;
-  if (content?.type !== 'ObjectContent') return;
+function rejectUnfilledTemplates(ast: Program, absPath: string): void {
+  const values: Value[] = ast.blocks
+    .filter((block) => COMPOSABLE_CONTEXT_BLOCKS.has(block.name))
+    .map((block) => block.content as unknown as Value);
 
-  for (const skill of Object.values(content.properties)) {
-    if (!isSkillObject(skill)) continue;
-    const obj = skill as Record<string, Value>;
-    const template = findTemplate([obj, obj['params'] ?? null]);
-    const text = extractTextValue(obj['content']);
-    if (template && text?.includes(`{{${template.name}}}`)) {
-      throw new ResolveError(
-        `Nothing fills {{${template.name}}} in a composed skill.`,
-        template.loc
-      );
+  const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
+  if (skills?.type === 'ObjectContent') {
+    const name = composedSkillName(Object.keys(skills.properties), absPath);
+    const skill = skills.properties[name ?? ''];
+    if (isSkillObject(skill)) {
+      const obj = skill as Record<string, Value>;
+      const params = obj['params'] as Record<string, Value> | undefined;
+      for (const param of extractStringArray(obj['__templateArgs'])) {
+        values.push(params?.[param] ?? obj[param] ?? null);
+      }
     }
+  }
+
+  const template = findTemplate(values);
+  if (template) {
+    throw new ResolveError(`Nothing fills {{${template.name}}} in a composed skill.`, template.loc);
   }
 }
 
@@ -382,7 +389,7 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
-  rejectUnfilledTemplates(subAst);
+  rejectUnfilledTemplates(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
@@ -468,8 +475,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   const props = (skillsBlock.content as ObjectContent).properties;
   const skillNames = Object.keys(props);
 
-  // Try to match by filename first, then use first entry
-  const matchName = skillNames.find((n) => n === fileBaseName) ?? skillNames[0];
+  const matchName = composedSkillName(skillNames, absPath);
   if (!matchName) {
     return {
       name: fileBaseName,

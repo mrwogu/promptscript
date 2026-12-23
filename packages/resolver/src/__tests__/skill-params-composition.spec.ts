@@ -117,3 +117,81 @@ describe('parameters of a composed skill', () => {
     expect(result).toContain('BODY go end.');
   });
 });
+
+describe('skills of a phase file which the composition leaves out', () => {
+  const PICKED = 'content: """\nGOOD\n"""';
+
+  it.each([
+    [
+      'an import with a required parameter',
+      {
+        [LIB]: skill(),
+        'ph.prs': `${META}@use ./.promptscript/lib/review\n@skills { ph: { description: "x" ${PICKED} } }\n`,
+        'p.prs': ops('./ph'),
+      },
+    ],
+    [
+      'another skill with a SKILL.md',
+      {
+        'registry/@skills/other/SKILL.md': skill(),
+        'ph.prs': `${META}@skills { ph: { ${PICKED} } other: { description: "y" } }\n`,
+        'p.prs': ops('./ph'),
+      },
+    ],
+    [
+      'another skill with an unfilled template',
+      {
+        'registry/@skills/fix/SKILL.md': skill(),
+        'ph.prs': `@meta { id: "h" syntax: "1.6.0" params: { q?: string } }\n@skills { ph: { ${PICKED} } fix: { language: {{q}} } }\n`,
+        'p.prs': ops('./ph'),
+      },
+    ],
+  ])('should not stop the build: %s', async (_form, files) => {
+    expect(await outcome(files)).toContain('GOOD');
+  });
+});
+
+describe('templates which go into the body of a composed skill', () => {
+  const meta = '@meta { id: "h" syntax: "1.6.0" params: { l?: string m?: string } }\n';
+
+  it('should report each one, not only the first of the skill', async () => {
+    const result = await outcome({
+      [REGISTRY]: skill(),
+      'ph.prs': `${meta}@skills { review: { a: {{m}} language: {{l}} } }\n`,
+      'p.prs': ops('./ph'),
+    });
+
+    expect(result).toContain('Nothing fills {{l}}');
+  });
+
+  it('should leave a text which only looks like an unfilled template', async () => {
+    const result = await outcome({
+      'registry/@skills/review/SKILL.md':
+        '---\nname: review\ndescription: d\nparams:\n  language:\n    type: string\n---\nuse {{o}} at runtime with {{language}}.\n',
+      'ph.prs':
+        '@meta { id: "h" syntax: "1.6.0" params: { o?: string } }\n@skills { review: { language: "go" note: {{o}} } }\n',
+      'p.prs': ops('./ph'),
+    });
+
+    expect(result).toContain('use {{o}} at runtime with go.');
+  });
+
+  it.each(['@knowledge { a: {{l}} }', '@standards { s: [{{l}}] }'])(
+    'should report one in a context block: %s',
+    async (block) => {
+      const result = await outcome({
+        'ph.prs': `${meta}@skills { ph: { description: "x" } }\n${block}\n`,
+        'p.prs': ops('./ph'),
+      });
+
+      expect(result).toContain('Nothing fills {{l}}');
+    }
+  );
+
+  it('should name the composed file in the error of a missing value', async () => {
+    const result = await outcome({ [LIB]: skill(), 'p.prs': ops('./.promptscript/lib/review') });
+
+    expect(result).toContain('@extend skills.review { language: "..." } in the composed file');
+    expect(result).not.toContain('required: false');
+  });
+});

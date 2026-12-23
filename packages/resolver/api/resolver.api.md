@@ -427,6 +427,7 @@ export function makeTextContent(value: string, file?: string, source?: string): 
 
 // @public
 export interface NativeSkillOptions {
+    composed?: boolean;
     deferParams?: boolean;
     deferTemplates?: boolean;
     discoverUndeclared?: boolean;
@@ -677,6 +678,7 @@ export interface SkillFrontmatterLocations {
 
 // @public
 interface SkillInterpolation {
+    composed?: boolean;
     deferred?: boolean;
     skill?: string;
 }

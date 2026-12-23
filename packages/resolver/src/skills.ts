@@ -1107,7 +1107,7 @@ export function interpolateSkillContent(
   content: string,
   params: ParamDefinition[] | undefined,
   args: Record<string, Value>,
-  { skill, deferred = false }: SkillInterpolation = {}
+  { skill, deferred = false, composed = false }: SkillInterpolation = {}
 ): string {
   if (!params || params.length === 0) {
     return content;
@@ -1124,9 +1124,10 @@ export function interpolateSkillContent(
     } else if (!param.optional) {
       const owner = skill ? ` of skill '${skill}'` : '';
       const extension = `@extend skills.${skill ?? '<name>'} { ${param.name}: "..." }`;
+      const where = composed ? ' in the composed file' : '';
       throw new ResolveError(
         `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills ` +
-          `or with ${extension}, or add a default in SKILL.md (required: false is not read).`,
+          `or with ${extension}${where}, or add a default in SKILL.md.`,
         param.loc
       );
     }
@@ -1157,6 +1158,29 @@ export interface SkillInterpolation {
   skill?: string;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferred?: boolean;
+  /** The skill of a file composed with an inline `@use`. */
+  composed?: boolean;
+}
+
+/**
+ * The skill which an inline `@use` takes from a file: the one named after the
+ * file, else the first one.
+ *
+ * @internal
+ */
+export function composedSkillName(names: readonly string[], filePath: string): string | undefined {
+  const fileName = basename(filePath)
+    .replace(/\.prs$/, '')
+    .replace(/\.md$/, '');
+  return names.find((name) => name === fileName) ?? names[0];
+}
+
+/** Parameters which put a `{{template}}` into the text of a SKILL.md. */
+function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
+  const text = `${parsed.content}\n${parsed.description ?? ''}`;
+  return (parsed.params ?? [])
+    .map((param) => param.name)
+    .filter((name) => text.includes(`{{${name}}}`) && findTemplate(args[name] ?? null));
 }
 
 /**
@@ -1904,6 +1928,8 @@ export interface NativeSkillOptions {
   deferParams?: boolean;
   /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
   deferTemplates?: boolean;
+  /** The file is composed with an inline `@use`, which takes one of its skills. */
+  composed?: boolean;
 }
 
 /**
@@ -2195,6 +2221,11 @@ export async function resolveNativeSkills(
     }
   }
 
+  // A composed file gives away one skill, and nothing reads that file again.
+  const picked = options?.composed
+    ? composedSkillName(Object.keys(updatedProperties), sourceFile)
+    : undefined;
+
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
     if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue)) {
@@ -2260,14 +2291,20 @@ export async function resolveNativeSkills(
 
         // A file which uses this one can still give a missing value, so keep
         // only the place of the body. The final file reads SKILL.md again.
-        const waits = options?.deferParams === true && lacksArgument(parsed.params, skillArgs);
+        const composed = skillName === picked;
+        const deferParams = options?.deferParams === true && !composed;
+        const waits = deferParams && lacksArgument(parsed.params, skillArgs);
         const deferred = options?.deferTemplates === true;
         const fill = (text: string): string => {
           if (waits) return '';
           if (!parsed.params) return text;
-          const how = { skill: skillName, deferred };
+          const how = { skill: skillName, deferred, composed };
           return interpolateSkillContent(text, parsed.params, skillArgs, how);
         };
+
+        // The composition checks these after it binds the arguments of its `@use`.
+        delete updatedSkill['__templateArgs'];
+        if (composed) updatedSkill['__templateArgs'] = templateParams(parsed, skillArgs);
 
         // Use native content (with interpolation if params defined)
         if (parsed.content) {
