@@ -46,7 +46,6 @@ export async function trackSkillSources(
     ...(isCopyOfSource ? { isCopyOfSource } : {}),
   };
   const read: string[] = [];
-  const readNames = new Set<string>();
   const inlineNames = new Set<string>();
   const kept = new Set<string>();
   const from = new Map<string, string>();
@@ -58,12 +57,16 @@ export async function trackSkillSources(
         if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.add(path);
         read.push(path);
         from.set(name, path);
-        readNames.add(name);
+        inlineNames.delete(name);
       },
-      onInlineSkill: (name) => inlineNames.add(name),
+      // The project of the run resolves last, so the last report of a skill holds.
+      onInlineSkill: (name) => {
+        inlineNames.add(name);
+        from.delete(name);
+      },
     },
     read,
-    inline: () => new Set([...inlineNames].filter((name) => !readNames.has(name))),
+    inline: () => new Set(inlineNames),
     warnKept: (root) => {
       for (const path of kept) {
         const directory = relative(realpathSync(root), dirname(path)).replaceAll('\\', '/');

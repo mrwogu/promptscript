@@ -116,6 +116,8 @@ export interface BuildCompilationDiffOptions {
   skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
   staleFiles?: readonly string[];
+  /** A resource-only run, which compile gives no managed cleanup */
+  partial?: boolean;
 }
 
 interface MarkerMetadata {
@@ -184,6 +186,18 @@ function canonicalContent(content: string): string {
 
 function contentHash(content: string): string {
   return `sha256-${createHash('sha256').update(canonicalContent(content), 'utf8').digest('hex')}`;
+}
+
+/** The hash of a removed file, and its content when asked. Empty when it cannot be read. */
+function removedContent(
+  content: string,
+  includeContent: boolean
+): { contentHash?: string; content?: string } {
+  if (!content) return {};
+  return {
+    contentHash: contentHash(content),
+    ...(includeContent ? { content: canonicalContent(content) } : {}),
+  };
 }
 
 function normalizeLocation(
@@ -541,12 +555,13 @@ export async function buildCompilationDiff(
   }
 
   const hasManagedMetadata =
-    (options.omittedDirectories?.length ?? 0) > 0 ||
-    [...options.outputs.values()].some(
-      (output) =>
-        (output.managedOutputDirectories?.length ?? 0) > 0 ||
-        (output.managedOutputFiles?.length ?? 0) > 0
-    );
+    !options.partial &&
+    ((options.omittedDirectories?.length ?? 0) > 0 ||
+      [...options.outputs.values()].some(
+        (output) =>
+          (output.managedOutputDirectories?.length ?? 0) > 0 ||
+          (output.managedOutputFiles?.length ?? 0) > 0
+      ));
   if (hasManagedMetadata) {
     const cleanup = await cleanupManagedOutputs(options.outputs, {
       outputRoot,
@@ -574,10 +589,7 @@ export async function buildCompilationDiff(
         source: reportSource(projectRoot, marker.source ?? owner?.source ?? options.entryPath),
         kind: 'removed',
         ownership: 'promptscript',
-        ...(existingContent ? { contentHash: contentHash(existingContent) } : {}),
-        ...(includeContent && existingContent
-          ? { content: canonicalContent(existingContent) }
-          : {}),
+        ...removedContent(existingContent, includeContent),
       });
     }
     for (const rewrittenPath of cleanup.rewritten ?? []) {
@@ -616,12 +628,14 @@ export async function buildCompilationDiff(
   for (const stale of options.staleFiles ?? []) {
     const path = reportPath(outputRoot, stale);
     if (changes.some((change) => change.path === path)) continue;
+    const content = await readFile(resolve(outputRoot, stale), 'utf8').catch(() => '');
     changes.push({
       target: 'unknown',
       path,
       source: reportSource(projectRoot, options.entryPath),
       kind: 'removed',
       ownership: 'promptscript',
+      ...removedContent(content, includeContent),
     });
   }
 

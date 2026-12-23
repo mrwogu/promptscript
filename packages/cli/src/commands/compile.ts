@@ -1,6 +1,6 @@
 import { posix, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
@@ -445,6 +445,8 @@ async function syncGeneratedManifest(
     } else if (lstatSync(manifestPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
       ConsoleOutput.warning(`Skipped ${manifestPath}: it is a symbolic link.`);
     } else {
+      // A resource-only run can write no file, so the directory may not be there.
+      await mkdir(outputRoot, { recursive: true });
       await writeFile(manifestPath, content, 'utf-8');
       ConsoleOutput.success(manifestPath);
     }
