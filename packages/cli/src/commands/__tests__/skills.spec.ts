@@ -4491,6 +4491,17 @@ describe('skillsAddCommand local sources', () => {
     }
   );
 
+  it('inserts after an @inherit with parameters that follows an import', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const header = '@use ../skills/new\n@inherit ./base(\n  x: "1"\n)\n';
+    arrangeLocalSkillSource(skillDir, entryFile, header);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toContain(`${header}@use ../vendor/my-skill`);
+  });
+
   it('uses a ../ path when the entry lives in .promptscript/', async () => {
     const skillDir = resolve('vendor/my-skill');
     const entryFile = resolve('.promptscript/project.prs');

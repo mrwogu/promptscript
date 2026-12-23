@@ -77,6 +77,19 @@ describe('readImports', () => {
     expect(source.slice(inherit!.start, inherit!.end)).toBe('@inherit ./base(\n  x: "1"\n)');
   });
 
+  it('reads the span of an @inherit that follows a @use', () => {
+    const source = `${META}\n@use ../skills/new\n@inherit ./base(\n  x: "1"\n)\n`;
+
+    const { inherit, valid } = readImports(source, 'project.prs');
+
+    expect(valid).toBe(true);
+    expect(source.slice(inherit!.start, inherit!.end)).toBe('@inherit ./base(\n  x: "1"\n)');
+  });
+
+  it('reads an import behind a byte order mark', () => {
+    expect(read(['\uFEFF@use ./real']).paths).toEqual(['./real']);
+  });
+
   it.each([
     ['an unclosed string', ['@identity { role: "abc }']],
     ['apostrophes', ["@identity { a: don't }", "@context { b: won't }"]],

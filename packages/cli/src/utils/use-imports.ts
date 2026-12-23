@@ -23,7 +23,7 @@ export interface SourceImports {
 }
 
 const PATH_TOKENS = new Set(['PathReference', 'RelativePath', 'UrlPath', 'SshPath']);
-const USE_LINE = /^([ \t]*)(@use (.*))$/gm;
+const USE_LINE = /^(\uFEFF?[ \t]*)(@use (.*))$/gm;
 
 /** Index of the `)` that closes the list opened at `open`, if it is closed. */
 function closingParen(tokens: readonly { image: string }[], open: number): number | undefined {
@@ -106,7 +106,12 @@ export function readImports(source: string, filename: string): SourceImports {
   const inherit = ast.inherit;
   if (!inherit) return { valid: true, uses };
   const start = inherit.loc.offset!;
-  const read = readImport(source.slice(start, declarations[0]?.use.loc.offset ?? source.length));
+  const read = readImport(
+    source.slice(
+      start,
+      declarations.find(({ use }) => use.loc.offset! > start)?.use.loc.offset ?? source.length
+    )
+  );
   return {
     valid: true,
     uses,
