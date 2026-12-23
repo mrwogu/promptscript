@@ -1,10 +1,11 @@
-import type { LockfileReference, Program } from '@promptscript/core';
+import { skillReferenceSources, type LockfileReference, type Program } from '@promptscript/core';
 import {
   buildReferenceKey,
   hashContent,
   isInsideCachePath,
   isRealPathInside,
 } from '@promptscript/resolver';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
@@ -44,9 +45,12 @@ export async function collectRegistryReferences(
       for (const ref of refs) {
         if (typeof ref !== 'string') continue;
 
+        const candidates = skillReferenceSources(skillValue, block.loc.file).map((source) =>
+          resolve(dirname(source), ref)
+        );
         const referencePath = isAbsolute(ref)
           ? resolve(ref)
-          : resolve(dirname(block.loc.file), ref);
+          : (candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]!);
         const root = sortedRoots.find((candidate) =>
           isInsideCachePath(referencePath, candidate.cachePath)
         );

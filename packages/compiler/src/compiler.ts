@@ -8,6 +8,7 @@ import {
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
+  skillReferenceSources,
   type Logger,
   type LockfileDependency,
   type MarkerMode,
@@ -33,6 +34,7 @@ import {
   type ImportRoot,
 } from '@promptscript/validator';
 import { minimatch } from 'minimatch';
+import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- imported for upcoming formatter integration
 import { verifyReferenceIntegrity } from './reference-verifier.js';
@@ -53,6 +55,15 @@ import type {
   WatchOptions,
   Watcher,
 } from './types.js';
+
+/** Whether `file` is `root` or inside it. */
+function isWithin(root: string, file: string): boolean {
+  const relation = relative(resolve(root), resolve(file));
+  return (
+    relation === '' ||
+    (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
+  );
+}
 
 /**
  * Internal representation of a loaded formatter with its config.
@@ -687,17 +698,6 @@ export class Compiler {
 
       for (const block of canonicalAst.blocks) {
         if (block.name !== 'skills' || block.content.type !== 'ObjectContent') continue;
-        const sourceFile = block.loc.file;
-        const referenceRoot = sourceFile
-          ? referenceRoots.find((root) => {
-              const relation = relative(resolve(root.path), resolve(sourceFile));
-              return (
-                relation === '' ||
-                (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
-              );
-            })
-          : undefined;
-
         for (const [, skillValue] of Object.entries(block.content.properties)) {
           if (
             typeof skillValue !== 'object' ||
@@ -712,6 +712,12 @@ export class Compiler {
           for (const ref of refs) {
             if (typeof ref !== 'string') continue;
             registryReferences.add(ref);
+            const sources = skillReferenceSources(skillValue, block.loc.file);
+            const sourceFile =
+              sources.find((source) => existsSync(resolve(dirname(source), ref))) ?? sources[0];
+            const referenceRoot = sourceFile
+              ? referenceRoots.find((root) => isWithin(root.path, sourceFile))
+              : undefined;
             if (sourceFile && referenceRoot) {
               const resolvedReference = resolve(dirname(sourceFile), ref);
               const relation = relative(resolve(referenceRoot.path), resolvedReference);

@@ -6,10 +6,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Lockfile } from '@promptscript/core';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { serveGit } from './git-http-backend.js';
+
+const skill = (name: string): string =>
+  [
+    '---',
+    `name: ${name}`,
+    'description: d',
+    'references:',
+    '  - references/r.md',
+    '---',
+    'Body',
+    '',
+  ].join('\n');
 
 describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () => {
   const originalCwd = process.cwd();
@@ -49,6 +61,10 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
   const compile = (): Promise<void> => succeeds(() => compileCommand({ force: true }));
   const lockfile = async (): Promise<Lockfile> =>
     parseYaml(await readFile('promptscript.lock', 'utf-8')) as Lockfile;
+  const referencePaths = async (): Promise<string[]> =>
+    Object.keys((await lockfile()).references ?? {})
+      .map((key) => key.split('\0')[1]!)
+      .sort();
 
   beforeAll(async () => {
     served = await mkdtemp(join(tmpdir(), 'prs-paths-served-'));
@@ -61,6 +77,12 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
     };
     git('init', '--initial-branch=main', 'work');
     await file('std/sec.prs', '@meta { id: "sec" syntax: "1.0.0" }\n');
+    for (const name of ['a', 'b']) {
+      await file(`skills/${name}/SKILL.md`, skill(name));
+      await file(`skills/${name}/references/r.md`, `reference ${name}\n`);
+    }
+    // A file of the same name beside the skill folders is not the reference
+    await file('skills/references/r.md', 'decoy\n');
     git('-C', 'work', 'add', '.');
     git('-C', 'work', '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-m', 'a');
     git('clone', '--bare', 'work', 'org/repo.git');
@@ -125,5 +147,48 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
 
     expect(Object.keys((await lockfile()).dependencies)).toEqual([url]);
     expect(authorization).toEqual([]);
+  });
+
+  it('locks the references of a skill folder and checks their hashes', async () => {
+    await imports('@use @x/skills/a');
+
+    await lock();
+
+    expect(await referencePaths()).toEqual(['skills/a/references/r.md']);
+    await compile();
+
+    const stored = await lockfile();
+    const [key, reference] = Object.entries(stored.references!)[0]!;
+    stored.references = { [key]: { ...reference, hash: `sha256-${'0'.repeat(64)}` } };
+    await writeFile('promptscript.lock', stringifyYaml(stored));
+    process.exitCode = undefined;
+
+    await compileCommand({ force: true });
+
+    expect(process.exitCode, output.join('\n')).toBe(1);
+  });
+
+  it('keeps references of the same name apart between skill folders', async () => {
+    await imports('@use @x/skills/a as one', '@use @x/skills/b as two');
+
+    await lock();
+
+    expect(await referencePaths()).toEqual([
+      'skills/a/references/r.md',
+      'skills/b/references/r.md',
+    ]);
+    await compile();
+  });
+
+  it('locks each reference of a folder that holds several skills', async () => {
+    await imports('@use @x/skills');
+
+    await lock();
+
+    expect(await referencePaths()).toEqual([
+      'skills/a/references/r.md',
+      'skills/b/references/r.md',
+    ]);
+    await compile();
   });
 });

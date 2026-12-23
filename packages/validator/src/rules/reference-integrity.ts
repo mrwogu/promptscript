@@ -1,3 +1,4 @@
+import { skillReferenceSources } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 
 /**
@@ -42,9 +43,9 @@ export const referenceIntegrity: ValidationRule = {
         for (const ref of refs) {
           if (typeof ref !== 'string') continue;
 
-          const canonicalKey = block.loc.file
-            ? registryReferencePaths?.get(block.loc.file)?.get(ref)
-            : undefined;
+          const canonicalKey = skillReferenceSources(skillValue, block.loc.file)
+            .map((source) => registryReferencePaths?.get(source)?.get(ref))
+            .find((key) => key !== undefined);
           if (registryReferencePaths ? !canonicalKey : !registryReferences?.has(ref)) {
             continue;
           }
