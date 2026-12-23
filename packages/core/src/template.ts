@@ -54,6 +54,16 @@ export interface TemplateContext {
 export const FILE_VALUES_KEY = '__fileValues';
 
 /**
+ * The key under which binding keeps the values of the parameters of a file, as
+ * pairs of name and text, for a skill from a SKILL.md. The resolver fills the raw
+ * frontmatter with them, because a value must be written as YAML there. It is
+ * handled like {@link FILE_VALUES_KEY}.
+ *
+ * @internal Shared by the resolver.
+ */
+export const BOUND_NAMES_KEY = '__boundNames';
+
+/**
  * Type guard to check if a value is a TemplateExpression.
  */
 export function isTemplateExpression(value: unknown): value is TemplateExpression {
@@ -337,18 +347,44 @@ function interpolateObject(
   const fromFile = body !== undefined || fileValues !== undefined;
   const result: Record<string, Value> = {};
   for (const [key, value] of Object.entries(object)) {
-    if (fileValues && key === FILE_VALUES_KEY) {
-      result[key] = fillKnown(value, ctx);
+    if (fileValues && isLeftToResolver(key, value, fileValues)) {
+      result[key] = value;
     } else if (fromFile && key === 'resources' && Array.isArray(value)) {
       result[key] = value.map((resource) => fillResource(resource, ctx));
     } else if (key === 'content' && body) {
       result[key] = { ...body, value: replaceVariables(body.value, ctx, true) };
     } else {
-      const original = fileValues && Object.hasOwn(fileValues, key) ? fileValues[key] : undefined;
-      result[key] = fillFileValue(value, original, ctx);
+      result[key] = fillFileValue(value, ownValue(fileValues, key), ctx);
     }
   }
-  return result;
+  return fileValues ? { ...result, ...nextFileValues(object, fileValues, ctx) } : result;
+}
+
+/** What the next file which binds parameters has to know about a skill. */
+function nextFileValues(
+  object: Record<string, Value>,
+  fileValues: Record<string, Value>,
+  ctx: TemplateContext
+): Record<string, Value> {
+  const { __rawFrontmatter: raw, ...values } = fileValues;
+  const filled = fillKnown(values, ctx) as Record<string, Value>;
+  return {
+    [FILE_VALUES_KEY]: raw === undefined ? filled : { ...filled, __rawFrontmatter: raw },
+    [BOUND_NAMES_KEY]: boundNames(object, ctx),
+  };
+}
+
+/** The raw frontmatter is YAML, so the resolver fills it. It writes the other two keys. */
+function isLeftToResolver(key: string, value: Value, fileValues: Record<string, Value>): boolean {
+  if (key === '__rawFrontmatter') return value === fileValues[key];
+  return key === FILE_VALUES_KEY || key === BOUND_NAMES_KEY;
+}
+
+/** The names of earlier files come first. Their values can use the names of this one. */
+function boundNames(object: Record<string, Value>, ctx: TemplateContext): Value {
+  const earlier = fillKnown(object[BOUND_NAMES_KEY] ?? [], ctx) as Value[];
+  const added = Array.from(ctx.params, ([name, value]): Value => [name, valueToText(value)]);
+  return [...earlier, ...added];
 }
 
 function readFileValues(object: Record<string, Value>): Record<string, Value> | undefined {
@@ -358,6 +394,10 @@ function readFileValues(object: Record<string, Value>): Record<string, Value> | 
 
 function isPlainRecord(value: Value | undefined): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function ownValue(object: Record<string, Value> | undefined, key: string): Value | undefined {
+  return object && Object.hasOwn(object, key) ? object[key] : undefined;
 }
 
 function isSameValue(value: Value, other: Value): boolean {
@@ -384,8 +424,7 @@ function fillFileValue(value: Value, original: Value | undefined, ctx: TemplateC
     );
   } else if (isPlainRecord(value) && isPlainRecord(original) && !('type' in value)) {
     const entries = Object.entries(value).map(([key, item]): [string, Value] => {
-      const known = Object.hasOwn(original, key) ? original[key] : undefined;
-      return [key, fillFileValue(item, known, ctx)];
+      return [key, fillFileValue(item, ownValue(original, key), ctx)];
     });
     filled = Object.fromEntries(entries);
   } else {

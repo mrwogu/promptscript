@@ -1,8 +1,8 @@
-import { FILE_VALUES_KEY, ResolveError } from '@promptscript/core';
+import { BOUND_NAMES_KEY, FILE_VALUES_KEY, ResolveError } from '@promptscript/core';
 import type { Program, SourceLocation } from '@promptscript/core';
 
 /** Keys which the resolver writes on a skill while it resolves files. */
-const RESERVED_KEYS: ReadonlySet<unknown> = new Set([FILE_VALUES_KEY]);
+const RESERVED_KEYS: ReadonlySet<unknown> = new Set([FILE_VALUES_KEY, BOUND_NAMES_KEY]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

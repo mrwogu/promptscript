@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -122,12 +123,12 @@ describe('a {{name}} in the parsed frontmatter of a skill of a parameterized par
     [
       'an imported skill',
       { 'ext/review/SKILL.md': DEFAULT, 'b.prs': `${META}@use ./ext/review/SKILL.md\n` },
-      'Reviews {{language}}',
+      'Reviews go',
     ],
     [
       'an imported directory',
       { 'ext/review/SKILL.md': DEFAULT, 'b.prs': `${META}@use ./ext\n` },
-      'Reviews {{language}}',
+      'Reviews go',
     ],
     [
       'two levels of @inherit',
@@ -142,7 +143,8 @@ describe('a {{name}} in the parsed frontmatter of a skill of a parameterized par
     const skill = await reviewSkill(files);
 
     expect(skill['description']).toBe(description);
-    expect(skill['metadata']).toEqual({ a: 'M {{language}}' });
+    expect(skill['metadata']).toEqual({ a: description.replace('Reviews', 'M') });
+    expect(skill['__rawFrontmatter']).toContain(`description: ${description}\n`);
   });
 
   it('should give the value of the parent to a name which it has', async () => {
@@ -281,5 +283,142 @@ describe('a name which nothing fills in the text of a .prs file', () => {
 
     expect(result.errors).toEqual([]);
     expect(JSON.stringify(result)).not.toContain('__fileValues');
+    expect(JSON.stringify(result)).not.toContain('__boundNames');
+  });
+});
+
+describe('the frontmatter of a skill with its own parameters', () => {
+  const EXT = 'ext/review/SKILL.md';
+  const ENTRY = '@meta { id: "p" syntax: "1.6.0" }\n';
+  const file = [
+    '---',
+    'name: review',
+    'description: Reviews {{language}} # {{language}}',
+    "license: 'L {{language}} {{other}}'",
+    'metadata: { a: "M {{language}}" }',
+    'compatibility: >-',
+    '  Needs',
+    '  {{language}}',
+    'params:',
+    '  language:',
+    '    type: string',
+    '    default: go',
+    'inputs:',
+    '  path:',
+    '    type: string',
+    '    description: A {{language}} file',
+    '---',
+    'BODY {{language}}',
+    '',
+  ].join('\n');
+  const frontmatterOf = (skill: Record<string, unknown>): Record<string, unknown> =>
+    parseYaml(skill['__rawFrontmatter'] as string) as Record<string, unknown>;
+
+  it.each([
+    ['a native skill', SKILL, '@skills { review: {} }\n', 'go'],
+    ['a native skill with an argument', SKILL, '@skills { review: { language: "rs" } }\n', 'rs'],
+    ['an imported skill', EXT, '@use ./ext/review/SKILL.md\n', 'go'],
+    [
+      'an imported skill with an argument',
+      EXT,
+      '@use ./ext/review/SKILL.md\n@skills { review: { params: { language: "rs" } } }\n',
+      'rs',
+    ],
+    [
+      'an extended skill',
+      EXT,
+      '@use ./ext/review/SKILL.md\n@extend skills.review { params: { language: "rs" } }\n',
+      'rs',
+    ],
+  ])('should be filled for %s', async (_form, path, text, value) => {
+    const skill = await reviewSkill({ [path]: file, 'p.prs': `${ENTRY}${text}` });
+
+    const expected = {
+      description: `Reviews ${value}`,
+      license: `L ${value} {{other}}`,
+      metadata: { a: `M ${value}` },
+      compatibility: `Needs ${value}`,
+      inputs: { path: { type: 'string', description: `A ${value} file` } },
+    };
+    expect(skill).toMatchObject(expected);
+    expect(frontmatterOf(skill)).toMatchObject(expected);
+    expect(skill['__rawFrontmatter']).toContain(`description: Reviews ${value} # {{language}}\n`);
+    expect(skill['__rawFrontmatter']).toContain('    default: go\n');
+  });
+
+  it.each([
+    'a: b',
+    'say "hi"',
+    "it's",
+    'one\ntwo',
+    'c # d',
+    '- x',
+    'a, b }',
+    String.raw`back\slash`,
+  ])('should stay valid YAML with the value %s', async (text) => {
+    const argument = JSON.stringify(text);
+    const own = {
+      [SKILL]: file,
+      'p.prs': `${ENTRY}@skills { review: { language: ${argument} } }\n`,
+    };
+    const bound = {
+      [EXT]: file.replaceAll('{{language}}', '{{lang}}'),
+      'b.prs': `${PARENT}@use ./ext/review/SKILL.md\n`,
+      'p.prs': `${ENTRY}@inherit ./b(lang: ${argument})\n`,
+    };
+
+    for (const files of [own, bound]) {
+      const skill = await reviewSkill(files);
+
+      expect(frontmatterOf(skill)).toMatchObject({
+        name: 'review',
+        description: `Reviews ${text}`,
+        license: `L ${text} {{other}}`,
+        metadata: { a: `M ${text}` },
+      });
+      expect(skill['description']).toBe(`Reviews ${text}`);
+    }
+  });
+
+  it.each(['true', '12', 'null', '~', '1e3'])('should keep the text %s a text', async (value) => {
+    const source = file.replace('M {{language}}', '{{language}}');
+    const skill = await reviewSkill({
+      [SKILL]: source.replace('Reviews {{language}} #', '"{{language}}" #'),
+      'p.prs': `${ENTRY}@skills { review: { language: "${value}" } }\n`,
+    });
+
+    expect(frontmatterOf(skill)).toMatchObject({ description: value, metadata: { a: value } });
+  });
+
+  it('should keep a description of the .prs file', async () => {
+    const skill = await reviewSkill({
+      [SKILL]: file,
+      'p.prs': `${ENTRY}@skills { review: { description: "Mine" } }\n`,
+    });
+
+    expect(skill['description']).toBe('Mine');
+    expect(frontmatterOf(skill)).toMatchObject({ description: 'Mine', license: 'L go {{other}}' });
+  });
+
+  it('should take the value of the file which was bound first', async () => {
+    const skill = await reviewSkill({
+      [EXT]: file.replaceAll('{{language}}', '{{lang}}'),
+      'c.prs': `${PARENT.replace('id: "b"', 'id: "c"')}@use ./ext/review/SKILL.md\n`,
+      'b.prs': `${PARENT}@inherit ./c(lang: "rs")\n`,
+    });
+
+    expect(skill['description']).toBe('Reviews rs');
+    expect(frontmatterOf(skill)).toMatchObject({ description: 'Reviews rs' });
+    expect(JSON.stringify(skill['content'])).toContain('BODY rs');
+  });
+
+  it.each(['true', '12'])('should keep frontmatter without a name as it is (%s)', async (value) => {
+    const source = `---\nname: review\ndescription:   "d ${value}"   # note\n---\nBODY\n`;
+    const skill = await reviewSkill({
+      [SKILL]: source,
+      'p.prs': `${ENTRY}@skills { review: {} }\n`,
+    });
+
+    expect(skill['__rawFrontmatter']).toBe(`name: review\ndescription:   "d ${value}"   # note`);
   });
 });

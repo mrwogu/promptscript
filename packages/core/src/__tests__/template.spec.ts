@@ -1303,6 +1303,29 @@ describe('the values which a SKILL.md gave to a skill', () => {
     expect(fill({ description, __fileValues: { description } })).toEqual({
       description: '{{a}} B',
       __fileValues: { description: '{{a}} B' },
+      __boundNames: [['b', 'B']],
+    });
+  });
+
+  it('should leave the raw frontmatter to the resolver', () => {
+    const __rawFrontmatter = 'description: {{b}}';
+
+    expect(
+      fill({
+        __rawFrontmatter,
+        __fileValues: { __rawFrontmatter },
+        __boundNames: [['a', '{{b}}']],
+      })
+    ).toEqual({
+      __rawFrontmatter,
+      __fileValues: { __rawFrontmatter },
+      __boundNames: [
+        ['a', 'B'],
+        ['b', 'B'],
+      ],
+    });
+    expect(fill({ __rawFrontmatter, __fileValues: {} })).toMatchObject({
+      __rawFrontmatter: 'description: B',
     });
   });
 

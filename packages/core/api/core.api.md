@@ -350,6 +350,9 @@ export interface BlockShapeContract {
 // @public
 export type BlockTypeName = (typeof BLOCK_TYPES)[number];
 
+// @internal
+export const BOUND_NAMES_KEY = "__boundNames";
+
 // @public
 export interface BuildProfileConfig {
     enabled?: boolean;

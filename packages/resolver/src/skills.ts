@@ -24,6 +24,7 @@ import type {
   SourceLocation,
   TemplateExpression,
 } from '@promptscript/core';
+import { boundNamesFill, fillFrontmatter, fillTexts } from './skill-frontmatter-fill.js';
 import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
@@ -1209,6 +1210,9 @@ const FRONTMATTER_KEYS = [
   '__rawFrontmatter',
 ] as const;
 
+/** The frontmatter values with text, which a .prs file can set in their place. */
+const FILLED_KEYS = ['inputs', 'outputs', 'compatibility', 'metadata', 'allowedTools'] as const;
+
 /** Whether a value of a skill is still the one which its SKILL.md gave. */
 function isFileValue(skill: Record<string, Value>, key: string): boolean {
   const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
@@ -2141,6 +2145,7 @@ function rawFrontmatterWithPrsDescription(
 ): string {
   const prsDescription = skill['description'];
   if (typeof prsDescription !== 'string' || prsDescription.trim() === '') return rawFrontmatter;
+  if (isFileValue(skill, 'description')) return rawFrontmatter;
   if (nativeDescription === undefined || nativeDescription.trim() === prsDescription.trim()) {
     return rawFrontmatter;
   }
@@ -2305,6 +2310,16 @@ export async function resolveNativeSkills(
     }
 
     const skillObj = skillValue as Record<string, Value>;
+    const fillBound = boundNamesFill(skillObj);
+    const givenFrontmatter = skillObj['__rawFrontmatter'];
+    if (options?.deferParams !== true && typeof givenFrontmatter === 'string') {
+      // For a skill whose SKILL.md is not read again below
+      updatedProperties[skillName] = {
+        ...skillObj,
+        __rawFrontmatter: fillFrontmatter(givenFrontmatter, fillBound),
+      };
+      hasUpdates = true;
+    }
 
     // Try to find native SKILL.md
     const skillMdPath: string | null = isSkillsDir
@@ -2363,10 +2378,14 @@ export async function resolveNativeSkills(
         const deferred = options?.deferTemplates === true;
         const fill = (text: string): string => {
           if (waits) return '';
-          if (!parsed.params) return text;
+          if (!parsed.params) return fillBound(text);
           const how = { skill: skillName, deferred, composedIn: composed ? extendIn : undefined };
-          return interpolateSkillContent(text, parsed.params, skillArgs, how);
+          return fillBound(interpolateSkillContent(text, parsed.params, skillArgs, how));
         };
+        const fillText = waits ? (text: string): string => text : fill;
+        /** Whether the SKILL.md gives a value, because no .prs file does. */
+        const isOpen = (key: string): boolean =>
+          !Object.hasOwn(skillObj, key) || isFileValue(skillObj, key);
 
         // The composition checks these after it binds the arguments of its `@use`.
         recordTemplateParams(updatedSkill, composed, parsed, skillArgs);
@@ -2383,18 +2402,18 @@ export async function resolveNativeSkills(
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        if (parsed.description && !skillObj['description'] && !waits) {
+        const isOwnDescription = !skillObj['description'] || isFileValue(skillObj, 'description');
+        if (parsed.description && isOwnDescription && !waits) {
           updatedSkill['description'] = fill(parsed.description);
         }
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
           updatedSkill['params'] = parsed.params as unknown as Value;
         }
-        if (parsed.inputs !== undefined && !Object.hasOwn(skillObj, 'inputs')) {
-          updatedSkill['inputs'] = parsed.inputs as unknown as Value;
-        }
-        if (parsed.outputs !== undefined && !Object.hasOwn(skillObj, 'outputs')) {
-          updatedSkill['outputs'] = parsed.outputs as unknown as Value;
+        for (const key of FILLED_KEYS) {
+          if (parsed[key] !== undefined && isOpen(key)) {
+            updatedSkill[key] = fillTexts(parsed[key], fillText);
+          }
         }
         if (parsed.references !== undefined) {
           updatedSkill['references'] = parsed.references as unknown as Value;
@@ -2402,19 +2421,10 @@ export async function resolveNativeSkills(
         if (parsed.scripts !== undefined) {
           updatedSkill['scripts'] = parsed.scripts as unknown as Value;
         }
-        if (parsed.compatibility !== undefined && !Object.hasOwn(skillObj, 'compatibility')) {
-          updatedSkill['compatibility'] = parsed.compatibility;
-        }
-        if (parsed.metadata !== undefined && !Object.hasOwn(skillObj, 'metadata')) {
-          updatedSkill['metadata'] = parsed.metadata as unknown as Value;
-        }
-        if (parsed.allowedTools !== undefined && !Object.hasOwn(skillObj, 'allowedTools')) {
-          updatedSkill['allowedTools'] = parsed.allowedTools as unknown as Value;
-        }
 
         if (parsed.rawFrontmatter !== undefined) {
           updatedSkill['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
-            parsed.rawFrontmatter,
+            fillFrontmatter(parsed.rawFrontmatter, fillText),
             parsed.description,
             skillObj,
             skillName,
@@ -2424,8 +2434,8 @@ export async function resolveNativeSkills(
         }
 
         // Set license from SKILL.md frontmatter if present
-        if (parsed.license !== undefined && !skillObj['license']) {
-          updatedSkill['license'] = parsed.license;
+        if (parsed.license !== undefined && (!skillObj['license'] || isOpen('license'))) {
+          updatedSkill['license'] = fillText(parsed.license);
         }
         recordFileValues(updatedSkill, skillObj);
 
