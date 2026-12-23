@@ -166,6 +166,23 @@ describe('readImports', () => {
     }
   });
 
+  it('keeps a @use line after an unclosed fence in an indented source', () => {
+    const lines = [
+      '  @identity {',
+      `    ${Q3}`,
+      '  }',
+      '  @use ../v/real',
+      '  @context {',
+      '    a: "b"',
+      `    ${Q3}`,
+      '    T',
+      `    ${Q3}`,
+      '  }',
+    ];
+
+    expect(read(lines)).toMatchObject({ paths: ['../v/real'], valid: false });
+  });
+
   it('keeps a @use line between an unclosed fence and a block header', () => {
     const lines = ['@identity {', `  ${Q3}`, '@use ./real', '@context {', '  # c', `  ${Q3}`];
 
