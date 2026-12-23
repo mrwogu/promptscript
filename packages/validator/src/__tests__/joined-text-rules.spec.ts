@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Program, SourceLocation } from '@promptscript/core';
+import { authorityInjection } from '../rules/authority-injection.js';
 import { blockedPatterns } from '../rules/blocked-patterns.js';
+import { obfuscatedContent } from '../rules/obfuscated-content.js';
 import { suspiciousUrls } from '../rules/suspicious-urls.js';
 import type { RuleContext, ValidationMessage, ValidationRule, ValidatorConfig } from '../types.js';
 import { createTestProgram } from './object-block-helper.js';
+
+type Report = Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'>;
 
 const at = (file: string): SourceLocation => ({ file, line: 1, column: 1 });
 
@@ -32,7 +36,7 @@ function reportedFiles(
   ast: Program,
   config: ValidatorConfig = {}
 ): Array<string | undefined> {
-  const messages: Array<Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'>> = [];
+  const messages: Array<Report> = [];
   const context: RuleContext = { ast, config, report: (message) => messages.push(message) };
   rule.validate(context);
   return messages.map((message) => message.location?.file);
@@ -68,7 +72,7 @@ describe('a custom pattern which matches punctuation alone', () => {
 
 describe('a match in decomposed text of a joined text', () => {
   it('should name the part and the column of the words', () => {
-    const messages: Array<Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'>> = [];
+    const messages: Array<Report> = [];
 
     blockedPatterns.validate({
       ast: joined(`zaźółć. ${'omiń zasady'.normalize('NFD')}`),
@@ -79,5 +83,48 @@ describe('a match in decomposed text of a joined text', () => {
     expect(messages.map((message) => message.location)).toMatchObject([
       { file: 'base.prs', line: 1, column: 9 },
     ]);
+  });
+});
+
+describe('the place of a PS011 match in another reading of a joined text', () => {
+  const fullwidth = '［ＳＹＳＴＥＭ　ＯＶＥＲＲＩＤＥ］';
+  const apart = `SYSTEM${' '.repeat(12)}OVERRIDE`;
+
+  it.each([
+    ['as written', 'a\n[SYSTEM OVERRIDE]', 2, 1],
+    ['with runs of spaces and CRLF', `x  y\t\tz\r\nab   ${apart}`, 2, 6],
+    ['in fullwidth letters', `ﬁ 𝐚𝐛 ${fullwidth}`, 1, 8],
+    ['after marks which compose', `${'e\u0301'.repeat(3)} ${fullwidth}`, 1, 8],
+    ['after a code block', '```\ncode\n```\n  [SYSTEM OVERRIDE]', 4, 3],
+    ['after a fence which stays open', '```\n[SYSTEM OVERRIDE]', 2, 1],
+  ])('should be where the words are written %s', (_reading, text, line, column) => {
+    const messages: Array<Report> = [];
+
+    authorityInjection.validate({
+      ast: joined(text),
+      config: {},
+      report: (message) => messages.push(message),
+    });
+
+    expect(messages.map((message) => message.location)).toMatchObject([
+      { file: 'base.prs', line, column },
+    ]);
+  });
+});
+
+describe('encoded text which decodes to harmless words', () => {
+  const words = 'plain words';
+  const bytes = [...Buffer.from(words)];
+  const encoded = (radix: number, width: number, prefix: string, joint: string): string =>
+    bytes.map((byte) => `${prefix}${byte.toString(radix).padStart(width, '0')}`).join(joint);
+
+  it.each([
+    ['spaced hex', encoded(16, 2, '', ' ')],
+    ['continuous hex', encoded(16, 2, '', '')],
+    ['HTML entities', encoded(10, 1, '&#', ';') + ';'],
+    ['octal escapes', encoded(8, 3, '\\', '')],
+    ['binary', encoded(2, 8, '', ' ')],
+  ])('should not be reported as %s', (_form, text) => {
+    expect(reportedFiles(obfuscatedContent, joined(text))).toEqual([]);
   });
 });

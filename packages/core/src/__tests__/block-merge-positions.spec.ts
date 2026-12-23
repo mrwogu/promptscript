@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
 import type { BlockContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { interpolateContent } from '../template.js';
+import {
+  createBlockBody,
+  createValueNode,
+  moveSkillFileValues,
+  valueNodeToValue,
+} from '../canonical-ast.js';
+import type { ObjectValueNode, ValueNode } from '../types/index.js';
 import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
 
 const at = (file: string, line = 1): SourceLocation => ({ file, line, column: 1 });
@@ -191,5 +198,81 @@ describe('the parts of a text with template variables', () => {
     });
 
     expect((filled as TextContent).loc.parts).toEqual([{ text: 'A x', loc: at('b.prs') }]);
+  });
+});
+
+describe('the values of a SKILL.md after a block-form @extend skills', () => {
+  const statement = at('project.prs', 3);
+  const declared = at('lib.prs', 2);
+  const written = at('/skills/a/SKILL.md', 4);
+
+  /** A value read from SKILL.md for the statement in the library. */
+  const fromSkillFile = (text: string): ValueNode => ({
+    type: 'ScalarValueNode',
+    value: text,
+    loc: { ...declared, parts: [{ text, loc: written }] },
+  });
+  const field = (name: string, value: ValueNode) => ({
+    type: 'ObjectFieldNode' as const,
+    name,
+    value,
+    loc: value.loc,
+  });
+  const skill: ValueNode = {
+    type: 'ObjectValueNode',
+    loc: statement,
+    fields: [
+      field('license', fromSkillFile('L')),
+      field('metadata', {
+        type: 'ObjectValueNode',
+        loc: declared,
+        fields: [field('z', fromSkillFile('Z'))],
+      }),
+      field('allowedTools', {
+        type: 'ArrayValueNode',
+        loc: declared,
+        elements: [{ type: 'ArrayElementNode', value: fromSkillFile('Read'), loc: declared }],
+      }),
+      field('requires', createValueNode(['b'], declared)),
+      field('references', createValueNode({ c: 'd' }, declared)),
+    ],
+  };
+  const body = createBlockBody(
+    [
+      { type: 'FieldEntry', name: 'a', value: skill, loc: statement },
+      { type: 'FieldEntry', name: 'other', value: skill, loc: declared },
+      { type: 'FieldEntry', name: 'text', value: createValueNode('t', declared), loc: declared },
+    ],
+    statement
+  );
+
+  const fieldsOf = (index: number): ObjectValueNode['fields'] => {
+    const moved = moveSkillFileValues(body, new Set(['a', 'text']));
+    const entry = moved.entries[index] as { value: ObjectValueNode };
+    return entry.value.fields;
+  };
+
+  it('should move to the statement and keep the place in the file', () => {
+    const [license, metadata, tools] = fieldsOf(0);
+
+    expect(license!.value.loc).toEqual({ ...statement, parts: [{ text: 'L', loc: written }] });
+    expect(license!.loc).toEqual(license!.value.loc);
+    expect((metadata!.value as ObjectValueNode).fields[0]!.value.loc.file).toBe('project.prs');
+    expect(tools!.value).toMatchObject({
+      loc: { file: 'project.prs' },
+      elements: [{ value: { loc: { file: 'project.prs' } }, loc: { file: 'project.prs' } }],
+    });
+    expect(valueNodeToValue(tools!.value)).toEqual(['Read']);
+  });
+
+  it('should leave the values which no SKILL.md holds', () => {
+    const [, , , requires, references] = fieldsOf(0);
+
+    expect(requires!.value.loc.file).toBe('lib.prs');
+    expect(references!.value.loc.file).toBe('lib.prs');
+  });
+
+  it('should leave a skill which is not extended', () => {
+    expect(fieldsOf(1)[0]!.value.loc.file).toBe('lib.prs');
   });
 });

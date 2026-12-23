@@ -459,15 +459,14 @@ function render(text: string, form: TextForm): string {
   return collapse(form === AS_WRITTEN ? text : text.replace(form.cluster, form.piece));
 }
 
-/** The characters of a reading of `text`, each with where it comes from. */
+/**
+ * The characters of a reading of `text`, each with where it comes from. The
+ * cluster pattern of every form matches all of the text.
+ */
 function* readUnits(text: string, form: TextForm): Generator<[string, number]> {
-  let end = 0;
   for (const match of text.matchAll(form.cluster)) {
-    for (; end < match.index; end++) yield [text[end]!, end];
     for (const character of form.piece(match[0])) yield [character, match.index];
-    end = match.index + match[0].length;
   }
-  for (; end < text.length; end++) yield [text[end]!, end];
 }
 
 /**
