@@ -1,5 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
-import { trimBlankLines } from './code-fences.js';
+import { trimBlankLines, trimText } from './code-fences.js';
 import { BaseFormatter } from './base-formatter.js';
 import type { ConventionRenderer } from './convention-renderer.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
@@ -781,11 +781,11 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
       const strippedText = archMatch ? text.replace(archMatch, '') : text;
       // Dedent so trimmed first line does not leave later lines nested
-      const remainingText = strippedText.trim();
+      const remainingText = trimText(strippedText);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = this.normalizeMarkdownForPrettier(downgradedText).trim();
+        body = trimText(this.normalizeMarkdownForPrettier(downgradedText));
       }
     }
 

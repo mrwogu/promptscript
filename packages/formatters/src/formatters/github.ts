@@ -1,5 +1,5 @@
 import type { GithubVersion, Program, Value } from '@promptscript/core';
-import { trimBlankLines } from '../code-fences.js';
+import { trimBlankLines, trimText } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -1221,7 +1221,7 @@ export class GitHubFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);

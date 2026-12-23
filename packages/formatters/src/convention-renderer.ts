@@ -1,5 +1,6 @@
 import { listItem } from './list-item.js';
 import { escapeOutsideCode } from './code-spans.js';
+import { trimText } from './code-fences.js';
 import type {
   OutputConvention,
   PrettierMarkdownOptions,
@@ -113,7 +114,7 @@ export class ConventionRenderer {
       ? this.applyTemplate(renderer.end, { name: transformedName, level })
       : '';
 
-    let trimmedContent = content.trim();
+    let trimmedContent = trimText(content);
     if (!trimmedContent) {
       // Empty section - just opening and closing tags on same line or header only
       return end ? `${start}\n${end}` : start;

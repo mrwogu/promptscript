@@ -27,6 +27,7 @@ import {
   createIndentCleaner,
   trimBlankLines,
   trimOutsideCodeFences,
+  trimText,
 } from './code-fences.js';
 import {
   escapeOutsideCode,
@@ -168,9 +169,9 @@ export abstract class BaseFormatter implements Formatter {
   protected extractText(content: BlockContent): string {
     switch (content.type) {
       case 'TextContent':
-        return content.value.trim();
+        return trimText(content.value);
       case 'MixedContent':
-        return content.text?.value.trim() ?? '';
+        return trimText(content.text?.value ?? '');
       default:
         return '';
     }
@@ -185,7 +186,7 @@ export abstract class BaseFormatter implements Formatter {
     if (!standards) return '';
     const text = this.extractText(standards.content);
     const shifted = this.shiftHeadingsToMinLevel(text, headingLevel);
-    return this.normalizeMarkdownForPrettier(shifted).trim();
+    return trimText(this.normalizeMarkdownForPrettier(shifted));
   }
 
   /**
@@ -784,7 +785,7 @@ export abstract class BaseFormatter implements Formatter {
       remaining = after ? before + after : before.trimEnd();
     }
 
-    remaining = remaining.trim();
+    remaining = trimText(remaining);
     return remaining ? this.stripAllIndent(remaining) : null;
   }
 
