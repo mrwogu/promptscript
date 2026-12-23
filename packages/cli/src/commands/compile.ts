@@ -245,6 +245,8 @@ interface WriteResult {
   unchanged: string[];
   /** Dry run only: files in the way that compile would not overwrite */
   conflicts: string[];
+  /** Written over a file that PromptScript did not own */
+  forced: string[];
 }
 
 function describeLegacyFactoryMigration(plan: LegacyFactoryMigrationPlan): string {
@@ -470,6 +472,7 @@ async function writeOutputs(
     skipped: [],
     unchanged: [],
     conflicts: [],
+    forced: [],
   };
   let overwriteAll = false;
   const conflicts: string[] = [];
@@ -729,6 +732,7 @@ async function writeOutputs(
       if (await safeOverwrite(output, outputPath, existingContent, desiredContent)) {
         ConsoleOutput.success(outputPath);
         result.written.push(outputPath);
+        result.forced.push(outputPath);
       }
       continue;
     }
@@ -748,6 +752,7 @@ async function writeOutputs(
         if (await safeOverwrite(output, outputPath, existingContent, desiredContent)) {
           ConsoleOutput.success(outputPath);
           result.written.push(outputPath);
+          result.forced.push(outputPath);
         }
         break;
       case 'no':
@@ -759,6 +764,7 @@ async function writeOutputs(
         if (await safeOverwrite(output, outputPath, existingContent, desiredContent)) {
           ConsoleOutput.success(outputPath);
           result.written.push(outputPath);
+          result.forced.push(outputPath);
         }
         break;
     }
@@ -1307,6 +1313,7 @@ async function compileCommandWithResult(
           inline: skills.inline(),
           from: skills.from,
           written: new Set(writeResult.written),
+          forced: new Set(writeResult.forced),
         },
       });
       drift.push(...manifestResult.drift);

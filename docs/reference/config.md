@@ -1281,6 +1281,8 @@ directory into the universal directory, and no other source has the skill,
 Delete its directory if you do not need it. When a `.prs` file or a registry also
 has the skill, `prs compile` reports a conflict instead and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.
+The manifest records those files as `leftover` of that skill. While they are
+unchanged, they do not turn the new copy into a source.
 
 A skill that you wrote there by hand stays a source while no other source has the
 skill, with any marker mode: it gets no marker, and it is not removed when you
@@ -1290,7 +1292,8 @@ a skill of the same name in `.promptscript/skills` replaces your own skill,
 `prs compile` does not overwrite its files without `--force`.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
-`timestamp` markers the copy carries a marker and is removed with its source. A
+`timestamp` markers the copy carries a marker: the marked copy goes with its
+source. A
 file that an earlier release already marked counts as generated, so remove the
 marker to make it your own again. In a skill directory, a file that equals the
 output is listed in the manifest only when `prs compile` wrote it, or when it was
@@ -1309,7 +1312,13 @@ files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
 origin on the next compile. A skill that is only written in a `.prs` file stays on
 the old text. The same happens when the manifest was deleted and you then edit the
 skill: `--force` writes the old text back, because the copy is read as the source.
-In both cases, delete the directory of the skill in the universal skills directory
+When the manifest was deleted, or on a clone without it, `prs compile` can need
+`--force` once after an edit of a skill, also for a skill with its own `SKILL.md`
+in `.promptscript/skills` and for its files in `.claude/skills`. You need it once
+too when one registry inside the project replaces another and the old directory
+is gone.
+
+For a skill that stays on the old text, delete the directory of the skill in the universal skills directory
 once, for example `.agents/skills/my-skill`, and compile. Do this only for a
 directory that PromptScript generated. The first `prs compile --check` after an
 upgrade can report the manifest as out of date until one compile has written the
