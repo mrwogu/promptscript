@@ -75,6 +75,18 @@ export {
   type ParsedVersionedPath,
 } from './git-url-utils.js';
 
+export {
+  lockRepositoryUrl,
+  stripLockfileCredentials,
+  restoreLockfileCredentials,
+  hasLockfileCredentials,
+  sameRepositoryUrls,
+  repositoryKey,
+  findLockedDependency,
+  type LockLookupOptions,
+  type LockConflictHandler,
+} from './lock-credentials.js';
+
 // Git cache manager
 export {
   GitCacheManager,
