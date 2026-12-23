@@ -169,6 +169,34 @@ describe('@extend with a path into a property of a skill', () => {
     }
   });
 
+  it.each([
+    '@extend skills.new { description: "N" __layerTrace: { a: "x" } __own: "x" sealed: ["description"] }',
+    '@extend skills { new: { description: "N" __layerTrace: { a: "x" } __own: "x" sealed: ["description"] } }',
+  ])('takes no key of the resolver into a new skill: %s', async (statement) => {
+    const created = await resolve(statement);
+    const extended = await resolve(`${statement}\n@extend skills.new { license: "MIT" }`);
+
+    const skill = { description: 'N', sealed: ['description'] };
+    expect(blockEntry(created, 'skills', 'new')).toEqual(skill);
+    expect(blockEntry(extended, 'skills', 'new')).toEqual({
+      ...skill,
+      license: 'MIT',
+      __layerTrace: [expect.objectContaining({ property: 'license' })],
+    });
+  });
+
+  it('keeps the names of the author in a contract, by path and by name', async () => {
+    const field = '__layerTrace: { description: "F" }';
+    for (const property of ['inputs', 'outputs']) {
+      const byPath = await resolve(`@extend skills.s.${property} { ${field} }`);
+      const byName = await resolve(`@extend skills.s { ${property}: { ${field} } }`);
+
+      const contract = blockEntry(byPath, 'skills', 's')[property];
+      expect(contract).toHaveProperty('__layerTrace', { description: 'F' });
+      expect(contract).toEqual(blockEntry(byName, 'skills', 's')[property]);
+    }
+  });
+
   it('records nothing on an agent', async () => {
     const ast = await resolve(
       '@extend agents.a.metadata { z: "1" }\n@extend agents.a { model: "m" }'

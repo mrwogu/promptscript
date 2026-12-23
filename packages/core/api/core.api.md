@@ -53,6 +53,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
+
+// @internal
 export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
 
 // @internal
@@ -2900,13 +2903,13 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
-export function isNodeOfType<T extends ValueNodeType>(value: unknown, type: T): value is ValueNodes[T];
+export function isNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): value is ValueNodes[T];
 
 // @internal
 export function isOutputResourceKind(value: string): value is OutputResourceKind;
 
 // @internal
-export function isParserNode(value: unknown): value is ValueNodes[ValueNodeType];
+export function isParserNode(value: unknown): value is ValueNodes[keyof ValueNodes];
 
 // @public
 export function isPathTokenName(name: string): boolean;
@@ -4451,6 +4454,9 @@ export interface SkillDefinition {
     userInvocable?: boolean;
 }
 
+// @internal
+export function skillListItems(value: unknown): string[] | undefined;
+
 // @public
 export interface SkillPathConfig {
     // (undocumented)
@@ -5059,6 +5065,22 @@ export type Value = PrimitiveValue | Value[] | {
 // @public
 export type ValueNode = ScalarValueNode | TextValueNode | TemplateValueNode | TypeExpressionValueNode | ArrayValueNode | ObjectValueNode;
 
+// @internal
+export interface ValueNodes {
+    // (undocumented)
+    ArrayContent: ArrayContent;
+    // (undocumented)
+    MixedContent: MixedContent;
+    // (undocumented)
+    ObjectContent: ObjectContent;
+    // (undocumented)
+    TemplateExpression: TemplateExpression;
+    // (undocumented)
+    TextContent: TextContent;
+    // (undocumented)
+    TypeExpression: TypeExpression;
+}
+
 // @public (undocumented)
 export function valueNodeToValue(node: ValueNode): Value;
 
@@ -5072,6 +5094,15 @@ export interface ValueReplacement extends BaseNode {
 
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
+
+// @internal
+export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

@@ -42,7 +42,10 @@ export function normalizePath(path: string): string {
   const resolved: string[] = [];
   for (const part of parts) {
     if (part === '..') {
-      resolved.pop();
+      const last = resolved.at(-1);
+      // A step above the start stays, as it names another folder. The root has no folder above
+      if (last === undefined || last === '..') resolved.push(part);
+      else if (last !== '') resolved.pop();
     } else if (part !== '.') {
       resolved.push(part);
     }

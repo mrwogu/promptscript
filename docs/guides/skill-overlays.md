@@ -167,7 +167,7 @@ Use the `!` prefix to remove entries from a lower layer's append-strategy arrays
 
 ### Path Matching
 
-Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`.
+Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`. A path to a parent folder stays another file: `"!../foo.md"` does not match `"foo.md"`.
 
 ### Unmatched Negations
 

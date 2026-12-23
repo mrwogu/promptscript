@@ -9,8 +9,12 @@ import type {
 } from '../types/index.js';
 import { isSourceLocation } from './source-location.js';
 
-/** The nodes which the parser puts between the values of an author. */
-interface ValueNodes {
+/**
+ * The nodes which the parser puts between the values of an author.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export interface ValueNodes {
   TextContent: TextContent;
   ObjectContent: ObjectContent;
   ArrayContent: ArrayContent;
@@ -19,15 +23,13 @@ interface ValueNodes {
   TypeExpression: TypeExpression;
 }
 
-type ValueNodeType = keyof ValueNodes;
-
 const isMap = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): boolean => typeof value === 'string';
 
 /** The field which each node always has, and what it holds. */
 const NODE_FIELDS: ReadonlyMap<unknown, readonly [string, (value: unknown) => boolean]> = new Map<
-  ValueNodeType,
+  keyof ValueNodes,
   readonly [string, (value: unknown) => boolean]
 >([
   ['TextContent', ['value', isText]],
@@ -45,7 +47,7 @@ const NODE_FIELDS: ReadonlyMap<unknown, readonly [string, (value: unknown) => bo
  *
  * @internal Shared by the packages, not part of the API.
  */
-export function isParserNode(value: unknown): value is ValueNodes[ValueNodeType] {
+export function isParserNode(value: unknown): value is ValueNodes[keyof ValueNodes] {
   if (typeof value !== 'object' || value === null) return false;
   const node = value as Record<string, unknown>;
   const field = NODE_FIELDS.get(node['type']);
@@ -57,7 +59,7 @@ export function isParserNode(value: unknown): value is ValueNodes[ValueNodeType]
  *
  * @internal Shared by the packages, not part of the API.
  */
-export function isNodeOfType<T extends ValueNodeType>(
+export function isNodeOfType<T extends keyof ValueNodes>(
   value: unknown,
   type: T
 ): value is ValueNodes[T] {
