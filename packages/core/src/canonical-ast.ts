@@ -447,7 +447,8 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
 }
 
 /** The canonical form of mixed content. A map of the author has no position as a field. */
-function isMixedContentNode(node: ObjectValueNode): boolean {
+/** @internal Used by `@override`. */
+export function isMixedContentNode(node: ObjectValueNode): boolean {
   const field = (name: string): ValueNode | undefined =>
     node.fields.find((candidate) => candidate.name === name)?.value;
   const type = field('type');
@@ -1276,7 +1277,11 @@ function mergeValueNodeAtPath(
   value: Value,
   original?: ValueNode
 ): ValueNode {
-  const current = path[0];
+  // The fields of a value with a text are below `properties`
+  const isMixedField =
+    path[0] && isNodeOfType(value, 'MixedContent') && Object.hasOwn(value.properties, path[0]);
+  const steps = isMixedField ? ['properties', ...path] : path;
+  const current = steps[0];
   if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
     const wrapProperties = (node: ObjectValueNode): ObjectValueNode => ({
       type: 'ObjectValueNode',
@@ -1335,7 +1340,7 @@ function mergeValueNodeAtPath(
   const nextValue = mergeValueNodeAtPath(
     targetNode,
     incoming,
-    path.slice(1),
+    steps.slice(1),
     targetValue,
     originalTarget?.value
   );

@@ -1806,6 +1806,36 @@ Modify inherited or existing blocks:
 }
 ```
 
+### Extending a Text Value
+
+Fields written into a text value stay next to the text:
+
+```promptscript
+@standards {
+  naming: """
+    Use clear names.
+  """
+}
+
+@extend standards.naming { cases: { files: "kebab-case" } }
+@extend standards.naming.cases { folders: "kebab-case" }
+@extend standards.naming.text { """Avoid abbreviations.""" }
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344EU8ManFlQKteVlIIVnUUkFjW2uCAVTg7RlgKutJ4Cji2vMLWYqIOT1ky8QqqinqSRvVeYB0MHrgwzchYXfCQAGsYACMMc4BaRm2YCN58p6nCGZlSjHLKuGWGpoodx2GxUzCgUloLTOlxuQIeIBevmmnA+80WvxWawoHDeILGIAAggA3ZgQGRXc7UGBEiDYCBsX74p4gfIAXQYnCw1Ec+CIpHIMCotBADCJMFo9NY+FSLKAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+In a path, the names after such a value are its fields. `text` is the text itself, unless a field
+has this name. `@extend` appends to the text and `@override` replaces it. Writing fields to `text`
+is an error.
+
+The `content`, `description` and `prompt` of an entry in `@agents`, `@skills`, `@shortcuts` and
+`@guards` hold only text, so fields written into them are an error. In other values of a skill, an
+object replaces a text, unless the object is empty.
+
 ### Replacing Regular Block Fields
 
 Syntax `1.3.0` adds explicit replacement for regular block fields. Add `!` after a field name

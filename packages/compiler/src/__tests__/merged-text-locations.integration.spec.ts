@@ -40,13 +40,34 @@ describe('fields written into a text which also has fields', () => {
     expect(hits).toEqual([['project.prs', 3]]);
   });
 
-  it('should refuse something that is not text as the value', async () => {
-    const { messages } = await compile({
-      'base.prs': base,
+  it('should take a map of a child for the whole value', async () => {
+    const { hits, messages } = await compile({
+      'base.prs': file(`@standards { a: """${PHRASE}""" }`, '@extend standards.a { k: "x" }'),
       'project.prs': file('@inherit ./base', '@standards { a: { value: 5 } }'),
     });
 
-    expect(messages).toContain('The value of a text can only be replaced with text');
+    expect(messages).toBe('');
+    expect(hits).toEqual([]);
+  });
+
+  it.each([
+    [`@extend standards.a { m: "${PHRASE}" }`, 't', 4],
+    [`@extend standards.a.k { """${PHRASE}""" }`, 't', 4],
+    [`@extend standards.a.text { """${PHRASE}""" }`, 't', 4],
+    [`@override standards.a.k { "${PHRASE}" }`, 't', 4],
+    [`@override standards.a.text { "${PHRASE}" }`, 't', 4],
+    ['@extend standards.a { m: "1" }', PHRASE, 2],
+    ['@override standards.a.k { "1" }', PHRASE, 2],
+  ])('should report the line where the words are written: %s', async (write, text, line) => {
+    const { hits } = await compile({
+      'project.prs': file(
+        `@standards { a: """${text}""" }`,
+        '@extend standards.a { k: "x" }',
+        write
+      ),
+    });
+
+    expect(hits).toEqual([['project.prs', line]]);
   });
 });
 

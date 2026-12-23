@@ -16,7 +16,9 @@ import {
   CircularDependencyError,
   deepMerge,
   mergeSkillField,
-  mergeSkillFields,
+  mergeExtendFields,
+  stepIntoValue,
+  assertEntryTexts,
   uniqueConcat,
   appendSkillList,
   warnAboutLostExamples,
@@ -32,9 +34,7 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
-  isFixedNodeField,
   appendText,
-  repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
   bindParams,
@@ -1291,6 +1291,7 @@ export class BrowserResolver {
     }
 
     const merged = this.mergeExtension(target, deepPath, ext, replacementKeys, skillContext);
+    assertEntryTexts(target.name, target.content, merged.content, ext.loc);
 
     return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
   }
@@ -1563,37 +1564,33 @@ export class BrowserResolver {
     }
 
     const currentKey = path[0]!;
+    // In a skill an object replaces a text, as in the object form
+    const onText = skillContext ? 'replace-text' : 'keep-text';
+    const step = stepIntoValue(value, currentKey, extContent.loc, onText);
     // The position of a parsed node is not a path an author can target.
-    if (isFixedNodeField(value, currentKey)) return value;
+    if (!step) return value;
 
     const rest = path.slice(1);
-    const obj = value as Record<string, Value>;
-    const existing = obj[currentKey];
-
-    if (rest.length === 0) {
-      const merged =
-        skillContext && extContent.type === 'ObjectContent' && isSkillRecordCandidate(existing)
-          ? mergeSkillFields(existing, extContent.properties, extContent.loc)
-          : this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
-      return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
+    const { existing } = step;
+    if (rest.length > 0) {
+      return step.write(
+        existing === undefined
+          ? this.buildPathValue(rest, extContent)
+          : this.mergeAtPathValue(existing, rest, extContent, replacementKeys, skillContext)
+      );
     }
-
-    if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-      const next = {
-        ...obj,
-        [currentKey]: this.mergeAtPathValue(
-          existing as Value,
-          rest,
-          extContent,
-          replacementKeys,
-          skillContext
-        ),
-      };
-      return repositionNode(obj, next, extContent.loc);
+    if (skillContext && extContent.type === 'ObjectContent') {
+      return step.write(this.mergeIntoSkillValue(existing, extContent));
     }
+    return step.write(this.mergeExtendValue(existing, extContent, replacementKeys));
+  }
 
-    const built = { ...obj, [currentKey]: this.buildPathValue(rest, extContent) };
-    return repositionNode(obj, built, extContent.loc);
+  /** Merge an object into a value below a skill. Its keys are names of the author. */
+  private mergeIntoSkillValue(existing: Value | undefined, ext: ObjectContent): Value {
+    const merged = mergeSkillField(existing, ext.properties, ext.loc) ?? this.extractValue(ext);
+    if (!isNodeOfType(existing, 'MixedContent')) return merged;
+    const auxiliary = this.mergeAuxiliaryContent(existing, ext);
+    return { ...(merged as Record<string, Value>), ...auxiliary } as unknown as Value;
   }
 
   /**
@@ -1667,7 +1664,7 @@ export class BrowserResolver {
     if (existingMixed && extContent.type === 'ObjectContent') {
       return {
         ...(deepClone(existingMixed) as unknown as MixedContent),
-        properties: this.mergeRegularProperties(
+        properties: mergeExtendFields(
           existingMixed.properties,
           extContent.properties,
           replacementKeys,
@@ -1693,7 +1690,7 @@ export class BrowserResolver {
       !Array.isArray(existing) &&
       extContent.type === 'ObjectContent'
     ) {
-      return this.mergeRegularProperties(
+      return mergeExtendFields(
         existing as Record<string, Value>,
         extContent.properties,
         replacementKeys,
@@ -1707,21 +1704,20 @@ export class BrowserResolver {
       !Array.isArray(existing) &&
       extContent.type === 'MixedContent'
     ) {
-      const targetProperties = existingMixed
-        ? existingMixed.properties
-        : (existing as Record<string, Value>);
-      const properties = this.mergeRegularProperties(
+      const isText = isTextContent(existing);
+      const targetProperties =
+        existingMixed?.properties ?? (isText ? {} : (existing as Record<string, Value>));
+      const targetText = existingMixed?.text ?? (isText ? existing : undefined);
+      const text = extContent.text ? appendText(targetText, extContent.text) : targetText;
+      const properties = mergeExtendFields(
         targetProperties,
         extContent.properties,
         replacementKeys,
         extContent.loc
       );
-      if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
+      if (!existingMixed && !text && !extContent.listItems && !extContent.inlineUses) {
         return properties;
       }
-      const text = extContent.text
-        ? appendText(existingMixed?.text, extContent.text)
-        : existingMixed?.text;
       return {
         ...deepClone(extContent),
         ...(text ? { text } : {}),
@@ -1807,32 +1803,6 @@ export class BrowserResolver {
   }
 
   /**
-   * Merge regular block properties, replacing fields explicitly marked with !.
-   */
-  private mergeRegularProperties(
-    target: Record<string, Value>,
-    ext: Record<string, Value>,
-    replacementKeys: ReadonlySet<string>,
-    source: SourceLocation
-  ): Record<string, Value> {
-    // A replaced field does not merge with the old value. It keeps its place.
-    const base = { ...target };
-    for (const key of replacementKeys) {
-      if (Object.hasOwn(ext, key) && Object.hasOwn(base, key) && !isFixedNodeField(target, key)) {
-        base[key] = null;
-      }
-    }
-    const merged = deepMerge(base, ext, { childLoc: source });
-    for (const key of replacementKeys) {
-      if (isFixedNodeField(target, key)) continue;
-      if (Object.prototype.hasOwnProperty.call(ext, key)) {
-        merged[key] = deepClone(ext[key]!);
-      }
-    }
-    return repositionNode(target, merged, source);
-  }
-
-  /**
    * Merge two BlockContent objects for extensions.
    */
   private mergeAuxiliaryContent(
@@ -1865,7 +1835,7 @@ export class BrowserResolver {
         case 'ObjectContent':
           return {
             ...ext,
-            properties: this.mergeRegularProperties(
+            properties: mergeExtendFields(
               (target as ObjectContent).properties,
               ext.properties,
               replacementKeys,
@@ -1884,7 +1854,7 @@ export class BrowserResolver {
           return {
             ...ext,
             text: mergedText,
-            properties: this.mergeRegularProperties(
+            properties: mergeExtendFields(
               targetMixed.properties,
               ext.properties,
               replacementKeys,
@@ -1939,12 +1909,7 @@ export class BrowserResolver {
       const mixed = target as MixedContent;
       return {
         ...mixed,
-        properties: this.mergeRegularProperties(
-          mixed.properties,
-          ext.properties,
-          replacementKeys,
-          ext.loc
-        ),
+        properties: mergeExtendFields(mixed.properties, ext.properties, replacementKeys, ext.loc),
         ...this.mergeAuxiliaryContent(mixed, ext),
       };
     }
@@ -1952,12 +1917,7 @@ export class BrowserResolver {
     if (target.type === 'ObjectContent' && ext.type === 'MixedContent') {
       return {
         ...ext,
-        properties: this.mergeRegularProperties(
-          target.properties,
-          ext.properties,
-          replacementKeys,
-          ext.loc
-        ),
+        properties: mergeExtendFields(target.properties, ext.properties, replacementKeys, ext.loc),
         ...this.mergeAuxiliaryContent(target, ext),
       };
     }

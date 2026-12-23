@@ -31,6 +31,7 @@ export * from './canonical-ast.js';
 export * from './provenance.js';
 export * from './skill-references.js';
 export * from './skill-extend.js';
+export * from './value-fields.js';
 export * from './provenance-files.js';
 export * from './block-merge.js';
 export * from './block-shapes.js';

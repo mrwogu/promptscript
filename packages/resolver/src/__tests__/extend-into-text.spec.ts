@@ -1,0 +1,181 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { blockBodyToContent, isNodeOfType, type Value } from '@promptscript/core';
+import { Resolver } from '../resolver.js';
+
+const BASE = `@standards { a: { x: """OLD""" y: { } } }
+@extend standards.a.y { """TEXT""" z: { q: "1" } }`;
+const SKILL = `@skills { s: {
+  description: "d"
+  content: """BODY"""
+  note: """N"""
+  custom: { a: "1" }
+  metadata: { nest: { deep: { description: """D""" } } }
+  inputs: { log: { description: """L""" } }
+} }
+@extend skills.s.custom { """T""" b: "2" }`;
+
+/** A text as a string, and a value with a text and fields as its fields with the text in `$`. */
+function plain(value: Value): unknown {
+  if (Array.isArray(value)) return value.map(plain);
+  if (typeof value !== 'object' || value === null) return value;
+  if (isNodeOfType(value, 'TextContent')) return value.value.trim();
+  if (isNodeOfType(value, 'ObjectContent')) return plain(value.properties);
+  if (isNodeOfType(value, 'MixedContent')) {
+    const fields = plain(value.properties) as object;
+    return { ...(value.text ? { $: value.text.value.trim() } : {}), ...fields };
+  }
+  const authored = Object.entries(value).filter(([name]) => !name.startsWith('__'));
+  return Object.fromEntries(authored.map(([name, field]) => [name, plain(field)]));
+}
+
+describe('@extend into a text', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'prs-extend-text-'));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  async function write(name: string, source: string): Promise<string> {
+    const file = join(root, name);
+    writeFileSync(file, `@meta { id: "t" syntax: "1.6.0" }\n${source}\n`);
+    return file;
+  }
+
+  /** The value at a path, which has to be the same in the canonical tree. */
+  async function resolve(source: string, path: string): Promise<unknown> {
+    const file = await write('project.prs', source);
+    const { ast, errors } = await new Resolver({
+      registryPath: root,
+      projectRoot: root,
+    }).resolve(file);
+    expect(errors).toEqual([]);
+    const [name, ...keys] = path.split('.');
+    const block = ast!.blocks.find((candidate) => candidate.name === name)!;
+    const [value, canonical] = [block.content, blockBodyToContent(block.canonicalBody!)].map(
+      (content) =>
+        keys.reduce<unknown>(
+          (fields, key) => (fields as Record<string, unknown>)[key],
+          plain(content as unknown as Value)
+        )
+    );
+    expect(canonical).toEqual(value);
+    return value;
+  }
+
+  const failure = (source: string): Promise<string> =>
+    write('project.prs', source)
+      .then((file) => new Resolver({ registryPath: root, projectRoot: root }).resolve(file))
+      .then(
+        ({ errors }) => errors.map(({ message }) => message).join(),
+        (error: unknown) => String(error)
+      );
+
+  it.each([
+    ['standards.a.x { m: "1" }', { $: 'OLD', m: '1' }],
+    ['standards.a { x: { m: "1" } }', { $: 'OLD', m: '1' }],
+    ['standards.a.x { m!: "1" }', { $: 'OLD', m: '1' }],
+    ['standards.a.x { value: "NEW" m: "1" }', { $: 'NEW', m: '1' }],
+    ['standards.a.x.m { b: "1" }', { $: 'OLD', m: { b: '1' } }],
+    ['standards.a.x.m.b { """1""" }', { $: 'OLD', m: { b: '1' } }],
+    ['standards.a.x { """ADDED""" m: "1" }', { $: 'OLD\n\nADDED', m: '1' }],
+    ['standards.a.x.text { """ADDED""" }', 'OLD\n\nADDED'],
+    ['standards.a.x.text { }', 'OLD'],
+    ['standards.a.x { }', 'OLD'],
+    ['standards.a.x.type { """other""" }', 'OLD'],
+    ['standards.a { x: { } }', 'OLD'],
+  ])('should keep the text and add the fields of @extend %s', async (extend, expected) => {
+    expect(await resolve(`${BASE}\n@extend ${extend}`, 'standards.a.x')).toEqual(expected);
+  });
+
+  it.each([
+    ['@extend standards.a.y.z { m: "1" }', { $: 'TEXT', z: { q: '1', m: '1' } }],
+    ['@extend standards.a.y.z.q { """2""" }', { $: 'TEXT', z: { q: '2' } }],
+    ['@extend standards.a.y.n { m: "1" }', { $: 'TEXT', z: { q: '1' }, n: { m: '1' } }],
+    ['@extend standards.a { y: { z: { m: "1" } } }', { $: 'TEXT', z: { q: '1', m: '1' } }],
+    ['@extend standards.a { y: """MORE""" }', { $: 'TEXT\n\nMORE', z: { q: '1' } }],
+    ['@extend standards.a.y.text { """MORE""" }', { $: 'TEXT\n\nMORE', z: { q: '1' } }],
+    ['@override standards.a.y.z { "2" }', { $: 'TEXT', z: '2' }],
+    ['@override standards.a.y.z.q { "2" }', { $: 'TEXT', z: { q: '2' } }],
+    ['@override standards.a.y.text { "NEW" }', { $: 'NEW', z: { q: '1' } }],
+    ['@override standards.a.y.text { """NEW""" }', { $: 'NEW', z: { q: '1' } }],
+    [
+      '@extend standards.a.y { text: "own" }\n@override standards.a.y.text { "NEW" }',
+      { $: 'TEXT', z: { q: '1' }, text: 'NEW' },
+    ],
+  ])('should reach the fields and the text of a value with both: %s', async (write, expected) => {
+    expect(await resolve(`${BASE}\n${write}`, 'standards.a.y')).toEqual(expected);
+  });
+
+  it.each([
+    ['@extend standards.a.x.text { m: "1" }', 'can only be written with text'],
+    ['@extend standards.a.y.text { m: "1" }', 'can only be written with text'],
+    ['@extend standards.a.y.text.m { """1""" }', 'can only be written with text'],
+    ['@override standards.a.y.text { m: "1" }', 'can only be written with text'],
+    ['@override standards.a.x.m { "1" }', 'does not exist at segment "m"'],
+    ['@override standards.a.y.m { "1" }', 'does not exist at segment "m"'],
+    ['@extend standards.a.x { __proto__: "1" }', 'is reserved'],
+  ])('should refuse a write which can not be done: %s', async (write, message) => {
+    expect(await failure(`${BASE}\n${write}`)).toContain(message);
+  });
+
+  it.each([
+    ['agents.r.content { m: "1" }', 'The content of "r" in @agents can only be text'],
+    ['agents.r.description.m { """1""" }', 'The description of "r" in @agents can only be text'],
+    ['agents { r: { content: { m: "1" } } }', 'The content of "r" in @agents can only be text'],
+    ['skills.s.content { m: "1" }', 'The content of "s" in @skills can only be text'],
+    ['skills.s { content: { m: "1" } }', 'The content of "s" in @skills can only be text'],
+  ])('should refuse fields in the text of an entry: %s', async (extend, message) => {
+    const agents = '@agents { r: { description: "d" content: """BODY""" } }';
+    expect(await failure(`${agents}\n${SKILL}\n@extend ${extend}`)).toContain(message);
+  });
+
+  it.each([
+    ['metadata.nest.deep.description', 'metadata.nest.deep { description:', '}'],
+    ['metadata.nest.deep.description', 'metadata { nest: { deep: { description:', '} } }'],
+    ['inputs.log.description', 'inputs.log { description:', '}'],
+    ['note', 'metadata { } @extend skills.s { note:', '}'],
+  ])('should replace the text %s of a skill with an object', async (path, open, close) => {
+    const expected = { a: 'b' };
+    const byName = `@extend skills.s.${open} { a: "b" } ${close}`;
+    const byPath = `@extend skills.s.${path} { a: "b" }`;
+
+    for (const extend of [byName, byPath, `@extend skills.s.${path}.a { """b""" }`]) {
+      expect(await resolve(`${SKILL}\n${extend}`, `skills.s.${path}`)).toEqual(expected);
+    }
+  });
+
+  it.each([
+    'skills.s.metadata.nest.deep { description: { } }',
+    'skills.s.metadata.nest.deep.description { }',
+    'skills.s.metadata { nest: { deep: { description: { } } } }',
+  ])('should not erase a text with an empty object: %s', async (extend) => {
+    const path = 'skills.s.metadata.nest.deep.description';
+    expect(await resolve(`${SKILL}\n@extend ${extend}`, path)).toBe('D');
+  });
+
+  it('should not erase another text of a skill with an empty object', async () => {
+    for (const extend of ['skills.s { note: { } }', 'skills.s.note { }']) {
+      expect(await resolve(`${SKILL}\n@extend ${extend}`, 'skills.s.note')).toBe('N');
+    }
+  });
+
+  it.each(['skills.s.custom { constructor: "c" }', 'skills.s { custom: { constructor: "c" } }'])(
+    'should take the field constructor next to a text: %s',
+    async (extend) => {
+      const custom = await resolve(`${SKILL}\n@extend ${extend}`, 'skills.s.custom');
+      expect(custom).toEqual({ $: 'T', a: '1', b: '2', constructor: 'c' });
+    }
+  );
+
+  it('should replace a text with fields like any text when a child writes the value', async () => {
+    await write('base.prs', '@standards { a: """OLD""" }\n@extend standards.a { k: "x" }');
+    const source = '@inherit ./base\n@standards { a: { m: "1" } }';
+    expect(await resolve(source, 'standards.a')).toEqual({ m: '1' });
+  });
+});

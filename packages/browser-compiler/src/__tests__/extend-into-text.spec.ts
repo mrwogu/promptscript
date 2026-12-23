@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { isNodeOfType, type Value } from '@promptscript/core';
+import { BrowserResolver } from '../resolver.js';
+import { VirtualFileSystem } from '../virtual-fs.js';
+
+const SOURCE = `@meta { id: "t" syntax: "1.6.0" }
+@agents { r: { description: "d" content: """BODY""" } }
+@standards { a: { x: """OLD""" y: { } } }
+@extend standards.a.y { """TEXT""" z: { q: "1" } }
+@skills { s: { description: "d" note: """N""" metadata: { nest: { deep: """D""" } } custom: { a: "1" } } }
+@extend skills.s.custom { """T""" b: "2" }
+`;
+
+async function resolve(statement: string): Promise<Record<string, Value>> {
+  const fs = new VirtualFileSystem({ 'project.prs': `${SOURCE}${statement}\n` });
+  const { ast, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+  if (errors.length > 0) throw errors[0];
+  const [a, s] = ['standards', 'skills'].map((name) => {
+    const content = ast?.blocks.find((block) => block.name === name)?.content;
+    return Object.values((content as unknown as { properties: Record<string, Value> }).properties);
+  });
+  return { ...(a![0] as Record<string, Value>), ...(s![0] as Record<string, Value>) };
+}
+
+/** The text and the fields of a value with both. */
+function parts(value: Value | undefined): [string | undefined, unknown] {
+  if (!isNodeOfType(value, 'MixedContent')) throw new Error('expected a text with fields');
+  return [value.text?.value, value.properties];
+}
+
+describe('BrowserResolver: @extend into a text', () => {
+  it('should add fields next to a text', async () => {
+    const add = async (statement: string): Promise<unknown> =>
+      parts((await resolve(`@extend ${statement}`))['x']);
+
+    expect(await add('standards.a.x { m: "1" }')).toEqual(['OLD', { m: '1' }]);
+    expect(await add('standards.a.x.m.b { c: "1" }')).toEqual(['OLD', { m: { b: { c: '1' } } }]);
+    expect(await add('standards.a.x { """NEW""" m: "1" }')).toEqual(['OLD\n\nNEW', { m: '1' }]);
+  });
+
+  it('should not write the type of a text', async () => {
+    const { x } = await resolve('@extend standards.a.x.type { """other""" }');
+    expect(x).toMatchObject({ type: 'TextContent', value: 'OLD' });
+  });
+
+  it('should reach the fields and the text of a value with both', async () => {
+    const after = async (statement: string): Promise<unknown> =>
+      parts((await resolve(statement))['y']);
+
+    const z = { q: '1' };
+    const field = await after('@extend standards.a.y.z { m: "1" }');
+    expect(field).toEqual(['TEXT', { z: { q: '1', m: '1' } }]);
+    expect(await after('@extend standards.a.y.text { """B""" }')).toEqual(['TEXT\n\nB', { z }]);
+    expect(await after('@override standards.a.y.text { "B" }')).toEqual(['B', { z }]);
+  });
+
+  it('should refuse fields where only a text can be', async () => {
+    const step = resolve('@extend standards.a.y.text { m: "1" }');
+    await expect(step).rejects.toThrow('can only be written with text');
+    const body = resolve('@extend agents.r.content { m: "1" }');
+    await expect(body).rejects.toThrow('The content of "r" in @agents can only be text');
+  });
+
+  it('should merge below a skill the same by path and by name', async () => {
+    const pairs = [
+      ['skills.s.note { a: "b" }', 'skills.s { note: { a: "b" } }'],
+      ['skills.s.note { }', 'skills.s { note: { } }'],
+      [
+        'skills.s.metadata.nest.deep { a: "b" }',
+        'skills.s.metadata { nest: { deep: { a: "b" } } }',
+      ],
+      ['skills.s.custom { constructor: "c" }', 'skills.s { custom: { constructor: "c" } }'],
+    ];
+    const results = [];
+    for (const [byPath, byName] of pairs) {
+      const { note, metadata, custom } = await resolve(`@extend ${byPath}`);
+      expect(await resolve(`@extend ${byName}`)).toMatchObject({ note, metadata, custom });
+      results.push({ note, metadata, custom });
+    }
+
+    expect(results[0]!.note).toEqual({ a: 'b' });
+    expect(results[1]!.note).toMatchObject({ value: 'N' });
+    expect(results[2]!.metadata).toEqual({ nest: { deep: { a: 'b' } } });
+    expect(parts(results[3]!.custom)).toEqual(['T', { a: '1', b: '2', constructor: 'c' }]);
+  });
+});

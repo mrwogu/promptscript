@@ -23,7 +23,8 @@ function objectFields(value: unknown): Record<string, unknown> | undefined {
 
 /**
  * Merge an object into a field of a skill. An object gets the fields, and a value with a text and
- * fields gets them next to its own. Nothing else has fields.
+ * fields gets them next to its own. Nothing else has fields, and an object without fields writes
+ * nothing there.
  *
  * @returns undefined when the value of the extension replaces the one of the base
  * @internal Shared by the resolvers.
@@ -36,14 +37,16 @@ export function mergeSkillField(
   const fields = objectFields(ext) as Record<string, Value> | undefined;
   if (!isRecord(base) || !fields) return undefined;
   if (!isParserNode(base)) return mergeSkillFields(base, fields, loc);
-  if (!isNodeOfType(base, 'MixedContent') && !isNodeOfType(base, 'ObjectContent')) return undefined;
+  if (!isNodeOfType(base, 'MixedContent') && !isNodeOfType(base, 'ObjectContent')) {
+    return Object.keys(fields).length === 0 ? deepClone(base as unknown as Value) : undefined;
+  }
   const properties = mergeSkillFields(base.properties, fields, loc);
   return { ...deepClone(base), properties } as unknown as Value;
 }
 
 /**
  * Merge the fields of an object in a skill, such as `metadata` or a field of `inputs`. An object
- * replaces a text, since a text has no fields.
+ * replaces a text at each depth, since a text has no fields.
  *
  * @internal Shared by the resolvers.
  */
@@ -52,15 +55,15 @@ export function mergeSkillFields(
   ext: Record<string, Value>,
   loc: SourceLocation
 ): Record<string, Value> {
-  const isOverNode = (name: string): boolean => {
+  const isObjectOverFields = (name: string): boolean => {
     const field = Object.hasOwn(base, name) ? base[name] : undefined;
-    return isRecord(field) && isParserNode(field) && objectFields(ext[name]) !== undefined;
+    return isRecord(field) && !listElements(field) && objectFields(ext[name]) !== undefined;
   };
-  const overNodes = Object.keys(ext).filter(isOverNode);
+  const objects = Object.keys(ext).filter(isObjectOverFields);
   // The merge takes a null in the base for no value, so the place of the field stays
-  const kept = { ...base, ...Object.fromEntries(overNodes.map((name) => [name, null])) };
+  const kept = { ...base, ...Object.fromEntries(objects.map((name) => [name, null])) };
   const merged = mergeNamedFields(kept, deepClone(ext), loc);
-  for (const name of overNodes) {
+  for (const name of objects) {
     const value = mergeSkillField(base[name], ext[name]!, loc);
     if (value !== undefined) merged[name] = value;
   }
