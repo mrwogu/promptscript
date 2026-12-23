@@ -250,19 +250,23 @@ function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
 }
 
 /**
- * Sets how many levels the headings of each section go up, so that the section before it does not take
- * it in. Only the title of the same file may hold a deeper section.
+ * Sets how many levels the headings of each section go up, so that the section before it does not
+ * take it in. Only the title of the same file may stand above a section.
  */
 function withRaise(paragraphs: Paragraph[]): (Paragraph & { raise: number })[] {
-  let before: { section: SourcedSection; level: number } | undefined;
+  let before: { root: Heading; level: number } | undefined;
+  let title: SourcedSection | undefined;
   let raise = 0;
   return paragraphs.map((paragraph) => {
     const { section, path } = paragraph;
-    const level = path[0]?.level;
-    if (level === undefined || section === before?.section) return { ...paragraph, raise };
-    const inTitle = before?.section.isTitle && before.section.path === section.path;
-    raise = before && !inTitle ? Math.max(level - before.level, 0) : 0;
-    before = { section, level: level - raise };
+    const root = path[0];
+    if (!root || root === before?.root) return { ...paragraph, raise };
+    const inTitle = title !== undefined && title.path === section.path;
+    const limit = title && !inTitle ? 1 : (before?.level ?? root.level);
+    const afterTitle = inTitle && before?.root.line === title?.headingLine;
+    raise = afterTitle ? 0 : Math.max(root.level - limit, 0);
+    before = { root, level: root.level - raise };
+    if (section.isTitle) title = section;
     return { ...paragraph, raise };
   });
 }

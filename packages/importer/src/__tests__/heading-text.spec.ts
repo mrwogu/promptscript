@@ -419,6 +419,26 @@ describe('heading text', () => {
       expect(context(result)).toContain('Use tabs.\n# API');
     });
 
+    it('raises a section out of the title of another file', async () => {
+      const rule = '---\nalwaysApply: true\n---\n\n';
+      const { result } = await importSources({
+        '.cursor/rules/never.mdc': `${rule}# Never do this\n\n## Git\n\n- Force push\n`,
+        '.cursor/rules/style.mdc': `${rule}## Style\n\n- Use tabs\n`,
+      });
+
+      expect(context(result)).toContain('- Force push\n# Style\n- Use tabs');
+    });
+
+    it('keeps the heading of a section that follows a deeper one under a title', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '# CLAUDE.md\n\nGuide one.\n\n# Rules\n\nRule text.\n',
+        'AGENTS.md':
+          '# AGENTS.md\n\nGuide two.\n\n### Deep\n\nDeep text.\n\n## Upper\n\nUpper text.\n\n# Other\n\nOther text.\n',
+      });
+
+      expect(context(result)).toMatch(/\n#+ Upper\nUpper text\./);
+    });
+
     it('keeps the level of a section under the title of its own file', async () => {
       const { result } = await importSources({
         'CLAUDE.md': '# Shop\n\n## Style\n\n- Use tabs\n',
@@ -480,14 +500,13 @@ describe('heading text', () => {
           lines(source).filter((line) => line.startsWith('# ')).length === 1
             ? /^# (.*)$/m.exec(source)?.[1]
             : undefined;
-        const titles = new Set(texts.map(titleOf));
         for (const source of texts) {
           const title = titleOf(source);
           for (const [text, chain] of chains(source)) {
             const want = chain.filter((name, depth) => !(depth === 0 && name === title));
             const got = written.get(text) ?? ['missing'];
-            // The title of a file may stay above, as a heading of the whole document
-            const under = got.length > want.length && titles.has(got[0]) ? got.slice(1) : got;
+            // The title of the own file may stay above the line
+            const under = got.length > want.length && got[0] === title ? got.slice(1) : got;
             expect(under, texts.join('=====\n')).toEqual(want);
           }
         }
