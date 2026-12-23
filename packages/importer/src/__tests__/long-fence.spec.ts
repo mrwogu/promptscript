@@ -29,7 +29,8 @@ function textOf(source: string, name: string): string | undefined {
     if (entry.type === 'PresentationEntry') return `## ${entry.title}`;
     return entry.type === 'TextEntry' ? entry.text.trim() : '';
   });
-  return parts?.join('\n\n');
+  // An empty text keeps the heading of the next one out of the title
+  return parts?.filter(Boolean).join('\n\n');
 }
 
 describe('text that holds triple quotes', () => {

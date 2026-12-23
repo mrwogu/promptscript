@@ -144,6 +144,34 @@ function metaLines(projectName: string, syntax: string): string[] {
   return ['@meta {', `  id: ${quoteStringLiteral(projectName)}`, `  syntax: "${syntax}"`, '}'];
 }
 
+/**
+ * From syntax 1.5.0 a `## Heading` that starts a text block becomes the section
+ * title. Below it, the heading is part of the text.
+ */
+const TITLE_SYNTAX = '1.5.0';
+
+/** The blocks whose first text can give the section title. */
+const TITLED_BLOCKS = new Set(['identity', 'context', 'shortcuts', 'knowledge']);
+
+function isOlder(version: string, than: string): boolean {
+  return version.localeCompare(than, 'en', { numeric: true }) < 0;
+}
+
+/**
+ * Put an empty text before a heading that starts a block of a file that moves to
+ * a newer syntax. Only the first text can give the title, so the output stays as
+ * it was. An `@header` would change how some targets print the section.
+ */
+function keepHeadings(lines: string[]): string[] {
+  return lines.flatMap((line, index) => {
+    const block = /^@(\w+) \{$/.exec(line)?.[1] ?? '';
+    const first = lines.slice(index + 2).find((text) => text.trim() !== '');
+    return TITLED_BLOCKS.has(block) && /^##[ \t]/.test(first?.trimStart() ?? '')
+      ? [line, '  # Keeps the first heading in the text', '  """', '  """']
+      : [line];
+  });
+}
+
 export function emitPrs(sections: ScoredSection[], options: EmitOptions): string {
   const lines: string[] = [];
 
@@ -175,8 +203,9 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
     lines.push(...rendered);
   }
 
-  const syntax = hasLongFence(lines) ? LONG_FENCE_SYNTAX : '1.0.0';
-  return [...metaLines(options.projectName, syntax), ...lines, ''].join('\n');
+  const raised = hasLongFence(lines);
+  const meta = metaLines(options.projectName, raised ? LONG_FENCE_SYNTAX : '1.0.0');
+  return [...meta, ...(raised ? keepHeadings(lines) : lines), ''].join('\n');
 }
 
 function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
@@ -235,12 +264,12 @@ export function emitModularFiles(
       .filter((b): b is MergedBlock => b !== undefined);
     if (relevantBlocks.length === 0) continue;
 
-    const lines = relevantBlocks.flatMap(mergedBlockLines);
+    let lines = relevantBlocks.flatMap(mergedBlockLines);
     if (lines.length === 0) continue;
     // A file with a long fence declares the version that reads it
     if (hasLongFence(lines)) {
       needsLongFence = true;
-      lines.unshift(...metaLines(options.projectName, LONG_FENCE_SYNTAX), '');
+      lines = [...metaLines(options.projectName, LONG_FENCE_SYNTAX), '', ...keepHeadings(lines)];
     }
 
     const useName = filename.replace('.prs', '');
@@ -258,12 +287,13 @@ export function emitModularFiles(
 
   // The validator takes the version of the whole program from the project file
   needsLongFence ||= hasLongFence(identityLines);
-  const older = syntaxVersion.localeCompare(LONG_FENCE_SYNTAX, 'en', { numeric: true }) < 0;
+  const raised = needsLongFence && isOlder(syntaxVersion, LONG_FENCE_SYNTAX);
+  const titled = raised && isOlder(syntaxVersion, TITLE_SYNTAX);
   const projectLines = [
-    ...metaLines(options.projectName, needsLongFence && older ? LONG_FENCE_SYNTAX : syntaxVersion),
+    ...metaLines(options.projectName, raised ? LONG_FENCE_SYNTAX : syntaxVersion),
     '',
     ...useDirectives,
-    ...identityLines,
+    ...(titled ? keepHeadings(identityLines) : identityLines),
   ];
 
   projectLines.push('');
