@@ -1,5 +1,10 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
-import { TARGET_DEFINITIONS, type Program, type SourceLocation } from '@promptscript/core';
+import {
+  TARGET_DEFINITIONS,
+  type Program,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 import { AntigravityFormatter, ANTIGRAVITY_VERSIONS } from '../formatters/antigravity.js';
 
 const createLoc = (): SourceLocation => ({
@@ -977,37 +982,6 @@ Never leave TODO without issue reference`,
       expect(workflow?.content).toContain('3. Deploy');
     });
 
-    it('should preserve decimal numbers at the start of string workflow steps (#993)', () => {
-      const ast: Program = {
-        ...createMinimalProgram(),
-        blocks: [
-          {
-            type: 'Block',
-            name: 'shortcuts',
-            content: {
-              type: 'ObjectContent',
-              properties: {
-                '/ship': {
-                  prompt: 'Ship',
-                  steps: '2.5 GB is the limit\n1. Build\n2. Test',
-                },
-              },
-              loc: createLoc(),
-            },
-            loc: createLoc(),
-          },
-        ],
-      };
-
-      const result = formatter.format(ast);
-      const workflow = result.additionalFiles?.[0];
-
-      expect(workflow?.path).toBe('.agent/workflows/ship.md');
-      expect(workflow?.content).toContain('1. 2.5 GB is the limit');
-      expect(workflow?.content).toContain('2. Build');
-      expect(workflow?.content).toContain('3. Test');
-    });
-
     it('should generate workflow files from the @workflows block', () => {
       const ast: Program = {
         ...createMinimalProgram(),
@@ -1401,7 +1375,7 @@ Never leave TODO without issue reference`,
       expect(workflow?.content).toContain('title: "Deploy Production"');
     });
 
-    it('should handle steps as string format', () => {
+    const formatWorkflowShortcut = (name: string, shortcut: Record<string, Value>) => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1410,24 +1384,35 @@ Never leave TODO without issue reference`,
             name: 'shortcuts',
             content: {
               type: 'ObjectContent',
-              properties: {
-                '/build': {
-                  description: 'Build workflow',
-                  steps: '1. Compile\n2. Bundle\n3. Minify',
-                },
-              },
+              properties: { [name]: shortcut },
               loc: createLoc(),
             },
             loc: createLoc(),
           },
         ],
       };
+      return formatter.format(ast).additionalFiles?.[0];
+    };
 
-      const result = formatter.format(ast);
-      const workflow = result.additionalFiles?.[0];
+    it('should handle steps as string format', () => {
+      const workflow = formatWorkflowShortcut('/build', {
+        description: 'Build workflow',
+        steps: '1. Compile\n2. Bundle\n3. Minify',
+      });
       expect(workflow?.content).toContain('1. Compile');
       expect(workflow?.content).toContain('2. Bundle');
       expect(workflow?.content).toContain('3. Minify');
+    });
+
+    it('should preserve decimal numbers at the start of string workflow steps (#993)', () => {
+      const workflow = formatWorkflowShortcut('/ship', {
+        prompt: 'Ship',
+        steps: '2.5 GB is the limit\n1. Build\n2. Test',
+      });
+      expect(workflow?.path).toBe('.agent/workflows/ship.md');
+      expect(workflow?.content).toContain('1. 2.5 GB is the limit');
+      expect(workflow?.content).toContain('2. Build');
+      expect(workflow?.content).toContain('3. Test');
     });
   });
 
