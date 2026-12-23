@@ -117,14 +117,17 @@ class ParagraphMapper {
 
   private flush(): void {
     if (this.paragraph.length > 0) {
-      this.result.push(...this.transform(this.paragraph.join('\n')).split('\n'));
+      // No spread here, a long paragraph has more lines than a call can have arguments
+      for (const line of this.transform(this.paragraph.join('\n')).split('\n')) {
+        this.result.push(line);
+      }
     }
     if (this.quote.length > 0) {
       const inner = new ParagraphMapper(this.transform, 0, this.depth + 1).map(
         this.quote.map((line) => line.replace(QUOTE, ''))
       );
       const prefixes = this.quote.map((line) => QUOTE.exec(line)?.[0] ?? '');
-      this.result.push(...inner.map((line, index) => `${prefixes[index] ?? ''}${line}`));
+      inner.forEach((line, index) => this.result.push(`${prefixes[index] ?? ''}${line}`));
     }
     this.paragraph = [];
     this.inTable = false;
