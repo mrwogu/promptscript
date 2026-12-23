@@ -2882,7 +2882,7 @@ export function placeMarkdownValues(block: Block): Block {
       const yamlKey = MARKDOWN_YAML_KEYS[field.name] ?? field.name;
       const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
       const strings = source.parsed.strings?.get(yamlKey);
-      return { ...field, value: heldByOwnFile(placeInSkillFile(value, top, strings)) };
+      return { ...field, value: placeInSkillFile(value, top, strings) };
     });
     return { ...entry, value: { ...entry.value, fields } };
   });
