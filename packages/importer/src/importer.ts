@@ -46,7 +46,7 @@ export function importContent(
   const format = options.format ?? detectFormat(filepath);
   const parser = getParser(format);
   const markdownSections = parser.parse(raw, filepath);
-  const sections = mapSections(markdownSections);
+  const sections = mapSections(markdownSections, basename(filepath));
 
   const totalConfidence =
     sections.length > 0 ? sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length : 0;

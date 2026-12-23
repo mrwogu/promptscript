@@ -2,17 +2,26 @@ import Fastify from 'fastify';
 import fastifyCors from '@fastify/cors';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyWebsocket from '@fastify/websocket';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { registerHealthRoute } from './routes/health.js';
 import { registerConfigRoute } from './routes/config.js';
 import { registerRoutes } from './routes/files.js';
 import { createFileWatcher, type FileWatchEvent } from './watcher.js';
 import { resolveWatchPaths } from './source-dirs.js';
-import { createHostGuard, isLoopbackHost } from './host-guard.js';
+import { closeRefusedUpgrade, createHostGuard, isLoopbackHost } from './host-guard.js';
 import type { ServerOptions } from './types.js';
 
 export async function createServer(options: ServerOptions): Promise<FastifyInstance> {
-  const app = Fastify({ bodyLimit: 1_048_576 });
+  const app = Fastify({
+    bodyLimit: 1_048_576,
+    // A malformed URL is refused before any hook runs.
+    frameworkErrors: (error, request, reply) => {
+      // The reply type here is generic, which send() cannot take.
+      const refused: FastifyReply = reply;
+      closeRefusedUpgrade(request, refused);
+      refused.status(error.statusCode ?? 400).send({ error: error.message });
+    },
+  });
 
   // Registered before the plugins, so it also covers preflight requests and
   // WebSocket upgrades.
