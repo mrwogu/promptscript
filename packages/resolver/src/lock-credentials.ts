@@ -48,6 +48,62 @@ export function repositoryKey(url: string): string {
   return path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
+/** What {@link findLockedDependency} accepts besides the repository itself. */
+export interface LockLookupOptions {
+  /** Path of an import, which an `md` entry of its own can pin */
+  path?: string;
+  /** Also match the clone URL that an entry stores */
+  gitUrl?: boolean;
+}
+
+/**
+ * The lockfile entry of a repository. An entry that stores this URL wins over
+ * one that writes the same repository another way, so each way keeps its pin.
+ *
+ * @param dependencies - Dependencies of the lockfile
+ * @param repoUrl - Repository URL, with or without credentials
+ * @returns The key and the entry, or undefined
+ * @throws ResolveError when only other ways to write the URL are locked, with
+ * different pins
+ */
+export function findLockedDependency(
+  dependencies: Lockfile['dependencies'],
+  repoUrl: string,
+  options: LockLookupOptions = {}
+): [string, LockfileDependency] | undefined {
+  const entries = Object.entries(dependencies);
+  const find = (
+    nameOf: (url: string) => string
+  ): Array<[string, LockfileDependency]> | undefined => {
+    const name = nameOf(repoUrl);
+    const groups = [
+      entries.filter(([key]) => nameOf(key) === name),
+      entries.filter(
+        ([, { gitUrl }]) => options.gitUrl && gitUrl !== undefined && nameOf(gitUrl) === name
+      ),
+      entries.filter(
+        ([key, { source }]) =>
+          options.path !== undefined && source === 'md' && nameOf(key) === `${name}/${options.path}`
+      ),
+    ];
+    return groups.find((group) => group.length > 0);
+  };
+
+  const exact = find(lockRepositoryUrl);
+  if (exact) return exact[0];
+  const [first, ...others] = find(repositoryKey) ?? [];
+  if (
+    first &&
+    others.some(
+      ([, { version, commit }]) => version !== first[1].version || commit !== first[1].commit
+    )
+  ) {
+    const found = [first, ...others].map(([, dependency]) => dependency);
+    refuse(`${conflictOf(repoUrl, found)} ${repairOf(found)}`);
+  }
+  return first;
+}
+
 /**
  * Called when two lockfile entries of one repository, which differ only in the
  * credentials of their URL, pin different versions or commits.
@@ -55,15 +111,25 @@ export function repositoryKey(url: string): string {
 export type LockConflictHandler = (message: string) => void;
 
 function refuse(message: string): never {
-  throw new ResolveError(
-    `${message} Run \`prs lock\` to pin it again.`,
-    undefined,
-    ErrorCode.LOCKFILE_INTEGRITY
-  );
+  throw new ResolveError(message, undefined, ErrorCode.LOCKFILE_INTEGRITY);
+}
+
+/** What repairs a repository with two pins: `prs lock` cannot, when skills are on it. */
+function repairOf(entries: LockfileDependency[]): string {
+  return entries.some((entry) => entry.skills !== undefined)
+    ? 'Run `prs skills update` to pin it again.'
+    : 'Run `prs lock` to pin it again.';
 }
 
 function describePin(dependency: LockfileDependency): string {
   return `${dependency.version} at ${dependency.commit.slice(0, 7)}`;
+}
+
+function conflictOf(repoUrl: string, entries: LockfileDependency[]): string {
+  return (
+    `promptscript.lock has two entries for ${redactRepoUrl(repoUrl)} with different pins ` +
+    `(${[...new Set(entries.map(describePin))].join(', ')}).`
+  );
 }
 
 /** One entry of two that pin the same commit. */
@@ -80,7 +146,7 @@ function mergeSamePin(first: LockfileDependency, second: LockfileDependency): Lo
 function renameDependencies(
   dependencies: Lockfile['dependencies'],
   rename: (url: string) => string,
-  onConflict: LockConflictHandler
+  onConflict: LockConflictHandler | undefined
 ): Lockfile['dependencies'] {
   const groups = new Map<string, LockfileDependency[]>();
   for (const [key, dependency] of Object.entries(dependencies)) {
@@ -103,10 +169,9 @@ function renameDependencies(
     const agrees = (entry: LockfileDependency): boolean =>
       entry.version === first.version && entry.commit === first.commit;
     if (!entries.every(agrees)) {
-      onConflict(
-        `promptscript.lock has two entries for ${redactRepoUrl(name)} with different pins ` +
-          `(${[...new Set(entries.map(describePin))].join(', ')}).`
-      );
+      const conflict = conflictOf(name, entries);
+      if (!onConflict) refuse(`${conflict} ${repairOf(entries)}`);
+      onConflict(conflict);
       if (managed.length === 0 || !managed.every(agrees)) continue;
     }
     renamed.push([name, candidates.reduce(mergeSamePin, first)]);
@@ -117,7 +182,7 @@ function renameDependencies(
 function renameRepositories(
   lockfile: Lockfile,
   rename: (url: string) => string,
-  onConflict: LockConflictHandler = refuse
+  onConflict?: LockConflictHandler
 ): Lockfile {
   // A reference key is the repository URL, a path and a version.
   const references = Object.entries(lockfile.references ?? {}).map(([key, reference]) => {

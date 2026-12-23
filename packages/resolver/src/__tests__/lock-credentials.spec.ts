@@ -1,6 +1,7 @@
 import type { Lockfile } from '@promptscript/core';
 import { describe, expect, it } from 'vitest';
 import {
+  findLockedDependency,
   hasLockfileCredentials,
   lockRepositoryUrl,
   repositoryKey,
@@ -216,4 +217,61 @@ describe('entries without skills', () => {
 
     expect(stored.dependencies).toEqual({ 'https://host.example/org/repo': pin });
   });
+});
+
+describe('findLockedDependency', () => {
+  const other = { ...pin, version: '9.0.0' };
+  const https = 'https://host.example/org/repo';
+  const ssh = 'ssh://git@host.example/org/repo';
+  const scp = 'git@host.example:org/repo';
+
+  it.each([
+    [https, other],
+    [ssh, pin],
+    ['https://bot:pw@host.example/org/repo', other],
+  ])('takes the entry that stores the URL %s', (url, expected) => {
+    const dependencies = { [ssh]: pin, [https]: other };
+
+    expect(findLockedDependency(dependencies, url)?.[1]).toEqual(expected);
+  });
+
+  it('takes another way to write the URL when their pins agree', () => {
+    expect(findLockedDependency({ [ssh]: pin, [https]: pin }, scp)).toEqual([ssh, pin]);
+  });
+
+  it('stops when other ways to write the URL have different pins', () => {
+    expect(() => findLockedDependency({ [ssh]: pin, [https]: other }, scp)).toThrow(
+      /two entries.*different pins.*Run `prs lock`/
+    );
+  });
+
+  it('names prs skills update when one of them holds skills', () => {
+    const skills = { ...other, skills: ['host.example/org/repo/a/SKILL.md'] };
+
+    expect(() => findLockedDependency({ [ssh]: pin, [https]: skills }, scp)).toThrow(
+      /Run `prs skills update`/
+    );
+  });
+
+  it('finds an md entry of the path and an entry by its clone URL', () => {
+    const md = { ...pin, source: 'md' as const };
+
+    expect(findLockedDependency({ [`${https}/a`]: md }, ssh, { path: 'a' })?.[1]).toEqual(md);
+    expect(
+      findLockedDependency({ alias: { ...pin, gitUrl: ssh } }, ssh, { gitUrl: true })?.[0]
+    ).toBe('alias');
+    expect(findLockedDependency({ [https]: pin }, 'https://host.example/org/none')).toBeUndefined();
+  });
+});
+
+it('names prs skills update when a refused pair holds skills', () => {
+  const lockfile = {
+    version: 1,
+    dependencies: {
+      'https://a:one@host.example/org/repo': { ...pin, skills: ['host.example/org/repo/x'] },
+      'https://b:two@host.example/org/repo': { ...pin, version: '9.0.0', skills: ['y'] },
+    },
+  };
+
+  expect(() => stripLockfileCredentials(lockfile)).toThrow(/Run `prs skills update`/);
 });

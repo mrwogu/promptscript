@@ -32,6 +32,8 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
+  findLockedDependency: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .findLockedDependency,
   validateAlias: (alias: string) => /^@[a-z0-9][a-z0-9-]*$/.test(alias),
 }));
 

@@ -13,7 +13,7 @@ import {
   isSemverRange,
   normalizeGitUrl,
   redactUrl,
-  repositoryKey,
+  findLockedDependency,
   validateRemoteAccess,
   warnFallbackUsed,
   versionSatisfiesRange,
@@ -180,7 +180,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     const dependencies: Record<string, LockfileDependency> = {};
     for (const [repoUrl, requested] of requestedDependencies) {
-      const previous = findPin(existing.dependencies, repoUrl);
+      const previous = findLockedDependency(existing.dependencies, repoUrl)?.[1];
       const resolved = await resolveRemoteDependency(
         repoUrl,
         [...requested.versions],
@@ -258,18 +258,6 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     ConsoleOutput.error(redactUrl(error instanceof Error ? error.message : String(error)));
     process.exitCode = 1;
   }
-}
-
-/** The entry of a repository, whatever credentials its key was restored with. */
-function findPin(
-  dependencies: Lockfile['dependencies'],
-  repoUrl: string
-): LockfileDependency | undefined {
-  const clean = lockRepositoryUrl(repoUrl);
-  const name = repositoryKey(repoUrl);
-  const entries = Object.entries(dependencies);
-  return (entries.find(([key]) => lockRepositoryUrl(key) === clean) ??
-    entries.find(([key]) => repositoryKey(key) === name))?.[1];
 }
 
 function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {

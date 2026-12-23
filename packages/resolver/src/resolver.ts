@@ -90,7 +90,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { redactRepoUrl } from './git-url-utils.js';
-import { repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
+import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -1803,16 +1803,9 @@ export class Resolver {
 
     try {
       // Check lockfile for pinned commit
-      const normalizedRepoUrl = repositoryKey(repoUrl);
-      const lockEntry = Object.entries(this.options.lockfile?.dependencies ?? {}).find(
-        ([key, dependency]) => {
-          const normalizedKey = repositoryKey(key);
-          return (
-            normalizedKey === normalizedRepoUrl ||
-            (dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${subPath}`)
-          );
-        }
-      )?.[1];
+      const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {
+        path: subPath,
+      })?.[1];
       const effectiveVersion = lockEntry?.version ?? (version || 'latest');
       const lockfileCommit =
         lockEntry?.commit &&
