@@ -283,6 +283,63 @@ describe('init migration flow', () => {
       expect(mockFs.writeFile).not.toHaveBeenCalled();
     });
 
+    function pointerResult(rulesSections: number): void {
+      mockImportMultipleFiles.mockResolvedValue({
+        files: new Map([['project.prs', '@meta { id: "test" }']]),
+        perFileReports: [
+          {
+            file: '/mock/project/CLAUDE.md',
+            sectionCount: 0,
+            confidence: 1,
+            pointsTo: ['/mock/project/AGENTS.md'],
+          },
+          { file: '/mock/project/AGENTS.md', sectionCount: rulesSections, confidence: 0.85 },
+        ],
+        deduplicatedCount: 0,
+        overallConfidence: 0.85,
+        warnings: [],
+      });
+    }
+
+    function setupPointerCandidates(): void {
+      setupMigrationCandidates();
+      mockFs.existsSync.mockImplementation((path: string) =>
+        ['CLAUDE.md', 'AGENTS.md', '.claude/'].includes(path)
+      );
+      const sources = new Map([
+        ['CLAUDE.md', '@AGENTS.md\n'],
+        ['AGENTS.md', '# Rules\n'],
+      ]);
+      mockFs.readFile.mockImplementation(async (path: string) => sources.get(path) ?? '{}');
+    }
+
+    it('should accept a file that only references another imported file', async () => {
+      setupPointerCandidates();
+      pointerResult(2);
+
+      await initCommand({ yes: true, autoImport: true }, mockServices);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(mockFs.writeFile).toHaveBeenCalledWith(
+        '.promptscript/project.prs',
+        '@meta { id: "test" }',
+        'utf-8'
+      );
+      expect(consoleErrorSpy.mock.calls.join('\n')).toContain(
+        'CLAUDE.md -> only references AGENTS.md, skipped'
+      );
+    });
+
+    it('should reject an import where no file has sections', async () => {
+      setupPointerCandidates();
+      pointerResult(0);
+
+      await initCommand({ yes: true, autoImport: true }, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+    });
+
     it('should reject unsafe importer output paths', async () => {
       setupMigrationCandidates();
       mockImportMultipleFiles.mockResolvedValue({

@@ -404,6 +404,36 @@ describe('migrateCommand', () => {
     );
   });
 
+  it('accepts a file that only references another imported file', async () => {
+    const candidate = (path: string) => ({
+      path,
+      format: 'claude',
+      sizeBytes: 10,
+      sizeHuman: '10 B',
+      toolName: 'Claude Code',
+    });
+    mockDetectAITools.mockResolvedValue({
+      detected: ['claude'],
+      details: { claude: ['CLAUDE.md'] },
+      migrationCandidates: [candidate('CLAUDE.md'), candidate('AGENTS.md')],
+    });
+    mockImportMultipleFiles.mockResolvedValue({
+      files: new Map([['project.prs', '@meta { id: "preserved" syntax: "1.4.0" }\n']]),
+      perFileReports: [
+        { file: 'CLAUDE.md', sectionCount: 0, confidence: 1, pointsTo: ['AGENTS.md'] },
+        { file: 'AGENTS.md', sectionCount: 2, confidence: 1 },
+      ],
+      deduplicatedCount: 0,
+      overallConfidence: 1,
+      warnings: [],
+    });
+
+    await migrateCommand({ static: true }, services);
+
+    expect(process.exitCode).toBeUndefined();
+    expect(mockFs.writeFile).toHaveBeenCalled();
+  });
+
   it('rejects partial imports before writing', async () => {
     mockImportMultipleFiles.mockResolvedValue({
       files: new Map([['project.prs', '@meta { id: "preserved" syntax: "1.4.0" }\n']]),
