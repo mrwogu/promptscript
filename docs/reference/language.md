@@ -184,6 +184,9 @@ imported or composed skill file with any name, including one from a third party,
 and to a skill with its own `content`. The `SKILL.md` of a local skill replaces
 that content. To keep it, remove or rename the `SKILL.md`. The `content` of an
 imported skill stays, also when the registry has a skill with the same name.
+A `SKILL.md` which is used from the local skills, the universal directory or
+`<registry>/@skills/` always replaces a `content` in a `.prs` file, also when that
+registry file is imported with `@use`.
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 

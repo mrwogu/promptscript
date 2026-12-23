@@ -581,6 +581,27 @@ describe('an imported skill file', () => {
       }
     });
 
+    it.each([NAMED, NATIVE])('should win for %s without a body', async (path) => {
+      const skill = await reviewSkill({
+        ...REGISTRY,
+        [path]: file(DEFAULT).replace('BODY {{language}}\n', ''),
+        'p.prs': ENTRY + use(path),
+      });
+
+      expect(skill['content']).toBeUndefined();
+      expect(skill['description']).toBe('Reviews ts');
+      expect(JSON.stringify(skill)).not.toMatch(/REG|Registry/);
+    });
+
+    it('should lose its body when it is the skill of the registry', async () => {
+      const skill = await reviewSkill({
+        ...REGISTRY,
+        'p.prs': `${ENTRY}@use @skills/review/SKILL.md\n@extend skills.review { content: "Mine" }\n`,
+      });
+
+      expect(textOf(skill)).toBe('REGISTRY');
+    });
+
     it('should not win over a skill which only the registry has', async () => {
       const skill = await reviewSkill({
         ...REGISTRY,

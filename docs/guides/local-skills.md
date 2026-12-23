@@ -197,6 +197,8 @@ When PromptScript encounters a skill name in `@skills {}`, it looks for the skil
 
 The first one found gives the body and the frontmatter. A registry skill which comes after another one is not used, also not its resource files. When a `.prs` file sets its own `content` for an imported skill, that `content` is used and the rest still comes from the imported file.
 
+A `SKILL.md` which is used from the local skills, the universal directory or `<registry>/@skills/` always replaces a `content` in a `.prs` file, also when that registry file is imported with `@use`.
+
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
 
 A declared skill with no `SKILL.md` and no `content` in the declaration is reported as `PS049`. It is a warning, so `prs validate --strict` fails on it. Before, such a skill was written as an empty stub with only its description.
