@@ -54,6 +54,14 @@ export interface TemplateContext {
 export const FILE_VALUES_KEY = '__fileValues';
 
 /**
+ * The entry of `__fileValues` with the path of the file of the skill. Its
+ * `content` entry is the text of the body.
+ *
+ * @internal Shared by the resolver.
+ */
+export const FILE_PATH_KEY = '__file';
+
+/**
  * The key under which binding keeps the values of the parameters of a file, as
  * pairs of name and text, for a skill from a SKILL.md. The resolver fills the raw
  * frontmatter with them, because a value must be written as YAML there. It is
@@ -343,7 +351,7 @@ function interpolateObject(
   ctx: TemplateContext
 ): Record<string, Value> {
   const fileValues = ctx.trustFileValues ? readFileValues(object) : undefined;
-  const body = skillFileBody(object);
+  const body = skillFileBody(object, fileValues);
   const fromFile = body !== undefined || fileValues !== undefined;
   const result: Record<string, Value> = {};
   for (const [key, value] of Object.entries(object)) {
@@ -366,10 +374,12 @@ function nextFileValues(
   fileValues: Record<string, Value>,
   ctx: TemplateContext
 ): Record<string, Value> {
-  const { __rawFrontmatter: raw, ...values } = fileValues;
-  const filled = fillKnown(values, ctx) as Record<string, Value>;
+  const next = fillKnown(fileValues, ctx) as Record<string, Value>;
+  for (const key of ['__rawFrontmatter', FILE_PATH_KEY]) {
+    if (Object.hasOwn(fileValues, key)) next[key] = fileValues[key]!;
+  }
   return {
-    [FILE_VALUES_KEY]: raw === undefined ? filled : { ...filled, __rawFrontmatter: raw },
+    [FILE_VALUES_KEY]: next,
     [BOUND_NAMES_KEY]: boundNames(object, ctx),
   };
 }
@@ -456,13 +466,18 @@ function fillResource(resource: Value, ctx: TemplateContext): Value {
   return fromDisk ? fillKnown(resource, ctx) : interpolateValue(resource, ctx);
 }
 
-/** The body of a skill, when it was read from a SKILL.md. */
-function skillFileBody(object: Record<string, Value>): TextContent | undefined {
+/** The body of a skill, when it was read from a SKILL.md or another skill file. */
+function skillFileBody(
+  object: Record<string, Value>,
+  fileValues: Record<string, Value> | undefined
+): TextContent | undefined {
   const content = object['content'];
   if (typeof content !== 'object' || content === null || !('loc' in content)) return undefined;
   const text = content as unknown as TextContent;
   if (text.type !== 'TextContent') return undefined;
-  return /(?:^|[/\\])SKILL\.md$/.test(text.loc.file) ? text : undefined;
+  const isFileBody =
+    fileValues?.['content'] === text.value && fileValues[FILE_PATH_KEY] === text.loc.file;
+  return isFileBody || /(?:^|[/\\])SKILL\.md$/.test(text.loc.file) ? text : undefined;
 }
 
 /**

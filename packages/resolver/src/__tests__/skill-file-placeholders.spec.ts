@@ -3,7 +3,7 @@ import { parse as parseYaml } from 'yaml';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ObjectContent } from '@promptscript/core';
+import { valueToText, type ObjectContent, type Value } from '@promptscript/core';
 import { Resolver, type ResolvedAST } from '../resolver.js';
 
 const directories: string[] = [];
@@ -420,5 +420,179 @@ describe('the frontmatter of a skill with its own parameters', () => {
     });
 
     expect(skill['__rawFrontmatter']).toBe(`name: review\ndescription:   "d ${value}"   # note`);
+  });
+});
+
+describe('an imported skill file', () => {
+  const ENTRY = '@meta { id: "p" syntax: "1.6.0" }\n';
+  const NAMED = 'ext/review.md';
+  const NATIVE = 'ext/review/SKILL.md';
+  const file = (extra = '', name = 'language'): string =>
+    `---\nname: review\ndescription: Reviews {{${name}}}\nparams:\n  language:\n    type: string\n${extra}---\nBODY {{${name}}}\n`;
+  const DEFAULT = '    default: ts\n';
+  const use = (path: string): string => `@use ./${path}\n`;
+  const textOf = (skill: Record<string, unknown>): string => valueToText(skill['content'] as Value);
+
+  describe.each([NAMED, NATIVE])('%s', (path) => {
+    it.each([
+      ['with a default', DEFAULT, '', 'ts'],
+      ['with an argument', '', '@skills { review: { language: "rs" } }\n', 'rs'],
+      ['with an argument for a default', DEFAULT, '@skills { review: { language: "rs" } }\n', 'rs'],
+      ['with @extend', '', '@extend skills.review { params: { language: "rs" } }\n', 'rs'],
+    ])('should be filled %s', async (_form, extra, text, value) => {
+      const skill = await reviewSkill({ [path]: file(extra), 'p.prs': ENTRY + use(path) + text });
+
+      expect(skill['description']).toBe(`Reviews ${value}`);
+      expect(skill['__rawFrontmatter']).toContain(`description: Reviews ${value}\n`);
+      expect(textOf(skill)).toBe(`BODY ${value}`);
+    });
+
+    it.each([
+      ['in @skills', '@skills { review: { content: "Mine" language: "rs" } }\n'],
+      ['with @extend', '@extend skills.review { content: "Mine" params: { language: "rs" } }\n'],
+    ])('should be filled around a body of the .prs file %s', async (_form, text) => {
+      const skill = await reviewSkill({ [path]: file(DEFAULT), 'p.prs': ENTRY + use(path) + text });
+
+      expect(skill['description']).toBe('Reviews rs');
+      expect(skill['__rawFrontmatter']).toContain('description: Reviews rs\n');
+      expect(JSON.stringify(skill['content'])).toContain('Mine');
+      expect(JSON.stringify(skill['content'])).not.toContain('BODY');
+    });
+
+    it.each([
+      ['', ''],
+      [' with a body of the .prs file', '@skills { review: { content: "Mine" } }\n'],
+      [
+        ' with only a type',
+        '@skills { review: { content: "Mine" params: { language: string } } }\n',
+      ],
+    ])('should report a missing required parameter%s', async (_form, text) => {
+      const files = { [path]: file(), 'p.prs': ENTRY + use(path) + text };
+
+      await expect(resolve(files)).rejects.toThrow(
+        /Missing required skill parameter: language of skill 'review'/
+      );
+    });
+
+    it('should take an argument which the next file gives', async () => {
+      for (const body of ['', '@skills { review: { content: "Mine" } }\n']) {
+        const skill = await reviewSkill({
+          [path]: file(),
+          'b.prs': PARENT + use(path) + body,
+          'p.prs': `${CHILD}@skills { review: { language: "rs" } }\n`,
+        });
+
+        expect(skill['description']).toBe('Reviews rs');
+        expect(textOf(skill)).toBe(body ? 'Mine' : 'BODY rs');
+      }
+    });
+
+    it('should let the next file give another argument', async () => {
+      const skill = await reviewSkill({
+        [path]: file(DEFAULT),
+        'b.prs': `${PARENT}${use(path)}@skills { review: { content: "Mine" language: "go" } }\n`,
+        'p.prs': `${CHILD}@skills { review: { language: "rs" } }\n`,
+      });
+
+      expect(skill['description']).toBe('Reviews rs');
+      expect(textOf(skill)).toBe('Mine');
+    });
+
+    it('should take the value of a parameterized parent and keep an unknown name', async () => {
+      const skill = await reviewSkill({
+        [path]: file(DEFAULT, 'lang').replaceAll('{{lang}}', '{{lang}} {{x}} {{language}}'),
+        'b.prs': PARENT + use(path),
+      });
+
+      expect(skill['description']).toBe('Reviews py {{x}} ts');
+      expect(skill['__rawFrontmatter']).toContain('Reviews py {{x}} ts');
+      expect(textOf(skill)).toBe('BODY py {{x}} ts');
+    });
+
+    it('should keep the check for a body of the .prs file', async () => {
+      const result = await resolve({
+        [path]: file(DEFAULT),
+        'b.prs': `${PARENT}${use(path)}@skills { review: { content: "Mine {{language}}" } }\n`,
+      });
+
+      expect(result.errors.map((error) => error.message).join()).toContain('{{language}}');
+    });
+
+    it('should keep the values which the .prs file writes', async () => {
+      const skill = await reviewSkill({
+        [path]: file(`${DEFAULT}license: MIT\nmetadata: { a: x }\n`),
+        'p.prs': `${ENTRY}${use(path)}@skills { review: { content: "Mine" description: "Own" license: "ISC" } }\n`,
+      });
+
+      expect(skill).toMatchObject({ description: 'Own', license: 'ISC', metadata: { a: 'x' } });
+      expect(skill['__rawFrontmatter']).toContain('description: "Own"');
+    });
+
+    it('should give way to a local skill with the same name', async () => {
+      const skill = await reviewSkill({
+        [path]: file(DEFAULT),
+        [SKILL]: file(DEFAULT).replace('Reviews', 'Local').replace('BODY', 'LOCAL'),
+        'p.prs': ENTRY + use(path),
+      });
+
+      expect(skill['description']).toBe('Local ts');
+      expect(skill['__rawFrontmatter']).toContain('description: Local ts\n');
+      expect(textOf(skill)).toBe('LOCAL ts');
+    });
+  });
+
+  it('should come before a skill of the registry with the same name', async () => {
+    const skill = await reviewSkill({
+      [NAMED]: file(DEFAULT),
+      'registry/@skills/review/SKILL.md': file(DEFAULT).replace('BODY', 'REGISTRY'),
+      'p.prs': ENTRY + use(NAMED),
+    });
+
+    expect(textOf(skill)).toBe('BODY ts');
+  });
+});
+
+describe('a parameter with a name of the resolver', () => {
+  it.each(['__fileValues', '__boundNames'])('should refuse %s', async (name) => {
+    const source = `---\nname: review\ndescription: d {{${name}}}\nparams:\n  ${name}:\n    type: string\n---\nBODY\n`;
+    const files = { [SKILL]: source, 'b.prs': `${PARENT}@skills { review: {} }\n` };
+
+    await expect(resolve(files)).rejects.toThrow(`The key "${name}" is reserved`);
+  });
+
+  it('should not fill a name with the data of the resolver', async () => {
+    const source =
+      '---\nname: review\ndescription: d {{__baseSource}}\nparams:\n  __baseSource:\n    type: string\n    default: own\n---\nBODY\n';
+
+    const skill = await reviewSkill({
+      [SKILL]: source,
+      'b.prs': `${PARENT}@skills { review: {} }\n`,
+    });
+
+    expect(skill['description']).toBe('d own');
+  });
+});
+
+describe('a filled block text in the frontmatter', () => {
+  it.each(['\n', '\r\n'])('should keep the line end %j and the comment', async (end) => {
+    const source = [
+      '---',
+      'name: review',
+      'description: | # note',
+      '  Reviews {{language}}',
+      'license: MIT',
+      'params: { language: { type: string, default: go } }',
+      '---',
+      'BODY',
+      '',
+    ].join(end);
+    const skill = await reviewSkill({
+      [SKILL]: source,
+      'p.prs': '@meta { id: "p" syntax: "1.6.0" }\n@skills { review: {} }\n',
+    });
+
+    expect(skill['__rawFrontmatter']).toContain(
+      `description: "Reviews go\\n" # note${end}license: MIT`
+    );
   });
 });

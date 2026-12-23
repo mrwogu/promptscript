@@ -4,6 +4,14 @@ import type { Program, SourceLocation } from '@promptscript/core';
 /** Keys which the resolver writes on a skill while it resolves files. */
 const RESERVED_KEYS: ReadonlySet<unknown> = new Set([FILE_VALUES_KEY, BOUND_NAMES_KEY]);
 
+export function isReservedKey(name: string): boolean {
+  return RESERVED_KEYS.has(name);
+}
+
+export function reservedKeyMessage(key: string): string {
+  return `The key "${key}" is reserved. Rename or remove it.`;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -31,7 +39,7 @@ export function reservedKeyErrors(ast: Program): ResolveError[] {
     const loc = isObject(own) && 'line' in own ? (own as unknown as SourceLocation) : above;
     const key = Array.isArray(value) ? undefined : reservedKeyOf(value);
     if (key !== undefined && !errors.has(key)) {
-      errors.set(key, new ResolveError(`The key "${key}" is reserved. Rename or remove it.`, loc));
+      errors.set(key, new ResolveError(reservedKeyMessage(key), loc));
     }
     for (const child of Object.values(value)) visit(child, loc);
   };

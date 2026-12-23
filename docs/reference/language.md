@@ -180,17 +180,20 @@ A type name is not an argument. In the `params` of a skill in `@skills`,
 A required skill parameter which gets no value is an error which names the skill
 and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
-imported or composed `SKILL.md`, including one from a third party, and to a skill
-with its own `content`. To keep that content, remove or rename the `SKILL.md`.
+imported or composed skill file with any name, including one from a third party,
+and to a skill with its own `content`. The `SKILL.md` of a local skill replaces
+that content. To keep it, remove or rename the `SKILL.md`. The `content` of an
+imported skill stays.
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 
 When a parameterized file is bound, a `{{name}}` in the body, the
-frontmatter or a resource file of a `SKILL.md` takes the value of the parameter
+frontmatter or a resource file of a `SKILL.md` or another skill file takes the value of the parameter
 `name` of that file. A `{{name}}` which no parameter has stays as it is written.
 This does not apply to text of a `.prs` file, also when it sets a value or an
 argument of such a skill. There an unknown `{{name}}` is an error. The keys
-`__fileValues` and `__boundNames` are reserved for the resolver.
+`__fileValues` and `__boundNames` are reserved for the resolver, also as names of
+skill parameters.
 A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
 

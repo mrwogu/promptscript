@@ -310,7 +310,8 @@ function isCompositionBlock(block: Program['blocks'][number]): block is Composit
 
 function addParsedSkillMetadata(
   skillProps: Record<string, Value>,
-  parsed: ReturnType<typeof parseSkillMd>
+  parsed: ReturnType<typeof parseSkillMd>,
+  file: string
 ): void {
   if (parsed.params !== undefined) skillProps['params'] = parsed.params as unknown as Value;
   if (parsed.inputs !== undefined) skillProps['inputs'] = parsed.inputs as unknown as Value;
@@ -330,7 +331,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
-  recordFileValues(skillProps);
+  recordFileValues(skillProps, file);
 }
 
 /**
@@ -1398,7 +1399,7 @@ export class Resolver {
     if (parsed.content) {
       skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
-    addParsedSkillMetadata(skillProps, parsed);
+    addParsedSkillMetadata(skillProps, parsed, absPath);
 
     // Discover resource files alongside the SKILL.md and explicit reference
     // entries. This mirrors the behaviour of resolveNativeSkills() so a skill
@@ -2393,7 +2394,7 @@ export class Resolver {
     if (parsed.content) {
       skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
-    addParsedSkillMetadata(skillProps, parsed);
+    addParsedSkillMetadata(skillProps, parsed, skillMdPath);
     skillProps['__baseSource'] = skillMdPath;
 
     const collected = await collectSkillResources(skillMdPath, parsed, this.logger);

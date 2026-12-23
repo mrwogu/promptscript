@@ -1268,6 +1268,9 @@ export interface FieldEntry extends CanonicalNode {
 }
 
 // @internal
+export const FILE_PATH_KEY = "__file";
+
+// @internal
 export const FILE_VALUES_KEY = "__fileValues";
 
 // @public

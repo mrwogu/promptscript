@@ -14,6 +14,15 @@ function toYamlString(text: string, wasPlain: boolean): string {
   return isPlain ? text : JSON.stringify(text);
 }
 
+/** The comment after the `|` or `>` of a block text, and its last line end. */
+function blockTextRest(source: string): string {
+  if (!/^[|>]/.test(source)) return '';
+  const [header = ''] = source.split(/\r?\n/, 1);
+  const comment = header.indexOf(' #');
+  const lineEnd = /\r?\n$/.exec(source)?.[0] ?? '';
+  return (comment < 0 ? '' : header.slice(comment)) + lineEnd;
+}
+
 /**
  * Fill the text values of raw YAML frontmatter. The rest of the text stays as it
  * is. A value which YAML would read in another way is written in quotes.
@@ -35,9 +44,9 @@ export function fillFrontmatter(rawFrontmatter: string, fill: (text: string) => 
         const text = fill(node.value);
         if (text === node.value) return;
         const [start, end] = node.range;
-        const newline = rawFrontmatter.slice(start, end).endsWith('\n') ? '\n' : '';
+        const source = rawFrontmatter.slice(start, end);
         filled += rawFrontmatter.slice(position, start);
-        filled += toYamlString(text, node.type === Scalar.PLAIN) + newline;
+        filled += toYamlString(text, node.type === Scalar.PLAIN) + blockTextRest(source);
         position = end;
       },
     });

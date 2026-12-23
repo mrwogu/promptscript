@@ -8,6 +8,8 @@ import {
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
   valueToText,
+  BOUND_NAMES_KEY,
+  FILE_PATH_KEY,
   FILE_VALUES_KEY,
 } from '@promptscript/core';
 import type {
@@ -24,6 +26,7 @@ import type {
   SourceLocation,
   TemplateExpression,
 } from '@promptscript/core';
+import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
 import { boundNamesFill, fillFrontmatter, fillTexts } from './skill-frontmatter-fill.js';
 import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -757,6 +760,17 @@ function parsePathField(
   });
 }
 
+function assertParamName(name: string, sourceFile: string, location: SourceLocation): void {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+    throw frontmatterError(
+      `parameter name "${name}" must be a valid identifier`,
+      sourceFile,
+      location
+    );
+  }
+  if (isReservedKey(name)) throw new ResolveError(reservedKeyMessage(name), location);
+}
+
 function parseParamsField(
   fields: Record<string, unknown>,
   sourceFile: string,
@@ -775,13 +789,7 @@ function parseParamsField(
 
   const params: ParamDefinition[] = [];
   for (const [name, definition] of Object.entries(value)) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-      throw frontmatterError(
-        `parameter name "${name}" must be a valid identifier`,
-        sourceFile,
-        location
-      );
-    }
+    assertParamName(name, sourceFile, location);
     if (!isRecord(definition)) {
       throw frontmatterError(`parameter "${name}" must be a mapping`, sourceFile, location);
     }
@@ -1129,7 +1137,7 @@ export function interpolateSkillContent(
       const where = composedIn ? ` in ${composedIn}` : '';
       throw new ResolveError(
         `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills ` +
-          `or with ${extension}${where}, or add a default in SKILL.md.`,
+          `or with ${extension}${where}, or add a default in ${basename(param.loc.file)}.`,
         param.loc
       );
     }
@@ -1185,16 +1193,6 @@ function pickedSkill(
   return options?.composed ? composedSkillName(Object.keys(skills), sourceFile) : undefined;
 }
 
-function recordTemplateParams(
-  skill: Record<string, Value>,
-  composed: boolean,
-  parsed: ParsedSkillMd,
-  args: Record<string, Value>
-): void {
-  delete skill['__templateArgs'];
-  if (composed) skill['__templateArgs'] = templateParams(parsed, args);
-}
-
 /** The keys of a skill which its SKILL.md frontmatter can give. */
 const FRONTMATTER_KEYS = [
   'description',
@@ -1232,9 +1230,12 @@ function isFileValue(skill: Record<string, Value>, key: string): boolean {
  */
 export function recordFileValues(
   skill: Record<string, Value>,
+  file: string,
   before: Record<string, Value> = {}
 ): void {
-  const values: Record<string, Value> = {};
+  const values: Record<string, Value> = { [FILE_PATH_KEY]: file };
+  const body = bodyOfFile(skill, file);
+  if (body !== undefined) values['content'] = body;
   for (const key of FRONTMATTER_KEYS) {
     if (!Object.hasOwn(skill, key)) continue;
     const isWritten = key !== '__rawFrontmatter' && before[key] === skill[key];
@@ -1243,11 +1244,32 @@ export function recordFileValues(
   skill[FILE_VALUES_KEY] = values;
 }
 
+/** The text of the body of a skill, when it has the place of the body of a file. */
+function bodyOfFile(skill: Record<string, Value>, file: string): string | undefined {
+  const content = skill['content'] as unknown as TextContent | undefined;
+  return content?.type === 'TextContent' && content.loc.file === file ? content.value : undefined;
+}
+
+/** The file which gave the frontmatter of a skill, and whether its body is unchanged. */
+function recordedFile(
+  skill: Record<string, Value>
+): { path: string; hasBody: boolean } | undefined {
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  const path = known?.[FILE_PATH_KEY];
+  if (typeof path !== 'string') return undefined;
+  const body = bodyOfFile(skill, path);
+  return { path, hasBody: body !== undefined && known?.['content'] === body };
+}
+
 /** Parameters which put a `{{template}}` into the text of a SKILL.md. */
-function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
+function templateParams(
+  parsed: ParsedSkillMd,
+  body: string,
+  args: Record<string, Value>
+): string[] {
   return (parsed.params ?? [])
     .map((param) => param.name)
-    .filter((name) => parsed.content.includes(`{{${name}}}`) && findTemplate(args[name]!));
+    .filter((name) => body.includes(`{{${name}}}`) && findTemplate(args[name]!));
 }
 
 /**
@@ -1311,6 +1333,14 @@ const SKILL_RESERVED_KEYS = new Set([
   'compatibility',
   'metadata',
   'allowed-tools',
+  // Written by the resolver, not an argument
+  FILE_VALUES_KEY,
+  BOUND_NAMES_KEY,
+  '__rawFrontmatter',
+  '__baseSource',
+  '__layerTrace',
+  '__composedFrom',
+  '__templateArgs',
 ]);
 
 function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value> {
@@ -2193,6 +2223,255 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
 }
 
+/** What is known when the skill file of one skill is read. */
+interface SkillFillOptions {
+  skillName: string;
+  /** Where to write an `@extend` for the skill of a composed file. */
+  extendIn: string | undefined;
+  /** A file which uses this one can still give a missing argument. */
+  deferParams: boolean;
+  /** A file which uses this one can still fill a `{{template}}`. */
+  deferTemplates: boolean;
+  logger: Logger;
+}
+
+/** The text of a SKILL.md, or undefined when it cannot be read or is generated. */
+async function readNativeSkill(
+  path: string | null,
+  skillName: string,
+  options: NativeSkillOptions | undefined,
+  logger: Logger
+): Promise<string | undefined> {
+  if (path === null || !(await fileExists(path))) return undefined;
+  let raw: string;
+  try {
+    raw = await readFile(path, 'utf-8');
+  } catch {
+    logger.verbose(`Failed to read skill file: ${path}`);
+    return undefined;
+  }
+  if (isGeneratedSkill(path, raw, options?.isGeneratedCopy)) {
+    logger.verbose(`Ignoring generated SKILL.md for skill '${skillName}': ${path}`);
+    return undefined;
+  }
+  return raw;
+}
+
+/**
+ * Fill the parameters of an imported skill whose file is no SKILL.md, or whose
+ * body a .prs file replaced. The file is read again, because an argument can
+ * come after its names were filled with the defaults.
+ */
+async function refillImportedSkill(
+  skill: Record<string, Value>,
+  options: SkillFillOptions
+): Promise<Record<string, Value> | undefined> {
+  const file = recordedFile(skill);
+  if (!file || !(await fileExists(file.path))) return undefined;
+  const raw = await readFile(file.path, 'utf-8');
+  const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
+  const filled = fillFromFile(skill, source, options, file.hasBody);
+  recordFileValues(filled, file.path, skill);
+  return filled;
+}
+
+/** Fill the parsed frontmatter values which the .prs files leave to the skill file. */
+function fillFrontmatterValues(
+  filled: Record<string, Value>,
+  skill: Record<string, Value>,
+  parsed: ParsedSkillMd,
+  fill: (text: string) => string,
+  waits: boolean
+): void {
+  const isOpen = (key: string): boolean => !Object.hasOwn(skill, key) || isFileValue(skill, key);
+  if (parsed.description && !waits && (!skill['description'] || isOpen('description'))) {
+    filled['description'] = fill(parsed.description);
+  }
+  if (parsed.params !== undefined && !Object.hasOwn(skill, 'params')) {
+    filled['params'] = parsed.params as unknown as Value;
+  }
+  for (const key of FILLED_KEYS) {
+    if (parsed[key] !== undefined && isOpen(key)) filled[key] = fillTexts(parsed[key], fill);
+  }
+  if (parsed.license !== undefined && (!skill['license'] || isOpen('license'))) {
+    filled['license'] = fill(parsed.license);
+  }
+}
+
+/** A skill with the body and the frontmatter of its file, filled with its arguments. */
+function fillFromFile(
+  skill: Record<string, Value>,
+  { path, raw, parsed }: { path: string; raw: string; parsed: ParsedSkillMd },
+  { skillName, extendIn, deferParams, deferTemplates, logger }: SkillFillOptions,
+  takesBody = true
+): Record<string, Value> {
+  const filled: Record<string, Value> = { ...skill };
+  const args = extractSkillArgs(skill);
+  const fillBound = boundNamesFill(skill);
+  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn };
+  // A file which uses this one can still give a missing value, so keep only the
+  // place of the body. The final file reads the skill file again.
+  const waits = deferParams && lacksArgument(parsed.params, args);
+  const fill = (text: string): string =>
+    waits ? text : fillBound(interpolateSkillContent(text, parsed.params, args, how));
+  // Report a missing argument also when no text uses it.
+  fill('');
+  const body = takesBody ? parsed.content : '';
+
+  // The composition checks these after it binds the arguments of its `@use`.
+  delete filled['__templateArgs'];
+  if (extendIn !== undefined) filled['__templateArgs'] = templateParams(parsed, body, args);
+
+  if (body) {
+    filled['content'] = {
+      type: 'TextContent',
+      value: waits ? '' : fill(body),
+      loc: bodyLoc(raw, body, path),
+    };
+  }
+  fillFrontmatterValues(filled, skill, parsed, fill, waits);
+  if (parsed.rawFrontmatter !== undefined) {
+    filled['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
+      fillFrontmatter(parsed.rawFrontmatter, fill),
+      parsed.description,
+      skill,
+      skillName,
+      path,
+      logger
+    );
+  }
+  return filled;
+}
+
+/**
+ * The skill filled from its SKILL.md at `skillMdPath`, else from the file which
+ * it was imported from. Undefined when there is no such file.
+ */
+async function loadSkill(
+  skill: Record<string, Value>,
+  skillMdPath: string | null,
+  sharedResources: readonly SkillResource[],
+  options: NativeSkillOptions | undefined,
+  fillOptions: SkillFillOptions
+): Promise<Record<string, Value> | undefined> {
+  const { skillName, logger } = fillOptions;
+  try {
+    const raw = await readNativeSkill(skillMdPath, skillName, options, logger);
+    if (skillMdPath === null || raw === undefined) {
+      return await refillImportedSkill(skill, fillOptions);
+    }
+    const parsed = parseSkillMd(raw, skillMdPath);
+    const updatedSkill = fillFromFile(skill, { path: skillMdPath, raw, parsed }, fillOptions);
+    if (parsed.references !== undefined) {
+      updatedSkill['references'] = parsed.references as unknown as Value;
+    }
+    if (parsed.scripts !== undefined) {
+      updatedSkill['scripts'] = parsed.scripts as unknown as Value;
+    }
+    recordFileValues(updatedSkill, skillMdPath, skill);
+    await addSkillResources(updatedSkill, parsed, skillMdPath, sharedResources, logger);
+    return updatedSkill;
+  } catch (error: unknown) {
+    if (error instanceof ResolveError) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+      file: skillMdPath ?? recordedFile(skill)?.path ?? '',
+      line: 1,
+      column: 1,
+    });
+  }
+}
+
+function readResourceValues(values: Value | undefined): SkillResource[] {
+  const resources: SkillResource[] = [];
+  if (!Array.isArray(values)) return resources;
+  for (const value of values) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    const { relativePath, content, origin, executable } = value as Record<string, Value>;
+    if (typeof relativePath !== 'string' || typeof content !== 'string') continue;
+    resources.push({
+      relativePath,
+      content,
+      ...(typeof origin === 'string' ? { origin } : {}),
+      ...(typeof executable === 'boolean' ? { executable } : {}),
+    });
+  }
+  return resources;
+}
+
+/** Add the files next to a SKILL.md, the files which it lists and the shared ones. */
+async function addSkillResources(
+  updatedSkill: Record<string, Value>,
+  parsed: ParsedSkillMd,
+  skillMdPath: string,
+  sharedResources: readonly SkillResource[],
+  logger: Logger
+): Promise<void> {
+  const frontmatterLocations = getSkillFrontmatterLocations(parsed);
+
+  // Discover resource files alongside SKILL.md
+  const skillDir = dirname(skillMdPath);
+  const resources = await discoverSkillResources(skillDir, logger, [skillMdPath]);
+
+  // Merge existing, skill-specific, and shared resources.
+  const allResources = readResourceValues(updatedSkill['resources']);
+  allResources.push(...resources);
+  for (const shared of sharedResources) {
+    allResources.push({
+      relativePath: `@shared/${shared.relativePath}`,
+      content: shared.content,
+      ...(shared.origin ? { origin: shared.origin } : {}),
+    });
+  }
+
+  // Load reference files listed in the SKILL.md frontmatter
+  const skillRefs = parsed.references;
+  if (skillRefs && skillRefs.length > 0) {
+    const refResources = await resolveSkillReferences(
+      skillRefs,
+      skillDir,
+      logger,
+      frontmatterLocations?.frontmatter,
+      frontmatterLocations?.items.get('references')
+    );
+    allResources.push(...refResources);
+  }
+
+  // Load script files listed in the SKILL.md frontmatter
+  const skillScripts = parsed.scripts;
+  if (skillScripts && skillScripts.length > 0) {
+    const scriptResources = await resolveSkillScripts(
+      skillScripts,
+      skillDir,
+      logger,
+      frontmatterLocations?.frontmatter,
+      frontmatterLocations?.items.get('scripts')
+    );
+    allResources.push(...scriptResources);
+  }
+
+  if (allResources.length > 0) {
+    const resourcesByPath = new Map<string, SkillResource>();
+    for (const resource of allResources) {
+      resourcesByPath.set(resource.relativePath, resource);
+    }
+    const limited = limitSkillResources([...resourcesByPath.values()], {
+      ...(frontmatterLocations?.frontmatter ?? {
+        file: skillMdPath,
+        line: 1,
+        column: 1,
+      }),
+    });
+    if (limited.errors[0]) throw limited.errors[0];
+    updatedSkill['resources'] = limited.resources.map((resource) => ({
+      relativePath: resource.relativePath,
+      content: resource.content,
+      ...(resource.origin ? { origin: resource.origin } : {}),
+      ...(resource.executable !== undefined ? { executable: resource.executable } : {}),
+    }));
+  }
+}
+
 /**
  * Resolve native SKILL.md files for skills defined in the AST.
  *
@@ -2310,16 +2589,14 @@ export async function resolveNativeSkills(
     }
 
     const skillObj = skillValue as Record<string, Value>;
-    const fillBound = boundNamesFill(skillObj);
-    const givenFrontmatter = skillObj['__rawFrontmatter'];
-    if (options?.deferParams !== true && typeof givenFrontmatter === 'string') {
-      // For a skill whose SKILL.md is not read again below
-      updatedProperties[skillName] = {
-        ...skillObj,
-        __rawFrontmatter: fillFrontmatter(givenFrontmatter, fillBound),
-      };
-      hasUpdates = true;
-    }
+    const composed = skillName === picked;
+    const fillOptions: SkillFillOptions = {
+      skillName,
+      extendIn: composed ? extendIn : undefined,
+      deferParams: options?.deferParams === true && !composed,
+      deferTemplates: options?.deferTemplates === true,
+      logger,
+    };
 
     // Try to find native SKILL.md
     const skillMdPath: string | null = isSkillsDir
@@ -2342,196 +2619,19 @@ export async function resolveNativeSkills(
           // A skill already read from a SKILL.md (for example by an inherited
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
-          return nativeSkillFile(skillObj) ?? registryCandidate;
+          return nativeSkillFile(skillObj) ?? (recordedFile(skillObj) ? null : registryCandidate);
         })();
 
-    if (skillMdPath && (await fileExists(skillMdPath))) {
-      let rawContent: string;
-      try {
-        rawContent = await readFile(skillMdPath, 'utf-8');
-      } catch {
-        // Failed to read skill file, keep original
-        logger.verbose(`Failed to read skill file: ${skillMdPath}`);
-        continue;
-      }
-
-      try {
-        if (isGeneratedSkill(skillMdPath, rawContent, options?.isGeneratedCopy)) {
-          logger.verbose(`Ignoring generated SKILL.md for skill '${skillName}': ${skillMdPath}`);
-          continue;
-        }
-
-        const parsed = parseSkillMd(rawContent, skillMdPath);
-        const frontmatterLocations = getSkillFrontmatterLocations(parsed);
-
-        // Update skill with native content
-        const updatedSkill: Record<string, Value> = { ...skillObj };
-
-        // Extract skill arguments from .prs for interpolation
-        const skillArgs = extractSkillArgs(skillObj);
-
-        // A file which uses this one can still give a missing value, so keep
-        // only the place of the body. The final file reads SKILL.md again.
-        const composed = skillName === picked;
-        const deferParams = options?.deferParams === true && !composed;
-        const waits = deferParams && lacksArgument(parsed.params, skillArgs);
-        const deferred = options?.deferTemplates === true;
-        const fill = (text: string): string => {
-          if (waits) return '';
-          if (!parsed.params) return fillBound(text);
-          const how = { skill: skillName, deferred, composedIn: composed ? extendIn : undefined };
-          return fillBound(interpolateSkillContent(text, parsed.params, skillArgs, how));
-        };
-        const fillText = waits ? (text: string): string => text : fill;
-        /** Whether the SKILL.md gives a value, because no .prs file does. */
-        const isOpen = (key: string): boolean =>
-          !Object.hasOwn(skillObj, key) || isFileValue(skillObj, key);
-
-        // The composition checks these after it binds the arguments of its `@use`.
-        recordTemplateParams(updatedSkill, composed, parsed, skillArgs);
-
-        // Use native content (with interpolation if params defined)
-        if (parsed.content) {
-          const interpolated = fill(parsed.content);
-          updatedSkill['content'] = {
-            type: 'TextContent',
-            value: interpolated,
-            loc: bodyLoc(rawContent, parsed.content, skillMdPath),
-          } as TextContent;
-        }
-
-        // Use native description only as fallback when not set in .prs
-        // Also interpolate description if it has template vars
-        const isOwnDescription = !skillObj['description'] || isFileValue(skillObj, 'description');
-        if (parsed.description && isOwnDescription && !waits) {
-          updatedSkill['description'] = fill(parsed.description);
-        }
-
-        if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
-          updatedSkill['params'] = parsed.params as unknown as Value;
-        }
-        for (const key of FILLED_KEYS) {
-          if (parsed[key] !== undefined && isOpen(key)) {
-            updatedSkill[key] = fillTexts(parsed[key], fillText);
-          }
-        }
-        if (parsed.references !== undefined) {
-          updatedSkill['references'] = parsed.references as unknown as Value;
-        }
-        if (parsed.scripts !== undefined) {
-          updatedSkill['scripts'] = parsed.scripts as unknown as Value;
-        }
-
-        if (parsed.rawFrontmatter !== undefined) {
-          updatedSkill['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
-            fillFrontmatter(parsed.rawFrontmatter, fillText),
-            parsed.description,
-            skillObj,
-            skillName,
-            skillMdPath,
-            logger
-          );
-        }
-
-        // Set license from SKILL.md frontmatter if present
-        if (parsed.license !== undefined && (!skillObj['license'] || isOpen('license'))) {
-          updatedSkill['license'] = fillText(parsed.license);
-        }
-        recordFileValues(updatedSkill, skillObj);
-
-        // Discover resource files alongside SKILL.md
-        const skillDir = dirname(skillMdPath);
-        const resources = await discoverSkillResources(skillDir, logger, [skillMdPath]);
-
-        // Merge existing, skill-specific, and shared resources.
-        const allResources: SkillResource[] = [];
-        const existingResources = updatedSkill['resources'];
-        if (Array.isArray(existingResources)) {
-          for (const value of existingResources) {
-            if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-            const resource = value as Record<string, Value>;
-            const relativePath = resource['relativePath'];
-            const content = resource['content'];
-            if (typeof relativePath !== 'string' || typeof content !== 'string') continue;
-            const origin = resource['origin'];
-            const executable = resource['executable'];
-            allResources.push({
-              relativePath,
-              content,
-              ...(typeof origin === 'string' ? { origin } : {}),
-              ...(typeof executable === 'boolean' ? { executable } : {}),
-            });
-          }
-        }
-        allResources.push(...resources);
-        for (const shared of sharedResources) {
-          allResources.push({
-            relativePath: `@shared/${shared.relativePath}`,
-            content: shared.content,
-            ...(shared.origin ? { origin: shared.origin } : {}),
-          });
-        }
-
-        // Load reference files listed in the SKILL.md frontmatter
-        const skillRefs = parsed.references;
-        if (skillRefs && skillRefs.length > 0) {
-          const refResources = await resolveSkillReferences(
-            skillRefs,
-            skillDir,
-            logger,
-            frontmatterLocations?.frontmatter,
-            frontmatterLocations?.items.get('references')
-          );
-          allResources.push(...refResources);
-        }
-
-        // Load script files listed in the SKILL.md frontmatter
-        const skillScripts = parsed.scripts;
-        if (skillScripts && skillScripts.length > 0) {
-          const scriptResources = await resolveSkillScripts(
-            skillScripts,
-            skillDir,
-            logger,
-            frontmatterLocations?.frontmatter,
-            frontmatterLocations?.items.get('scripts')
-          );
-          allResources.push(...scriptResources);
-        }
-
-        if (allResources.length > 0) {
-          const resourcesByPath = new Map<string, SkillResource>();
-          for (const resource of allResources) {
-            resourcesByPath.set(resource.relativePath, resource);
-          }
-          const limited = limitSkillResources([...resourcesByPath.values()], {
-            ...(frontmatterLocations?.frontmatter ?? {
-              file: skillMdPath,
-              line: 1,
-              column: 1,
-            }),
-          });
-          if (limited.errors[0]) throw limited.errors[0];
-          updatedSkill['resources'] = limited.resources.map((resource) => ({
-            relativePath: resource.relativePath,
-            content: resource.content,
-            ...(resource.origin ? { origin: resource.origin } : {}),
-            ...(resource.executable !== undefined ? { executable: resource.executable } : {}),
-          }));
-        }
-
-        updatedProperties[skillName] = updatedSkill;
-        hasUpdates = true;
-      } catch (error: unknown) {
-        if (error instanceof ResolveError) {
-          throw error;
-        }
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
-          file: skillMdPath,
-          line: 1,
-          column: 1,
-        });
-      }
+    const updatedSkill = await loadSkill(
+      skillObj,
+      skillMdPath,
+      sharedResources,
+      options,
+      fillOptions
+    );
+    if (updatedSkill) {
+      updatedProperties[skillName] = updatedSkill;
+      hasUpdates = true;
     }
   }
 

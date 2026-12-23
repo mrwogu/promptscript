@@ -262,7 +262,9 @@ Supported parameter types: `string`, `number`, `boolean`, `enum`.
 
 When compiled, `{{language}}` becomes `python` and `{{strictness}}` becomes `strict`. Parameters not provided in `.prs` use their default values from the frontmatter.
 
-This is the same for the body and for the text values of the frontmatter, such as `description`, `license` and `metadata`, also when the skill is imported with `@use`. A value which YAML would read in another way is written in quotes. A `{{name}}` which is no parameter stays as it is written.
+This is the same for the body and for the text values of the frontmatter, such as `description`, `license` and `metadata`, also when the skill is imported with `@use` from a file with any name, or when a `.prs` file replaces the body of an imported skill. A value which YAML would read in another way is written in quotes. A `{{name}}` which is no parameter stays as it is written.
+
+When a local skill and an imported skill have the same name, the local `SKILL.md` gives the body and the frontmatter.
 
 ### Validation
 

@@ -1307,6 +1307,19 @@ describe('the values which a SKILL.md gave to a skill', () => {
     });
   });
 
+  it('should keep an unknown name only in the body of the recorded file', () => {
+    const body = (value: string, file: string): Value =>
+      ({ type: 'TextContent', value, loc: { file, line: 1, column: 1 } }) as unknown as Value;
+    const __fileValues = { __file: '{{b}}/x.md', content: '{{a}} {{b}}' };
+
+    expect(fill({ content: body('{{a}} {{b}}', '{{b}}/x.md'), __fileValues })).toMatchObject({
+      content: { value: '{{a}} B' },
+      __fileValues: { __file: '{{b}}/x.md', content: '{{a}} B' },
+    });
+    expect(() => fill({ content: body('{{a}} {{b}}', 'a.prs'), __fileValues })).toThrow('{{a}}');
+    expect(() => fill({ content: body('{{a}}', '{{b}}/x.md'), __fileValues })).toThrow('{{a}}');
+  });
+
   it('should leave the raw frontmatter to the resolver', () => {
     const __rawFrontmatter = 'description: {{b}}';
 
