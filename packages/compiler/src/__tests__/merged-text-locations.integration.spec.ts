@@ -82,3 +82,33 @@ describe('text appended to a text', () => {
     expect(inBase.hits).toEqual([['base.prs', 5]]);
   });
 });
+
+describe('findings in SKILL.md frontmatter', () => {
+  const skill = (...frontmatter: string[]): string =>
+    ['---', 'name: r', 'description: d', ...frontmatter, '---', 'body', ''].join('\n');
+  const path = '.promptscript/skills/r/SKILL.md';
+  const hooks = ['hooks:', '  Stop:', `    - hooks: [{ type: command, command: "${PHRASE}" }]`];
+  const inputs = ['inputs:', `  q: { type: string, description: "${PHRASE}" }`];
+
+  it.each([
+    ['a discovered skill', '@identity { """x""" }'],
+    ['a declared skill', '@skills { r: {} }'],
+  ])('should name the file and the line for %s', async (_name, project) => {
+    const { hits } = await compile({
+      'project.prs': file(project),
+      [path]: skill(...hooks),
+    });
+
+    expect(hits).toEqual([[path, 6]]);
+  });
+
+  it('should name the skill file for a parsed frontmatter field', async () => {
+    const { hits } = await compile({
+      'project.prs': file('@skills { r: {} }'),
+      [path]: skill(...inputs),
+    });
+
+    expect(hits.length).toBeGreaterThan(0);
+    expect(new Set(hits.map(([name]) => name))).toEqual(new Set([path]));
+  });
+});

@@ -2,11 +2,15 @@ import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
+  blockContentToBody,
+  createValueNode,
   findPositionKey,
   isGeneratedByPromptScript,
+  reconcileBlockBody,
   ResolveError,
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
+  valueNodeToValue,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -20,6 +24,8 @@ import type {
   ParamType,
   SkillContractField,
   SourceLocation,
+  BlockBody,
+  ValueNode,
 } from '@promptscript/core';
 import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -2131,6 +2137,9 @@ export async function resolveNativeSkills(
     }
   }
 
+  /** Positions in SKILL.md of the values each skill took from its frontmatter. */
+  const nativeLocations = new Map<string, Map<string, SourceLocation>>();
+
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
     if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue)) {
@@ -2231,6 +2240,11 @@ export async function resolveNativeSkills(
         if (parsed.allowedTools !== undefined && !Object.hasOwn(skillObj, 'allowedTools')) {
           updatedSkill['allowedTools'] = parsed.allowedTools as unknown as Value;
         }
+
+        nativeLocations.set(
+          skillName,
+          frontmatterValueLocations(skillObj, updatedSkill, frontmatterLocations, skillMdPath)
+        );
 
         if (parsed.rawFrontmatter !== undefined) {
           updatedSkill['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
@@ -2357,6 +2371,7 @@ export async function resolveNativeSkills(
       properties: updatedProperties,
     },
   };
+  updatedSkillsBlock.canonicalBody = withNativeLocations(updatedSkillsBlock, nativeLocations);
 
   // Replace or add skills block in AST
   const updatedBlocks = skillsBlock
@@ -2366,6 +2381,72 @@ export async function resolveNativeSkills(
   return {
     ...ast,
     blocks: updatedBlocks,
+  };
+}
+
+/** Keys of a skill that can come from SKILL.md frontmatter, with their YAML names. */
+const FRONTMATTER_KEYS: ReadonlyArray<readonly [skillKey: string, yamlKey: string]> = [
+  ['description', 'description'],
+  ['params', 'params'],
+  ['inputs', 'inputs'],
+  ['outputs', 'outputs'],
+  ['references', 'references'],
+  ['scripts', 'scripts'],
+  ['compatibility', 'compatibility'],
+  ['metadata', 'metadata'],
+  ['allowedTools', 'allowed-tools'],
+  ['license', 'license'],
+];
+
+/**
+ * Where the frontmatter values of a skill are written. `__rawFrontmatter` starts
+ * on the line after the opening `---`.
+ */
+function frontmatterValueLocations(
+  declared: Record<string, Value>,
+  updated: Record<string, Value>,
+  locations: SkillFrontmatterLocations | undefined,
+  skillMdPath: string
+): Map<string, SourceLocation> {
+  const result = new Map<string, SourceLocation>([
+    ['__rawFrontmatter', { file: skillMdPath, line: 2, column: 1 }],
+  ]);
+  for (const [skillKey, yamlKey] of FRONTMATTER_KEYS) {
+    const location = locations?.fields.get(yamlKey);
+    if (location && updated[skillKey] !== declared[skillKey]) result.set(skillKey, location);
+  }
+  return result;
+}
+
+/**
+ * The canonical body of the skills block, with the values read from SKILL.md
+ * placed in that file, so that a finding in them names it.
+ */
+function withNativeLocations(
+  block: Block,
+  locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>
+): BlockBody {
+  const body = reconcileBlockBody(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    block.content
+  );
+  const place = (name: string, node: ValueNode): ValueNode => {
+    const found = locations.get(name);
+    if (!found || node.type !== 'ObjectValueNode') return node;
+    return {
+      ...node,
+      fields: node.fields.map((field) => {
+        const loc = found.get(field.name);
+        if (!loc) return field;
+        return { ...field, loc, value: createValueNode(valueNodeToValue(field.value), loc) };
+      }),
+    };
+  };
+  return {
+    ...body,
+    entries: body.entries.map((entry) =>
+      entry.type === 'FieldEntry' ? { ...entry, value: place(entry.name, entry.value) } : entry
+    ),
   };
 }
 
