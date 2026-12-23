@@ -51,6 +51,31 @@ Each entry is a named example with `input` and `output` fields (both required).
 | `output`      | Yes      | The expected output the AI should produce |
 | `description` | No       | Human-readable label for the example      |
 
+`input` and `output` are text. An object, a list or `null` gets the warning PS023, because no target
+can print it as it is written. To show JSON, put it in a text block:
+
+```promptscript
+@meta {
+  id: "json-example"
+  syntax: "1.2.0"
+}
+
+@examples {
+  parse-user: {
+    input: "Ann, 31"
+    output: """
+      { "name": "Ann", "age": 31 }
+    """
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgAVnDYBaIqXIx5YiXACe7DIVnyAjBQBMFAAzbWAXzFju6srDjCdgzLRgqArnAw1LKi4hKSrGj+WCYgAIKsrHSCAMymdhGCzDHRsXIg2oXhWcAFrKRaSAWJrPIp8hgA5lWy6YKOJQVFXp32IPYAugycWNR6+K6aVLQgDABuwXAQbPimA0A" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 ## Adding a Description
 
 Use the optional `description` field to label what the example demonstrates:

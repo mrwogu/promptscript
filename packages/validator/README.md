@@ -34,7 +34,7 @@ This is an internal package bundled into `@promptscript/cli`. It is not publishe
 | PS020 | duplicate-skills             | error    | Detect duplicate skill names across @use imports                                        |
 | PS021 | use-block-filter             | error    | Validate only/exclude/includes/excludes filter parameters on @use directives            |
 | PS022 | circular-guard-requires      | warning  | Detect circular dependencies in guard requires chains                                   |
-| PS023 | valid-examples               | warning  | Validate that example entries have required input and output fields                     |
+| PS023 | valid-examples               | warning  | Validate that example entries have required input and output text fields                |
 | PS024 | valid-guard-requires         | warning  | Validate that guard requires references point to existing guards                        |
 | PS025 | valid-skill-references       | warning  | Skill references must have valid paths and allowed file types                           |
 | PS026 | safe-reference-content       | warning  | Reference files should contain data, not PRS directives                                 |

@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
+
+const SOURCE = `@meta { id: "examples-values" syntax: "1.2.0" }
+@identity { """You are a dev.""" }
+@examples {
+  good: { input: 0 output: false }
+  bad: {
+    input: { a: "1" }
+    output: ["o", "p"]
+  }
+}
+@skills {
+  demo: {
+    description: "Demo"
+    examples: {
+      nested: {
+        input: "in"
+        output: { b: "2" }
+      }
+    }
+  }
+}
+`;
+const BASE = `@meta { id: "base" syntax: "1.2.0" }
+@examples {
+  inherited: {
+    input: "in"
+    output: { c: "3" }
+  }
+}
+`;
+
+afterEach(removeTempProjects);
+
+async function compile(files: Record<string, string>) {
+  const root = createTempProject(files);
+  const compiler = createProjectCompiler(root, [{ name: 'claude' }]);
+  const result = await compiler.compile(`${root}/.promptscript/project.prs`);
+  const warnings = result.warnings
+    .filter(({ ruleId }) => ruleId === 'PS023')
+    .map(({ message, location }) => ({
+      message,
+      at: `${location?.file.split('/').at(-1)}:${location?.line}`,
+    }));
+  const output = [...result.outputs.values()].map((file) => file.content).join('\n');
+  return { success: result.success, warnings, output };
+}
+
+describe('an example with a value that is not text', () => {
+  it('gives a warning at the field and still compiles', async () => {
+    const { success, warnings } = await compile({ '.promptscript/project.prs': SOURCE });
+
+    expect(success).toBe(true);
+    expect(warnings).toEqual([
+      {
+        message: 'Example "bad" has an object as "input", but it must be text.',
+        at: 'project.prs:6',
+      },
+      {
+        message: 'Example "bad" has a list as "output", but it must be text.',
+        at: 'project.prs:7',
+      },
+      {
+        message: 'Skill "demo", example "nested" has an object as "output", but it must be text.',
+        at: 'project.prs:16',
+      },
+    ]);
+  });
+
+  it('gives the location in an inherited file', async () => {
+    const { warnings } = await compile({
+      '.promptscript/project.prs': SOURCE.replace('\n', '\n@inherit ./base\n').replace(
+        / {2}bad: \{[\s\S]*?\n {2}\}\n/,
+        ''
+      ),
+      '.promptscript/base.prs': BASE,
+    });
+
+    expect(warnings).toContainEqual({
+      message: 'Example "inherited" has an object as "output", but it must be text.',
+      at: 'base.prs:5',
+    });
+  });
+});

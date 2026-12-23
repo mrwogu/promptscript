@@ -190,4 +190,46 @@ describe('PS023: valid-examples', () => {
     const messages = validate(ast);
     expect(messages).toHaveLength(0);
   });
+
+  it.each([
+    ['an object', { a: 'b' }, 'an object'],
+    ['a list', ['a', 'b'], 'a list'],
+    ['null', null, 'null'],
+  ])('should report %s as input or output', (_name, value, kind) => {
+    const ast = makeAst([makeExamplesBlock({ bad: { input: value, output: value } })]);
+
+    const messages = validate(ast);
+
+    expect(messages).toEqual(
+      ['input', 'output'].map((field) => ({
+        message: `Example "bad" has ${kind} as "${field}", but it must be text.`,
+        location: loc,
+        suggestion: `Write "${field}" as a string, or as a text block in triple quotes when it has more than one line.`,
+      }))
+    );
+  });
+
+  it.each([
+    ['a text block', { type: 'TextContent', value: 'text', loc }],
+    ['a number', 0],
+    ['a boolean', false],
+    ['a type name', { type: 'TypeExpression', kind: 'string', loc }],
+    ['a placeholder', { type: 'TemplateExpression', name: 'text', loc }],
+  ])('should accept %s, which is printed as text', (_name, value) => {
+    const ast = makeAst([makeExamplesBlock({ good: { input: value, output: value } })]);
+
+    expect(validate(ast)).toEqual([]);
+  });
+
+  it('should report a value that is not text in an example of a skill', () => {
+    const ast = makeAst([
+      makeSkillsBlock({ review: { examples: { bad: { input: 'a', output: { b: 'c' } } } } }),
+    ]);
+
+    const messages = validate(ast);
+
+    expect(messages.map(({ message }) => message)).toEqual([
+      'Skill "review", example "bad" has an object as "output", but it must be text.',
+    ]);
+  });
 });
