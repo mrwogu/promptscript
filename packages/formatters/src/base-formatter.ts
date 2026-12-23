@@ -934,9 +934,14 @@ export abstract class BaseFormatter implements Formatter {
     return minIndent === Infinity ? 0 : minIndent;
   }
 
+  /** Remove up to `count` characters of indentation, never a character of text. */
+  private outdentBy(line: string, count: number): string {
+    return line.slice(Math.min(indentOf(line), count));
+  }
+
   /** Remove `indent` columns from every line, nothing else. */
   private stripIndent(lines: string[], indent: number): string {
-    return (indent > 0 ? lines.map((line) => line.slice(indent)) : lines).join('\n');
+    return (indent > 0 ? lines.map((line) => this.outdentBy(line, indent)) : lines).join('\n');
   }
 
   /**
@@ -989,7 +994,7 @@ export abstract class BaseFormatter implements Formatter {
       const trimmedLine = line.trimEnd();
 
       // Strip common indentation from all lines
-      const unindentedLine = minIndent > 0 ? trimmedLine.slice(minIndent) : trimmedLine;
+      const unindentedLine = minIndent > 0 ? this.outdentBy(trimmedLine, minIndent) : trimmedLine;
 
       // Indented code is only unindented too
       if (indented.has(index)) {
@@ -1088,7 +1093,7 @@ export abstract class BaseFormatter implements Formatter {
 
   /** The indexes of the lines of indented code, below the margin of the text. */
   private indentedCodeLines(lines: string[], minIndent: number): Set<number> {
-    const sourceLines = lines.map((line) => line.trimEnd().slice(minIndent));
+    const sourceLines = lines.map((line) => this.outdentBy(line.trimEnd(), minIndent));
     const clean = createIndentCleaner(sourceLines);
     const found = new Set<number>();
     sourceLines.forEach((line, index) => {

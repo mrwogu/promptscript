@@ -771,6 +771,12 @@ describe('BaseFormatter', () => {
       expect(result).toBe('# Header\n\nContent\nMore content');
     });
 
+    it('should cut no text of a line below the common indentation', () => {
+      const content = '      ```sh\nabcdefghij klm\n      ```';
+      const result = formatter.testNormalizeMarkdownForPrettier(content);
+      expect(result).toContain('abcdefghij klm');
+    });
+
     it('should preserve code block content', () => {
       const content = '# Header\n\n```js\n  const x = 1;\n```';
       const result = formatter.testNormalizeMarkdownForPrettier(content);
