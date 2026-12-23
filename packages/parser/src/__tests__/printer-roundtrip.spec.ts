@@ -54,7 +54,11 @@ const INVALID_FIXTURES = new Set<string>([
 
 /** Tracked files only, so untracked WIP and other worktrees never change the suite. */
 function loadFixtures(): { name: string; source: string }[] {
-  const listed = execFileSync('git', ['ls-files', '*.prs'], { cwd: repoRoot, encoding: 'utf-8' });
+  const listed = execFileSync('git', ['ls-files', '*.prs'], {
+    cwd: repoRoot,
+    encoding: 'utf-8',
+    timeout: 30_000,
+  });
   return listed
     .split('\n')
     .filter((name) => name !== '' && !INVALID_FIXTURES.has(name))

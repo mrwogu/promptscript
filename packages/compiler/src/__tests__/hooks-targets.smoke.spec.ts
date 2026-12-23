@@ -448,7 +448,7 @@ describe('Hook target smoke tests', () => {
   it('runs a Git-root script from a repository path containing spaces', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'promptscript git hook project '));
     directories.push(directory);
-    execFileSync('git', ['init', '-q'], { cwd: directory });
+    execFileSync('git', ['init', '-q'], { cwd: directory, timeout: 30_000 });
     const scriptDirectory = join(directory, '.promptscript', 'scripts');
     const nestedDirectory = join(directory, 'packages', 'app');
     mkdirSync(scriptDirectory, { recursive: true });

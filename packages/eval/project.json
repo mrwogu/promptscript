@@ -15,6 +15,9 @@
         "assets": ["packages/eval/*.md"]
       }
     },
-    "typecheck": {}
+    "typecheck": {},
+    "test": {
+      "inputs": ["...", "{workspaceRoot}/schema/eval-*.json"]
+    }
   }
 }
