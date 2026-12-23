@@ -115,6 +115,13 @@ describe('Host header check', () => {
     expect(response).toContain('Host not allowed');
   });
 
+  it('answers a WebSocket upgrade to a malformed URL and closes the socket', async () => {
+    const response = await exchange(['GET /%zz HTTP/1.1', 'Host: localhost', ...UPGRADE_HEADERS]);
+
+    expect(response).toContain('400 Bad Request');
+    expect(response).toContain('is not a valid url component');
+  });
+
   it('accepts a WebSocket upgrade for a loopback Host', async () => {
     server = await createServer(serverOptions('127.0.0.1'));
     await server.listen({ port: 0, host: '127.0.0.1' });

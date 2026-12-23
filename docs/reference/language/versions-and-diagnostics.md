@@ -19,9 +19,15 @@ organization version.
 | `1.4.0` | Hooks, MCP servers, and plugins                                                                                                                               |
 | `1.5.0` | Contextual section headers, atomic `@override`, declaration-order operations, unquoted `${VAR}` values                                                        |
 | `1.6.0` | Prompt definitions: validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
+| `1.7.0` | Long text fences: a text block opened by four or more quotes can hold `"""`                                                                                   |
 
 Use the minimum required version for reusable published fragments. Use current
 syntax for new project entry files.
+
+The current syntax, which `prs init` writes and `prs upgrade` upgrades to, is
+`1.6.0`. `1.7.0` is opt-in and only needed for
+[long text fences](../language.md#text-that-holds-triple-quotes). Compiler
+releases from before `1.7.0` cannot read them.
 
 Operation semantics follow the complete reachable composition graph. An
 inherited, imported, inline-composed, or extension-carried source declaring

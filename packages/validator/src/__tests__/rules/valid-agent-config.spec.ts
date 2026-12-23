@@ -276,3 +276,162 @@ describe('PS033: valid-agent-config', () => {
     expect(messages).toHaveLength(0);
   });
 });
+
+describe('PS033: values written as a text block or a parameter', () => {
+  const block = (value: string): Value => ({ type: 'TextContent', value, loc });
+  const unbound: Value = { type: 'TemplateExpression', name: 'x', loc };
+  const messagesFor = (fields: Record<string, Value>): string[] =>
+    validate({ reviewer: fields }).map(({ message }) => message);
+
+  it('accepts valid values written as a text block', () => {
+    expect(
+      messagesFor({
+        reasoningEffort: block('high'),
+        sandboxMode: block('read-only'),
+        nicknameCandidates: [block('ann')],
+        tools: block('Read\nEdit'),
+        disallowedTools: ['Write', block('Bash')],
+      })
+    ).toEqual([]);
+  });
+
+  it.each<[string, Value]>([
+    ['reasoningEffort', block('huge')],
+    ['reasoningEffort', unbound],
+    ['sandboxMode', block('everything')],
+    ['sandboxMode', unbound],
+    ['nicknameCandidates', [unbound]],
+    ['nicknameCandidates', ['ann', block('ann')]],
+  ])('rejects an invalid %s', (field, value) => {
+    expect(messagesFor({ [field]: value })).toHaveLength(1);
+  });
+
+  it.each<[string, Value]>([
+    ['an empty string', ''],
+    ['an empty text block', block(' ')],
+    ['only separators', ' , '],
+    ['a number', 5],
+    ['an object', { Read: true }],
+    ['a parameter that is not bound', unbound],
+    ['a list with such a parameter', ['Read', unbound]],
+    ['a list with an empty name', ['']],
+    ['a list with a number', [1]],
+  ])('rejects a tool list that is %s', (_name, value) => {
+    for (const field of ['tools', 'disallowedTools']) {
+      expect(messagesFor({ [field]: value })).toEqual([
+        `Agent "reviewer": ${field} must name its tools`,
+      ]);
+    }
+  });
+
+  it('checks the tool lists of a target override', () => {
+    expect(messagesFor({ targets: { claude: { tools: '' } } })).toEqual([
+      'Agent "reviewer": targets.claude.tools must name its tools',
+    ]);
+  });
+});
+
+describe('PS033: empty tool lists', () => {
+  const messagesFor = (fields: Record<string, Value>): string[] =>
+    validate({ reviewer: fields }).map(({ message }) => message);
+
+  it('accepts a shared and a github list, and an empty deny list', () => {
+    const fields: Record<string, Value> = {
+      tools: [],
+      disallowedTools: [],
+      targets: { github: { tools: [] }, claude: { disallowedTools: [] } },
+    };
+
+    expect(messagesFor(fields)).toEqual([]);
+  });
+
+  it.each(['claude', 'grok', 'factory'])('rejects an empty list for %s', (target) => {
+    expect(messagesFor({ targets: { [target]: { tools: [] } } })).toEqual([
+      `Agent "reviewer": targets.${target}.tools can not be empty, ${target} would give the agent every tool`,
+    ]);
+  });
+});
+
+describe('PS033: reasoningEffort of an override', () => {
+  const messagesFor = (target: string, reasoningEffort: string): string[] =>
+    validate({ reviewer: { targets: { [target]: { reasoningEffort } } } }).map(
+      ({ message }) => message
+    );
+
+  it.each(['ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'])(
+    'accepts the codex level %s',
+    (level) => {
+      expect(messagesFor('codex', level)).toEqual([]);
+    }
+  );
+
+  it.each(['codex', 'factory'])('rejects an unknown level for %s', (target) => {
+    expect(messagesFor(target, 'huge')).toHaveLength(1);
+  });
+
+  it('keeps the factory levels', () => {
+    expect(messagesFor('factory', 'xhigh')).toHaveLength(1);
+  });
+
+  it('does not check a target that does not write the field', () => {
+    expect(messagesFor('claude', 'xhigh')).toEqual([]);
+  });
+});
+
+describe('PS033: small values', () => {
+  const messagesFor = (fields: Record<string, Value>): string[] =>
+    validate({ reviewer: fields }).map(({ message }) => message);
+
+  it.each<[string, Record<string, Value>, string]>([
+    [
+      'an override sandboxMode',
+      { targets: { codex: { sandboxMode: 'bad' } } },
+      'invalid targets.codex.sandboxMode "bad"',
+    ],
+    [
+      'an override reasoningEffort',
+      { targets: { factory: { reasoningEffort: 1 } } },
+      'targets.factory.reasoningEffort must be a string',
+    ],
+    ['an empty nickname', { nicknameCandidates: [''] }, 'nicknameCandidates must not be empty'],
+    ['a blank nickname', { nicknameCandidates: [' \t'] }, 'nicknameCandidates must not be empty'],
+    [
+      'two tools in one item',
+      { tools: ['Read\nWrite'] },
+      String.raw`tools item "Read\nWrite" must name one tool`,
+    ],
+  ])('rejects %s', (_, fields, message) => {
+    expect(messagesFor(fields)).toEqual([`Agent "reviewer": ${message}`]);
+  });
+
+  it('accepts a pattern over two lines in one item', () => {
+    expect(messagesFor({ tools: ['Bash(a:*,\n b:*)'] })).toEqual([]);
+  });
+});
+
+describe('PS033: list items that do not name one tool', () => {
+  it.each(['\n,\n', '{{x}}\n-', 'Read, Write', '-', ','])('rejects %j', (item) => {
+    expect(validate({ reviewer: { tools: [item] } })).toHaveLength(1);
+  });
+});
+
+describe('PS033: the message for an item with several names', () => {
+  const messagesFor = (item: string): string[] =>
+    validate({ reviewer: { disallowedTools: ['Read', item] } }).map(({ message }) => message);
+
+  it('names the item', () => {
+    expect(messagesFor('Read, Write')).toEqual([
+      'Agent "reviewer": disallowedTools item "Read, Write" must name one tool',
+    ]);
+  });
+
+  it('shortens a long item', () => {
+    expect(messagesFor(`Read, ${'x'.repeat(100)}`)).toEqual([
+      `Agent "reviewer": disallowedTools item "Read, ${'x'.repeat(51)}..." must name one tool`,
+    ]);
+  });
+
+  it('accepts a parenthesis inside quotes', () => {
+    expect(messagesFor("Bash(echo ':)', x)")).toEqual([]);
+  });
+});

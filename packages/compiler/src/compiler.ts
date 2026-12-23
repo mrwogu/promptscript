@@ -8,6 +8,7 @@ import {
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
+  skillReferenceSources,
   type Logger,
   type LockfileDependency,
   type MarkerMode,
@@ -24,6 +25,8 @@ import {
   RegistryCache,
   Resolver,
   type ResolvedAST,
+  sameRepositoryUrls,
+  repositoryKey,
 } from '@promptscript/resolver';
 import {
   Validator,
@@ -32,6 +35,7 @@ import {
   type ImportRoot,
 } from '@promptscript/validator';
 import { minimatch } from 'minimatch';
+import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- imported for upcoming formatter integration
 import { verifyReferenceIntegrity } from './reference-verifier.js';
@@ -52,6 +56,15 @@ import type {
   WatchOptions,
   Watcher,
 } from './types.js';
+
+/** Whether `file` is `root` or inside it. */
+function isWithin(root: string, file: string): boolean {
+  const relation = relative(resolve(root), resolve(file));
+  return (
+    relation === '' ||
+    (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
+  );
+}
 
 /**
  * Internal representation of a loaded formatter with its config.
@@ -143,13 +156,6 @@ function entryWatchPath(entryPath: string): string {
   const fileName =
     entryPath.endsWith('.prs') || entryPath.endsWith('.md') ? entryPath : `${entryPath}.prs`;
   return absoluteWatchPath(fileName);
-}
-
-function normalizeRepositoryKey(value: string): string {
-  return value
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
 }
 
 /** Return whether a lock entry owns a repository checkout. */
@@ -598,13 +604,15 @@ export class Compiler {
         this.options.resolver.lockfile.dependencies
       )) {
         if (!ownsImportRoots(dependency)) continue;
-        const importKey = normalizeRepositoryKey(repoUrl);
+        const importKey = repositoryKey(repoUrl);
         try {
-          importRoots.push({
-            import: importKey,
-            commit: dependency.commit,
-            path: resolve(registryCache.getCachePath(repoUrl, dependency.version)),
-          });
+          for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
+            importRoots.push({
+              import: importKey,
+              commit: dependency.commit,
+              path: resolve(registryCache.getCachePath(url, dependency.version)),
+            });
+          }
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
@@ -623,8 +631,7 @@ export class Compiler {
           }
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
-          ([configuredRepoUrl]) =>
-            normalizeRepositoryKey(configuredRepoUrl) === normalizeRepositoryKey(repoUrl)
+          ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
         )?.[1];
         for (const path of configuredRoots ?? []) {
           importRoots.push({ import: importKey, commit: dependency.commit, path: resolve(path) });
@@ -648,11 +655,13 @@ export class Compiler {
         this.options.resolver.lockfile.dependencies
       )) {
         try {
-          referenceRoots.push({
-            repoUrl,
-            version: dependency.version,
-            path: registryCache.getCachePath(repoUrl, dependency.version),
-          });
+          for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
+            referenceRoots.push({
+              repoUrl,
+              version: dependency.version,
+              path: registryCache.getCachePath(url, dependency.version),
+            });
+          }
         } catch {
           // Invalid cache keys are reported by reference hash verification.
         }
@@ -671,8 +680,7 @@ export class Compiler {
           }
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
-          ([configuredRepoUrl]) =>
-            normalizeRepositoryKey(configuredRepoUrl) === normalizeRepositoryKey(repoUrl)
+          ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
         )?.[1];
         for (const path of configuredRoots ?? []) {
           referenceRoots.push({ repoUrl, version: dependency.version, path });
@@ -682,17 +690,6 @@ export class Compiler {
 
       for (const block of canonicalAst.blocks) {
         if (block.name !== 'skills' || block.content.type !== 'ObjectContent') continue;
-        const sourceFile = block.loc.file;
-        const referenceRoot = sourceFile
-          ? referenceRoots.find((root) => {
-              const relation = relative(resolve(root.path), resolve(sourceFile));
-              return (
-                relation === '' ||
-                (relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation))
-              );
-            })
-          : undefined;
-
         for (const [, skillValue] of Object.entries(block.content.properties)) {
           if (
             typeof skillValue !== 'object' ||
@@ -707,6 +704,12 @@ export class Compiler {
           for (const ref of refs) {
             if (typeof ref !== 'string') continue;
             registryReferences.add(ref);
+            const sources = skillReferenceSources(skillValue, block.loc.file, ref);
+            const sourceFile =
+              sources.find((source) => existsSync(resolve(dirname(source), ref))) ?? sources[0];
+            const referenceRoot = sourceFile
+              ? referenceRoots.find((root) => isWithin(root.path, sourceFile))
+              : undefined;
             if (sourceFile && referenceRoot) {
               const resolvedReference = resolve(dirname(sourceFile), ref);
               const relation = relative(resolve(referenceRoot.path), resolvedReference);

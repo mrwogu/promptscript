@@ -251,6 +251,9 @@ export const LineComment: TokenType;
 // @internal (undocumented)
 export const LParen: TokenType;
 
+// @public
+export function maskLongFences(source: string): string;
+
 // @internal (undocumented)
 export const Meta: TokenType;
 
@@ -471,6 +474,9 @@ interface ProgramCstCtx {
 }
 
 // @public
+export function programKey(program: unknown): string;
+
+// @public
 export class PromptScriptParser extends CstParser {
     constructor();
     program: ParserMethod<[], CstNode>;
@@ -573,6 +579,9 @@ export const RBrace: TokenType;
 // @internal (undocumented)
 export const RBracket: TokenType;
 
+// @internal
+export function readTokens(source: string): IToken[];
+
 // @internal (undocumented)
 export const RelativePath: TokenType;
 
@@ -610,7 +619,7 @@ interface TemplateExprCstCtx {
 // @internal (undocumented)
 export const TemplateOpen: TokenType;
 
-// @internal (undocumented)
+// @internal
 export const TextBlock: TokenType;
 
 // @public

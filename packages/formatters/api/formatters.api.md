@@ -273,7 +273,9 @@ export abstract class BaseFormatter implements Formatter {
     transformInjectedSkillContent(content: string): string;
     protected truncate(str: string, max: number): string;
     protected valueToString(value: Value): string;
+    protected yamlDoubleQuoted(value: string): string;
     protected yamlQuoted(value: string): string;
+    protected yamlSingleQuoted(value: string): string;
     protected yamlString(value: string): string;
 }
 
@@ -2170,6 +2172,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:547:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:537:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```

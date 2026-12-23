@@ -1,13 +1,14 @@
 import { basename } from 'node:path';
 import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
-import { parseMarkdownSections } from './markdown.js';
+import { withoutByteOrderMark } from '../byte-order-mark.js';
+import { parseMarkdownSections, readHeadings, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
 const GITHUB_PATHS = ['copilot-instructions.md', '.github/copilot-instructions.md'];
 const INSTRUCTIONS_FILE = /\.instructions\.md$/i;
 
-interface Frontmatter {
+export interface Frontmatter {
   /** Undefined when the block is not valid YAML. */
   data: Record<string, unknown> | undefined;
   body: string;
@@ -40,6 +41,11 @@ function quoteValue(start: string, value: string, isGlob: boolean): string {
   return start + (plain ? JSON.stringify(glob) + value.slice(end) : value);
 }
 
+/** A colon followed by a space makes a plain value a mapping, which is not valid there. */
+function quoteColon(start: string, value: string): string {
+  return /^["'[{|>&!]/.test(value) ? start + value : start + JSON.stringify(value.trimEnd());
+}
+
 /** Quote the values of the glob keys and `description`. Other keys stay as they are. */
 function quoteGlobs(yaml: string): string {
   let key = '';
@@ -53,7 +59,10 @@ function quoteGlobs(yaml: string): string {
         const value = top[2]!.trim();
         inList = value === '' || value.startsWith('#');
         const pair = GLOB_KEYS.has(key) || key === 'description' ? KEY_VALUE.exec(line) : null;
-        return pair ? quoteValue(pair[1]!, pair[2]!, GLOB_KEYS.has(key)) : line;
+        if (!pair) return line;
+        return key === 'description' && pair[2]!.includes(': ')
+          ? quoteColon(pair[1]!, pair[2]!)
+          : quoteValue(pair[1]!, pair[2]!, GLOB_KEYS.has(key));
       }
       const item = LIST_ITEM.exec(line);
       if (item) {
@@ -106,11 +115,13 @@ function parseYaml(yaml: string): Yaml {
 }
 
 /** Split off the frontmatter. A block that is not a mapping is part of the text. */
-function readFrontmatter(content: string): Frontmatter {
+export function readFrontmatter(content: string): Frontmatter {
   const text = { data: {}, body: content, notes: [] };
   const match = FRONTMATTER.exec(content);
   if (!match) return text;
-  const [, yaml = '', body = ''] = match;
+  const [, yaml = '', rest = ''] = match;
+  // Some tools write the frontmatter above the mark of the file
+  const body = withoutByteOrderMark(rest);
   try {
     const { data, notes } = parseYaml(yaml);
     if (data === null || data === undefined) return { data: {}, body, notes };
@@ -131,7 +142,7 @@ function droppedKeys(data: Record<string, unknown>): string[] {
 }
 
 /** Trimmed text, an empty string for no value, or undefined for another type. */
-function textOf(value: unknown): string | undefined {
+export function textOf(value: unknown): string | undefined {
   if (value === undefined || value === null) return '';
   return typeof value === 'string' ? value.trim() : undefined;
 }
@@ -149,12 +160,12 @@ function splitGlobs(value: string): string[] {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
-function isEmptyItem(value: unknown): boolean {
+export function isEmptyItem(value: unknown): boolean {
   return value === null || (typeof value === 'string' && value.trim() === '');
 }
 
 /** Globs of a string or a list of strings. Anything else gives none. */
-function parseGlobs(value: unknown): string[] {
+export function parseGlobs(value: unknown): string[] {
   const values: unknown[] = Array.isArray(value)
     ? value.filter((item) => !isEmptyItem(item))
     : [value];
@@ -187,7 +198,7 @@ function instructionSection(
   const { data, body } = frontmatter;
   const entryName = deriveEntryName(filename);
   const description = textOf(data?.['description']) || extractDescription(body, entryName);
-  const content = body.trim();
+  const content = trimBlankLines(body);
   const warnings = instructionWarnings(frontmatter, applyTo);
 
   return {
@@ -211,9 +222,9 @@ function deriveEntryName(filename: string): string {
   return basename(filename).replace(INSTRUCTIONS_FILE, '');
 }
 
-function extractDescription(body: string, entryName: string): string {
-  const headingMatch = /^#\s+(.+)$/m.exec(body);
-  return headingMatch ? headingMatch[1]!.trim() : `${entryName} rules`;
+export function extractDescription(body: string, entryName: string): string {
+  const title = readHeadings(body.split(/\r?\n/)).find((heading) => heading?.level === 1);
+  return title?.text || `${entryName} rules`;
 }
 
 export const githubParser: FormatParser = {
@@ -229,7 +240,7 @@ export const githubParser: FormatParser = {
   },
 
   parse(content: string, filename?: string): MarkdownSection[] {
-    const text = content.replace(/^\uFEFF/, '');
+    const text = withoutByteOrderMark(content);
 
     if (filename) {
       const frontmatter = readFrontmatter(text);

@@ -1434,7 +1434,7 @@ export abstract class BaseFormatter implements Formatter {
     const needsQuoting =
       value === '' ||
       value.trim() !== value ||
-      /[\r\n\t]/.test(value) ||
+      /\p{Cc}/u.test(value) ||
       /^[,:[\]{}#&*!|>'"%@`?+-]/.test(value) ||
       value.includes("'") ||
       value.includes('"') ||
@@ -1450,10 +1450,23 @@ export abstract class BaseFormatter implements Formatter {
       return value;
     }
 
-    if (/[\r\n\t]/.test(value) || value.includes("'")) {
-      return JSON.stringify(value);
+    if (/\p{Cc}/u.test(value) || value.includes("'")) {
+      return this.yamlDoubleQuoted(value);
     }
     return `'${value}'`;
+  }
+
+  /** A single quoted YAML scalar, double quoted when it needs an escape. */
+  protected yamlSingleQuoted(value: string): string {
+    return /['\p{Cc}]/u.test(value) ? this.yamlDoubleQuoted(value) : `'${value}'`;
+  }
+
+  /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
+  protected yamlDoubleQuoted(value: string): string {
+    return JSON.stringify(value).replaceAll(
+      /\p{Cc}/gu,
+      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
+    );
   }
 
   /**

@@ -140,7 +140,8 @@ describe('postFormatWithPrettier', () => {
     expect(verbose.some((m) => m.includes('Could not resolve Prettier config for OK.md'))).toBe(
       true
     );
-    expect(verbose.some((m) => m.includes('fs explode'))).toBe(true);
+    // The message of Prettier's parser can quote the config file
+    expect(verbose.some((m) => m.includes('fs explode'))).toBe(false);
   });
 
   it('coerces non-Error thrown values to a string in logs', async () => {

@@ -170,9 +170,94 @@ describe('generated files manifest', () => {
       root,
       {},
       [],
-      displaced
+      { displacedSkills: displaced }
     );
 
     expect(files).toEqual({ 'SKILL.md': { sha256, target } });
+  });
+});
+
+describe('manifest skill origins', () => {
+  it('keeps a known origin and drops any other value', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'promptscript-origin-'));
+    const files = {
+      'a/SKILL.md': { sha256: 'a', origin: 'inline' },
+      'b/SKILL.md': { sha256: 'b', origin: 'file' },
+      'd/SKILL.md': { sha256: 'd', origin: 'copy' },
+      'c/SKILL.md': { sha256: 'c', origin: 'other' },
+    };
+    await writeFile(join(root, GENERATED_MANIFEST_FILE), JSON.stringify({ version: 1, files }));
+
+    const manifest = await readGeneratedManifest(root);
+
+    expect(renderGeneratedManifest(manifest!.files)).toBe(
+      renderGeneratedManifest({
+        'a/SKILL.md': { sha256: 'a', origin: 'inline' },
+        'b/SKILL.md': { sha256: 'b', origin: 'file' },
+        'd/SKILL.md': { sha256: 'd', origin: 'copy' },
+        'c/SKILL.md': { sha256: 'c' },
+      })
+    );
+    await rm(root, { recursive: true });
+  });
+});
+
+describe('manifest copies of a skill file', () => {
+  const path = '.agents/skills/a/SKILL.md';
+
+  async function build(
+    last: { source?: string } & { origin?: 'copy' },
+    from: Array<[string, string]>,
+    extra = false
+  ): Promise<unknown> {
+    const root = await mkdtemp(join(tmpdir(), 'promptscript-copy-'));
+    await mkdir(join(root, '.agents/skills/a'), { recursive: true });
+    await writeFile(join(root, path), 'text');
+    if (extra) await writeFile(join(root, '.agents/skills/a/mine.md'), 'mine');
+    await writeFile(join(root, 'kept.md'), 'source');
+    const files = await buildGeneratedManifest(
+      { version: 1, files: { [path]: { sha256: hashContent('text'), ...last } } },
+      [{ path, content: 'text' }],
+      root,
+      {},
+      [],
+      {
+        sources: {
+          directories: ['.agents/skills/'],
+          read: [],
+          inline: new Set(),
+          from: new Map(from.map(([name, file]) => [name, join(root, file)])),
+          written: new Set(),
+        },
+        written: new Set(),
+      }
+    );
+    await rm(root, { recursive: true });
+    return files[path];
+  }
+
+  it('records the source inside the output directory only', async () => {
+    const copy = { sha256: hashContent('text'), origin: 'copy' };
+
+    expect(await build({ origin: 'copy' }, [['a', 'src/SKILL.md']])).toEqual({
+      ...copy,
+      source: 'src/SKILL.md',
+    });
+    expect(await build({ origin: 'copy' }, [['a', '../SKILL.md']])).toEqual(copy);
+    expect(await build({ origin: 'copy', source: 'kept.md' }, [])).toEqual({
+      ...copy,
+      source: 'kept.md',
+    });
+    expect(await build({ origin: 'copy', source: 'gone.md' }, [])).toEqual({
+      sha256: copy.sha256,
+      origin: 'file',
+    });
+  });
+
+  it('keeps a copy next to an unlisted file a copy', async () => {
+    expect(await build({ origin: 'copy' }, [], true)).toEqual({
+      sha256: hashContent('text'),
+      origin: 'copy',
+    });
   });
 });

@@ -1,16 +1,24 @@
 import { homedir } from 'node:os';
 import { resolve, join } from 'node:path';
 import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
-import { RegistryCache, Resolver, redactRepoUrl } from '@promptscript/resolver';
+import {
+  RegistryCache,
+  Resolver,
+  redactRepoUrl,
+  findLockedDependency,
+} from '@promptscript/resolver';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import type { RemoteImport } from './lock-scanner.js';
 import { collectRegistryReferences, type RegistryReferenceRoot } from './lock-reference-scanner.js';
 
-function normalizeRepository(value: string): string {
-  return value
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
+/** The map key of the cache folder of an import, one folder for each URL. */
+function importRootKey(
+  lockKey: string,
+  version: string,
+  importUrl: string,
+  cachePath: string
+): string {
+  return [lockKey, version, ...(importUrl === lockKey ? [] : [cachePath])].join('\0');
 }
 
 export async function generateLockfileReferences(
@@ -53,9 +61,7 @@ export async function generateLockfileReferences(
   }
   if (registry.repositoryUrl && registry.repositoryPath) {
     const repositoryUrl = registry.repositoryUrl;
-    const dependency = Object.entries(lockfile.dependencies).find(
-      ([repoUrl]) => normalizeRepository(repoUrl) === normalizeRepository(repositoryUrl)
-    );
+    const dependency = findLockedDependency(lockfile.dependencies, repositoryUrl);
     if (!dependency) {
       throw new Error(
         `Cannot lock references for unpinned repository: ${redactRepoUrl(repositoryUrl)}`
@@ -68,13 +74,8 @@ export async function generateLockfileReferences(
     });
   }
   for (const remoteImport of imports) {
-    const normalizedRepoUrl = normalizeRepository(remoteImport.repoUrl);
-    const dependency = Object.entries(lockfile.dependencies).find(([repoUrl, entry]) => {
-      const normalizedKey = normalizeRepository(repoUrl);
-      return (
-        normalizedKey === normalizedRepoUrl ||
-        (entry.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${remoteImport.path}`)
-      );
+    const dependency = findLockedDependency(lockfile.dependencies, remoteImport.repoUrl, {
+      path: remoteImport.path,
     });
     if (!dependency) {
       throw new Error(
@@ -82,11 +83,12 @@ export async function generateLockfileReferences(
       );
     }
     const version = dependency[1].version;
-    const key = `${dependency[0]}\0${version}`;
-    rootsByKey.set(key, {
+    // Each URL has its own cache folder, also when two differ only in credentials.
+    const cachePath = registryCache.getCachePath(remoteImport.repoUrl, version);
+    rootsByKey.set(importRootKey(dependency[0], version, remoteImport.repoUrl, cachePath), {
       repoUrl: dependency[0],
       version,
-      cachePath: registryCache.getCachePath(remoteImport.repoUrl, version),
+      cachePath,
     });
   }
 

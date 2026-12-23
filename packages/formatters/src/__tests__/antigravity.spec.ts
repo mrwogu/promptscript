@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
-import type { Program, SourceLocation } from '@promptscript/core';
+import { TARGET_DEFINITIONS, type Program, type SourceLocation } from '@promptscript/core';
 import { AntigravityFormatter, ANTIGRAVITY_VERSIONS } from '../formatters/antigravity.js';
 
 const createLoc = (): SourceLocation => ({
@@ -65,6 +65,19 @@ describe('AntigravityFormatter', () => {
   });
 
   describe('format', () => {
+    it('should use the catalog default version when no version is set', () => {
+      // Arrange
+      const ast = createMinimalProgram();
+      const version = TARGET_DEFINITIONS.antigravity.features.defaultVersion;
+
+      // Act
+      const implicit = formatter.format(ast);
+      const explicit = formatter.format(ast, { version });
+
+      // Assert
+      expect(implicit).toEqual(explicit);
+    });
+
     it('should generate header with title', () => {
       const ast = createMinimalProgram();
       const result = formatter.format(ast);

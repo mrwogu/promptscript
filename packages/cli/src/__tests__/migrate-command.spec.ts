@@ -77,6 +77,7 @@ describe('migrateCommand', () => {
       ]),
       perFileReports: [{ file: 'CLAUDE.md', sectionCount: 1, confidence: 1 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -424,6 +425,7 @@ describe('migrateCommand', () => {
         { file: 'AGENTS.md', sectionCount: 2, confidence: 1 },
       ],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -439,6 +441,7 @@ describe('migrateCommand', () => {
       files: new Map([['project.prs', '@meta { id: "preserved" syntax: "1.4.0" }\n']]),
       perFileReports: [],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 0,
       warnings: ['Could not import CLAUDE.md: unreadable'],
     });
@@ -457,6 +460,7 @@ describe('migrateCommand', () => {
       ]),
       perFileReports: [{ file: 'CLAUDE.md', sectionCount: 1, confidence: 1 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -472,6 +476,7 @@ describe('migrateCommand', () => {
       files: new Map([['context.prs', '@context { project: "preserved" }\n']]),
       perFileReports: [{ file: 'CLAUDE.md', sectionCount: 1, confidence: 1 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -715,6 +720,29 @@ describe('migrateCommand', () => {
       expect.anything(),
       'utf-8'
     );
+  });
+
+  it.each([
+    ['inside a text block only', '@identity {\n  """\n@use ./migrated/project\n  """\n}', true],
+    ['with a comment', '@use ./migrated/project # moved', false],
+    ['with an alias', '@use ./migrated/project as old', false],
+  ])('checks an import written %s', async (_name, body, added) => {
+    mockFs.readFile.mockImplementation(async (path: string) => {
+      if (path === 'promptscript.yaml') {
+        return 'id: preserved\nsyntax: "1.4.0"\ntargets:\n  - claude\n';
+      }
+      if (path === '.promptscript/project.prs') {
+        return `@meta { id: "preserved" syntax: "1.4.0" }\n${body}\n`;
+      }
+      return '# Existing instructions';
+    });
+
+    await migrateCommand({ static: true }, services);
+
+    const writes = mockFs.writeFile.mock.calls.filter(
+      ([path]) => path === '.promptscript/project.prs'
+    );
+    expect(writes).toHaveLength(added ? 1 : 0);
   });
 
   it('supports dry-run without writing', async () => {
