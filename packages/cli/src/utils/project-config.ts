@@ -4,7 +4,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { isValidLockfile, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
 import type { NativeSkillOptions } from '@promptscript/resolver';
 import { openLockfile } from './lock-credentials.js';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from './yaml.js';
 import { CONFIG_FILES } from '../config/loader.js';
 
 /**
@@ -13,12 +13,15 @@ import { CONFIG_FILES } from '../config/loader.js';
  */
 export function resolveUniversalDir(
   universalDir: string | boolean | undefined,
-  isGeneratedCopy?: NativeSkillOptions['isGeneratedCopy']
+  hooks: Pick<
+    NativeSkillOptions,
+    'isGeneratedCopy' | 'isCopyOfSource' | 'onSkillSource' | 'onInlineSkill'
+  > = {}
 ): NativeSkillOptions | undefined {
   if (universalDir === false) return undefined;
   return {
     universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
-    ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
+    ...hooks,
   };
 }
 
