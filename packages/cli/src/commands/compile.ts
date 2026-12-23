@@ -1269,7 +1269,7 @@ async function compileCommandWithResult(
       }
     }
     const markerMode = config.output?.markers ?? 'timestamp';
-    skills.warnKept(effectiveOptions.output);
+    skills.warnKept();
     const useManifest = config.output?.manifest === true || markerMode === 'none';
     await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
     // An existing manifest proves ownership even when this run does not write one,

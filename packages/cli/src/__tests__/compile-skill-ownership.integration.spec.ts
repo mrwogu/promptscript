@@ -155,6 +155,26 @@ describe('a skill source moved over its copy', () => {
   });
 });
 
+describe('a kept copy with a resource', () => {
+  it('is named once, by its directory', async () => {
+    await createProject(['claude', 'codex']);
+    await compile();
+    await moveSource(UNIVERSAL);
+    await configure('output:\n', 'universalDir: false\noutput:\n');
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    vi.mocked(console.log).mockClear();
+
+    await compile();
+
+    const lines = [...warn.mock.calls, ...vi.mocked(console.log).mock.calls]
+      .map((call) => call.join(' '))
+      .filter((line) => line.includes('Kept '));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`Delete ${UNIVERSAL} if`);
+  });
+});
+
 describe('a build with its own output directory', () => {
   it('does not read the generated copy of the project', async () => {
     await createProject(['claude', 'codex']);
@@ -165,5 +185,23 @@ describe('a build with its own output directory', () => {
     await compile({ build: 'docs' });
 
     expect(await read(`out/${CLAUDE}/SKILL.md`)).toContain('New inline.');
+  });
+
+  it.each([
+    ['compile', {}],
+    ['compile --check', { check: true }],
+  ])('%s names the kept copy when the output directory does not exist', async (_, options) => {
+    await createProject(['claude', 'codex']);
+    await compile();
+    await rm(SOURCE, { recursive: true });
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    vi.mocked(console.log).mockClear();
+
+    await compile({ build: 'docs', ...options });
+
+    const output = [...warn.mock.calls, ...vi.mocked(console.log).mock.calls].join('\n');
+    expect(output).not.toContain('ENOENT');
+    expect(output).toContain(`Delete ${UNIVERSAL} if`);
   });
 });

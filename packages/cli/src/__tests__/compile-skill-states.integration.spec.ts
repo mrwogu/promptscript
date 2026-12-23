@@ -241,7 +241,7 @@ describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => 
     expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Inline once more.');
   });
 
-  it('warns about each file it leaves of the old copy', async () => {
+  it('names the directory of the old copy it leaves files in', async () => {
     await start(mode);
     await rm(LOCAL, { recursive: true });
     await inline('Inline.');
@@ -251,9 +251,7 @@ describe.each(['none', 'static'] as const)('a skill with markers %s', (mode) => 
     await compileForcing();
 
     const output = [...warn.mock.calls, ...log.mock.calls].join('\n');
-    expect(output.includes(`Kept ${process.cwd()}/${UNIVERSAL}/references/r.md`)).toBe(
-      mode === 'none'
-    );
+    expect(output.includes(`Kept ${process.cwd()}/${UNIVERSAL}: `)).toBe(mode === 'none');
   });
 
   it('removes one of two skills and keeps the other', async () => {

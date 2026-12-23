@@ -15,7 +15,7 @@ export interface TrackedSkillSources {
   /** Skills written in a `.prs` file that no SKILL.md supplies */
   inline(): Set<string>;
   /** Warn about each generated copy that was read because its source is gone */
-  warnKept(outputRoot: string): void;
+  warnKept(): void;
 }
 
 /**
@@ -67,9 +67,10 @@ export async function trackSkillSources(
     },
     read,
     inline: () => new Set(inlineNames),
-    warnKept: (root) => {
+    // The project root exists also when the output directory does not yet.
+    warnKept: () => {
       for (const path of kept) {
-        const directory = relative(realpathSync(root), dirname(path)).replaceAll('\\', '/');
+        const directory = relative(realpathSync(projectRoot), dirname(path)).replaceAll('\\', '/');
         ConsoleOutput.warning(
           `Kept ${path}: the file it was generated from is gone, so it is now the source of ` +
             `the skill. Delete ${directory} if you do not need it.`
