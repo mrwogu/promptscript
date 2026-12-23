@@ -11,6 +11,7 @@ interface Unit extends MarkdownSection {
   /** The text before the first subsection. */
   ownContent: string;
   hasSubsections: boolean;
+  isTitle?: boolean;
 }
 
 export function mapSections(sections: MarkdownSection[], fileName = ''): ScoredSection[] {
@@ -43,7 +44,12 @@ function groupSubsections(sections: MarkdownSection[]): Unit[] {
       unit.hasSubsections = true;
     } else {
       root = section;
-      units.push({ ...section, ownContent: section.content, hasSubsections: false });
+      units.push({
+        ...section,
+        ownContent: section.content,
+        hasSubsections: false,
+        ...(section === title && { isTitle: true }),
+      });
     }
   }
   return units;
@@ -58,6 +64,7 @@ function classifySection(section: Unit, fileName: string): ScoredSection {
   const asText = (targetBlock: string, confidence: number): ScoredSection => ({
     ...scored(section, targetBlock, confidence),
     headingLine: headingLine(section, fileName),
+    ...(section.isTitle && { isTitle: true }),
   });
 
   // Check identity pattern in content

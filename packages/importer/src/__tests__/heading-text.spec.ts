@@ -357,4 +357,141 @@ describe('heading text', () => {
       expect(result.warnings.join()).not.toContain('heading text was not imported');
     });
   });
+
+  describe('order of text from several files', () => {
+    const context = (result: MultiImportResult): string =>
+      lines(result.files.get('context.prs') ?? '')
+        .filter((line) => line !== '')
+        .join('\n');
+
+    const intro = 'Run the whole suite before each commit.';
+    const sources = [
+      'This file guides the work in this repo.\n\n## Never do this\n\n- Push to main\n',
+      `${intro}\n\n## Style\n\n- Use tabs\n`,
+      'You are an expert developer of a large payment system in TypeScript.\n\n## API\n\n- Use REST\n',
+    ];
+
+    it.each([
+      [
+        'instruction files',
+        [`# CLAUDE.md\n\n${sources[0]}`, `# AGENTS.md\n\n${sources[1]}`, sources[2]!],
+        ['CLAUDE.md', 'AGENTS.md', '.github/copilot-instructions.md'],
+      ],
+      [
+        'Cursor rules',
+        sources.map((source) => `---\nalwaysApply: true\n---\n\n${source}`),
+        ['.cursor/rules/a.mdc', '.cursor/rules/b.mdc', '.cursor/rules/c.mdc'],
+      ],
+    ])('puts text without a heading above every heading of %s', async (_name, texts, names) => {
+      const { result } = await importSources(
+        Object.fromEntries(names.map((name, index) => [name, texts[index]!]))
+      );
+
+      const output = context(result);
+      expect(output.indexOf(intro)).toBeGreaterThan(-1);
+      expect(output.indexOf(intro)).toBeLessThan(output.indexOf('## Never do this'));
+    });
+
+    it('raises a deeper section that another file would take in', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '## Never do this\n\n- Push to main\n',
+        'AGENTS.md': '### Style\n\n- Use tabs\n\n#### Indent\n\nTwo spaces.\n\n### More\n',
+      });
+
+      expect(context(result)).toContain('## Style\n- Use tabs\n### Indent\nTwo spaces.\n## More');
+    });
+
+    it('raises a losing identity that is deeper than the text before it', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md':
+          '### Role\n\nYou are a developer of the whole large shop.\n\n### Bot\n\nYou are a bot.\n\n## Style\n\n- Use tabs\n',
+      });
+
+      expect(context(result)).toContain('- Use tabs\n## Bot\nYou are a bot.');
+    });
+
+    it('raises a section after a first level heading that is not a title', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '## API\n\nYou are a bot.\n\n# Notes\n\nShort.\n\n# Rules\n\nUse tabs.\n',
+        'AGENTS.md': '# Role\n\nYou are a developer of the whole large shop.\n',
+      });
+
+      expect(context(result)).toContain('Use tabs.\n# API');
+    });
+
+    it('keeps the level of a section under the title of its own file', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '# Shop\n\n## Style\n\n- Use tabs\n',
+      });
+
+      expect(context(result)).toContain('# Shop\n## Style');
+    });
+
+    it('never moves a line under a heading of another section', async () => {
+      const names = ['Style', 'Git', 'Notes', 'API'];
+      let state = 7;
+      const next = (bound: number): number => {
+        state = (state * 48271) % 2147483647;
+        return state % bound;
+      };
+      let id = 0;
+      const file = (): string => {
+        const parts = next(3) === 0 ? [`Text${id++}.`] : [];
+        const base = 1 + next(3);
+        for (let index = next(4); index >= 0; index--) {
+          parts.push(`${'#'.repeat(base + next(3))} ${names[next(names.length)]}`);
+          parts.push(`Text${id++}.`);
+        }
+        return `${parts.join('\n\n')}\n`;
+      };
+      /** The names of the headings above each text, without their levels. */
+      const chains = (markdown: string): Map<string, string[]> => {
+        const found = new Map<string, string[]>();
+        let stack: [number, string][] = [];
+        for (const line of lines(markdown)) {
+          const heading = /^(#{1,6}) (.*)$/.exec(line);
+          if (heading) {
+            const level = heading[1]!.length;
+            stack = [...stack.filter(([above]) => above < level), [level, heading[2]!]];
+          } else if (line.startsWith('@')) {
+            stack = [];
+          } else if (line.startsWith('Text')) {
+            found.set(
+              line,
+              stack.map(([, name]) => name)
+            );
+          }
+        }
+        return found;
+      };
+
+      for (let trial = 0; trial < 150; trial++) {
+        const texts = Array.from({ length: 1 + next(3) }, file);
+        const { result } = await importSources(
+          Object.fromEntries(
+            ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md']
+              .slice(0, texts.length)
+              .map((name, index) => [name, texts[index]!])
+          )
+        );
+        const written = chains([...result.files.values()].join('\n'));
+
+        const titleOf = (source: string): string | undefined =>
+          lines(source).filter((line) => line.startsWith('# ')).length === 1
+            ? /^# (.*)$/m.exec(source)?.[1]
+            : undefined;
+        const titles = new Set(texts.map(titleOf));
+        for (const source of texts) {
+          const title = titleOf(source);
+          for (const [text, chain] of chains(source)) {
+            const want = chain.filter((name, depth) => !(depth === 0 && name === title));
+            const got = written.get(text) ?? ['missing'];
+            // The title of a file may stay above, as a heading of the whole document
+            const under = got.length > want.length && titles.has(got[0]) ? got.slice(1) : got;
+            expect(under, texts.join('=====\n')).toEqual(want);
+          }
+        }
+      }
+    }, 60_000);
+  });
 });

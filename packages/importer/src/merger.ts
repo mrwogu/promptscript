@@ -192,6 +192,7 @@ interface Segment {
 }
 
 interface Paragraph {
+  section: SourcedSection;
   path: Heading[];
   text: string;
 }
@@ -238,23 +239,43 @@ function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
       const isParent = next?.section === section && next.path.length > path.length;
       if (path.length === 0 || isParent) return [];
       const key = `${under}\n\n${next?.path.at(-1)?.line ?? ''}`;
-      return [{ value: { path, text: '' }, key, lines: 1 }];
+      return [{ value: { section, path, text: '' }, key, lines: 1 }];
     }
     return paragraphs.map((paragraph) => ({
-      value: { path, text: paragraph },
+      value: { section, path, text: paragraph },
       key: `${under}\n${textKey(paragraph)}`,
       lines: paragraph.split('\n').length,
     }));
   });
 }
 
+/**
+ * How many levels the headings of a section go up, so that the section before it does not take
+ * it in. Only the title of the same file may hold a deeper section.
+ */
+function raisedLevels(paragraphs: Paragraph[]): number[] {
+  let before: { section: SourcedSection; level: number } | undefined;
+  let raise = 0;
+  return paragraphs.map(({ section, path }) => {
+    const level = path[0]?.level;
+    if (level === undefined || section === before?.section) return raise;
+    const inTitle = before?.section.isTitle && before.section.path === section.path;
+    raise = before && !inTitle ? Math.max(level - before.level, 0) : 0;
+    before = { section, level: level - raise };
+    return raise;
+  });
+}
+
 /** Each heading comes once, above the first paragraph that is left under it. */
 function joinParagraphs(paragraphs: Paragraph[]): string {
+  const raised = raisedLevels(paragraphs);
   return paragraphs
     .flatMap(({ path, text }, index) => {
       const above = paragraphs[index - 1]?.path ?? [];
       const headings = path.filter((heading, depth) => above[depth] !== heading);
-      return [...headings.map((heading) => heading.line), text].filter(Boolean);
+      return [...headings.map((heading) => heading.line.slice(raised[index]!)), text].filter(
+        Boolean
+      );
     })
     .join('\n\n');
 }
@@ -286,6 +307,8 @@ function uniqueContent(
   // Text without a heading goes first, or it would be read as part of the section above
   const ordered = [...sections].sort((a, b) => Number(!!a.headingLine) - Number(!!b.headingLine));
   const { values, deduped } = dropSeenInOtherFiles(ordered, paragraphUnits);
+  // Text of another file without a heading must not come after a heading
+  values.sort((a, b) => Number(a.path.length > 0) - Number(b.path.length > 0));
   return { content: joinParagraphs(values), deduped };
 }
 

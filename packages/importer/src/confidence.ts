@@ -9,6 +9,8 @@ export interface ScoredSection {
   content: string;
   /** The heading to write above the content, when the block is text. */
   headingLine?: string;
+  /** Set for the title of a file, which stands above its other sections. */
+  isTitle?: boolean;
   targetBlock: string;
   confidence: number;
   level: ConfidenceLevel;
