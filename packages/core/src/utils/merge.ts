@@ -1,5 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
-import type { TextContent } from '../types/index.js';
+import { ResolveError } from '../errors/resolve.js';
+import type { SourceLocation, TextContent } from '../types/index.js';
+import { isSourceLocation } from './source-location.js';
 
 /**
  * Keys a merge refuses. Assigning `__proto__` sets the prototype of the merged object
@@ -19,6 +21,8 @@ export interface MergeOptions {
   textStrategy: 'replace' | 'concat' | 'prepend';
   /** Separator for concatenated text */
   textSeparator: string;
+  /** Where the child was written. A parsed node that it writes into moves there. */
+  childLoc?: SourceLocation;
 }
 
 /**
@@ -81,6 +85,7 @@ function mergeObjects(
   const result: Record<string, unknown> = { ...parent };
 
   for (const key of Object.keys(child)) {
+    if (isFixedNodeField(parent, key)) continue;
     const childVal = child[key];
 
     // Skip undefined child values
@@ -93,7 +98,61 @@ function mergeObjects(
     result[key] = mergeValue(parentVal, childVal, opts, keyPath);
   }
 
-  return result;
+  return repositionNode(parent, result, opts.childLoc);
+}
+
+/** Value types the parser builds with a position of their own. */
+const PARSED_TYPES: ReadonlySet<unknown> = new Set([
+  'TextContent',
+  'TypeExpression',
+  'TemplateExpression',
+]);
+
+function isParsedNode(value: unknown): value is { type: string; loc: SourceLocation } {
+  if (typeof value !== 'object' || value === null) return false;
+  const node = value as { type?: unknown; loc?: unknown };
+  return PARSED_TYPES.has(node.type) && isSourceLocation(node.loc);
+}
+
+/**
+ * Whether `key` is a field of a parsed node that an author cannot set.
+ * The node and its position belong together.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function isFixedNodeField(target: unknown, key: string): boolean {
+  return (key === 'loc' || key === 'type') && isParsedNode(target);
+}
+
+/**
+ * Keep a parsed node and its position together: a node that was written into moves to the
+ * place of the writing statement. A text node moves only when its text changed, since
+ * other keys keep positions of their own.
+ *
+ * @throws ResolveError when something that is not text is written as the value of a text
+ * @internal Shared by the merges of the resolvers.
+ */
+export function repositionNode<T extends object>(
+  before: unknown,
+  after: T,
+  source: SourceLocation | undefined
+): T {
+  if (!isParsedNode(before)) return after;
+  const written = after as Record<string, unknown>;
+  if (before.type !== 'TextContent') {
+    const previous = before as unknown as Record<string, unknown>;
+    const changed = Object.keys(written).some((key) => written[key] !== previous[key]);
+    return source && changed ? { ...after, loc: source } : after;
+  }
+  const { value } = written;
+  // A text block written as the value brings its own position.
+  if (isParsedNode(value) && value.type === 'TextContent') return after;
+  if (typeof value !== 'string') {
+    throw new ResolveError('The value of a text can only be replaced with text.', source);
+  }
+  return source && value !== (before as unknown as { value: unknown }).value
+    ? { ...after, loc: source }
+    : after;
 }
 
 /**
