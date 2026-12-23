@@ -107,23 +107,28 @@ export async function readGeneratedManifest(
     }
     const files: Record<string, GeneratedManifestEntry> = {};
     for (const [path, value] of Object.entries(parsed['files'])) {
-      if (!isInside(path) || !isRecord(value) || typeof value['sha256'] !== 'string') continue;
-      const leftover = readLeftover(value['leftover']);
-      files[path] = {
-        sha256: value['sha256'],
-        ...(typeof value['target'] === 'string' ? { target: value['target'] } : {}),
-        ...(typeof value['build'] === 'string' ? { build: value['build'] } : {}),
-        ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
-        ...(typeof value['source'] === 'string' && isInside(value['source'])
-          ? { source: value['source'] }
-          : {}),
-        ...(leftover === undefined ? {} : { leftover }),
-      };
+      const entry = isInside(path) ? readEntry(value) : undefined;
+      if (entry) files[path] = entry;
     }
     return { version: 1, files };
   } catch {
     return undefined;
   }
+}
+
+/** One manifest entry, without the fields that do not have the right type. */
+function readEntry(value: unknown): GeneratedManifestEntry | undefined {
+  if (!isRecord(value) || typeof value['sha256'] !== 'string') return undefined;
+  const source = value['source'];
+  const leftover = readLeftover(value['leftover']);
+  return {
+    sha256: value['sha256'],
+    ...(typeof value['target'] === 'string' ? { target: value['target'] } : {}),
+    ...(typeof value['build'] === 'string' ? { build: value['build'] } : {}),
+    ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
+    ...(typeof source === 'string' && isInside(source) ? { source } : {}),
+    ...(leftover === undefined ? {} : { leftover }),
+  };
 }
 
 /**

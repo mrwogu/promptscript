@@ -51,9 +51,10 @@ async function createProject(output: string, targets = ['claude', 'codex']): Pro
   const directory = await mkdtemp(join(tmpdir(), 'promptscript-sequences-'));
   directories.push(directory);
   process.chdir(directory);
+  const list = targets.map((name) => `  - ${name}\n`).join('');
   await write(
     'promptscript.yaml',
-    `id: t\nsyntax: '1.0.0'\ntargets:\n${targets.map((name) => `  - ${name}\n`).join('')}` +
+    `id: t\nsyntax: '1.0.0'\ntargets:\n${list}` +
       `includePromptScriptSkill: false\nregistry:\n  path: ./registry\noutput:\n${output}`
   );
   await project();
@@ -265,10 +266,10 @@ describe('a deleted manifest', () => {
 describe('a manifest with paths outside the output directory', () => {
   it.each([
     '../../../../SKILL.md',
-    '..\\..\\..\\..\\SKILL.md',
+    String.raw`..\..\..\..\SKILL.md`,
     'a/../../SKILL.md',
     '/SKILL.md',
-    'C:\\SKILL.md',
+    String.raw`C:\SKILL.md`,
   ])('ignores %s', async (path) => {
     await createProject(MARKERS.none);
     await skill(LOCAL, 'First.');
