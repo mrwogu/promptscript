@@ -98,12 +98,7 @@ describe('indentation below the first line of a body', () => {
     );
     expect(printed).not.toEqual([]);
     for (const label of printed) {
-      expect(output).toMatch(
-        name === 'antigravity'
-          ? // Antigravity prints rules and workflows without any indentation.
-            new RegExp(`^${label}:\\ncode\\(\\)\\ndeeper\\(\\)`, 'm')
-          : new RegExp(`^${label}:\\n {4}code\\(\\)\\n {8}deeper\\(\\)`, 'm')
-      );
+      expect(output).toMatch(new RegExp(`^${label}:\\n {4}code\\(\\)\\n {8}deeper\\(\\)`, 'm'));
     }
   });
 });
