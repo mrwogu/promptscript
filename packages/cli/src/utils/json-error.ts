@@ -7,7 +7,8 @@
 export function jsonFileError(prefix: string, error: unknown): Error {
   if (error instanceof SyntaxError) {
     const place = /\(line \d+ column \d+\)/.exec(error.message)?.[0];
-    return new Error(`${prefix}: it is not valid JSON${place ? ` ${place}` : ''}`);
+    const reason = ['it is not valid JSON', place].filter(Boolean).join(' ');
+    return new Error(`${prefix}: ${reason}`);
   }
   const reason = error instanceof Error ? error.message : String(error);
   return new Error(`${prefix}: ${reason}`, { cause: error });
