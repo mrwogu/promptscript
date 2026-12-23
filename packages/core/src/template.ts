@@ -13,7 +13,9 @@ import type {
   TextContent,
   TemplateExpression,
   SourceLocation,
+  ValueNode,
 } from './types/index.js';
+import { TEXT_PARTS, type TextPart } from './types/source.js';
 import {
   MissingParamError,
   UnknownParamError,
@@ -26,6 +28,7 @@ import {
   reconcileValueNode,
   valueNodeToValue,
 } from './canonical-ast.js';
+import { isSourceLocation, replacedText, reshapedLocation } from './utils/source-location.js';
 
 /**
  * Context for template interpolation.
@@ -226,16 +229,84 @@ export const TEMPLATE_VARIABLE_PATTERN = /\{\{([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\
  * @throws UndefinedVariableError if a variable is used but not defined
  */
 export function interpolateText(text: string, ctx: TemplateContext): string {
+  return text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
+    variableText(match, varName, ctx)
+  );
+}
+
+/** The text which replaces one variable. */
+function variableText(match: string, varName: string, ctx: TemplateContext): string {
   // Dotted names such as the runtime slot {{input.name}} are never compile time
   // variables, so they pass through untouched.
-  return text.replace(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) => {
-    if (varName.includes('.')) return match;
-    const value = ctx.params.get(varName);
-    if (value === undefined) {
-      throw new UndefinedVariableError(varName, ctx.sourceFile);
-    }
-    return valueToString(value);
+  if (varName.includes('.')) return match;
+  const value = ctx.params.get(varName);
+  if (value === undefined) {
+    throw new UndefinedVariableError(varName, ctx.sourceFile);
+  }
+  return valueToString(value);
+}
+
+/** Fill a part, and remember where its variables were. */
+function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
+  return replacedText(part, TEMPLATE_VARIABLE_PATTERN, (match, varName) =>
+    variableText(match, varName, ctx)
+  );
+}
+
+/**
+ * Interpolate a text and the text of its parts, which findings are placed by.
+ */
+function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextContent {
+  const result = { ...text, value: interpolateText(text.value, ctx) };
+  if (!isSourceLocation(text.loc)) return result;
+  const parts = text.loc[TEXT_PARTS];
+  if (parts) {
+    result.loc = {
+      ...text.loc,
+      [TEXT_PARTS]: parts.map((part) => interpolatePart(part, ctx)),
+    };
+  } else {
+    // A later join copies this part, so it has to know what was filled
+    const filled = interpolatePart({ text: text.value, loc: text.loc }, ctx);
+    if (filled.from) result.loc = { ...text.loc, [TEXT_PARTS]: [filled] };
+  }
+  return result;
+}
+
+/**
+ * Fill the parts of the placed values below a node, as their values are filled.
+ */
+function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
+  const fill = <T extends { value: ValueNode }>(item: T): T => ({
+    ...item,
+    value: interpolateNodeParts(item.value, ctx),
   });
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
+  const parts = node.loc[TEXT_PARTS];
+  if (!parts) return placeFilledScalar(node, ctx);
+  const filled = parts.map((part) => interpolatePart(part, ctx));
+  return { ...node, loc: { ...node.loc, [TEXT_PARTS]: filled } };
+}
+
+/** Remember what parameters filled in a string or a bare variable. */
+function placeFilledScalar(node: ValueNode, ctx: TemplateContext): ValueNode {
+  if (node.type === 'ScalarValueNode' && typeof node.value === 'string') {
+    const filled = interpolatePart({ text: node.value, loc: node.loc }, ctx);
+    return filled.from ? { ...node, loc: { ...node.loc, [TEXT_PARTS]: [filled] } } : node;
+  }
+  if (node.type !== 'TemplateValueNode') return node;
+  const value = interpolateValue(valueNodeToValue(node), ctx);
+  if (typeof value !== 'string' || !value.includes('\n')) return node;
+  // The whole value is the parameter, so it has one place in the file
+  return { ...node, loc: reshapedLocation(value, node.loc) };
+}
+
+/** Fill the placeholders of a canonical value. */
+function interpolateCanonicalValue(node: ValueNode, ctx: TemplateContext): ValueNode {
+  // The value is filled first, so a missing variable is reported as before
+  const value = interpolateValue(valueNodeToValue(node), ctx);
+  return reconcileValueNode(interpolateNodeParts(node, ctx), value);
 }
 
 /**
@@ -268,11 +339,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
     }
 
     if (typed.type === 'TextContent') {
-      const text = value as TextContent;
-      return {
-        ...text,
-        value: interpolateText(text.value, ctx),
-      };
+      return interpolateTextNode(value as TextContent, ctx);
     }
 
     if (typed.type === 'TypeExpression') {
@@ -301,10 +368,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 export function interpolateContent(content: BlockContent, ctx: TemplateContext): BlockContent {
   switch (content.type) {
     case 'TextContent':
-      return {
-        ...content,
-        value: interpolateText(content.value, ctx),
-      };
+      return interpolateTextNode(content, ctx);
 
     case 'ObjectContent':
       return {
@@ -322,9 +386,7 @@ export function interpolateContent(content: BlockContent, ctx: TemplateContext):
     case 'MixedContent':
       return {
         ...content,
-        text: content.text
-          ? { ...content.text, value: interpolateText(content.text.value, ctx) }
-          : undefined,
+        text: content.text ? interpolateTextNode(content.text, ctx) : undefined,
         properties: interpolateProperties(content.properties, ctx),
         listItems: content.listItems?.map((item) => interpolateValue(item, ctx)),
       };
@@ -371,28 +433,14 @@ function interpolateBlockBody(
     if (entry.type === 'FieldEntry') {
       return {
         ...entry,
-        value: reconcileValueNode(
-          entry.value,
-          interpolateValue(valueNodeToValue(entry.value), ctx)
-        ),
+        value: interpolateCanonicalValue(entry.value, ctx),
         ...(entry.defaultValue
-          ? {
-              defaultValue: reconcileValueNode(
-                entry.defaultValue,
-                interpolateValue(valueNodeToValue(entry.defaultValue), ctx)
-              ),
-            }
+          ? { defaultValue: interpolateCanonicalValue(entry.defaultValue, ctx) }
           : {}),
       };
     }
     if (entry.type === 'ListEntry') {
-      return {
-        ...entry,
-        value: reconcileValueNode(
-          entry.value,
-          interpolateValue(valueNodeToValue(entry.value), ctx)
-        ),
-      };
+      return { ...entry, value: interpolateCanonicalValue(entry.value, ctx) };
     }
     return entry;
   });

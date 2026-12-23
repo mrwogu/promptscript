@@ -1,4 +1,5 @@
 import type {
+  TextContent,
   Program,
   ExtendBlock,
   Block,
@@ -6,7 +7,6 @@ import type {
   BlockContent,
   ObjectContent,
   MixedContent,
-  TextContent,
   ArrayContent,
   Value,
   Logger,
@@ -16,10 +16,13 @@ import {
   deepClone,
   isTextContent,
   isFixedNodeField,
+  appendText,
+  isSourceLocation,
   repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
   composeBlockBodies,
+  moveSkillFileValues,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -32,7 +35,7 @@ import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated). */
+/** Properties where array elements are appended (deduplicated), and examples by name. */
 const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
 
 /** Properties where objects are shallow-merged (extension wins per key). */
@@ -45,6 +48,7 @@ const SKILL_PRESERVE_PROPERTIES = new Set([
   'sealed',
   '__layerTrace',
   '__baseSource',
+  '__referenceSources',
 ]);
 
 // ── AST-node type guards ─────────────────────────────────────────────
@@ -281,17 +285,20 @@ function mergeExtension(
     const content = skillContext
       ? mergeSkillsBlockContent(baseContent, extensionContent, logger)
       : mergeContent(baseContent, extensionContent, replacementKeys);
+    const composed = composeBlockBodies(
+      block.canonicalBody,
+      ext.canonicalBody,
+      baseContent,
+      extensionContent,
+      content,
+      block.name
+    );
+    const extended =
+      extensionContent.type === 'ObjectContent' ? Object.keys(extensionContent.properties) : [];
     return {
       ...block,
       content,
-      canonicalBody: composeBlockBodies(
-        block.canonicalBody,
-        ext.canonicalBody,
-        baseContent,
-        extensionContent,
-        content,
-        block.name
-      ),
+      canonicalBody: skillContext ? moveSkillFileValues(composed, new Set(extended)) : composed,
     };
   }
 
@@ -632,12 +639,7 @@ function mergeValue(
   if (existingMixed && extContent.type === 'TextContent') {
     return {
       ...(deepClone(existingMixed) as unknown as MixedContent),
-      text: existingMixed.text
-        ? {
-            ...extContent,
-            value: `${existingMixed.text.value}\n\n${extContent.value}`,
-          }
-        : deepClone(extContent),
+      text: appendText(existingMixed.text, deepClone(extContent)),
     } as unknown as Value;
   }
 
@@ -679,13 +681,9 @@ function mergeValue(
     if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
       return properties;
     }
-    const text =
-      existingMixed?.text && extContent.text
-        ? {
-            ...extContent.text,
-            value: `${existingMixed.text.value}\n\n${extContent.text.value}`,
-          }
-        : (extContent.text ?? existingMixed?.text);
+    const text = extContent.text
+      ? appendText(existingMixed?.text, extContent.text)
+      : existingMixed?.text;
     return {
       ...deepClone(extContent),
       ...(text ? { text } : {}),
@@ -703,10 +701,7 @@ function mergeValue(
 
   // TextContent merging
   if (isTextContent(existing) && extContent.type === 'TextContent') {
-    return {
-      ...extContent,
-      value: `${existing.value}\n\n${extContent.value}`,
-    };
+    return appendText(existing, extContent);
   }
 
   // Default - extension wins
@@ -733,6 +728,93 @@ function isSkillRecordCandidate(v: unknown): v is ObjectContentNode | Record<str
     type !== 'MixedContent' &&
     type !== 'ObjectContent'
   );
+}
+
+/** The fields of an object, undefined for a list, a text or any other parsed node. */
+function objectFields(value: Value | undefined): Record<string, Value> | undefined {
+  if (!isSkillRecordCandidate(value)) return undefined;
+  if (isObjectContent(value)) return value.properties;
+  return isParsedNode(value) ? undefined : value;
+}
+
+/** A field called `type` does not make an object a node, a node also has a position. */
+function isParsedNode(value: Record<string, Value>): boolean {
+  return typeof value['type'] === 'string' && isSourceLocation(value['loc']);
+}
+
+/**
+ * Put the fields of the extension after the ones of the base. For an equal name
+ * the field of the extension replaces the one of the base, in its place.
+ */
+function mergeFields(base: Value | undefined, ext: Value): Value | undefined {
+  const baseFields = objectFields(base);
+  const extFields = objectFields(ext);
+  if (!baseFields || !extFields) return undefined;
+  return { ...baseFields, ...deepClone(extFields) };
+}
+
+function isListValue(value: unknown): boolean {
+  return Array.isArray(value) || isArrayContent(value);
+}
+
+/** Whether the value is a list or an object with nothing in it. */
+function isEmptyValue(value: Value | undefined): boolean {
+  if (isArrayContent(value)) return value.elements.length === 0;
+  return Object.keys(objectFields(value) ?? value ?? {}).length === 0;
+}
+
+/** A list and an object cannot be merged, so the examples of the base are lost. */
+function warnAboutLostExamples(
+  base: Value | undefined,
+  ext: Value,
+  loc: SourceLocation,
+  logger?: Logger
+): void {
+  const isMixed =
+    (isListValue(base) && objectFields(ext) !== undefined) ||
+    (objectFields(base) !== undefined && isListValue(ext));
+  if (!isMixed || isEmptyValue(base)) return;
+  logger?.warn(
+    `@extend at ${loc.file}:${loc.line} replaces the "examples" of the base skill, ` +
+      `because one side is a list and the other an object. Write both as named examples to keep them.`
+  );
+}
+
+/** Append the list of the extension, undefined when the extension has no list. */
+function appendList(base: Value | undefined, ext: Value, logger?: Logger): string[] | undefined {
+  // Elements come from either plain arrays or ArrayContent nodes.
+  const extElems = extractElements(ext);
+  if (extElems === null) return undefined;
+  const baseElems = extractElements(base);
+  if (baseElems !== null) return processAppendWithNegations(baseElems, extElems, logger);
+  // Base is not an array - extension array wins (strip negations)
+  return extElems.filter((item) => !item.startsWith('!'));
+}
+
+/** Merge the examples of a skill: by name, or as lists when both sides are lists. */
+function mergeExamples(
+  base: Value | undefined,
+  ext: Value,
+  loc: SourceLocation,
+  logger?: Logger
+): Value | undefined {
+  warnAboutLostExamples(base, ext, loc, logger);
+  return mergeFields(base, ext) ?? appendList(base, ext, logger);
+}
+
+/** Keep which file added each new reference path: the path is relative to it. */
+function recordReferenceSources(
+  skill: Record<string, Value>,
+  before: string[],
+  added: string[],
+  file: string
+): void {
+  const paths = added.filter((path) => !path.startsWith('!') && !before.includes(path));
+  if (paths.length === 0) return;
+  skill['__referenceSources'] = {
+    ...(skill['__referenceSources'] as Record<string, Value> | undefined),
+    ...Object.fromEntries(paths.map((path) => [path, file])),
+  };
 }
 
 /**
@@ -779,32 +861,24 @@ function mergeSkillValue(
       base[key] = deepClone(extVal as Record<string, unknown>) as Value;
       trace.push({ property: key, source: sourceFile, strategy: 'replace', action: 'replaced' });
     } else if (SKILL_APPEND_PROPERTIES.has(key)) {
-      // Append array elements with negation support.
-      // Extract elements from either plain arrays or ArrayContent nodes.
-      const baseElems = extractElements(baseVal);
-      const extElems = extractElements(extVal);
-      if (baseElems !== null && extElems !== null) {
-        base[key] = processAppendWithNegations(baseElems, extElems, logger) as unknown as Value;
-      } else if (extElems !== null) {
-        // Base is not an array — extension array wins (strip negations)
-        const additions = extElems.filter((s) => !s.startsWith('!'));
-        base[key] = additions as unknown as Value;
-      } else {
-        base[key] = deepClone(extVal as Record<string, unknown>) as Value;
+      const appended =
+        key === 'examples'
+          ? mergeExamples(baseVal, extVal, ext.loc, logger)
+          : appendList(baseVal, extVal, logger);
+      base[key] = appended ?? (deepClone(extVal as Record<string, unknown>) as Value);
+      if (key === 'references' && ext.loc?.file) {
+        recordReferenceSources(
+          base,
+          extractElements(baseVal) ?? [],
+          extractElements(extVal) ?? [],
+          ext.loc.file
+        );
       }
       trace.push({ property: key, source: sourceFile, strategy: 'append', action: 'appended' });
     } else if (SKILL_MERGE_PROPERTIES.has(key)) {
-      // Shallow merge of object properties
-      if (isObjectContent(baseVal) && isObjectContent(extVal)) {
-        base[key] = {
-          ...baseVal.properties,
-          ...extVal.properties,
-        } as unknown as Value;
-      } else if (isObjectContent(extVal)) {
-        base[key] = deepClone(extVal as unknown as Record<string, unknown>) as Value;
-      } else {
-        base[key] = deepClone(extVal as Record<string, unknown>) as Value;
-      }
+      // A value that is not an object cannot be merged - extension wins
+      base[key] =
+        mergeFields(baseVal, extVal) ?? (deepClone(extVal as Record<string, unknown>) as Value);
       trace.push({ property: key, source: sourceFile, strategy: 'merge', action: 'merged' });
     } else {
       // Unknown property — fallback to deepMerge
@@ -867,10 +941,7 @@ function mergeSameTypeContent(
 ): BlockContent {
   switch (ext.type) {
     case 'TextContent':
-      return {
-        ...ext,
-        value: `${(target as TextContent).value}\n\n${ext.value}`,
-      };
+      return appendText(target as TextContent, ext);
     case 'ObjectContent':
       return {
         ...ext,
@@ -900,13 +971,7 @@ function mergeMixedContent(
   ext: MixedContent,
   replacementKeys: ReadonlySet<string>
 ): MixedContent {
-  const mergedText =
-    target.text && ext.text
-      ? {
-          ...ext.text,
-          value: `${target.text.value}\n\n${ext.text.value}`,
-        }
-      : (ext.text ?? target.text);
+  const mergedText = ext.text ? appendText(target.text, ext.text) : target.text;
 
   return {
     ...ext,
@@ -992,7 +1057,7 @@ function mergeContent(
     const mixed = target as MixedContent;
     return {
       ...mixed,
-      text: mixed.text ? { ...ext, value: `${mixed.text.value}\n\n${ext.value}` } : ext,
+      text: appendText(mixed.text, ext),
     };
   }
 

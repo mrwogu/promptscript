@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import { Compiler } from '@promptscript/compiler';
 import {
   isKnownSyntaxVersion,
@@ -9,6 +9,7 @@ import {
   isValidLockfile,
   type Lockfile,
 } from '@promptscript/core';
+import { openLockfile } from '../utils/lock-credentials.js';
 import type { CheckOptions } from '../types.js';
 import { findConfigFile, loadEffectiveConfig, CONFIG_FILES } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose } from '../output/console.js';
@@ -388,7 +389,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
           if (!isValidLockfile(parsed)) {
             throw new Error(`Invalid lockfile: ${lockfilePath}`);
           }
-          lockfile = parsed;
+          lockfile = openLockfile(parsed, config);
           results.push({
             name: 'Lockfile',
             status: 'ok',

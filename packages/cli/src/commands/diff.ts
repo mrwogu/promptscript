@@ -12,6 +12,7 @@ import { isSameOutput, stripMarkers, type OutputComparison } from '../utils/mark
 import { resolvePrettierOptions } from '../prettier/loader.js';
 import {
   buildCompilationDiff,
+  createDiffOwnershipCheck,
   createCompilationDiffErrorReport,
   getOutdatedChanges,
   getPlannedContent,
@@ -19,7 +20,16 @@ import {
   type CompilationDiffReport,
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
-import { findBundledSkillCopies } from '../utils/generated-manifest.js';
+import {
+  findStaleManifestFiles,
+  readGeneratedManifest,
+  universalSkillsKeys,
+  withRecordedHashes,
+  unmarkSkillSources,
+} from '../utils/generated-manifest.js';
+import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
+import { loadProjectLockfile } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import {
@@ -27,9 +37,14 @@ import {
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
+import {
+  collectSkillBaseDirs,
+  filterOutputsByResources,
+  parseResourceSelection,
+  unknownResourceKindsMessage,
+} from '../utils/resource-filter.js';
 import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
-import { loadProjectLockfile } from '../utils/project-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
 
@@ -102,7 +117,10 @@ async function compareOutput(
   outputRoot: string,
   showFull: boolean,
   pager: Pager,
-  comparison: OutputComparison
+  {
+    isOwnedContent,
+    ...comparison
+  }: OutputComparison & { isOwnedContent: (content: string) => boolean }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -119,7 +137,8 @@ async function compareOutput(
   const existingContent = await readFile(outputPath, 'utf-8');
   const plannedContent = getPlannedContent(output, existingContent).content;
 
-  if (isSameOutput(output, existingContent, plannedContent, comparison)) {
+  const isOwned = (): boolean => isOwnedContent(existingContent);
+  if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
     if (isExecutableBitDrift(output.mode, outputPath)) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
@@ -235,7 +254,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       return;
     }
 
-    const lockfile = await loadProjectLockfile(projectRoot);
+    const lockfile = await loadProjectLockfile(projectRoot, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     if (!isJsonFormat) spinner.text = 'Resolving registry...';
@@ -253,6 +272,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       config.includePromptScriptSkill === false ? undefined : await loadBundledSkillContent(logger);
     const outputRoot = resolve(projectRoot, buildProfile?.output ?? config.output?.baseDir ?? '.');
 
+    const skills = await trackSkillSources(outputRoot, projectRoot);
     const compiler = createProjectCompiler(config, {
       projectRoot,
       registry,
@@ -262,7 +282,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       logger,
       prettier: prettierOptions,
       skillContent,
-      isGeneratedCopy: await findBundledSkillCopies(outputRoot),
+      skillHooks: skills.hooks,
     });
 
     const entryPath = resolve(
@@ -325,8 +345,34 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       return;
     }
 
+    // A resource-only run plans a part of the outputs, so it removes nothing.
+    const resourceSelection = parseResourceSelection(config.output?.resources);
+    if (resourceSelection.invalid.length > 0) {
+      const message = unknownResourceKindsMessage(resourceSelection.invalid);
+      if (isJsonFormat) {
+        console.log(
+          JSON.stringify(
+            createCompilationDiffErrorReport(
+              [{ name: 'ResourceError', code: 'DIFF0004', message }],
+              [],
+              projectRoot,
+              options.includeContent
+            ),
+            null,
+            2
+          )
+        );
+      } else {
+        spinner.fail('Invalid resource selection');
+        ConsoleOutput.error(message);
+      }
+      process.exitCode = 1;
+      return;
+    }
+    const resourceKinds = new Set(resourceSelection.kinds);
+    const partial = resourceKinds.size > 0;
     const hasFactoryTarget = targets.some((target) => target.name === 'factory');
-    if (hasFactoryTarget) {
+    if (hasFactoryTarget && !partial) {
       await prepareLegacyFactoryMigration(result.outputs, outputRoot, {
         hooksFile: getFactoryHooksFile(targets),
       });
@@ -339,14 +385,59 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       postFormat: config.formatting?.postFormat,
     });
 
+    const outputs = partial
+      ? filterOutputsByResources(
+          finalized.outputPlan,
+          finalized.outputs,
+          resourceKinds,
+          collectSkillBaseDirs(targets)
+        ).outputs
+      : finalized.outputs;
+    await unmarkSkillSources(outputs, skills.read, outputRoot);
+
+    // Files that compile would remove because the manifest lists them and no target writes them.
+    const manifest =
+      config.output?.manifest === true || config.output?.markers === 'none'
+        ? await readGeneratedManifest(outputRoot)
+        : undefined;
+    const stale = await findStaleManifestFiles(
+      manifest,
+      new Set(outputs.keys()),
+      outputRoot,
+      {
+        ...(options.build ? { build: options.build } : {}),
+        ...(options.target ? { targets: new Set([options.target]) } : {}),
+        ...(partial ? { targets: new Set<string>() } : {}),
+      },
+      {
+        directories: universalSkillsKeys(config.universalDir),
+        read: skills.read,
+        inline: skills.inline(),
+        from: skills.from,
+        written: new Set(),
+      }
+    );
+
+    // Compile keeps some of them, for example below a symlinked directory.
+    const { removed } = await removeStaleGeneratedFiles(
+      withRecordedHashes(manifest, stale.unchanged),
+      { outputRoot, dryRun: true }
+    );
+    const removable = new Set(removed);
+    const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
+
     const check = options.check === true;
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
+        skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
+        staleFiles,
+        partial,
+        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
         projectRoot,
         outputRoot,
         entryPath,
-        outputs: finalized.outputs,
+        outputs: outputs,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -381,15 +472,30 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const pager = createPager(usePager);
 
     // Compare outputs with existing files
-    const skillResources = collectSkillResourcePaths(finalized.outputs.keys());
-    for (const output of finalized.outputs.values()) {
+    const skillResources = collectSkillResourcePaths(outputs.keys());
+    const isOwned = await createDiffOwnershipCheck(
+      {
+        outputs,
+        skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
+        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
+      },
+      outputRoot,
+      await readGeneratedManifest(outputRoot)
+    );
+    for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
         markers: config.output?.markers,
         resource: skillResources.has(output.path),
+        isOwnedContent: (content) => isOwned(output.path, content),
       });
       if (hasChanges) {
         hasDiff = true;
       }
+    }
+
+    for (const path of staleFiles) {
+      pager.write(chalk.red(`- ${resolve(outputRoot, path)} (removed)`));
+      hasDiff = true;
     }
 
     const outdated = check ? getOutdatedChanges(await buildReport()) : [];

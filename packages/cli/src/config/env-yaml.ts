@@ -1,15 +1,19 @@
 import {
+  isAlias,
+  isCollection,
   isPair,
   isScalar,
   isSeq,
   parseDocument,
   visit,
   type Document,
+  type Node,
   type Scalar,
   type Schema,
   type visitorFn,
 } from 'yaml';
 import { interpolateEnvVars } from '@promptscript/core';
+import { describeYamlError, positionAt, unresolvedAliasPlace } from '../utils/yaml.js';
 
 type EnvironmentProvider = (name: string) => string | undefined;
 
@@ -33,7 +37,6 @@ function hideExpression(expression: string): string {
   );
 }
 
-/** Also restores part of an expression: an error message can cut a long source line. */
 function showExpressions(text: string): string {
   return text.replace(SHIFTED, (char) => String.fromCodePoint(Number(char.codePointAt(0)) - SHIFT));
 }
@@ -104,24 +107,47 @@ function replaceScalar(
 }
 
 /** Two keys can become equal only after the replacement, so the parser cannot see it. */
-const assertUniqueKeys: visitorFn<unknown> = (_key, node) => {
-  const names = new Set<unknown>();
-  const items = (node as { items: unknown[] }).items;
-  for (const { key } of items.filter(isPair)) {
-    if (!isScalar(key)) continue;
-    if (names.has(key.value)) {
-      throw new Error(`Map keys must be unique: "${String(key.value)}" is defined twice`);
+function assertUniqueKeys(source: string): visitorFn<unknown> {
+  return (_key, node) => {
+    const names = new Set<unknown>();
+    const items = (node as { items: unknown[] }).items;
+    for (const { key } of items.filter(isPair)) {
+      if (!isScalar(key)) continue;
+      if (names.has(key.value)) {
+        // The name can be a value of the environment, so only the place is reported
+        const place = positionAt(source, key.range?.[0] ?? 0);
+        throw new Error(`Map keys must be unique: a key is defined twice ${place}`);
+      }
+      names.add(key.value);
     }
-    names.add(key.value);
-  }
-};
+  };
+}
 
-function toValue(doc: Document): unknown {
+/**
+ * `toJS` turns such a key into text and prints that text in a warning, so it is
+ * told not to, and the place is reported here.
+ */
+function warnCollectionKeys(doc: Document, source: string): void {
+  visit(doc, {
+    Pair: (_key, pair) => {
+      const key: unknown = isAlias(pair.key) ? pair.key.resolve(doc) : pair.key;
+      if (!isCollection(key)) return;
+      const place = positionAt(source, (pair.key as Node).range?.[0] ?? 0);
+      process.emitWarning(`A key that is a map or a list is read as text ${place}`);
+    },
+  });
+}
+
+function toValue(doc: Document, source: string): unknown {
+  let failure: Error;
   try {
     return doc.toJS() as unknown;
   } catch (error) {
-    throw new Error(showExpressions((error as Error).message), { cause: error });
+    failure = error as Error;
   }
+  // Thrown outside the catch: the error of `yaml` can quote the file, so it is no cause
+  const shown = { message: showExpressions(failure.message) };
+  throw new Error(describeYamlError(shown, unresolvedAliasPlace(doc, source)));
 }
 
 /**
@@ -129,7 +155,8 @@ function toValue(doc: Document): unknown {
  * An unquoted value keeps its YAML type after the replacement (`${PORT}` can be a number),
  * a quoted one stays a string. A value from the environment can never add keys, lists or
  * comments. A default is read as YAML.
- * @throws Error when the YAML is invalid or two keys of a mapping become equal.
+ * @throws Error when the YAML is invalid or two keys of a mapping become equal. It gives the
+ * reason and the place, and no text of the file.
  */
 export function parseConfigYaml(
   text: string,
@@ -139,14 +166,15 @@ export function parseConfigYaml(
     .split('\n')
     .map((line) => hideLineExpressions(line, environmentProvider))
     .join('\n');
-  const doc = parseDocument(source);
+  const doc = parseDocument(source, { logLevel: 'error' });
   const error = doc.errors[0];
-  if (error) throw new Error(showExpressions(error.message), { cause: error });
-  for (const warning of doc.warnings) process.emitWarning(showExpressions(warning.message));
+  if (error) throw new Error(describeYamlError(error));
+  for (const warning of doc.warnings) process.emitWarning(describeYamlError(warning));
 
   visit(doc, {
     Scalar: (_key, node, path) => replaceScalar(doc, node, path.at(-1), environmentProvider),
   });
-  visit(doc, { Map: assertUniqueKeys });
-  return toValue(doc);
+  visit(doc, { Map: assertUniqueKeys(source) });
+  warnCollectionKeys(doc, source);
+  return toValue(doc, source);
 }
