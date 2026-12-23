@@ -595,6 +595,8 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
+`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. Run `prs fmt` on the file, then fix it again.
+
 ---
 
 ### prs fmt

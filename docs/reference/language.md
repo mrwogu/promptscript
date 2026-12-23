@@ -219,9 +219,9 @@ prs validate --fix          # Fix syntax versions in .prs files
 prs upgrade                 # Upgrade all .prs files to the latest syntax version
 ```
 
-`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition.
+`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. Run `prs fmt` on that file, then fix it again.
 
-`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it in files that use a long text fence, or let `prs validate --fix` do it.
+`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it yourself in files that use a long text fence. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
 
 ## @inherit Declaration
 
@@ -2002,10 +2002,10 @@ Use four quotes. If the text holds four, use five. If it holds five, use seven.
 Rules:
 
 - Only spaces or tabs may follow the opening quotes on their line.
-- The closing quotes are the first thing on their line. Punctuation such as `,`
-  or `}` may follow, as after `"""`.
+- The closing quotes are the first thing on their line, after optional spaces or
+  tabs. Punctuation such as `,` or `}` may follow, as after `"""`.
 - A text line that starts with the same number of quotes closes the block, even
-  with text after it. Take a longer fence for such text.
+  when it is indented or has text after it. Take a longer fence for such text.
 - The text is dedented like a `"""` block.
 - A run whose length is a multiple of three, such as `""""""`, is read as empty
   `"""` blocks, not as a fence.
@@ -2013,7 +2013,7 @@ Rules:
   file is read with long fences when `@meta` declares syntax `1.7.0` or higher.
   With an older or no `syntax` it keeps the `"""` meaning, so files written
   before long fences do not change. Declare `1.7.0` to be sure how a fence is
-  read.
+  read: a declared file that does not parse with long fences reports the error.
 - `prs fmt` writes a long fence only for text that holds `"""`. It reads the
   result back, takes a longer fence if needed, and leaves the file as it is when
   no fence gives the same meaning.

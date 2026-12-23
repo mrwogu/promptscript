@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-22T23:00:16.999Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2026-12-23T00:44:15.294Z | source: .promptscript/project.prs | target: github
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -99,9 +99,10 @@ Use for prose, markdown, or freeform content.
 
 Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
 or more quotes at the end of a line and close with a line that starts with the
-same number of quotes. A text line that starts with the same number of quotes
-closes the block, even with text after it, so take a longer fence: use four
-quotes, if the text holds four use five, if it holds five use seven. A run whose
+same number of quotes, after optional spaces or tabs. A text line that starts
+with the same number of quotes closes the block, even when indented or followed
+by text, so take a longer fence: use four quotes, if the text holds four use
+five, if it holds five use seven. A run whose
 length is a multiple of three is not a fence. Declare syntax `1.7.0` in `@meta`
 to be sure the fence is read as a fence: without it, a file that is also valid
 with only `"""` blocks keeps that meaning. Older compiler releases cannot read
