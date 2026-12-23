@@ -114,68 +114,82 @@ const STATES: Record<Mode, State[]> = {
   timestamp: ['on', 'off', 'leftover', 'lost', 'turned on later'],
 };
 
+interface Case {
+  mode: Mode;
+  state: State;
+  targets: string[];
+  /** Directories the skill is written to */
+  copies: string[];
+  /** Whether this run keeps no manifest, so nothing is removed or protected by it */
+  kept: boolean;
+}
+
+/** Three edits of one source file, each reaching every copy. */
+async function editThrice(file: string, { state, copies }: Case): Promise<void> {
+  let forced = 0;
+  for (const text of ['Second.', 'Third.', 'Fourth.']) {
+    await write(`${LOCAL}/${file}`, file === 'SKILL.md' ? skillFile(text) : `${text}\n`);
+    forced += await compileForcing();
+    await expectSettled();
+    for (const copy of copies) expect(await read(`${copy}/${file}`)).toContain(text);
+  }
+  // Only a lost manifest may need --force, and only once.
+  expect(forced).toBeLessThanOrEqual(state === 'lost' ? 1 : 0);
+}
+
+const ACTIONS: Record<Action, (current: Case) => Promise<void>> = {
+  'edit SKILL.md': (current) => editThrice('SKILL.md', current),
+  'edit a resource': (current) => editThrice('references/r.md', current),
+  'remove the skill': async ({ mode, state, targets, copies, kept }) => {
+    await rm(LOCAL, { recursive: true });
+    await expectSettled();
+    // Without a manifest nothing is removed. Without markers the universal copy
+    // becomes the source, and a lost manifest proves nothing.
+    if (kept || (mode === 'none' && (state === 'lost' || targets.length > 1))) return;
+    for (const path of copies.flatMap((copy) => [`${copy}/SKILL.md`, `${copy}/references/r.md`])) {
+      expect(existsSync(path), path).toBe(false);
+    }
+  },
+  'user files': async ({ kept }) => {
+    const own = `${CLAUDE}/mine.md`;
+    const edited = `${CLAUDE}/references/r.md`;
+    await write(own, 'Mine.\n');
+    await write(edited, 'Mine.\n');
+    // Without a manifest a resource next to its skill file is replaced, as before.
+    if (!kept) {
+      expect(await compile()).toBe(1);
+      expect(await read(edited)).toBe('Mine.\n');
+    }
+    await rm(LOCAL, { recursive: true });
+    await compile();
+    await compile();
+    expect(await read(own)).toBe('Mine.\n');
+    if (!kept) expect(await read(edited)).toBe('Mine.\n');
+  },
+};
+
 const CASES = (Object.keys(STATES) as Mode[]).flatMap((mode) =>
   STATES[mode].flatMap((state) =>
-    (['edit SKILL.md', 'edit a resource', 'remove the skill', 'user files'] as const).flatMap(
-      (action) =>
-        [['claude'], ['claude', 'codex']].map(
-          (targets) => [mode, state, action, targets.join(' + '), targets] as const
-        )
+    (Object.keys(ACTIONS) as Action[]).flatMap((action) =>
+      [['claude'], ['claude', 'codex']].map(
+        (targets) => [mode, state, action, targets.join(' + '), targets] as const
+      )
     )
   )
 );
 
 describe('a skill in every state of the manifest', () => {
-  it.each(CASES)(
-    'markers %s, manifest %s, %s, %s',
-    async (mode, state, action: Action, _, targets) => {
-      await enter([...targets], mode, state);
-      const copies = targets.length === 1 ? [CLAUDE] : [CLAUDE, UNIVERSAL];
-      const kept = state === 'off' || state === 'leftover';
+  it.each(CASES)('markers %s, manifest %s, %s, %s', async (mode, state, action, _, targets) => {
+    await enter([...targets], mode, state);
 
-      if (action === 'edit SKILL.md' || action === 'edit a resource') {
-        const file = action === 'edit SKILL.md' ? 'SKILL.md' : 'references/r.md';
-        let forced = 0;
-        for (const text of ['Second.', 'Third.', 'Fourth.']) {
-          await write(`${LOCAL}/${file}`, file === 'SKILL.md' ? skillFile(text) : `${text}\n`);
-          forced += await compileForcing();
-          await expectSettled();
-          for (const copy of copies) expect(await read(`${copy}/${file}`)).toContain(text);
-        }
-        // Only a lost manifest may need --force, and only once.
-        expect(forced).toBeLessThanOrEqual(state === 'lost' ? 1 : 0);
-        return;
-      }
-
-      if (action === 'remove the skill') {
-        await rm(LOCAL, { recursive: true });
-        await expectSettled();
-        // Without a manifest nothing is removed. Without markers the universal copy
-        // becomes the source, and a lost manifest proves nothing.
-        if (kept || (mode === 'none' && (state === 'lost' || targets.length > 1))) return;
-        for (const copy of copies) {
-          expect(existsSync(`${copy}/SKILL.md`), copy).toBe(false);
-          expect(existsSync(`${copy}/references/r.md`), copy).toBe(false);
-        }
-        return;
-      }
-
-      const own = `${CLAUDE}/mine.md`;
-      const edited = `${CLAUDE}/references/r.md`;
-      await write(own, 'Mine.\n');
-      await write(edited, 'Mine.\n');
-      // Without a manifest a resource next to its skill file is replaced, as before.
-      if (!kept) {
-        expect(await compile()).toBe(1);
-        expect(await read(edited)).toBe('Mine.\n');
-      }
-      await rm(LOCAL, { recursive: true });
-      await compile();
-      await compile();
-      expect(await read(own)).toBe('Mine.\n');
-      if (!kept) expect(await read(edited)).toBe('Mine.\n');
-    }
-  );
+    await ACTIONS[action]({
+      mode,
+      state,
+      targets: [...targets],
+      copies: targets.length === 1 ? [CLAUDE] : [CLAUDE, UNIVERSAL],
+      kept: state === 'off' || state === 'leftover',
+    });
+  });
 });
 
 describe('a clone with CRLF line endings', () => {
