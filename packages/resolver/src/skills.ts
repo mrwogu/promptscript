@@ -2,6 +2,7 @@ import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
+  dedentText,
   isGeneratedByPromptScript,
   ResolveError,
   stripFrontmatterMarkerLines,
@@ -163,7 +164,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       yamlFrontmatter.fieldValueLocations
     );
 
-    const bodyContent = stripLeadingHtmlMarker(frontmatter.body).trim();
+    const bodyContent = dedentText(stripLeadingHtmlMarker(frontmatter.body));
 
     const result: ParsedSkillMd = {
       name: parsed.name,
@@ -189,7 +190,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
   }
 
   return {
-    content: stripLeadingHtmlMarker(content).trim(),
+    content: dedentText(stripLeadingHtmlMarker(content)),
   };
 }
 
@@ -2374,7 +2375,7 @@ export function commandValueFromFile(
 ): Value {
   const loc = { file: sourceFile, line: 1, column: 1, offset: 0 };
   if (!parsed) {
-    return { type: 'TextContent', value: content.trim(), loc } as TextContent;
+    return { type: 'TextContent', value: dedentText(content), loc };
   }
   return {
     ...commandPropsFromFrontmatter(parsed.fields, sourceFile),
@@ -2565,7 +2566,7 @@ function parseLegacyFrontmatter(content: string): MarkdownFrontmatter | null {
     if (entry === null) return null;
     if (entry !== undefined) fields[entry.key] = entry.value;
   }
-  return { fields, body: stripLeadingHtmlMarker(lines.slice(end + 1).join('\n')).trim() };
+  return { fields, body: dedentText(stripLeadingHtmlMarker(lines.slice(end + 1).join('\n'))) };
 }
 
 /**
@@ -2620,7 +2621,7 @@ export function parseMarkdownFrontmatter(
   if (frontmatter === null) return null;
   try {
     const parsed = parseYamlFrontmatter(frontmatter, sourceFile);
-    return { fields: parsed.fields, body: stripLeadingHtmlMarker(frontmatter.body).trim() };
+    return { fields: parsed.fields, body: dedentText(stripLeadingHtmlMarker(frontmatter.body)) };
   } catch (error: unknown) {
     if (!(error instanceof ResolveError)) throw error;
     const legacy = parseLegacyFrontmatter(content);

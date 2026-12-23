@@ -1,6 +1,6 @@
 import { readFile, readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
-import { ResolveError } from '@promptscript/core';
+import { dedentText, ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
 import { commandValueFromFile, parseMarkdownFrontmatter, parseSkillMd } from './skills.js';
 import type { MarkdownFrontmatter } from './skills.js';
@@ -272,7 +272,7 @@ async function discoverContext(dir: string): Promise<TextContent | null> {
     try {
       const content = await readFile(fullPath, 'utf-8');
       if (content.trim()) {
-        return makeTextContent(content.trim(), fullPath);
+        return makeTextContent(dedentText(content), fullPath);
       }
     } catch {
       // Skip unreadable files

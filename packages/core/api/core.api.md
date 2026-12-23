@@ -629,6 +629,9 @@ export type CustomTarget = string & {
 export function customTarget(name: string): CustomTarget;
 
 // @internal
+export function dedentText(text: string): string;
+
+// @internal
 export function deepClone<T>(value: T): T;
 
 // @internal

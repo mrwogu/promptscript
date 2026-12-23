@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest';
+import { dedentText } from '../dedent-text.js';
+
+describe('dedentText', () => {
+  it.each([
+    ['the common indentation', '\n    a\n      b\n\n    c\n', 'a\n  b\n\nc'],
+    ['nothing below a first line at column 0', 'a:\n    b\n        c', 'a:\n    b\n        c'],
+    ['only what every line has', '      a\n  b', 'a\nb'],
+    ['tabs', '\ta\n\t\tb', 'a\n\tb'],
+    ['the spaces of one line', '  a  ', 'a'],
+    ['blank text', ' \n  \n', ''],
+    ['empty text', '', ''],
+  ])('removes %s', (_name, text, expected) => {
+    expect(dedentText(text)).toBe(expected);
+  });
+});
