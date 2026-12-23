@@ -3,8 +3,6 @@ import { normalizePath } from './skill-references.js';
 import type { BlockContent, SourceLocation, Value } from './types/index.js';
 import { isSourceLocation } from './utils/source-location.js';
 
-type Warner = Pick<Logger, 'warn'>;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -45,7 +43,7 @@ export function skillListItems(value: unknown): string[] | undefined {
 export function appendSkillList(
   base: Value | undefined,
   ext: Value,
-  logger?: Warner
+  logger?: Pick<Logger, 'warn'>
 ): string[] | undefined {
   const items = skillListItems(ext);
   if (!items) return undefined;
@@ -75,7 +73,7 @@ export function warnAboutLostExamples(
   base: Value | undefined,
   ext: Value,
   loc: SourceLocation,
-  logger?: Warner
+  logger?: Pick<Logger, 'warn'>
 ): void {
   const list = listElements(base);
   const names = fieldNames(base);
@@ -99,7 +97,7 @@ export function warnAboutLostExamplesAtPath(
   skills: BlockContent,
   path: readonly string[],
   ext: BlockContent,
-  logger?: Warner
+  logger?: Pick<Logger, 'warn'>
 ): void {
   const [name, property] = path;
   if (path.length !== 2 || property !== 'examples' || ext.type !== 'ObjectContent') return;

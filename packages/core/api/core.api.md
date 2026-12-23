@@ -53,7 +53,7 @@ export interface AgentProvenance {
 }
 
 // @internal
-export function appendSkillList(base: Value | undefined, ext: Value, logger?: Warner): string[] | undefined;
+export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
 
 // @internal
 export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
@@ -5071,10 +5071,10 @@ export interface ValueReplacement extends BaseNode {
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
 
 // @internal
-export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: SourceLocation, logger?: Warner): void;
+export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
 
 // @internal
-export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Warner): void;
+export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;
