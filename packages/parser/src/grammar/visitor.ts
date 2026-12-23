@@ -30,6 +30,7 @@ import type {
   TemplateExpression,
   ValueNode,
 } from '@promptscript/core';
+import { longFenceLength } from '../lexer/text-block.js';
 import {
   createBlockBody,
   createCanonicalBlock,
@@ -1363,9 +1364,10 @@ class PromptScriptVisitor extends BaseVisitor {
   /** Location of the first text character after the opening quotes, or of the quotes when empty. */
   private textBlockLoc(token: IToken): SourceLocation {
     const loc = this.loc(token);
-    const body = token.image.slice(3, -3);
+    const quotes = longFenceLength(token.image) ?? 3;
+    const body = token.image.slice(quotes, -quotes);
     if (body.trim() === '') return loc;
-    const before = token.image.slice(0, 3 + body.length - body.trimStart().length);
+    const before = token.image.slice(0, quotes + body.length - body.trimStart().length);
     const breaks = before.split('\n');
     const last = breaks.at(-1)!;
     return {
@@ -1377,7 +1379,15 @@ class PromptScriptVisitor extends BaseVisitor {
   }
 
   private parseTextBlock(token: IToken): string {
-    let value = this.normalizeTextBlockIndent(token.image.slice(3, -3));
+    const fence = longFenceLength(token.image);
+    if (fence !== undefined) {
+      this.syntaxFeatures.push({
+        feature: SYNTAX_FEATURES.LONG_TEXT_FENCE,
+        location: this.loc(token),
+      });
+    }
+    const quotes = fence ?? 3;
+    let value = this.normalizeTextBlockIndent(token.image.slice(quotes, -quotes));
     if (this.interpolateEnv) {
       value = this.interpolateEnvVars(value);
     }
