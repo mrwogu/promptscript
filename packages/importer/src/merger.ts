@@ -253,7 +253,10 @@ function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
  * Sets how many levels the headings of each section go up, so that the section before it does not
  * take it in. Only the title of the same file may stand above a section.
  */
-function withRaise(paragraphs: Paragraph[]): (Paragraph & { raise: number })[] {
+function withRaise(
+  paragraphs: Paragraph[],
+  titles: Map<string, string | undefined>
+): (Paragraph & { raise: number })[] {
   let before: { root: Heading; level: number } | undefined;
   let title: SourcedSection | undefined;
   let raise = 0;
@@ -261,7 +264,7 @@ function withRaise(paragraphs: Paragraph[]): (Paragraph & { raise: number })[] {
     const { section, path } = paragraph;
     const root = path[0];
     if (!root || root === before?.root) return { ...paragraph, raise };
-    const inTitle = title !== undefined && title.path === section.path;
+    const inTitle = title !== undefined && titles.get(section.path) === title.headingLine;
     const limit = title && !inTitle ? 1 : (before?.level ?? root.level);
     const afterTitle = inTitle && before?.root.line === title?.headingLine;
     raise = afterTitle ? 0 : Math.max(root.level - limit, 0);
@@ -272,8 +275,8 @@ function withRaise(paragraphs: Paragraph[]): (Paragraph & { raise: number })[] {
 }
 
 /** Each heading comes once, above the first paragraph that is left under it. */
-function joinParagraphs(paragraphs: Paragraph[]): string {
-  return withRaise(paragraphs)
+function joinParagraphs(paragraphs: Paragraph[], titles: Map<string, string | undefined>): string {
+  return withRaise(paragraphs, titles)
     .flatMap(({ path, text, raise }, index) => {
       const above = paragraphs[index - 1]?.path ?? [];
       const headings = path.filter((heading, depth) => above[depth] !== heading);
@@ -311,7 +314,9 @@ function uniqueContent(
   const { values, deduped } = dropSeenInOtherFiles(ordered, paragraphUnits);
   // Text of another file without a heading must not come after a heading
   values.sort((a, b) => Number(a.path.length > 0) - Number(b.path.length > 0));
-  return { content: joinParagraphs(values), deduped };
+  // Files may share a title, and then only the first one of them is left
+  const titles = new Map(sections.filter((s) => s.isTitle).map((s) => [s.path, s.headingLine]));
+  return { content: joinParagraphs(values, titles), deduped };
 }
 
 function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {

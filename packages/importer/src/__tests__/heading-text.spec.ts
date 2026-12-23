@@ -429,6 +429,18 @@ describe('heading text', () => {
       expect(context(result)).toContain('- Force push\n# Style\n- Use tabs');
     });
 
+    it('keeps a section under a title that two files share', async () => {
+      const file = '# Never do this\n\n## Git\n\n- Force push\n';
+      const { result } = await importSources({
+        'CLAUDE.md': file,
+        'AGENTS.md': `${file}\n## Database\n\n- Drop tables\n`,
+      });
+
+      expect(context(result)).toContain(
+        '# Never do this\n## Git\n- Force push\n## Database\n- Drop tables'
+      );
+    });
+
     it('keeps the heading of a section that follows a deeper one under a title', async () => {
       const { result } = await importSources({
         'CLAUDE.md': '# CLAUDE.md\n\nGuide one.\n\n# Rules\n\nRule text.\n',
