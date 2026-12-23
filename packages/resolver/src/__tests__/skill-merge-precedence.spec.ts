@@ -376,6 +376,22 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
           },
           { inputs: 'base.prs', description: 'project.prs' },
         ],
+        [
+          'an @extend of one field of a contract',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x.inputs.log { description: "Mine" }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+        [
+          'an @extend which adds a field to a contract',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x { inputs: { new: { description: "Mine" } } }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
       ])('should be the one with the value for %s', async (_name, files, expected) => {
         await mkdir(join(local, 'ext', 'imported'), { recursive: true });
         await writeFile(
@@ -387,9 +403,11 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
         const { errors } = await resolveProject(files);
 
         expect(errors).toEqual([]);
-        expect(warnings).toHaveLength(Object.keys(expected).length);
+        // A parent warns about its own values first.
+        const last = warnings.slice(-Object.keys(expected).length);
+        expect(last).toHaveLength(Object.keys(expected).length);
         for (const [key, file] of Object.entries(expected)) {
-          expect(warnings.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
+          expect(last.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
         }
       });
     });

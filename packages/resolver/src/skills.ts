@@ -2152,8 +2152,8 @@ const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
 interface SkillValueSource {
   skillName: string;
   skillMdPath: string;
-  /** The .prs file in which the value of a key is written. */
-  prsFile: (key: string) => string | undefined;
+  /** The .prs value of a key. */
+  prsValue: (key: string) => ValueNode | undefined;
 }
 
 /**
@@ -2229,16 +2229,39 @@ function warnReplacedKeys(
   const current = frontmatterValues(updated);
   for (const key of keys) {
     if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
+    const files = changedFiles(source.prsValue(key), previous[key], current[key]);
+    const prsFile = files.size === 1 ? [...files][0] : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
     logger.warn(
-      `Skill '${source.skillName}': ${key} in ${source.prsFile(key) ?? 'the .prs file'} ${verb} from ${source.skillMdPath}. ` +
+      `Skill '${source.skillName}': ${key} in ${prsFile} ${verb} from ${source.skillMdPath}. ` +
         `Using the .prs ${key}.`
     );
   }
 }
 
-/** The file in which each value of the skills of a block is written. */
-function valueFiles(block: Block | undefined): (skill: string, key: string) => string | undefined {
+/** The files in which the changed parts of a value are written. */
+function changedFiles(
+  node: ValueNode | undefined,
+  previous: unknown,
+  current: unknown
+): ReadonlySet<string> {
+  const files = new Set<string>();
+  if (!node || JSON.stringify(previous) === JSON.stringify(current)) return files;
+  if (node.type === 'ObjectValueNode' && isRecord(current)) {
+    const before = isRecord(previous) ? previous : {};
+    for (const { name, value } of node.fields) {
+      if (name.startsWith('__')) continue;
+      for (const file of changedFiles(value, before[name], current[name])) files.add(file);
+    }
+  }
+  if (files.size === 0) files.add(node.loc.file);
+  return files;
+}
+
+/** The value of each key of the skills of a block, with its place. */
+function skillValueNodes(
+  block: Block | undefined
+): (skill: string, key: string) => ValueNode | undefined {
   if (!block) return () => undefined;
   const { entries } = reconcileBlockBody(
     block.canonicalBody ?? blockContentToBody(block.content),
@@ -2247,7 +2270,7 @@ function valueFiles(block: Block | undefined): (skill: string, key: string) => s
   return (skill, key) => {
     const entry = entries.find((item) => item.type === 'FieldEntry' && item.name === skill);
     if (entry?.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return undefined;
-    return entry.value.fields.find((field) => field.name === key)?.value.loc.file;
+    return entry.value.fields.find((field) => field.name === key)?.value;
   };
 }
 
@@ -2641,7 +2664,7 @@ export async function resolveNativeSkills(
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
   const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
-  const fileOf = valueFiles(skillsBlock);
+  const valueNode = skillValueNodes(skillsBlock);
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
   // Resolve each skill's SKILL.md content and resources
@@ -2766,7 +2789,7 @@ export async function resolveNativeSkills(
             parsed.rawFrontmatter,
             skillObj,
             await readOtherSkillMd(skillObj, skillMdPath),
-            { skillName, skillMdPath, prsFile: (key) => fileOf(skillName, key) },
+            { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
             logger
           );
           frontmatterUpdates.set(skillName, update);
