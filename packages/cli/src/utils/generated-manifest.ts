@@ -250,6 +250,45 @@ async function findOrphanedCopies(
   return new Set(orphaned.filter((path): path is string => path !== undefined));
 }
 
+/** Orphaned copies on disk that no marker proves to be generated. */
+async function findUnmarkedOrphans(
+  manifest: GeneratedManifest,
+  sources: ReadSources,
+  outputRoot: string
+): Promise<string[]> {
+  const orphaned = await Promise.all(
+    [...(await findOrphanedCopies(manifest, sources, outputRoot))].map(async (path) =>
+      (await isUnmarked(resolve(outputRoot, path))) ? path : undefined
+    )
+  );
+  return orphaned.filter((path): path is string => path !== undefined);
+}
+
+/**
+ * Directories of orphaned copies with files that stay on disk and leave the
+ * manifest in this run, so this run is the only one that can name them.
+ */
+async function findLeftOrphanFiles(
+  manifest: GeneratedManifest,
+  sources: ReadSources,
+  outputRoot: string,
+  plannedPaths: ReadonlySet<string>,
+  scope: ManifestScope
+): Promise<string[]> {
+  const skills = await findUnmarkedOrphans(manifest, sources, outputRoot);
+  const directories = skills.map((path) => `${posix.dirname(path)}/`);
+  const left = await Promise.all(
+    Object.entries(manifest.files)
+      .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
+      .filter(([path]) => directories.some((directory) => path.startsWith(directory)))
+      // Presence only: a file that cannot be read is left too.
+      .map(async ([path]) => ((await isFileOnDisk(resolve(outputRoot, path))) ? path : undefined))
+  );
+  const found = directories.filter((directory) => left.some((path) => path?.startsWith(directory)));
+  found.sort(compareCodeUnits);
+  return found.map((directory) => directory.slice(0, -1));
+}
+
 /**
  * The manifest to judge overwrites with. A skill that was its own source, or an
  * orphaned copy, was not read in this run and is replaced by another source of
@@ -366,6 +405,8 @@ export interface StaleManifestFiles {
   unchanged: string[];
   /** Edited by hand since generated: kept and reported */
   edited: string[];
+  /** Files of skill copies kept because the file they were generated from is gone */
+  orphaned?: string[];
 }
 
 /**
@@ -401,6 +442,10 @@ export async function findStaleManifestFiles(
     if (hash === entry.sha256) stale.unchanged.push(path);
     else stale.edited.push(path);
   });
+  const orphaned = sources
+    ? await findLeftOrphanFiles(manifest, sources, outputRoot, plannedPaths, scope)
+    : [];
+  if (orphaned.length > 0) stale.orphaned = orphaned;
   return stale;
 }
 
@@ -418,7 +463,7 @@ async function ownSkillDirectories(
     .filter(([, entry]) => entry.origin === 'file')
     .map(([path]) => path);
   if (sources) {
-    listed.push(...(await findOrphanedCopies(manifest, sources, outputRoot)));
+    listed.push(...(await findUnmarkedOrphans(manifest, sources, outputRoot)));
     const read = await sourceKeys(sources.read, outputRoot);
     const unknown = await Promise.all(
       Object.entries(manifest.files)
@@ -440,6 +485,11 @@ function isUniversalSkillFile(path: string, { directories }: SkillSources): bool
 }
 
 /** Whether a file exists and carries no generation marker. */
+async function isFileOnDisk(path: string): Promise<boolean> {
+  const stat = await lstat(path).catch(() => undefined);
+  return stat?.isFile() === true;
+}
+
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
   return content !== undefined && !isGeneratedByPromptScript(content);

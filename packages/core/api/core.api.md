@@ -4444,6 +4444,9 @@ export interface SkillPhaseContent {
 }
 
 // @public
+export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @public
 export interface SourceAttribution {
     author?: string;
     license?: string;
