@@ -2242,7 +2242,7 @@ export async function resolveNativeSkills(
   const picked = pickedSkill(options, updatedProperties, sourceFile);
 
   // Nothing can be written after the skill of a composed SKILL.md or directory.
-  const extendIn = sourceFile.endsWith('.prs')
+  const extendIn = skillsBlock?.loc.file.endsWith('.prs')
     ? 'the composed file'
     : 'a .prs file which you compose instead';
 
