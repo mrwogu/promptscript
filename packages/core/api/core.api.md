@@ -3263,6 +3263,9 @@ export interface ModelTargetScheme {
     readonly writesInherit: boolean;
 }
 
+// @internal
+export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>): BlockBody;
+
 // @public
 export interface NamespaceDefinition {
     description: string;

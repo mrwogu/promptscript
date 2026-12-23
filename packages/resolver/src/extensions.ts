@@ -22,6 +22,7 @@ import {
   ResolveError,
   getSyntaxFeatureUsages,
   composeBlockBodies,
+  moveSkillFileValues,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -283,17 +284,20 @@ function mergeExtension(
     const content = skillContext
       ? mergeSkillsBlockContent(baseContent, extensionContent, logger)
       : mergeContent(baseContent, extensionContent, replacementKeys);
+    const composed = composeBlockBodies(
+      block.canonicalBody,
+      ext.canonicalBody,
+      baseContent,
+      extensionContent,
+      content,
+      block.name
+    );
+    const extended =
+      extensionContent.type === 'ObjectContent' ? Object.keys(extensionContent.properties) : [];
     return {
       ...block,
       content,
-      canonicalBody: composeBlockBodies(
-        block.canonicalBody,
-        ext.canonicalBody,
-        baseContent,
-        extensionContent,
-        content,
-        block.name
-      ),
+      canonicalBody: skillContext ? moveSkillFileValues(composed, new Set(extended)) : composed,
     };
   }
 
