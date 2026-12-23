@@ -1,5 +1,4 @@
 import { dirname, relative, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import {
   compareVersions,
   getLatestSyntaxVersion,
@@ -30,6 +29,7 @@ import {
 } from '../utils/write-plan.js';
 import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { CONFIG_FILES, interpolateEnvVars } from '../config/loader.js';
+import { parseYaml } from '../utils/yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig, parseTargetEntries } from '../utils/target-config.js';

@@ -8,6 +8,7 @@ import type { ToolHookConfig } from '../hooks/tool-configs/index.js';
 import { isPromptScriptHookCommand } from '../hooks/tool-configs/claude.js';
 import { migrateLegacyFactoryHooks } from '../utils/legacy-factory-hooks.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from '../utils/factory-hooks-shape.js';
+import { jsonFileError } from '../utils/json-error.js';
 
 /**
  * Options for the hooks command.
@@ -62,8 +63,7 @@ export async function readSettingsFile(path: string): Promise<Record<string, unk
     }
     return parsed as Record<string, unknown>;
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`Failed to parse settings file ${path}: ${message}`, { cause: err });
+    throw jsonFileError(`Failed to parse settings file ${path}`, err);
   }
 }
 
@@ -216,10 +216,7 @@ async function uninstallForTool(config: ToolHookConfig): Promise<void> {
       ConsoleOutput.info(`${config.name}: hooks not installed (no settings file)`);
       return;
     }
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to read settings file ${settingsPath}: ${message}`, {
-      cause: error,
-    });
+    throw jsonFileError(`Failed to read settings file ${settingsPath}`, error);
   }
 
   const existingHookCount = countPromptScriptHooks(existing);

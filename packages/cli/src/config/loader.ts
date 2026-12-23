@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import {
   deepMerge,
   ErrorCode,
@@ -13,6 +12,7 @@ import type { PromptScriptConfig } from '@promptscript/core';
 import { loadUserAndSystemConfig } from './user-config.js';
 import { loadEnvOverrides } from './env-config.js';
 import { deepMergeRegistry, mergeConfigs } from './merge-config.js';
+import { parseYaml } from '../utils/yaml.js';
 
 /**
  * List of config file names to search for.

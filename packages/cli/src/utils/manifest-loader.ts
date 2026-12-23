@@ -1,5 +1,5 @@
 import { join, dirname } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from './yaml.js';
 import type { RegistryManifest, CatalogEntry, NamespaceDefinition } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { createDefaultServices } from '../services.js';

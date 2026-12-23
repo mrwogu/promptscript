@@ -22,8 +22,8 @@ import { Compiler } from '@promptscript/compiler';
 import { isTTY } from '../output/pager.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
-import { parse as parseYaml } from 'yaml';
 import { stripMarkers } from '../utils/markers.js';
+import { parseYaml } from '../utils/yaml.js';
 import {
   detectOutputConflicts,
   isPathInsideDir,

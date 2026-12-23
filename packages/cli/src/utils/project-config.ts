@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { isValidLockfile, type Lockfile } from '@promptscript/core';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from './yaml.js';
 import { CONFIG_FILES } from '../config/loader.js';
 
 /**

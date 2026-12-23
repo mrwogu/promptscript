@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { Lockfile, LockfileDependency, PathReference } from '@promptscript/core';
 import { isValidLockfile } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
