@@ -20,6 +20,8 @@ export interface LineState {
   inside: boolean;
   /** A fence or a comment is still open after the line. */
   open: boolean;
+  /** The line is inside a list item that started above it. */
+  nested: boolean;
 }
 
 interface OpenBlock {
@@ -33,7 +35,8 @@ interface OpenBlock {
   dedented?: boolean;
 }
 
-function indentOf(line: string): number {
+/** The indent of a line, with tabs as four spaces. */
+export function indentOf(line: string): number {
   const space = line.length - line.trimStart().length;
   return line.slice(0, space).replaceAll('\t', '    ').length;
 }
@@ -150,11 +153,11 @@ export function scanLines(lines: string[]): LineState[] {
     if (block) {
       block = continued(block, line, ahead[index]!);
       breaks = block === null;
-      return { inside: true, open: block !== null };
+      return { inside: true, open: block !== null, nested: columns.length > 0 };
     }
     if (text === '') {
       breaks = true;
-      return { inside: false, open: false };
+      return { inside: false, open: false, nested: columns.length > 0 };
     }
 
     const marker = LIST_MARKER.exec(text)?.[0];
@@ -163,10 +166,11 @@ export function scanLines(lines: string[]): LineState[] {
     // A line left of an item ends it, unless it lazily continues its text.
     while ((startsBlock || HEADING.test(text)) && indent < (columns.at(-1) ?? 0)) columns.pop();
 
+    const nested = columns.length > 0;
     let column = columns.at(-1) ?? 0;
     code = indent - column >= CODE_INDENT && (breaks || code);
     breaks = HEADING.test(text);
-    if (code) return { inside: false, open: false };
+    if (code) return { inside: false, open: false, nested };
 
     if (marker) {
       column = markerEnd(indent, marker);
@@ -176,6 +180,6 @@ export function scanLines(lines: string[]): LineState[] {
     block = fence
       ? { marker: fence, column, indent }
       : openedComment(line, 0, column, ahead[index]!);
-    return { inside: false, open: block !== null };
+    return { inside: false, open: block !== null, nested };
   });
 }

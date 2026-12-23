@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { createTestProgram } from './object-block-helper.js';
+import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 import {
   blockBodyToContent,
   createBlockBody,
@@ -9,9 +11,8 @@ import {
   type ValueNode,
   type Program,
   type SourceLocation,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { createTestProgram } from './object-block-helper.js';
-import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
@@ -1035,5 +1036,72 @@ describe('walkText on text content nodes', () => {
     } as unknown as BlockContent;
 
     expect(visit(content)).toEqual([['intro', 1]]);
+  });
+});
+
+describe('offsetLocation in a joined text', () => {
+  const base: SourceLocation = {
+    file: 'b.prs',
+    line: 20,
+    column: 1,
+    [TEXT_PARTS]: [
+      { text: 'one', loc: { file: 'a.prs', line: 3, column: 5 } },
+      { text: 'two', loc: { file: 'b.prs', line: 20, column: 1 } },
+    ],
+  };
+
+  it('should use the position of the part which holds the character', () => {
+    expect(offsetLocation(base, 'one\n\ntwo', 1)).toMatchObject({
+      file: 'a.prs',
+      line: 3,
+      column: 6,
+    });
+  });
+
+  it('should count from the base for a character outside every part', () => {
+    expect(offsetLocation(base, 'one\n\ntwo ', 8)).toMatchObject({
+      file: 'b.prs',
+      line: 22,
+      column: 4,
+    });
+  });
+});
+
+describe('a part made by filling another one', () => {
+  const written = { file: 'b.prs', line: 3, column: 1 };
+  // "{{p}} x" with a value of two lines for p
+  const part = {
+    text: 'a\nb x',
+    loc: written,
+    from: {
+      part: { text: '{{p}} x', loc: written },
+      edits: [{ at: 0, length: 3, sourceLength: 5 }],
+    },
+  };
+  const at = (index: number): [number, number] => {
+    const loc = { file: 'a.prs', line: 1, column: 1, [TEXT_PARTS]: [part] };
+    const found = offsetLocation(loc, part.text, index);
+    return [found.line, found.column];
+  };
+
+  it.each([
+    ['inside the value', 2, [3, 1]],
+    ['after the value', 4, [3, 7]],
+  ])('should trace a position %s to the file', (_form, index, expected) => {
+    expect(at(index)).toEqual(expected);
+  });
+
+  it('should keep a position before the first replacement', () => {
+    const later = {
+      text: 'x a',
+      loc: written,
+      from: {
+        part: { text: 'x {{p}}', loc: written },
+        edits: [{ at: 2, length: 1, sourceLength: 5 }],
+      },
+    };
+    const loc = { file: 'a.prs', line: 1, column: 1, [TEXT_PARTS]: [later] };
+
+    expect(offsetLocation(loc, later.text, 0)).toMatchObject({ line: 3, column: 1 });
   });
 });

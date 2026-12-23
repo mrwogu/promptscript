@@ -16,20 +16,23 @@ import type { ImportRoot, ValidatorConfig } from './types.js';
 export function normalizeImportKey(value: string): string {
   let result = value;
 
-  // Strip the transport scheme (http, https, git), case-insensitively.
+  // Strip the transport scheme, case-insensitively.
   const lower = result.toLowerCase();
-  for (const scheme of ['https://', 'http://', 'git://']) {
+  const ssh = lower.startsWith('ssh://');
+  for (const scheme of ['https://', 'http://', 'git://', 'ssh://']) {
     if (lower.startsWith(scheme)) {
       result = result.slice(scheme.length);
       break;
     }
   }
 
-  // Rewrite git@host:path to host/path.
+  // Rewrite git@host:path to host/path. After `ssh://` a colon starts a port.
   if (result.startsWith('git@')) {
-    const separator = result.indexOf(':');
+    const separator = ssh ? -1 : result.indexOf(':');
     if (separator > 4) {
       result = `${result.slice(4, separator)}/${result.slice(separator + 1)}`;
+    } else {
+      result = result.slice(4);
     }
   }
 
@@ -183,11 +186,34 @@ export interface ResolvedImportDependency {
 }
 
 /**
- * Resolve an exclude's import source against lockfile dependency keys.
+ * Every lockfile entry that an exclude's import source names. One repository has
+ * several when its URL is written in several ways, each with its own pin.
  *
- * Exact normalized match first; otherwise the longest lockfile key that is a
+ * Exact normalized matches first; otherwise the longest lockfile key that is a
  * path prefix, so an exclude declared with a sub-path (`org/repo/skills/foo`)
  * still binds to its repository pin (`org/repo`).
+ *
+ * @internal
+ */
+export function findLockfileDependencies(
+  importSource: string,
+  lockfile: Lockfile
+): ResolvedImportDependency[] {
+  const normalized = normalizeImportKey(importSource);
+  const entries = Object.entries(lockfile.dependencies).map(
+    ([key, dependency]) => [key, normalizeImportKey(key), dependency.commit] as const
+  );
+  let matches = entries.filter(([, name]) => name === normalized);
+  if (matches.length === 0) {
+    const prefixes = entries.filter(([, name]) => normalized.startsWith(`${name}/`));
+    const longest = Math.max(0, ...prefixes.map(([, name]) => name.length));
+    matches = prefixes.filter(([, name]) => name.length === longest);
+  }
+  return matches.map(([key, , commit]) => ({ key, commit }));
+}
+
+/**
+ * The first of `findLockfileDependencies`.
  *
  * @internal
  */
@@ -195,21 +221,7 @@ export function findLockfileDependency(
   importSource: string,
   lockfile: Lockfile
 ): ResolvedImportDependency | undefined {
-  const normalized = normalizeImportKey(importSource);
-  const entries = Object.entries(lockfile.dependencies);
-
-  const exact = entries.find(([key]) => normalizeImportKey(key) === normalized);
-  if (exact) {
-    return { key: exact[0], commit: exact[1].commit };
-  }
-
-  const prefixed = entries
-    .filter(([key]) => normalized.startsWith(`${normalizeImportKey(key)}/`))
-    .sort(
-      (left, right) => normalizeImportKey(right[0]).length - normalizeImportKey(left[0]).length
-    );
-  const best = prefixed[0];
-  return best ? { key: best[0], commit: best[1].commit } : undefined;
+  return findLockfileDependencies(importSource, lockfile)[0];
 }
 
 /**

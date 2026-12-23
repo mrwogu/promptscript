@@ -1,11 +1,25 @@
 import { resolve, join } from 'node:path';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
+import {
+  compareVersions,
+  getMinimumVersionForFeature,
+  isValidVersion,
+  SYNTAX_FEATURES,
+} from '@promptscript/core';
 import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
 import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
+import { loadConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
+import { getEffectiveEntryPaths } from '../utils/build-profile.js';
+import { readDeclaredSyntax } from '../utils/declared-syntax.js';
+import { scopedRuleWarning, scopedRulesOf, type ScopedRule } from '../utils/scoped-rules.js';
 
-export async function importDirectory(dirPath: string, warnings: string[] = []): Promise<string> {
+export async function importDirectory(
+  dirPath: string,
+  warnings: string[] = [],
+  scopedRules: ScopedRule[] = []
+): Promise<string> {
   const allFiles = await readdir(dirPath);
   const instructionFiles = allFiles
     .filter((f) => f.endsWith('.instructions.md'))
@@ -22,6 +36,7 @@ export async function importDirectory(dirPath: string, warnings: string[] = []):
     const result = await importFile(filePath, { format: 'github' });
     sections.push(...result.sections);
     warnings.push(...result.warnings);
+    scopedRules.push(...scopedRulesOf(result.sections, filePath));
   }
 
   return emitPrs(sections, { projectName: 'instructions' });
@@ -33,6 +48,31 @@ export interface ImportCommandOptions {
   dryRun?: boolean;
   validate?: boolean;
   force?: boolean;
+}
+
+/** The entry files of the project here, or the default one. */
+async function projectEntryPaths(): Promise<string[]> {
+  try {
+    return getEffectiveEntryPaths(await loadConfig());
+  } catch {
+    return ['.promptscript/project.prs'];
+  }
+}
+
+/** Say what to do when the imported text needs a newer syntax than an entry declares. */
+async function hintEntryVersion(prsContent: string): Promise<void> {
+  if (!/^[ \t]*""""/m.test(prsContent)) return;
+  const needed = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  for (const path of await projectEntryPaths()) {
+    if (!existsSync(path)) continue;
+    const syntax = readDeclaredSyntax(await readFile(path, 'utf-8'), path)?.syntax;
+    if (syntax && isValidVersion(syntax) && compareVersions(syntax, needed) < 0) {
+      ConsoleOutput.info(
+        `${path} declares syntax "${syntax}", and the imported text needs ${needed}. After you ` +
+          'add the @use, run `prs validate --fix` and check the compiled output.'
+      );
+    }
+  }
 }
 
 function printWarnings(warnings: string[]): void {
@@ -47,8 +87,9 @@ async function importDirectoryCommand(
 ): Promise<void> {
   try {
     const warnings: string[] = [];
-    const prsContent = await importDirectory(dirPath, warnings);
-    printWarnings(warnings);
+    const scopedRules: ScopedRule[] = [];
+    const prsContent = await importDirectory(dirPath, warnings, scopedRules);
+    printWarnings([...warnings, ...scopedRuleWarning(scopedRules, process.cwd())]);
     if (options.dryRun) {
       console.log(prsContent);
       return;
@@ -62,6 +103,7 @@ async function importDirectoryCommand(
     await mkdir(outputDir, { recursive: true });
     await writeFile(outputPath, prsContent);
     console.log(`✔ Imported directory to ${outputPath}`);
+    await hintEntryVersion(prsContent);
   } catch (error) {
     ConsoleOutput.error(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
@@ -92,7 +134,10 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.info(`Overall confidence: ${pct}%`);
 
     // Show warnings
-    printWarnings([...result.warnings, ...result.emitWarnings]);
+    printWarnings([
+      ...result.warnings,
+      ...scopedRuleWarning(scopedRulesOf(result.sections, filepath), process.cwd()),
+    ]);
 
     if (options.dryRun) {
       ConsoleOutput.newline();
@@ -114,6 +159,7 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     }
     writeFileSync(outputPath, result.prsContent, 'utf-8');
     ConsoleOutput.success(`Written to ${outputPath}`);
+    await hintEntryVersion(result.prsContent);
 
     // Run roundtrip validation if requested
     if (options.validate) {

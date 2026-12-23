@@ -1,4 +1,12 @@
-import { toNativeAgentName, type Program, type TargetConfig, type Value } from '@promptscript/core';
+import {
+  splitToolList,
+  toolListItem,
+  toNativeAgentName,
+  type Program,
+  type TargetConfig,
+  type Value,
+} from '@promptscript/core';
+import { nameList, textField } from './text-field.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -50,6 +58,11 @@ function toolMapFor(target: string): Readonly<Record<string, string>> | undefine
   return undefined;
 }
 
+/** The name in the map. A name such as `constructor` is not in it. */
+function renameTool(map: Readonly<Record<string, string>>, tool: string): string {
+  return Object.hasOwn(map, tool) ? map[tool]! : tool;
+}
+
 /**
  * Rename tool names written for the other tool (Factory or Claude Code) to
  * the names the target knows. Other names and other targets stay as written.
@@ -58,14 +71,31 @@ function toolMapFor(target: string): Readonly<Record<string, string>> | undefine
 export function mapAgentToolNames(tools: readonly string[], target: string): string[] {
   const map = toolMapFor(target);
   if (!map) return [...tools];
-  const mapped = tools.map((tool) => map[tool] ?? tool);
+  const mapped = tools.map((tool) => renameTool(map, tool));
   return [...new Set(mapped)];
 }
 
+/** A list item that names one tool is that name, on one line and without a marker. */
+function toolItem(item: Value): Value {
+  return toolListItem(textField(item) ?? '') ?? item;
+}
+
 function mapToolValue(value: Value, target: string): Value {
-  if (!Array.isArray(value)) return value;
-  if (!value.every((item) => typeof item === 'string')) return value;
-  return mapAgentToolNames(value as string[], target);
+  const map = toolMapFor(target);
+  if (Array.isArray(value)) {
+    const items = value.map(toolItem);
+    if (!map) return items;
+    return [
+      ...new Set(items.map((item) => (typeof item === 'string' ? renameTool(map, item) : item))),
+    ];
+  }
+  const text = textField(value);
+  if (!map || text === undefined) return value;
+  const tools = splitToolList(text);
+  const mapped = mapAgentToolNames(tools, target);
+  // A string stays as written unless a tool in it is renamed or dropped.
+  const isSame = mapped.length === tools.length && mapped.every((tool, i) => tool === tools[i]);
+  return isSame ? value : mapped;
 }
 
 /**
@@ -150,11 +180,7 @@ export function getAgentSpawnToolWarnings(ast: Program, target: string): Formatt
   const warnings: FormatterWarning[] = [];
   for (const [name, value] of Object.entries(content.properties)) {
     if (!isPlainObject(value)) continue;
-    const tools = value['tools'];
-    if (!Array.isArray(tools)) continue;
-    const spawnTools = tools.filter(
-      (tool): tool is string => typeof tool === 'string' && SUBAGENT_SPAWN_TOOLS.has(tool)
-    );
+    const spawnTools = nameList(value['tools']).filter((tool) => SUBAGENT_SPAWN_TOOLS.has(tool));
     for (const tool of spawnTools) {
       warnings.push({
         code: 'PS4003',
@@ -177,6 +203,36 @@ export function appendAgentSpawnToolWarnings(
   target: string
 ): FormatterOutput {
   const warnings = getAgentSpawnToolWarnings(ast, target);
+  if (warnings.length === 0) return output;
+  return { ...output, warnings: [...(output.warnings ?? []), ...warnings] };
+}
+
+/**
+ * Warn when an agent has an empty `tools` list and the target only leaves the
+ * key out, which gives the agent every tool. Expects a program already passed
+ * through {@link applyAgentTargeting}.
+ */
+export function appendEmptyToolListWarnings(
+  output: FormatterOutput,
+  ast: Program,
+  target: string
+): FormatterOutput {
+  const block = ast.blocks.find((candidate) => candidate.name === 'agents');
+  const content = block?.content;
+  if (content?.type !== 'ObjectContent' && content?.type !== 'MixedContent') return output;
+
+  const warnings: FormatterWarning[] = Object.entries(content.properties)
+    .filter(([, value]) => {
+      const tools = isPlainObject(value) ? value['tools'] : undefined;
+      return Array.isArray(tools) && tools.length === 0;
+    })
+    .map(([name]) => ({
+      code: 'PS4003',
+      ruleName: 'agent-compatibility',
+      message: `Agent "${name}": ${target} has no way to write an empty tools list, so the agent gets every tool.`,
+      suggestion: `Name the tools in targets.${target}.tools, or leave the agent out with excludeAgents for ${target}.`,
+      location: block!.loc,
+    }));
   if (warnings.length === 0) return output;
   return { ...output, warnings: [...(output.warnings ?? []), ...warnings] };
 }

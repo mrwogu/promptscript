@@ -22,6 +22,7 @@ import {
   type KnownTarget,
 } from '../packages/core/src/index.js';
 import { BUNDLED_REGISTRY, compile } from '../packages/browser-compiler/src/index.js';
+import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
 const PLAYGROUND_BASE_URL = 'https://getpromptscript.dev/playground/';
 const PLAYGROUND_DEV_URL = 'https://getpromptscript.dev/playground-dev/';
@@ -57,11 +58,6 @@ const LINK_BLOCK_REGEX = new RegExp(
   String.raw`\n?${escapeRegex(LINK_MARKER_START)}[\s\S]*?${escapeRegex(LINK_MARKER_END)}\n?`,
   'g'
 );
-
-// Regex to match PRS code blocks
-// Matches ```prs, ```promptscript, or ```prs title="..." etc.
-// Note: Use [ \t]+ (not \s+) to avoid matching newlines in the optional attribute part
-const CODE_BLOCK_REGEX = /```(?:prs|promptscript)(?:[ \t]+[^\n]*)?\n([\s\S]*?)```/g;
 
 interface ShareableState {
   files: Array<{ path: string; content: string }>;
@@ -725,7 +721,7 @@ function collectLinkCandidates(
   CODE_BLOCK_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CODE_BLOCK_REGEX.exec(content)) !== null) {
-    const linkableCode = extractLinkableCode(content, match[1], match.index, unlinkableFences);
+    const linkableCode = extractLinkableCode(content, match[2]!, match.index, unlinkableFences);
     const expectsError = expectsPlaygroundError(content, match.index);
     const prepared = prepareCandidate(linkableCode, expectsError);
     candidates.push({

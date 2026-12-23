@@ -25,6 +25,7 @@ import {
   type ModelDriftReport,
   type ModelProfile,
 } from '@promptscript/core';
+import { familySignature, insertFamilyEntry } from './model-insert.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -57,39 +58,6 @@ function printReport(report: ModelDriftReport): void {
     for (const id of report.absent) console.log(`  ${id}`);
   }
   console.log('Model reference: https://getpromptscript.dev/reference/models/');
-}
-
-/** The call the profile helper for one family starts with. */
-function familySignature(provider: string, family: string): string {
-  return provider === 'anthropic'
-    ? `claude('${family.slice('claude-'.length)}',`
-    : `${provider}('${family}',`;
-}
-
-/** Insert a drafted entry after the last entry of its family. */
-function insertFamilyEntry(
-  source: string,
-  provider: string,
-  family: string,
-  entry: string
-): string {
-  const signature = familySignature(provider, family);
-  const lines = source.split('\n');
-  let start = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i]?.trimStart().startsWith(signature)) start = i;
-  }
-  if (start < 0) throw new Error(`model-profiles.ts has no entry for family "${family}"`);
-  let end = start;
-  while (end < lines.length) {
-    const line = (lines[end] ?? '').trim();
-    // Entries end with a `}),` line, an inline `),`, or a final `);`.
-    if (line.endsWith(');') || line.endsWith('),') || line === '}),') break;
-    end++;
-  }
-  if (end >= lines.length) throw new Error(`no end found for the "${family}" family entry`);
-  lines.splice(end + 1, 0, ...entry.split('\n'));
-  return lines.join('\n');
 }
 
 /** Give the displaced release a successor field, inline or multiline. */
