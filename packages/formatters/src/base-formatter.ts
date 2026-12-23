@@ -40,7 +40,7 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { nodeText } from './node-text.js';
+import { nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
@@ -148,6 +148,8 @@ export abstract class BaseFormatter implements Formatter {
     }
     const node = nodeText(value);
     if (node !== undefined) return node;
+    const content = nodeContent(value);
+    if (content !== undefined) return this.plainValue(content, isData);
     const entries = Object.entries(value as Record<string, Value>);
     return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item, isData)]));
   }
