@@ -12,7 +12,7 @@ import type {
 } from './types/index.js';
 import { deepClone, isPlainObject } from './utils/index.js';
 import { isFixedNodeField, repositionNode } from './utils/merge.js';
-import { joinedLocation } from './utils/source-location.js';
+import { heldLocation, joinedLocation } from './utils/source-location.js';
 import {
   blockBodyToContent,
   blockContentToBody,
@@ -56,13 +56,15 @@ function mergeTextContent(base: TextContent, incoming: TextContent): TextContent
     return { ...deepClone(incoming), value: incomingValue };
   }
   if (baseValue.includes(incomingValue)) {
-    return { ...deepClone(base), value: baseValue };
+    const kept = { ...deepClone(base), value: baseValue };
+    if (incoming.loc) kept.loc = heldLocation(deepClone(incoming.loc), base);
+    return kept;
   }
-  return {
-    ...deepClone(incoming),
-    value: `${baseValue}\n\n${incomingValue}`,
-    loc: joinedLocation(deepClone(incoming.loc), base, incoming),
-  };
+  const joined = { ...deepClone(incoming), value: `${baseValue}\n\n${incomingValue}` };
+  if (incoming.loc) {
+    joined.loc = joinedLocation(deepClone(incoming.loc), base, incoming);
+  }
+  return joined;
 }
 
 function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {

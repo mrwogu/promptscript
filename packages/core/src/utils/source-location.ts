@@ -39,14 +39,26 @@ export function findPositionKey(value: unknown): string | undefined {
   return Object.keys(value).find(isPositionKey);
 }
 
-function textParts(content: TextContent): readonly TextPart[] {
+/**
+ * The parts of a text. Only a position made by the parser or a resolver is read,
+ * so a text node which the author wrote counts as one part at `fallback`.
+ */
+function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
+  if (!isSourceLocation(content.loc)) return [{ text: content.value, loc: fallback }];
   const { parts, ...loc } = content.loc;
   return parts ?? [{ text: content.value, loc }];
 }
 
+function withoutParts(location: SourceLocation): SourceLocation {
+  const copy = { ...location };
+  delete copy.parts;
+  return copy;
+}
+
 /**
  * The location of a text made of `first` followed by `second`. It is `own` with
- * the position of both parts added.
+ * the position of both parts added. An `own` which is not a position stays as it
+ * is.
  *
  * @internal Shared by the merges of the resolvers.
  */
@@ -55,7 +67,21 @@ export function joinedLocation(
   first: TextContent,
   second: TextContent
 ): SourceLocation {
-  return { ...own, parts: [...textParts(first), ...textParts(second)] };
+  if (!isSourceLocation(own)) return own;
+  const loc = withoutParts(own);
+  return { ...loc, parts: [...textParts(first, loc), ...textParts(second, loc)] };
+}
+
+/**
+ * The location of `own` for a text which `holder` already contains. The finding
+ * is placed in the text of `holder`, and exclusions look at `own`.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function heldLocation(own: SourceLocation, holder: TextContent): SourceLocation {
+  if (!isSourceLocation(own)) return own;
+  const loc = withoutParts(own);
+  return { ...loc, parts: [...textParts(holder, loc)] };
 }
 
 /**
@@ -66,17 +92,16 @@ export function joinedLocation(
  */
 export function appendText(first: TextContent | undefined, second: TextContent): TextContent {
   if (!first) return second;
-  return {
-    ...second,
-    value: `${first.value}\n\n${second.value}`,
-    loc: joinedLocation(second.loc, first, second),
-  };
+  const joined = { ...second, value: `${first.value}\n\n${second.value}` };
+  if (second.loc) joined.loc = joinedLocation(second.loc, first, second);
+  return joined;
 }
 
 /**
  * The part of a joined text which holds the character at `index` of `value`,
  * with the index of that character in the part. A part is looked up by its text
- * without the outer white space, in the order of the parts.
+ * without the outer white space, in the order of the parts. White space before a
+ * part counts as its first character.
  *
  * @internal Used by the validator walker.
  */
@@ -91,10 +116,11 @@ export function findTextPart(
     if (trimmed === '') continue;
     const start = value.indexOf(trimmed, from);
     if (start < 0) continue;
+    const gap = index >= from && index < start && value.slice(from, start).trim() === '';
     from = start + trimmed.length;
-    if (index >= start && index < from) {
+    if (gap || (index >= start && index < from)) {
       const removed = part.text.length - part.text.trimStart().length;
-      return { part, index: removed + index - start };
+      return { part, index: removed + Math.max(index - start, 0) };
     }
   }
   return undefined;

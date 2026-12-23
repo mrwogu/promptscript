@@ -26,6 +26,7 @@ import {
   reconcileValueNode,
   valueNodeToValue,
 } from './canonical-ast.js';
+import { isSourceLocation } from './utils/source-location.js';
 
 /**
  * Context for template interpolation.
@@ -239,6 +240,20 @@ export function interpolateText(text: string, ctx: TemplateContext): string {
 }
 
 /**
+ * Interpolate a text and the text of its parts, which findings are placed by.
+ */
+function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextContent {
+  const result = { ...text, value: interpolateText(text.value, ctx) };
+  if (isSourceLocation(text.loc) && text.loc.parts) {
+    result.loc = {
+      ...text.loc,
+      parts: text.loc.parts.map((part) => ({ ...part, text: interpolateText(part.text, ctx) })),
+    };
+  }
+  return result;
+}
+
+/**
  * Interpolate a Value, resolving TemplateExpressions.
  */
 function interpolateValue(value: Value, ctx: TemplateContext): Value {
@@ -268,11 +283,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
     }
 
     if (typed.type === 'TextContent') {
-      const text = value as TextContent;
-      return {
-        ...text,
-        value: interpolateText(text.value, ctx),
-      };
+      return interpolateTextNode(value as TextContent, ctx);
     }
 
     if (typed.type === 'TypeExpression') {
@@ -301,10 +312,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 export function interpolateContent(content: BlockContent, ctx: TemplateContext): BlockContent {
   switch (content.type) {
     case 'TextContent':
-      return {
-        ...content,
-        value: interpolateText(content.value, ctx),
-      };
+      return interpolateTextNode(content, ctx);
 
     case 'ObjectContent':
       return {
@@ -322,9 +330,7 @@ export function interpolateContent(content: BlockContent, ctx: TemplateContext):
     case 'MixedContent':
       return {
         ...content,
-        text: content.text
-          ? { ...content.text, value: interpolateText(content.text.value, ctx) }
-          : undefined,
+        text: content.text ? interpolateTextNode(content.text, ctx) : undefined,
         properties: interpolateProperties(content.properties, ctx),
         listItems: content.listItems?.map((item) => interpolateValue(item, ctx)),
       };

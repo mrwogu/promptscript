@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
-import type { BlockContent, SourceLocation, Value } from '../types/index.js';
+import type { BlockContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
 
 const at = (file: string, line = 1): SourceLocation => ({ file, line, column: 1 });
@@ -45,22 +45,20 @@ describe('block merge into a text which also has fields', () => {
   });
 });
 
+const textOf = (value: string, file: string): TextContent => ({
+  type: 'TextContent',
+  value,
+  loc: at(file),
+});
+
 describe('the parts of a joined text', () => {
-  const content = (
-    value: string,
-    file: string
-  ): Extract<BlockContent, { type: 'TextContent' }> => ({
-    type: 'TextContent',
-    value,
-    loc: at(file),
-  });
-  const first = content('  one\n', 'a.prs');
-  const second = content('two', 'b.prs');
-  const third = content('three', 'c.prs');
+  const first = textOf('  one\n', 'a.prs');
+  const second = textOf('two', 'b.prs');
+  const third = textOf('three', 'c.prs');
 
   it('should keep every part when a joined text is joined again', () => {
     const joined = {
-      ...content('one\n\ntwo', 'b.prs'),
+      ...textOf('one\n\ntwo', 'b.prs'),
       loc: joinedLocation(at('b.prs'), first, second),
     };
 
@@ -77,11 +75,11 @@ describe('the parts of a joined text', () => {
       part: { text: 'two' },
       index: 0,
     });
-    expect(findTextPart(parts!, 'one\n\ntwo', 3)).toBeUndefined();
+    expect(findTextPart(parts!, 'one\n\ntwo', 20)).toBeUndefined();
   });
 
   it('should skip an empty part and a part which is not in the value', () => {
-    const { parts } = joinedLocation(at('b.prs'), content(' ', 'a.prs'), second);
+    const { parts } = joinedLocation(at('b.prs'), textOf(' ', 'a.prs'), second);
 
     expect(findTextPart([...parts!, { text: 'gone', loc: at('d.prs') }], 'two', 1)).toMatchObject({
       index: 1,
@@ -92,5 +90,57 @@ describe('the parts of a joined text', () => {
   it('should append a text to another one or leave it alone', () => {
     expect(appendText(undefined, second)).toBe(second);
     expect(appendText(first, second)).toMatchObject({ value: '  one\n\n\ntwo' });
+  });
+});
+
+describe('text nodes which the author wrote', () => {
+  const written = (loc?: unknown): TextContent =>
+    ({
+      type: 'TextContent',
+      value: 'mine',
+      ...(loc === undefined ? {} : { loc }),
+    }) as unknown as TextContent;
+  const more: TextContent = { type: 'TextContent', value: 'more', loc: at('b.prs') };
+
+  it.each([undefined, { parts: 5 }, { parts: [null] }])(
+    'should keep the given position %j and add nothing to it',
+    (loc) => {
+      expect(appendText(more, written(loc)).loc).toEqual(loc);
+    }
+  );
+
+  it('should not read parts which came with the text', () => {
+    const joined = appendText(written({ parts: [{ text: 'x', loc: 'y' }] }), more);
+
+    expect(joined.loc.parts).toEqual([
+      { text: 'mine', loc: at('b.prs') },
+      { text: 'more', loc: at('b.prs') },
+    ]);
+  });
+});
+
+describe('a text which already holds the incoming one', () => {
+  it('should keep the incoming position and point the parts at the base', () => {
+    const merged = mergeBlockContent(
+      textOf('one\ntwo', 'base.prs'),
+      textOf('two', 'project.prs'),
+      INHERITANCE_MERGE_POLICY
+    );
+
+    expect((merged as TextContent).loc).toEqual({
+      ...at('project.prs'),
+      parts: [{ text: 'one\ntwo', loc: at('base.prs') }],
+    });
+  });
+});
+
+describe('a position in the space between two parts', () => {
+  it('should belong to the part which follows', () => {
+    const parts = [
+      { text: 'one', loc: at('a.prs') },
+      { text: '  two', loc: at('b.prs') },
+    ];
+
+    expect(findTextPart(parts, 'one\n\ntwo', 3)).toMatchObject({ part: parts[1], index: 2 });
   });
 });

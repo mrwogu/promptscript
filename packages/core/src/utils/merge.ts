@@ -243,18 +243,22 @@ function mergeTextContent(
     case 'replace':
       return child;
     case 'concat':
-      return {
-        ...child,
-        value: `${parent.value}${opts.textSeparator}${child.value}`,
-        loc: joinedLocation(child.loc, parent, child),
-      };
+      return joinedText(child, `${parent.value}${opts.textSeparator}${child.value}`, parent, child);
     case 'prepend':
-      return {
-        ...child,
-        value: `${child.value}${opts.textSeparator}${parent.value}`,
-        loc: joinedLocation(child.loc, child, parent),
-      };
+      return joinedText(child, `${child.value}${opts.textSeparator}${parent.value}`, child, parent);
   }
+}
+
+/** `own` with the joined `value` of `first` and `second`. */
+function joinedText(
+  own: TextContent,
+  value: string,
+  first: TextContent,
+  second: TextContent
+): TextContent {
+  const joined = { ...own, value };
+  if (own.loc) joined.loc = joinedLocation(own.loc, first, second);
+  return joined;
 }
 
 /**
