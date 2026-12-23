@@ -213,4 +213,10 @@ describe('parseMarkdownSections fences in nested lists', () => {
 
     expect(headings(`## First\n\n${content}`)).toEqual(['First', 'Next']);
   });
+
+  it('reads a line of tabs that is no heading in linear time', () => {
+    const line = `#${'\t'.repeat(200_000)}x\u2028y`;
+
+    expect(headings(`## First\n\n${line}`)).toEqual(['First']);
+  });
 });

@@ -24,6 +24,10 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
+  isFixedNodeField,
+  appendText,
+  isSourceLocation,
+  repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
   bindParams,
@@ -52,9 +56,10 @@ import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
 import { resolveGuardRequires } from './guard-requires.js';
 import type {
-  Block,
-  BlockContent,
   TextContent,
+  Block,
+  SourceLocation,
+  BlockContent,
   ObjectContent,
   ArrayContent,
   MixedContent,
@@ -272,7 +277,7 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated). */
+/** Properties where array elements are appended (deduplicated), and examples by name. */
 const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
 
 /** Properties where objects are shallow-merged (extension wins per key). */
@@ -335,6 +340,16 @@ function isPlainSkillObject(v: unknown): v is Record<string, Value> {
     !Array.isArray(v) &&
     (v as Record<string, unknown>)['type'] !== 'TextContent'
   );
+}
+
+/**
+ * The fields of an object, undefined for a list, a text or any other parsed node.
+ * Mirrors `objectFields` in `@promptscript/resolver/extensions`.
+ */
+function objectFields(value: Value | undefined): Record<string, Value> | undefined {
+  if (!isValueRecord(value)) return undefined;
+  const isNode = typeof value['type'] === 'string' && isSourceLocation(value['loc']);
+  return isNode ? undefined : value;
 }
 
 /**
@@ -1554,19 +1569,20 @@ export class BrowserResolver {
     }
 
     const currentKey = path[0]!;
+    // The position of a parsed node is not a path an author can target.
+    if (isFixedNodeField(value, currentKey)) return value;
+
     const rest = path.slice(1);
     const obj = value as Record<string, Value>;
     const existing = obj[currentKey];
 
     if (rest.length === 0) {
-      return {
-        ...obj,
-        [currentKey]: this.mergeExtendValue(existing, extContent, replacementKeys, skillContext),
-      };
+      const merged = this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
+      return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
     }
 
     if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-      return {
+      const next = {
         ...obj,
         [currentKey]: this.mergeAtPathValue(
           existing as Value,
@@ -1576,12 +1592,11 @@ export class BrowserResolver {
           skillContext
         ),
       };
+      return repositionNode(obj, next, extContent.loc);
     }
 
-    return {
-      ...obj,
-      [currentKey]: this.buildPathValue(rest, extContent),
-    };
+    const built = { ...obj, [currentKey]: this.buildPathValue(rest, extContent) };
+    return repositionNode(obj, built, extContent.loc);
   }
 
   /**
@@ -1668,7 +1683,8 @@ export class BrowserResolver {
         properties: this.mergeRegularProperties(
           existingMixed.properties,
           extContent.properties,
-          replacementKeys
+          replacementKeys,
+          extContent.loc
         ),
         ...this.mergeAuxiliaryContent(existingMixed, extContent),
       } as unknown as Value;
@@ -1676,12 +1692,7 @@ export class BrowserResolver {
     if (existingMixed && extContent.type === 'TextContent') {
       return {
         ...(deepClone(existingMixed) as unknown as MixedContent),
-        text: existingMixed.text
-          ? {
-              ...extContent,
-              value: `${existingMixed.text.value}\n\n${extContent.value}`,
-            }
-          : deepClone(extContent),
+        text: appendText(existingMixed.text, deepClone(extContent)),
       } as unknown as Value;
     }
 
@@ -1698,7 +1709,8 @@ export class BrowserResolver {
       return this.mergeRegularProperties(
         existing as Record<string, Value>,
         extContent.properties,
-        replacementKeys
+        replacementKeys,
+        extContent.loc
       );
     }
 
@@ -1714,18 +1726,15 @@ export class BrowserResolver {
       const properties = this.mergeRegularProperties(
         targetProperties,
         extContent.properties,
-        replacementKeys
+        replacementKeys,
+        extContent.loc
       );
       if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
         return properties;
       }
-      const text =
-        existingMixed?.text && extContent.text
-          ? {
-              ...extContent.text,
-              value: `${existingMixed.text.value}\n\n${extContent.text.value}`,
-            }
-          : (extContent.text ?? existingMixed?.text);
+      const text = extContent.text
+        ? appendText(existingMixed?.text, extContent.text)
+        : existingMixed?.text;
       return {
         ...deepClone(extContent),
         ...(text ? { text } : {}),
@@ -1742,10 +1751,7 @@ export class BrowserResolver {
     }
 
     if (isTextContent(existing) && extContent.type === 'TextContent') {
-      return {
-        ...extContent,
-        value: `${existing.value}\n\n${extContent.value}`,
-      };
+      return appendText(existing, extContent);
     }
 
     return this.extractValue(extContent);
@@ -1780,24 +1786,12 @@ export class BrowserResolver {
       }
 
       if (SKILL_APPEND_PROPERTIES.has(key)) {
-        // The validator rejects non-array values for references/examples/
-        // requires, so we trust the overlay is an array here.
-        const extElems = extractSkillElements(extVal) ?? [];
-        const baseElems = extractSkillElements(base[key]) ?? [];
-        base[key] = this.processSkillAppend(baseElems, extElems) as unknown as Value;
+        base[key] = this.mergeAppended(key, base[key], extVal);
         continue;
       }
 
       if (SKILL_MERGE_PROPERTIES.has(key)) {
-        // Shallow merge of object properties. The validator rejects non-object
-        // values for these keys, so the deepClone fallback only fires when
-        // overlay is the first to introduce the property.
-        const baseVal = base[key];
-        if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
-          base[key] = { ...baseVal, ...extVal };
-        } else {
-          base[key] = this.deepCloneValue(extVal as Value);
-        }
+        base[key] = this.mergeFields(base[key], extVal);
         continue;
       }
 
@@ -1806,7 +1800,8 @@ export class BrowserResolver {
       if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
         base[key] = deepMerge(
           baseVal as Record<string, unknown>,
-          extVal as Record<string, unknown>
+          extVal as Record<string, unknown>,
+          { childLoc: ext.loc }
         ) as unknown as Value;
       } else {
         base[key] = this.deepCloneValue(extVal as Value);
@@ -1814,6 +1809,34 @@ export class BrowserResolver {
     }
 
     return base as unknown as Value;
+  }
+
+  /**
+   * Put the fields of the overlay after the ones of the base. For an equal name
+   * the overlay replaces the whole field, in its place. The overlay wins when
+   * one side is not an object.
+   */
+  private mergeFields(base: Value | undefined, ext: Value): Value {
+    const overlay = this.deepCloneValue(ext);
+    const baseFields = objectFields(base);
+    const extFields = objectFields(overlay);
+    return baseFields && extFields ? { ...baseFields, ...extFields } : overlay;
+  }
+
+  /** Merge an append-strategy property: lists are joined, examples are merged by name. */
+  private mergeAppended(key: string, base: Value | undefined, ext: Value): Value {
+    return key === 'examples' && !Array.isArray(ext)
+      ? this.mergeFields(base, ext)
+      : this.appendList(base, ext);
+  }
+
+  /** Append the list of the overlay to the list of the base. */
+  private appendList(base: Value | undefined, ext: Value): string[] {
+    // The validator rejects non-array values for references and requires,
+    // so we trust the overlay is an array here.
+    const extElems = extractSkillElements(ext) ?? [];
+    const baseElems = extractSkillElements(base) ?? [];
+    return this.processSkillAppend(baseElems, extElems);
   }
 
   /**
@@ -1851,15 +1874,24 @@ export class BrowserResolver {
   private mergeRegularProperties(
     target: Record<string, Value>,
     ext: Record<string, Value>,
-    replacementKeys: ReadonlySet<string>
+    replacementKeys: ReadonlySet<string>,
+    source: SourceLocation
   ): Record<string, Value> {
-    const merged = deepMerge(target, ext);
+    // A replaced field does not merge with the old value. It keeps its place.
+    const base = { ...target };
     for (const key of replacementKeys) {
+      if (Object.hasOwn(ext, key) && Object.hasOwn(base, key) && !isFixedNodeField(target, key)) {
+        base[key] = null;
+      }
+    }
+    const merged = deepMerge(base, ext, { childLoc: source });
+    for (const key of replacementKeys) {
+      if (isFixedNodeField(target, key)) continue;
       if (Object.prototype.hasOwnProperty.call(ext, key)) {
         merged[key] = this.deepCloneValue(ext[key]!);
       }
     }
-    return merged;
+    return repositionNode(target, merged, source);
   }
 
   /**
@@ -1891,17 +1923,15 @@ export class BrowserResolver {
     if (target.type === ext.type) {
       switch (ext.type) {
         case 'TextContent':
-          return {
-            ...ext,
-            value: `${(target as TextContent).value}\n\n${ext.value}`,
-          };
+          return appendText(target as TextContent, ext);
         case 'ObjectContent':
           return {
             ...ext,
             properties: this.mergeRegularProperties(
               (target as ObjectContent).properties,
               ext.properties,
-              replacementKeys
+              replacementKeys,
+              ext.loc
             ),
             ...this.mergeAuxiliaryContent(target as ObjectContent, ext),
           } as ObjectContent;
@@ -1912,20 +1942,15 @@ export class BrowserResolver {
           };
         case 'MixedContent': {
           const targetMixed = target as MixedContent;
-          const mergedText =
-            targetMixed.text && ext.text
-              ? {
-                  ...ext.text,
-                  value: `${targetMixed.text.value}\n\n${ext.text.value}`,
-                }
-              : (ext.text ?? targetMixed.text);
+          const mergedText = ext.text ? appendText(targetMixed.text, ext.text) : targetMixed.text;
           return {
             ...ext,
             text: mergedText,
             properties: this.mergeRegularProperties(
               targetMixed.properties,
               ext.properties,
-              replacementKeys
+              replacementKeys,
+              ext.loc
             ),
             ...this.mergeAuxiliaryContent(targetMixed, ext),
           } as MixedContent;
@@ -1968,7 +1993,7 @@ export class BrowserResolver {
       const mixed = target as MixedContent;
       return {
         ...mixed,
-        text: mixed.text ? { ...ext, value: `${mixed.text.value}\n\n${ext.value}` } : ext,
+        text: appendText(mixed.text, ext),
       };
     }
 
@@ -1976,7 +2001,12 @@ export class BrowserResolver {
       const mixed = target as MixedContent;
       return {
         ...mixed,
-        properties: this.mergeRegularProperties(mixed.properties, ext.properties, replacementKeys),
+        properties: this.mergeRegularProperties(
+          mixed.properties,
+          ext.properties,
+          replacementKeys,
+          ext.loc
+        ),
         ...this.mergeAuxiliaryContent(mixed, ext),
       };
     }
@@ -1984,7 +2014,12 @@ export class BrowserResolver {
     if (target.type === 'ObjectContent' && ext.type === 'MixedContent') {
       return {
         ...ext,
-        properties: this.mergeRegularProperties(target.properties, ext.properties, replacementKeys),
+        properties: this.mergeRegularProperties(
+          target.properties,
+          ext.properties,
+          replacementKeys,
+          ext.loc
+        ),
         ...this.mergeAuxiliaryContent(target, ext),
       };
     }

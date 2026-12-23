@@ -1072,6 +1072,78 @@ describe('Resolver — registry marker handling', () => {
     expect(result.errors.length).toBeGreaterThan(0);
   });
 
+  it('reports a diagnostic of a .prs file in registry import that still parses', async () => {
+    // Arrange
+    const tempDir = join(testCacheDir, 'project-diagnostic');
+    await fs.mkdir(tempDir, { recursive: true });
+    const prsFile = join(tempDir, 'test.prs');
+    await fs.writeFile(
+      prsFile,
+      '@meta { id: "t" syntax: "1.0.0" }\n@use @acme/reserved\n@identity { """x""" }\n'
+    );
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(
+        join(targetDir, 'reserved.prs'),
+        '@meta { id: "r" syntax: "1.0.0" }\n@standards { loc: { line: 1 } }\n'
+      );
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cache: false,
+      cacheDir: join(testCacheDir, 'regcache-diagnostic'),
+    });
+
+    // Act
+    const result = await resolver.resolve(prsFile);
+
+    // Assert
+    expect(result.errors.map((error) => error.message).join()).toContain(
+      'reserved for source positions'
+    );
+  });
+
+  it.each([
+    ['a .prs file with a diagnostic', '@standards { loc: { line: 1 } }', 'reserved'],
+    ['a broken .prs file', 'not valid {{{', 'Expecting'],
+  ])('reports %s to every entry that imports it from the cache', async (name, body, message) => {
+    // Arrange
+    const tempDir = join(testCacheDir, `project-cached-${name.length}`);
+    await fs.mkdir(tempDir, { recursive: true });
+    const entries = ['one.prs', 'two.prs'].map((file) => join(tempDir, file));
+    for (const entry of entries) {
+      await fs.writeFile(
+        entry,
+        '@meta { id: "t" syntax: "1.0.0" }\n@use @acme/reserved\n@identity { """x""" }\n'
+      );
+    }
+    mockGit.clone.mockImplementation(async (_url: string, targetDir: string) => {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(
+        join(targetDir, 'reserved.prs'),
+        `@meta { id: "r" syntax: "1.0.0" }\n${body}\n`
+      );
+    });
+    const resolver = new Resolver({
+      registryPath: resolve(FIXTURES_DIR, 'registry'),
+      localPath: tempDir,
+      registries: TEST_REGISTRIES,
+      cacheDir: join(testCacheDir, `regcache-cached-${name.length}`),
+    });
+
+    // Act
+    const results = [await resolver.resolve(entries[0]!), await resolver.resolve(entries[1]!)];
+
+    // Assert
+    for (const result of results) {
+      const found = result.errors.filter((error) => error.message.includes(message));
+      expect(found).toHaveLength(results[0]!.errors.length);
+      expect(found.length).toBeGreaterThan(0);
+    }
+  });
+
   it('returns error for invalid registry marker', async () => {
     // Arrange - verify the invalid marker branch directly.
     const parsed = parseRegistryMarker('not-a-registry-marker');

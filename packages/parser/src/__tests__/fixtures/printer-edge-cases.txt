@@ -83,7 +83,7 @@ body
   b
 """ }
 ### user field named location
-@context { location: "x" loc: { line: 1 column: 2 } }
+@context { location: "x" loc: { city: "y" floor: 2 } }
 ### comment before a block
 # about identity
 @identity { a: 1 }

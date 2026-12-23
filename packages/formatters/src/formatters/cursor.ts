@@ -9,6 +9,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
+import { nameList, textField } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import {
@@ -440,27 +441,16 @@ export class CursorFormatter extends BaseFormatter {
           const agentLines: string[] = ['---'];
           const nativeAgentName = nativeNames.get(agentName) ?? agentName;
           agentLines.push(`name: ${nativeAgentName}`);
-          if (description) agentLines.push(`description: ${JSON.stringify(description)}`);
-          const model = obj['model'];
+          if (description) agentLines.push(`description: ${this.yamlDoubleQuoted(description)}`);
+          // The model name may also be written as a text block.
+          const model = textField(obj['model']);
           const cursorModel =
-            typeof model === 'string'
-              ? toTargetModel(model, this.name, options?.models)
-              : undefined;
+            model === undefined ? undefined : toTargetModel(model, this.name, options?.models);
           if (cursorModel) agentLines.push(`model: ${this.yamlString(cursorModel)}`);
 
           // Agent-level mcpServers (references to top-level @mcpServers names)
-          const agentMcp = obj['mcpServers'];
-          if (agentMcp && typeof agentMcp === 'object' && !Array.isArray(agentMcp)) {
-            const mcpNames = Object.keys(agentMcp as Record<string, Value>);
-            if (mcpNames.length > 0) {
-              agentLines.push(`mcpServers: [${mcpNames.map((n) => `"${n}"`).join(', ')}]`);
-            }
-          } else if (Array.isArray(agentMcp)) {
-            const names = agentMcp.filter((v): v is string => typeof v === 'string');
-            if (names.length > 0) {
-              agentLines.push(`mcpServers: [${names.map((n) => `"${n}"`).join(', ')}]`);
-            }
-          }
+          const servers = nameList(obj['mcpServers']).map((n) => this.yamlDoubleQuoted(n));
+          if (servers.length > 0) agentLines.push(`mcpServers: [${servers.join(', ')}]`);
 
           agentLines.push('---');
           agentLines.push('');

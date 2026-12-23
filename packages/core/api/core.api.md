@@ -53,6 +53,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
+
+// @internal
 export function applyOverride(ast: Program, override: OverrideBlock, options?: ApplyOverrideOptions): Program;
 
 // @internal
@@ -1279,8 +1282,17 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
     distance: number;
 } | undefined;
 
+// @internal
+export function findPositionKey(value: unknown): string | undefined;
+
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
+
+// @internal
+export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
+    part: TextPart;
+    index: number;
+} | undefined;
 
 // @public
 export const FLOATING_MODEL_ALIASES: Readonly<Record<string, string>>;
@@ -2867,6 +2879,9 @@ export function isCanonicalBlock(block: BlockInput): block is CanonicalBlock;
 export function isCanonicalProgram(program: ProgramInput): program is CanonicalProgram;
 
 // @internal
+export function isFixedNodeField(target: unknown, key: string): boolean;
+
+// @internal
 export function isGeneratedByPromptScript(content: string): boolean;
 
 // @internal
@@ -2899,6 +2914,9 @@ export function isPortableHookScriptPath(value: string): boolean;
 // @internal
 export function isPortablePathSegment(segment: string): boolean;
 
+// @internal
+export function isPositionKey(key: string): boolean;
+
 // @public
 export function isPromptId(value: string): boolean;
 
@@ -2911,6 +2929,9 @@ export function isRelativePath(path: string): boolean;
 // @public
 export function isReservedWord(word: string): word is ReservedWord;
 
+// @internal
+export function isSourceLocation(value: unknown): value is SourceLocation;
+
 // @public
 export function isTemplateExpression(value: unknown): value is TemplateExpression;
 
@@ -2922,6 +2943,9 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 
 // @internal
 export function isValidVersion(version: string): boolean;
+
+// @internal
+export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
@@ -3062,6 +3086,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 // @internal
 export interface MergeOptions {
     arrayStrategy: 'replace' | 'concat' | 'unique';
+    childLoc?: SourceLocation;
     textSeparator: string;
     textStrategy: 'replace' | 'concat' | 'prepend';
 }
@@ -3237,6 +3262,9 @@ export interface ModelTargetScheme {
     readonly providers?: readonly string[];
     readonly writesInherit: boolean;
 }
+
+// @internal
+export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>): BlockBody;
 
 // @public
 export interface NamespaceDefinition {
@@ -4177,6 +4205,9 @@ export interface ReleasesConfig {
     environments: ReleaseEnvironmentName[];
 }
 
+// @internal
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
+
 // @public
 export interface ReplaceModifier extends BaseNode {
     property: string;
@@ -4189,6 +4220,9 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
     text: string;
     unresolved: PathTokenName[];
 };
+
+// @internal
+export function repositionNode<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
 
 // @public
 export interface RequiredApproval {
@@ -4226,6 +4260,9 @@ export const RESERVED_WORDS: readonly ["meta", "inherit", "use", "extend", "iden
 
 // @public
 export type ReservedWord = (typeof RESERVED_WORDS)[number];
+
+// @internal
+export function reshapedLocation(text: string, loc: SourceLocation): SourceLocation;
 
 // @internal
 export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex: number, namespace: string, agentProperties: Readonly<Record<string, Value>>): string[] | undefined;
@@ -4413,6 +4450,9 @@ export interface SkillPhaseContent {
 }
 
 // @public
+export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @public
 export interface SourceAttribution {
     author?: string;
     license?: string;
@@ -4421,6 +4461,7 @@ export interface SourceAttribution {
 
 // @public
 export interface SourceLocation {
+    [TEXT_PARTS]?: readonly TextPart[];
     column: number;
     file: string;
     line: number;
@@ -4506,6 +4547,7 @@ export const SYNTAX_FEATURES: {
     readonly EXPLICIT_OVERRIDE: "explicit-override";
     readonly ENV_VAR_VALUE: "env-var-value";
     readonly PROMPT_DEFINITIONS: "prompt-definitions";
+    readonly LONG_TEXT_FENCE: "long-text-fence";
 };
 
 // @public
@@ -4724,10 +4766,23 @@ export interface TemplateValueNode extends CanonicalNode {
 }
 
 // @public
+export const TEXT_PARTS: unique symbol;
+
+// @public
 export interface TextContent extends BaseNode {
     // (undocumented)
     readonly type: 'TextContent';
     value: string;
+}
+
+// @public
+export interface TextEdit {
+    // (undocumented)
+    readonly at: number;
+    // (undocumented)
+    readonly length: number;
+    // (undocumented)
+    readonly sourceLength: number;
 }
 
 // @public
@@ -4736,6 +4791,22 @@ export interface TextEntry extends CanonicalNode {
     readonly text: string;
     // (undocumented)
     readonly type: 'TextEntry';
+}
+
+// @internal
+export function textField(value: Value | undefined): string | undefined;
+
+// @public
+export interface TextPart {
+    readonly from?: {
+        readonly part: TextPart;
+        readonly edits: readonly TextEdit[];
+    };
+    // (undocumented)
+    readonly loc: SourceLocation;
+    readonly reshaped?: boolean;
+    // (undocumented)
+    readonly text: string;
 }
 
 // @public
@@ -4754,6 +4825,9 @@ export function toLegacyProgram(program: CanonicalProgram, options?: LegacyProje
 
 // @internal
 export function toNativeAgentName(name: string): string;
+
+// @internal
+export function toolListItem(item: string): string | undefined;
 
 // @public
 export interface TypeExpression extends BaseNode {
