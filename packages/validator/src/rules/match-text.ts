@@ -8,7 +8,7 @@ const LETTER_WITH_MARKS =
   /[^](?:[\p{M}\u1160-\u11FF\uD7B0-\uD7FF\uFF9E\uFF9F]|(?<=\u0E4D\p{M}?)\u0E32){0,30}/gu;
 
 /** ASCII text is already in NFKC form. */
-const NON_ASCII = /[\u0080-\uFFFF]/;
+export const NON_ASCII = /[\u0080-\uFFFF]/;
 
 /** NFKC splits the Thai SARA AM in two, and the Thai patterns hold it whole. */
 const SPLIT_SARA_AM = /\u0E4D(\p{M}?)\u0E32/u;
