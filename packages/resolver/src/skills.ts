@@ -1177,10 +1177,10 @@ export function composedSkillName(names: readonly string[], filePath: string): s
 
 /** Parameters which put a `{{template}}` into the text of a SKILL.md. */
 function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
-  const text = `${parsed.content}\n${parsed.description ?? ''}`;
+  const text = [parsed.content, parsed.description].join('\n');
   return (parsed.params ?? [])
     .map((param) => param.name)
-    .filter((name) => text.includes(`{{${name}}}`) && findTemplate(args[name] ?? null));
+    .filter((name) => text.includes(`{{${name}}}`) && findTemplate(args[name]!));
 }
 
 /**

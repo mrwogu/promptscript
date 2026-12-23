@@ -313,7 +313,7 @@ function rejectUnfilledTemplates(ast: Program, absPath: string): void {
       const obj = skill as Record<string, Value>;
       const params = obj['params'] as Record<string, Value> | undefined;
       for (const param of extractStringArray(obj['__templateArgs'])) {
-        values.push(params?.[param] ?? obj[param] ?? null);
+        values.push(params?.[param] ?? obj[param]!);
       }
     }
   }
