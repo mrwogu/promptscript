@@ -1,10 +1,11 @@
-import type { LockfileReference, Program } from '@promptscript/core';
+import { skillReferenceSources, type LockfileReference, type Program } from '@promptscript/core';
 import {
   buildReferenceKey,
   hashContent,
   isInsideCachePath,
   isRealPathInside,
 } from '@promptscript/resolver';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
@@ -44,12 +45,25 @@ export async function collectRegistryReferences(
       for (const ref of refs) {
         if (typeof ref !== 'string') continue;
 
-        const referencePath = isAbsolute(ref)
-          ? resolve(ref)
-          : resolve(dirname(block.loc.file), ref);
+        const sources = skillReferenceSources(skillValue, block.loc.file, ref);
+        const candidates = sources.map((source) => resolve(dirname(source), ref));
+        // The first source whose file exists, else the best one
+        const found = Math.max(
+          0,
+          candidates.findIndex((path) => existsSync(path))
+        );
+        const referencePath = isAbsolute(ref) ? resolve(ref) : candidates[found]!;
         const root = sortedRoots.find((candidate) =>
           isInsideCachePath(referencePath, candidate.cachePath)
         );
+        // As `prs compile` does: a registry file cannot name a file outside its repository
+        const source = sources[found]!;
+        const sourceRoot = sortedRoots.find((candidate) =>
+          isInsideCachePath(source, candidate.cachePath)
+        );
+        if (sourceRoot && !isInsideCachePath(referencePath, sourceRoot.cachePath)) {
+          throw new Error(`Reference path escapes its repository: ${ref}`);
+        }
         if (!root) continue;
         if (!(await isRealPathInside(referencePath, root.cachePath))) {
           throw new Error(`Registry reference is missing or escapes its repository: ${ref}`);

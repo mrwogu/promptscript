@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { withoutByteOrderMark } from '../byte-order-mark.js';
 import {
   extractDescription,
   isEmptyItem,
@@ -7,7 +8,7 @@ import {
   textOf,
   type Frontmatter,
 } from './github.js';
-import { parseMarkdownSections } from './markdown.js';
+import { parseMarkdownSections, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
@@ -29,7 +30,7 @@ function droppedKeys(data: Record<string, unknown>, used: string[]): string[] {
 
 /** A rule that Cursor always applies is global text, like any other instruction file. */
 function globalSections({ data, body, notes }: Frontmatter): MarkdownSection[] {
-  const sections = parseMarkdownSections(body.trim());
+  const sections = parseMarkdownSections(trimBlankLines(body));
   const warnings = [
     ...notes.map((note) => `frontmatter: ${note}`),
     ...droppedKeys(data!, ['alwaysApply']),
@@ -43,7 +44,7 @@ function globalSections({ data, body, notes }: Frontmatter): MarkdownSection[] {
 function guardSection(frontmatter: Frontmatter, filename: string): MarkdownSection {
   const { data, body, notes } = frontmatter;
   const entryName = basename(filename).replace(RULE_FILE, '');
-  const content = body.trim();
+  const content = trimBlankLines(body);
   const applyTo = parseGlobs(data?.['globs']);
   const description = textOf(data?.['description']);
   const used = ['globs', 'alwaysApply', ...(description === undefined ? [] : ['description'])];
@@ -74,7 +75,7 @@ function guardSection(frontmatter: Frontmatter, filename: string): MarkdownSecti
 }
 
 function parseRule(content: string, filename: string): MarkdownSection[] {
-  const frontmatter = readFrontmatter(content.replace(/^\uFEFF/, ''));
+  const frontmatter = readFrontmatter(withoutByteOrderMark(content));
   return isAlways(frontmatter.data)
     ? globalSections(frontmatter)
     : [guardSection(frontmatter, filename)];

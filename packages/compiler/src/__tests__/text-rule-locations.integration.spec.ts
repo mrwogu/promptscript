@@ -117,6 +117,75 @@ describe('text rule locations through the parser and resolver', () => {
     });
   });
 
+  describe('filled SKILL.md frontmatter', () => {
+    const NATIVE = '.promptscript/skills/review/SKILL.md';
+    const PARENT = '@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n';
+    const CHILD = '@meta { id: "p" syntax: "1.6.0" }\n@inherit ./b(lang: "py")\n';
+    const skill = (description: string, license: string): string =>
+      [
+        '---',
+        'name: review',
+        `description: ${description}`,
+        `license: ${license}`,
+        'params: { language: { type: string, default: go } }',
+        '---',
+        'BODY {{language}}',
+        '',
+      ].join('\n');
+
+    it.each([
+      ['a native skill', NATIVE, '@skills { review: { language: "rs" } }'],
+      ['an imported SKILL.md', 'ext/review/SKILL.md', '@use ./ext/review/SKILL.md'],
+      ['an imported file with another name', 'ext/review.md', '@use ./ext/review.md'],
+      [
+        'an imported skill with a body of the project',
+        'ext/review.md',
+        '@use ./ext/review.md\n@skills { review: { content: "Mine" } }',
+      ],
+    ])('should name the file of %s', async (_form, path, text) => {
+      const source = skill('Reviews {{language}} and {{lang}}', `${PHRASE} {{language}}`);
+      const prs = `@meta { id: "p" syntax: "1.6.0" }\n${text}\n`;
+
+      for (const files of [
+        { 'project.prs': prs, [path]: source },
+        { 'project.prs': CHILD, 'b.prs': `${PARENT}${text}\n`, [path]: source },
+      ]) {
+        const found = await hits(files, 'PS005');
+
+        expect(found.length).toBeGreaterThan(0);
+        expect(found.every(([file, line]) => file === path && line === 4)).toBe(true);
+      }
+    });
+
+    it.each([
+      ['a native skill', NATIVE, ''],
+      ['an imported file', 'ext/review.md', '@use ./ext/review.md\n'],
+    ])('should name the .prs file for its description of %s', async (_form, path, use) => {
+      const files = {
+        'project.prs': `@meta { id: "p" syntax: "1.6.0" }\n${use}@skills {\n  review: {\n    description: "${PHRASE}"\n  }\n}\n`,
+        [path]: skill('Reviews {{language}}', 'MIT {{language}}'),
+      };
+
+      const found = await hits(files, 'PS005');
+
+      const line = use ? 5 : 4;
+      expect(found.length).toBeGreaterThan(0);
+      expect(found.every(([file, at]) => file === 'project.prs' && at === line)).toBe(true);
+    });
+
+    it('should name an existing line after a filled block text', async () => {
+      const source = skill('|\n  Reviews\n  {{language}}', PHRASE);
+
+      const found = await hits(
+        { 'project.prs': '@meta { id: "p" syntax: "1.6.0" }\n', [NATIVE]: source },
+        'PS005'
+      );
+
+      expect(found.length).toBeGreaterThan(0);
+      expect(found.every(([file, line]) => file === NATIVE && line >= 1 && line <= 6)).toBe(true);
+    });
+  });
+
   describe('object strings', () => {
     // A quoted string is located at its opening quote.
     it.each([

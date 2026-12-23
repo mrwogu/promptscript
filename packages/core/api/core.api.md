@@ -53,6 +53,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
+
+// @internal
 export function applyOverride(ast: Program, override: OverrideBlock, options?: ApplyOverrideOptions): Program;
 
 // @internal
@@ -1293,6 +1296,12 @@ export function findPositionKey(value: unknown): string | undefined;
 
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
+
+// @internal
+export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
+    part: TextPart;
+    index: number;
+} | undefined;
 
 // @public
 export const FLOATING_MODEL_ALIASES: Readonly<Record<string, string>>;
@@ -2944,6 +2953,9 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 // @internal
 export function isValidVersion(version: string): boolean;
 
+// @internal
+export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
+
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
 
@@ -3259,6 +3271,9 @@ export interface ModelTargetScheme {
     readonly providers?: readonly string[];
     readonly writesInherit: boolean;
 }
+
+// @internal
+export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>): BlockBody;
 
 // @public
 export interface NamespaceDefinition {
@@ -4440,6 +4455,9 @@ export interface SkillPhaseContent {
 }
 
 // @public
+export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @public
 export interface SourceAttribution {
     author?: string;
     license?: string;
@@ -4448,6 +4466,7 @@ export interface SourceAttribution {
 
 // @public
 export interface SourceLocation {
+    [TEXT_PARTS]?: readonly TextPart[];
     column: number;
     file: string;
     line: number;
@@ -4753,6 +4772,9 @@ export interface TemplateValueNode extends CanonicalNode {
 }
 
 // @public
+export const TEXT_PARTS: unique symbol;
+
+// @public
 export interface TextContent extends BaseNode {
     // (undocumented)
     readonly type: 'TextContent';
@@ -4765,6 +4787,15 @@ export interface TextEntry extends CanonicalNode {
     readonly text: string;
     // (undocumented)
     readonly type: 'TextEntry';
+}
+
+// @public
+export interface TextPart {
+    // (undocumented)
+    readonly loc: SourceLocation;
+    readonly reshaped?: boolean;
+    // (undocumented)
+    readonly text: string;
 }
 
 // @public

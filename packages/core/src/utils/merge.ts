@@ -1,7 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { SourceLocation, TextContent } from '../types/index.js';
-import { isSourceLocation } from './source-location.js';
+import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
  * Keys a merge refuses. Assigning `__proto__` sets the prototype of the merged object
@@ -243,16 +243,22 @@ function mergeTextContent(
     case 'replace':
       return child;
     case 'concat':
-      return {
-        ...child,
-        value: `${parent.value}${opts.textSeparator}${child.value}`,
-      };
+      return joinedText(child, `${parent.value}${opts.textSeparator}${child.value}`, parent, child);
     case 'prepend':
-      return {
-        ...child,
-        value: `${child.value}${opts.textSeparator}${parent.value}`,
-      };
+      return joinedText(child, `${child.value}${opts.textSeparator}${parent.value}`, child, parent);
   }
+}
+
+/** `own` with the joined `value` of `first` and `second`. */
+function joinedText(
+  own: TextContent,
+  value: string,
+  first: TextContent,
+  second: TextContent
+): TextContent {
+  const joined = { ...own, value };
+  if (own.loc) joined.loc = joinedLocation(own.loc, first, second);
+  return joined;
 }
 
 /**
@@ -308,6 +314,10 @@ export function deepClone<T>(value: T): T {
     } else {
       result[key] = deepClone(val);
     }
+  }
+  // Symbol keys hold what outputs must not print, such as the parts of a text.
+  for (const key of Object.getOwnPropertySymbols(value)) {
+    Object.assign(result, { [key]: deepClone((value as Record<symbol, unknown>)[key]) });
   }
   return result as T;
 }
