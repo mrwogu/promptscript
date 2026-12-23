@@ -375,7 +375,10 @@ export abstract class BaseFormatter implements Formatter {
   ): string[] {
     const { content } = block;
     // A rule line in a text block is not an entry.
-    const textEntry = (line: string): string => (line === '---' ? '' : stripListMarker(line));
+    const textEntry = (line: string): string => {
+      const entry = stripListMarker(line);
+      return entry === '---' ? '' : entry;
+    };
     const listed =
       content.type === 'TextContent' && !block.canonicalBody
         ? this.getArrayElements(

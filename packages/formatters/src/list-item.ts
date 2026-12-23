@@ -49,11 +49,46 @@ export function stripListMarker(line: string): string {
   return line.replace(/^-(?:\s+|$)/, '');
 }
 
-/** The lines of a step below its first one, without the indent they share. */
-function outdent(lines: readonly string[]): string[] {
-  const indents = lines.filter((line) => line.trim()).map((line) => line.search(/\S/));
-  const shared = indents.length > 0 ? Math.min(...indents) : 0;
-  return lines.map((line) => line.slice(shared));
+/** A line below the first one of a step, with the group it is outdented with. */
+interface StepLine {
+  group: number;
+  line: string;
+}
+
+/** Remove the indent that the lines of each group share. */
+function outdent(lines: readonly StepLine[]): string[] {
+  const shared = new Map<number, number>();
+  for (const { group, line } of lines) {
+    if (!line.trim()) continue;
+    const indent = line.search(/\S/);
+    shared.set(group, Math.min(shared.get(group) ?? indent, indent));
+  }
+  return lines.map(({ group, line }) => line.slice(shared.get(group) ?? 0));
+}
+
+/** A line that is not in code starts a step, unless it is indented or only a fence. */
+function startsStep(line: string, isFirst: boolean): boolean {
+  if (!line.trim()) return false;
+  return isFirst || (/^\S/.test(line) && !isFenceLine(line));
+}
+
+/** The first line of a step, and whether it opens a fence, also after a label. */
+function readHead(line: string, track: (line: string) => string): [string, boolean] {
+  const head = stripListMarker(line.trim().replace(/^\d+\.(?:\s+|$)/, ''));
+  // The marker is gone, so that it does not count as a list around the fence.
+  const [label, opener] = splitLabelledFence(head);
+  let kind = track(label);
+  if (opener) kind = track(opener);
+  return [head, kind === 'open'];
+}
+
+/**
+ * The group of a line below a head: `opened` inside a fence that is not
+ * indented, which keeps its own indent apart from the other lines, else 0.
+ */
+function groupOf(kind: string, line: string, current: number, opened: number): number {
+  if (kind === 'open') return /^\S/.test(line) ? opened : 0;
+  return kind === 'text' ? 0 : current;
 }
 
 /**
@@ -63,22 +98,28 @@ function outdent(lines: readonly string[]): string[] {
  */
 export function textSteps(text: string): string[] {
   const track = createFenceTracker();
-  const steps: Array<{ head: string; rest: string[] }> = [];
-  let blanks: string[] = [];
-  for (const line of text.split('\n')) {
-    const kind = track(line);
-    if (kind === 'text' && !line.trim()) {
-      blanks.push('');
+  const steps: Array<{ head: string; rest: StepLine[] }> = [];
+  let blanks: StepLine[] = [];
+  let isCode = false;
+  let group = 0;
+  for (const [index, line] of text.split('\n').entries()) {
+    if (!isCode && startsStep(line, steps.length === 0)) {
+      const [head, opens] = readHead(line, track);
+      isCode = opens;
+      group = opens ? index + 1 : 0;
+      steps.push({ head, rest: [] });
+      blanks = [];
       continue;
     }
-    const step = steps.at(-1);
-    if (!step || (kind === 'text' && /^\S/.test(line))) {
-      const head = stripListMarker(line.trim().replace(/^\d+\.(?:\s+|$)/, ''));
-      steps.push({ head, rest: [] });
+    const kind = track(line);
+    isCode = kind === 'open' || kind === 'code';
+    group = groupOf(kind, line, group, index + 1);
+    if (kind === 'text' && !line.trim()) {
+      blanks.push({ group: 0, line: '' });
     } else {
-      step.rest.push(...blanks, line);
+      steps.at(-1)?.rest.push(...blanks, { group, line });
+      blanks = [];
     }
-    blanks = [];
   }
   return steps.map(({ head, rest }) => [head, ...outdent(rest)].join('\n'));
 }

@@ -48,7 +48,7 @@ const sources: Array<[string, Program, string[]]> = [
     'text block',
     restrictions({
       type: 'TextContent',
-      value: '- foo\n-   bar\n---\n-p is not allowed\n--force is not allowed\n-',
+      value: '- foo\n-   bar\n---\n- ---\n-p is not allowed\n--force is not allowed\n-',
       loc,
     }),
     ['foo', 'bar', '-p is not allowed', '--force is not allowed'],

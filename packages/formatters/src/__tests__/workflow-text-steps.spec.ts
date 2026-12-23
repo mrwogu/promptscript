@@ -45,6 +45,31 @@ const cases: Array<[string, string[], string[]]> = [
   ],
   ['a fence first', ['```', 'make', '```'], ['1. ```', '   make', '   ```']],
   ['indented first line', ['  Build', 'Test'], ['1. Build', '2. Test']],
+  [
+    'a fence after a label',
+    ['Run: ```bash', 'make', '```', 'Test', 'Ship'],
+    ['1. Run:', '   ```bash', '   make', '   ```', '2. Test', '3. Ship'],
+  ],
+  [
+    'a fence after a label of a numbered step',
+    ['1. Run: ```bash', '   make', '     -j', '   ```', '2. Test'],
+    ['1. Run:', '   ```bash', '   make', '     -j', '   ```', '2. Test'],
+  ],
+  [
+    'unindented code after a label of a listed step',
+    ['- Run: ```', 'make', '```', '- Test'],
+    ['1. Run:', '   ```', '   make', '   ```', '2. Test'],
+  ],
+  [
+    'unindented code of a numbered fence',
+    ['1. ```', 'make', '```', '2. Test'],
+    ['1. ```', '   make', '   ```', '2. Test'],
+  ],
+  [
+    'a nested list before an unindented fence',
+    ['Run', '    - cache', '```', '  make', '```', '    - warm'],
+    ['1. Run', '   - cache', '   ```', '     make', '   ```', '   - warm'],
+  ],
 ];
 
 const antigravity = TARGET_CASES.filter(({ name }) => name === 'antigravity');
@@ -63,6 +88,14 @@ describe.each(antigravity)('antigravity $version workflow steps', ({ name, versi
 
   it('reads an indented string as separate steps', () => {
     expect(stepsOf(workflow('steps', '  Build\n  Test'))).toBe('1. Build\n2. Test');
+  });
+
+  it('does not swallow the steps below a fence after a label', () => {
+    const steps = 'Run: ```bash\nmake\n```\nTest\nShip';
+
+    expect(stepsOf(workflow('steps', steps))).toBe(
+      '1. Run:\n   ```bash\n   make\n   ```\n2. Test\n3. Ship'
+    );
   });
 
   it('reads a string as it reads a text block', () => {
