@@ -20,6 +20,7 @@ import {
   validateAlias,
   verifyGitRepositoryCheckout,
   redactRepoUrl,
+  redactUrl,
   lockRepositoryUrl,
 } from '@promptscript/resolver';
 
@@ -105,10 +106,22 @@ function parseImportReference(importPath: string): PathReference {
   return reference;
 }
 
-function printResolution(info: ResolutionInfo, format: string): void {
+/** Hide credentials, also where a value repeats an import path that has them. */
+function hideCredentials(value: string, importPath: string): string {
+  return redactUrl(value.replaceAll(importPath, () => redactRepoUrl(importPath)));
+}
+
+function printResolution(resolution: ResolutionInfo, format: string): void {
+  const hide = (value: string): string => hideCredentials(value, resolution.import);
+  const info: ResolutionInfo = {
+    ...resolution,
+    import: hide(resolution.import),
+    path: hide(resolution.path),
+    location: hide(resolution.location),
+    ...(resolution.repoUrl ? { repoUrl: redactRepoUrl(resolution.repoUrl) } : {}),
+  };
   if (format === 'json') {
-    const repoUrl = info.repoUrl && redactRepoUrl(info.repoUrl);
-    console.log(JSON.stringify({ success: true, ...info, repoUrl }, null, 2));
+    console.log(JSON.stringify({ success: true, ...info }, null, 2));
     return;
   }
 
@@ -116,7 +129,7 @@ function printResolution(info: ResolutionInfo, format: string): void {
   console.log(`  Import:   ${info.import}`);
   console.log(`  Type:     ${info.kind === 'registry' ? info.type : 'local file'}`);
   if (info.alias) console.log(`  Alias:    ${info.alias}`);
-  if (info.repoUrl) console.log(`  Repo:     ${redactRepoUrl(info.repoUrl)}`);
+  if (info.repoUrl) console.log(`  Repo:     ${info.repoUrl}`);
   if (info.kind === 'registry') {
     console.log(`  Path:     ${info.path || '(root)'}`);
     console.log(
@@ -130,8 +143,11 @@ function printResolution(info: ResolutionInfo, format: string): void {
   ConsoleOutput.newline();
 }
 
-function reportError(error: unknown, format: string): void {
-  const message = error instanceof Error ? error.message : String(error);
+function reportError(error: unknown, format: string, importPath: string): void {
+  const message = hideCredentials(
+    error instanceof Error ? error.message : String(error),
+    importPath
+  );
   if (format === 'json') {
     console.log(JSON.stringify({ success: false, error: message }, null, 2));
   } else {
@@ -165,7 +181,9 @@ export async function resolveCommand(
     const alias = importPath.startsWith('@') ? (importPath.split('/')[0] ?? '') : undefined;
     if (alias) {
       if (!validateAlias(alias)) {
-        throw new Error(`Invalid alias format: "${alias}". Must match @[a-z0-9][a-z0-9-]*`);
+        // A URL after the "@" may carry a password
+        const shown = redactRepoUrl(importPath).split('/')[0];
+        throw new Error(`Invalid alias format: "${shown}". Must match @[a-z0-9][a-z0-9-]*`);
       }
       if (Object.keys(registries).length === 0) {
         throw new Error('No registries configured.');
@@ -311,6 +329,6 @@ export async function resolveCommand(
       format
     );
   } catch (error) {
-    reportError(error, format);
+    reportError(error, format, importPath);
   }
 }

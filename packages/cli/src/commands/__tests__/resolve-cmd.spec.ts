@@ -74,7 +74,9 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
       if (reference.raw.startsWith('@')) {
         return `__test_registry__${JSON.stringify(mockExpandAlias(reference.raw))}`;
       }
-      if (reference.raw.split('/')[0]?.includes('.') && reference.raw.split('/').length >= 3) {
+      // As the real loader: a first segment with "@" is a local path
+      const first = reference.raw.split('/')[0];
+      if (first?.includes('.') && !first.includes('@') && reference.raw.split('/').length >= 3) {
         const rawPath =
           reference.version && reference.raw.endsWith(`@${reference.version}`)
             ? reference.raw.slice(0, -reference.version.length - 1)
@@ -703,5 +705,57 @@ describe('resolveCommand', () => {
       expect.stringContaining('Invalid output format')
     );
     expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    ['bot:pwsecret@host.example/org/repo', 'text'],
+    ['bot:pwsecret@host.example/org/repo', 'json'],
+    ['tok3nvalue@host.example/org/repo', 'text'],
+    ['tok3nvalue@host.example/org/repo', 'json'],
+    ['host.example/org/repo?token=pwsecret', 'text'],
+    ['host.example/org/repo?token=pwsecret', 'json'],
+  ])('should hide the credentials of the import path %s as %s', async (importPath, format) => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [] });
+    mockExistsSync.mockReturnValue(false);
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await resolveCommand(importPath, { format });
+
+    const output = consoleSpy.mock.calls.map((c) => c[0] as string).join('\n');
+    expect(output).toContain('host.example/org/repo');
+    expect(output).not.toMatch(/pwsecret|tok3nvalue/);
+    consoleSpy.mockRestore();
+  });
+
+  it.each(['text', 'json'])('should hide credentials in an error message as %s', async (format) => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockRejectedValue(
+      new Error(
+        "Failed to parse promptscript.yaml:\n  '@x': http://bot:pwsecret@h.example/r.git: x"
+      )
+    );
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    await resolveCommand('@x/a', { format });
+
+    const output = [...consoleSpy.mock.calls, ...vi.mocked(ConsoleOutput.error).mock.calls].join(
+      '\n'
+    );
+    expect(output).toContain('h.example/r.git');
+    expect(output).not.toContain('pwsecret');
+    consoleSpy.mockRestore();
+  });
+
+  it('should hide the password of an import path quoted as an alias', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], registries: {} });
+
+    await resolveCommand('@bot:pwsecret@host.example/x', {});
+
+    expect(ConsoleOutput.error).toHaveBeenCalledWith(
+      expect.stringContaining('Invalid alias format')
+    );
+    expect(ConsoleOutput.error).not.toHaveBeenCalledWith(expect.stringContaining('pwsecret'));
   });
 });

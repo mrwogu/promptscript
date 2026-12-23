@@ -324,4 +324,19 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
     expect(await read('promptscript.lock')).not.toMatch(/pwsecret|other/);
     await compile();
   });
+
+  it('does not print a token written as a user name when tags cannot be listed', async () => {
+    await configure(`http://tok3nvalue@${host}/private/repo.git`);
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.0.0" }\n@use @x/std/sec@^1.0.0 as one\n'
+    );
+    process.exitCode = undefined;
+
+    await lockCommand({});
+
+    expect(process.exitCode).toBe(1);
+    expect(output.join('\n')).toContain('could not read Password');
+    expect(output.join('\n')).not.toContain('tok3nvalue');
+  });
 });

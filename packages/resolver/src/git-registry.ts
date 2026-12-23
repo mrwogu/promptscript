@@ -417,7 +417,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
 
     try {
@@ -447,7 +447,7 @@ export class GitRegistry implements Registry {
           if (isGitTimeoutError(error)) {
             throw createGitTimeoutError(this.url, this.timeout, error);
           }
-          throw fullFetchErr;
+          throw this.redacted(fullFetchErr);
         }
       }
     }
@@ -459,7 +459,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -472,7 +472,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -495,7 +495,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
@@ -632,8 +632,20 @@ export class GitRegistry implements Registry {
       await this.createGit(targetDir).raw(['sparse-checkout', 'disable']);
     } catch (err) {
       this.throwIfGitTimeout(err);
-      throw err instanceof Error ? err : new Error(String(err));
+      throw this.redacted(err instanceof Error ? err : new Error(String(err)));
     }
+  }
+
+  /**
+   * A raw Git error without credentials. Git can name the URL with its user
+   * name, which may be a token, and callers print the message.
+   */
+  private redacted(err: unknown, url: string = this.url): unknown {
+    if (err instanceof Error) {
+      err.message = redactAbout(err.message, url, this.transportUrl);
+      if (err.stack) err.stack = redactAbout(err.stack, url, this.transportUrl);
+    }
+    return err;
   }
 
   /** Convert a raw Git error into a GitCloneError when it is a timeout. */
@@ -669,7 +681,7 @@ export class GitRegistry implements Registry {
         await git.raw(['sparse-checkout', 'set', ...new Set([...current, ...extra])]);
       } catch (setErr) {
         this.throwIfGitTimeout(setErr);
-        throw original;
+        throw this.redacted(original);
       }
     }
   }
@@ -702,7 +714,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(repoUrl, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err, repoUrl);
     }
 
     // Parse "abc123\trefs/tags/v1.0.0" lines; strip peeled tag suffixes (^{})
@@ -1052,7 +1064,7 @@ export class GitRegistry implements Registry {
         }
       }
 
-      throw error;
+      throw this.redacted(error);
     }
   }
 
@@ -1069,7 +1081,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
-      throw err;
+      throw this.redacted(err);
     }
   }
 
