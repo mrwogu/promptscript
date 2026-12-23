@@ -515,6 +515,7 @@ class PromptScriptVisitor extends BaseVisitor {
         const { name, value, loc, isParamsDef, paramsDefs } = this.visit(fieldNode);
         // The first position decides the order, like the key order of `fields`.
         if (!Object.hasOwn(fieldLocs, name)) fieldLocs[name] = loc;
+        if (name === 'params') this.rejectParamsMarks(fieldNode, loc, reported);
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
@@ -536,6 +537,18 @@ class PromptScriptVisitor extends BaseVisitor {
     }
 
     return meta;
+  }
+
+  /** The parameter list has no place for a mark or a default, so they would get lost. */
+  private rejectParamsMarks(field: CstNode, loc: SourceLocation, reported: number): void {
+    const { Question, Bang, value } = field.children as unknown as FieldCstCtx;
+    if (this.diagnostics.length > reported || !(Question || Bang || value.length > 1)) return;
+    this.diagnostics.push({
+      message:
+        'The "params" field of @meta takes no "?", no "!" and no default. ' +
+        'Write them on a parameter, such as { name?: string } or { name: string = "x" }.',
+      loc,
+    });
   }
 
   /**

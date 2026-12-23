@@ -172,6 +172,9 @@ do not use a reserved word such as `string` as a name.
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
 
+The `params` field itself takes no `?`, no `!` and no default. That is an error, so
+write them on a parameter.
+
 Only the `params` field of `@meta` declares parameters. In any other place
 `{ name: string }` is an ordinary object whose values are type names, at any depth.
 

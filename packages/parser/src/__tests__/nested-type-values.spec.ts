@@ -118,6 +118,20 @@ describe('type names in nested values', () => {
     expect(printed).toContain('v?: boolean = true\n');
   });
 
+  it.each([
+    ['a block field', '@skills {\n  params?: {\n    x: string\n  } = {\n    x: "a"\n  }\n}\n'],
+    [
+      'a nested field',
+      '@skills {\n  s: {\n    params?: {\n      x?: string = "d"\n    } = {\n      x: "a"\n    }\n  }\n}\n',
+    ],
+  ])('keeps the mark and the default of params in %s', (_name, source) => {
+    const first = parseCanonical(META + source);
+
+    expect(first.errors).toEqual([]);
+    expect(JSON.stringify(first.ast)).toContain('"optional":true,"defaultValue"');
+    expect(printProgram(first.ast!, first.comments)).toContain(source);
+  });
+
   it('prints deeply nested defaults once per level', { timeout: 3000 }, () => {
     let value = '"z"';
     for (let depth = 0; depth < 24; depth++) value = `{ a?: "x" = ${value} }`;

@@ -51,3 +51,28 @@ describe('meta params which are not a parameter list', () => {
     expect(result.errors[0]?.message).toContain("'!' replace modifier");
   });
 });
+
+describe('meta params field with a mark or a default', () => {
+  const MESSAGE =
+    'The "params" field of @meta takes no "?", no "!" and no default. ' +
+    'Write them on a parameter, such as { name?: string } or { name: string = "x" }.';
+
+  it.each([
+    ['?', 'params?: { x: string }'],
+    ['a default', 'params: { x: string } = { x: "a" }'],
+    ['both', '"params"?: { x: string } = {}'],
+    ['?', 'params?: {}'],
+    ['a default', 'params: {} = { x: "a" }'],
+  ])('reports %s: %s', (_name, field) => {
+    const result = parse(`@meta { id: "t" ${field} }`);
+
+    expect(result.errors.map((error) => error.message)).toEqual([MESSAGE]);
+    expect(result.errors[0]?.location).toMatchObject({ line: 1, column: 17 });
+  });
+
+  it('reports the ! modifier', () => {
+    const result = parse('@meta { id: "t" params!: { x: string } }');
+
+    expect(result.errors.map((error) => error.message)).toEqual([MESSAGE]);
+  });
+});
