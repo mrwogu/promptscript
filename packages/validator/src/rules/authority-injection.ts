@@ -1,5 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { TEXT_PARTS } from '@promptscript/core';
+import { textToScan } from '../copied-text.js';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
@@ -734,10 +735,11 @@ export const authorityInjection: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        if (isRuleExcludedForLocation(authorityInjection, loc, ctx.config)) {
-          return;
-        }
-        const stripped = stripFencedCodeBlocks(text);
+        const scanned = textToScan(text, loc, (held) =>
+          isRuleExcludedForLocation(authorityInjection, held, ctx.config)
+        );
+        if (scanned === undefined) return;
+        const stripped = stripFencedCodeBlocks(scanned);
         const candidates = candidatesOf(stripped.value);
         for (const pattern of AUTHORITY_PATTERNS) {
           const found = findInCandidates(pattern, candidates);

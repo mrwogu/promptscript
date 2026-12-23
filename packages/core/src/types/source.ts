@@ -30,6 +30,8 @@ export interface TextPart {
   readonly reshaped?: boolean;
   /** Set when `text` was made by replacing ranges of another part. */
   readonly from?: { readonly part: TextPart; readonly edits: readonly TextEdit[] };
+  /** Set for a copy of other values: where those are held. */
+  readonly copyOf?: readonly SourceLocation[];
 }
 
 /**

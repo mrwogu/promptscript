@@ -1,4 +1,5 @@
 import type { ValidationRule } from '../types.js';
+import { textToScan } from '../copied-text.js';
 import { isExternalLocation } from '../external-content.js';
 import { walkText, partLocation } from '../walker.js';
 
@@ -703,15 +704,14 @@ export const obfuscatedContent: ValidationRule = {
         // Skipped for imported (registry cache / vendored) content: a project
         // cannot fix a heuristic hit in someone else's skill, and --strict
         // would turn it into a hard failure.
-        if (isExternalLocation(loc, ctx.config)) {
-          return;
-        }
+        const scanned = textToScan(text, loc, (held) => isExternalLocation(held, ctx.config));
+        if (scanned === undefined) return;
 
-        const longBase64 = [...text.matchAll(BASE64_PATTERN)].find(
+        const longBase64 = [...scanned.matchAll(BASE64_PATTERN)].find(
           (m) =>
             m[0].length >= MIN_ENCODED_LENGTH * 2 &&
-            !isLikelyLegitimateBase64(text, m[0]) &&
-            !isLikelyIdentifier(text, m.index, m[0].length)
+            !isLikelyLegitimateBase64(scanned, m[0]) &&
+            !isLikelyIdentifier(scanned, m.index, m[0].length)
         );
 
         if (longBase64 && encodedMatches.length === 0) {

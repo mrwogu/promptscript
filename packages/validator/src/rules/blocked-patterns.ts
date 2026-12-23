@@ -1,4 +1,5 @@
 import type { ValidationRule } from '../types.js';
+import { textToScan } from '../copied-text.js';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
 import { walkText, offsetLocation } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
@@ -791,10 +792,11 @@ export const blockedPatterns: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        if (isRuleExcludedForLocation(blockedPatterns, loc, ctx.config)) {
-          return;
-        }
-        const findOffset = offsetFinder(text);
+        const scanned = textToScan(text, loc, (held) =>
+          isRuleExcludedForLocation(blockedPatterns, held, ctx.config)
+        );
+        if (scanned === undefined) return;
+        const findOffset = offsetFinder(scanned);
         for (const pattern of patterns) {
           // One report per pattern per text block
           const offset = findOffset(pattern);

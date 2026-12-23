@@ -44,6 +44,7 @@ import type {
   SourceLocation,
   TemplateExpression,
   BlockBody,
+  ObjectFieldNode,
   ValueNode,
   TextPart,
 } from '@promptscript/core';
@@ -2486,8 +2487,11 @@ function rawFrontmatterParts(
   for (const edit of edits) {
     parts.push(slicePart(original, position, edit.start));
     const from = source(edit.key);
-    if (from && edit.key === 'description') parts.push(quotedPart(from, edit.text));
-    else parts.push({ text: edit.text, loc: from?.loc ?? original.loc, reshaped: true });
+    const part =
+      from && edit.key === 'description'
+        ? quotedPart(from, edit.text)
+        : { text: edit.text, loc: from?.loc ?? original.loc, reshaped: true };
+    parts.push({ ...part, copyOf: from?.copyOf });
     position = edit.end;
   }
   parts.push(slicePart(original, position));
@@ -2726,6 +2730,8 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
 interface ValuePlace extends SourceLocation {
   /** Set when only a part of the value is from the file, or the file is another one. */
   part?: FilePart;
+  /** Set when the value belongs to its file, and not to the statement which declares the skill. */
+  isHeld?: boolean;
 }
 
 /** A skill filled from its file. */
@@ -3286,7 +3292,8 @@ export async function resolveNativeSkills(
     const loaded = await loadSkill(skillObj, skillMdPath, sharedResources, options, fillOptions);
     if (loaded) {
       updatedProperties[skillName] = loaded.skill;
-      nativeLocations.set(skillName, loaded.locations);
+      const isLocal = isInLocalSkills(skillMdPath, localPath, universalSkillsDir);
+      nativeLocations.set(skillName, heldPlaces(loaded.locations, skillMdPath, isLocal));
       if (loaded.rawFrontmatter) frontmatterUpdates.set(skillName, loaded.rawFrontmatter);
       nativeStrings.set(skillName, loaded.strings);
       hasUpdates = true;
@@ -3363,8 +3370,11 @@ function frontmatterValueLocations(
     const location = locations?.blocks.get(yamlKey) ?? locations?.fields.get(yamlKey);
     // A value which stays the same keeps its place: an import already placed the
     // ones of its file, and a .prs file can write an equal one
-    const stays = JSON.stringify(updated[skillKey]) === JSON.stringify(declared[skillKey]);
-    if (location && !stays) result.set(skillKey, location);
+    const isSame = JSON.stringify(updated[skillKey]) === JSON.stringify(declared[skillKey]);
+    // An equal value of another skill file is now the one of this file
+    const isMoved =
+      isFileValue(declared, skillKey) && fileOfValue(declared, skillKey) !== skillMdPath;
+    if (location && (!isSame || isMoved)) result.set(skillKey, location);
   }
   return result;
 }
@@ -3425,6 +3435,44 @@ function heldByOwnFile(node: ValueNode): ValueNode {
   return { ...node, loc: { ...parts[0].loc, [TEXT_PARTS]: parts } };
 }
 
+/** Where each text of a value is held. */
+function textLocations(node: ValueNode): SourceLocation[] {
+  if (node.type === 'ObjectValueNode') {
+    return node.fields.flatMap((field) => textLocations(field.value));
+  }
+  if (node.type === 'ArrayValueNode') {
+    return node.elements.flatMap((element) => textLocations(element.value));
+  }
+  return [node.loc];
+}
+
+/** Whether a SKILL.md is one of the project, and not of an import or the registry. */
+function isInLocalSkills(
+  skillMdPath: string | null,
+  localPath: string | undefined,
+  universalSkillsDir: string | null
+): boolean {
+  const roots = [localPath && resolve(localPath, 'skills'), universalSkillsDir];
+  return roots.some((root) => skillMdPath && root && skillMdPath.startsWith(root + sep));
+}
+
+/**
+ * The places of the values of a skill. A project file holds its values itself,
+ * also when an import declares the skill, and so does each other file.
+ */
+function heldPlaces(
+  places: ReadonlyMap<string, ValuePlace>,
+  skillMdPath: string | null,
+  isLocal: boolean
+): Map<string, ValuePlace> {
+  return new Map(
+    [...places].map(([key, place]) => {
+      const isOther = skillMdPath !== null && place.file !== skillMdPath;
+      return [key, { ...place, isHeld: isLocal || isOther }];
+    })
+  );
+}
+
 /** Place only the parts of a value which the file gave and new arguments filled. */
 function placeParts(
   node: ValueNode,
@@ -3468,30 +3516,31 @@ function withNativeLocations(
     const description =
       own && (own.loc[TEXT_PARTS]?.[0] ?? { text: textOf(valueNodeToValue(own)), loc: own.loc });
     const strings = frontmatterStrings.get(name);
-    return {
-      ...node,
-      fields: node.fields.map((field) => {
-        const written = found.get(field.name);
-        if (!written) return field;
-        const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
-        const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
-        const texts = yamlKey ? strings?.get(yamlKey) : [];
-        if (written.part) {
-          return { ...field, value: placeParts(field.value, written.part, written.part) };
-        }
-        const placed = placeInSkillFile(value, written, texts);
-        if (field.name !== '__rawFrontmatter') return { ...field, value: placed };
-        const update = frontmatterUpdates.get(name);
-        if (update === undefined) return { ...field, value: placed };
-        const parts = rawFrontmatterParts(update, (key) => {
-          if (key === 'description') return description;
-          const value = node.fields.find((candidate) => candidate.name === key)?.value;
-          return value && { text: '', loc: value.loc };
-        });
-        if (!parts) return { ...field, value: placed };
-        return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
-      }),
+    const placedField = (field: ObjectFieldNode): ObjectFieldNode => {
+      const written = found.get(field.name);
+      if (!written) return field;
+      const hold = written.isHeld ? heldByOwnFile : (value: ValueNode): ValueNode => value;
+      const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
+      const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
+      const texts = yamlKey ? strings?.get(yamlKey) : [];
+      if (written.part) {
+        return { ...field, value: hold(placeParts(field.value, written.part, written.part)) };
+      }
+      const placed = placeInSkillFile(value, written, texts);
+      if (field.name !== '__rawFrontmatter') return { ...field, value: hold(placed) };
+      const update = frontmatterUpdates.get(name);
+      if (update === undefined) return { ...field, value: hold(placed) };
+      const parts = rawFrontmatterParts(update, (key) => {
+        const value = node.fields.find((candidate) => candidate.name === key);
+        const copyOf = value && textLocations(placedField(value).value);
+        if (key === 'description') return description && { ...description, copyOf };
+        return value && { text: '', loc: value.value.loc, copyOf };
+      });
+      if (!parts) return { ...field, value: hold(placed) };
+      const loc = { ...placed.loc, [TEXT_PARTS]: parts };
+      return { ...field, value: hold({ ...placed, loc }) };
     };
+    return { ...node, fields: node.fields.map(placedField) };
   };
   return {
     ...body,

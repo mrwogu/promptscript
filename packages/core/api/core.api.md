@@ -4813,6 +4813,7 @@ export function textField(value: Value | undefined): string | undefined;
 
 // @public
 export interface TextPart {
+    readonly copyOf?: readonly SourceLocation[];
     readonly from?: {
         readonly part: TextPart;
         readonly edits: readonly TextEdit[];
