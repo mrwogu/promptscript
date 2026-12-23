@@ -1,4 +1,4 @@
-import type { TypeExpression, Value } from '@promptscript/core';
+import type { TemplateExpression, TypeExpression, Value } from '@promptscript/core';
 
 function typeText({ kind, params, constraints }: TypeExpression): string {
   const { min, max, options } = constraints ?? {};
@@ -17,6 +17,8 @@ function typeText({ kind, params, constraints }: TypeExpression): string {
 export function nodeText(value: Value): string | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   if (value.type === 'TypeExpression' && 'kind' in value) return typeText(value as TypeExpression);
-  if (value.type === 'TemplateExpression' && 'name' in value) return `{{${String(value.name)}}}`;
+  if (value.type === 'TemplateExpression' && 'name' in value) {
+    return `{{${(value as TemplateExpression).name}}}`;
+  }
   return undefined;
 }
