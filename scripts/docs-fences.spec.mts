@@ -35,4 +35,28 @@ describe('OUTPUT_BLOCK_REGEX', () => {
     expect(match![5]).toBe(output);
     expect(match![0]).toBe(markdown);
   });
+
+  it('closes only at a fence on its own line', () => {
+    const output = `a ${F4} b\n${F4}x\n`;
+    const markdown = `<!-- output:claude for="a" -->\n${F4}markdown\n${output}  ${F4} \n<!-- /output -->`;
+
+    const [match] = [...markdown.matchAll(OUTPUT_BLOCK_REGEX)];
+
+    expect(match![5]).toBe(output);
+    expect(match![0]).toBe(markdown);
+  });
+
+  it('keeps the blank line after a block with no closing comment', () => {
+    const block = `<!-- output:claude for="a" -->\n${F3}\nx\n${F3}`;
+
+    const [match] = [...`${block}\n\n## Next\n`.matchAll(OUTPUT_BLOCK_REGEX)];
+
+    expect(match![0]).toBe(block);
+  });
+
+  it('reads an empty output block', () => {
+    const [match] = [...`<!-- output:a for="a" -->\n${F3}\n${F3}`.matchAll(OUTPUT_BLOCK_REGEX)];
+
+    expect(match![5]).toBe('');
+  });
 });
