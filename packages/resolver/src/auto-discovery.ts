@@ -66,7 +66,7 @@ async function buildDiscoveredSkill(
     skillProps['description'] = parsed.description;
   }
   if (parsed.content) {
-    skillProps['content'] = makeTextContent(parsed.content, skillMdPath);
+    skillProps['content'] = makeTextContent(parsed.content, skillMdPath, raw);
   }
   addParsedSkillMetadata(skillProps, parsed);
   skillProps['__baseSource'] = skillMdPath;
@@ -205,7 +205,7 @@ async function discoverAgents(dir: string, logger?: Logger): Promise<Record<stri
 
     const agentProps = agentPropsFromFrontmatter(fm, file.path);
     if (file.parsed.body) {
-      agentProps['content'] = makeTextContent(file.parsed.body, file.path);
+      agentProps['content'] = makeTextContent(file.parsed.body, file.path, file.raw);
     }
     properties[file.name] = agentProps;
   }
@@ -272,7 +272,7 @@ async function discoverContext(dir: string): Promise<TextContent | null> {
     try {
       const content = await readFile(fullPath, 'utf-8');
       if (content.trim()) {
-        return makeTextContent(content.trim(), fullPath);
+        return makeTextContent(content.trim(), fullPath, content);
       }
     } catch {
       // Skip unreadable files

@@ -2,6 +2,7 @@ import type {
   Program,
   ExtendBlock,
   Block,
+  SourceLocation,
   BlockContent,
   ObjectContent,
   MixedContent,
@@ -14,6 +15,8 @@ import {
   deepMerge,
   deepClone,
   isTextContent,
+  isFixedNodeField,
+  repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
   composeBlockBodies,
@@ -502,19 +505,20 @@ function mergeAtPathValue(
     return mergeValue(value, extContent, replacementKeys, skillContext, logger);
   }
 
+  // The position of a parsed node is not a path an author can target.
+  if (isFixedNodeField(value, currentKey)) return value;
+
   const rest = path.slice(1);
   const obj = value as Record<string, Value>;
   const existing = obj[currentKey];
 
   if (rest.length === 0) {
-    return {
-      ...obj,
-      [currentKey]: mergeValue(existing, extContent, replacementKeys, skillContext, logger),
-    };
+    const merged = mergeValue(existing, extContent, replacementKeys, skillContext, logger);
+    return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
   }
 
   if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-    return {
+    const next = {
       ...obj,
       [currentKey]: mergeAtPathValue(
         existing as Value,
@@ -525,12 +529,11 @@ function mergeAtPathValue(
         logger
       ),
     };
+    return repositionNode(obj, next, extContent.loc);
   }
 
-  return {
-    ...obj,
-    [currentKey]: buildPathValue(rest, extContent),
-  };
+  const built = { ...obj, [currentKey]: buildPathValue(rest, extContent) };
+  return repositionNode(obj, built, extContent.loc);
 }
 
 /**
@@ -620,7 +623,8 @@ function mergeValue(
       properties: mergeRegularProperties(
         existingMixed.properties,
         extContent.properties,
-        replacementKeys
+        replacementKeys,
+        extContent.loc
       ),
       ...mergeAuxiliaryContent(existingMixed, extContent),
     } as unknown as Value;
@@ -652,7 +656,8 @@ function mergeValue(
     return mergeRegularProperties(
       existing as Record<string, Value>,
       extContent.properties,
-      replacementKeys
+      replacementKeys,
+      extContent.loc
     );
   }
 
@@ -668,7 +673,8 @@ function mergeValue(
     const properties = mergeRegularProperties(
       targetProperties,
       extContent.properties,
-      replacementKeys
+      replacementKeys,
+      extContent.loc
     );
     if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
       return properties;
@@ -813,7 +819,8 @@ function mergeSkillValue(
       ) {
         base[key] = deepMerge(
           baseVal as Record<string, unknown>,
-          extVal as Record<string, unknown>
+          extVal as Record<string, unknown>,
+          { childLoc: ext.loc }
         ) as unknown as Value;
       } else {
         base[key] = deepClone(extVal as Record<string, unknown>) as Value;
@@ -870,7 +877,8 @@ function mergeSameTypeContent(
         properties: mergeRegularProperties(
           (target as ObjectContent).properties,
           ext.properties,
-          replacementKeys
+          replacementKeys,
+          ext.loc
         ),
         ...mergeAuxiliaryContent(target as ObjectContent, ext),
       } as ObjectContent;
@@ -903,7 +911,7 @@ function mergeMixedContent(
   return {
     ...ext,
     text: mergedText,
-    properties: mergeRegularProperties(target.properties, ext.properties, replacementKeys),
+    properties: mergeRegularProperties(target.properties, ext.properties, replacementKeys, ext.loc),
     ...mergeAuxiliaryContent(target, ext),
   } as MixedContent;
 }
@@ -914,15 +922,24 @@ function mergeMixedContent(
 function mergeRegularProperties(
   target: Record<string, Value>,
   ext: Record<string, Value>,
-  replacementKeys: ReadonlySet<string>
+  replacementKeys: ReadonlySet<string>,
+  source: SourceLocation
 ): Record<string, Value> {
-  const merged = deepMerge(target, ext);
+  // A replaced field does not merge with the old value. It keeps its place.
+  const base = { ...target };
   for (const key of replacementKeys) {
+    if (Object.hasOwn(ext, key) && Object.hasOwn(base, key) && !isFixedNodeField(target, key)) {
+      base[key] = null;
+    }
+  }
+  const merged = deepMerge(base, ext, { childLoc: source });
+  for (const key of replacementKeys) {
+    if (isFixedNodeField(target, key)) continue;
     if (Object.prototype.hasOwnProperty.call(ext, key)) {
       merged[key] = deepClone(ext[key]!);
     }
   }
-  return merged;
+  return repositionNode(target, merged, source);
 }
 
 /**
@@ -984,7 +1001,12 @@ function mergeContent(
     const mixed = target as MixedContent;
     return {
       ...mixed,
-      properties: mergeRegularProperties(mixed.properties, ext.properties, replacementKeys),
+      properties: mergeRegularProperties(
+        mixed.properties,
+        ext.properties,
+        replacementKeys,
+        ext.loc
+      ),
       ...mergeAuxiliaryContent(mixed, ext),
     };
   }
@@ -992,7 +1014,12 @@ function mergeContent(
   if (target.type === 'ObjectContent' && ext.type === 'MixedContent') {
     return {
       ...ext,
-      properties: mergeRegularProperties(target.properties, ext.properties, replacementKeys),
+      properties: mergeRegularProperties(
+        target.properties,
+        ext.properties,
+        replacementKeys,
+        ext.loc
+      ),
       ...mergeAuxiliaryContent(target, ext),
     };
   }
