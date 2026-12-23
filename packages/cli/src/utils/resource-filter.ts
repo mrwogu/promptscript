@@ -50,6 +50,20 @@ export interface ResourceFilteredOutputs {
 }
 
 /**
+ * Base directory of skills per target. A configured `skillBaseDir` relocates
+ * skill outputs off the catalog default path, so classification needs it.
+ */
+export function collectSkillBaseDirs(
+  targets: ReadonlyArray<{ name: string; config?: { skillBaseDir?: string } }>
+): Map<string, string> {
+  const skillBaseDirs = new Map<string, string>();
+  for (const target of targets) {
+    if (target.config?.skillBaseDir) skillBaseDirs.set(target.name, target.config.skillBaseDir);
+  }
+  return skillBaseDirs;
+}
+
+/**
  * Keep only plan files whose catalog resource kind is selected.
  *
  * Unmatched paths classify as `main`, so a selection without `main` also

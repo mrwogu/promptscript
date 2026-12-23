@@ -70,7 +70,11 @@ import {
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
 import { formatKeptFilesHint, isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
-import { filterOutputsByResources, parseResourceSelection } from '../utils/resource-filter.js';
+import {
+  collectSkillBaseDirs,
+  filterOutputsByResources,
+  parseResourceSelection,
+} from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
@@ -1173,19 +1177,11 @@ async function compileCommandWithResult(
       effectiveOutputs.delete('.factory/settings.json');
     }
     if (resourceKinds.size > 0) {
-      // A configured skillBaseDir relocates skill outputs off the catalog
-      // default path, so classification needs the per-target base directory.
-      const skillBaseDirs = new Map<string, string>();
-      for (const target of targets) {
-        if (target.config?.skillBaseDir) {
-          skillBaseDirs.set(target.name, target.config.skillBaseDir);
-        }
-      }
       const filtered = filterOutputsByResources(
         finalized.outputPlan,
         finalized.outputs,
         resourceKinds,
-        skillBaseDirs
+        collectSkillBaseDirs(targets)
       );
       effectiveOutputs = filtered.outputs;
       ConsoleOutput.info(

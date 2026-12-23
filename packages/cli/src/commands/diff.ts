@@ -34,7 +34,11 @@ import {
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
-import { parseResourceSelection } from '../utils/resource-filter.js';
+import {
+  collectSkillBaseDirs,
+  filterOutputsByResources,
+  parseResourceSelection,
+} from '../utils/resource-filter.js';
 import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
@@ -333,8 +337,11 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       return;
     }
 
+    // A resource-only run plans a part of the outputs, so it removes nothing.
+    const resourceKinds = new Set(parseResourceSelection(config.output?.resources).kinds);
+    const partial = resourceKinds.size > 0;
     const hasFactoryTarget = targets.some((target) => target.name === 'factory');
-    if (hasFactoryTarget) {
+    if (hasFactoryTarget && !partial) {
       await prepareLegacyFactoryMigration(result.outputs, outputRoot, {
         hooksFile: getFactoryHooksFile(targets),
       });
@@ -347,11 +354,17 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       postFormat: config.formatting?.postFormat,
     });
 
-    await unmarkSkillSources(finalized.outputs, skills.read, outputRoot);
+    const outputs = partial
+      ? filterOutputsByResources(
+          finalized.outputPlan,
+          finalized.outputs,
+          resourceKinds,
+          collectSkillBaseDirs(targets)
+        ).outputs
+      : finalized.outputs;
+    await unmarkSkillSources(outputs, skills.read, outputRoot);
 
     const universalDir = resolveUniversalDir(config.universalDir)?.universalDir;
-    // A resource-only run plans a part of the outputs, so it removes nothing.
-    const partial = parseResourceSelection(config.output?.resources).kinds.length > 0;
     // Files that compile would remove because the manifest lists them and no target writes them.
     const manifest =
       config.output?.manifest === true || config.output?.markers === 'none'
@@ -359,7 +372,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         : undefined;
     const stale = await findStaleManifestFiles(
       manifest,
-      new Set(finalized.outputs.keys()),
+      new Set(outputs.keys()),
       outputRoot,
       {
         ...(options.build ? { build: options.build } : {}),
@@ -386,7 +399,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         projectRoot,
         outputRoot,
         entryPath,
-        outputs: finalized.outputs,
+        outputs: outputs,
         warnings: [
           ...result.warnings,
           ...finalized.warnings.map((message) => ({
@@ -421,8 +434,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const pager = createPager(usePager);
 
     // Compare outputs with existing files
-    const skillResources = collectSkillResourcePaths(finalized.outputs.keys());
-    for (const output of finalized.outputs.values()) {
+    const skillResources = collectSkillResourcePaths(outputs.keys());
+    for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
         markers: config.output?.markers,
         resource: skillResources.has(output.path),

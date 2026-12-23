@@ -292,7 +292,8 @@ is not imported, so a warning names each heading of a skipped file, except one t
 The reference stays in these cases:
 
 - The file is not part of the import.
-- The reference is inside a sentence, a code block or an HTML comment.
+- The reference is inside a sentence, frontmatter, a code block, a raw HTML block such as `<pre>` or
+  an HTML comment.
 - The target holds only headings.
 - The target is an instructions file that becomes `@guards`, because guards load only for
   matching paths.
@@ -616,7 +617,7 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
-`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. Run `prs fmt` on the file, then fix it again.
+`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on the file, then fix it again.
 
 ---
 
@@ -883,15 +884,17 @@ each file as `kind: path`. For `user-owned` files the command also says on stder
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
 `--check`, only the exit code differs.
 
-`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
-time in the header marker is ignored, and skill resource files and the `static` and `none` modes are
-compared byte for byte. So `prs diff --check` also fails for an edited marker and for text that only
-looks like a marker. The command names a file that differs only in such text as `marker differs:
-path` on stderr, also with `--format json`. The common case is a renamed entry file, which changes
-the marker source. Run `prs compile`. A file whose marker was removed is not overwritten: delete it
-or run `prs compile --force`. With the generated files manifest, `prs diff` lists the files that
-`prs compile` would remove, so it lists none when `output.resources` selects a part of the outputs. Unlike `prs compile --check`, `prs diff --check` does not fail when
-only the manifest itself is out of date.
+`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
+the time in the header marker is ignored, and skill resource files and the `static` and `none`
+modes are compared byte for byte. So `prs diff --check` also fails for an edited marker and for
+text that only looks like a marker. The command names a file that differs only in such text as
+`marker differs: path` on stderr, also with `--format json`. The common case is a renamed entry
+file, which changes the marker source. Run `prs compile`. A file whose marker was removed is not
+overwritten: delete it or run `prs compile --force`. With the generated files manifest, `prs
+diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
+selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
+compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
+manifest itself is out of date.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
