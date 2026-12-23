@@ -1237,8 +1237,8 @@ export abstract class BaseFormatter implements Formatter {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
 
       const obj = value as Record<string, Value>;
-      const input = obj['input'] ? this.valueToString(obj['input']) : '';
-      const output = obj['output'] ? this.valueToString(obj['output']) : '';
+      const input = this.valueToString(obj['input'] ?? null);
+      const output = this.valueToString(obj['output'] ?? null);
 
       if (!input || !output) continue;
 

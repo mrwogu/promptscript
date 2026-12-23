@@ -82,4 +82,12 @@ describe('an example with a value that is not text', () => {
       at: 'base.prs:5',
     });
   });
+
+  it('prints zero and false as text', async () => {
+    const { output } = await compile({ '.promptscript/project.prs': SOURCE });
+
+    expect(output).toMatch(
+      /### Example: good\n\n\*\*Input:\*\*\n\n```\n0\n```\n\n\*\*Output:\*\*\n\n```\nfalse\n```/
+    );
+  });
 });
