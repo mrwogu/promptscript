@@ -727,9 +727,11 @@ function offsetFinder(text: string): (pattern: RegExp) => number {
   let composed: ReturnType<typeof normalizeForMatching> | undefined;
   // Null when this form is the same as one of the other two
   let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
+  // Once per text: the scan of a long text costs as much as a pattern
+  const ascii = !NON_ASCII.test(text);
   return (pattern) => {
     const asWritten = firstUnnegatedMatch(pattern, text);
-    if (asWritten !== -1 || !NON_ASCII.test(text)) return asWritten;
+    if (asWritten !== -1 || ascii) return asWritten;
     composed ??= normalizeForMatching(text);
     if (composed.text !== text) {
       const index = firstUnnegatedMatch(pattern, composed.text);
