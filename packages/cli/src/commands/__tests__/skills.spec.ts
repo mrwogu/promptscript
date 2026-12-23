@@ -621,6 +621,31 @@ describe('findInsertionPoint edge cases', () => {
     )!;
     expect(String(prsWriteCall[1]).split('\n')[5]).toBe('@use github.com/org/repo/SKILL.md');
   });
+
+  it('should not read triple quotes inside a long fence as a delimiter', async () => {
+    mockWriteFile.mockClear();
+    mockExistsSync.mockImplementation((p: string) => p.includes('entry.prs'));
+    const fence = '"'.repeat(4);
+    mockReadFile.mockResolvedValue(
+      [
+        '@meta {',
+        `  description: ${fence}`,
+        `  one ${'"'.repeat(3)} {`,
+        `  ${fence}`,
+        '}',
+        '@identity { role: "dev" }',
+      ].join('\n')
+    );
+
+    await skillsAddCommand('github.com/org/repo/SKILL.md', { file: 'entry.prs' });
+
+    const prsWriteCall = mockWriteFile.mock.calls.find((call) =>
+      String(call[0]).includes('entry.prs')
+    )!;
+    const written = String(prsWriteCall[1]).split('\n');
+    expect(written[5]).toBe('@use github.com/org/repo/SKILL.md');
+    expect(written[2]).toBe(`  one ${'"'.repeat(3)} {`);
+  });
 });
 
 describe('skillsAddCommand', () => {
@@ -1774,7 +1799,10 @@ describe('skillsRemoveCommand', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
   });
 
-  it('should remove an entire multiline parameterized use declaration', async () => {
+  it.each([
+    ['a string', ['  mode: "strict"', ')']],
+    ['a long fence', [`  mode: ${'"'.repeat(4)}`, '  a ") quote', `  ${'"'.repeat(4)})`]],
+  ])('should remove a multiline use declaration with %s as argument', async (_name, argument) => {
     const source = 'github.com/org/repo/skills/foo@v1.0.0';
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
@@ -1789,8 +1817,7 @@ describe('skillsRemoveCommand', () => {
         [
           '@meta { id: "test" syntax: "1.1.0" }',
           `@use ${source}(`,
-          '  mode: "strict"',
-          ')',
+          ...argument,
           '@identity { """Test.""" }',
         ].join('\n')
       )
@@ -1830,8 +1857,9 @@ describe('skillsRemoveCommand', () => {
     const prsWriteCall = mockWriteFile.mock.calls.find((call) =>
       String(call[0]).includes('project.prs')
     )!;
-    expect(String(prsWriteCall[1])).not.toContain('@use');
-    expect(String(prsWriteCall[1])).not.toContain('mode:');
+    expect(String(prsWriteCall[1])).toBe(
+      ['@meta { id: "test" syntax: "1.1.0" }', '@identity { """Test.""" }'].join('\n')
+    );
   });
 
   it('should stop an unterminated parameter scan at the declaration line', async () => {

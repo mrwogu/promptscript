@@ -1,5 +1,5 @@
 import { BlockList, isIP } from 'node:net';
-import type { onRequestHookHandler } from 'fastify';
+import type { FastifyReply, FastifyRequest, onRequestHookHandler } from 'fastify';
 
 const HOST_HEADER = /^(?:\[([0-9a-f:.]+)\]|([\w.-]+))(?::(\d{1,5}))?$/i;
 
@@ -77,6 +77,17 @@ function createRefusalLog(): (header: string | undefined) => void {
 }
 
 /**
+ * Close the socket of an upgrade request once its reply is sent. Nothing else
+ * closes it, and close() of the server waits for it.
+ */
+export function closeRefusedUpgrade(request: FastifyRequest, reply: FastifyReply): void {
+  if (request.headers.upgrade === undefined) return;
+  const { socket } = request.raw;
+  reply.header('connection', 'close');
+  reply.raw.once('finish', () => socket.end(() => socket.destroy()));
+}
+
+/**
  * Create the onRequest hook that answers 403 to a Host that is not allowed and
  * logs each refused name once.
  */
@@ -88,12 +99,7 @@ export function createHostGuard(configuredHost: string): onRequestHookHandler {
       return;
     }
     logRefusal(request.headers.host);
-    // Nothing else closes a refused upgrade socket, and close() waits for it.
-    if (request.headers.upgrade !== undefined) {
-      const { socket } = request.raw;
-      reply.header('connection', 'close');
-      reply.raw.once('finish', () => socket.end(() => socket.destroy()));
-    }
+    closeRefusedUpgrade(request, reply);
     reply.status(403).send({
       error: 'Host not allowed. See the Host header rules of prs serve in the CLI reference.',
     });

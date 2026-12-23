@@ -20,7 +20,7 @@ import {
   type ValidateReportV1,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
-import { parse } from '@promptscript/parser';
+import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
 import { parse as parseYaml } from 'yaml';
 
@@ -200,10 +200,12 @@ export function fixSyntaxVersion(
 ): string | null {
   if (compareVersions(targetVersion, currentVersion) <= 0) return null;
 
-  const metaStart = metaOffset ?? content.indexOf('@meta');
-  if (metaStart < 0 || !content.startsWith('@meta', metaStart)) return null;
+  // Same offsets as `content`, so this scan only has to know `"""`.
+  const scan = maskLongFences(content);
+  const metaStart = metaOffset ?? scan.indexOf('@meta');
+  if (metaStart < 0 || !scan.startsWith('@meta', metaStart)) return null;
 
-  const braceStart = findMetaBrace(content, metaStart);
+  const braceStart = findMetaBrace(scan, metaStart);
   if (braceStart === -1) return null;
 
   let depth = 1;
@@ -211,29 +213,29 @@ export function fixSyntaxVersion(
   let inTextBlock = false;
   let inComment = false;
 
-  for (let index = braceStart + 1; index < content.length && depth > 0; index++) {
-    const ch = content[index];
+  for (let index = braceStart + 1; index < scan.length && depth > 0; index++) {
+    const ch = scan[index];
 
     if (inComment) {
       if (ch === '\n' || ch === '\r') inComment = false;
       continue;
     }
     if (inTextBlock) {
-      if (content.startsWith('"""', index)) {
+      if (scan.startsWith('"""', index)) {
         inTextBlock = false;
         index += 2;
       }
       continue;
     }
     if (inString) {
-      if (ch === '"' && !isEscaped(content, index)) inString = false;
+      if (ch === '"' && !isEscaped(scan, index)) inString = false;
       continue;
     }
     if (ch === '#') {
       inComment = true;
       continue;
     }
-    if (content.startsWith('"""', index)) {
+    if (scan.startsWith('"""', index)) {
       inTextBlock = true;
       index += 2;
       continue;
@@ -250,10 +252,10 @@ export function fixSyntaxVersion(
       depth--;
       continue;
     }
-    if (depth !== 1 || !content.startsWith('syntax', index)) continue;
+    if (depth !== 1 || !scan.startsWith('syntax', index)) continue;
 
-    const previous = content[index - 1];
-    const next = content[index + 'syntax'.length];
+    const previous = scan[index - 1];
+    const next = scan[index + 'syntax'.length];
     if (
       (previous !== undefined && /[\w-]/.test(previous)) ||
       (next !== undefined && /[\w-]/.test(next))
@@ -262,13 +264,13 @@ export function fixSyntaxVersion(
     }
 
     let valueStart = index + 'syntax'.length;
-    while (/\s/.test(content[valueStart] ?? '')) valueStart++;
-    if (content[valueStart] !== ':') continue;
+    while (/\s/.test(scan[valueStart] ?? '')) valueStart++;
+    if (scan[valueStart] !== ':') continue;
     valueStart++;
-    while (/\s/.test(content[valueStart] ?? '')) valueStart++;
-    if (content[valueStart] !== '"') continue;
+    while (/\s/.test(scan[valueStart] ?? '')) valueStart++;
+    if (scan[valueStart] !== '"') continue;
 
-    const valueEnd = content.indexOf('"', valueStart + 1);
+    const valueEnd = scan.indexOf('"', valueStart + 1);
     if (valueEnd === -1 || content.slice(valueStart + 1, valueEnd) !== currentVersion) {
       continue;
     }
@@ -277,6 +279,15 @@ export function fixSyntaxVersion(
   }
 
   return null;
+}
+
+/**
+ * True when `after` reads its quotes with long fences and `before` does not, so
+ * the same quotes would mean something else. Masking only changes a source that
+ * is read with long fences.
+ */
+function startsReadingLongFences(before: string, after: string): boolean {
+  return maskLongFences(before) === before && maskLongFences(after) !== after;
 }
 
 /**
@@ -471,6 +482,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       ? requestedFiles.map((file) => resolve(file))
       : discoverPrsFiles('.promptscript');
   let fixedCount = 0;
+  let skippedCount = 0;
   const configPath = findConfigFile();
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
   const lockfile = loadValidationLockfile(config);
@@ -530,7 +542,14 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       minRequired,
       parseResult.ast.meta.loc.offset
     );
-    if (fixed) {
+    if (fixed && startsReadingLongFences(content, fixed)) {
+      ConsoleOutput.warning(
+        `Skipped: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}" would change ` +
+          'how its quote fences are read. If you meant a long fence, declare syntax "1.7.0" by ' +
+          'hand. Otherwise run `prs fmt` on the file, then fix it again.'
+      );
+      skippedCount++;
+    } else if (fixed) {
       writeFileSync(filePath, fixed, 'utf-8');
       console.log(`Fixed: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}"`);
       fixedCount++;
@@ -538,7 +557,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   }
 
   if (fixedCount === 0) {
-    console.log('No syntax version fixes needed.');
+    if (skippedCount === 0) console.log('No syntax version fixes needed.');
   } else {
     console.log(`\n${fixedCount} file(s) fixed.`);
   }
