@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockContent, Program } from '@promptscript/core';
-import { createFenceTracker } from '../code-fences.js';
+import { createFenceTracker, trimText } from '../code-fences.js';
 import { createAstBuilders } from './ast-builders.js';
 import { renderTarget, TARGET_CASES } from './render-targets.js';
 
@@ -197,5 +197,28 @@ describe('a marker which is deeper than the fence', () => {
     const kinds = ['```', 'ls', '   ```'].map((line) => track(line));
 
     expect(kinds).toEqual(['open', 'code', 'close']);
+  });
+});
+
+describe('a fence at the margin on the first line with a deeper closer', () => {
+  it('moves the block to the margin', () => {
+    expect(trimText('```sh\n    ls\n    ```\n\nEnd.')).toBe('```sh\nls\n```\n\nEnd.');
+  });
+
+  it('moves the block when another fence follows', () => {
+    expect(trimText('```sh\n    ls\n    ```\n\n```\nx\n```')).toBe('```sh\nls\n```\n\n```\nx\n```');
+  });
+
+  it.each(['```sh\n    ```\n```\n\nEnd.', 'Text.\n\n```sh\nls\n    ```'])(
+    'keeps %j as CommonMark reads it',
+    (text) => {
+      expect(trimText(text)).toBe(text);
+    }
+  );
+});
+
+describe('the indentation of an indented fence', () => {
+  it('is measured in columns', () => {
+    expect(trimText('\n\n\t\t```sh\n\t\tls\n        ```')).toBe('```sh\nls\n```');
   });
 });
