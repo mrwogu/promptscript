@@ -1793,6 +1793,17 @@ describe('skillsRemoveCommand', () => {
     expect(mockWriteFile.mock.calls[0]?.[1]).toBe('@use ./keep\n@use ./last\n');
   });
 
+  it('should keep the byte order mark when it removes the first line', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue('\uFEFF@use github.com/org/repo/skills/foo\n@use ./keep\n');
+
+    await skillsRemoveCommand('foo', {});
+
+    expect(mockWriteFile.mock.calls[0]?.[1]).toBe('\uFEFF@use ./keep\n');
+  });
+
   it('should keep an import that shares the line with the removed one', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
@@ -4561,6 +4572,18 @@ describe('skillsAddCommand local sources', () => {
     await skillsAddCommand('./vendor/my-skill', {});
 
     expect(findPrsWrite('project.prs')).toBe(`@use ./u0\r\n${NEW}\r\n@skills {\r\n${block}`);
+  });
+
+  it.each([
+    ['blocks only', '@identity {\n}\n', `${NEW}\n@identity {\n}\n`],
+    ['an import', '@use ./u0\n', `@use ./u0\n${NEW}\n`],
+  ])('keeps a byte order mark first in a file with %s', async (_name, content, expected) => {
+    const skillDir = resolve('vendor/my-skill');
+    arrangeLocalSkillSource(skillDir, resolve('.promptscript/project.prs'), `\uFEFF${content}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`\uFEFF${expected}`);
   });
 
   it('uses a ../ path when the entry lives in .promptscript/', async () => {

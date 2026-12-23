@@ -707,6 +707,14 @@ const NO_BLOCK_AFTER = /^(?:$|#|@use\s|@inherit\s)/;
  * several lines, and it goes before a block that opens where an import ends.
  */
 function insertImport(lines: string[], newLine: string): void {
+  // A byte order mark stays first, also when the import goes above the first line.
+  const bom = lines[0]!.startsWith('\uFEFF') ? '\uFEFF' : '';
+  lines[0] = lines[0]!.slice(bom.length);
+  spliceImport(lines, newLine);
+  lines[0] = bom + lines[0];
+}
+
+function spliceImport(lines: string[], newLine: string): void {
   const content = lines.join('\n');
   const { uses, inherit, valid } = readImports(content, 'entry.prs');
   const spans: ImportSpan[] = uses.filter((use) => use.topLevel);
@@ -750,7 +758,9 @@ function removeImport(content: string, { start, end }: ImportSpan): string {
   const lines = content.split('\n');
   const first = lineOf(content, start);
   lines.splice(first, lineOf(content, end) - first + 1);
-  return lines.join('\n');
+  const kept = lines.join('\n');
+  // The first line may have held the byte order mark.
+  return content.startsWith('\uFEFF') && first === 0 ? `\uFEFF${kept}` : kept;
 }
 
 /**
