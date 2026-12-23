@@ -441,6 +441,8 @@ async function syncGeneratedManifest(
 interface WriteOwnership {
   /** Marker mode, which decides how files are compared */
   markers?: MarkerMode;
+  /** The project writes the generated files manifest */
+  keepsManifest?: boolean;
   /** Generated files manifest from the previous run */
   manifest?: GeneratedManifest;
 }
@@ -480,7 +482,12 @@ async function writeOutputs(
   // path may point anywhere the user can write. Reject the whole run before
   // writing anything rather than planting files outside the output directory.
   const outputRoot = options.output ?? process.cwd();
-  const isOwned = await createOwnershipCheck(outputs, outputRoot, ownership.manifest);
+  const isOwned = await createOwnershipCheck(
+    outputs,
+    outputRoot,
+    ownership.manifest,
+    ownership.keepsManifest
+  );
   const escaping = plannedOutputs
     .flatMap((output) => [
       validateOutputPath(output.path, outputRoot),
@@ -1187,6 +1194,7 @@ async function compileCommandWithResult(
     const previousManifest = await readGeneratedManifest(effectiveOptions.output);
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
+      keepsManifest: config.output?.manifest === true || markerMode === 'none',
       ...(previousManifest
         ? {
             manifest: await withoutReplacedSources(

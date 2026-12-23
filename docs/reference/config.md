@@ -1297,6 +1297,9 @@ output is listed in the manifest only when `prs compile` wrote it, or when it wa
 listed before. A build with its own output directory has its own manifest and
 copies.
 
+In a project that writes the manifest, a resource of a skill that was edited is
+not overwritten without `--force`.
+
 A manifest of an earlier release records no origin, so PromptScript keeps those
 files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
 origin on the next compile. A skill that is only written in a `.prs` file stays on

@@ -110,6 +110,8 @@ export interface BuildCompilationDiffOptions {
   markers?: MarkerMode;
   /** Called for a changed file that differs only in its marker or in marker-like text */
   onMarkerDrift?: (path: string) => void;
+  /** The project writes the generated files manifest */
+  keepsManifest?: boolean;
   /** Which sources supplied the skills */
   skillSources?: ReadSources;
   /** Files that compile would remove by the manifest, relative to the output root */
@@ -451,7 +453,8 @@ export async function buildCompilationDiff(
         manifest,
         options.skillSources ?? { read: [], inline: new Set(), from: new Map() },
         outputRoot
-      ))
+      )),
+    options.keepsManifest
   );
   let unchanged = 0;
 

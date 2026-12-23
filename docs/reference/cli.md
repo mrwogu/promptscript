@@ -851,7 +851,8 @@ for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
 by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
-resource of a generated skill.
+resource of a generated skill. A project that writes the manifest needs it to list a resource
+unchanged; an unlisted resource is managed only next to a marked `SKILL.md`.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by

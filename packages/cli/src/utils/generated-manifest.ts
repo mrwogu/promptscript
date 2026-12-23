@@ -297,7 +297,8 @@ async function findOwnedSkillFiles(
   skillFiles: ReadonlySet<string>,
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
-  manifest: GeneratedManifest | undefined
+  manifest: GeneratedManifest | undefined,
+  markedOnly: boolean
 ): Promise<Set<string>> {
   const owned = await Promise.all(
     [...skillFiles].map(async (skillFile) => {
@@ -305,9 +306,10 @@ async function findOwnedSkillFiles(
       const content = await readFile(path, 'utf-8').catch(() => undefined);
       if (content === undefined) return undefined;
       const isOwned =
-        content === outputs.get(skillFile)?.content ||
         isPromptScriptOwnedOutput(skillFile, content) ||
-        isOwnedByManifest(manifest, skillFile, content);
+        (!markedOnly &&
+          (content === outputs.get(skillFile)?.content ||
+            isOwnedByManifest(manifest, skillFile, content)));
       return isOwned ? skillFile : undefined;
     })
   );
@@ -318,16 +320,21 @@ async function findOwnedSkillFiles(
  * The rule that says whether compile may overwrite an existing file. `compile`
  * and `diff` share it. A file belongs to PromptScript when it has a marker, the
  * manifest lists it unchanged, or it is a resource of an owned skill. Resource
- * files carry no marker, so the skill file next to them decides.
+ * files carry no marker, so without a manifest entry the skill file next to them
+ * decides. A project that keeps a manifest needs proof for each resource.
  *
  * @param outputs - Planned outputs by path
  * @param outputRoot - Output directory
  * @param manifest - Generated files manifest of the previous run
+ * @param keepsManifest - Whether this project writes the manifest. A listed
+ * resource is then owned only while unchanged, and an unlisted one only next to
+ * a marked skill file
  */
 export async function createOwnershipCheck(
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
-  manifest: GeneratedManifest | undefined
+  manifest: GeneratedManifest | undefined,
+  keepsManifest = false
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
     isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
@@ -336,10 +343,12 @@ export async function createOwnershipCheck(
     new Set(skillResources.values()),
     outputs,
     outputRoot,
-    manifest
+    manifest,
+    keepsManifest
   );
   return (path, content) => {
     if (isOwnFile(path, content)) return true;
+    if (keepsManifest && manifest?.files[path] !== undefined) return false;
     const skillFile = skillResources.get(path);
     return skillFile !== undefined && ownedSkillFiles.has(skillFile);
   };
