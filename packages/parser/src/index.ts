@@ -18,6 +18,7 @@ export {
   parseCanonicalFileOrThrow,
   parseFileCanonical,
   parseFileCanonicalOrThrow,
+  maskLongFences,
 } from './parse.js';
 export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js';
 
@@ -25,6 +26,7 @@ export type { Comment } from './comments.js';
 
 // Printer
 export { printProgram } from './printer.js';
+export { programKey } from './program-key.js';
 
 // Lexer components
 export { PSLexer, tokenize } from './lexer/index.js';
