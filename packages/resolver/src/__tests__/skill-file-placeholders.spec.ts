@@ -540,6 +540,58 @@ describe('an imported skill file', () => {
       expect(textOf(skill)).toBe('LOCAL ts');
     });
   });
+
+  describe('with a skill of the registry with the same name', () => {
+    const REGISTRY = {
+      'registry/@skills/review/SKILL.md':
+        '---\nname: review\ndescription: Registry\nlicense: REG\n---\nREGISTRY\n',
+      'registry/@skills/review/notes.md': 'Registry notes\n',
+    };
+
+    it.each([
+      [NATIVE, '', 'BODY ts'],
+      [NAMED, '', 'BODY ts'],
+      [NATIVE, '@skills { review: { content: "Mine" } }\n', 'Mine'],
+      [NAMED, '@skills { review: { content: "Mine" } }\n', 'Mine'],
+      [NATIVE, '@extend skills.review { content: "Mine" }\n', 'Mine'],
+    ])('should win for %s with "%s"', async (path, text, body) => {
+      const skill = await reviewSkill({
+        ...REGISTRY,
+        [path]: file(DEFAULT),
+        'p.prs': ENTRY + use(path) + text,
+      });
+
+      expect(textOf(skill)).toBe(body);
+      expect(skill['description']).toBe('Reviews ts');
+      expect(skill['__rawFrontmatter']).toContain('description: Reviews ts\n');
+      expect(JSON.stringify(skill)).not.toMatch(/REG|Registry/);
+    });
+
+    it('should win through an inherited file', async () => {
+      for (const text of ['', '@skills { review: { content: "Mine" } }\n']) {
+        const skill = await reviewSkill({
+          ...REGISTRY,
+          [NAMED]: file(DEFAULT),
+          'b.prs': PARENT + use(NAMED),
+          'p.prs': CHILD + text,
+        });
+
+        expect(textOf(skill)).toBe(text ? 'Mine' : 'BODY ts');
+        expect(JSON.stringify(skill)).not.toMatch(/REG|Registry/);
+      }
+    });
+
+    it('should not win over a skill which only the registry has', async () => {
+      const skill = await reviewSkill({
+        ...REGISTRY,
+        'b.prs': `${PARENT}@skills { review: {} }\n`,
+        'p.prs': `${CHILD}@skills { review: { content: "Mine" } }\n`,
+      });
+
+      expect(textOf(skill)).toBe('REGISTRY');
+      expect(JSON.stringify(skill['resources'])).toContain('Registry notes');
+    });
+  });
 });
 
 describe('a parameter with a name of the resolver', () => {

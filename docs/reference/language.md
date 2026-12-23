@@ -183,7 +183,7 @@ and the parameter. Give the value in `@skills` or with `@extend`, or add a
 imported or composed skill file with any name, including one from a third party,
 and to a skill with its own `content`. The `SKILL.md` of a local skill replaces
 that content. To keep it, remove or rename the `SKILL.md`. The `content` of an
-imported skill stays, unless the registry has a skill with the same name.
+imported skill stays, also when the registry has a skill with the same name.
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 

@@ -2619,7 +2619,11 @@ export async function resolveNativeSkills(
           // A skill already read from a SKILL.md (for example by an inherited
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
-          return nativeSkillFile(skillObj) ?? registryCandidate;
+          const native = nativeSkillFile(skillObj);
+          if (native) return native;
+          // Nor does it outrank another file which the project imports.
+          const imported = recordedFile(skillObj);
+          return imported && imported.path !== registryCandidate ? null : registryCandidate;
         })();
 
     const updatedSkill = await loadSkill(
