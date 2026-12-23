@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { diffCommand } from '../commands/diff.js';
+import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
+import {
+  compile,
+  enterDirectory,
+  skillFile,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
+
+const LOCAL = '.promptscript/skills/alpha';
+
+const configure = (targets: string[], output: string): Promise<void> =>
+  write(
+    'promptscript.yaml',
+    `id: t\nsyntax: '1.0.0'\ntargets:\n${targets.map((name) => `  - ${name}\n`).join('')}` +
+      `includePromptScriptSkill: false\noutput:\n  markers: none\n${output}`
+  );
+
+const project = (path: string, id: string, blocks: string): Promise<void> =>
+  write(path, `@meta { id: "${id}" syntax: "1.0.0" }\n${blocks}`);
+
+async function createProject(targets: string[], output = ''): Promise<void> {
+  await enterDirectory();
+  await configure(targets, output);
+  await project('.promptscript/project.prs', 't', '@identity { """Tester.""" }\n');
+}
+
+async function localSkill(directory = LOCAL): Promise<void> {
+  await write(`${directory}/SKILL.md`, skillFile('Text.'));
+  await write(`${directory}/references/r.md`, 'Reference.\n');
+}
+
+useCompileHooks();
+
+describe('a resource-only compile', () => {
+  it('writes the manifest into an output directory that does not exist yet', async () => {
+    await createProject(['claude'], '  baseDir: fresh\n  resources:\n    - skills\n');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(`fresh/${GENERATED_MANIFEST_FILE}`)).toBe(true);
+  });
+
+  it('has no removals in diff, as compile removes nothing', async () => {
+    await createProject(['claude', 'codex']);
+    await localSkill();
+    await compile();
+    await configure(['claude'], '  resources:\n    - skills\n');
+    expect(await compile({ check: true })).toBeUndefined();
+    const log = vi.mocked(console.log);
+    log.mockClear();
+
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(log.mock.calls.join('\n')).not.toContain('removed');
+  });
+});
+
+describe('a removal in the diff report', () => {
+  it('has the hash and the content of the stale file', async () => {
+    await createProject(['claude']);
+    await localSkill();
+    await compile();
+    await rm(LOCAL, { recursive: true });
+    const chunks: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      chunks.push(String(chunk));
+      return true;
+    });
+    vi.mocked(console.log).mockImplementation((...parts) => void chunks.push(parts.join(' ')));
+
+    await diffCommand({ format: 'json', includeContent: true });
+
+    const report = JSON.parse(chunks.join('')) as { changes: Record<string, unknown>[] };
+    expect(report.changes).toContainEqual(
+      expect.objectContaining({
+        path: '.claude/skills/alpha/references/r.md',
+        kind: 'removed',
+        contentHash: expect.any(String),
+        content: expect.stringContaining('Reference.'),
+      })
+    );
+  });
+});

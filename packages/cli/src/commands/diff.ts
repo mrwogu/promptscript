@@ -34,6 +34,7 @@ import {
   prepareLegacyFactoryMigration,
 } from '../utils/legacy-factory-hooks.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
+import { parseResourceSelection } from '../utils/resource-filter.js';
 import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
@@ -349,6 +350,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     await unmarkSkillSources(finalized.outputs, skills.read, outputRoot);
 
     const universalDir = resolveUniversalDir(config.universalDir)?.universalDir;
+    // A resource-only run plans a part of the outputs, so it removes nothing.
+    const partial = parseResourceSelection(config.output?.resources).kinds.length > 0;
     // Files that compile would remove because the manifest lists them and no target writes them.
     const manifest =
       config.output?.manifest === true || config.output?.markers === 'none'
@@ -361,6 +364,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       {
         ...(options.build ? { build: options.build } : {}),
         ...(options.target ? { targets: new Set([options.target]) } : {}),
+        ...(partial ? { targets: new Set<string>() } : {}),
       },
       universalDir
         ? {
@@ -379,6 +383,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       buildCompilationDiff({
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles: stale.unchanged,
+        partial,
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
         projectRoot,
         outputRoot,
