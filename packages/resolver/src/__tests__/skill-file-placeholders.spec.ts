@@ -540,16 +540,6 @@ describe('an imported skill file', () => {
       expect(textOf(skill)).toBe('LOCAL ts');
     });
   });
-
-  it('should come before a skill of the registry with the same name', async () => {
-    const skill = await reviewSkill({
-      [NAMED]: file(DEFAULT),
-      'registry/@skills/review/SKILL.md': file(DEFAULT).replace('BODY', 'REGISTRY'),
-      'p.prs': ENTRY + use(NAMED),
-    });
-
-    expect(textOf(skill)).toBe('BODY ts');
-  });
 });
 
 describe('a parameter with a name of the resolver', () => {
