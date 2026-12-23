@@ -212,6 +212,7 @@ Without `compose`, the system message is the prompt's own text.
 - Properties of `context` and `standards` become `- key: value` bullets, and lists are indented
   one level.
 - A type name as a value, such as `string` or `range(1..5)`, is printed as it is in the source.
+- An unresolved `{{placeholder}}` as a value is printed as text.
 - `null` values and empty objects are left out.
 - `restrictions` become `- ` bullets, and `examples` become an input and an output in fenced code.
 - Inside a block, its text, its list items and its properties are separate groups, in that order,

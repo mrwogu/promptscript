@@ -714,6 +714,22 @@ describe('bundle target', () => {
         );
         expect(withType.contentHash).not.toBe(without.contentHash);
       });
+
+      it('pins the hash of a bundle with a range and an enum', () => {
+        const options: Value = {
+          type: 'TypeExpression',
+          kind: 'enum',
+          constraints: { options: ['p', 'a "b"'] },
+          loc: createLoc(2),
+        };
+
+        const bundle = bundleOf(every(range, { mode: options }));
+
+        expect(system(bundle)).toContain(String.raw`- mode: enum("p", "a \"b\"")`);
+        expect(bundle.contentHash).toBe(
+          'sha256-2af792142c854d16b41dda2da188759a8b7739d3654e926340cf7b91471c7cfb'
+        );
+      });
     });
 
     it('skips empty text, null items, internal names and incomplete examples', () => {
