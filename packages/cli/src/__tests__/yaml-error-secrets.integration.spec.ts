@@ -14,6 +14,7 @@ import { validateCommand } from '../commands/validate.js';
 import { vendorSyncCommand } from '../commands/vendor.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
 import { loadUserConfig } from '../config/user-config.js';
+import { parseYaml } from '../utils/yaml.js';
 
 const SECRET = 's3cretvalue';
 
@@ -43,6 +44,50 @@ describe('parseConfigYaml errors', () => {
 
     expect(message).toMatch(expected);
     expect(message).not.toContain(SECRET.slice(0, 6));
+  });
+
+  it.each([
+    `registries:\n  "@x": {{ ${SECRET} }}\n`,
+    `auth:\n  token: {{${SECRET}}}\n`,
+    `? {token: ${SECRET}}\n: a\n`,
+    `? [${SECRET}]\n: a\n`,
+    `k: &k [${SECRET}]\nm:\n  *k : a\n`,
+  ])('warn with the place only about a key that is a map or a list: %j', (yaml) => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+
+    parseConfigYaml(yaml);
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^A key that is a map or a list .* at line \d+, column \d+$/)
+    );
+    expect(String(warn.mock.calls)).not.toContain(SECRET);
+    warn.mockRestore();
+  });
+
+  it.each([
+    `token: *a\u2028${SECRET}\n`,
+    `token: *a\u2029${SECRET}\n`,
+    `token: !a\u2028${SECRET} b\n`,
+    `%YAML 1.3\r${SECRET}\n---\na: 1\n`,
+    `token: |a\r${SECRET}\n`,
+  ])('keep text after a line separator out: %j', (yaml) => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    let message = '';
+
+    try {
+      parseConfigYaml(yaml);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(`${message} ${String(warn.mock.calls)}`).not.toContain(SECRET);
+    warn.mockRestore();
+  });
+
+  it('give the line of an alias without an anchor in other YAML files', () => {
+    expect(() => parseYaml(`a: 1\ntoken: *${SECRET}\n`)).toThrow(
+      /^Unresolved alias .* at line 2, column 8$/
+    );
   });
 
   it('give the line of an alias without an anchor', () => {

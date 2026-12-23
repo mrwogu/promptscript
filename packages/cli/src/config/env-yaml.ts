@@ -1,17 +1,19 @@
 import {
   isAlias,
+  isCollection,
   isPair,
   isScalar,
   isSeq,
   parseDocument,
   visit,
   type Document,
+  type Node,
   type Scalar,
   type Schema,
   type visitorFn,
 } from 'yaml';
 import { interpolateEnvVars } from '@promptscript/core';
-import { describeYamlError, positionAt } from '../utils/yaml.js';
+import { describeYamlError, positionAt, unresolvedAliasPlace } from '../utils/yaml.js';
 
 type EnvironmentProvider = (name: string) => string | undefined;
 
@@ -121,17 +123,19 @@ function assertUniqueKeys(source: string): visitorFn<unknown> {
   };
 }
 
-/** The place of the first alias without an anchor; the error of `toJS` does not have it. */
-function unresolvedAliasPlace(doc: Document, source: string): string | undefined {
-  let place: string | undefined;
+/**
+ * `toJS` turns such a key into text and prints that text in a warning, so it is
+ * told not to, and the place is reported here.
+ */
+function warnCollectionKeys(doc: Document, source: string): void {
   visit(doc, {
-    Alias: (_key, node) => {
-      if (!isAlias(node) || node.resolve(doc)) return undefined;
-      place = positionAt(source, node.range?.[0] ?? 0);
-      return visit.BREAK;
+    Pair: (_key, pair) => {
+      const key: unknown = isAlias(pair.key) ? pair.key.resolve(doc) : pair.key;
+      if (!isCollection(key)) return;
+      const place = positionAt(source, (pair.key as Node).range?.[0] ?? 0);
+      process.emitWarning(`A key that is a map or a list is read as text ${place}`);
     },
   });
-  return place;
 }
 
 function toValue(doc: Document, source: string): unknown {
@@ -162,7 +166,7 @@ export function parseConfigYaml(
     .split('\n')
     .map((line) => hideLineExpressions(line, environmentProvider))
     .join('\n');
-  const doc = parseDocument(source);
+  const doc = parseDocument(source, { logLevel: 'error' });
   const error = doc.errors[0];
   if (error) throw new Error(describeYamlError(error));
   for (const warning of doc.warnings) process.emitWarning(describeYamlError(warning));
@@ -171,5 +175,6 @@ export function parseConfigYaml(
     Scalar: (_key, node, path) => replaceScalar(doc, node, path.at(-1), environmentProvider),
   });
   visit(doc, { Map: assertUniqueKeys(source) });
+  warnCollectionKeys(doc, source);
   return toValue(doc, source);
 }
