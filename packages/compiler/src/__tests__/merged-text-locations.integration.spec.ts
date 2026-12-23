@@ -528,6 +528,40 @@ describe('the line of a finding where parameters fill a text', () => {
 
     expect(hits).toEqual([[skill, 6]]);
   });
+
+  const contract = (frontmatter: string, description: string): Record<string, string> => ({
+    [skill]: `---\n${frontmatter}\n---\nbody\n`,
+    'project.prs': file(
+      '@identity { """x""" }',
+      `@skills { s: { inputs: { log: { description: "${description}" } } } }`
+    ),
+  });
+
+  it.each([
+    ['a replaced contract', 'name: s\ndescription: d\ninputs:\n  log:\n    description: old'],
+    ['an added contract', 'name: s\ndescription: d'],
+  ])('should name the .prs file for %s', async (_form, frontmatter) => {
+    const hits = await findings('PS005', contract(frontmatter, PHRASE));
+
+    expect(hits).toEqual([
+      ['project.prs', 3],
+      ['project.prs', 3],
+    ]);
+  });
+
+  it('should keep the SKILL.md line of the text after a replaced contract', async () => {
+    const frontmatter = `name: s\ninputs:\n  log:\n    description: old\nx: ${PHRASE}`;
+
+    const hits = await findings('PS005', contract(frontmatter, 'harmless'));
+
+    expect(hits).toEqual([[skill, 6]]);
+  });
+
+  it('should name SKILL.md when the whole frontmatter is printed again', async () => {
+    const hits = await findings('PS005', contract(`{ name: s, x: ${PHRASE} }`, 'harmless'));
+
+    expect(hits).toEqual([[skill, 2]]);
+  });
 });
 
 describe('the line of a finding in a string whose lines are not those of the file', () => {
