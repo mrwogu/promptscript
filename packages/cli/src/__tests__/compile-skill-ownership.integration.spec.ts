@@ -1,27 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { compileCommand } from '../commands/compile.js';
+import { rename, rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
-
-const directories: string[] = [];
-const originalCwd = process.cwd();
+import {
+  compile,
+  enterDirectory,
+  read,
+  skillFile,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
 
 const SOURCE = '.promptscript/skills/alpha';
 const UNIVERSAL = '.agents/skills/alpha';
 const CLAUDE = '.claude/skills/alpha';
-
-const skillFile = (text: string): string =>
-  `---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - references/r.md\n---\n\n${text}\n`;
-
-async function write(path: string, content: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content);
-}
-
-const read = (path: string): Promise<string> => readFile(path, 'utf-8');
 
 async function source(text = 'Text.', resource = 'Reference.'): Promise<void> {
   await write(`${SOURCE}/SKILL.md`, skillFile(text));
@@ -35,9 +27,7 @@ const project = (skills = ''): Promise<void> =>
   );
 
 async function createProject(targets: string[], output = '  markers: none\n'): Promise<void> {
-  const directory = await mkdtemp(join(tmpdir(), 'promptscript-ownership-'));
-  directories.push(directory);
-  process.chdir(directory);
+  await enterDirectory();
   const list = targets.map((name) => `  - ${name}\n`).join('');
   await write(
     'promptscript.yaml',
@@ -47,14 +37,6 @@ async function createProject(targets: string[], output = '  markers: none\n'): P
   );
   await project();
   await source();
-}
-
-async function compile(options: Parameters<typeof compileCommand>[0] = {}): Promise<unknown> {
-  process.exitCode = undefined;
-  await compileCommand(options);
-  const code = process.exitCode;
-  process.exitCode = undefined;
-  return code;
 }
 
 async function configure(from: string, to: string): Promise<void> {
@@ -71,20 +53,7 @@ async function kept(directory: string): Promise<string> {
   return skill + (await read(`${directory}/references/r.md`));
 }
 
-beforeEach(() => {
-  vi.spyOn(console, 'log').mockImplementation(() => undefined);
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-});
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  process.exitCode = undefined;
-  process.chdir(originalCwd);
-  for (const directory of directories.splice(0)) {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+useCompileHooks();
 
 describe('an edited resource of a generated skill', () => {
   it.each([
