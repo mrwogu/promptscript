@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { importContent } from '../importer.js';
 import { importMultipleFiles, type MultiImportResult } from '../multi-importer.js';
 
 const NAMES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
@@ -249,10 +250,10 @@ describe('lines that lead to a list', () => {
   });
 
   describe('restrictions', () => {
+    const itemsOf = (prs: string): string[] =>
+      [...prs.matchAll(/^ {2}- "(.*)"$/gm)].map((match) => match[1]!);
     const items = (result: MultiImportResult): string[] =>
-      [...(result.files.get('restrictions.prs') ?? '').matchAll(/^ {2}- "(.*)"$/gm)].map(
-        (match) => match[1]!
-      );
+      itemsOf(result.files.get('restrictions.prs') ?? '');
     const donts = (...parts: string[]): string => `## Don'ts\n\n${parts.join('\n\n')}\n`;
 
     it('repeats the lead line of an item', async () => {
@@ -273,11 +274,53 @@ describe('lines that lead to a list', () => {
       expect(items(result)).toEqual(['Push', 'Drop', 'In tests:', 'Mock']);
     });
 
+    it.each([
+      ['a code block', `\n${FENCE}`],
+      ['a code block in the same paragraph', FENCE],
+    ])('keeps an item after %s under its own lead line', async (_name, code) => {
+      const result = await importTexts(
+        donts(`Allowed in tests:\n${code}`, '- Force push'),
+        donts(`Never:\n${code}`, '- Force push', '- Amend')
+      );
+
+      const texts = items(result);
+      const never = texts.findIndex((text) => text.startsWith('Never:'));
+      expect(texts.slice(0, never)).toContain('Force push');
+      expect(texts.slice(never).slice(-2)).toEqual(['Force push', 'Amend']);
+    });
+
+    it.each([
+      ['a divider', ['---', '- Push'], ['Push']],
+      ['a comment and a divider', ['<!-- a -->', '***', '- Push', '- Drop'], ['Push', 'Drop']],
+      ['no list below it', ['Never push.'], ['Never push.']],
+    ])('writes an item without a lead line first after %s', async (_name, parts, first) => {
+      const source = donts('In tests:', '- Mock', ...parts);
+
+      const single = importContent(source, 'CLAUDE.md').prsContent;
+      const merged = await importTexts(source, donts('In docs:', '- Shout'));
+
+      expect(itemsOf(single).filter((text) => !text.startsWith('<!--'))).toEqual([
+        ...first,
+        'In tests:',
+        'Mock',
+      ]);
+      expect(items(merged).filter((text) => !text.startsWith('<!--'))).toEqual([
+        ...first,
+        ...['In tests:', 'Mock', 'In docs:', 'Shout'],
+      ]);
+    });
+
+    it('does not take a line above a divider for a lead line', () => {
+      const { prsContent } = importContent(donts('In tests:', '---', '- Push'), 'CLAUDE.md');
+
+      expect(itemsOf(prsContent)).toEqual(['Push', 'In tests:']);
+    });
+
     it('adds nothing for the same list', async () => {
       const text = donts('- Push', 'In tests:', '- Mock', '---', '- Drop', 'End.');
       const result = await importTexts(text, text);
 
-      expect(items(result)).toEqual(['Push', 'In tests:', 'Mock', 'Drop', 'End.']);
+      expect(items(result)).toEqual(['Push', 'Drop', 'End.', 'In tests:', 'Mock']);
       expect(result.deduplicatedCount).toBe(5);
     });
   });

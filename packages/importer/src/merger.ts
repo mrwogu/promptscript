@@ -1,10 +1,10 @@
 import { sectionText, type ScoredSection } from './confidence.js';
 import { scanLines } from './markdown-fence.js';
-import { splitTypedItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
 import { headingLevel } from './parsers/markdown.js';
 import {
   createScopeIds,
+  itemTexts,
   joinTextUnits,
   LeadWriter,
   leadsOf,
@@ -185,7 +185,7 @@ function dropSeenInOtherFiles<T>(
 
 function itemUnits(sections: SourcedSection[], ids: ScopeIds): Unit<TextUnit>[] {
   return sections
-    .flatMap(({ content }) => splitItemUnits(splitTypedItems(content), ids))
+    .flatMap(({ content }) => splitItemUnits(content, ids))
     .map((unit) => ({ ...unit, value: unit }));
 }
 
@@ -304,17 +304,6 @@ function joinParagraphs(paragraphs: Paragraph[], titles: TitleByPath): string {
     .join('\n\n');
 }
 
-/** Each lead line comes once, above the first item that is left under it. */
-function joinItems(units: TextUnit[]): string {
-  const leads = new LeadWriter(units);
-  return units
-    .flatMap((unit) => {
-      if (unit.key === undefined) return [unit.text];
-      return [...leads.above(unit), unit.text].map((text) => `- ${text}`);
-    })
-    .join('\n');
-}
-
 /**
  * Text without a heading comes first, or it would be read as part of the section above it. A list
  * without a lead line comes before every lead line, for the same reason, and code or indented text
@@ -332,9 +321,8 @@ function uniqueContent(
 ): { content: string; deduped: number } {
   if (LIST_BLOCKS.has(targetBlock)) {
     const { values, deduped } = dropSeenInOtherFiles(sections, itemUnits);
-    // An item without a lead line must not come under the one of another file
-    values.sort((a, b) => Number(!!b.start) - Number(!!a.start));
-    return { content: joinItems(values), deduped };
+    const lines = itemTexts(values).map((text) => (text === null ? '---' : `- ${text}`));
+    return { content: lines.join('\n'), deduped };
   }
   // Text without a heading goes first, or it would be read as part of the section above
   const ordered = [...sections].sort((a, b) => Number(!!a.headingLine) - Number(!!b.headingLine));

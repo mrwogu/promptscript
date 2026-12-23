@@ -3,8 +3,11 @@ import { blockBodyToContent } from '@promptscript/core';
 import { parseCanonical } from '@promptscript/parser';
 import { emitPrs, emitModularFiles } from '../emitter.js';
 import { ConfidenceLevel } from '../confidence.js';
-import { splitMarkdownItems } from '../markdown-items.js';
+import { splitTypedItems } from '../markdown-items.js';
 import { mergeSections } from '../merger.js';
+
+const splitMarkdownItems = (content: string): (string | null)[] =>
+  splitTypedItems(content).map((item) => item?.text ?? null);
 
 function parsedBlocks(source: string): unknown[] {
   const result = parseCanonical(source, { filename: 'project.prs' });

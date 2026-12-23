@@ -88,11 +88,12 @@ above a list, a code block, a table or a quote, such as `Do not:`. When only a p
 new, its lead line is written again above that part. An item that is under `Do:` in one file and
 under `Do not:` in another one is kept in both places. A list item and the indented text below it
 are compared as one text, so when they differ the item is written again. A code block directly after
-an item belongs to it too, even without an indent. In `@context`, text without a heading comes
-first, and there the lists without a lead line come before the others. A section that starts deeper
-than the section before it goes up to that level, together with its subsections, so the other
-section does not take it in. A title stands only above the sections of its own file, or of a file
-with the same title. Other sections after it go up to the first level.
+an item belongs to it too, even without an indent. In `@restrictions`, items without a lead line
+come first, also the items after a divider (`---`), because a list has no divider. In `@context`,
+text without a heading comes first, and there the lists without a lead line come before the others.
+A section that starts deeper than the section before it goes up to that level, together with its
+subsections, so the other section does not take it in. A title stands only above the sections of its
+own file, or of a file with the same title. Other sections after it go up to the first level.
 
 A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
 named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.

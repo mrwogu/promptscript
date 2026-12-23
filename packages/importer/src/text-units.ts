@@ -1,5 +1,5 @@
 import { indentOf, scanLines } from './markdown-fence.js';
-import type { MarkdownItem } from './markdown-items.js';
+import { splitTypedItems } from './markdown-items.js';
 
 /** A paragraph above a list or a code block. It says what they are, so it stays above them. */
 export interface Lead {
@@ -179,14 +179,13 @@ function joinBlocks(blocks: Block[]): Block[] {
   return joined;
 }
 
-/** For each part, the next one that is not a comment or a thematic break. */
+/** For each part, the next one that is not a comment. */
 function partsBelow(parts: Part[]): (Part | undefined)[] {
   const below: (Part | undefined)[] = [];
   let next: Part | undefined;
   for (let index = parts.length - 1; index >= 0; index--) {
     below[index] = next;
-    const { kind } = parts[index]!;
-    if (kind !== 'comment' && kind !== 'break') next = parts[index];
+    if (parts[index]!.kind !== 'comment') next = parts[index];
   }
   return below;
 }
@@ -200,16 +199,13 @@ class UnitBuilder {
   private readonly root: number;
   private covers: string[] = [];
   private lead?: Lead;
-  /** The lead line that a copy must have too. */
-  private keyLead?: Lead;
   /** The lead line above, when it stands directly above the next part. */
   private parent?: Lead;
   private start: TextUnit['start'] = 'beforeLists';
 
   constructor(
     scope: string,
-    private readonly ids: ScopeIds,
-    private readonly codeEndsList: boolean
+    private readonly ids: ScopeIds
   ) {
     this.root = ids(scope);
   }
@@ -218,7 +214,9 @@ class UnitBuilder {
     const below = partsBelow(parts);
     for (const [index, part] of parts.entries()) {
       if (part.kind === 'break') {
-        this.units.push({ text: '---', lines: 1, covers: [], start: this.start });
+        this.lead = undefined;
+        this.parent = undefined;
+        this.units.push({ text: '---', lines: 1, covers: [], start: 'list' });
       } else if (part.kind === 'text') {
         this.addText(part, below[index]);
       } else {
@@ -233,9 +231,8 @@ class UnitBuilder {
     const isComment = kind === 'comment';
     const isFree = isComment || kind === 'code' || indentOf(text) >= NESTED_INDENT;
     if (!isFree) this.start &&= 'list';
-    this.add(text, this.keyLead, { lead: this.lead, start: this.start, isComment });
+    this.add(text, { lead: this.lead, start: this.start, isComment });
     if (!isComment) this.parent = undefined;
-    if (kind === 'code' && this.codeEndsList) this.keyLead = undefined;
   }
 
   private addText({ text, leadText }: Part, next: Part | undefined): void {
@@ -244,19 +241,18 @@ class UnitBuilder {
     this.parent = undefined;
     if (leadText !== undefined) {
       this.lead = this.addLead(leadText, parent, 0);
-      this.keyLead = this.codeEndsList ? undefined : this.lead;
-      this.add(text, parent, { lead: parent, opens: this.lead });
+      this.add(text, { lead: parent, opens: this.lead });
       return;
     }
     const hasColon = ENDS_WITH_COLON.test(text.trimEnd());
-    if (next && (next.kind !== 'text' || hasColon)) {
+    const isLead = next && next.kind !== 'break' && (next.kind !== 'text' || hasColon);
+    if (isLead) {
       this.lead = this.addLead(text, parent, text.split('\n').length);
       if (hasColon) this.parent = this.lead;
     } else {
-      this.add(text, parent, { lead: parent });
+      this.add(text, { lead: parent });
       this.lead = undefined;
     }
-    this.keyLead = this.lead;
   }
 
   /** A lead line is written with the units below it, and is no unit itself. */
@@ -266,13 +262,15 @@ class UnitBuilder {
     return { text, parent, scope: this.ids(key), lines };
   }
 
-  private add(
-    text: string,
-    keyLead: Lead | undefined,
-    unit: Pick<TextUnit, 'lead' | 'opens' | 'start' | 'isComment'>
-  ): void {
+  private add(text: string, unit: Pick<TextUnit, 'lead' | 'opens' | 'start' | 'isComment'>): void {
     const lines = text.split('\n').length;
-    this.units.push({ ...unit, text, key: this.keyOf(text, keyLead), lines, covers: this.covers });
+    this.units.push({
+      ...unit,
+      text,
+      key: this.keyOf(text, unit.lead),
+      lines,
+      covers: this.covers,
+    });
     this.covers = [];
   }
 
@@ -292,15 +290,15 @@ export function splitTextUnits(content: string, scope: string, ids: ScopeIds): T
       ? { kind, text, leadText: lines.slice(0, leadLines).join('\n') }
       : { kind, text };
   });
-  return new UnitBuilder(scope, ids, false).build(parts);
+  return new UnitBuilder(scope, ids).build(parts);
 }
 
 /**
- * The items of a list block, each with its lead line. An item that comes after a code block is
- * compared without its lead line, but it is still written below it.
+ * The items of a list block, each with its lead line. A list block cannot hold a thematic break,
+ * so it only ends the lines above it: the items after it have no lead line.
  */
-export function splitItemUnits(items: (MarkdownItem | null)[], ids: ScopeIds): TextUnit[] {
-  const parts = items.map((item): Part => {
+export function splitItemUnits(content: string, ids: ScopeIds): TextUnit[] {
+  const parts = splitTypedItems(content).map((item): Part => {
     if (item === null) return { kind: 'break', text: '' };
     const { text, isBullet } = item;
     if (isBullet) return { kind: 'list', text };
@@ -309,7 +307,25 @@ export function splitItemUnits(items: (MarkdownItem | null)[], ids: ScopeIds): T
     const fence = kind === 'text' ? lines.findIndex((line) => FENCE.test(line)) : -1;
     return fence > 0 ? { kind, text, leadText: lines.slice(0, fence).join('\n') } : { kind, text };
   });
-  return new UnitBuilder('', ids, true).build(parts);
+  return new UnitBuilder('', ids).build(parts);
+}
+
+/** Whether the next item of a list could read as a part of this one, or of its lead line. */
+function isUnderLead({ lead, opens, start, text }: TextUnit): boolean {
+  const isOpenText = start === undefined && ENDS_WITH_COLON.test(text.trimEnd());
+  return lead !== undefined || opens !== undefined || isOpenText;
+}
+
+/**
+ * The texts of a list block, each lead line once above its items, and null for a thematic break.
+ * Nothing in a list ends the items of a lead line, so the items without one come first.
+ */
+export function itemTexts(units: TextUnit[]): (string | null)[] {
+  const ordered = [...units.filter((unit) => !isUnderLead(unit)), ...units.filter(isUnderLead)];
+  const leads = new LeadWriter(ordered);
+  return ordered.flatMap((unit) =>
+    unit.key === undefined ? [null] : [...leads.above(unit), unit.text]
+  );
 }
 
 /** The units as text again, with their lead lines. */

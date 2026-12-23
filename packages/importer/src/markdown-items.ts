@@ -252,8 +252,3 @@ export function splitTypedItems(content: string): (MarkdownItem | null)[] {
   flush(state);
   return state.items;
 }
-
-/** Like `splitTypedItems`, but only the texts. */
-export function splitMarkdownItems(content: string): (string | null)[] {
-  return splitTypedItems(content).map((item) => item?.text ?? null);
-}
