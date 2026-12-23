@@ -132,6 +132,13 @@ describe('assertEntryTexts', () => {
     expect(check('shortcuts', 'x', { content: { b: '1' } })).not.toThrow();
   });
 
+  it('should refuse fields next to an entry which is a text', () => {
+    const [before, after] = [text('T'), mixed('T', { a: '1' })] as unknown as [Value, Value];
+    expect(check('shortcuts', before, after)).toThrow('The entry "e" in @shortcuts');
+    expect(check('context', before, after)).not.toThrow();
+    expect(check('shortcuts', before, { content: 'x' })).not.toThrow();
+  });
+
   it('should ignore a block which is no map', () => {
     const list = { type: 'ArrayContent' as const, elements: [], loc };
     expect(() => assertEntryTexts('guards', list, block('x'), source)).not.toThrow();

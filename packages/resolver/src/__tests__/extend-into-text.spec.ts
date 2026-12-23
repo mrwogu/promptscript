@@ -128,11 +128,14 @@ describe('@extend into a text', () => {
     ['agents.r.content { m: "1" }', 'The content of "r" in @agents can only be text'],
     ['agents.r.description.m { """1""" }', 'The description of "r" in @agents can only be text'],
     ['agents { r: { content: { m: "1" } } }', 'The content of "r" in @agents can only be text'],
+    ['shortcuts { "/x": { m: "1" } }', 'The entry "/x" in @shortcuts can only be text'],
+    ['examples.e.input { m: "1" }', 'The input of "e" in @examples can only be text'],
     ['skills.s.content { m: "1" }', 'The content of "s" in @skills can only be text'],
     ['skills.s { content: { m: "1" } }', 'The content of "s" in @skills can only be text'],
   ])('should refuse fields in the text of an entry: %s', async (extend, message) => {
     const agents = '@agents { r: { description: "d" content: """BODY""" } }';
-    expect(await failure(`${agents}\n${SKILL}\n@extend ${extend}`)).toContain(message);
+    const others = '@shortcuts { "/x": """X""" }\n@examples { e: { input: """I""" output: "o" } }';
+    expect(await failure(`${agents}\n${others}\n${SKILL}\n@extend ${extend}`)).toContain(message);
   });
 
   it.each([

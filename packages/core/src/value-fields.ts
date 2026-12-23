@@ -140,9 +140,16 @@ export function mergeExtendFields(
   return repositionNode(target, merged, source);
 }
 
-/** The blocks whose entries have a text as their body, and the fields which hold it. */
-const TEXT_ENTRY_BLOCKS: ReadonlySet<string> = new Set(['agents', 'skills', 'shortcuts', 'guards']);
-const TEXT_ENTRY_FIELDS = ['content', 'description', 'prompt'] as const;
+const BODY_FIELDS = ['content', 'description', 'prompt'] as const;
+
+/** The fields of an entry which an output prints as one text, by block. */
+const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['agents', BODY_FIELDS],
+  ['skills', BODY_FIELDS],
+  ['shortcuts', BODY_FIELDS],
+  ['guards', BODY_FIELDS],
+  ['examples', ['input', 'output', 'description']],
+]);
 
 function fieldsOf(value: Value | undefined): Record<string, Value> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
@@ -153,8 +160,8 @@ function fieldsOf(value: Value | undefined): Record<string, Value> | undefined {
 }
 
 /**
- * Refuse an `@extend` which writes fields into the body or the description of an entry, such as
- * `agents.reviewer.content`. An output has only the text there, so the fields would be lost.
+ * Refuse an `@extend` which writes fields where an output has only a text, such as
+ * `agents.reviewer.content` or a shortcut which is a text. The fields would be lost.
  *
  * @throws ResolveError when a text of the base got fields
  * @internal Shared by the resolvers.
@@ -165,19 +172,24 @@ export function assertEntryTexts(
   after: BlockContent,
   source: SourceLocation
 ): void {
-  if (!TEXT_ENTRY_BLOCKS.has(blockName)) return;
+  const names = TEXT_ENTRY_FIELDS.get(blockName);
+  if (!names) return;
   const entries = fieldsOf(before as unknown as Value) ?? {};
   const written = fieldsOf(after as unknown as Value) ?? {};
+  const refuse = (what: string, hint: string): never => {
+    const message = `${what} in @${blockName} can only be text, so it cannot have fields. ${hint}`;
+    throw new ResolveError(message, source);
+  };
+
   for (const [name, entry] of Object.entries(entries)) {
-    const base = fieldsOf(entry);
-    const next = Object.hasOwn(written, name) ? fieldsOf(written[name]) : undefined;
-    for (const field of TEXT_ENTRY_FIELDS) {
-      if (textField(base?.[field]) === undefined || !fieldsOf(next?.[field])) continue;
-      throw new ResolveError(
-        `The ${field} of "${name}" in @${blockName} can only be text, so it cannot have fields. ` +
-          `Write the fields to "${name}" itself.`,
-        source
-      );
+    const next = Object.hasOwn(written, name) ? written[name] : undefined;
+    if (isTextContent(entry) && isNodeOfType(next, 'MixedContent')) {
+      refuse(`The entry "${name}"`, 'Write the entry as an object, with the text as a field.');
     }
+    const [base, fields] = [fieldsOf(entry), fieldsOf(next)];
+    const field = names.find(
+      (key) => textField(base?.[key]) !== undefined && fieldsOf(fields?.[key]) !== undefined
+    );
+    if (field) refuse(`The ${field} of "${name}"`, `Write the fields to "${name}" itself.`);
   }
 }

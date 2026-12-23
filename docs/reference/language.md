@@ -1839,7 +1839,8 @@ has this name. `@extend` appends to the text and `@override` replaces it. Writin
 is an error.
 
 The `content`, `description` and `prompt` of an entry in `@agents`, `@skills`, `@shortcuts` and
-`@guards` hold only text, so fields written into them are an error. In other values of a skill, an
+`@guards` hold only text, so fields written into them are an error. The same applies to a shortcut
+which is a text, and to `input`, `output` and `description` in `@examples`. In other values of a skill, an
 object replaces a text, unless the object is empty.
 
 ### Replacing Regular Block Fields
