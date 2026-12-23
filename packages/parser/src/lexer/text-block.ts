@@ -14,6 +14,11 @@ const EMPTY_BLOCKS_RUN = /(?<!")(?:"""){2,}(?=[ \t]*(?:\r?\n|$))/y;
 /** A line that opens a block, which text rarely holds. */
 const BLOCK_HEADER_LINE = /^[ \t]*@\w[^\n{]*\{[ \t]*\r?$/m;
 
+/** A line after which quotes open a text: a block header or a field name. */
+const OPENS_TEXT_LINE = /^[ \t]*(?:@\w[^\n{]*\{[ \t]*(?:#.*)?|[\w-]+:)$/;
+/** Quotes at the start of a line. */
+const LINE_QUOTES = /^[ \t]*("{3,})/gm;
+
 /** Closer end offsets by quote count, built once per tokenize call. */
 const closerCache = new WeakMap<object, Map<number, number[]>>();
 
@@ -104,7 +109,7 @@ function unclosedFence(source: string, tokens: readonly IToken[]): QuoteHint | u
     if (length === undefined) continue;
     if (longFenceLength(token.image) !== undefined) {
       closedBefore = true;
-      if (opensBlock(token.image, length)) closedByOpener ??= token;
+      if (closerOpensText(token.image, length)) closedByOpener ??= token;
       if (BLOCK_HEADER_LINE.test(token.image)) runsOn ??= token;
       continue;
     }
@@ -121,17 +126,23 @@ function unclosedFence(source: string, tokens: readonly IToken[]): QuoteHint | u
   return closedByOpener && misplacedCloser(source, closedByOpener);
 }
 
-/** True when the closing quotes follow a block header, so they open its text. */
-function opensBlock(image: string, length: number): boolean {
+/**
+ * True when the closing quotes look like the opener of the next text, and the
+ * text holds the shorter run that was meant to close this one.
+ */
+function closerOpensText(image: string, length: number): boolean {
   const body = image.slice(length, -length).trimEnd();
-  return BLOCK_HEADER_LINE.test(body.slice(body.lastIndexOf('\n') + 1));
+  return (
+    OPENS_TEXT_LINE.test(body.slice(body.lastIndexOf('\n') + 1)) &&
+    Array.from(body.matchAll(LINE_QUOTES)).some((match) => match[1]!.length < length)
+  );
 }
 
 function misplacedCloser(source: string, token: IToken): QuoteHint {
   const fence = '"'.repeat(openerAt(source, token.startOffset)!);
   return {
     message:
-      `The text block fence ${fence} only closes where the next block opens one. ` +
+      `The text block fence ${fence} only closes where the next text opens one. ` +
       `Close it with a line that starts with exactly ${fence}.`,
     token,
     certain: false,
