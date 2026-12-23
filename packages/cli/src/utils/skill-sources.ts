@@ -47,14 +47,15 @@ export async function trackSkillSources(
   };
   const read: string[] = [];
   const inlineNames = new Set<string>();
-  const kept = new Set<string>();
+  const kept = new Map<string, string>();
   const from = new Map<string, string>();
   return {
     from,
     hooks: {
       ...copies,
       onSkillSource: (path, name) => {
-        if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.add(path);
+        if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.set(name, path);
+        else kept.delete(name);
         read.push(path);
         from.set(name, path);
         inlineNames.delete(name);
@@ -63,13 +64,14 @@ export async function trackSkillSources(
       onInlineSkill: (name) => {
         inlineNames.add(name);
         from.delete(name);
+        kept.delete(name);
       },
     },
     read,
     inline: () => new Set(inlineNames),
     // The project root exists also when the output directory does not yet.
     warnKept: () => {
-      for (const path of kept) {
+      for (const path of kept.values()) {
         const directory = relative(realpathSync(projectRoot), dirname(path)).replaceAll('\\', '/');
         ConsoleOutput.warning(
           `Kept ${path}: the file it was generated from is gone, so it is now the source of ` +

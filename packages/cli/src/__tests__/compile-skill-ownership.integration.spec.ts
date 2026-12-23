@@ -205,3 +205,40 @@ describe('a build with its own output directory', () => {
     expect(output).toContain(`Delete ${UNIVERSAL} if`);
   });
 });
+
+describe('the hint about a kept copy', () => {
+  async function output(options: Parameters<typeof compile>[0] = {}): Promise<string> {
+    const warn = vi.mocked(console.warn);
+    const log = vi.mocked(console.log);
+    warn.mockClear();
+    log.mockClear();
+    await compile(options);
+    return [...warn.mock.calls, ...log.mock.calls].map((call) => call.join(' ')).join('\n');
+  }
+
+  it('names the directory in the output directory of the build', async () => {
+    await createProject(['claude', 'codex']);
+    await configure('      - claude\n', '      - claude\n      - codex\n');
+    await compile({ build: 'docs' });
+    // A build with its own output records no source, so only an inline skill orphans its copy.
+    await rm(SOURCE, { recursive: true });
+    await project('@skills { alpha: { description: "Alpha skill" content: """Inline.""" } }\n');
+    // Without codex, the build no longer writes the copy.
+    await configure('      - codex\n', '');
+
+    expect(await output({ build: 'docs' })).toContain(`Delete out/${UNIVERSAL} if`);
+  });
+
+  it('does not say to delete the directory of the new SKILL.md after --force', async () => {
+    await createProject(['claude', 'codex']);
+    await compile();
+    await rm(SOURCE, { recursive: true });
+    await project('@skills { alpha: { description: "Alpha skill" content: """Inline.""" } }\n');
+
+    const text = await output({ force: true });
+
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Inline.');
+    expect(text).toContain('delete only the other files');
+    expect(text).not.toContain(`Delete ${UNIVERSAL}`);
+  });
+});

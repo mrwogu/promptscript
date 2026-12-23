@@ -281,9 +281,8 @@ async function findLeftOrphanFiles(
     Object.entries(manifest.files)
       .filter(([path, entry]) => !plannedPaths.has(path) && isInScope(entry, scope))
       .filter(([path]) => directories.some((directory) => path.startsWith(directory)))
-      .map(async ([path]) =>
-        (await hashFileOnDisk(resolve(outputRoot, path))) === undefined ? undefined : path
-      )
+      // Presence only: a file that cannot be read is left too.
+      .map(async ([path]) => ((await isFileOnDisk(resolve(outputRoot, path))) ? path : undefined))
   );
   const found = directories.filter((directory) => left.some((path) => path?.startsWith(directory)));
   found.sort(compareCodeUnits);
@@ -486,6 +485,11 @@ function isUniversalSkillFile(path: string, { directories }: SkillSources): bool
 }
 
 /** Whether a file exists and carries no generation marker. */
+async function isFileOnDisk(path: string): Promise<boolean> {
+  const stat = await lstat(path).catch(() => undefined);
+  return stat?.isFile() === true;
+}
+
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
   return content !== undefined && !isGeneratedByPromptScript(content);
