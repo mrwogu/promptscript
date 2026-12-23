@@ -1,4 +1,4 @@
-import { parse, tokenize } from '@promptscript/parser';
+import { parse, readTokens, tokenize } from '@promptscript/parser';
 
 /** An import with its place in the source. */
 export interface ImportSpan {
@@ -25,8 +25,10 @@ export interface SourceImports {
 const PATH_TOKENS = new Set(['PathReference', 'RelativePath', 'UrlPath', 'SshPath']);
 const USE_LINE = /^(\uFEFF?[ \t]*)(@use (.*))$/gm;
 
+type Token = ReturnType<typeof readTokens>[number];
+
 /** Index of the `)` that closes the list opened at `open`, if it is closed. */
-function closingParen(tokens: readonly { image: string }[], open: number): number | undefined {
+function closingParen(tokens: readonly Token[], open: number): number | undefined {
   let depth = 0;
   for (let index = open; index < tokens.length; index++) {
     const { image } = tokens[index]!;
@@ -36,39 +38,77 @@ function closingParen(tokens: readonly { image: string }[], open: number): numbe
   return undefined;
 }
 
-/** The path and length of the `@use` or `@inherit` that `source` starts with. */
-function readImport(source: string): { path?: string; length: number } {
-  const { tokens } = tokenize(source);
-  const path = tokens[2];
-  if (!path || !PATH_TOKENS.has(path.tokenType.name)) return { length: 0 };
-  let last = 2;
-  if (tokens[3]?.image === '(') {
-    const close = closingParen(tokens, 3);
+/**
+ * The path and end offset of the `@use` or `@inherit` whose `@` is the token at
+ * `at`.
+ */
+function readImport(
+  source: string,
+  tokens: readonly Token[],
+  at: number
+): { path: string; end: number } | undefined {
+  const path = tokens[at + 2];
+  if (!path || !PATH_TOKENS.has(path.tokenType.name)) return undefined;
+  let last = at + 2;
+  if (tokens[last + 1]?.image === '(') {
+    const close = closingParen(tokens, last + 1);
     // An unclosed list takes only the line of the path.
     if (close === undefined) {
-      const newline = source.indexOf('\n');
-      return { path: path.image, length: newline < 0 ? source.length : newline };
+      const newline = source.indexOf('\n', path.startOffset);
+      return { path: path.image, end: newline < 0 ? source.length : newline };
     }
     last = close;
   }
   if (tokens[last + 1]?.image === 'as') last += 2;
   if (tokens[last + 1]?.image === 'into') last += 2;
   const token = tokens[Math.min(last, tokens.length - 1)]!;
-  return { path: path.image, length: token.endOffset! + 1 };
+  return { path: path.image, end: token.endOffset! + 1 };
 }
 
-/** The `@use` lines of a source that does not parse, so that none gets lost. */
+/**
+ * False when the quotes that close a text block are likely the ones that open
+ * the next text, because its own closing quotes are missing.
+ */
+function pairsUp(image: string): boolean {
+  const fence = /^"{4,}(?=[ \t]*\r?\n)/.exec(image)?.[0];
+  const longFence = fence !== undefined && fence.length % 3 !== 0;
+  if (longFence && !image.endsWith(fence)) return false;
+  const quotes = longFence ? fence.length : 3;
+  const body = image.slice(quotes, -quotes).trimEnd();
+  const lastLine = body.slice(body.lastIndexOf('\n') + 1);
+  const code = lastLine.split('#')[0]!.trimEnd();
+  return !code.endsWith('{') && !code.endsWith(':');
+}
+
+/** Offsets of the text blocks, up to the first one whose quotes may not pair up. */
+function textBlocks(source: string): { start: number; end: number }[] {
+  const blocks: { start: number; end: number }[] = [];
+  for (const token of readTokens(source)) {
+    if (token.tokenType.name !== 'TextBlock') continue;
+    if (!pairsUp(token.image)) break;
+    blocks.push({ start: token.startOffset, end: token.endOffset! });
+  }
+  return blocks;
+}
+
+/**
+ * The `@use` lines of a source that does not parse, so that none gets lost.
+ * Lines inside a text block are left out.
+ */
 function lineImports(source: string): UseImport[] {
-  const matches = [...source.matchAll(USE_LINE)];
-  return matches.map((match, index) => {
-    const start = match.index + match[1]!.length;
-    const next = matches[index + 1]?.index ?? source.length;
-    const read = readImport(source.slice(start, next));
+  const blocks = textBlocks(source);
+  const matches = [...source.matchAll(USE_LINE)]
+    .map((match) => ({ match, start: match.index + match[1]!.length }))
+    .filter(({ start }) => !blocks.some((block) => start > block.start && start <= block.end));
+  return matches.map(({ match, start }, index) => {
+    // Lexed line by line, because an unclosed string would swallow later lines.
+    const slice = source.slice(start, matches[index + 1]?.start ?? source.length);
+    const read = readImport(slice, tokenize(slice).tokens, 0);
     const rest = match[3]!.split(/\sas\s/)[0]!.trim();
     return {
-      path: read.path ?? rest,
+      path: read?.path ?? rest,
       start,
-      end: start + (read.path ? read.length : match[2]!.trimEnd().length),
+      end: start + (read?.end ?? match[2]!.trimEnd().length),
       topLevel: true,
     };
   });
@@ -87,34 +127,24 @@ export function readImports(source: string, filename: string): SourceImports {
     replacement.type === 'BlockReplacement' ? replacement.body.entries : []
   );
   const inline = [
-    ...contents.flatMap((content) => ('inlineUses' in content ? (content.inlineUses ?? []) : [])),
+    ...contents.flatMap((content) => ('inlineUses' in content && content.inlineUses) || []),
     ...replaced.flatMap((entry) => (entry.type === 'InlineUseEntry' ? [entry.declaration] : [])),
   ];
   const declarations = [
     ...ast.uses.map((use) => ({ use, topLevel: true })),
     ...inline.map((use) => ({ use, topLevel: false })),
   ].sort((a, b) => a.use.loc.offset! - b.use.loc.offset!);
-  // Each import is read up to the next one, so the file is lexed only once.
-  const uses = declarations.map(({ use, topLevel }, index) => {
-    const start = use.loc.offset!;
-    const read = readImport(
-      source.slice(start, declarations[index + 1]?.use.loc.offset ?? source.length)
-    );
-    return { path: use.path.raw, start, end: start + read.length, topLevel };
-  });
-
-  const inherit = ast.inherit;
-  if (!inherit) return { valid: true, uses };
-  const start = inherit.loc.offset!;
-  const read = readImport(
-    source.slice(
-      start,
-      declarations.find(({ use }) => use.loc.offset! > start)?.use.loc.offset ?? source.length
-    )
-  );
-  return {
-    valid: true,
-    uses,
-    inherit: { path: inherit.path.raw, start, end: start + read.length },
+  const tokens = readTokens(source);
+  const indexes = new Map(tokens.map((token, index) => [token.startOffset, index]));
+  const span = (path: string, start: number): ImportSpan => {
+    // The parser read an import here, so the tokens hold one.
+    const { end } = readImport(source, tokens, indexes.get(start)!)!;
+    return { path, start, end };
   };
+  const uses = declarations.map(({ use, topLevel }) => ({
+    ...span(use.path.raw, use.loc.offset!),
+    topLevel,
+  }));
+  const inherit = ast.inherit && span(ast.inherit.path.raw, ast.inherit.loc.offset!);
+  return { valid: true, uses, ...(inherit ? { inherit } : {}) };
 }

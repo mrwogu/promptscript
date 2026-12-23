@@ -69,6 +69,19 @@ describe('readImports', () => {
     expect(result).toMatchObject({ paths: ['./inline'], valid: true });
   });
 
+  it('reads only the imports among the entries of replaced blocks and values', () => {
+    const result = read([
+      '@meta { id: "a" syntax: "1.7.0" }',
+      '@override skills {',
+      '  a: "b"',
+      '  @use ./inline',
+      '}',
+      '@override skills.a { "c" }',
+    ]);
+
+    expect(result).toMatchObject({ paths: ['./inline'], valid: true });
+  });
+
   it('reads the span of @inherit', () => {
     const source = `${META}\n@inherit ./base(\n  x: "1"\n)\n`;
 
@@ -101,6 +114,48 @@ describe('readImports', () => {
       spans: ['@use ./one', '@use ./two as t'],
       valid: false,
     });
+  });
+
+  it('reads the span of an import as an older syntax is parsed', () => {
+    const use = ['@use ./foo(', `  a: ${Q4}`, `  ${Q3},`, '  b:', `  ${Q4}`, '  (', `  ${Q3}`, ')'];
+
+    const result = read([META, ...use]);
+
+    expect(result).toEqual({ paths: ['./foo'], spans: [use.join('\n')], valid: true });
+  });
+
+  const BROKEN = '@context { a: } }';
+
+  it.each([
+    ['a text block', Q3],
+    ['a long fence', Q4],
+  ])('leaves out a @use line in %s of a source that does not parse', (_name, quotes) => {
+    const text = ['@identity {', `  ${quotes}`, '@use ./text # note', `  ${quotes}`, '}'];
+
+    expect(read([META, ...text, BROKEN, '@use ./real'])).toMatchObject({
+      paths: ['./real'],
+      valid: false,
+    });
+  });
+
+  it.each([
+    ['a block header', ['@context {', `  ${Q3}`]],
+    ['a field with a comment', ['@skills { a: { # c', '  content: # d', `  ${Q3}`]],
+    ['a header on the line of the quotes', [`@context { ${Q3}`]],
+  ])('keeps the @use lines after an unclosed fence that pairs with %s', (_name, next) => {
+    const lines = ['@identity {', `  ${Q3}`, '}', '@use ./real', ...next, 'x', `  ${Q3}`, '}'];
+
+    expect(read(lines).paths).toContain('./real');
+  });
+
+  it('keeps the @use lines after an unclosed long fence', () => {
+    const lines = ['@identity {', `  ${Q4}`, '}', '@use ./real', `x ${Q3}`];
+
+    expect(read(lines)).toMatchObject({ paths: ['./real'], valid: false });
+  });
+
+  it('takes the line of an unclosed list that ends the source', () => {
+    expect(read(['@use ./open('])).toMatchObject({ spans: ['@use ./open('], valid: false });
   });
 
   it('keeps a path that the lexer cannot read', () => {

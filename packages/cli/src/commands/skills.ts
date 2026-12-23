@@ -703,7 +703,8 @@ function findInsertionPoint(entryLines: string[]): number {
 function afterImports(content: string, lineIndex: number): number {
   const { uses, inherit } = readImports(content, 'entry.prs');
   const spans: ImportSpan[] = uses.filter((use) => use.topLevel);
-  if (inherit) spans.unshift(inherit);
+  if (inherit) spans.push(inherit);
+  spans.sort((a, b) => a.start - b.start);
   let index = lineIndex;
   for (const span of spans) {
     if (lineOf(content, span.start) < index) {
