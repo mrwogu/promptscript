@@ -18,4 +18,6 @@ export {
   findTextPart,
   isPositionKey,
   joinedLocation,
+  reshapedLocation,
+  replacedText,
 } from './source-location.js';
