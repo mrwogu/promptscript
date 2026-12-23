@@ -330,3 +330,19 @@ describe('PS033: values written as a text block or a parameter', () => {
     ]);
   });
 });
+
+describe('PS033: empty tool lists', () => {
+  const messagesFor = (fields: Record<string, Value>): string[] =>
+    validate({ reviewer: fields }).map(({ message }) => message);
+
+  it.each<[string, Record<string, Value>]>([
+    ['tools', { tools: [] }],
+    ['targets.claude.tools', { targets: { claude: { tools: [] } } }],
+  ])('rejects an empty %s', (name, fields) => {
+    expect(messagesFor(fields)).toEqual([`Agent "reviewer": ${name} must name its tools`]);
+  });
+
+  it('accepts an empty github list and an empty deny list', () => {
+    expect(messagesFor({ disallowedTools: [], targets: { github: { tools: [] } } })).toEqual([]);
+  });
+});

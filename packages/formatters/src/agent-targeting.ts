@@ -70,14 +70,20 @@ export function mapAgentToolNames(tools: readonly string[], target: string): str
 }
 
 function mapToolValue(value: Value, target: string): Value {
+  const map = toolMapFor(target);
+  if (!map) return value;
+  if (Array.isArray(value)) {
+    const names = value.map((item) => {
+      const name = textField(item);
+      return name === undefined ? item : (map[name] ?? name);
+    });
+    return [...new Set(names)];
+  }
   const text = textField(value);
-  const tools = text === undefined ? value : splitToolList(text);
-  if (!Array.isArray(tools)) return value;
-  if (!tools.every((item) => typeof item === 'string')) return value;
-  const mapped = mapAgentToolNames(tools, target);
+  if (text === undefined) return value;
+  const tools = splitToolList(text);
   // A string stays as written unless a tool in it is renamed.
-  const renamed = mapped.some((tool, index) => tool !== tools[index]);
-  return text === undefined || renamed ? mapped : value;
+  return tools.some((tool) => map[tool]) ? mapAgentToolNames(tools, target) : value;
 }
 
 /**

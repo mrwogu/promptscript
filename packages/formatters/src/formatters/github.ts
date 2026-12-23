@@ -910,7 +910,9 @@ export class GitHubFormatter extends BaseFormatter {
     // Deduplicate (e.g., Grep and Glob both map to 'search')
     const unique = [...new Set(mapped)];
 
-    return unique.length > 0 ? unique : undefined;
+    // An empty list is kept: GitHub Copilot reads `tools: []` as no tools.
+    const isEmptyList = Array.isArray(value) && value.length === 0;
+    return unique.length > 0 || isEmptyList ? unique : undefined;
   }
 
   /**
@@ -987,7 +989,7 @@ export class GitHubFormatter extends BaseFormatter {
     lines.push(`name: ${config.name}`);
     lines.push(`description: ${config.description}`);
 
-    if (config.tools && config.tools.length > 0) {
+    if (config.tools) {
       // Use inline YAML array format as per GitHub Copilot spec
       const toolsArray = config.tools.map((t) => `'${t}'`).join(', ');
       lines.push(`tools: [${toolsArray}]`);

@@ -26,16 +26,19 @@ function isName(name: string | undefined): boolean {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
-/** A list may be empty. A string has to name at least one tool. */
-function namesTools(value: Value): boolean {
-  if (Array.isArray(value)) return value.every((item) => isName(textField(item)));
+/** Whether every item of a list, or a string, names a tool. */
+function namesTools(value: Value, mayBeEmpty: boolean): boolean {
+  if (Array.isArray(value)) {
+    return (mayBeEmpty || value.length > 0) && value.every((item) => isName(textField(item)));
+  }
   const names = splitToolList(textField(value) ?? '');
   return names.length > 0 && names.every(isName);
 }
 
 /**
- * A tool list that names nothing is dropped, which leaves every tool open, so it
- * is reported. Target overrides are checked too.
+ * A tool list that names nothing is left out by most targets, which leaves every
+ * tool open, so it is reported. An empty deny list denies nothing, and GitHub
+ * Copilot reads an empty `tools` list as no tools.
  */
 function reportToolLists(
   agentName: string,
@@ -53,7 +56,8 @@ function reportToolLists(
     if (!isPlainObject(fields)) continue;
     for (const field of TOOL_FIELDS) {
       const value = fields[field];
-      if (value !== undefined && !namesTools(value)) {
+      const mayBeEmpty = field === 'disallowedTools' || prefix === 'targets.github.';
+      if (value !== undefined && !namesTools(value, mayBeEmpty)) {
         report(`Agent "${agentName}": ${prefix}${field} must name its tools`);
       }
     }

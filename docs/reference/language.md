@@ -1164,7 +1164,9 @@ Define specialized AI agents for target platforms with native agent support:
 `tools` and `disallowedTools` may also be one string or text block, with names
 separated by commas or line breaks. A line may start with `- `. A value that
 names no tool, such as `""`, a number or an unbound `{{name}}`, is an error
-(PS033), because a target would leave every tool open.
+(PS033), because a target would leave every tool open. An empty `tools` list is
+an error too, except in `targets.github`, where GitHub Copilot reads it as no
+tools.
 
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /

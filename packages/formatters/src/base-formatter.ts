@@ -1229,7 +1229,7 @@ export abstract class BaseFormatter implements Formatter {
   protected yamlDoubleQuoted(value: string): string {
     return JSON.stringify(value).replaceAll(
       /\p{Cc}/gu,
-      (char) => `\\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
+      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
     );
   }
 

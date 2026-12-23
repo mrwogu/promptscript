@@ -156,3 +156,20 @@ describe('codex fields that are not text', () => {
     });
   });
 });
+
+describe('a tool list that mixes strings and text blocks', () => {
+  const tools = ['Execute', block('Write'), block('Create')];
+
+  it.each(claude)('renames every name for %s', (_, formatter) => {
+    expect(frontmatter(formatter(), { tools, disallowedTools: tools })).toMatchObject({
+      tools: ['Bash', 'Write'],
+      disallowedTools: ['Bash', 'Write'],
+    });
+  });
+});
+
+describe('an empty github tool list', () => {
+  it('is written, so that the agent gets no tool', () => {
+    expect(frontmatter(new GitHubFormatter(), { tools: [] })).toMatchObject({ tools: [] });
+  });
+});
