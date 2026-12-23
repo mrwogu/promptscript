@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { BrowserResolver } from '../resolver.js';
+import { VirtualFileSystem } from '../virtual-fs.js';
 import {
   SYNTAX_FEATURES,
   type Block,
@@ -7,9 +9,8 @@ import {
   type Program,
   type ProvenanceEvent,
   type Value,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { BrowserResolver } from '../resolver.js';
-import { VirtualFileSystem } from '../virtual-fs.js';
 
 describe('BrowserResolver', () => {
   describe('resolve', () => {
@@ -3008,7 +3009,13 @@ plain
         text: {
           type: 'TextContent',
           value: 'Base\n\nExtension',
-          loc,
+          loc: {
+            ...loc,
+            [TEXT_PARTS]: [
+              { text: 'Base', loc },
+              { text: 'Extension', loc },
+            ],
+          },
         },
         properties: {
           existing: 'value',
@@ -3919,5 +3926,38 @@ describe('BrowserResolver replacing a text with !', () => {
     expect(result).toMatchObject({
       ast: { blocks: [{ content: { properties: { a: { value: 5 }, b: 'x' } } }] },
     });
+  });
+});
+
+describe('BrowserResolver mixed extension without a text', () => {
+  const loc = { file: 'test.prs', line: 1, column: 1 };
+  const original = {
+    type: 'MixedContent',
+    text: { type: 'TextContent', value: 'original', loc },
+    properties: {},
+    loc,
+  };
+  const added = { type: 'MixedContent', properties: { added: 'yes' }, loc };
+
+  it.each(['identity', 'config.mixed'])('keeps the text of %s', (path) => {
+    const content =
+      path === 'identity'
+        ? original
+        : { type: 'ObjectContent', properties: { mixed: original }, loc };
+    const ast = {
+      type: 'Program',
+      blocks: [{ type: 'Block', name: path.split('.')[0], content, loc }],
+      uses: [],
+      extends: [{ type: 'ExtendBlock', targetPath: path, content: added, loc }],
+      loc,
+    } as unknown as Program;
+    const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
+
+    const result = (
+      resolver as unknown as { applyExtends(program: Program): Program }
+    ).applyExtends(ast);
+
+    expect(JSON.stringify(result)).toContain('"value":"original"');
+    expect(JSON.stringify(result)).toContain('"added":"yes"');
   });
 });
