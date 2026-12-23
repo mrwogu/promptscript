@@ -509,6 +509,36 @@ describe('validateCommand --fix', () => {
     expect(console.log).toHaveBeenCalledWith('No syntax version fixes needed.');
   });
 
+  it('should skip a file with a non-semver syntax version and keep fixing other files', async () => {
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    writeFileSync(join(tmpDir, '.promptscript', 'env.prs'), '@meta { id: "e" syntax: "${V}" }\n');
+    writeFileSync(
+      join(tmpDir, '.promptscript', 'project.prs'),
+      `@meta {
+  id: "test"
+  syntax: "1.0.0"
+}
+
+@agents {
+  helper: {
+    description: "A helper"
+    content: "You are a helper."
+  }
+}
+`
+    );
+
+    await validateCommand({ fix: true });
+
+    expect(readFileSync(join(tmpDir, '.promptscript', 'env.prs'), 'utf-8')).toBe(
+      '@meta { id: "e" syntax: "${V}" }\n'
+    );
+    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toContain(
+      'syntax: "1.1.0"'
+    );
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+  });
+
   it('should reject an invalid lockfile before fixing files', async () => {
     writeFileSync(join(tmpDir, 'promptscript.lock'), 'version: 1');
 
