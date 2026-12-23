@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Resolver, type ResolvedAST } from '../resolver.js';
-import { interpolateSkillContent } from '../skills.js';
+import { interpolateSkillContent, resolveNativeSkills } from '../skills.js';
 
 const directories: string[] = [];
 
@@ -198,5 +198,71 @@ describe('a skill argument which a parent takes from its parameters', () => {
     await expect(resolveChild('', 'lang: string = "rs"', '@inherit ./b', required)).rejects.toThrow(
       "Missing required skill parameter: language of skill 'review'"
     );
+  });
+});
+
+describe('a template inside a skill argument', () => {
+  it('should be reported when nothing fills it', async () => {
+    await expect(
+      resolveSkill('@skills { review: { params: { language: [1, { n: {{nope}} }] } } }')
+    ).rejects.toThrow('Nothing fills {{nope}}');
+  });
+});
+
+describe('a SKILL.md which fails to load', () => {
+  it.each([new Error('boom'), 'boom'])('should be reported with its skill: %s', async (failure) => {
+    const root = mkdtempSync(join(tmpdir(), 'promptscript-broken-skill-'));
+    directories.push(root);
+    const skill = join(root, '@skills', 'review');
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: review\ndescription: d\n---\nbody\n');
+    const loc = { file: join(root, 'p.prs'), line: 1, column: 1 };
+    const ast = {
+      type: 'Program' as const,
+      blocks: [
+        {
+          type: 'Block' as const,
+          name: 'skills',
+          content: { type: 'ObjectContent' as const, properties: { review: {} }, loc },
+          loc,
+        },
+      ],
+      uses: [],
+      extends: [],
+      loc,
+    };
+
+    await expect(
+      resolveNativeSkills(ast, root, loc.file, undefined, {
+        isGeneratedCopy: () => {
+          throw failure;
+        },
+      })
+    ).rejects.toThrow("Failed to load skill 'review'");
+  });
+});
+
+describe('a SKILL.md which cannot be read', () => {
+  it('should be skipped', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'promptscript-directory-skill-'));
+    directories.push(root);
+    mkdirSync(join(root, '@skills', 'review', 'SKILL.md'), { recursive: true });
+    const loc = { file: join(root, 'p.prs'), line: 1, column: 1 };
+    const ast = {
+      type: 'Program' as const,
+      blocks: [
+        {
+          type: 'Block' as const,
+          name: 'skills',
+          content: { type: 'ObjectContent' as const, properties: { review: {} }, loc },
+          loc,
+        },
+      ],
+      uses: [],
+      extends: [],
+      loc,
+    };
+
+    await expect(resolveNativeSkills(ast, root, loc.file)).resolves.toBe(ast);
   });
 });

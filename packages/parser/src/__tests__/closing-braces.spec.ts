@@ -65,3 +65,9 @@ describe('braces written without a space', () => {
     expect(names('{ a: { b: 1 }}').slice(-2)).toEqual(['RBrace', 'RBrace']);
   });
 });
+
+describe('closing braces with nothing open', () => {
+  it('should be reported', () => {
+    expect(parse('}}').errors).not.toEqual([]);
+  });
+});
