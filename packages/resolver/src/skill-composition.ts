@@ -24,6 +24,7 @@ import {
   reconcileBlockBody,
   ResolveError,
 } from '@promptscript/core';
+import { findTemplate } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -295,6 +296,28 @@ function bindSubSkillParams(
 }
 
 /**
+ * A composed file is not read again after its `@use` arguments are bound, so a
+ * `{{template}}` which a skill argument still holds stays in the skill text.
+ */
+function rejectUnfilledTemplates(ast: Program): void {
+  const content = ast.blocks.find((block) => block.name === 'skills')?.content;
+  if (content?.type !== 'ObjectContent') return;
+
+  for (const skill of Object.values(content.properties)) {
+    if (!isSkillObject(skill)) continue;
+    const obj = skill as Record<string, Value>;
+    const template = findTemplate([obj, obj['params'] ?? null]);
+    const text = extractTextValue(obj['content']);
+    if (template && text?.includes(`{{${template.name}}}`)) {
+      throw new ResolveError(
+        `Nothing fills {{${template.name}}} in a composed skill.`,
+        template.loc
+      );
+    }
+  }
+}
+
+/**
  * Resolve a single inline @use declaration to a phase.
  */
 async function resolveInlineUse(
@@ -359,6 +382,7 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  rejectUnfilledTemplates(subAst);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);

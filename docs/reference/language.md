@@ -178,7 +178,12 @@ A type name is not an argument. In the `params` of a skill in `@skills`,
 `SKILL.md` applies. Write `language: "go"` to pass a value.
 
 A required skill parameter which gets no value is an error which names the skill
-and the parameter. A `{{name}}` in the `params` of a skill takes the value of the
+and the parameter. Give the value in `@skills` or with `@extend`, or add a
+`default` in `SKILL.md`. `required: false` is not read. This also applies to an
+imported or composed `SKILL.md`, including one from a third party, and to a skill
+with its own `content`. To keep that content, remove or rename the `SKILL.md`.
+A composed file gets its values from itself and from the arguments of its
+`@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
 
 ## Syntax Versions

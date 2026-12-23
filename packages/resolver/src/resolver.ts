@@ -466,6 +466,25 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
 }
 
 /**
+ * What a later step can still give to the skills of a file. Only the entry file
+ * has every skill argument: a parent or an import can take one from its
+ * parameters, or get it from the file which uses it. A composed file has no such
+ * file, only its parameters are still to be bound. After an error the arguments
+ * may be incomplete, so that error is the only one to report.
+ */
+function deferral(
+  isEntry: boolean,
+  composition: CompositionResolutionContext | undefined,
+  errors: readonly ResolveError[]
+): { deferParams: boolean; deferTemplates: boolean } {
+  const failed = errors.length > 0;
+  return {
+    deferParams: failed || (!isEntry && !composition),
+    deferTemplates: failed || !isEntry,
+  };
+}
+
+/**
  * Resolver for PromptScript files with inheritance and import support.
  *
  * Handles:
@@ -802,16 +821,12 @@ export class Resolver {
         ? discoveryOptions
         : { ...discoveryOptions, discoverUndeclared: false };
 
-    // Only the entry file has every skill argument. A parent or an import can
-    // take one from its parameters, or get it from the file which uses it.
-    // After an error the arguments may be incomplete, so report that error only.
-    const deferParams = !isEntry || compositionContext !== undefined || errors.length > 0;
     ast = await resolveNativeSkills(
       ast,
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      { ...skillDiscoveryOptions, deferParams }
+      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
     );
 
     // Auto-discover command files from local and universal directories

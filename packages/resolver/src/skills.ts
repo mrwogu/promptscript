@@ -1123,8 +1123,10 @@ export function interpolateSkillContent(
       bound.set(param.name, param.defaultValue);
     } else if (!param.optional) {
       const owner = skill ? ` of skill '${skill}'` : '';
+      const extension = `@extend skills.${skill ?? '<name>'} { ${param.name}: "..." }`;
       throw new ResolveError(
-        `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills.`,
+        `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills ` +
+          `or with ${extension}, or add a default in SKILL.md (required: false is not read).`,
         param.loc
       );
     }
@@ -1157,8 +1159,12 @@ export interface SkillInterpolation {
   deferred?: boolean;
 }
 
-/** The first `{{template}}` in a value which nothing has filled. */
-function findTemplate(value: Value): TemplateExpression | undefined {
+/**
+ * The first `{{template}}` in a value which nothing has filled.
+ *
+ * @internal
+ */
+export function findTemplate(value: Value): TemplateExpression | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   if ('loc' in value && 'type' in value && value.type === 'TemplateExpression') {
     return value as unknown as TemplateExpression;
@@ -1896,6 +1902,8 @@ export interface NativeSkillOptions {
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
   /** A file which uses this one can still give skill arguments. */
   deferParams?: boolean;
+  /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
+  deferTemplates?: boolean;
 }
 
 /**
@@ -2252,8 +2260,8 @@ export async function resolveNativeSkills(
 
         // A file which uses this one can still give a missing value, so keep
         // only the place of the body. The final file reads SKILL.md again.
-        const deferred = options?.deferParams === true;
-        const waits = deferred && lacksArgument(parsed.params, skillArgs);
+        const waits = options?.deferParams === true && lacksArgument(parsed.params, skillArgs);
+        const deferred = options?.deferTemplates === true;
         const fill = (text: string): string => {
           if (waits) return '';
           if (!parsed.params) return text;
