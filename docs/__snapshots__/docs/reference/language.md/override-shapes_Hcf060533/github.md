@@ -6,6 +6,8 @@ New identity
 
 ## code-standards
 
+Required engineering rules.
+
 ### testing
 
 - Use Vitest
@@ -13,6 +15,10 @@ New identity
 ### items
 
 - Document failures
+
+## configuration-files
+
+- Retries: 3
 
 ## donts
 

@@ -11,9 +11,9 @@ const META = '@meta { id: "t" syntax: "1.6.0" }';
 const files = (type: string): Record<string, string> => ({
   'base.prs': `@meta { id: "base" syntax: "1.6.0" params: { team: string } }
 @identity { """You help.""" }
-@context { service: { type: "${type}" owner: "{{team}}" } }
+@context { service: { type: "${type}" owner: "{{team}}" note: """Noted.""" } }
 @standards {
-  code: { type: "${type}" naming: "kebab" }
+  code: { type: "${type}" naming: """kebab""" }
   testing: [{ type: "${type}" tool: "vitest" }]
   git: { type: "${type}" format: "Conventional" }
   documentation: { type: "${type}" inline: true }
