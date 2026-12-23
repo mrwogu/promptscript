@@ -13,6 +13,7 @@ import { interpolateContent } from '@promptscript/core';
 import { interpolateText } from '@promptscript/core';
 import { isTemplateExpression } from '@promptscript/core';
 import { Lockfile } from '@promptscript/core';
+import { LockfileDependency } from '@promptscript/core';
 import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
@@ -21,7 +22,7 @@ import type { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
-import type { RegistriesConfig } from '@promptscript/core';
+import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
@@ -206,6 +207,9 @@ export function filterSkillsBlock(program: Program, options: SkillFilterOptions)
 // @internal
 export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): string | undefined;
 
+// @public
+export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
+
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
 
@@ -338,6 +342,9 @@ export function hashContent(content: Buffer): string;
 export function hashVendorRepository(directory: string): Promise<string>;
 
 // @public
+export function hasLockfileCredentials(lockfile: Lockfile): boolean;
+
+// @public
 export class HttpRegistry implements Registry {
     constructor(options: HttpRegistryOptions);
     clearCache(): void;
@@ -413,6 +420,19 @@ export interface LoaderOptions {
 
 // @public (undocumented)
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
+
+// @public
+export type LockConflictHandler = (message: string) => void;
+
+// @public
+export interface LockLookupOptions {
+    gitUrl?: boolean;
+    onConflict?: LockConflictHandler;
+    path?: string;
+}
+
+// @public
+export function lockRepositoryUrl(url: string): string;
 
 // @internal
 export function makeBlock(name: string, content: ObjectContent | TextContent, file?: string): Block;
@@ -556,6 +576,9 @@ export interface RemoteValidationOptions {
 }
 
 // @public
+export function repositoryKey(url: string): string;
+
+// @public
 export interface ReservedParamsResult {
     exclude?: string[];
     excludes?: string[];
@@ -643,6 +666,12 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
+// @public
+export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
+
+// @public
+export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[];
+
 // @internal
 export interface SkillFilterOptions {
     excludes?: string[];
@@ -709,6 +738,9 @@ export interface SkillValidationResult {
 
 // @public
 export type SkillValidationSeverity = 'error' | 'warning';
+
+// @public
+export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
 
 export { TemplateContext }
 

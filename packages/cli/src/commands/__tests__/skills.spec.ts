@@ -160,8 +160,11 @@ vi.mock('../../output/console.js', () => ({
 
 vi.mock('../../config/loader.js', () => ({
   loadConfig: mockLoadConfig,
+  // The project config, unless a test adds a user config
+  loadEffectiveConfig: (): unknown => mockUserConfig() ?? mockLoadConfig(),
   findConfigFile: mockFindConfigFile,
 }));
+const mockUserConfig = vi.hoisted(() => vi.fn());
 
 vi.mock('../lock.js', () => ({
   LOCKFILE_PATH: 'promptscript.lock',
@@ -200,8 +203,7 @@ vi.mock('yaml', () => ({
 }));
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
-  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
-  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  ...(await import('./lock-resolver-exports.js')).lockExports(await importOriginal()),
   validateRemoteAccess: mockValidateRemoteAccess,
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,
@@ -1793,15 +1795,26 @@ describe('skillsRemoveCommand', () => {
     expect(mockWriteFile.mock.calls[0]?.[1]).toBe('@use ./keep\n@use ./last\n');
   });
 
-  it('should keep an import that shares the line with the removed one', async () => {
+  it.each([
+    [
+      'keep the byte order mark when it removes the first line',
+      '\uFEFF@use github.com/org/repo/skills/foo\n@use ./keep\n',
+      '\uFEFF@use ./keep\n',
+    ],
+    [
+      'keep an import that shares the line with the removed one',
+      '@use github.com/org/repo/skills/foo @use ./keep\n',
+      ' @use ./keep\n',
+    ],
+  ])('should %s', async (_name, content, expected) => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
     mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
-    mockReadFile.mockResolvedValue('@use github.com/org/repo/skills/foo @use ./keep\n');
+    mockReadFile.mockResolvedValue(content);
 
     await skillsRemoveCommand('foo', {});
 
-    expect(mockWriteFile.mock.calls[0]?.[1]).toBe(' @use ./keep\n');
+    expect(mockWriteFile.mock.calls[0]?.[1]).toBe(expected);
   });
 
   it('should ignore use-like text inside triple-quoted content', async () => {
@@ -4563,6 +4576,13 @@ describe('skillsAddCommand local sources', () => {
     expect(findPrsWrite('project.prs')).toBe(`@use ./u0\r\n${NEW}\r\n@skills {\r\n${block}`);
   });
 
+  it.each([
+    ['blocks only', '@identity {\n}\n', `${NEW}\n@identity {\n}\n`],
+    ['an import', '@use ./u0\n', `@use ./u0\n${NEW}\n`],
+  ])('keeps a byte order mark first in a file with %s', async (_name, content, expected) => {
+    await expect(addTo(`\uFEFF${content}`)).resolves.toBe(`\uFEFF${expected}`);
+  });
+
   async function addTo(content: string): Promise<string | undefined> {
     const skillDir = resolve('vendor/my-skill');
     arrangeLocalSkillSource(skillDir, resolve('.promptscript/project.prs'), content);
@@ -5012,5 +5032,119 @@ describe('skillsAddCommand local sources', () => {
       expect.stringContaining('changed during skills add')
     );
     expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('skills with a lockfile and registry credentials', () => {
+  const repository = 'https://github.com/org/repo';
+  const mirror = 'https://bot:pwsecret@mirror.example/org/repo';
+  const skill = 'github.com/org/repo/SKILL.md';
+  const pin = { version: 'latest', commit: 'a'.repeat(40), integrity: 'sha256-old' };
+  const newCommit = 'c'.repeat(40);
+
+  interface Written {
+    dependencies: Record<string, { commit: string; gitUrl?: string; skills?: string[] }>;
+  }
+
+  const written = (): Written => {
+    const call = mockWriteFile.mock.calls.find((entry) =>
+      String(entry[0]).includes('promptscript.lock')
+    )!;
+    return JSON.parse(call[1] as string) as Written;
+  };
+
+  const project = (dependencies: Record<string, unknown>): void => {
+    mockExistsSync.mockImplementation(
+      (path: string) => path.includes('entry.prs') || path === 'promptscript.lock'
+    );
+    mockReadFile.mockImplementation(async (path: string) =>
+      String(path).includes('promptscript.lock')
+        ? JSON.stringify({ version: 1, dependencies })
+        : SAMPLE_PRS
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.exitCode = undefined;
+    mockWriteFile.mockReset();
+    mockWriteFile.mockResolvedValue(undefined);
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({
+      targets: [],
+      registries: { '@x': { url: repository, fallbackUrl: mirror } },
+    });
+    mockResolveRemoteDependency.mockResolvedValue({
+      version: 'latest',
+      commit: newCommit,
+      integrity: 'sha256-pending',
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  it('adds to the entry of an old lockfile and does not keep its old pin', async () => {
+    project({ 'https://bot:pwsecret@github.com/org/repo': pin });
+
+    await skillsAddCommand(skill, { file: 'entry.prs' });
+
+    const lock = written();
+    expect(Object.keys(lock.dependencies)).toHaveLength(2);
+    expect(lock.dependencies).toHaveProperty([skill]);
+    expect(lock.dependencies[repository]).toMatchObject({ commit: newCommit, skills: [skill] });
+  });
+
+  it.each([
+    ['add', () => skillsAddCommand('github.com/org/repo/other/SKILL.md', { file: 'entry.prs' })],
+    ['update', () => skillsUpdateCommand(undefined, {})],
+  ])('takes the fallback URL of the config for %s', async (_name, command) => {
+    project({
+      [skill]: { ...pin, source: 'md' },
+      [repository]: {
+        ...pin,
+        source: 'md',
+        skills: [skill],
+        gitUrl: 'https://mirror.example/org/repo',
+      },
+    });
+
+    await command();
+
+    expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(mirror);
+    expect(mockCreateGitRegistry).toHaveBeenCalledWith({ url: mirror });
+    expect(written().dependencies[repository]?.gitUrl).toBe('https://mirror.example/org/repo');
+  });
+
+  it('takes a fallback URL that only the user config has', async () => {
+    mockLoadConfig.mockResolvedValue({ targets: [] });
+    mockUserConfig.mockReturnValueOnce(
+      Promise.resolve({ targets: [], registry: { git: { url: repository, fallbackUrl: mirror } } })
+    );
+    project({
+      [skill]: { ...pin, source: 'md' },
+      [repository]: {
+        ...pin,
+        source: 'md',
+        skills: [skill],
+        gitUrl: 'https://mirror.example/org/repo',
+      },
+    });
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(mirror);
+  });
+
+  it('keeps the stored fallback URL in a project without a config', async () => {
+    mockFindConfigFile.mockReturnValue(null);
+    project({
+      [skill]: { ...pin, source: 'md' },
+      [repository]: { ...pin, source: 'md', skills: [skill], gitUrl: 'https://mirror.example/r' },
+    });
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(
+      'https://mirror.example/r'
+    );
   });
 });

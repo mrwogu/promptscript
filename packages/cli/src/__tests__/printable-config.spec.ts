@@ -23,4 +23,10 @@ describe('printableLockfile', () => {
     expect(printed).not.toContain('pwsecret');
     expect(printed).toContain('host.example');
   });
+
+  it('shows no user of the scp form but git', () => {
+    expect(printableLockfile({ 'deploy@host.example:org/skills': 1 })).toEqual({
+      'ssh://host.example/org/skills': 1,
+    });
+  });
 });

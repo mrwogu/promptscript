@@ -9,6 +9,7 @@ import {
   isValidLockfile,
   type Lockfile,
 } from '@promptscript/core';
+import { openLockfile } from '../utils/lock-credentials.js';
 import type { CheckOptions } from '../types.js';
 import { findConfigFile, loadEffectiveConfig, CONFIG_FILES } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose } from '../output/console.js';
@@ -388,7 +389,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
           if (!isValidLockfile(parsed)) {
             throw new Error(`Invalid lockfile: ${lockfilePath}`);
           }
-          lockfile = parsed;
+          lockfile = openLockfile(parsed, config);
           results.push({
             name: 'Lockfile',
             status: 'ok',

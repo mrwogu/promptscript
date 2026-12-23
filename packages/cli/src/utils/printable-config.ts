@@ -1,4 +1,4 @@
-import { redactUrl, redactRepoUrl } from '@promptscript/resolver';
+import { redactUrl, redactRepoUrl, lockRepositoryUrl } from '@promptscript/resolver';
 
 function hideSecret(key: string, value: unknown): unknown {
   return (key === 'token' || key === 'password') && typeof value === 'string' ? '***' : value;
@@ -29,7 +29,8 @@ export function printableConfig(config: unknown): string {
 /** Keeps only the user name `git` of an SSH URL, as any other can be a token. */
 function redactPart(part: string): string {
   const git = /^ssh:\/\/git@/i.exec(part)?.[0];
-  if (!git) return redactRepoUrl(part);
+  // The preview shows no user that the written lockfile does not store.
+  if (!git) return redactRepoUrl(lockRepositoryUrl(part));
   return git + redactRepoUrl(`ssh://${part.slice(git.length)}`).slice('ssh://'.length);
 }
 
