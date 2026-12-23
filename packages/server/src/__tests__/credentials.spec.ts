@@ -1,61 +1,67 @@
 import { configTextHoldsCredential, holdsCredential } from '../credentials.js';
 
+/** Each row is a case name and a config text, split at ` :: `. */
+function cases(rows: string[]): string[][] {
+  return rows.map((row) => row.split(' :: '));
+}
+
 describe('configTextHoldsCredential', () => {
-  it.each([
-    ['a git token', 'registry: { git: { url: https://h.example/r, auth: { token: dummy } } }'],
-    ['an HTTP token', 'registry:\n  auth:\n    type: bearer\n    token: dummy'],
-    ['a numeric token', 'registry: { auth: { token: 12345 } }'],
-    ['a literal default', 'registry: { auth: { token: "${TOKEN:-dummy}" } }'],
-    ['a password in a URL', 'registry: { url: "https://bot:dummy@h.example/r" }'],
-    ['a user name alone in a URL', 'registries: { "@x": "https://dummy@h.example/o/r" }'],
-    ['a user name with an empty password', 'registry: { url: "https://dummy:@h.example/r" }'],
-    ['a password after a variable user', 'registry: { url: "https://${U}:dummy@h.example/r" }'],
-    ['an SSH password', 'registry: { git: { url: "ssh://git:dummy@h.example/r" } }'],
-    ['a password without a scheme', 'registries: { "@x": "bot:dummy@gitlab/org/r" }'],
-    ['a token without a scheme', 'registries: { "@x": dummy@github.com/org/r }'],
-    ['a fallback URL', 'registries: { "@x": { url: a, fallbackUrl: "https://u:dummy@h/r" } }'],
-    ['a URL in another key', 'eval: { providers: { a: { baseUrl: "https://u:dummy@h/v1" } } }'],
-    ['a URL inside a text', 'output: { header: "see https://u:dummy@h.example/x" }'],
-    ['a URL in a list', 'input: { include: ["https://u:dummy@h.example/x"] }'],
-    ['a URL as a key', '"https://u:dummy@h.example/x": 1'],
-    ['an alias of a token', 'a: &a { token: dummy }\nregistry: { auth: *a }'],
-    ['broken YAML with a token', 'registry:\n  auth:\n    "token": dummy\n  - x'],
-    ['broken YAML with a URL', "url: 'bot:dummy@h.example/o/r'\n\t- ["],
-    ['a duplicate key beside a token', 'a: 1\na: 2\nauth: { token: dummy }'],
-    ['a commented-out token', 'registry:\n  auth:\n    # token: dummy\n    tokenEnvVar: T'],
-    ['a token in a trailing comment', 'a: 1 # token: "dummy"'],
-    ['a commented-out flow map', '# auth: { type: bearer, token: dummy }'],
-    ['a commented-out token after CRLF', '# token: dummy\r\na: 1'],
-    ['a commented-out URL', '# url: "https://u:dummy@h.example/r"\na: 1'],
-    ['a commented-out URL without a scheme', "# '@x': bot:dummy@gitlab/org/r"],
-  ])('finds %s', (_name, text) => {
+  it.each(
+    cases([
+      'a git token :: registry: { git: { url: https://h.example/r, auth: { token: dummy } } }',
+      'an HTTP token :: registry:\n  auth:\n    type: bearer\n    token: dummy',
+      'a numeric token :: registry: { auth: { token: 12345 } }',
+      'a literal default :: registry: { auth: { token: "${TOKEN:-dummy}" } }',
+      'a password in a URL :: registry: { url: "https://bot:dummy@h.example/r" }',
+      'a user name alone in a URL :: registries: { "@x": "https://dummy@h.example/o/r" }',
+      'a user name with an empty password :: registry: { url: "https://dummy:@h.example/r" }',
+      'a password after a variable user :: registry: { url: "https://${U}:dummy@h.example/r" }',
+      'an SSH password :: registry: { git: { url: "ssh://git:dummy@h.example/r" } }',
+      'a password without a scheme :: registries: { "@x": "bot:dummy@gitlab/org/r" }',
+      'a token without a scheme :: registries: { "@x": dummy@github.com/org/r }',
+      'a fallback URL :: registries: { "@x": { url: a, fallbackUrl: "https://u:dummy@h/r" } }',
+      'a URL in another key :: eval: { providers: { a: { baseUrl: "https://u:dummy@h/v1" } } }',
+      'a URL inside a text :: output: { header: "see https://u:dummy@h.example/x" }',
+      'a URL in a list :: input: { include: ["https://u:dummy@h.example/x"] }',
+      'a URL as a key :: "https://u:dummy@h.example/x": 1',
+      'an alias of a token :: a: &a { token: dummy }\nregistry: { auth: *a }',
+      'broken YAML with a token :: registry:\n  auth:\n    "token": dummy\n  - x',
+      "broken YAML with a URL :: url: 'bot:dummy@h.example/o/r'\n\t- [",
+      'a duplicate key beside a token :: a: 1\na: 2\nauth: { token: dummy }',
+      'a commented-out token :: registry:\n  auth:\n    # token: dummy\n    tokenEnvVar: T',
+      'a token in a trailing comment :: a: 1 # token: "dummy"',
+      'a commented-out flow map :: # auth: { type: bearer, token: dummy }',
+      'a commented-out token after CRLF :: # token: dummy\r\na: 1',
+      'a commented-out URL :: # url: "https://u:dummy@h.example/r"\na: 1',
+      "a commented-out URL without a scheme :: # '@x': bot:dummy@gitlab/org/r",
+    ])
+  )('finds %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(true);
   });
 
-  it.each([
-    ['tokenEnvVar', 'registry: { auth: { type: bearer, tokenEnvVar: TOKEN } }'],
-    ['a placeholder token', 'registry: { auth: { token: ${TOKEN} } }'],
-    ['an empty token', 'registry: { auth: { token: "" } }'],
-    ['a null token', 'registry: { auth: { token: } }'],
-    ['a placeholder password', 'registry: { url: "https://x-token:${TOKEN}@h.example/r" }'],
-    ['a placeholder user', 'registry: { url: "https://${TOKEN}@h.example/r" }'],
-    ['an scp address', 'registry: { git: { url: "git@github.com:org/sub/r.git" } }'],
-    ['an SSH user', 'registry: { git: { url: "ssh://git@h.example/org/r" } }'],
-    ['a git user without a scheme', 'registries: { "@x": git@h.example/org/r }'],
-    ['plain URLs and an e-mail', 'a: https://h.example/@x\nb: ask a@h.example\nc: "@scope/pkg"'],
-    ['a value that holds itself', 'a: &a [*a]'],
-    ['broken YAML without a credential', 'registries: { "@x": github.com/o/r }\n  tokenEnvVar: [a'],
-    ['an empty file', ''],
-    ['a sentence with the word token', '# Token: see the docs\n# the token is read from CI'],
-    ['a comment about tokenEnvVar', '# tokenEnvVar: GITHUB_TOKEN\n# GITHUB_TOKEN: set in CI'],
-    ['a commented placeholder token', '# token: ${VAR}\n# token: "${VAR}"'],
-    [
-      'a commented empty or stand-in token',
-      '# token:\n# token: ""\n# token: <token>\n# token: ***',
-    ],
-    ['commented addresses', '# git@github.com:org/r.git\n# https://h.example/r a@h.example'],
-    ['a number sign inside a value', 'a: https://h.example/r#token'],
-  ])('accepts %s', (_name, text) => {
+  it.each(
+    cases([
+      'tokenEnvVar :: registry: { auth: { type: bearer, tokenEnvVar: TOKEN } }',
+      'a placeholder token :: registry: { auth: { token: ${TOKEN} } }',
+      'an empty token :: registry: { auth: { token: "" } }',
+      'a null token :: registry: { auth: { token: } }',
+      'a placeholder password :: registry: { url: "https://x-token:${TOKEN}@h.example/r" }',
+      'a placeholder user :: registry: { url: "https://${TOKEN}@h.example/r" }',
+      'an scp address :: registry: { git: { url: "git@github.com:org/sub/r.git" } }',
+      'an SSH user :: registry: { git: { url: "ssh://git@h.example/org/r" } }',
+      'a git user without a scheme :: registries: { "@x": git@h.example/org/r }',
+      'plain URLs and an e-mail :: a: https://h.example/@x\nb: ask a@h.example\nc: "@scope/pkg"',
+      'a value that holds itself :: a: &a [*a]',
+      'broken YAML without a credential :: registries: { "@x": github.com/o/r }\n  tokenEnvVar: [a',
+      'an empty file :: ',
+      'a sentence with the word token :: # Token: see the docs\n# the token is read from CI',
+      'a comment about tokenEnvVar :: # tokenEnvVar: GITHUB_TOKEN\n# GITHUB_TOKEN: set in CI',
+      'a commented placeholder token :: # token: ${VAR}\n# token: "${VAR}"',
+      'a commented empty or stand-in token :: # token:\n# token: ""\n# token: <token>\n# token: ***',
+      'commented addresses :: # git@github.com:org/r.git\n# https://h.example/r a@h.example',
+      'a number sign inside a value :: a: https://h.example/r#token',
+    ])
+  )('accepts %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(false);
   });
 });
