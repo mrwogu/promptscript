@@ -16,10 +16,26 @@ import {
   toLegacyProgram,
   valueNodeToValue,
 } from '@promptscript/core';
+import { applyAgentTargeting } from './agent-targeting.js';
+import {
+  createFenceTracker,
+  indentOf,
+  indentWidth,
+  isListLine,
+  removeCodeColumns,
+  trimOutsideCodeFences,
+  trimText,
+} from './code-fences.js';
+import { escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
-import { resolveSourceSectionTitle } from './section-title-resolver.js';
+import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
+
+/** Link and diagram example used when `@standards` declares none. */
+export const CONVENTIONAL_COMMITS_URL = 'https://www.conventionalcommits.org/';
+export const DEFAULT_DIAGRAM_EXAMPLE =
+  '```mermaid\nflowchart LR\n  A[Input] --> B[Process] --> C[Output]\n```';
 
 /**
  * Abstract base formatter with common helper methods.
@@ -84,6 +100,43 @@ export abstract class BaseFormatter implements Formatter {
     };
   }
 
+  /** Blocks whose values are data, where a text block means the same as a string. */
+  private static readonly DATA_BLOCKS: ReadonlySet<string> = new Set([
+    'context',
+    'knowledge',
+    'restrictions',
+    'standards',
+  ]);
+
+  /**
+   * Replace text block values (`key: """..."""`) in data blocks with their
+   * text, so no section ever prints the AST node. Blocks such as `@shortcuts`
+   * are left alone, because there a text block can mean a command. The parser
+   * already removed the common indentation, so what is left has a meaning.
+   */
+  protected resolveTextValues(ast: Program): Program {
+    const blocks = ast.blocks.map((block): Block => {
+      const { content } = block;
+      if (!BaseFormatter.DATA_BLOCKS.has(block.name)) return block;
+      if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
+      const properties = this.plainValue(content.properties) as Record<string, Value>;
+      const listItems = content.listItems?.map((item) => this.plainValue(item));
+      return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
+    });
+    return { ...ast, blocks };
+  }
+
+  private plainValue(value: Value): Value {
+    if (Array.isArray(value)) return value.map((item) => this.plainValue(item));
+    if (value === null || typeof value !== 'object') return value;
+    if (value.type === 'TextContent' && typeof value.value === 'string') {
+      return value.value.trim();
+    }
+    if (value.type === 'TypeExpression' || value.type === 'TemplateExpression') return value;
+    const entries = Object.entries(value as Record<string, Value>);
+    return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item)]));
+  }
+
   /**
    * Get the output path, respecting options override.
    */
@@ -104,12 +157,87 @@ export abstract class BaseFormatter implements Formatter {
   protected extractText(content: BlockContent): string {
     switch (content.type) {
       case 'TextContent':
-        return content.value.trim();
+        return trimText(content.value);
       case 'MixedContent':
-        return content.text?.value.trim() ?? '';
+        return trimText(content.text?.value ?? '');
       default:
         return '';
     }
+  }
+
+  /**
+   * Free-form `@standards` text, from the legacy text form or written next to
+   * keys, ready to embed under a section heading.
+   */
+  protected standardsText(ast: Program, headingLevel = 3): string {
+    const standards = this.findBlock(ast, 'standards');
+    if (!standards) return '';
+    const text = this.extractText(standards.content);
+    const shifted = this.shiftHeadingsToMinLevel(text, headingLevel);
+    return trimText(this.normalizeMarkdownForPrettier(shifted));
+  }
+
+  /**
+   * Keys and list entries of `@knowledge`, which its free text does not hold.
+   * They get a Knowledge title, unless the text above already opened one that
+   * the source declared.
+   */
+  protected knowledgeFields(
+    ast: Program,
+    textSection: string | null
+  ): { title?: string; items: string[] } | null {
+    const knowledge = this.findBlock(ast, 'knowledge');
+    if (!knowledge) return null;
+    const { content } = knowledge;
+    const listItems =
+      content.type === 'ObjectContent' || content.type === 'MixedContent'
+        ? (content.listItems ?? [])
+        : [];
+    // The parser keeps dash list entries under `items`; they need no label.
+    const props = this.getProps(content);
+    const field = props['items'];
+    const entries = Array.isArray(field) ? [...listItems, ...field] : listItems;
+    const items = entries.map((item) => this.standardsExtractor.stringify(item));
+    const knownKeys = new Set(Array.isArray(field) ? ['items'] : []);
+    this.appendGenericStandardItems(items, props, knownKeys);
+    if (items.length === 0) return null;
+    const titled = textSection !== null && resolveSourceSectionTitle(ast, 'knowledge');
+    return { title: titled ? undefined : resolveSectionTitle(ast, 'knowledge'), items };
+  }
+
+  /**
+   * The @knowledge text section and its fields, in output order. Under a
+   * declared title the fields come first, so no subsection of the text takes
+   * them.
+   */
+  protected knowledgeSections(
+    text: string | null,
+    fields: { title?: string; items: string[] } | null,
+    render: (fields: { title?: string; items: string[] }) => string
+  ): string[] {
+    const sections = text ? [text] : [];
+    if (!fields) return sections;
+    if (!text || fields.title) return [...sections, render(fields)];
+    const [header = '', ...body] = text.split('\n');
+    const rest = body.join('\n').replace(/^\n+/, '');
+    return [`${header}\n\n${render(fields).trimEnd()}\n\n${rest}`];
+  }
+
+  /**
+   * `knowledgeSections` rendered with the target's convention.
+   */
+  protected renderKnowledgeSections(
+    ast: Program,
+    text: string | null,
+    renderer: ConventionRenderer
+  ): string[] {
+    // XML sections never take the declared title, so the fields keep their own.
+    const isXml = renderer.getConvention().name === 'xml';
+    const fields = this.knowledgeFields(ast, isXml ? null : text);
+    return this.knowledgeSections(text, fields, ({ title, items }) => {
+      const list = renderer.renderList(items);
+      return (title ? renderer.renderSection(title, list) : renderer.escapeText(list)) + '\n';
+    });
   }
 
   /**
@@ -422,6 +550,192 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * The link for a commit format. A declared reference is the target only when
+   * it reads as a URL or a path; `linked` is false for any other text.
+   */
+  protected commitLink(reference: Value | undefined): { url: string; linked: boolean } {
+    const declared = reference === undefined ? '' : this.valueToString(reference);
+    const linked = /[./#]/.test(declared) && !/\s/.test(declared);
+    return { url: linked ? declared : CONVENTIONAL_COMMITS_URL, linked };
+  }
+
+  /**
+   * `applyAgentTargeting` with the text values resolved.
+   */
+  protected targetedAst(
+    input: Program,
+    options: FormatOptions | undefined,
+    target: string = this.name
+  ): Program {
+    return this.resolveTextValues(applyAgentTargeting(input, target, options?.targetConfig));
+  }
+
+  /**
+   * @standards.git as the items that link the commit format (GitHub,
+   * Antigravity).
+   */
+  protected linkedGitItems(git: Record<string, Value>): string[] {
+    const items: string[] = [];
+    const { format, types, scope, example, maxSubjectLength } = git;
+    const link = this.commitLink(git['reference']);
+    if (format) items.push(`Use [${this.valueToString(format)}](${link.url}) format`);
+    if (maxSubjectLength) {
+      const length = this.valueToString(maxSubjectLength);
+      items.push(`Keep commit message subject line max ${length} characters`);
+    }
+    items.push('Format: `<type>(<scope>): <description>`');
+    if (Array.isArray(types)) items.push(`Types: \`${types.map(String).join('`, `')}\``);
+    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
+
+    const known = ['format', 'maxSubjectLength', 'scope', 'example'];
+    if (Array.isArray(types)) known.push('types');
+    // A linked reference already shows, so it gets no line of its own.
+    if (format && link.linked) known.push('reference');
+    this.appendGenericStandardItems(items, git, new Set(known));
+    return items;
+  }
+
+  /**
+   * @standards.git as `Label: value` items.
+   */
+  protected gitFieldItems(git: Record<string, Value>): string[] {
+    const items: string[] = [];
+    const { format, types, scope, example } = git;
+    if (format) items.push(`Format: ${this.valueToString(format)}`);
+    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
+
+    const known = ['format', 'scope', 'example'];
+    if (Array.isArray(types)) known.push('types');
+    this.appendGenericStandardItems(items, git, new Set(known));
+    return items;
+  }
+
+  /**
+   * @standards.diagrams as guidelines with an example (GitHub, Antigravity).
+   * `escape` is applied to the format name.
+   */
+  protected diagramGuideItems(
+    diagrams: Record<string, Value>,
+    escape: (text: string) => string = (text) => text
+  ): string[] {
+    const items: string[] = [];
+    const { format, types, example } = diagrams;
+    if (format) {
+      const name = escape(this.valueToString(format));
+      items.push(`Always use **${name}** syntax for diagrams in documentation`);
+    }
+    if (Array.isArray(types)) {
+      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
+    }
+
+    const known = ['format', 'example'];
+    if (Array.isArray(types)) known.push('types');
+    this.appendGenericStandardItems(items, diagrams, new Set(known));
+    items.push(
+      'Wrap diagrams in markdown code blocks with `mermaid` language identifier',
+      `Example:\n${this.valueToString(example ?? DEFAULT_DIAGRAM_EXAMPLE)}`
+    );
+    return items;
+  }
+
+  /**
+   * @standards.diagrams as `Label: value` items.
+   */
+  protected diagramFieldItems(diagrams: Record<string, Value>): string[] {
+    const items: string[] = [];
+    const { format, types } = diagrams;
+    if (format) items.push(`Use ${this.valueToString(format)} for diagrams`);
+    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+
+    const known = ['format'];
+    if (Array.isArray(types)) known.push('types');
+    this.appendGenericStandardItems(items, diagrams, new Set(known));
+    return items;
+  }
+
+  /**
+   * @standards.documentation items. `defaults` are the texts of the three
+   * flags: verifyBefore, verifyAfter and codeExamples.
+   */
+  protected documentationItems(
+    documentation: Record<string, Value>,
+    defaults: readonly [string, string, string]
+  ): string[] {
+    const keys = ['verifyBefore', 'verifyAfter', 'codeExamples'];
+    const items = keys
+      .map((key, index) => this.documentationItem(documentation[key], defaults[index]!))
+      .filter((item): item is string => Boolean(item));
+    this.appendGenericStandardItems(items, documentation, new Set(keys));
+    return items;
+  }
+
+  /**
+   * The code standards section: the free text, then a list of every key.
+   */
+  protected codeStandardsBody(
+    ast: Program,
+    standards: BlockContent,
+    renderer: ConventionRenderer
+  ): string {
+    const items = this.standardsExtractor
+      .codeSectionEntries(standards)
+      .flatMap((entry) => entry.items);
+    const list = items.length > 0 ? renderer.renderList(items) : '';
+    return [this.standardsText(ast), list].filter(Boolean).join('\n\n');
+  }
+
+  /**
+   * The project description: @identity, or else the text of a @context that
+   * only describes the project. Ready to be rendered.
+   */
+  protected projectMarkdown(ast: Program): string | null {
+    const identity = this.findBlock(ast, 'identity');
+    let text = '';
+    if (identity) {
+      text = this.extractText(identity.content);
+    } else {
+      const context = this.findBlock(ast, 'context');
+      const contextTitle = resolveSourceSectionTitle(ast, 'context');
+      const projectTitle = resolveSourceSectionTitle(ast, 'project');
+      if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
+        text = this.extractText(context.content).trim();
+      }
+    }
+
+    if (!text) return null;
+    // Normalize for Prettier compatibility (blank lines before lists, etc.)
+    return this.normalizeMarkdownForPrettier(trimOutsideCodeFences(text));
+  }
+
+  /**
+   * The @knowledge text that commands() and postWork() did not render.
+   */
+  protected knowledgeRemainder(ast: Program): string | null {
+    const knowledge = this.findBlock(ast, 'knowledge');
+    if (!knowledge) return null;
+
+    let remaining = this.extractText(knowledge.content);
+    for (const header of ['## Development Commands', '## Post-Work Verification']) {
+      const headerIndex = remaining.indexOf(header);
+      if (headerIndex === -1) continue;
+
+      // The section ends at the next ## header, or with the text
+      const afterHeader = remaining.indexOf('\n', headerIndex);
+      const nextSection = afterHeader === -1 ? -1 : remaining.indexOf('\n## ', afterHeader);
+      remaining =
+        nextSection === -1
+          ? remaining.substring(0, headerIndex).trimEnd()
+          : remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
+    }
+
+    remaining = trimText(remaining);
+    return remaining ? this.stripAllIndent(remaining) : null;
+  }
+
+  /**
    * Convert a camelCase/kebab-case key into a human-readable label.
    */
   protected humanizeLabel(value: string): string {
@@ -463,17 +777,10 @@ export abstract class BaseFormatter implements Formatter {
    */
   private commonIndent(lines: string[]): number {
     let minIndent = Infinity;
-    let inCodeBlock = false;
+    const track = createFenceTracker();
     for (const line of lines) {
-      const trimmed = line.trimEnd();
-      const leadingSpaces = /^(\s*)/.exec(line)?.[1]?.length ?? 0;
-      if (trimmed.trimStart().startsWith('```')) {
-        inCodeBlock = !inCodeBlock;
-        if (trimmed.length > 0) minIndent = Math.min(minIndent, leadingSpaces);
-        continue;
-      }
-      if (inCodeBlock || trimmed.length === 0) continue;
-      minIndent = Math.min(minIndent, leadingSpaces);
+      if (track(line) === 'code' || line.trim().length === 0) continue;
+      minIndent = Math.min(minIndent, indentOf(line));
     }
     return minIndent === Infinity ? 0 : minIndent;
   }
@@ -505,7 +812,7 @@ export abstract class BaseFormatter implements Formatter {
 
     // Process lines
     const result: string[] = [];
-    let inCodeBlock = false;
+    const track = createFenceTracker();
     let tableLines: string[] = [];
     // True while the current block belongs to a list (items, continuation
     // lines, nested content). No blank lines go in there, so tight lists
@@ -524,25 +831,18 @@ export abstract class BaseFormatter implements Formatter {
       // Strip common indentation from all lines
       const unindentedLine = minIndent > 0 ? trimmedLine.slice(minIndent) : trimmedLine;
 
-      // Check for code block start BEFORE toggling inCodeBlock
-      const isCodeBlockMarker = trimmedLine.trimStart().startsWith('```');
-      const isCodeBlockStart = isCodeBlockMarker && !inCodeBlock;
-
-      // Toggle code block state
-      if (isCodeBlockMarker) {
-        inCodeBlock = !inCodeBlock;
-      }
-
-      // Inside code blocks, just use unindented line
-      if (inCodeBlock || unindentedLine.startsWith('```')) {
+      // Fenced code, markers included, is only unindented
+      const kind = track(line);
+      if (kind !== 'text') {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
-        if (isCodeBlockStart) {
+        if (kind === 'open') {
           const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
           // An indented fence inside a list belongs to the item, a fence at
           // column 0 ends the list
-          const fenceInList = inList && /^\s/.test(unindentedLine);
-          if (!fenceInList) inList = false;
+          const opensItem = isListLine(unindentedLine);
+          const fenceInList = inList && (opensItem || /^\s/.test(unindentedLine));
+          if (!fenceInList) inList = opensItem;
           if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) {
             result.push('');
           }
@@ -554,7 +854,7 @@ export abstract class BaseFormatter implements Formatter {
       let processedLine = unindentedLine;
 
       // Escape markdown special characters in path-like content, outside code spans
-      processedLine = this.mapOutsideCodeSpans(processedLine, (part) =>
+      processedLine = mapOutsideCodeSpans(processedLine, (part) =>
         // __name__ -> \_\_name\_\_ (prevents bold)
         part.replace(/__([^_]+)__/g, String.raw`\_\_$1\_\_`)
       );
@@ -611,56 +911,12 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Apply `transform` to the parts of a line that are outside inline code
-   * spans. Code spans open and close with backtick runs of the same length.
-   */
-  private mapOutsideCodeSpans(line: string, transform: (part: string) => string): string {
-    if (!line.includes('`')) return transform(line);
-    let output = '';
-    let index = 0;
-    let textStart = 0;
-    while (index < line.length) {
-      if (line[index] !== '`') {
-        index++;
-        continue;
-      }
-      let runEnd = index;
-      while (line[runEnd] === '`') runEnd++;
-      const fence = line.slice(index, runEnd);
-      const close = this.findClosingBacktickRun(line, runEnd, fence.length);
-      if (close === -1) {
-        index = runEnd;
-        continue;
-      }
-      output += transform(line.slice(textStart, index)) + line.slice(index, close + fence.length);
-      index = close + fence.length;
-      textStart = index;
-    }
-    return output + transform(line.slice(textStart));
-  }
-
-  private findClosingBacktickRun(line: string, from: number, length: number): number {
-    let index = from;
-    while (index < line.length) {
-      if (line[index] !== '`') {
-        index++;
-        continue;
-      }
-      let runEnd = index;
-      while (line[runEnd] === '`') runEnd++;
-      if (runEnd - index === length) return index;
-      index = runEnd;
-    }
-    return -1;
-  }
-
-  /**
    * Escape glob asterisks (like packages/* or .cursor/rules/*.md) outside of backticks.
    * Prettier escapes these to prevent them from being interpreted as emphasis markers.
    */
   private escapeGlobAsteriskOutsideBackticks(line: string): string {
     // Escape * when preceded by / (glob patterns like packages/* or .cursor/rules/*.md)
-    return this.mapOutsideCodeSpans(line, (part) => part.replaceAll('/*', String.raw`/\*`));
+    return mapOutsideCodeSpans(line, (part) => part.replaceAll('/*', String.raw`/\*`));
   }
 
   /**
@@ -674,49 +930,37 @@ export abstract class BaseFormatter implements Formatter {
     const lines = content.split('\n');
     if (this.verbatimMarkdown) return this.stripIndent(lines, this.commonIndent(lines));
     const result: string[] = [];
-    let inCodeBlock = false;
+    const track = createFenceTracker();
+    let fenceIndent = 0;
 
     for (const line of lines) {
       const trimmedEnd = line.trimEnd();
+      const kind = track(line);
 
-      // Track code blocks
-      if (trimmedEnd.trimStart().startsWith('```')) {
+      if (kind === 'open') {
         // Add blank line before code block if previous line was non-empty
-        if (!inCodeBlock) {
-          const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-          if (prevLine && prevLine.trim()) {
-            result.push('');
-          }
+        const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
+        if (prevLine.trim() && !(isListLine(line) && isListLine(prevLine))) {
+          result.push('');
         }
-        inCodeBlock = !inCodeBlock;
-        // Strip indent from code block markers too
-        result.push(trimmedEnd.trimStart());
-        continue;
+        fenceIndent = indentWidth(line);
       }
 
-      // Inside code blocks, preserve relative indentation
-      if (inCodeBlock) {
-        result.push(trimmedEnd);
+      // Markers lose their indent, code keeps its indent relative to the fence
+      if (kind !== 'text') {
+        result.push(removeCodeColumns(trimmedEnd, fenceIndent));
         continue;
       }
 
       // Outside code blocks, strip all leading whitespace
-      let stripped = trimmedEnd.trimStart();
-
-      // Escape markdown special characters for Prettier compatibility
-      // Escape __ to \_\_ (to avoid emphasis parsing)
-      stripped = stripped.replace(/__/g, '\\_\\_');
-      // Escape * in glob patterns outside backticks
-      stripped = this.escapeGlobAsteriskOutsideBackticks(stripped);
+      const stripped = escapeOutsideCodeSpans(trimmedEnd.trimStart());
 
       // Add blank line before list item if previous line was non-empty and not a list
       const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
       const isListItem = stripped.startsWith('- ') || /^\d+\.\s/.test(stripped);
       const isPrevList = prevLine.startsWith('- ') || /^\d+\.\s/.test(prevLine);
       const prevEndsWithColon = prevLine.trimEnd().endsWith(':');
-      if (isListItem && prevLine && !isPrevList) {
-        result.push('');
-      } else if (isListItem && prevEndsWithColon) {
+      if (isListItem && ((prevLine && !isPrevList) || prevEndsWithColon)) {
         result.push('');
       }
 
@@ -824,16 +1068,10 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   private mapHeadingsOutsideCodeFences(text: string, mapLine: (line: string) => string): string {
-    let inFence = false;
+    const track = createFenceTracker();
     return text
       .split('\n')
-      .map((line) => {
-        if (/^\s*(`{3,}|~{3,})/.test(line)) {
-          inFence = !inFence;
-          return line;
-        }
-        return inFence ? line : mapLine(line);
-      })
+      .map((line) => (track(line) === 'text' ? mapLine(line) : line))
       .join('\n');
   }
 
@@ -1079,14 +1317,16 @@ export abstract class BaseFormatter implements Formatter {
         parts.push('');
         parts.push(safeDescription);
       }
-      parts.push('');
-      parts.push('**Input:**');
-      parts.push('');
-      parts.push(this.renderCodeFence(this.dedent(example.input)));
-      parts.push('');
-      parts.push('**Output:**');
-      parts.push('');
-      parts.push(this.renderCodeFence(this.dedent(example.output)));
+      parts.push(
+        '',
+        '**Input:**',
+        '',
+        this.renderCodeFence(example.input.trim()),
+        '',
+        '**Output:**',
+        '',
+        this.renderCodeFence(example.output.trim())
+      );
     }
 
     const content = parts.join('\n');
@@ -1389,14 +1629,16 @@ export abstract class BaseFormatter implements Formatter {
           lines.push('');
           lines.push(safeDescription);
         }
-        lines.push('');
-        lines.push('**Input:**');
-        lines.push('');
-        lines.push(this.renderCodeFence(this.dedent(example.input)));
-        lines.push('');
-        lines.push('**Output:**');
-        lines.push('');
-        lines.push(this.renderCodeFence(this.dedent(example.output)));
+        lines.push(
+          '',
+          '**Input:**',
+          '',
+          this.renderCodeFence(example.input.trim()),
+          '',
+          '**Output:**',
+          '',
+          this.renderCodeFence(example.output.trim())
+        );
       }
     }
 

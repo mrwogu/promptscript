@@ -48,19 +48,28 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy = {
   typeMismatchPrecedence: 'incoming',
 };
 
-function mergeTextContent(base: TextContent, incoming: TextContent): TextContent {
-  const baseValue = base.value.trim();
-  const incomingValue = incoming.value.trim();
+/**
+ * Remove the blank lines around a text. The indentation of its first line stays:
+ * the first line can be a fence or code, and the lines below it depend on it.
+ */
+function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t\r]*\n)+/, '').trimEnd();
+}
 
-  if (baseValue === incomingValue || incomingValue.includes(baseValue)) {
-    return { ...deepClone(incoming), value: incomingValue };
+function mergeTextContent(base: TextContent, incoming: TextContent): TextContent {
+  const baseText = base.value.trim();
+  const incomingText = incoming.value.trim();
+
+  if (baseText === incomingText || incomingText.includes(baseText)) {
+    return { ...deepClone(incoming), value: trimBlankLines(incoming.value) };
   }
-  if (baseValue.includes(incomingValue)) {
-    const kept = { ...deepClone(base), value: baseValue };
+  if (baseText.includes(incomingText)) {
+    const kept = { ...deepClone(base), value: trimBlankLines(base.value) };
     if (incoming.loc) kept.loc = heldLocation(deepClone(incoming.loc), base);
     return kept;
   }
-  const joined = { ...deepClone(incoming), value: `${baseValue}\n\n${incomingValue}` };
+  const value = `${trimBlankLines(base.value)}\n\n${trimBlankLines(incoming.value)}`;
+  const joined = { ...deepClone(incoming), value };
   if (incoming.loc) {
     joined.loc = joinedLocation(deepClone(incoming.loc), base, incoming);
   }

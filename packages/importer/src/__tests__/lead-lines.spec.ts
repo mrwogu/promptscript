@@ -298,7 +298,7 @@ describe('lines that lead to a list', () => {
     const donts = (...parts: string[]): string => `## Don'ts\n\n${parts.join('\n\n')}\n`;
 
     /** Code as a string of the list, with the indent of its item. */
-    const written = (code: string, indent = '  '): string =>
+    const written = (code: string, indent = ''): string =>
       code
         .split('\n')
         .map((line, index) => (index > 0 && line !== '' ? indent + line : line))
@@ -310,7 +310,7 @@ describe('lines that lead to a list', () => {
       ['a longer comment', `<!-- a\nb -->\n\n${FENCE}`, `<!-- a\nb -->\n\n${OTHER_FENCE}`],
       ['two code blocks', `${FENCE}\n\n${FENCE}`, `${FENCE}\n\n${OTHER_FENCE}`],
     ])('keeps %s without an indent under its item', async (_name, first, second) => {
-      const item = (code: string): string => String.raw`Run:\n\n  ${written(code)}`;
+      const item = (code: string): string => String.raw`Run:\n\n${written(code)}`;
 
       const single = importContent(donts('- Run:', first, '- Push'), 'CLAUDE.md').prsContent;
       const result = await importTexts(
@@ -329,9 +329,9 @@ describe('lines that lead to a list', () => {
       );
 
       expect(items(result)).toEqual([
-        String.raw`Run:\n  ${written(FENCE)}`,
-        String.raw`1. Test:\n     ${written(FENCE, '     ')}`,
-        String.raw`Run:\n  ${written(OTHER_FENCE)}`,
+        String.raw`Run:\n${written(FENCE)}`,
+        String.raw`1. Test:\n   ${written(FENCE, '   ')}`,
+        String.raw`Run:\n${written(OTHER_FENCE)}`,
       ]);
     });
 
@@ -403,8 +403,8 @@ describe('lines that lead to a list', () => {
       ['spaces', '    git push --force', '    git push -f'],
       ['tabs', '\tgit push --force', '\tgit push -f'],
     ])('reads a line above indented code with %s as a lead line', async (_name, one, two) => {
-      const code = String.raw`\n\n      git push --force`;
-      const more = String.raw`${code}\n\n      git push -f`;
+      const code = String.raw`\n\n    git push --force`;
+      const more = String.raw`${code}\n\n    git push -f`;
       const source = donts('Allowed in tests:', one, two, '---', '- Force push');
 
       const single = importContent(source, 'CLAUDE.md').prsContent;
@@ -420,7 +420,7 @@ describe('lines that lead to a list', () => {
 
       expect(itemsOf(importContent(source, 'CLAUDE.md').prsContent)).toEqual([
         'Never push.',
-        String.raw`Allowed in tests:\n\n      git push --force`,
+        String.raw`Allowed in tests:\n\n    git push --force`,
       ]);
     });
 
@@ -438,8 +438,8 @@ describe('lines that lead to a list', () => {
       const source = donts('- Push:\n\n  Ask first.', '- Reset:\n\n      git reset', '- Amend');
 
       expect(itemsOf(importContent(source, 'CLAUDE.md').prsContent)).toEqual([
-        String.raw`Push:\n\n  Ask first.`,
-        String.raw`Reset:\n\n      git reset`,
+        String.raw`Push:\n\nAsk first.`,
+        String.raw`Reset:\n\n    git reset`,
         'Amend',
       ]);
     });
