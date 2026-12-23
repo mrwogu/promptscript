@@ -318,6 +318,136 @@ describe('heading text', () => {
     }, 60_000);
   });
 
+  describe('lists of two files', () => {
+    const fence = '  ```sh\n  pnpm test\n  ```';
+    const style = (...items: string[]): string => `## Style\n\n${items.join('\n')}\n`;
+    const count = (output: string, line: string): number =>
+      lines(output).filter((found) => found === line).length;
+
+    it('keeps the lines that lead to a code block when the lists differ after it', async () => {
+      const list = (last: string): string => style('- Use tabs', '- Run:', '', fence, `- ${last}`);
+      const { result, output } = await importSources({
+        'CLAUDE.md': list('Keep lines short'),
+        'AGENTS.md': list('No semicolons'),
+      });
+
+      const second = lines(output.slice(output.lastIndexOf('## Style'))).join('\n');
+      expect(second).toContain(lines(list('No semicolons')).join('\n').trimEnd());
+      expect(count(output, '- Run:')).toBe(2);
+      expect(result.deduplicatedCount).toBe(0);
+    });
+
+    it.each([
+      ['a code block', fence, '  ```sh\n  pnpm lint\n  ```'],
+      ['a paragraph', '  In the root.', '  In the package.'],
+      ['a nested list', '  - vitest', '  - eslint'],
+      ['a tab', '\tIn the root.', '\tIn the package.'],
+      ['two paragraphs', '  Then:\n\n  In the root.', '  Then:\n\n  In the package.'],
+    ])('keeps an item with %s that differs', async (_name, first, second) => {
+      const { output } = await importSources({
+        'CLAUDE.md': style('- Run:', '', first),
+        'AGENTS.md': style('- Run:', '', second),
+      });
+
+      expect(lines(output).join('\n')).toContain(
+        lines(`## Style\n\n- Run:\n\n${second}`).join('\n')
+      );
+    });
+
+    it('writes equal lists once and only the extra item again', async () => {
+      const list = ['- Use tabs', '- Run:', '', fence];
+      const { output } = await importSources({
+        'CLAUDE.md': style(...list),
+        'AGENTS.md': style(...list, '', '- No semicolons'),
+      });
+
+      expect(count(output, '- Use tabs')).toBe(1);
+      expect(count(output, 'pnpm test')).toBe(1);
+      expect(output).toContain('## Style\n    \n    - No semicolons');
+    });
+
+    it.each([
+      ['items', '- Use tabs', '- Keep lines short', '- No semicolons'],
+      ['numbered items', '1. Use tabs', '2. Keep lines short', '3. No semicolons'],
+      ['indented items', '  - Use tabs', '  - Keep lines short', '  - No semicolons'],
+      ['items with one stray space', '- Use tabs', ' - Keep lines short', '- No semicolons'],
+    ])('compares %s with blank lines between them one by one', async (_name, ...items) => {
+      const [first, second, third] = items;
+      const { output } = await importSources({
+        'CLAUDE.md': style(first.replace('Use tabs', 'Other'), '', first),
+        'AGENTS.md': style(first, '', second, '', third),
+      });
+
+      for (const item of items) expect(count(output, item.trim())).toBe(1);
+    });
+
+    it('does not put a code block into the list above its paragraph', async () => {
+      const { output } = await importSources({
+        'CLAUDE.md': '## Style\n\nFor example:\n',
+        'AGENTS.md': '## Style\n\n- Use tabs\n\nFor example:\n\n    let a;\n',
+      });
+
+      expect(output).toContain('- Use tabs\n    \n    For example:\n    \n        let a;');
+    });
+
+    it('keeps the item above the text of an identity that is not kept', async () => {
+      const { output } = await importSources({
+        'CLAUDE.md': 'You are a developer of the whole large shop.\n\n- Run:\n\n  In the root.\n',
+        'AGENTS.md': 'You are a developer.\n\n- Run:\n\n  In the package.\n',
+      });
+
+      expect(lines(output).join('\n')).toContain('- Run:\n\nIn the package.');
+    });
+
+    it('keeps every line under the same heading and item', async () => {
+      let state = 11;
+      const next = (bound: number): number => {
+        state = (state * 48271) % 2147483647;
+        return state % bound;
+      };
+      const block = (pad: string): string =>
+        [
+          `${pad}\`\`\`sh\n${pad}run ${next(3)}\n\n${pad}- code ${next(3)}\n${pad}\`\`\``,
+          `${pad}More ${next(3)}.`,
+          `${pad}- Nested ${next(3)}\n\n${pad}  Deep ${next(3)}.`,
+        ][next(3)]!;
+      const file = (): string => {
+        const parts: string[] = [];
+        for (let index = 0; index < 7; index++) {
+          if (index === 0 || next(4) === 0) parts.push(`\n## Part ${next(2)}\n`);
+          const isText = next(4) === 0;
+          parts.push(isText ? `\nText ${next(3)}.\n` : `- Item ${next(3)}`);
+          if (next(2) === 0) parts.push(`\n${block(isText ? '    ' : '  ')}`);
+          if (next(3) === 0) parts.push('');
+        }
+        return `${parts.join('\n')}\n`;
+      };
+      /** Each line below its heading and the items or the text it belongs to. */
+      const owners = (markdown: string): string[] => {
+        const found = new Set<string>();
+        let above: [indent: number, line: string][] = [];
+        for (const line of markdown.split('\n')) {
+          const text = line.trim();
+          const indent = line.length - line.trimStart().length;
+          if (text === '') continue;
+          if (text.startsWith('## ')) above = [[-1, text]];
+          else above = [...above.filter(([outer]) => outer < indent), [indent, text]];
+          found.add(above.map(([, owner]) => owner).join(' > '));
+        }
+        return [...found].sort((a, b) => a.localeCompare(b));
+      };
+
+      for (let trial = 0; trial < 150; trial++) {
+        const texts = [file(), file()];
+        const { result } = await importSources({ 'CLAUDE.md': texts[0]!, 'AGENTS.md': texts[1]! });
+
+        const body = (result.files.get('context.prs') ?? '').split('"""')[1] ?? '';
+        const written = body.replaceAll('\n    ', '\n');
+        expect(owners(written), texts.join('=====\n')).toEqual(owners(texts.join('\n')));
+      }
+    }, 60_000);
+  });
+
   describe('references', () => {
     const agents = '# Acme\n\n## Rules\n\n- Use strict mode\n';
     const frontmatter = '---\nalwaysApply: true\n---\n';
