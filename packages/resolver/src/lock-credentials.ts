@@ -12,7 +12,7 @@ import {
   type LockfileDependency,
   type RegistriesConfig,
 } from '@promptscript/core';
-import { redactRepoUrl } from './git-url-utils.js';
+import { redactRepoUrl, redactUrl } from './git-url-utils.js';
 
 /** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
 const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
@@ -25,9 +25,27 @@ const SCP_WITH_USER = /^[^@/:\s]+@([^@/:\s]+):(?!\/\/|\d+\/)\/?([^@]*)$/;
  * or a token. Only the SSH user `git` stays.
  */
 export function lockRepositoryUrl(url: string): string {
-  if (PLAIN_GIT_SSH.test(url)) return url;
+  if (PLAIN_GIT_SSH.test(url)) {
+    // The `git@` user stays, a token in the query does not
+    const query = url.indexOf('?');
+    return query < 0 ? url : url.slice(0, query) + redactUrl(url.slice(query));
+  }
   const scp = SCP_WITH_USER.exec(url);
   return scp ? `ssh://${scp[1]}/${scp[2]}` : redactRepoUrl(url);
+}
+
+/**
+ * The name of a repository in comparisons and lookups, the same for all the
+ * ways to write its URL: with or without credentials, a scheme, the SSH form or
+ * a `.git` suffix. Not for storing, which is what {@link lockRepositoryUrl} does.
+ */
+export function repositoryKey(url: string): string {
+  const path = lockRepositoryUrl(url)
+    .replace(/^git@([^:/]+):/, '$1/')
+    .replace(/^(?:https?|git|ssh):\/\//i, '')
+    .replace(/^git@/, '')
+    .replace(/\.git(?=\/|$)/, '');
+  return path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
 /**
@@ -168,9 +186,9 @@ export function restoreLockfileCredentials(
  * @param registries - Registry aliases of the config
  */
 export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[] {
-  const clean = lockRepositoryUrl(repoUrl);
+  const name = repositoryKey(repoUrl);
   const urls = Object.values(registries ?? {})
     .map((entry) => (typeof entry === 'string' ? entry : entry.url))
-    .filter((url) => lockRepositoryUrl(url) === clean);
+    .filter((url) => repositoryKey(url) === name);
   return [...new Set([repoUrl, ...urls])];
 }

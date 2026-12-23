@@ -14,6 +14,7 @@ import {
   GitCacheManager,
   loadVendorManifest,
   normalizeGitUrl,
+  repositoryKey,
   getCacheKey,
   isSemverRange,
   isRealPathInside,
@@ -85,10 +86,11 @@ export async function resolveRegistryPath(
     const gitConfig = config.registry.git;
     const ref = gitConfig.ref ?? 'main';
     const normalizedUrl = normalizeGitUrl(gitConfig.url);
+    const repository = repositoryKey(gitConfig.url);
     const lockedRepository = Object.entries(options.lockfile?.dependencies ?? {}).find(
       ([repoUrl, dependency]) =>
-        normalizeGitUrl(repoUrl) === normalizedUrl ||
-        (dependency.gitUrl !== undefined && normalizeGitUrl(dependency.gitUrl) === normalizedUrl)
+        repositoryKey(repoUrl) === repository ||
+        (dependency.gitUrl !== undefined && repositoryKey(dependency.gitUrl) === repository)
     );
     if (
       lockedRepository &&

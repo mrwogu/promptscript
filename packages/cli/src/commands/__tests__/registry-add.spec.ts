@@ -31,6 +31,7 @@ vi.mock('../../config/user-config.js', () => ({
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
   validateAlias: (alias: string) => /^@[a-z0-9][a-z0-9-]*$/.test(alias),
 }));
 

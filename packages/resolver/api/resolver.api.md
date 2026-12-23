@@ -565,6 +565,9 @@ export interface RemoteValidationOptions {
 }
 
 // @public
+export function repositoryKey(url: string): string;
+
+// @public
 export interface ReservedParamsResult {
     exclude?: string[];
     excludes?: string[];

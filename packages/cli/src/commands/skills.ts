@@ -18,7 +18,7 @@ import type { Ora } from 'ora';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { parse } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
-import { loadConfig, findConfigFile } from '../config/loader.js';
+import { loadConfig, findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import type { Lockfile, LockfileDependency } from '@promptscript/core';
 import { LOCKFILE_VERSION, isValidLockfile } from '@promptscript/core';
@@ -35,7 +35,8 @@ import {
   formatSkillValidationIssues,
   hashContent,
   createGitRegistry,
-  normalizeGitUrl,
+  repositoryKey,
+  type LockConflictHandler,
   type SkillValidationIssue,
   redactRepoUrl,
   redactUrl,
@@ -165,21 +166,13 @@ function isSkillMetadataEntry(key: string, dependency: LockfileDependency): bool
   return dependency.source === 'md' && !key.includes('://');
 }
 
-function canonicalRepoUrl(repoUrl: string): string {
-  const withProtocol =
-    /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) || repoUrl.startsWith('git@')
-      ? repoUrl
-      : `https://${repoUrl}`;
-  return normalizeGitUrl(withProtocol).replace(/\.git$/i, '');
-}
-
 function findSkillOwnerEntry(
   lockfile: Lockfile,
   repoUrl: string
 ): [string, LockfileDependency] | undefined {
   return Object.entries(lockfile.dependencies).find(
     ([key, dependency]) =>
-      dependency.skills !== undefined && canonicalRepoUrl(key) === canonicalRepoUrl(repoUrl)
+      dependency.skills !== undefined && repositoryKey(key) === repositoryKey(repoUrl)
   );
 }
 
@@ -188,7 +181,7 @@ function findRepoEntry(
   repoUrl: string
 ): [string, LockfileDependency] | undefined {
   return Object.entries(lockfile.dependencies).find(
-    ([key]) => canonicalRepoUrl(key) === canonicalRepoUrl(repoUrl)
+    ([key]) => repositoryKey(key) === repositoryKey(repoUrl)
   );
 }
 
@@ -752,7 +745,10 @@ async function readLockfileContent(): Promise<string> {
   return readFile(LOCKFILE_PATH, 'utf-8');
 }
 
-async function loadLockfile(rawContent?: string): Promise<Lockfile> {
+async function loadLockfile(
+  rawContent?: string,
+  onConflict?: LockConflictHandler
+): Promise<Lockfile> {
   const defaultLockfile: Lockfile = { version: LOCKFILE_VERSION, dependencies: {} };
   if (rawContent === undefined && !existsSync(LOCKFILE_PATH)) {
     return defaultLockfile;
@@ -770,10 +766,11 @@ async function loadLockfile(rawContent?: string): Promise<Lockfile> {
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid ${LOCKFILE_PATH}. Run "prs lock" to regenerate it.`);
   }
-  const lockfile = openLockfile(parsed);
+  const lockfile = openLockfile(parsed, undefined, onConflict);
   // A fallback URL is a clone URL, so it needs the credentials of the config.
   if (Object.values(lockfile.dependencies).some((dependency) => dependency.gitUrl)) {
-    const config = findConfigFile() ? await loadConfig() : undefined;
+    // With the user config, which can name the fallback URL too
+    const config = findConfigFile() ? await loadEffectiveConfig() : undefined;
     if (config) restoreGitUrls(lockfile, config);
   }
   return lockfile;
@@ -1503,7 +1500,7 @@ export async function skillsAddCommand(
       if (
         isSkillMetadataEntry(key, dependency) &&
         key !== source &&
-        canonicalRepoUrl(extractRepoUrl(key)) === canonicalRepoUrl(repoUrl)
+        repositoryKey(extractRepoUrl(key)) === repositoryKey(repoUrl)
       ) {
         repoSkills.push(key);
         requestedVersions.push(parseSkillSource(key).version);
@@ -1511,7 +1508,7 @@ export async function skillsAddCommand(
     }
     const projectImports = await collectProjectRemoteImports(entryFile);
     for (const remoteImport of projectImports) {
-      if (canonicalRepoUrl(remoteImport.repoUrl) === canonicalRepoUrl(repoUrl)) {
+      if (repositoryKey(remoteImport.repoUrl) === repositoryKey(repoUrl)) {
         requestedVersions.push(remoteImport.version || 'latest');
       }
     }
@@ -1727,7 +1724,7 @@ export async function skillsRemoveCommand(
       removedRepoUrl = extractRepoUrl(removedPath);
       let ignoredRemovedOccurrence = false;
       for (const remoteImport of projectImports) {
-        if (canonicalRepoUrl(remoteImport.repoUrl) !== canonicalRepoUrl(removedRepoUrl!)) {
+        if (repositoryKey(remoteImport.repoUrl) !== repositoryKey(removedRepoUrl!)) {
           continue;
         }
         const matchesRemovedImport =
@@ -1862,7 +1859,11 @@ export async function skillsUpdateCommand(
   const spinner = createSpinner('Updating skills...').start();
 
   try {
-    const lockfile = await loadLockfile();
+    // Two pins of one repository, as an earlier version could write them, are
+    // what this command resolves again
+    const lockfile = await loadLockfile(undefined, (message) =>
+      ConsoleOutput.warn(`${message} Pinning it again.`)
+    );
 
     // Filter to md-sourced entries
     const mdEntries = Object.entries(lockfile.dependencies).filter(([key, dep]) =>
@@ -1908,7 +1909,7 @@ export async function skillsUpdateCommand(
         const gitUrl = ownerEntry?.[1].gitUrl ?? existingRepoEntry?.[1].gitUrl;
         const requestedVersions = repoEntries.map(([key]) => parseSkillSource(key).version);
         for (const remoteImport of projectImports) {
-          if (canonicalRepoUrl(remoteImport.repoUrl) === canonicalRepoUrl(repoUrl)) {
+          if (repositoryKey(remoteImport.repoUrl) === repositoryKey(repoUrl)) {
             requestedVersions.push(remoteImport.version || 'latest');
           }
         }

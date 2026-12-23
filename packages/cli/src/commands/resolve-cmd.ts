@@ -20,7 +20,7 @@ import {
   validateAlias,
   verifyGitRepositoryCheckout,
   redactRepoUrl,
-  lockRepositoryUrl,
+  repositoryKey,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -54,25 +54,18 @@ function loadLockfile(): Lockfile | undefined {
   return parsed;
 }
 
-function normalizeLockKey(value: string): string {
-  return lockRepositoryUrl(value)
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
-}
-
 function findLockEntry(
   lockfile: Lockfile | undefined,
   repoUrl: string,
   path: string
 ): [string, LockfileDependency] | undefined {
-  const normalizedRepoUrl = normalizeLockKey(repoUrl);
+  const normalizedRepoUrl = repositoryKey(repoUrl);
   const entries = Object.entries(lockfile?.dependencies ?? {});
-  const repositoryEntry = entries.find(([key]) => normalizeLockKey(key) === normalizedRepoUrl);
+  const repositoryEntry = entries.find(([key]) => repositoryKey(key) === normalizedRepoUrl);
   return (
     repositoryEntry ??
     entries.find(([key, dependency]) => {
-      const normalizedKey = normalizeLockKey(key);
+      const normalizedKey = repositoryKey(key);
       return dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${path}`;
     })
   );

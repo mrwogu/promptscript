@@ -35,6 +35,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
   getCacheKey: (url: string, ref: string) => `${url.replace(/[^a-z0-9]/gi, '-')}-${ref}`,
   isSemverRange: (value: string) => value.startsWith('^'),
   isRealPathInside: mockIsRealPathInside,
@@ -592,6 +593,32 @@ describe('utils/registry-resolver', () => {
       });
 
       expect(mockVersionSatisfiesRange).toHaveBeenCalledWith('1.2.0', '^1.0.0');
+    });
+
+    it('finds the pin when only the config URL has credentials', async () => {
+      const config: PromptScriptConfig = {
+        id: 'test',
+        syntax: '1.0.0',
+        targets: ['github'],
+        registry: {
+          git: { url: 'https://bot:pwsecret@github.com/org/registry', ref: '2.0.0' },
+        },
+      };
+
+      await expect(
+        resolveRegistryPath(config, {
+          lockfile: {
+            version: 1,
+            dependencies: {
+              'https://github.com/org/registry.git': {
+                version: '1.2.0',
+                commit: 'a'.repeat(40),
+                integrity: 'sha256-test',
+              },
+            },
+          },
+        })
+      ).rejects.toThrow('does not match configured ref');
     });
 
     it('rejects a locked version outside a configured semver range', async () => {
