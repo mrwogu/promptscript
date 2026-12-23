@@ -132,3 +132,35 @@ describe('the position of a finding in agent and command frontmatter', () => {
     for (const hit of hits) expect(hit).toEqual([name, 3, true]);
   });
 });
+
+describe('excludes for an agent which a directory import loads', () => {
+  const commit = 'a'.repeat(40);
+  const source = 'https://github.com/o/r';
+
+  it.each(['github.com/o/r', 'github.com/o/r/pack/a.md'])(
+    'should cover its frontmatter for %s',
+    async (excluded) => {
+      const root = createTempProject({
+        'imp/pack/a.md': markdown(`description: ${PHRASE}`),
+        'project.prs': project('@use ./imp/pack'),
+      });
+      const compiler = createProjectCompiler(root, [], {
+        ignoreHashes: true,
+        resolver: {
+          registryPath: root,
+          cacheDir: join(root, 'cache'),
+          referenceRoots: { [source]: [join(root, 'imp')] },
+          lockfile: {
+            version: 1,
+            dependencies: { [source]: { version: 'v1', commit, integrity: 'sha256-x' } },
+          },
+        },
+        validator: { excludes: [{ import: excluded, commit, rules: ['PS005'] }] },
+      });
+
+      const result = await compiler.compile(join(root, 'project.prs'));
+
+      expect(located(result)).toEqual([]);
+    }
+  );
+});
