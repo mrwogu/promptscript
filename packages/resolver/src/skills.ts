@@ -1211,7 +1211,7 @@ export function interpolateSkillContent(
     return content;
   }
 
-  return content.replace(SKILL_VARIABLE_PATTERN, skillReplacer(params, args));
+  return content.replaceAll(SKILL_VARIABLE_PATTERN, skillReplacer(params, args));
 }
 
 /** The text which replaces each parameter of a skill. */

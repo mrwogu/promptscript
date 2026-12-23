@@ -161,6 +161,7 @@ export type {
   ParsedSkillMd,
   SkillFrontmatterBlock,
   SkillFrontmatterLocations,
+  FrontmatterString,
 } from './skills.js';
 
 // Skill resource collection

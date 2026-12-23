@@ -218,7 +218,7 @@ export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig)
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
 
 // @internal
-interface FrontmatterString {
+export interface FrontmatterString {
     exact: boolean;
     // (undocumented)
     loc: SourceLocation;
@@ -714,7 +714,6 @@ export interface SkillFrontmatterLocations {
     frontmatter: SourceLocation;
     // (undocumented)
     items: ReadonlyMap<string, readonly SourceLocation[]>;
-    // Warning: (ae-forgotten-export) The symbol "FrontmatterString" needs to be exported by the entry point index.d.ts
     strings: ReadonlyMap<string, readonly FrontmatterString[]>;
 }
 

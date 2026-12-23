@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { TEXT_PARTS, type TextPart, type ValueNode } from '@promptscript/core';
+import { TEXT_PARTS, type ValueNode } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const directories: string[] = [];
@@ -17,7 +17,7 @@ const META = '@meta { id: "t" syntax: "1.4.0" }\n';
 const FRONTMATTER = [
   '---',
   'name: s',
-  'description: "one\\ntwo"',
+  String.raw`description: "one\ntwo"`,
   'license: >',
   '  a',
   '',
@@ -72,8 +72,8 @@ async function placed(files: Record<string, string>): Promise<Record<string, Pla
       };
     }
   };
-  for (const block of result.ast!.blocks) {
-    for (const entry of block.canonicalBody?.entries ?? []) {
+  for (const block of result.canonicalAst!.blocks) {
+    for (const entry of block.body.entries) {
       if (entry.type === 'FieldEntry') collect(entry.value);
     }
   }
@@ -139,18 +139,13 @@ describe('the places of skill values which were filled or rewritten', () => {
       localPath: join(root, '.promptscript'),
     });
     const result = await resolver.resolve(join(root, 'project.prs'));
-    const entry = result.ast!.blocks[0]!.canonicalBody!.entries[0] as { value: ValueNode };
+    const entry = result.canonicalAst!.blocks[0]!.body.entries[0] as { value: ValueNode };
     const found: Record<string, string[]> = {};
     if (entry.value.type !== 'ObjectValueNode') return found;
     for (const { name, value } of entry.value.fields) {
       const replaced = value.loc[TEXT_PARTS]?.filter((part) => part.from);
       if (replaced?.length) found[name] = replaced.map((part) => part.from!.part.text);
     }
-    const content = result.ast!.blocks[0]!.content as {
-      properties: { s: { content?: { loc: { [TEXT_PARTS]?: readonly TextPart[] } } } };
-    };
-    const body = content.properties.s.content?.loc[TEXT_PARTS]?.[0]?.from?.part.text;
-    if (body) found['content'] = [body];
     return found;
   }
 
@@ -165,7 +160,7 @@ describe('the places of skill values which were filled or rewritten', () => {
   it('should trace a replaced description of raw frontmatter to the .prs file', async () => {
     const markdown = skill('description: d', '---', 'b');
 
-    const found = await sources('{ description: "a\\nb" }', markdown);
+    const found = await sources(String.raw`{ description: "a\nb" }`, markdown);
 
     expect(found['__rawFrontmatter']).toEqual(['a\nb']);
   });

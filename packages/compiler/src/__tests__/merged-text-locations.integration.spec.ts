@@ -532,7 +532,7 @@ describe('the line of a finding where parameters fill a text', () => {
 
 describe('the line of a finding in a string whose lines are not those of the file', () => {
   const skill = '.promptscript/skills/s/SKILL.md';
-  const BREAKS = '\\n'.repeat(12);
+  const BREAKS = String.raw`\n`.repeat(12);
   const ESCAPED = `"${BREAKS}${PHRASE}"`;
   const frontmatter = (...lines: string[]): Record<string, string> => ({
     [skill]: `---\nname: s\n${lines.join('\n')}\n---\nbody\n`,
@@ -617,7 +617,8 @@ describe('the column of a finding after a placeholder', () => {
           ('code' in message && message.code === 'PS005')
       )
       .map((message) => {
-        const { file: path, line, column } = message.location!;
+        const at = message.location as { file: string; line: number; column: number };
+        const { file: path, line, column } = at;
         const written = readFileSync(path, 'utf-8').split('\n')[line - 1]!;
         return [column, written.indexOf(PHRASE) + 1];
       });
@@ -643,7 +644,7 @@ describe('the column of a finding after a placeholder', () => {
     const hits = await findings(
       'PS005',
       skillArgument(
-        'a\\n\\n\\n\\n\\n\\n\\n\\nb',
+        String.raw`a\n\n\n\n\n\n\n\nb`,
         'params:',
         '  x: { type: string }',
         '---',

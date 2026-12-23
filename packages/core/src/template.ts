@@ -28,8 +28,7 @@ import {
   reconcileValueNode,
   valueNodeToValue,
 } from './canonical-ast.js';
-import { replacedText, reshapedLocation } from './utils/source-location.js';
-import { isSourceLocation } from './utils/source-location.js';
+import { isSourceLocation, replacedText, reshapedLocation } from './utils/source-location.js';
 
 /**
  * Context for template interpolation.
@@ -230,7 +229,7 @@ export const TEMPLATE_VARIABLE_PATTERN = /\{\{([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\
  * @throws UndefinedVariableError if a variable is used but not defined
  */
 export function interpolateText(text: string, ctx: TemplateContext): string {
-  return text.replace(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
+  return text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) =>
     variableText(match, varName, ctx)
   );
 }
