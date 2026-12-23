@@ -114,6 +114,24 @@ The overlay's `content` and `allowedTools` completely replace the base values.
 
 The overlay's `references` and `requires` are appended to the base lists (deduplicated).
 
+An `@extend` with a path to the list does the same, also with [negation](#reference-negation):
+
+```promptscript
+@extend base.skills.architecture-review.references {
+  - "references/bu-modules.md"
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34iDk9eACMMOBgKOABraCg4CgxqRhwTGEYsN2oYAFp+gDcIGHMKfrAYftZGA0CrXgHwkCmZznm4AHoKtwGSZnE3WBaSbxAffJB8gF0GTixqR3wiUnJamnoQYZm4CDY+FSNyAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+Below a property, such as `@extend base.skills.architecture-review.metadata { ... }` or
+`@extend base.skills.architecture-review.inputs.log { ... }`, the names have no strategy of their own.
+Lists and text blocks append, whatever their name, objects merge, and other values are replaced.
+
 ### Shallow Merge Example
 
 ```promptscript
@@ -149,7 +167,7 @@ Use the `!` prefix to remove entries from a lower layer's append-strategy arrays
 
 ### Path Matching
 
-Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`.
+Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`. A path to a parent folder stays another file: `"!../foo.md"` does not match `"foo.md"`.
 
 ### Unmatched Negations
 
@@ -332,6 +350,8 @@ prs inspect code-review --format json
 ```
 
 The property view shows each property's current value, merge strategy, and which file contributed it. The layer view shows what each `@extend` changed, using symbols: `+` added, `~` replaced, `-` negated.
+
+An `@extend` with a path into a property, such as `@extend skills.code-review.inputs`, counts as a change of that property (`inputs`). Skill policies check it in the same way as `@extend skills.code-review { inputs: ... }`.
 
 ## Governance: Managing Multi-Layer Skills
 
