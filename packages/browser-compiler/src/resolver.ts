@@ -25,6 +25,7 @@ import {
   getInlineUses,
   isTextContent,
   isFixedNodeField,
+  isSourceLocation,
   repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
@@ -341,12 +342,13 @@ function isPlainSkillObject(v: unknown): v is Record<string, Value> {
 }
 
 /**
- * The named examples of a skill, undefined for a list, a text or any other value.
- * Mirrors `namedExamples` in `@promptscript/resolver/extensions`.
+ * The fields of an object, undefined for a list, a text or any other parsed node.
+ * Mirrors `objectFields` in `@promptscript/resolver/extensions`.
  */
-function namedExamples(value: Value | undefined): Record<string, Value> | undefined {
-  if (!isValueRecord(value) || typeof value['type'] === 'string') return undefined;
-  return value;
+function objectFields(value: Value | undefined): Record<string, Value> | undefined {
+  if (!isValueRecord(value)) return undefined;
+  const isNode = typeof value['type'] === 'string' && isSourceLocation(value['loc']);
+  return isNode ? undefined : value;
 }
 
 /**
@@ -1800,15 +1802,7 @@ export class BrowserResolver {
       }
 
       if (SKILL_MERGE_PROPERTIES.has(key)) {
-        // Shallow merge of object properties. The validator rejects non-object
-        // values for these keys, so the deepClone fallback only fires when
-        // overlay is the first to introduce the property.
-        const baseVal = base[key];
-        if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
-          base[key] = { ...baseVal, ...extVal };
-        } else {
-          base[key] = this.deepCloneValue(extVal as Value);
-        }
+        base[key] = this.mergeFields(base[key], extVal);
         continue;
       }
 
@@ -1829,20 +1823,21 @@ export class BrowserResolver {
   }
 
   /**
-   * Put the examples of the overlay after the ones of the base. For an equal
-   * name the overlay replaces the whole example, in its place.
+   * Put the fields of the overlay after the ones of the base. For an equal name
+   * the overlay replaces the whole field, in its place. The overlay wins when
+   * one side is not an object.
    */
-  private mergeNamedExamples(base: Value | undefined, ext: Value): Value {
-    const examples = this.deepCloneValue(ext);
-    const baseExamples = namedExamples(base);
-    const extExamples = namedExamples(examples);
-    return baseExamples && extExamples ? { ...baseExamples, ...extExamples } : examples;
+  private mergeFields(base: Value | undefined, ext: Value): Value {
+    const overlay = this.deepCloneValue(ext);
+    const baseFields = objectFields(base);
+    const extFields = objectFields(overlay);
+    return baseFields && extFields ? { ...baseFields, ...extFields } : overlay;
   }
 
   /** Merge an append-strategy property: lists are joined, examples are merged by name. */
   private mergeAppended(key: string, base: Value | undefined, ext: Value): Value {
     return key === 'examples' && !Array.isArray(ext)
-      ? this.mergeNamedExamples(base, ext)
+      ? this.mergeFields(base, ext)
       : this.appendList(base, ext);
   }
 

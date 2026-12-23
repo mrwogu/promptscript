@@ -485,6 +485,41 @@ ${extend}`,
   });
 });
 
+describe.each(['params', 'inputs', 'outputs'])(
+  'Issue #914: %s in @extend of a skill',
+  (property) => {
+    async function resolveFields(base: string, extension: string): Promise<unknown> {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "fields" syntax: "1.6.0" }
+@skills { expert: { description: "Base" ${property}: ${base} } }
+@extend skills.expert { ${property}: ${extension} }`,
+      });
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+      expect(result.errors).toEqual([]);
+      const content = result.canonicalAst?.blocks.find(({ name }) => name === 'skills')?.content;
+      if (content?.type !== 'ObjectContent') throw new Error('expected ObjectContent');
+      return (content.properties['expert'] as unknown as Record<string, unknown>)[property];
+    }
+
+    it('merges the fields of both sides', async () => {
+      const base = '{ type: "a" log: { description: "Log" type: "string" } kept: "k" }';
+
+      expect(
+        await resolveFields(base, '{ type: "b" log: { description: "New" } added: "n" }')
+      ).toEqual({ type: 'b', log: { description: 'New' }, kept: 'k', added: 'n' });
+    });
+
+    it('takes a value that is not an object as it is', async () => {
+      expect(await resolveFields('{ a: "1" }', '["b"]')).toEqual(['b']);
+      expect(await resolveFields('{ a: "1" }', '{{slot}}')).toMatchObject({
+        type: 'TemplateExpression',
+        name: 'slot',
+      });
+      expect(await resolveFields('{{slot}}', '{ a: "1" }')).toEqual({ a: '1' });
+    });
+  }
+);
+
 // ============================================================
 // Issue 4: Colliding formatter output paths silently overwrite.
 // ============================================================

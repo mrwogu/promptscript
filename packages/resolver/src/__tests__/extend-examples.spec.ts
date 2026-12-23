@@ -163,6 +163,18 @@ describe('examples of a skill in @extend', () => {
     );
   });
 
+  it.each([
+    ['list', '[]', '{ e: { input: "a" output: "b" } }'],
+    ['object', '{}', '["one"]'],
+  ])('does not warn when the base has an empty %s', async (_name, base, extension) => {
+    const project = `${META}@skills { s: { description: "d" examples: ${base} } }
+@extend skills.s { examples: ${extension} }`;
+
+    const { logger } = await resolveSkill(project);
+
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
   it('replaces the other appended properties when they are objects', async () => {
     const project = `${META}@skills { s: { description: "d" scripts: { a: "1" } } }
 @extend skills.s { scripts: { b: "2" } }`;

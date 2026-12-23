@@ -16,6 +16,7 @@ import {
   deepClone,
   isTextContent,
   isFixedNodeField,
+  isSourceLocation,
   repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
@@ -735,22 +736,37 @@ function isSkillRecordCandidate(v: unknown): v is ObjectContentNode | Record<str
   );
 }
 
-/** The named examples of a skill, undefined for a list, a text or any other value. */
-function namedExamples(value: Value | undefined): Record<string, Value> | undefined {
+/** The fields of an object, undefined for a list, a text or any other parsed node. */
+function objectFields(value: Value | undefined): Record<string, Value> | undefined {
   if (!isSkillRecordCandidate(value)) return undefined;
   if (isObjectContent(value)) return value.properties;
-  return typeof value['type'] === 'string' ? undefined : value;
+  return isParsedNode(value) ? undefined : value;
+}
+
+/** A field called `type` does not make an object a node, a node also has a position. */
+function isParsedNode(value: Record<string, Value>): boolean {
+  return typeof value['type'] === 'string' && isSourceLocation(value['loc']);
 }
 
 /**
- * Put the examples of the extension after the ones of the base. For an equal
- * name the example of the extension replaces the one of the base, in its place.
+ * Put the fields of the extension after the ones of the base. For an equal name
+ * the field of the extension replaces the one of the base, in its place.
  */
-function mergeNamedExamples(base: Value | undefined, ext: Value): Value | undefined {
-  const baseExamples = namedExamples(base);
-  const extExamples = namedExamples(ext);
-  if (!baseExamples || !extExamples) return undefined;
-  return { ...baseExamples, ...deepClone(extExamples) };
+function mergeFields(base: Value | undefined, ext: Value): Value | undefined {
+  const baseFields = objectFields(base);
+  const extFields = objectFields(ext);
+  if (!baseFields || !extFields) return undefined;
+  return { ...baseFields, ...deepClone(extFields) };
+}
+
+function isListValue(value: unknown): boolean {
+  return Array.isArray(value) || isArrayContent(value);
+}
+
+/** Whether the value is a list or an object with nothing in it. */
+function isEmptyValue(value: Value | undefined): boolean {
+  if (isArrayContent(value)) return value.elements.length === 0;
+  return Object.keys(objectFields(value) ?? value ?? {}).length === 0;
 }
 
 /** A list and an object cannot be merged, so the examples of the base are lost. */
@@ -761,9 +777,9 @@ function warnAboutLostExamples(
   logger?: Logger
 ): void {
   const isMixed =
-    (extractElements(base) !== null && namedExamples(ext) !== undefined) ||
-    (namedExamples(base) !== undefined && extractElements(ext) !== null);
-  if (!isMixed) return;
+    (isListValue(base) && objectFields(ext) !== undefined) ||
+    (objectFields(base) !== undefined && isListValue(ext));
+  if (!isMixed || isEmptyValue(base)) return;
   logger?.warn(
     `@extend at ${loc.file}:${loc.line} replaces the "examples" of the base skill, ` +
       `because one side is a list and the other an object. Write both as named examples to keep them.`
@@ -789,7 +805,7 @@ function mergeExamples(
   logger?: Logger
 ): Value | undefined {
   warnAboutLostExamples(base, ext, loc, logger);
-  return mergeNamedExamples(base, ext) ?? appendList(base, ext, logger);
+  return mergeFields(base, ext) ?? appendList(base, ext, logger);
 }
 
 /**
@@ -843,17 +859,9 @@ function mergeSkillValue(
       base[key] = appended ?? (deepClone(extVal as Record<string, unknown>) as Value);
       trace.push({ property: key, source: sourceFile, strategy: 'append', action: 'appended' });
     } else if (SKILL_MERGE_PROPERTIES.has(key)) {
-      // Shallow merge of object properties
-      if (isObjectContent(baseVal) && isObjectContent(extVal)) {
-        base[key] = {
-          ...baseVal.properties,
-          ...extVal.properties,
-        } as unknown as Value;
-      } else if (isObjectContent(extVal)) {
-        base[key] = deepClone(extVal as unknown as Record<string, unknown>) as Value;
-      } else {
-        base[key] = deepClone(extVal as Record<string, unknown>) as Value;
-      }
+      // A value that is not an object cannot be merged - extension wins
+      base[key] =
+        mergeFields(baseVal, extVal) ?? (deepClone(extVal as Record<string, unknown>) as Value);
       trace.push({ property: key, source: sourceFile, strategy: 'merge', action: 'merged' });
     } else {
       // Unknown property — fallback to deepMerge
