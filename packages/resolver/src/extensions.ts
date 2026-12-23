@@ -18,7 +18,6 @@ import {
   isTextContent,
   isFixedNodeField,
   appendText,
-  isSourceLocation,
   repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
@@ -29,6 +28,9 @@ import {
   SKILL_REPLACE_PROPERTY_NAMES,
   resolveAgentTargetPath,
   listContentAtPath,
+  isNodeOfType,
+  isContentNode,
+  isParserNode,
 } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
@@ -55,30 +57,12 @@ const SKILL_PRESERVE_PROPERTIES = new Set([
 
 // ── AST-node type guards ─────────────────────────────────────────────
 
-interface ArrayContentNode {
-  readonly type: 'ArrayContent';
-  elements: Value[];
-  loc: { file: string; line: number; column: number };
+function isArrayContent(v: unknown): v is ArrayContent {
+  return isNodeOfType(v, 'ArrayContent');
 }
 
-interface ObjectContentNode {
-  readonly type: 'ObjectContent';
-  properties: Record<string, Value>;
-  loc: { file: string; line: number; column: number };
-}
-
-function isArrayContent(v: unknown): v is ArrayContentNode {
-  return (
-    typeof v === 'object' && v !== null && (v as Record<string, unknown>)['type'] === 'ArrayContent'
-  );
-}
-
-function isObjectContent(v: unknown): v is ObjectContentNode {
-  return (
-    typeof v === 'object' &&
-    v !== null &&
-    (v as Record<string, unknown>)['type'] === 'ObjectContent'
-  );
+function isObjectContent(v: unknown): v is ObjectContent {
+  return isNodeOfType(v, 'ObjectContent');
 }
 
 /**
@@ -630,16 +614,6 @@ function extractValue(content: BlockContent): Value {
   }
 }
 
-function isMixedContentValue(value: Value): value is Value & MixedContent {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as Record<string, unknown>)['type'] === 'MixedContent' &&
-    typeof (value as Record<string, unknown>)['properties'] === 'object'
-  );
-}
-
 /**
  * Merge a Value with BlockContent.
  */
@@ -664,7 +638,7 @@ function mergeValue(
     return mergeSkillValue(existing, extContent, logger);
   }
 
-  const existingMixed = isMixedContentValue(existing) ? existing : undefined;
+  const existingMixed = isNodeOfType(existing, 'MixedContent') ? existing : undefined;
   if (existingMixed && extContent.type === 'ObjectContent') {
     return {
       ...(deepClone(existingMixed) as unknown as MixedContent),
@@ -754,7 +728,7 @@ function mergeValue(
  * ObjectContent AST node (synthetic fixtures) or a plain `Record<string, Value>`
  * (real parser output for nested object literals inside `@skills`).
  */
-function isSkillRecordCandidate(v: unknown): v is ObjectContentNode | Record<string, Value> {
+function isSkillRecordCandidate(v: unknown): v is ObjectContent | Record<string, Value> {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) {
     return false;
   }
@@ -762,25 +736,14 @@ function isSkillRecordCandidate(v: unknown): v is ObjectContentNode | Record<str
     return true;
   }
   // Reject other AST content nodes (TextContent, ArrayContent, MixedContent).
-  const type = (v as Record<string, unknown>)['type'];
-  return (
-    type !== 'TextContent' &&
-    type !== 'ArrayContent' &&
-    type !== 'MixedContent' &&
-    type !== 'ObjectContent'
-  );
+  return !isContentNode(v);
 }
 
 /** The fields of an object, undefined for a list, a text or any other parsed node. */
 function objectFields(value: Value | undefined): Record<string, Value> | undefined {
   if (!isSkillRecordCandidate(value)) return undefined;
   if (isObjectContent(value)) return value.properties;
-  return isParsedNode(value) ? undefined : value;
-}
-
-/** A field called `type` does not make an object a node, a node also has a position. */
-function isParsedNode(value: Record<string, Value>): boolean {
-  return typeof value['type'] === 'string' && isSourceLocation(value['loc']);
+  return isParserNode(value) ? undefined : value;
 }
 
 /**
@@ -918,7 +881,7 @@ function skillStrategy(property: string): Pick<LayerTraceEntry, 'strategy' | 'ac
  * tests but inconsistent with real parser output and hard to consume.
  */
 function mergeSkillValue(
-  existing: ObjectContentNode | Record<string, Value>,
+  existing: ObjectContent | Record<string, Value>,
   ext: ObjectContent,
   logger?: Logger
 ): Value {
@@ -952,15 +915,12 @@ function mergeSkillValue(
  * author, so no name has a rule of its own: lists append, as in an `@extend` of
  * the skill. The skill has the trace.
  */
-function mergeSkillMap(
-  existing: ObjectContentNode | Record<string, Value>,
-  ext: ObjectContent
-): Value {
+function mergeSkillMap(existing: ObjectContent | Record<string, Value>, ext: ObjectContent): Value {
   return mergeNamedFields(propertyBag(existing), deepClone(ext.properties), ext.loc);
 }
 
 /** A copy of the fields, regardless of the input shape. */
-function propertyBag(value: ObjectContentNode | Record<string, Value>): Record<string, Value> {
+function propertyBag(value: ObjectContent | Record<string, Value>): Record<string, Value> {
   return isObjectContent(value) ? { ...value.properties } : { ...value };
 }
 

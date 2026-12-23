@@ -317,6 +317,7 @@ describe('resolveGuardRequires — collectDeps edge cases', () => {
         b: {
           type: 'TextContent',
           value: 'text node',
+          loc: { file: 'test.prs', line: 1, column: 1 },
           requires: ['c'],
         } as unknown as Value,
         c: makeGuard('Guard C') as unknown as Value,

@@ -1,4 +1,5 @@
 import type { BlockContent, Program, Value } from '@promptscript/core';
+import { isTextContent, isNodeOfType } from '@promptscript/core';
 import type {
   ConfigStandards,
   DiagramStandards,
@@ -308,25 +309,15 @@ export class StandardsExtractor {
     if (Array.isArray(value)) {
       return value.map((v) => this.valueToString(v)).join(', ');
     }
-    if (typeof value === 'object' && 'type' in value) {
-      // TextContent: { type: 'TextContent', value: string }
-      if (value.type === 'TextContent' && typeof value.value === 'string') {
-        return value.value.trim();
-      }
-      // TemplateExpression: an unresolved {{placeholder}}. Rendering the node
-      // itself would leak its AST shape into the output.
-      if (value.type === 'TemplateExpression' && 'name' in value) {
-        return `{{${String(value.name)}}}`;
-      }
-      // TypeExpression: { type: 'TypeExpression', kind: 'range'|'enum'|etc, params?: Value[] }
-      if (value.type === 'TypeExpression' && 'kind' in value) {
-        const kind = value.kind as string;
-        const params = 'params' in value && Array.isArray(value.params) ? value.params : [];
-        if (params.length > 0) {
-          return `${kind}(${params.map((p) => this.valueToString(p as Value)).join(', ')})`;
-        }
-        return kind;
-      }
+    if (isTextContent(value)) return value.value.trim();
+    // An unresolved {{placeholder}}. Rendering the node itself would leak its AST
+    // shape into the output.
+    if (isNodeOfType(value, 'TemplateExpression')) return `{{${value.name}}}`;
+    if (isNodeOfType(value, 'TypeExpression')) {
+      const params = value.params ?? [];
+      return params.length > 0
+        ? `${value.kind}(${params.map((param) => this.valueToString(param)).join(', ')})`
+        : value.kind;
     }
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {

@@ -690,6 +690,7 @@ describe('StandardsExtractor', () => {
               type: 'TypeExpression',
               kind: 'range',
               params: [1, 100],
+              loc: createLoc(),
             },
           ],
         },
@@ -731,6 +732,7 @@ describe('StandardsExtractor', () => {
             {
               type: 'TypeExpression',
               kind: 'any',
+              loc: createLoc(),
             },
           ],
         },

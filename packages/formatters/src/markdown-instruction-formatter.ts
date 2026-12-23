@@ -1,4 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from './base-formatter.js';
 import type { ConventionRenderer } from './convention-renderer.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
@@ -517,7 +518,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         // TextContent from auto-discovered command files or triple-quoted strings
-        if ('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent') {
+        if (isTextContent(value)) {
           const content = this.valueToString(value);
           if (content.includes('\n')) {
             const cmdName = name.replace(/^\/+/, '');

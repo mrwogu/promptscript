@@ -15,6 +15,8 @@ import {
   toNativeAgentName,
   toLegacyProgram,
   valueNodeToValue,
+  isTextContent,
+  isParserNode,
 } from '@promptscript/core';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
@@ -235,24 +237,14 @@ export abstract class BaseFormatter implements Formatter {
     if (Array.isArray(value)) {
       return value.map((v) => this.valueToString(v)).join(', ');
     }
-    if (typeof value === 'object' && 'type' in value) {
-      if (value.type === 'TextContent' && typeof value.value === 'string') {
-        return value.value.trim();
-      }
-    }
-    return '';
+    return isTextContent(value) ? value.value.trim() : '';
   }
 
   /**
    * Extract a stable one-line summary from any supported shortcut value.
    */
   protected shortcutSummary(value: Value, fallback = ''): string {
-    if (
-      value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      !('type' in value && value.type === 'TextContent')
-    ) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
       const shortcut = value as Record<string, Value>;
       for (const candidate of [shortcut['description'], shortcut['content']]) {
         if (candidate === undefined) continue;
@@ -391,7 +383,7 @@ export abstract class BaseFormatter implements Formatter {
    */
   protected documentationItem(value: Value | undefined, defaultText: string): string | null {
     if (value === undefined || value === null || value === false) return null;
-    if (typeof value === 'string' || (typeof value === 'object' && 'type' in value)) {
+    if (typeof value === 'string' || isParserNode(value)) {
       const authored = this.valueToString(value).trim();
       return authored.length > 0 ? authored : null;
     }

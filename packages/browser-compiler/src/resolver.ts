@@ -27,7 +27,6 @@ import {
   isTextContent,
   isFixedNodeField,
   appendText,
-  isSourceLocation,
   repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
@@ -53,6 +52,9 @@ import {
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
   type TemplateContext,
+  isNodeOfType,
+  isContentNode,
+  isParserNode,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -315,15 +317,10 @@ function resolveSealedKeys(val: unknown): Set<string> {
  * Type guard for values that should be treated as a skill object. The parser
  * emits nested object literals inside `@skills` as plain `Record<string, Value>`,
  * never as ObjectContent AST nodes — so any non-array, non-AST-node object
- * qualifies. TextContent (`{ type: 'TextContent', ... }`) must be excluded.
+ * qualifies. A skill with a field called `type` is still a skill.
  */
 function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    (v as Record<string, unknown>)['type'] !== 'TextContent'
-  );
+  return isValueRecord(v) && (!isContentNode(v) || isNodeOfType(v, 'ObjectContent'));
 }
 
 /** Extract string elements from a plain array. */
@@ -339,9 +336,7 @@ function extractSkillElements(val: unknown): string[] | null {
  * Mirrors `objectFields` in `@promptscript/resolver/extensions`.
  */
 function objectFields(value: Value | undefined): Record<string, Value> | undefined {
-  if (!isValueRecord(value)) return undefined;
-  const isNode = typeof value['type'] === 'string' && isSourceLocation(value['loc']);
-  return isNode ? undefined : value;
+  return isValueRecord(value) && !isParserNode(value) ? value : undefined;
 }
 
 /**
@@ -1329,10 +1324,7 @@ export class BrowserResolver {
       return;
     }
 
-    const properties =
-      (skill as Record<string, unknown>)['type'] === 'ObjectContent'
-        ? ((skill as unknown as ObjectContent).properties as Record<string, Value>)
-        : skill;
+    const properties = isNodeOfType(skill, 'ObjectContent') ? skill.properties : skill;
     if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
       throw new ResolveError(
         `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
@@ -1420,16 +1412,12 @@ export class BrowserResolver {
 
     const properties = { ...target.properties };
     for (const [skillName, extValue] of Object.entries(ext.properties)) {
-      const extContent =
-        (extValue as Record<string, unknown>)?.['type'] === 'ObjectContent'
-          ? (extValue as unknown as ObjectContent)
-          : isSkillRecordCandidate(extValue)
-            ? ({
-                type: 'ObjectContent',
-                properties: extValue,
-                loc: ext.loc,
-              } as ObjectContent)
-            : undefined;
+      let extContent: ObjectContent | undefined;
+      if (isNodeOfType(extValue, 'ObjectContent')) {
+        extContent = extValue;
+      } else if (isSkillRecordCandidate(extValue)) {
+        extContent = { type: 'ObjectContent', properties: extValue, loc: ext.loc };
+      }
 
       if (!extContent) {
         throw new ResolveError(
@@ -1658,16 +1646,6 @@ export class BrowserResolver {
     }
   }
 
-  private isMixedContentValue(value: Value): value is Value & MixedContent {
-    return (
-      typeof value === 'object' &&
-      value !== null &&
-      !Array.isArray(value) &&
-      (value as Record<string, unknown>)['type'] === 'MixedContent' &&
-      typeof (value as Record<string, unknown>)['properties'] === 'object'
-    );
-  }
-
   /**
    * Merge a Value with BlockContent.
    */
@@ -1689,7 +1667,7 @@ export class BrowserResolver {
       return this.mergeSkillValue(existing, extContent);
     }
 
-    const existingMixed = this.isMixedContentValue(existing) ? existing : undefined;
+    const existingMixed = isNodeOfType(existing, 'MixedContent') ? existing : undefined;
     if (existingMixed && extContent.type === 'ObjectContent') {
       return {
         ...(deepClone(existingMixed) as unknown as MixedContent),

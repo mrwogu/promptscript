@@ -528,6 +528,26 @@ describe('FactoryFormatter', () => {
       expect(standardsFile?.content).not.toContain('#######');
     });
 
+    it.each(['module', 'TextContent'])(
+      'should keep the fields of a map with the type "%s" in split mode',
+      (type) => {
+        const ast = createTextStandardsProgram('');
+        const block = ast.blocks[0]!;
+        const properties = { imports: { type, order: 'a-z', nested: { type, depth: 2 } } };
+        block.content = { type: 'ObjectContent', properties, loc: createLoc() };
+
+        const result = formatter.format(ast, {
+          version: 'multifile',
+          targetConfig: { rulesMode: 'split' },
+        });
+
+        const rules = (result.additionalFiles ?? []).map((file) => file.content).join('\n');
+        expect(rules).toContain(`- Type: ${type}`);
+        expect(rules).toContain('- Order: a-z');
+        expect(rules).toContain(`- Nested: Type: ${type}, Depth: 2`);
+      }
+    );
+
     it('should emit a single standards rule file for free-form text standards in split mode', () => {
       const ast = createTextStandardsProgram('- Strict mode enabled\n- Never log secrets');
 

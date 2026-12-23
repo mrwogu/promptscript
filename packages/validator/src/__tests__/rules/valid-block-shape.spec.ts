@@ -8,6 +8,7 @@ import {
   type ObjectContent,
   type Program,
   type SourceLocation,
+  type Value,
 } from '@promptscript/core';
 import { validBlockShape } from '../../rules/valid-block-shape.js';
 
@@ -185,6 +186,37 @@ describe('PS038: valid-block-shape', () => {
     };
 
     expect(run([block('shortcuts', content), block('commands', content)])).toEqual([]);
+  });
+
+  it.each(['TextContent', 'TypeExpression', 'TemplateExpression'])(
+    'checks a shortcut with the field type: "%s" like any other',
+    (type) => {
+      const shortcut = (content: Value): BlockContent => ({
+        type: 'ObjectContent',
+        properties: { '/review': { type, content } },
+        loc: LOC,
+      });
+
+      expect(run([block('shortcuts', shortcut('Review'))])).toEqual([]);
+      expect(run([block('shortcuts', shortcut(['Review']))])).toEqual([
+        expect.objectContaining({
+          message: '@shortcuts entry "/review" has unsupported array content field.',
+        }),
+      ]);
+    }
+  );
+
+  it.each([
+    ['type expression', { type: 'TypeExpression', kind: 'string', loc: LOC }],
+    ['template expression', { type: 'TemplateExpression', name: 'text', loc: LOC }],
+  ])('rejects a shortcut which is a %s', (shape, value) => {
+    const content = { type: 'ObjectContent', properties: { '/review': value }, loc: LOC };
+
+    expect(run([block('shortcuts', content as BlockContent)])).toEqual([
+      expect.objectContaining({
+        message: `@shortcuts entry "/review" has unsupported ${shape} content.`,
+      }),
+    ]);
   });
 
   it('rejects unsupported shortcut values and content fields', () => {

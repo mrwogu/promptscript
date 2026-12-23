@@ -1,4 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -454,8 +455,7 @@ export class AntigravityFormatter extends BaseFormatter {
    */
   private generatePromptWorkflow(name: string, value: Value): FormatterOutput | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    if ('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent')
-      return null;
+    if (isTextContent(value)) return null;
 
     const obj = value as Record<string, Value>;
     if (obj['prompt'] !== true && obj['content'] === undefined) return null;
@@ -925,10 +925,7 @@ ${subsections.join('\n\n')}`;
       if (this.isWorkflow(value)) continue;
 
       const valueStr =
-        value &&
-        typeof value === 'object' &&
-        !Array.isArray(value) &&
-        !('type' in value && value.type === 'TextContent')
+        value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)
           ? this.shortcutSummary(value)
           : this.valueToString(value);
       // Avoid trailing space when value is empty

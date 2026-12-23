@@ -677,7 +677,9 @@ describe('bundle target', () => {
             {
               type: 'MixedContent',
               text: { type: 'TextContent', value: '   ', loc: createLoc(2) },
-              properties: { list: ['kept', null, { type: 'TypeExpression', kind: 'range' }] },
+              properties: {
+                list: ['kept', null, { type: 'TypeExpression', kind: 'range', loc: createLoc(2) }],
+              },
               loc: createLoc(2),
             } as BlockContent,
             2

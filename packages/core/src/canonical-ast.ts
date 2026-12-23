@@ -1,3 +1,4 @@
+import { isNodeOfType } from './utils/content-nodes.js';
 import type {
   ArrayContent,
   ArrayElementNode,
@@ -201,7 +202,7 @@ function createObjectNode(
 ): ObjectValueNode {
   const fields = Object.entries(record).map<ObjectFieldNode>(([name, item]) => {
     // The keys of mixed content properties are fields, so `loc` there is not a position.
-    if (name === 'properties' && record['type'] === 'MixedContent' && isRecord(item)) {
+    if (name === 'properties' && isNodeOfType(record, 'MixedContent') && isRecord(item)) {
       const value = createObjectNode(item, loc, loc);
       return { type: 'ObjectFieldNode', name, value, loc };
     }
@@ -445,12 +446,16 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
   return content;
 }
 
+/** The canonical form of mixed content. A map of the author has no position as a field. */
 function isMixedContentNode(node: ObjectValueNode): boolean {
-  return node.fields.some(
-    (field) =>
-      field.name === 'type' &&
-      field.value.type === 'ScalarValueNode' &&
-      field.value.value === 'MixedContent'
+  const field = (name: string): ValueNode | undefined =>
+    node.fields.find((candidate) => candidate.name === name)?.value;
+  const type = field('type');
+  return (
+    type?.type === 'ScalarValueNode' &&
+    type.value === 'MixedContent' &&
+    field('properties')?.type === 'ObjectValueNode' &&
+    field('loc')?.type === 'ObjectValueNode'
   );
 }
 
@@ -488,7 +493,7 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
   ) {
     // Text or list items turned an object into mixed content, so its fields are now
     // under `properties`. Move the node there to keep the position of each field.
-    if (value['type'] === 'MixedContent' && !isMixedContentNode(node)) {
+    if (isNodeOfType(value, 'MixedContent') && !isMixedContentNode(node)) {
       const fields: ObjectFieldNode[] = [
         {
           type: 'ObjectFieldNode',
@@ -497,6 +502,12 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
           loc: node.loc,
         },
         { type: 'ObjectFieldNode', name: 'properties', value: node, loc: node.loc },
+        {
+          type: 'ObjectFieldNode',
+          name: 'loc',
+          value: createValueNode({ ...value.loc }, node.loc),
+          loc: node.loc,
+        },
       ];
       return reconcileValueNode({ ...node, fields }, value);
     }
@@ -1266,18 +1277,7 @@ function mergeValueNodeAtPath(
   original?: ValueNode
 ): ValueNode {
   const current = path[0];
-  if (
-    !current &&
-    base.type === 'ObjectValueNode' &&
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as Record<string, Value>)['type'] === 'MixedContent'
-  ) {
-    const isMixedNode = (node: ObjectValueNode): boolean => {
-      const typeField = node.fields.find((field) => field.name === 'type');
-      return typeField ? valueNodeToValue(typeField.value) === 'MixedContent' : false;
-    };
+  if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
     const wrapProperties = (node: ObjectValueNode): ObjectValueNode => ({
       type: 'ObjectValueNode',
       fields: [
@@ -1290,10 +1290,10 @@ function mergeValueNodeAtPath(
       ],
       loc: deepClone(node.loc),
     });
-    const baseNode = isMixedNode(base) ? base : wrapProperties(base);
+    const baseNode = isMixedContentNode(base) ? base : wrapProperties(base);
     const incomingNode =
       incoming.type === 'ObjectValueNode'
-        ? isMixedNode(incoming)
+        ? isMixedContentNode(incoming)
           ? incoming
           : wrapProperties(incoming)
         : {

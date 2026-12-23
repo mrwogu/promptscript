@@ -23,6 +23,8 @@ import {
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
   valueNodeToValue,
+  isTextContent,
+  isNodeOfType,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -2309,9 +2311,9 @@ function quotedPart(description: TextPart, quoted: string): TextPart {
 /** Whether a record is a text, type or template node and not a plain object. */
 function isValueNode(value: Record<string, unknown>): boolean {
   return (
-    value['type'] === 'TextContent' ||
-    value['type'] === 'TypeExpression' ||
-    value['type'] === 'TemplateExpression'
+    isTextContent(value) ||
+    isNodeOfType(value, 'TypeExpression') ||
+    isNodeOfType(value, 'TemplateExpression')
   );
 }
 
@@ -2319,11 +2321,11 @@ function isValueNode(value: Record<string, unknown>): boolean {
 function toFrontmatterValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toFrontmatterValue);
   if (!isRecord(value)) return value;
-  if (value['type'] === 'TextContent') return value['value'];
-  if (value['type'] === 'TemplateExpression') return `{{${String(value['name'])}}}`;
+  if (isTextContent(value)) return value.value;
+  if (isNodeOfType(value, 'TemplateExpression')) return `{{${value.name}}}`;
   // A SKILL.md contract has no range type.
-  if (value['type'] === 'TypeExpression') {
-    return value['kind'] === 'range' ? 'number' : value['kind'];
+  if (isNodeOfType(value, 'TypeExpression')) {
+    return value.kind === 'range' ? 'number' : value.kind;
   }
 
   const result = createSafeRecord<unknown>();
