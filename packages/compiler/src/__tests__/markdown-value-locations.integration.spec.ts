@@ -135,6 +135,53 @@ describe('the position of a finding in agent and command frontmatter', () => {
   });
 });
 
+describe('the position of a finding in a body which is indented as a whole', () => {
+  const files = {
+    skill: '.promptscript/skills/a/SKILL.md',
+    agent: '.promptscript/agents/a.md',
+    command: '.promptscript/commands/c.md',
+  };
+  const front = ['---', 'name: a', 'description: d', '---', ''];
+  const bodies: [string, string[]][] = [
+    ['by two spaces', ['  one', `  ${PHRASE}`]],
+    ['with deeper lines', ['    one', `        ${PHRASE}`]],
+    ['by tabs', ['\tone', `\t\t${PHRASE}`]],
+  ];
+  const cases = Object.entries(files).flatMap(([kind, path]) =>
+    bodies.flatMap(([form, lines]) =>
+      ['\n', '\r\n'].map(
+        (end) =>
+          [kind, form, JSON.stringify(end), path, [...front, ...lines, ''].join(end)] as const
+      )
+    )
+  );
+
+  it.each(cases)('should be exact for a %s indented %s, ends %s', async (...row) => {
+    const [, , , path, source] = row;
+    const root = createTempProject({ 'project.prs': project(), [path]: source });
+    const compiler = createProjectCompiler(root, [], {
+      resolver: {
+        registryPath: root,
+        projectRoot: root,
+        localPath: join(root, '.promptscript'),
+        skills: { universalDir: '.agents' },
+      },
+    });
+
+    const result = await compiler.compile(join(root, 'project.prs'));
+
+    const places = [...result.errors, ...result.warnings]
+      .filter((message) => ('code' in message ? message.code : message.ruleId) === 'PS005')
+      .map((message) => (message as { location: { line: number; column: number } }).location);
+    const written = source.split('\n');
+    const line = written.findIndex((text) => text.includes(PHRASE));
+    expect(places.length).toBeGreaterThan(0);
+    for (const place of places) {
+      expect(place).toMatchObject({ line: line + 1, column: written[line]!.indexOf(PHRASE) + 1 });
+    }
+  });
+});
+
 describe('excludes for an agent or command which discovery loads', () => {
   it.each([
     ['agents/a.md', 'github.com/o/r/agents'],
