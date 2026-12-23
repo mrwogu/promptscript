@@ -1,5 +1,3 @@
-import { escapeOutsideCodeSpans } from '../code-spans.js';
-import { bulletList, listItem } from '../list-item.js';
 import type { Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
@@ -180,7 +178,7 @@ export class AntigravityFormatter extends BaseFormatter {
         knowledge,
         this.knowledgeFields(ast, knowledge),
         ({ title, items }) => {
-          const list = bulletList(items);
+          const list = this.markdownList(items);
           return title ? `## ${title}\n\n${list}` : list;
         }
       )
@@ -769,7 +767,7 @@ ${this.stripAllIndent(content)}`;
     }
 
     if (propertyItems.length > 0) {
-      const list = bulletList(propertyItems);
+      const list = this.markdownList(propertyItems);
       body = body ? `${body}\n\n${list}` : list;
     }
 
@@ -794,7 +792,7 @@ ${body}`;
     // Dynamically iterate over ALL extracted code standards (not just hardcoded keys)
     for (const entry of entries) {
       if (entry.items.length > 0) {
-        subsections.push(`### ${entry.title}\n\n${bulletList(entry.items)}`);
+        subsections.push(`### ${entry.title}\n\n${this.markdownList(entry.items)}`);
       }
     }
 
@@ -821,7 +819,7 @@ ${body}`;
 
     return `## ${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}
 
-${bulletList(items)}`;
+${this.markdownList(items)}`;
   }
 
   /**
@@ -840,18 +838,18 @@ ${bulletList(items)}`;
 
     const custom: string[] = [];
     this.appendGenericStandardItems(custom, configObj, new Set(['eslint', 'viteRoot']));
-    if (custom.length > 0) subsections.push(bulletList(custom));
+    if (custom.length > 0) subsections.push(this.markdownList(custom));
 
     const eslint = configObj['eslint'];
     if (eslint) {
-      const value = this.standardsExtractor.stringify(eslint);
-      subsections.push(`### ESLint\n\n- ESLint: ${value}`);
+      const list = this.markdownList([`ESLint: ${this.standardsExtractor.stringify(eslint)}`]);
+      subsections.push(`### ESLint\n\n${list}`);
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const value = escapeOutsideCodeSpans(this.standardsExtractor.stringify(vite));
-      subsections.push(`### Vite/Vitest\n\n- Vite root: ${value}`);
+      const list = this.markdownList([`Vite root: ${this.standardsExtractor.stringify(vite)}`]);
+      subsections.push(`### Vite/Vitest\n\n${list}`);
     }
 
     if (subsections.length === 0) return null;
@@ -871,7 +869,7 @@ ${subsections.join('\n\n')}`;
     const props = this.getProps(shortcuts.content);
     if (Object.keys(props).length === 0) return null;
 
-    const lines: string[] = [];
+    const items: string[] = [];
 
     for (const [key, value] of Object.entries(props)) {
       // Skip workflow shortcuts (they get their own files)
@@ -885,19 +883,15 @@ ${subsections.join('\n\n')}`;
           ? this.shortcutSummary(value)
           : this.valueToString(value);
       // Avoid trailing space when value is empty
-      if (valueStr) {
-        lines.push(listItem(`**${key}**: ${valueStr}`));
-      } else {
-        lines.push(`- **${key}**:`);
-      }
+      items.push(valueStr ? `**${key}**: ${valueStr}` : `**${key}**:`);
     }
 
     // Only return if there are non-workflow commands
-    if (lines.length === 0) return null;
+    if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Commands' })}
 
-${lines.join('\n')}`;
+${this.markdownList(items)}`;
   }
 
   /**
@@ -962,7 +956,7 @@ ${this.stripAllIndent(content)}`;
 
     return `## ${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}
 
-${bulletList(items)}`;
+${this.markdownList(items)}`;
   }
 
   /**
@@ -976,13 +970,13 @@ ${bulletList(items)}`;
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const items = this.diagramGuideItems(diag as Record<string, Value>, escapeOutsideCodeSpans);
+    const items = this.diagramGuideItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}
 
-${bulletList(items)}`;
+${this.markdownList(items)}`;
   }
 
   /**
@@ -1005,7 +999,7 @@ ${bulletList(items)}`;
 
     return `## ${resolveSectionTitle(ast, 'restrictions', { defaultTitle: "Don'ts" })}
 
-${bulletList(items)}`;
+${this.markdownList(items)}`;
   }
 
   /**

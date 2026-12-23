@@ -1,6 +1,5 @@
 import { listItem } from './list-item.js';
-import { createFenceTracker } from './code-fences.js';
-import { escapeOutsideCodeSpans } from './code-spans.js';
+import { escapeOutsideCode } from './code-spans.js';
 import type {
   OutputConvention,
   PrettierMarkdownOptions,
@@ -141,7 +140,7 @@ export class ConventionRenderer {
    */
   escapeText(content: string): string {
     if (this.convention.name !== 'markdown' || this.verbatim) return content;
-    return this.escapeMarkdownSpecialChars(content);
+    return escapeOutsideCode(content);
   }
 
   /**
@@ -245,18 +244,6 @@ export class ConventionRenderer {
     }
 
     return result;
-  }
-
-  /**
-   * Escape markdown special characters for Prettier compatibility. Fenced and
-   * inline code is kept as written.
-   */
-  private escapeMarkdownSpecialChars(content: string): string {
-    const track = createFenceTracker();
-    return content
-      .split('\n')
-      .map((line) => (track(line) === 'text' ? escapeOutsideCodeSpans(line) : line))
-      .join('\n');
   }
 
   private indentContent(content: string, renderer: SectionRenderer, level: number): string {

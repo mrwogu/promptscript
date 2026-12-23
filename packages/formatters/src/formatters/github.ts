@@ -1,4 +1,3 @@
-import { bulletList } from '../list-item.js';
 import type { GithubVersion, Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
@@ -790,7 +789,7 @@ export class GitHubFormatter extends BaseFormatter {
       const items = this.restrictionItems(restrictions);
       if (items.length > 0) {
         // No trailing empty line - we add '\n' at the end
-        lines.push('## Restrictions', '', bulletList(items));
+        lines.push('## Restrictions', '', this.markdownList(items));
       }
     }
 

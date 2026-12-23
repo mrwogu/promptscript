@@ -95,3 +95,47 @@ describe('fields of @restrictions', () => {
     expect(outputs.get('AGENTS.md')).toContain('- Other: Never push to main');
   });
 });
+
+describe('Markdown characters in list values', () => {
+  const BLOCKS = `@context { note: "__context__" }
+@standards {
+  naming: ["__name__ in src/*", "\`__code__\`"]
+  git: { format: "__git__" }
+  config: { eslint: "__eslint__" extra: "__config__" }
+  documentation: { note: "__docs__" }
+  diagrams: { format: "__diagram__" }
+}
+@knowledge { note: "__knowledge__" }
+@restrictions { - "No __item__" }`;
+  const VALUES = [
+    'name',
+    'context',
+    'git',
+    'eslint',
+    'config',
+    'docs',
+    'diagram',
+    'knowledge',
+    'item',
+  ];
+
+  it.each(CASES)('%s escapes them outside inline code', async (_label, formatter) => {
+    const output = [...(await compile(formatter, BLOCKS)).values()].join('\n');
+
+    for (const value of VALUES) {
+      expect(output).toContain(String.raw`\_\_${value}\_\_`);
+      expect(output).not.toContain(`__${value}__`);
+    }
+    expect(output).toContain(String.raw`in src/\*`);
+    expect(output).toContain('- `__code__`');
+  });
+
+  it.each(CASES)('%s keeps them as written without post format', async (_label, formatter) => {
+    const output = [...(await compile(formatter, BLOCKS, true)).values()].join('\n');
+
+    for (const value of VALUES) {
+      expect(output).toContain(`__${value}__`);
+    }
+    expect(output).not.toContain(String.raw`\_`);
+  });
+});

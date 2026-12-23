@@ -25,9 +25,10 @@ import {
   stripFenceIndent,
   trimOutsideCodeFences,
 } from './code-fences.js';
-import { escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
+import { escapeOutsideCode, escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
+import { bulletList } from './list-item.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
@@ -381,6 +382,12 @@ export abstract class BaseFormatter implements Formatter {
     return items;
   }
 
+  /** A dash list with its Markdown escaped, unless the text is kept as written. */
+  protected markdownList(items: readonly string[]): string {
+    const list = bulletList(items);
+    return this.verbatimMarkdown ? list : escapeOutsideCode(list);
+  }
+
   /**
    * Convert value to string representation.
    */
@@ -645,17 +652,14 @@ export abstract class BaseFormatter implements Formatter {
 
   /**
    * @standards.diagrams as guidelines with an example (GitHub, Antigravity).
-   * `escape` is applied to the format name.
    */
-  protected diagramGuideItems(
-    diagrams: Record<string, Value>,
-    escape: (text: string) => string = (text) => text
-  ): string[] {
+  protected diagramGuideItems(diagrams: Record<string, Value>): string[] {
     const items: string[] = [];
     const { format, types, example } = diagrams;
     if (format) {
-      const name = escape(this.valueToString(format));
-      items.push(`Always use **${name}** syntax for diagrams in documentation`);
+      items.push(
+        `Always use **${this.valueToString(format)}** syntax for diagrams in documentation`
+      );
     }
     if (Array.isArray(types)) {
       items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);

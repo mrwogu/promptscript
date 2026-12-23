@@ -1,3 +1,5 @@
+import { createFenceTracker } from './code-fences.js';
+
 /**
  * Apply `transform` to the parts of a line that are outside inline code
  * spans. Code spans open and close with backtick runs of the same length. An
@@ -37,6 +39,15 @@ export function escapeOutsideCodeSpans(text: string): string {
   return mapOutsideCodeSpans(text, (part) =>
     part.replaceAll('__', String.raw`\_\_`).replaceAll('/*', String.raw`/\*`)
   );
+}
+
+/** Escape the lines of a Markdown text that are not in a code block. */
+export function escapeOutsideCode(text: string): string {
+  const track = createFenceTracker();
+  return text
+    .split('\n')
+    .map((line) => (track(line) === 'text' ? escapeOutsideCodeSpans(line) : line))
+    .join('\n');
 }
 
 function findClosingBacktickRun(line: string, from: number, length: number): number {

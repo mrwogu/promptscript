@@ -177,7 +177,7 @@ export abstract class BaseFormatter implements Formatter {
     // (undocumented)
     abstract readonly description: string;
     protected diagramFieldItems(diagrams: Record<string, Value>): string[];
-    protected diagramGuideItems(diagrams: Record<string, Value>, escape?: (text: string) => string): string[];
+    protected diagramGuideItems(diagrams: Record<string, Value>): string[];
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
     protected documentationItems(documentation: Record<string, Value>, defaults: readonly [string, string, string]): string[];
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
@@ -235,6 +235,7 @@ export abstract class BaseFormatter implements Formatter {
         items: string[];
     }) => string): string[];
     protected linkedGitItems(git: Record<string, Value>): string[];
+    protected markdownList(items: readonly string[]): string;
     protected mergeRequiredSkillFrontmatter(rawFrontmatter: string, name: string, description: string): string;
     // (undocumented)
     abstract readonly name: string;
@@ -252,6 +253,7 @@ export abstract class BaseFormatter implements Formatter {
     protected renderKnowledgeSections(ast: Program, text: string | null, renderer: ConventionRenderer): string[];
     protected resolveSkillDir(defaultSkillBasePath: string, skillName: string, outputDir?: string, options?: FormatOptions): string;
     protected resolveTextValues(ast: Program): Program;
+    protected restrictionItems(block: Block, transform?: (text: string) => string): string[];
     protected sanitizeResourceFiles(resources: Array<{
         relativePath: string;
         content: string;
@@ -2167,6 +2169,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:547:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:546:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```
