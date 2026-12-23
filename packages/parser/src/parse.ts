@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { ILexingError, IToken, Lexer } from 'chevrotain';
-import { PSLexer, TripleQuoteLexer, tokenize } from './lexer/lexer.js';
+import { PSLexer, TripleQuoteLexer, lex, tokenize } from './lexer/lexer.js';
 import { findQuoteHint, longFenceLength } from './lexer/text-block.js';
 import { LBrace, Meta, RBrace, TextBlock } from './lexer/tokens.js';
 import { collectComments, type Comment } from './comments.js';
@@ -200,7 +200,7 @@ function withQuoteHint(
  */
 export function readTokens(source: string): IToken[] {
   const older = MAY_HOLD_FENCE.test(source) && readSource(source, {}).tripleQuotesOnly;
-  return (older ? TripleQuoteLexer : PSLexer).tokenize(source).tokens;
+  return lex(older ? TripleQuoteLexer : PSLexer, source).tokens;
 }
 
 /**
@@ -250,7 +250,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Canon
   } = options;
   const isRecoveryMode = tolerant || recovery;
   // Lexing phase
-  const lexResult = lexer.tokenize(source);
+  const lexResult = lex(lexer, source);
   const errors = lexResult.errors.map((err) => toLexError(err, source, filename));
   const comments = collectComments(lexResult, filename, source);
 

@@ -24,6 +24,8 @@ above explain decisions and show resolved results step by step.
 
 ## File Structure
 
+Files are UTF-8. A byte order mark at the start is ignored.
+
 A PromptScript file (`.prs`) consists of:
 
 ```promptscript

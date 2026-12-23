@@ -124,7 +124,9 @@ function formatOne(file: string, name: string, check: boolean, failures: string[
       return 'failed';
     }
 
-    const formatted = printProgram(ast, comments);
+    // The byte order mark of the file stays.
+    const bom = source.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const formatted = bom + printProgram(ast, comments);
     if (formatted === source) return 'unchanged';
     const reparsed = parseCanonical(formatted, { filename: name });
     if (reparsed.errors.length > 0) {
