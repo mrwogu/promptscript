@@ -33,6 +33,13 @@ describe('type names in nested values', () => {
     expect(content(`@standards { a: ${source} }`)).toEqual({ a: expected });
   });
 
+  it.each([
+    ['@context { d: { e: { f: number } } }', { d: { e: { f: NUMBER } } }],
+    ['@standards { git: { format: string } }', { git: { format: STRING } }],
+  ])('reads %s', (source, expected) => {
+    expect(content(source)).toEqual(expected);
+  });
+
   it('keeps the content of a params field outside the meta block', () => {
     expect(content('@skills { params: { x: string } }')).toEqual({ params: { x: STRING } });
   });
