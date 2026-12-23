@@ -55,6 +55,7 @@ import {
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readGeneratedManifest,
+  isOwnedByManifest,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
@@ -67,7 +68,7 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { formatKeptFilesHint } from '../utils/output-ownership.js';
+import { formatKeptFilesHint, isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 import { filterOutputsByResources, parseResourceSelection } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
@@ -245,6 +246,8 @@ interface WriteResult {
   unchanged: string[];
   /** Dry run only: files in the way that compile would not overwrite */
   conflicts: string[];
+  /** Resources overwritten only because of the skill file next to them */
+  borrowed: string[];
 }
 
 function describeLegacyFactoryMigration(plan: LegacyFactoryMigrationPlan): string {
@@ -343,6 +346,8 @@ interface ManifestSyncOptions {
   outputs: Map<string, FormatterOutput>;
   /** Absolute paths this run wrote */
   written: ReadonlySet<string>;
+  /** Resources this run wrote over content that only their skill file vouched for */
+  borrowed: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
@@ -422,9 +427,7 @@ async function syncGeneratedManifest(
     outputRoot,
     covered,
     kept,
-    options.displacedSkills,
-    options.sources,
-    options.written
+    options
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);
@@ -447,6 +450,8 @@ async function syncGeneratedManifest(
 interface WriteOwnership {
   /** Marker mode, which decides how files are compared */
   markers?: MarkerMode;
+  /** The run writes the generated files manifest */
+  keepsManifest?: boolean;
   /** Generated files manifest from the previous run */
   manifest?: GeneratedManifest;
 }
@@ -468,6 +473,7 @@ async function writeOutputs(
     skipped: [],
     unchanged: [],
     conflicts: [],
+    borrowed: [],
   };
   let overwriteAll = false;
   const conflicts: string[] = [];
@@ -486,7 +492,12 @@ async function writeOutputs(
   // path may point anywhere the user can write. Reject the whole run before
   // writing anything rather than planting files outside the output directory.
   const outputRoot = options.output ?? process.cwd();
-  const isOwned = await createOwnershipCheck(outputs, outputRoot, ownership.manifest);
+  const isOwned = await createOwnershipCheck(
+    outputs,
+    outputRoot,
+    ownership.manifest,
+    ownership.keepsManifest
+  );
   const escaping = plannedOutputs
     .flatMap((output) => [
       validateOutputPath(output.path, outputRoot),
@@ -712,6 +723,10 @@ async function writeOutputs(
       if (await safeOverwrite(output, outputPath, existingContent, desiredContent)) {
         ConsoleOutput.success(outputPath);
         result.written.push(outputPath);
+        const proven =
+          isPromptScriptOwnedOutput(output.path, existingContent) ||
+          isOwnedByManifest(ownership.manifest, output.path, existingContent);
+        if (skillResources.has(output.path) && !proven) result.borrowed.push(outputPath);
       }
       continue;
     }
@@ -1193,6 +1208,7 @@ async function compileCommandWithResult(
     const previousManifest = await readGeneratedManifest(effectiveOptions.output);
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
+      keepsManifest: useManifest,
       ...(previousManifest
         ? {
             manifest: await withoutReplacedSources(
@@ -1279,6 +1295,7 @@ async function compileCommandWithResult(
         outputs: effectiveOutputs,
         skipped: new Set(writeResult.skipped),
         written: new Set(writeResult.written),
+        borrowed: new Set(writeResult.borrowed),
         displacedSkills: new Set(
           result.outputPlan?.collisions
             .filter((collision) => collision.incomingRole === 'injected')

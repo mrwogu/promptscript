@@ -172,7 +172,13 @@ export function isOwnedByManifest(
   path: string,
   content: string
 ): boolean {
-  return manifest?.files[path]?.sha256 === hashContent(content);
+  const listed = manifest?.files[path]?.sha256;
+  return listed !== undefined && (listed === hashContent(content) || isSameText(content, listed));
+}
+
+/** Whether the content has that hash once a checkout with CRLF is undone. */
+function isSameText(content: string | Buffer, sha256: string): boolean {
+  return hashContent(content.toString().replaceAll('\r\n', '\n')) === sha256;
 }
 
 /** The key of a file in the manifest of an output directory. */
@@ -294,13 +300,14 @@ export function universalSkillsKey(universalDir: string): string {
 }
 
 /**
- * Skill files whose current content on disk belongs to PromptScript: marked, or
- * already equal to the planned content.
+ * Skill files whose current content on disk belongs to PromptScript: marked,
+ * listed unchanged in the manifest, or already equal to the planned content.
  */
 async function findOwnedSkillFiles(
   skillFiles: ReadonlySet<string>,
   outputs: Map<string, FormatterOutput>,
-  outputRoot: string
+  outputRoot: string,
+  manifest: GeneratedManifest | undefined
 ): Promise<Set<string>> {
   const owned = await Promise.all(
     [...skillFiles].map(async (skillFile) => {
@@ -309,7 +316,8 @@ async function findOwnedSkillFiles(
       if (content === undefined) return undefined;
       const isOwned =
         content === outputs.get(skillFile)?.content ||
-        isPromptScriptOwnedOutput(skillFile, content);
+        isPromptScriptOwnedOutput(skillFile, content) ||
+        isOwnedByManifest(manifest, skillFile, content);
       return isOwned ? skillFile : undefined;
     })
   );
@@ -319,26 +327,31 @@ async function findOwnedSkillFiles(
 /**
  * The rule that says whether compile may overwrite an existing file. `compile`
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
- * manifest lists it unchanged. Resource files carry no marker: with a manifest
- * they need to be listed, without one the skill file next to them decides.
+ * manifest lists it unchanged. Resource files carry no marker: a run that keeps
+ * the manifest needs them listed, otherwise the skill file next to them decides.
+ * A manifest left over from earlier settings is not kept up to date, so it
+ * never makes the rule stricter.
  *
  * @param outputs - Planned outputs by path
  * @param outputRoot - Output directory
  * @param manifest - Generated files manifest of the previous run
+ * @param keepsManifest - Whether this run writes the manifest
  */
 export async function createOwnershipCheck(
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
-  manifest: GeneratedManifest | undefined
+  manifest: GeneratedManifest | undefined,
+  keepsManifest = false
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
     isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
-  if (manifest) return isOwnFile;
+  if (keepsManifest && manifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(
     new Set(skillResources.values()),
     outputs,
-    outputRoot
+    outputRoot,
+    manifest
   );
   return (path, content) => {
     if (isOwnFile(path, content)) return true;
@@ -474,6 +487,24 @@ async function sourceKeys(read: readonly string[], outputRoot: string): Promise<
   return read.map((path) => manifestKey(root, path));
 }
 
+/** What a run knows about the skill files it handled. */
+export interface SkillRunFacts {
+  /** Paths where a file on disk replaced the injected skill. */
+  readonly displacedSkills?: ReadonlySet<string>;
+  /** Skill sources of the run. */
+  readonly sources?: SkillSources;
+  /**
+   * Absolute paths the run wrote. With it, a skill file that the run did not
+   * write and that was not listed before stays out.
+   */
+  readonly written?: ReadonlySet<string>;
+  /**
+   * Absolute paths of resources the run wrote over content that only the skill
+   * file next to them vouched for. They can be files of the user.
+   */
+  readonly borrowed?: ReadonlySet<string>;
+}
+
 /**
  * Build the next manifest: entries of other builds and targets stay, entries
  * of this run are the files it generated, hashed as they are on disk now, and
@@ -484,10 +515,7 @@ async function sourceKeys(read: readonly string[], outputRoot: string): Promise<
  * @param outputRoot - Absolute output directory
  * @param scope - Build and targets of this run
  * @param keptStale - Stale paths that were kept because they were edited
- * @param displacedSkills - Paths where a file on disk replaced the injected skill
- * @param sources - Skill sources of this run
- * @param written - Absolute paths this run wrote. With it, a skill file that the
- * run did not write and that was not listed before stays out
+ * @param facts - What is known about the skills of this run
  */
 export async function buildGeneratedManifest(
   previous: GeneratedManifest | undefined,
@@ -495,10 +523,9 @@ export async function buildGeneratedManifest(
   outputRoot: string,
   scope: ManifestScope,
   keptStale: readonly string[],
-  displacedSkills: ReadonlySet<string> = new Set(),
-  sources?: SkillSources,
-  written?: ReadonlySet<string>
+  facts: SkillRunFacts = {}
 ): Promise<Record<string, GeneratedManifestEntry>> {
+  const { displacedSkills, sources, written, borrowed } = facts;
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
   for (const [path, entry] of Object.entries(previous?.files ?? {})) {
@@ -508,25 +535,32 @@ export async function buildGeneratedManifest(
     (output) => isManifestTracked(output) && output.path !== GENERATED_MANIFEST_FILE
   );
   const hashes = await Promise.all(
-    tracked.map((output) => hashFileOnDisk(resolve(outputRoot, output.path)))
+    tracked.map((output) =>
+      hashFileOnDisk(resolve(outputRoot, output.path), previous?.files[output.path]?.sha256)
+    )
   );
-  const originOf = await skillOriginRule(previous, sources, outputRoot);
+  const skillFiles = tracked.map(({ path }) => path).filter((path) => path.endsWith('/SKILL.md'));
+  const marked = new Set<string>();
+  await Promise.all(
+    skillFiles.map(async (path) => {
+      if (await isMarked(resolve(outputRoot, path))) marked.add(path);
+    })
+  );
+  const originOf = await skillOriginRule(previous, sources, outputRoot, marked);
   // Discovery reports resolved paths.
   const root = sources ? await realpath(outputRoot).catch(() => outputRoot) : outputRoot;
   const skillResources = collectSkillResourcePaths(generated.map((output) => output.path));
   // A skill directory can be removed as a whole, so a file that only happens to equal
-  // the output is not claimed there.
-  const isUnclaimed = (path: string): boolean =>
-    written !== undefined &&
-    !written.has(resolve(outputRoot, path)) &&
-    previous?.files[path] === undefined;
-  const planned = new Set(generated.map((output) => output.path));
+  // the output is not claimed there, unless a marker shows the skill is generated.
   const isForeign = ({ path }: FormatterOutput): boolean => {
     const skillFile = skillResources.get(path) ?? (path.endsWith('/SKILL.md') ? path : undefined);
-    if (skillFile === undefined) return false;
+    if (skillFile === undefined || written === undefined) return false;
+    if (previous?.files[path] !== undefined || marked.has(skillFile)) return false;
+    const file = resolve(outputRoot, path);
     // The run wrote the skill file, so its planned resources are generated too.
-    if (path !== skillFile && written?.has(resolve(outputRoot, skillFile))) return false;
-    return isUnclaimed(path) || (planned.has(skillFile) && isUnclaimed(skillFile));
+    const withSkill = path !== skillFile && written.has(resolve(outputRoot, skillFile));
+    if (written.has(file)) return borrowed?.has(file) === true && !withSkill;
+    return !withSkill;
   };
   tracked.forEach((output, index) => {
     const sha256 = hashes[index];
@@ -536,7 +570,9 @@ export async function buildGeneratedManifest(
     // the bundled one, so the manifest is stable.
     const last = previous?.files[output.path];
     const bundled =
-      displacedSkills.has(output.path) && last?.target === 'promptscript' && last.sha256 === sha256;
+      displacedSkills?.has(output.path) === true &&
+      last?.target === 'promptscript' &&
+      last.sha256 === sha256;
     const target = bundled ? last.target : output.target;
     const origin = originOf(output, sha256, last);
     files[output.path] = {
@@ -572,7 +608,8 @@ function copySource(
 async function skillOriginRule(
   previous: GeneratedManifest | undefined,
   sources: SkillSources | undefined,
-  outputRoot: string
+  outputRoot: string,
+  marked: ReadonlySet<string>
 ): Promise<
   (
     output: FormatterOutput,
@@ -593,17 +630,23 @@ async function skillOriginRule(
     if (read.has(path)) return 'file';
     const written = sources.written.has(resolve(outputRoot, path));
     const theirs = last?.sha256 !== sha256 || last.origin === 'file' || orphaned.has(path);
-    if (!written && theirs) return 'file';
+    // A marked file is generated, whoever wrote it last.
+    if (!written && theirs && !marked.has(path)) return 'file';
     const inline = sources.inline.has(posix.basename(posix.dirname(path)));
     return inline || target === 'promptscript' ? 'inline' : 'copy';
   };
 }
 
-/** Hash of a regular file, or undefined when there is none. */
-async function hashFileOnDisk(path: string): Promise<string | undefined> {
+/**
+ * Hash of a regular file, or undefined when there is none. A file that differs
+ * from the expected hash only by CRLF line endings gives the expected hash.
+ */
+async function hashFileOnDisk(path: string, expected?: string): Promise<string | undefined> {
   const stat = await lstat(path).catch(() => undefined);
   if (!stat?.isFile()) return undefined;
-  return hashContent(await readFile(path));
+  const content = await readFile(path);
+  if (expected !== undefined && isSameText(content, expected)) return expected;
+  return hashContent(content);
 }
 
 function isSkillOrigin(value: unknown): value is SkillOrigin {
