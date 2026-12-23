@@ -1203,7 +1203,7 @@ export abstract class BaseFormatter implements Formatter {
     const needsQuoting =
       value === '' ||
       value.trim() !== value ||
-      /[\r\n\t]/.test(value) ||
+      /\p{Cc}/u.test(value) ||
       /^[,:[\]{}#&*!|>'"%@`?+-]/.test(value) ||
       value.includes("'") ||
       value.includes('"') ||
@@ -1219,10 +1219,18 @@ export abstract class BaseFormatter implements Formatter {
       return value;
     }
 
-    if (/[\r\n\t]/.test(value) || value.includes("'")) {
-      return JSON.stringify(value);
+    if (/\p{Cc}/u.test(value) || value.includes("'")) {
+      return this.yamlDoubleQuoted(value);
     }
     return `'${value}'`;
+  }
+
+  /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
+  protected yamlDoubleQuoted(value: string): string {
+    return JSON.stringify(value).replaceAll(
+      /\p{Cc}/gu,
+      (char) => `\\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
+    );
   }
 
   /**

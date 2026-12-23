@@ -3,6 +3,7 @@ import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
+import { nameList } from '../text-field.js';
 import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
@@ -884,10 +885,7 @@ export class GitHubFormatter extends BaseFormatter {
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const mcpServersValue = obj['mcpServers'];
-    const mcpServerNames = Array.isArray(mcpServersValue)
-      ? mcpServersValue.filter((serverName): serverName is string => typeof serverName === 'string')
-      : [];
+    const mcpServerNames = nameList(obj['mcpServers']);
     const mcpServers = availableMcpServers.filter((server) => mcpServerNames.includes(server.name));
     return {
       name: nativeName,
@@ -907,12 +905,7 @@ export class GitHubFormatter extends BaseFormatter {
    * @see https://docs.github.com/en/copilot/reference/custom-agents-configuration
    */
   private parseToolsArray(value: Value | undefined): string[] | undefined {
-    if (!value || !Array.isArray(value)) return undefined;
-
-    const mapped = value
-      .map((v) => this.valueToString(v))
-      .filter((s) => s.length > 0)
-      .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase());
+    const mapped = nameList(value).map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase());
 
     // Deduplicate (e.g., Grep and Glob both map to 'search')
     const unique = [...new Set(mapped)];

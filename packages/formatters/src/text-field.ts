@@ -1,15 +1,16 @@
-import type { Value } from '@promptscript/core';
+import { splitToolList, textField, type Value } from '@promptscript/core';
+
+export { textField } from '@promptscript/core';
 
 /**
- * The text of a field that holds one string. A text block counts, and so does a
- * parameter that is not bound, which is printed by its name.
+ * The names in a field that lists them: a list, one string or text block, or the
+ * keys of an object.
  */
-export function textField(value: Value | undefined): string | undefined {
-  if (typeof value === 'string') return value;
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  if (value.type === 'TextContent' && typeof value.value === 'string') return value.value.trim();
-  if (value.type === 'TemplateExpression' && typeof value['name'] === 'string') {
-    return `{{${value['name']}}}`;
+export function nameList(value: Value | undefined): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => textField(item)).filter((name): name is string => Boolean(name));
   }
-  return undefined;
+  const text = textField(value);
+  if (text !== undefined) return splitToolList(text);
+  return value !== null && typeof value === 'object' ? Object.keys(value) : [];
 }

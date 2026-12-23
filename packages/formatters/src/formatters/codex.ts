@@ -10,7 +10,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { textField } from '../text-field.js';
+import { nameList, textField } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { toTargetModel } from '../model-mapping.js';
 import {
@@ -168,22 +168,17 @@ function agentMcpServerLines(
   mcpServers: Value | undefined,
   resolvedMcpServers?: ReadonlyMap<string, Record<string, unknown>>
 ): string[] {
-  if (mcpServers !== null && typeof mcpServers === 'object' && !Array.isArray(mcpServers)) {
+  const isInline = textField(mcpServers) === undefined && !Array.isArray(mcpServers);
+  if (isInline && mcpServers !== null && typeof mcpServers === 'object') {
     const servers = mcpServers as Record<string, unknown>;
     return Object.entries(servers)
       .filter(([, config]) => config !== null && typeof config === 'object')
       .flatMap(([name, config]) => mcpServerTableLines(name, config as Record<string, unknown>));
   }
-  if (Array.isArray(mcpServers)) {
-    return mcpServers
-      .map(textField)
-      .filter((serverName) => serverName !== undefined)
-      .flatMap((serverName) => {
-        const config = resolvedMcpServers?.get(serverName);
-        return config ? mcpServerTableLines(serverName, config) : [];
-      });
-  }
-  return [];
+  return nameList(mcpServers).flatMap((serverName) => {
+    const config = resolvedMcpServers?.get(serverName);
+    return config ? mcpServerTableLines(serverName, config) : [];
+  });
 }
 
 /**
@@ -253,12 +248,8 @@ function serializeAgentToml(
   }
 
   // skills.config from skills
-  const skills = agent['skills'];
-  if (Array.isArray(skills)) {
-    const skillNames = skills
-      .map(textField)
-      .filter((s) => s !== undefined)
-      .map((s) => `"${escapeTomlString(s)}"`);
+  if (agent['skills'] !== undefined) {
+    const skillNames = nameList(agent['skills']).map((s) => `"${escapeTomlString(s)}"`);
     lines.push('', '[skills]', `config = [${skillNames.join(', ')}]`);
   }
 

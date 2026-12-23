@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import type { Program, Value } from '@promptscript/core';
+import { parse as parseYaml } from 'yaml';
+import { ClaudeFormatter } from '../formatters/claude.js';
+import { CodexFormatter } from '../formatters/codex.js';
+import { CursorFormatter } from '../formatters/cursor.js';
+import { FactoryFormatter } from '../formatters/factory.js';
+import { GitHubFormatter } from '../formatters/github.js';
+import { GrokFormatter } from '../formatters/grok.js';
+import type { Formatter, FormatterOutput } from '../types.js';
+import { createAstBuilders } from './ast-builders.js';
+
+const { createBlock, createLoc, createProgram } = createAstBuilders('tools.prs');
+const loc = createLoc(1);
+const block = (value: string): Value => ({ type: 'TextContent', value, loc });
+
+function agent(fields: Record<string, Value>): Program {
+  const content = {
+    type: 'ObjectContent' as const,
+    properties: { helper: { description: 'd', content: 'c', ...fields } },
+    loc,
+  };
+  return createProgram([createBlock('agents', content, 1)]);
+}
+
+function agentFile(formatter: Formatter, ast: Program): string {
+  const files = (file: FormatterOutput): FormatterOutput[] => [
+    file,
+    ...(file.additionalFiles ?? []).flatMap(files),
+  ];
+  return files(formatter.format(ast, { version: 'full' })).find((file) =>
+    /agents\/helper(\.agent)?\.\w+$|droids\/helper\.md$/.test(file.path)
+  )!.content;
+}
+
+function frontmatter(formatter: Formatter, fields: Record<string, Value>): unknown {
+  return parseYaml(agentFile(formatter, agent(fields)).split('---\n')[1]!);
+}
+
+const claude: Array<[string, () => Formatter]> = [
+  ['claude', () => new ClaudeFormatter()],
+  ['grok', () => new GrokFormatter()],
+];
+
+describe.each(claude)('%s tool lists', (_, formatter) => {
+  it.each<[string, Value]>([
+    ['a text block with one tool per line', block('Bash\nWrite')],
+    ['a text block with list markers', block('- Bash\n- Write')],
+    ['a string with line breaks', 'Bash\n- Write\r\n'],
+    ['lines that also use commas', block('Bash,\nWrite,')],
+  ])('reads %s', (_name, value) => {
+    for (const field of ['tools', 'disallowedTools', 'skills', 'mcpServers']) {
+      expect(frontmatter(formatter(), { [field]: value })).toMatchObject({
+        [field]: ['Bash', 'Write'],
+      });
+    }
+  });
+
+  it('keeps plain names as they were written before', () => {
+    const output = agentFile(formatter(), agent({ tools: ['Read', 'Bash(git:*, ls "a")'] }));
+
+    expect(output).toContain(`tools: ['Read', 'Bash(git:*, ls "a")']\n`);
+  });
+
+  it('quotes an item that holds a quote, a line break or a control character', () => {
+    const items = ["Bash(echo 'a')", 'a\nhooks: x', 'b\u007f'];
+
+    for (const field of ['tools', 'disallowedTools', 'skills', 'mcpServers']) {
+      const read = frontmatter(formatter(), { [field]: items }) as Record<string, unknown>;
+
+      expect(read[field]).toEqual(items);
+      expect(read).not.toHaveProperty('hooks');
+      expect(agentFile(formatter(), agent({ [field]: items }))).not.toContain('\u007f');
+    }
+  });
+
+  it('renames the tools of a comma separated deny list', () => {
+    expect(frontmatter(formatter(), { disallowedTools: 'Execute, Write' })).toMatchObject({
+      disallowedTools: ['Bash', 'Write'],
+    });
+  });
+
+  it('warns about a spawn tool named in a string', () => {
+    const output = formatter().format(agent({ tools: 'Read, Task' }), { version: 'full' });
+
+    expect(output.warnings?.map(({ message }) => message).join()).toContain('tool "Task"');
+  });
+});
+
+describe('a description with a delete character', () => {
+  it.each([...claude, ['cursor', () => new CursorFormatter()] as const])(
+    'stays valid YAML for %s',
+    (_, formatter) => {
+      const output = agentFile(formatter(), agent({ description: 'a\u007fb' }));
+
+      expect(output).not.toContain('\u007f');
+      expect(parseYaml(output.split('---\n')[1]!)).toMatchObject({ description: 'a\u007fb' });
+    }
+  );
+});
+
+describe('mcpServers written as a text block', () => {
+  const servers = block('- issues\nsearch');
+
+  it.each([
+    ['claude', () => new ClaudeFormatter()],
+    ['cursor', () => new CursorFormatter()],
+    ['factory', () => new FactoryFormatter()],
+  ] as const)('gives %s the server names', (_, formatter) => {
+    expect(frontmatter(formatter(), { mcpServers: servers })).toMatchObject({
+      mcpServers: ['issues', 'search'],
+    });
+  });
+
+  it.each([
+    ['codex', () => new CodexFormatter()],
+    ['github', () => new GitHubFormatter()],
+  ] as const)('writes no parser data for %s', (_, formatter) => {
+    expect(agentFile(formatter(), agent({ mcpServers: servers }))).not.toMatch(/loc|TextContent/);
+  });
+});
+
+describe('factory tools written on several lines', () => {
+  it('writes them as a list', () => {
+    expect(frontmatter(new FactoryFormatter(), { tools: block('Read\nEdit') })).toMatchObject({
+      tools: ['Read', 'Edit'],
+    });
+  });
+});
+
+describe('a model that is not text', () => {
+  it('is left out', () => {
+    const output = agentFile(new CodexFormatter(), agent({ model: { name: 'gpt' } }));
+
+    expect(output).not.toContain('model =');
+  });
+});
+
+describe('codex fields that are not text', () => {
+  it.each<[string, Record<string, Value>]>([
+    ['no description', { description: 1 }],
+    ['a content block without text', { content: { type: 'TextContent' } }],
+    ['content of another kind', { content: 5 }],
+    ['a tool list that is a number', { tools: 5 }],
+  ])('writes the agent with %s', (_, fields) => {
+    expect(agentFile(new CodexFormatter(), agent(fields))).toContain('name = "helper"');
+  });
+
+  it.each(claude)('leaves out a tool list that is a number for %s', (_, formatter) => {
+    expect(frontmatter(formatter(), { tools: 5 })).not.toHaveProperty('tools');
+  });
+
+  it.each(claude)('keeps the names of a list that holds a number for %s', (_, formatter) => {
+    expect(frontmatter(formatter(), { tools: ['Read', 5] })).toMatchObject({
+      tools: ['Read', '5'],
+    });
+  });
+});

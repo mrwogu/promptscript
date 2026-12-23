@@ -1013,7 +1013,9 @@ export class ClaudeFormatter extends BaseFormatter {
   /** Push `key: ['a', 'b']` when the list has values. */
   private pushQuotedList(lines: string[], key: string, values: string[] | undefined): void {
     if (!values || values.length === 0) return;
-    const quoted = values.map((value) => `'${value}'`).join(', ');
+    const quoted = values
+      .map((value) => (/['\p{Cc}]/u.test(value) ? this.yamlDoubleQuoted(value) : `'${value}'`))
+      .join(', ');
     lines.push(`${key}: [${quoted}]`);
   }
 
@@ -1046,7 +1048,8 @@ export class ClaudeFormatter extends BaseFormatter {
     if (config.skills && config.skills.length > 0) {
       lines.push('skills:');
       for (const skill of config.skills) {
-        lines.push(`  - ${skill}`);
+        const plain = /^[A-Za-z_](?:[\w ./:@-]*[\w./@-])?$/.test(skill) && !skill.includes(': ');
+        lines.push(`  - ${plain ? skill : this.yamlDoubleQuoted(skill)}`);
       }
     }
 

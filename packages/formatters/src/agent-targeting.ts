@@ -1,4 +1,11 @@
-import { toNativeAgentName, type Program, type TargetConfig, type Value } from '@promptscript/core';
+import {
+  splitToolList,
+  toNativeAgentName,
+  type Program,
+  type TargetConfig,
+  type Value,
+} from '@promptscript/core';
+import { nameList, textField } from './text-field.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -63,9 +70,14 @@ export function mapAgentToolNames(tools: readonly string[], target: string): str
 }
 
 function mapToolValue(value: Value, target: string): Value {
-  if (!Array.isArray(value)) return value;
-  if (!value.every((item) => typeof item === 'string')) return value;
-  return mapAgentToolNames(value as string[], target);
+  const text = textField(value);
+  const tools = text === undefined ? value : splitToolList(text);
+  if (!Array.isArray(tools)) return value;
+  if (!tools.every((item) => typeof item === 'string')) return value;
+  const mapped = mapAgentToolNames(tools, target);
+  // A string stays as written unless a tool in it is renamed.
+  const renamed = mapped.some((tool, index) => tool !== tools[index]);
+  return text === undefined || renamed ? mapped : value;
 }
 
 /**
@@ -150,11 +162,7 @@ export function getAgentSpawnToolWarnings(ast: Program, target: string): Formatt
   const warnings: FormatterWarning[] = [];
   for (const [name, value] of Object.entries(content.properties)) {
     if (!isPlainObject(value)) continue;
-    const tools = value['tools'];
-    if (!Array.isArray(tools)) continue;
-    const spawnTools = tools.filter(
-      (tool): tool is string => typeof tool === 'string' && SUBAGENT_SPAWN_TOOLS.has(tool)
-    );
+    const spawnTools = nameList(value['tools']).filter((tool) => SUBAGENT_SPAWN_TOOLS.has(tool));
     for (const tool of spawnTools) {
       warnings.push({
         code: 'PS4003',
