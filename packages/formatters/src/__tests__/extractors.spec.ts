@@ -956,3 +956,14 @@ describe('StandardsExtractor', () => {
     });
   });
 });
+
+describe('StandardsExtractor and the parts of a position', () => {
+  const loc = { file: 'a.prs', line: 1, column: 1, parts: [{ text: 'twice' }] };
+
+  it('should leave the parts of a position out and keep other keys named parts', () => {
+    const extractor = new StandardsExtractor();
+
+    expect(extractor.stringify(loc)).toBe('file: a.prs, line: 1, column: 1');
+    expect(extractor.stringify({ parts: 'wheels' })).toBe('parts: wheels');
+  });
+});

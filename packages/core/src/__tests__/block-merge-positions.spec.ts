@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
 import type { BlockContent, SourceLocation, TextContent, Value } from '../types/index.js';
+import { interpolateContent } from '../template.js';
 import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
 
 const at = (file: string, line = 1): SourceLocation => ({ file, line, column: 1 });
@@ -142,5 +143,53 @@ describe('a position in the space between two parts', () => {
     ];
 
     expect(findTextPart(parts, 'one\n\ntwo', 3)).toMatchObject({ part: parts[1], index: 2 });
+  });
+});
+
+describe('a join with a position which the parser did not make', () => {
+  const written = {
+    type: 'TextContent',
+    value: 'one two',
+    loc: { city: 'c' },
+  } as unknown as TextContent;
+
+  it.each([
+    ['holds the incoming text', textOf('one two three', 'b.prs'), written],
+    ['is joined with another', textOf('three', 'b.prs'), written],
+  ])('should keep it when the base %s', (_name, base, incoming) => {
+    const merged = mergeBlockContent(
+      { ...base, loc: at('a.prs') },
+      incoming,
+      INHERITANCE_MERGE_POLICY
+    );
+
+    expect((merged as TextContent).loc).toEqual({ city: 'c' });
+  });
+
+  it('should add no position to an incoming text without one', () => {
+    const bare = { type: 'TextContent', value: 'two' } as unknown as TextContent;
+
+    const held = mergeBlockContent(textOf('one two', 'a.prs'), bare, INHERITANCE_MERGE_POLICY);
+    const joined = mergeBlockContent(textOf('one', 'a.prs'), bare, INHERITANCE_MERGE_POLICY);
+
+    expect((held as TextContent).loc).toEqual(at('a.prs'));
+    expect((joined as TextContent).loc).toBeUndefined();
+  });
+});
+
+describe('the parts of a text with template variables', () => {
+  it('should be filled like the text', () => {
+    const content: BlockContent = {
+      type: 'TextContent',
+      value: '{{a}} x',
+      loc: { ...at('a.prs'), parts: [{ text: '{{a}} x', loc: at('b.prs') }] },
+    };
+
+    const filled = interpolateContent(content, {
+      params: new Map([['a', 'A']]),
+      sourceFile: 'a.prs',
+    });
+
+    expect((filled as TextContent).loc.parts).toEqual([{ text: 'A x', loc: at('b.prs') }]);
   });
 });
