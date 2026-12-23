@@ -107,14 +107,11 @@ const CASES = Object.keys(MARKERS).flatMap((mode) =>
 );
 
 /**
- * Cases where an edit of the source does not reach the outputs, on main too:
- * without markers a lost manifest makes the copy in the universal directory a
- * source. A declared registry skill is compiled empty on the second run with
- * markers `static` or `timestamp` (#921), so those rows assert no content.
+ * Without markers a lost manifest makes the copy in the universal directory a
+ * source, so an edit of the other source does not reach the outputs, on main too.
  */
 function keepsOldText(mode: keyof typeof MARKERS, origin: Origin, action: Action): boolean {
-  if (mode === 'none') return action === 'manifest deleted' && origin !== 'local';
-  return origin === 'registry' && action !== 'move';
+  return mode === 'none' && action === 'manifest deleted' && origin !== 'local';
 }
 
 describe('a sequence of compiles', () => {

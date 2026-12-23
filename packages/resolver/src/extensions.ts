@@ -48,6 +48,7 @@ const SKILL_PRESERVE_PROPERTIES = new Set([
   'sealed',
   '__layerTrace',
   '__baseSource',
+  '__referenceSources',
 ]);
 
 // ── AST-node type guards ─────────────────────────────────────────────
@@ -801,6 +802,21 @@ function mergeExamples(
   return mergeFields(base, ext) ?? appendList(base, ext, logger);
 }
 
+/** Keep which file added each new reference path: the path is relative to it. */
+function recordReferenceSources(
+  skill: Record<string, Value>,
+  before: string[],
+  added: string[],
+  file: string
+): void {
+  const paths = added.filter((path) => !path.startsWith('!') && !before.includes(path));
+  if (paths.length === 0) return;
+  skill['__referenceSources'] = {
+    ...(skill['__referenceSources'] as Record<string, Value> | undefined),
+    ...Object.fromEntries(paths.map((path) => [path, file])),
+  };
+}
+
 /**
  * Skill-aware merge: applies replace/append/shallow-merge strategies
  * based on the property name within a skill definition.
@@ -850,6 +866,14 @@ function mergeSkillValue(
           ? mergeExamples(baseVal, extVal, ext.loc, logger)
           : appendList(baseVal, extVal, logger);
       base[key] = appended ?? (deepClone(extVal as Record<string, unknown>) as Value);
+      if (key === 'references' && ext.loc?.file) {
+        recordReferenceSources(
+          base,
+          extractElements(baseVal) ?? [],
+          extractElements(extVal) ?? [],
+          ext.loc.file
+        );
+      }
       trace.push({ property: key, source: sourceFile, strategy: 'append', action: 'appended' });
     } else if (SKILL_MERGE_PROPERTIES.has(key)) {
       // A value that is not an object cannot be merged - extension wins

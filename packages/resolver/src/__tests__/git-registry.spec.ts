@@ -435,6 +435,102 @@ describe('GitRegistry', () => {
     });
   });
 
+  describe('credentials in raw Git errors', () => {
+    const url = 'http://tok3nvalue@git.example/org/repo.git';
+    const failure = (): Error =>
+      new Error(
+        "fatal: could not read Password for 'http://tok3nvalue@git.example': terminal prompts disabled"
+      );
+    const registry = (): GitRegistry => new GitRegistry({ url, cacheDir: testCacheDir });
+    /** `raw` calls succeed `before` times, then fail. */
+    const failRaw = (before: number): void => {
+      for (let call = 0; call < before; call++) mockGit.raw.mockResolvedValueOnce('');
+      mockGit.raw.mockRejectedValue(failure());
+    };
+    const cases: [string, () => Promise<unknown>][] = [
+      [
+        'listTags',
+        () => {
+          mockGit.listRemote.mockRejectedValue(failure());
+          return registry().listTags(url);
+        },
+      ],
+      [
+        'checkoutCommit config',
+        () => {
+          failRaw(0);
+          return registry().checkoutCommit(testRepoDir, 'abc');
+        },
+      ],
+      [
+        'checkoutCommit fetch',
+        () => {
+          mockGit.fetch.mockRejectedValue(failure());
+          return registry().checkoutCommit(testRepoDir, 'abc');
+        },
+      ],
+      [
+        'checkoutCommit checkout',
+        () => {
+          mockGit.checkout.mockRejectedValue(failure());
+          return registry().checkoutCommit(testRepoDir, 'abc');
+        },
+      ],
+      [
+        'removeRemote',
+        () => {
+          failRaw(0);
+          return registry().removeRemote(testRepoDir);
+        },
+      ],
+      [
+        'disableSparseCheckout',
+        () => {
+          failRaw(0);
+          return registry().disableSparseCheckout(testRepoDir);
+        },
+      ],
+      [
+        'addSparsePaths',
+        () => {
+          failRaw(0);
+          return registry().addSparsePaths(testRepoDir, ['a']);
+        },
+      ],
+      [
+        'getCommitHash',
+        () => {
+          mockGit.revparse.mockResolvedValueOnce('abc123def456').mockRejectedValueOnce(failure());
+          return registry().getCommitHash();
+        },
+      ],
+      [
+        'getCommitHash of a new clone',
+        () => {
+          mockGit.revparse.mockRejectedValueOnce(failure());
+          return registry().getCommitHash();
+        },
+      ],
+    ];
+
+    afterEach(() => {
+      mockGit.raw.mockReset().mockResolvedValue('');
+      mockGit.listRemote.mockReset().mockResolvedValue('');
+      mockGit.revparse.mockReset().mockResolvedValue('abc123def456');
+    });
+
+    it.each(cases)('are redacted by %s', async (_name, run) => {
+      const error = await run().then(
+        () => undefined,
+        (reason: unknown) => reason as Error
+      );
+
+      expect(error?.message).toContain('could not read Password');
+      expect(error?.message).not.toContain('tok3nvalue');
+      expect(error?.stack).not.toContain('tok3nvalue');
+    });
+  });
+
   describe('authentication', () => {
     it('should use token authentication', async () => {
       const registry = new GitRegistry({

@@ -359,6 +359,8 @@ interface ManifestSyncOptions {
   written: ReadonlySet<string>;
   /** Absolute paths of the skill files that had a marker before this run */
   markedBefore: ReadonlySet<string>;
+  /** Project directory, which the hints are relative to */
+  projectRoot: string;
   /** Absolute paths of the files that keep their own line endings */
   ownLineEndings: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
@@ -372,6 +374,28 @@ interface ManifestSyncOptions {
   sources?: SkillSources;
   /** A resource-only run plans a part of the outputs, so it removes nothing */
   partial?: boolean;
+}
+
+/**
+ * Name the directories of skill copies that stay.
+ *
+ * @param directories - Skill directories, relative to the output directory
+ * @param outputs - Planned outputs by path
+ */
+function warnOrphanedSkills(
+  directories: readonly string[],
+  outputs: ReadonlySet<string>,
+  { outputRoot, projectRoot }: Pick<ManifestSyncOptions, 'outputRoot' | 'projectRoot'>
+): void {
+  for (const directory of directories) {
+    const gone = `Kept ${resolve(outputRoot, directory)}: the file its SKILL.md was generated from is gone.`;
+    const hint = relative(projectRoot, resolve(outputRoot, directory)).replaceAll('\\', '/');
+    ConsoleOutput.warning(
+      outputs.has(`${directory}/SKILL.md`)
+        ? `${gone} SKILL.md has other content now, so delete only the other files if you do not need them.`
+        : `${gone} Delete ${hint} if you do not need it.`
+    );
+  }
 }
 
 function hasOtherFiles(directory: string, named: ReadonlySet<string>): boolean {
@@ -432,6 +456,7 @@ async function syncGeneratedManifest(
   for (const removedDirectory of removal.removedDirectories) {
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
+  warnOrphanedSkills(stale.orphaned ?? [], new Set(outputs.keys()), options);
   // A dry run removes nothing, so the files are still there.
   if (!dryRun) {
     const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
@@ -1131,7 +1156,7 @@ async function compileCommandWithResult(
     const outputBase = resolveOutputBase(projectRoot, configuredOutput);
 
     const localPath = resolve(projectRoot, '.promptscript');
-    const skills = await trackSkillSources(outputBase);
+    const skills = await trackSkillSources(outputBase, projectRoot);
     const universal = resolveUniversalDir(config.universalDir, skills.hooks);
     const compiler = new Compiler({
       resolver: {
@@ -1263,7 +1288,7 @@ async function compileCommandWithResult(
       }
     }
     const markerMode = config.output?.markers ?? 'timestamp';
-    skills.warnKept(effectiveOptions.output);
+    skills.warnKept();
     const useManifest = config.output?.manifest === true || markerMode === 'none';
     await unmarkSkillSources(effectiveOutputs, skills.read, effectiveOptions.output);
     // An existing manifest proves ownership even when this run does not write one,
@@ -1364,6 +1389,7 @@ async function compileCommandWithResult(
         written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
+        projectRoot,
         displacedSkills: new Set(
           result.outputPlan?.collisions
             .filter((collision) => collision.incomingRole === 'injected')

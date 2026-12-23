@@ -378,6 +378,7 @@ export interface HttpRegistryOptions {
         enabled: boolean;
         ttl: number;
     };
+    onWarning?: (message: string) => void;
     retry?: {
         maxRetries: number;
         initialDelay: number;
