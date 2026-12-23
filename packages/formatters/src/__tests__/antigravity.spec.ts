@@ -977,6 +977,37 @@ Never leave TODO without issue reference`,
       expect(workflow?.content).toContain('3. Deploy');
     });
 
+    it('should preserve decimal numbers at the start of string workflow steps (#993)', () => {
+      const ast: Program = {
+        ...createMinimalProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'shortcuts',
+            content: {
+              type: 'ObjectContent',
+              properties: {
+                '/ship': {
+                  prompt: 'Ship',
+                  steps: '2.5 GB is the limit\n1. Build\n2. Test',
+                },
+              },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      const result = formatter.format(ast);
+      const workflow = result.additionalFiles?.[0];
+
+      expect(workflow?.path).toBe('.agent/workflows/ship.md');
+      expect(workflow?.content).toContain('1. 2.5 GB is the limit');
+      expect(workflow?.content).toContain('2. Build');
+      expect(workflow?.content).toContain('3. Test');
+    });
+
     it('should generate workflow files from the @workflows block', () => {
       const ast: Program = {
         ...createMinimalProgram(),
