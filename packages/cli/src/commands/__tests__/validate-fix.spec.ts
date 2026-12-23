@@ -557,11 +557,13 @@ describe('validateCommand --fix', () => {
     expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
   });
 
-  it('should skip a leading-zero syntax version even when the file has an @agents block', async () => {
-    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
-    const source = `@meta {
+  it.each(['01.0.0', '1.0.0+'])(
+    'should skip syntax "%s" even when the file has an @agents block',
+    async (syntax) => {
+      mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+      const source = `@meta {
   id: "test"
-  syntax: "01.0.0"
+  syntax: "${syntax}"
 }
 
 @agents {
@@ -571,38 +573,16 @@ describe('validateCommand --fix', () => {
   }
 }
 `;
-    writeFileSync(join(tmpDir, '.promptscript', 'project.prs'), source);
+      writeFileSync(join(tmpDir, '.promptscript', 'project.prs'), source);
 
-    await validateCommand({ fix: true });
+      await validateCommand({ fix: true });
 
-    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toBe(source);
-    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
-    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
-  });
-
-  it('should skip a malformed build suffix even when the file has an @agents block', async () => {
-    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
-    const source = `@meta {
-  id: "test"
-  syntax: "1.0.0+"
-}
-
-@agents {
-  helper: {
-    description: "A helper"
-    content: "You are a helper."
-  }
-}
-`;
-    writeFileSync(join(tmpDir, '.promptscript', 'project.prs'), source);
-
-    await validateCommand({ fix: true });
-
-    expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toBe(source);
-    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
-    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
-    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
-  });
+      expect(readFileSync(join(tmpDir, '.promptscript', 'project.prs'), 'utf-8')).toBe(source);
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Skipping'));
+      expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+      expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+    }
+  );
 
   it('should fix a valid syntax version with build metadata', async () => {
     mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
