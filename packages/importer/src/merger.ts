@@ -1,4 +1,4 @@
-import type { ScoredSection } from './confidence.js';
+import { sectionText, type ScoredSection } from './confidence.js';
 import { scanLines } from './markdown-fence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
@@ -74,13 +74,18 @@ function rankIdentity(sections: SourcedSection[]): SourcedSection[] {
 function losingIdentityText(sections: SourcedSection[]): SourcedSection[] {
   const identities = sections.filter((s) => s.targetBlock === 'identity');
   const winner = rankIdentity(identities)[0];
-  const kept = new Set(splitParagraphs(winner?.content ?? '').map((p) => p.trim()));
+  const kept = new Set(winner ? splitParagraphs(winner.content).map((p) => keyOf(winner, p)) : []);
   return identities
     .filter((s) => s !== winner)
     .flatMap((s) => {
-      const own = splitParagraphs(s.content).filter((p) => !kept.has(p.trim()));
+      const own = splitParagraphs(s.content).filter((p) => !kept.has(keyOf(s, p)));
       return own.length > 0 ? [{ ...s, targetBlock: 'context', content: own.join('\n\n') }] : [];
     });
+}
+
+/** The same text under another heading is another statement. */
+function keyOf(section: ScoredSection, paragraph: string): string {
+  return `${section.headingLine ?? ''}\n${paragraph.trim()}`;
 }
 
 function mergeIdentity(sections: SourcedSection[]): MergedBlock {
@@ -94,7 +99,7 @@ function mergeIdentity(sections: SourcedSection[]): MergedBlock {
 
   return {
     targetBlock: 'identity',
-    content: winner.content,
+    content: sectionText(winner),
     sources: sections.map((s) => s.source),
     confidence: winner.confidence,
     reviewComments,
@@ -102,7 +107,7 @@ function mergeIdentity(sections: SourcedSection[]): MergedBlock {
 }
 
 function mergeWithAttribution(sections: SourcedSection[]): MergedBlock {
-  const parts = sections.map((s) => `# Source: ${s.source}\n${s.content}`);
+  const parts = sections.map((s) => `# Source: ${s.source}\n${sectionText(s)}`);
   const avgConfidence = sections.reduce((sum, s) => sum + s.confidence, 0) / sections.length;
 
   return {
@@ -117,42 +122,93 @@ function mergeWithAttribution(sections: SourcedSection[]): MergedBlock {
 /** Blocks that are written as lists, so only whole items are duplicates. */
 const LIST_BLOCKS = new Set(['restrictions', 'standards']);
 
-/** A list item or a paragraph, or null for a thematic break. */
-type Unit = string | null;
+/** A list item or a paragraph with the key that finds its copies. */
+interface Unit<T> {
+  value: T;
+  key?: string;
+  lines: number;
+}
+
+/** Indentation matters inside a multi-line unit. */
+function textKey(text: string): string {
+  return text.includes('\n') ? text : text.replaceAll(/\s+/g, ' ');
+}
 
 /**
  * Drop a unit that an earlier file already has. Repeats within one file stay, because
  * they can be steps of different lists.
  */
-function dropSeenInOtherFiles(
+function dropSeenInOtherFiles<T>(
   sections: SourcedSection[],
-  split: (content: string) => Unit[]
-): { units: Unit[]; deduped: number } {
-  const byFile = new Map<string, Unit[]>();
+  split: (sections: SourcedSection[]) => Unit<T>[]
+): { values: T[]; deduped: number } {
+  const byFile = new Map<string, SourcedSection[]>();
   for (const s of sections) {
     const file = s.path ?? s.source;
-    byFile.set(file, [...(byFile.get(file) ?? []), ...split(s.content)]);
+    byFile.set(file, [...(byFile.get(file) ?? []), s]);
   }
 
   const seen = new Set<string>();
-  const units: Unit[] = [];
+  const values: T[] = [];
   let deduped = 0;
   for (const own of byFile.values()) {
-    // Indentation matters inside a multi-line unit.
-    const keyed = own.map((unit) => {
-      const key = unit?.includes('\n') ? unit : unit?.replaceAll(/\s+/g, ' ');
-      return { unit, key };
-    });
-    for (const { unit, key } of keyed) {
-      if (key !== undefined && seen.has(key)) deduped += unit!.split('\n').length;
-      else units.push(unit);
+    const units = split(own);
+    for (const { value, key, lines } of units) {
+      if (key !== undefined && seen.has(key)) deduped += lines;
+      else values.push(value);
     }
-    for (const { key } of keyed) {
+    for (const { key } of units) {
       if (key !== undefined) seen.add(key);
     }
   }
 
-  return { units, deduped };
+  return { values, deduped };
+}
+
+/** A thematic break has no key, so it is never a copy. */
+function itemUnits(sections: SourcedSection[]): Unit<string | null>[] {
+  return sections
+    .flatMap((s) => splitMarkdownItems(s.content))
+    .map((item) => ({
+      value: item,
+      key: item === null ? undefined : textKey(item),
+      lines: item === null ? 1 : item.split('\n').length,
+    }));
+}
+
+interface Paragraph {
+  section: SourcedSection;
+  text: string;
+}
+
+/**
+ * Paragraphs are compared together with their heading. A heading without text is compared
+ * with the heading that follows it, so a subsection does not lose its parent.
+ */
+function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
+  return sections.flatMap((section, index) => {
+    const paragraphs = splitParagraphs(section.content);
+    if (paragraphs.length === 0 && section.headingLine) {
+      const next = sections[index + 1]?.headingLine ?? '';
+      const key = `${section.headingLine}\n\n${next}`;
+      return [{ value: { section, text: '' }, key, lines: 1 }];
+    }
+    return paragraphs.map((text) => ({
+      value: { section, text },
+      key: `${section.headingLine ?? ''}\n${textKey(text)}`,
+      lines: text.split('\n').length,
+    }));
+  });
+}
+
+/** Each heading comes once, above the first paragraph that is left of its section. */
+function joinParagraphs(paragraphs: Paragraph[]): string {
+  return paragraphs
+    .flatMap(({ section, text }, index) => {
+      const starts = paragraphs[index - 1]?.section !== section;
+      return [starts ? section.headingLine : undefined, text].filter(Boolean);
+    })
+    .join('\n\n');
 }
 
 /** Split at blank lines, but never inside a code fence. */
@@ -175,12 +231,14 @@ function uniqueContent(
   sections: SourcedSection[]
 ): { content: string; deduped: number } {
   if (LIST_BLOCKS.has(targetBlock)) {
-    const { units, deduped } = dropSeenInOtherFiles(sections, splitMarkdownItems);
-    const lines = units.map((item) => (item === null ? '---' : `- ${item}`));
+    const { values, deduped } = dropSeenInOtherFiles(sections, itemUnits);
+    const lines = values.map((item) => (item === null ? '---' : `- ${item}`));
     return { content: lines.join('\n'), deduped };
   }
-  const { units, deduped } = dropSeenInOtherFiles(sections, splitParagraphs);
-  return { content: units.join('\n\n'), deduped };
+  // Text without a heading goes first, or it would be read as part of the section above
+  const ordered = [...sections].sort((a, b) => Number(!!a.headingLine) - Number(!!b.headingLine));
+  const { values, deduped } = dropSeenInOtherFiles(ordered, paragraphUnits);
+  return { content: joinParagraphs(values), deduped };
 }
 
 function mergeUnion(sections: SourcedSection[]): { block: MergedBlock; deduped: number } {

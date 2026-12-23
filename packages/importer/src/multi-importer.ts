@@ -56,7 +56,8 @@ export async function importMultipleFiles(
       }
       const result = importContent(stripped.content, filePath);
       const source = basename(filePath);
-      const sections = dropEmptied(result.sections, stripped.references);
+      const { sections, emptied } = dropEmptied(result.sections, stripped.references);
+      warnings.push(...lostHeadingWarnings(filePath, emptied));
       for (const section of sections) {
         allSections.push({ ...section, source, path: filePath });
       }
@@ -130,11 +131,19 @@ function lostHeadingWarnings(filePath: string, headings: string[]): string[] {
 }
 
 /** A section that held only a reference has nothing to write and must not count. */
-function dropEmptied(sections: ScoredSection[], references: string[]): ScoredSection[] {
-  if (references.length === 0) return sections;
-  return sections.filter(
-    (section) => section.targetBlock === 'guards' || section.content.trim() !== ''
-  );
+function dropEmptied(
+  sections: ScoredSection[],
+  references: string[]
+): { sections: ScoredSection[]; emptied: string[] } {
+  if (references.length === 0) return { sections, emptied: [] };
+  const isEmpty = (section: ScoredSection): boolean =>
+    section.targetBlock !== 'guards' && section.content.trim() === '';
+  return {
+    sections: sections.filter((section) => !isEmpty(section)),
+    emptied: sections
+      .filter((section) => isEmpty(section) && section.headingLine)
+      .map((s) => s.heading),
+  };
 }
 
 function emitEmptyProject(options: MultiImportOptions): string {
