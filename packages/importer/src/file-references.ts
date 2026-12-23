@@ -1,4 +1,5 @@
 import { basename, dirname, resolve } from 'node:path';
+import { withoutByteOrderMark } from './byte-order-mark.js';
 import { scanLines, type LineState } from './markdown-fence.js';
 import { readFrontmatter } from './parsers/github.js';
 
@@ -39,7 +40,7 @@ function rawHtmlLines(lines: string[], states: LineState[]): Set<number> {
 
 /** How many lines the frontmatter takes, which is not Markdown text. */
 function frontmatterLength(content: string): number {
-  const text = content.replace(/^\uFEFF/, '');
+  const text = withoutByteOrderMark(content);
   return text.split('\n').length - readFrontmatter(text).body.split('\n').length;
 }
 

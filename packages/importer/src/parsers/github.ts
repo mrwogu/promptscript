@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
+import { withoutByteOrderMark } from '../byte-order-mark.js';
 import { parseMarkdownSections, readHeadings, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
@@ -118,7 +119,9 @@ export function readFrontmatter(content: string): Frontmatter {
   const text = { data: {}, body: content, notes: [] };
   const match = FRONTMATTER.exec(content);
   if (!match) return text;
-  const [, yaml = '', body = ''] = match;
+  const [, yaml = '', rest = ''] = match;
+  // Some tools write the frontmatter above the mark of the file
+  const body = withoutByteOrderMark(rest);
   try {
     const { data, notes } = parseYaml(yaml);
     if (data === null || data === undefined) return { data: {}, body, notes };
@@ -237,7 +240,7 @@ export const githubParser: FormatParser = {
   },
 
   parse(content: string, filename?: string): MarkdownSection[] {
-    const text = content.replace(/^\uFEFF/, '');
+    const text = withoutByteOrderMark(content);
 
     if (filename) {
       const frontmatter = readFrontmatter(text);
