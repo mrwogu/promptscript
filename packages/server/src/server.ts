@@ -92,9 +92,13 @@ export async function startServer(options: ServerOptions): Promise<void> {
     // Force exit after 3s if graceful close hangs (e.g. polling watcher)
     const forceTimer = setTimeout(() => process.exit(0), 3000);
     forceTimer.unref();
+    const exit = (code: number): void => {
+      clearTimeout(forceTimer);
+      process.exit(code);
+    };
     app.close().then(
-      () => process.exit(0),
-      () => process.exit(1)
+      () => exit(0),
+      () => exit(1)
     );
   };
   process.on('SIGINT', shutdown);

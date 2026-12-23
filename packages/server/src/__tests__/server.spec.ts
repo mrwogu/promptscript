@@ -113,6 +113,29 @@ describe('createServer', () => {
     exitSpy.mockRestore();
   });
 
+  it('startServer clears the force exit timer once the server has closed', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    const before = process.listeners('SIGINT');
+    await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      workspace,
+      readOnly: false,
+      corsOrigin: 'https://getpromptscript.dev',
+    });
+    const shutdown = process.listeners('SIGINT').find((listener) => !before.includes(listener))!;
+    const setSpy = vi.spyOn(global, 'setTimeout');
+    const clearSpy = vi.spyOn(global, 'clearTimeout');
+
+    shutdown('SIGINT');
+    const index = setSpy.mock.calls.findIndex(([, delay]) => delay === 3000);
+    await vi.waitFor(() => expect(exitSpy).toHaveBeenCalledWith(0));
+
+    expect(clearSpy).toHaveBeenCalledWith(setSpy.mock.results[index]!.value);
+    vi.restoreAllMocks();
+  });
+
   it('startServer uses localhost display for 0.0.0.0 host', async () => {
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
