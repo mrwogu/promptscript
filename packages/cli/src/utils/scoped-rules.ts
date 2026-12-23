@@ -43,7 +43,7 @@ export function withRuleVersions(targets: readonly string[]): TargetEntry[] {
 export function scopedRulesOf(sections: readonly ScoredSection[], file: string): ScopedRule[] {
   return sections
     .filter((section) => section.targetBlock === 'guards')
-    .map((section) => ({ name: String(section.metadata?.['entryName'] ?? section.heading), file }));
+    .map((section) => ({ name: section.heading, file }));
 }
 
 /** A rule that a target does not write must not be lost without a word. */

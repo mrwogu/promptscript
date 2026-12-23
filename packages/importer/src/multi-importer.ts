@@ -90,7 +90,7 @@ export async function importMultipleFiles(
     scopedRules: allSections
       .filter((section) => section.targetBlock === 'guards')
       .map((section) => ({
-        name: String(section.metadata?.['entryName'] ?? section.heading),
+        name: section.heading,
         file: section.path!,
       })),
   };
