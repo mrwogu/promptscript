@@ -34,6 +34,7 @@ import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig, parseTargetEntries } from '../utils/target-config.js';
 import { scopedRuleWarning } from '../utils/scoped-rules.js';
+import { readImports } from '../utils/use-imports.js';
 
 export async function migrateCommand(
   options: MigrateOptions,
@@ -425,8 +426,8 @@ async function createStaticMigrationWrites(
   writes.push({ path: migratedProjectPath, content: markMigrationOutput(importedProject) });
 
   for (const entryPath of entryPaths) {
-    const useLine = `@use ${toUsePath(entryPath, migratedProjectPath)}`;
-    const content = await migratedEntry(entryPath, useLine, config, needsLongFence, services);
+    const usePath = toUsePath(entryPath, migratedProjectPath);
+    const content = await migratedEntry(entryPath, usePath, config, needsLongFence, services);
     if (content !== undefined) writes.push({ path: entryPath, content });
   }
 
@@ -436,11 +437,12 @@ async function createStaticMigrationWrites(
 /** The new text of an entry that imports the migrated project, or undefined to leave it. */
 async function migratedEntry(
   entryPath: string,
-  useLine: string,
+  usePath: string,
   config: PromptScriptConfig,
   needsLongFence: boolean,
   services: CliServices
 ): Promise<string | undefined> {
+  const useLine = `@use ${usePath}`;
   if (!services.fs.existsSync(entryPath)) {
     const syntax = needsLongFence ? longFenceSyntax(config.syntax) : config.syntax;
     return [
@@ -457,7 +459,8 @@ async function migratedEntry(
 
   const existing = await services.fs.readFile(entryPath, 'utf-8');
   const upgraded = needsLongFence ? withLongFenceSyntax(existing, entryPath) : existing;
-  if (!existing.split(/\r?\n/).some((line) => line.trim() === useLine)) {
+  const { uses } = readImports(existing, entryPath);
+  if (!uses.some((use) => use.topLevel && use.path === usePath)) {
     return `${upgraded.trimEnd()}\n\n${useLine}\n`;
   }
   return upgraded === existing ? undefined : upgraded;

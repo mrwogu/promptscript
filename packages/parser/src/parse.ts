@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { ILexingError, Lexer } from 'chevrotain';
+import type { ILexingError, IToken, Lexer } from 'chevrotain';
 import { PSLexer, TripleQuoteLexer, tokenize } from './lexer/lexer.js';
 import { findQuoteHint, longFenceLength } from './lexer/text-block.js';
 import { LBrace, Meta, RBrace, TextBlock } from './lexer/tokens.js';
@@ -190,6 +190,17 @@ function withQuoteHint(
     ...result,
     errors: hint.certain ? [error, ...result.errors] : [...result.errors, error],
   };
+}
+
+/**
+ * The tokens of a source in the reading that {@link parse} picks for it, for
+ * tools that need the places of its declarations.
+ *
+ * @internal
+ */
+export function readTokens(source: string): IToken[] {
+  const older = MAY_HOLD_FENCE.test(source) && readSource(source, {}).tripleQuotesOnly;
+  return (older ? TripleQuoteLexer : PSLexer).tokenize(source).tokens;
 }
 
 /**

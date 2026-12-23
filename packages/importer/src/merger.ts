@@ -1,5 +1,5 @@
 import { sectionText, type ScoredSection } from './confidence.js';
-import { scanLines } from './markdown-fence.js';
+import { indentOf, scanLines } from './markdown-fence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
 import { headingLevel } from './parsers/markdown.js';
@@ -288,19 +288,45 @@ function joinParagraphs(paragraphs: Paragraph[], titles: TitleByPath): string {
     .join('\n\n');
 }
 
-/** Split at blank lines, but never inside a code fence. */
+/** One stray space does not nest a list item. */
+const NESTED_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
+
+/** Whether the first line after a blank line still belongs to the text before it. */
+function continuesText(line: string, indent: number): boolean {
+  const deeper = indentOf(line) - indent;
+  return deeper > (NESTED_ITEM.test(line) ? 1 : 0);
+}
+
+/**
+ * Split at blank lines, but never inside a code fence. A part that is indented deeper than the
+ * text before it stays with it, or a list item would lose its code block to another item.
+ */
 function splitParagraphs(content: string): string[] {
-  const paragraphs: string[][] = [[]];
+  const paragraphs: string[][] = [];
   const lines = content.split('\n');
   const states = scanLines(lines);
+  let isAfterBlank = true;
+  // The smallest indent of the last paragraph
+  let indent = Infinity;
   for (const [index, line] of lines.entries()) {
-    if (!states[index]!.inside && line.trim() === '') {
-      paragraphs.push([]);
-    } else {
-      paragraphs.at(-1)!.push(line);
+    const { inside } = states[index]!;
+    if (!inside && line.trim() === '') {
+      isAfterBlank = true;
+      continue;
     }
+    if (isAfterBlank) {
+      if (continuesText(line, indent)) {
+        paragraphs.at(-1)!.push('');
+      } else {
+        paragraphs.push([]);
+        indent = Infinity;
+      }
+    }
+    isAfterBlank = false;
+    paragraphs.at(-1)!.push(line);
+    if (!inside) indent = Math.min(indent, indentOf(line));
   }
-  return paragraphs.filter((lines) => lines.length > 0).map((lines) => lines.join('\n'));
+  return paragraphs.map((paragraph) => paragraph.join('\n'));
 }
 
 function uniqueContent(
