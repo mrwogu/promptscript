@@ -287,7 +287,9 @@ function bindSubSkillParams(
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    return params.size > 0 ? interpolateAST(subAst, { params, sourceFile: absPath }) : subAst;
+    return params.size > 0
+      ? interpolateAST(subAst, { params, sourceFile: absPath, trustFileValues: true })
+      : subAst;
   } catch (err) {
     throw new ResolveError(
       `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,

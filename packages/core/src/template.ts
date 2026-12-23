@@ -36,7 +36,22 @@ export interface TemplateContext {
   params: Map<string, Value>;
   /** Source file being interpolated (for error messages) */
   sourceFile: string;
+  /**
+   * Whether `__fileValues` can be read. Only for a caller which refuses that key
+   * in the text of a user, see {@link FILE_VALUES_KEY}.
+   */
+  trustFileValues?: boolean;
 }
+
+/**
+ * The key under which the resolver keeps the values of a skill as its SKILL.md
+ * gives them. A value which is still the same comes from that file, so a
+ * `{{name}}` without a value stays as it is written there. The resolver refuses
+ * the key in a .prs file and removes it from the final result.
+ *
+ * @internal Shared by the resolver.
+ */
+export const FILE_VALUES_KEY = '__fileValues';
 
 /**
  * Type guard to check if a value is a TemplateExpression.
@@ -309,42 +324,74 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 }
 
 /**
- * Interpolate the values of a plain object. In the body and the copies of files
- * which a skill took from its SKILL.md, a `{{name}}` which no parameter has
- * stays as it is written.
+ * Interpolate the values of a plain object. In the body, the frontmatter and
+ * the copies of files which a skill took from its SKILL.md, a `{{name}}` which
+ * no parameter has stays as it is written.
  */
 function interpolateObject(
   object: Record<string, Value>,
-  outer: TemplateContext
+  ctx: TemplateContext
 ): Record<string, Value> {
-  const ctx = keepFileNames(object, outer);
+  const fileValues = ctx.trustFileValues ? readFileValues(object) : undefined;
   const body = skillFileBody(object);
-  const fromFile = body !== undefined || '__rawFrontmatter' in object;
+  const fromFile = body !== undefined || fileValues !== undefined;
   const result: Record<string, Value> = {};
   for (const [key, value] of Object.entries(object)) {
-    if (fromFile && key === '__rawFrontmatter') {
+    if (fileValues && key === FILE_VALUES_KEY) {
       result[key] = fillKnown(value, ctx);
     } else if (fromFile && key === 'resources' && Array.isArray(value)) {
       result[key] = value.map((resource) => fillResource(resource, ctx));
     } else if (key === 'content' && body) {
       result[key] = { ...body, value: replaceVariables(body.value, ctx, true) };
     } else {
-      result[key] = interpolateValue(value, ctx);
+      const original = fileValues && Object.hasOwn(fileValues, key) ? fileValues[key] : undefined;
+      result[key] = fillFileValue(value, original, ctx);
     }
   }
   return result;
 }
 
+function readFileValues(object: Record<string, Value>): Record<string, Value> | undefined {
+  const values = object[FILE_VALUES_KEY];
+  return isPlainRecord(values) ? values : undefined;
+}
+
+function isPlainRecord(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSameValue(value: Value, other: Value): boolean {
+  return value === other || JSON.stringify(value) === JSON.stringify(other);
+}
+
 /**
- * The context of a skill. The resolver lists in `__fileNames` the names which
- * the frontmatter of its SKILL.md holds. Such a name stays as it is written
- * unless it has a value, and the skill fills it later.
+ * Fill a value which a SKILL.md gave. A part which a .prs file added or changed
+ * must know all its names.
  */
-function keepFileNames(object: Record<string, Value>, ctx: TemplateContext): TemplateContext {
-  const names = object['__fileNames'];
-  if (!Array.isArray(names)) return ctx;
-  const kept = names.map((name): [string, Value] => [String(name), `{{${String(name)}}}`]);
-  return { ...ctx, params: new Map([...kept, ...ctx.params]) };
+function fillFileValue(value: Value, original: Value | undefined, ctx: TemplateContext): Value {
+  let filled: Value;
+  if (original === undefined) {
+    filled = interpolateValue(value, ctx);
+  } else if (isSameValue(value, original)) {
+    filled = fillKnown(value, ctx);
+  } else if (Array.isArray(value) && Array.isArray(original)) {
+    filled = value.map((item) =>
+      fillFileValue(
+        item,
+        original.find((known) => isSameValue(item, known)),
+        ctx
+      )
+    );
+  } else if (isPlainRecord(value) && isPlainRecord(original) && !('type' in value)) {
+    const entries = Object.entries(value).map(([key, item]): [string, Value] => {
+      const known = Object.hasOwn(original, key) ? original[key] : undefined;
+      return [key, fillFileValue(item, known, ctx)];
+    });
+    filled = Object.fromEntries(entries);
+  } else {
+    filled = interpolateValue(value, ctx);
+  }
+  return filled;
 }
 
 /** Fill the known names in every string of a value. */

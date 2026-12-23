@@ -1243,13 +1243,18 @@ describe('valueToText', () => {
 
 describe('interpolateContent of a skill read from a SKILL.md', () => {
   const loc = { file: '/project/skills/a/SKILL.md', line: 5, column: 1 };
-  const ctx = { params: new Map<string, Value>([['lang', 'py']]), sourceFile: 'b.prs' };
+  const ctx = {
+    params: new Map<string, Value>([['lang', 'py']]),
+    sourceFile: 'b.prs',
+    trustFileValues: true,
+  };
   const skillWith = (file: string): ObjectContent => ({
     type: 'ObjectContent',
     properties: {
       a: {
         content: { type: 'TextContent', value: '{{lang}} {{other}}', loc: { ...loc, file } },
         __rawFrontmatter: 'description: {{other}}',
+        __fileValues: { __rawFrontmatter: 'description: {{other}}' },
         resources: [
           { relativePath: 'n.md', content: '{{other}}', origin: '/project/skills/a/n.md' },
         ],
@@ -1272,25 +1277,64 @@ describe('interpolateContent of a skill read from a SKILL.md', () => {
 
   it('should refuse an unknown name in a body written in a .prs file', () => {
     const content = skillWith('/project/b.prs');
+    delete (content.properties['a'] as Record<string, Value>)['__fileValues'];
     delete (content.properties['a'] as Record<string, Value>)['__rawFrontmatter'];
 
     expect(() => interpolateContent(content, ctx)).toThrow('{{other}}');
   });
 });
 
-describe('the names of the frontmatter of a skill', () => {
-  it('should stay as written unless they have a value', () => {
+describe('the values which a SKILL.md gave to a skill', () => {
+  const fill = (review: Record<string, Value>, trustFileValues = true): unknown => {
     const filled = interpolateContent(
       {
         type: 'ObjectContent',
-        properties: {
-          review: { description: '{{a}} {{b}}', __fileNames: ['a', 'b'] },
-        },
+        properties: { review },
         loc: { file: 'a.prs', line: 1, column: 1 },
       },
-      { params: new Map([['b', 'B']]), sourceFile: 'a.prs' }
-    );
+      { params: new Map([['b', 'B']]), sourceFile: 'a.prs', trustFileValues }
+    ) as ObjectContent;
+    return filled.properties['review'];
+  };
 
-    expect(filled).toMatchObject({ properties: { review: { description: '{{a}} B' } } });
+  it('should keep a name without a value, also in the next file', () => {
+    const description = '{{a}} {{b}}';
+
+    expect(fill({ description, __fileValues: { description } })).toEqual({
+      description: '{{a}} B',
+      __fileValues: { description: '{{a}} B' },
+    });
+  });
+
+  it('should refuse an unknown name in a value which is not the one of the file', () => {
+    const __fileValues = { description: '{{a}}' };
+
+    expect(() => fill({ description: 'x {{a}}', __fileValues })).toThrow('{{a}}');
+    expect(() => fill({ license: '{{a}}', __fileValues })).toThrow('{{a}}');
+    expect(() => fill({ description: ['{{a}}'], __fileValues })).toThrow('{{a}}');
+  });
+
+  it('should tell apart the parts of a merged list and object', () => {
+    const __fileValues = { allowedTools: ['{{a}}'], metadata: { x: '{{a}}', y: { z: '{{a}}' } } };
+
+    expect(
+      fill({
+        allowedTools: ['{{a}}', '{{b}}'],
+        metadata: { x: '{{a}}', y: { z: '{{a}}', w: '{{b}}' }, own: '{{b}}' },
+        __fileValues,
+      })
+    ).toMatchObject({
+      allowedTools: ['{{a}}', 'B'],
+      metadata: { x: '{{a}}', y: { z: '{{a}}', w: 'B' }, own: 'B' },
+    });
+    expect(() => fill({ allowedTools: ['{{a}}', '{{c}}'], __fileValues })).toThrow('{{c}}');
+    expect(() => fill({ metadata: { x: '{{a}}', own: '{{c}}' }, __fileValues })).toThrow('{{c}}');
+  });
+
+  it('should not trust the key unless the caller says so', () => {
+    expect(() =>
+      fill({ description: '{{a}}', __fileValues: { description: '{{a}}' } }, false)
+    ).toThrow('{{a}}');
+    expect(() => fill({ description: '{{a}}', __fileValues: '{{b}}' })).toThrow('{{a}}');
   });
 });

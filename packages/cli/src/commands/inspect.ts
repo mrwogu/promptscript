@@ -165,7 +165,6 @@ const INTERNAL_KEYS = new Set([
   '__layerTrace',
   '__composedFrom',
   '__baseSource',
-  '__fileNames',
   'composedFrom',
 ]);
 

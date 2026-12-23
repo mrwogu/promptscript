@@ -192,3 +192,94 @@ describe('resources of a skill written in a parameterized .prs file', () => {
     expect(result.errors.map((error) => error.message).join()).toContain('{{nope}}');
   });
 });
+
+describe('a name which nothing fills in the text of a .prs file', () => {
+  const META = '@meta { id: "b" syntax: "1.6.0" params: { lang: string } }\n';
+  const EXT = 'ext/review/SKILL.md';
+  const source = (extra = ''): string =>
+    `---\nname: review\ndescription: Reviews {{language}}\nmetadata: { a: "M {{language}}" }\nparams:\n  language:\n    type: string\n${extra}---\nBODY {{language}}\n`;
+  const DEFAULT = '    default: go\n';
+  const USE = '@use ./ext/review/SKILL.md\n';
+  const argument = '{ params: { language: {{language}} } }';
+  const messages = async (files: Record<string, string>): Promise<string> =>
+    (await resolve(files)).errors.map((error) => error.message).join();
+
+  it.each([
+    ['an argument of an imported skill', '', `${USE}@skills { review: ${argument} }`],
+    [
+      'an argument with @extend',
+      '',
+      `@use ./ext/review/SKILL.md as r\n@extend r.skills.review ${argument}`,
+    ],
+    [
+      'a description of an imported skill',
+      DEFAULT,
+      `${USE}@skills { review: { description: "D {{language}}" } }`,
+    ],
+    [
+      'a description with @extend',
+      DEFAULT,
+      `${USE}@extend skills.review { description: "D {{language}}" }`,
+    ],
+    [
+      'a metadata entry of an imported skill',
+      DEFAULT,
+      `${USE}@skills { review: { metadata: { own: "D {{language}}" } } }`,
+    ],
+    [
+      'a raw frontmatter',
+      DEFAULT,
+      `${USE}@skills { review: { __rawFrontmatter: "x: {{language}}" } }`,
+    ],
+  ])('should be an error in %s', async (_place, extra, text) => {
+    const files = { [EXT]: source(extra), 'b.prs': `${META}${text}\n` };
+
+    expect(await messages(files)).toContain("Undefined template variable '{{language}}'");
+  });
+
+  it('should be an error in an argument of a native skill', async () => {
+    const files = { [SKILL]: source(), 'b.prs': `${META}@skills { review: ${argument} }\n` };
+
+    expect(await messages(files)).toContain("Undefined template variable '{{language}}'");
+  });
+
+  it.each(['skills', 'standards', 'agents', 'shortcuts'])(
+    'should be an error in @%s with the key of the resolver',
+    async (block) => {
+      const entry = 's: { description: "D {{nope}}" content: "c {{nope}}"';
+      const own = `${entry} __fileValues: { description: "D {{nope}}" content: "c {{nope}}" } }`;
+
+      const found = await messages({ 'b.prs': `${META}@${block} { ${own} }\n` });
+
+      expect(found).toContain('The key "__fileValues" is reserved');
+      expect(await messages({ 'b.prs': `${META}@${block} { ${entry} } }\n` })).toContain(
+        '{{nope}}'
+      );
+    }
+  );
+
+  it.each([
+    ['@extend', '@extend skills.review { __fileValues: { description: "x" } }'],
+    ['a target path', '@extend skills.review.__fileValues { description: "x" }'],
+    ['a quoted key', '@skills { review: { "__fileValues": { description: "x" } } }'],
+  ])('should refuse the key of the resolver in %s', async (_form, text) => {
+    const files = { [EXT]: source(DEFAULT), 'b.prs': `${META}${USE}${text}\n` };
+
+    expect(await messages(files)).toContain('The key "__fileValues" is reserved');
+  });
+
+  it('should allow the name of the key in a text', async () => {
+    const files = { 'b.prs': `${META}@context { """The key __fileValues is reserved.""" }\n` };
+
+    expect(await messages(files)).toBe('');
+  });
+
+  it('should not leave the key of the resolver in the result', async () => {
+    const files = { [EXT]: source(DEFAULT), 'b.prs': `${META}${USE}` };
+
+    const result = await resolve(files);
+
+    expect(result.errors).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('__fileValues');
+  });
+});

@@ -6,7 +6,7 @@ import {
   commandValueFromFile,
   parseMarkdownFrontmatter,
   parseSkillMd,
-  recordFileNames,
+  recordFileValues,
 } from './skills.js';
 import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -50,7 +50,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
-  recordFileNames(skillProps, parsed);
+  recordFileValues(skillProps);
 }
 
 /**

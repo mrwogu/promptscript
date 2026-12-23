@@ -1264,6 +1264,9 @@ export interface FieldEntry extends CanonicalNode {
     readonly value: ValueNode;
 }
 
+// @internal
+export const FILE_VALUES_KEY = "__fileValues";
+
 // @public
 export class FileNotFoundError extends ResolveError {
     constructor(path: string, location?: SourceLocation);
@@ -4725,6 +4728,7 @@ export const TEMPLATE_VARIABLE_PATTERN: RegExp;
 export interface TemplateContext {
     params: Map<string, Value>;
     sourceFile: string;
+    trustFileValues?: boolean;
 }
 
 // @public

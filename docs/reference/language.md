@@ -188,6 +188,9 @@ A composed file gets its values from itself and from the arguments of its
 When a parameterized file is bound, a `{{name}}` in the body, the
 frontmatter or a resource file of a `SKILL.md` takes the value of the parameter
 `name` of that file. A `{{name}}` which no parameter has stays as it is written.
+This does not apply to text of a `.prs` file, also when it sets a value or an
+argument of such a skill. There an unknown `{{name}}` is an error. The key
+`__fileValues` is reserved for the resolver.
 A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
 

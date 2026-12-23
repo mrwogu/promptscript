@@ -8,7 +8,7 @@ import {
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
   valueToText,
-  TEMPLATE_VARIABLE_PATTERN,
+  FILE_VALUES_KEY,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -1194,21 +1194,49 @@ function recordTemplateParams(
   if (composed) skill['__templateArgs'] = templateParams(parsed, args);
 }
 
+/** The keys of a skill which its SKILL.md frontmatter can give. */
+const FRONTMATTER_KEYS = [
+  'description',
+  'params',
+  'inputs',
+  'outputs',
+  'references',
+  'scripts',
+  'license',
+  'compatibility',
+  'metadata',
+  'allowedTools',
+  '__rawFrontmatter',
+] as const;
+
+/** Whether a value of a skill is still the one which its SKILL.md gave. */
+function isFileValue(skill: Record<string, Value>, key: string): boolean {
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  return (
+    known !== undefined &&
+    Object.hasOwn(known, key) &&
+    JSON.stringify(known[key]) === JSON.stringify(skill[key])
+  );
+}
+
 /**
- * The `{{name}}`s of the parsed frontmatter, listed under `__fileNames` so that
- * binding the parameters of a file leaves them to the skill. Without one there
- * is no key.
+ * Keep the values which the SKILL.md of a skill gave. Binding the parameters of
+ * a file leaves their unknown `{{name}}`s to the skill. `before` is the skill as
+ * the .prs files wrote it, and a value which it has is not from the file.
  *
  * @internal
  */
-export function recordFileNames(skill: Record<string, Value>, parsed: ParsedSkillMd): void {
-  const values = Object.entries(parsed).filter(
-    ([key]) => key !== 'rawFrontmatter' && key !== 'content'
-  );
-  const found = JSON.stringify(values).matchAll(TEMPLATE_VARIABLE_PATTERN);
-  const names = [...new Set(Array.from(found, (match) => match[1]!))];
-  delete skill['__fileNames'];
-  if (names.length > 0) skill['__fileNames'] = names;
+export function recordFileValues(
+  skill: Record<string, Value>,
+  before: Record<string, Value> = {}
+): void {
+  const values: Record<string, Value> = {};
+  for (const key of FRONTMATTER_KEYS) {
+    if (!Object.hasOwn(skill, key)) continue;
+    const isWritten = key !== '__rawFrontmatter' && before[key] === skill[key];
+    if (!isWritten || isFileValue(before, key)) values[key] = skill[key]!;
+  }
+  skill[FILE_VALUES_KEY] = values;
 }
 
 /** Parameters which put a `{{template}}` into the text of a SKILL.md. */
@@ -2399,7 +2427,7 @@ export async function resolveNativeSkills(
         if (parsed.license !== undefined && !skillObj['license']) {
           updatedSkill['license'] = parsed.license;
         }
-        recordFileNames(updatedSkill, parsed);
+        recordFileValues(updatedSkill, skillObj);
 
         // Discover resource files alongside SKILL.md
         const skillDir = dirname(skillMdPath);

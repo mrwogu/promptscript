@@ -66,7 +66,7 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
-  recordFileNames,
+  recordFileValues,
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
@@ -90,6 +90,7 @@ import {
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
+import { reservedKeyErrors, withoutReservedKeys } from './reserved-keys.js';
 import { redactRepoUrl } from './git-url-utils.js';
 
 /**
@@ -329,7 +330,7 @@ function addParsedSkillMetadata(
   if (parsed.rawFrontmatter !== undefined) {
     skillProps['__rawFrontmatter'] = parsed.rawFrontmatter;
   }
-  recordFileNames(skillProps, parsed);
+  recordFileValues(skillProps);
 }
 
 /**
@@ -856,6 +857,7 @@ export class Resolver {
       }
     }
 
+    ast = withoutReservedKeys(ast, isEntry);
     collectDependencyPaths(ast, dependencies);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
@@ -1316,7 +1318,10 @@ export class Resolver {
       return { ast: null };
     }
 
-    const parseErrors = parseResult.errors.map((err) => fromParseError(err));
+    const parseErrors = [
+      ...parseResult.errors.map((err) => fromParseError(err)),
+      ...reservedKeyErrors(parseResult.ast),
+    ];
     errors.push(...parseErrors);
     const ast = stampSkillBaseSource(parseResult.ast, absPath);
     context.parsedFiles.set(absPath, {
@@ -1357,6 +1362,7 @@ export class Resolver {
       for (const err of parseResult.errors) {
         errors.push(fromParseError(err));
       }
+      errors.push(...reservedKeyErrors(parseResult.ast));
       return { ast: parseResult.ast };
     }
 
@@ -1472,7 +1478,11 @@ export class Resolver {
             );
 
             if (params.size > 0) {
-              const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
+              const ctx: TemplateContext = {
+                params,
+                sourceFile: redactRef(parentPath),
+                trustFileValues: true,
+              };
               resolvedParent = interpolateAST(parent.ast, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
@@ -1577,7 +1587,11 @@ export class Resolver {
               );
 
               if (params.size > 0) {
-                const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
+                const ctx: TemplateContext = {
+                  params,
+                  sourceFile: redactRef(importPath),
+                  trustFileValues: true,
+                };
                 resolvedImport = interpolateAST(imported.ast, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
@@ -2049,6 +2063,7 @@ export class Resolver {
 
         errors.push(...parseResult.errors.map((e) => fromParseError(e)));
         if (parseResult.ast) {
+          errors.push(...reservedKeyErrors(parseResult.ast));
           resolvedAST = stampSkillBaseSource(parseResult.ast, resolvedFullPath);
         }
       } else if (isMdPath) {
