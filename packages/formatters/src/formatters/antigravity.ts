@@ -1006,10 +1006,6 @@ ${this.markdownList(items)}`;
    * Format restriction text (convert "Never X" to "Don't X").
    */
   private formatRestriction(text: string): string {
-    return text
-      .replace(/^-\s*/, '')
-      .replace(/^"/, '')
-      .replace(/"$/, '')
-      .replace(/^Never\s+/i, "Don't ");
+    return text.replace(/^-\s*/, '').replace(/^Never\s+/i, "Don't ");
   }
 }

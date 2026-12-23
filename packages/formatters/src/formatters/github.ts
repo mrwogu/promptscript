@@ -1475,11 +1475,7 @@ export class GitHubFormatter extends BaseFormatter {
   }
 
   private formatRestriction(text: string): string {
-    const formatted = text
-      .replace(/^-\s*/, '')
-      .replace(/^"/, '')
-      .replace(/"$/, '')
-      .replace(/^Never\s+/i, "Don't ");
+    const formatted = text.replace(/^-\s*/, '').replace(/^Never\s+/i, "Don't ");
 
     return formatted;
   }
