@@ -22,7 +22,7 @@ import {
   createFenceTracker,
   indentOf,
   isListLine,
-  stripFenceIndent,
+  createIndentCleaner,
   trimOutsideCodeFences,
 } from './code-fences.js';
 import {
@@ -944,9 +944,9 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Strip all leading indentation from markdown content.
+   * Strip uneven indentation from markdown content.
    * Used for AGENTS.md where content from multiple sources has inconsistent indentation.
-   * Preserves indentation inside code blocks.
+   * Preserves the nesting of lists and the indentation inside code blocks.
    *
    * With `verbatimMarkdown` only the common indentation is removed.
    */
@@ -955,43 +955,18 @@ export abstract class BaseFormatter implements Formatter {
     if (this.verbatimMarkdown) {
       return this.stripIndent(sourceLines, this.commonIndent(sourceLines));
     }
-    const lines = mapParagraphs(sourceLines, escapeOutsideCodeSpans);
     const result: string[] = [];
-    const track = createFenceTracker();
-    let fenceIndent = 0;
+    const clean = createIndentCleaner();
+    let wasInList = false;
 
-    for (const line of lines) {
-      const trimmedEnd = line.trimEnd();
-      const kind = track(line);
-
-      if (kind === 'open') {
-        // Add blank line before code block if previous line was non-empty
-        const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-        if (prevLine.trim() && !(isListLine(line) && isListLine(prevLine))) {
-          result.push('');
-        }
-        fenceIndent = indentOf(line);
-      }
-
-      // Markers lose their indent, code keeps its indent relative to the fence
-      if (kind !== 'text') {
-        result.push(stripFenceIndent(trimmedEnd, fenceIndent));
-        continue;
-      }
-
-      // Outside code blocks, strip all leading whitespace
-      const stripped = trimmedEnd.trimStart();
-
-      // Add blank line before list item if previous line was non-empty and not a list
-      const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-      const isListItem = stripped.startsWith('- ') || /^\d+\.\s/.test(stripped);
-      const isPrevList = prevLine.startsWith('- ') || /^\d+\.\s/.test(prevLine);
-      const prevEndsWithColon = prevLine.trimEnd().endsWith(':');
-      if (isListItem && ((prevLine && !isPrevList) || prevEndsWithColon)) {
-        result.push('');
-      }
-
-      result.push(stripped);
+    for (const source of mapParagraphs(sourceLines, escapeOutsideCodeSpans)) {
+      const { kind, text, inList } = clean(source);
+      // A list after text and a code block outside a list need a blank line
+      const startsList = kind !== 'code' && !wasInList && isListLine(text);
+      const startsCode = kind === 'open' && !inList;
+      if ((startsList || startsCode) && result.at(-1)?.trim()) result.push('');
+      result.push(text);
+      wasInList = inList;
     }
 
     return result.join('\n');

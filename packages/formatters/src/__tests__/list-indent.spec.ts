@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { trimOutsideCodeFences } from '../code-fences.js';
+
+describe('trimOutsideCodeFences', () => {
+  it.each([
+    ['a nested list', 'Text\n\n- a\n  - b\n    - c\n- d', 'Text\n\n- a\n  - b\n    - c\n- d'],
+    ['a numbered list', '1. a\n   - b\n2. c', '1. a\n   - b\n2. c'],
+    ['a nested item below a short indent', '1. a\n  - b\n2. c', '1. a\n  - b\n2. c'],
+    ['a nested item behind a blank line', '- a\n\n  - b', '- a\n\n  - b'],
+    ['the lines of an item', '- a\n  more\n\n  text\n- b', '- a\n  more\n\n  text\n- b'],
+    ['code in an item', '- a\n  ```\n  x\n    y\n  ```\n- b', '- a\n  ```\n  x\n    y\n  ```\n- b'],
+    ['a list with tabs', '- a\n\t- b', '- a\n\t- b'],
+  ])('keeps %s', (_name, text, expected) => {
+    expect(trimOutsideCodeFences(text)).toBe(expected);
+  });
+
+  it.each([
+    ['text', 'One\n    two\n\n      three', 'One\ntwo\n\nthree'],
+    ['a list that is indented as a whole', 'Text\n    - a\n      - b', 'Text\n- a\n  - b'],
+    ['a list with two sources', '    - a\n      - b\n- c\n  - d', '- a\n  - b\n- c\n  - d'],
+    ['a nested item that is too deep', '- a\n        - b\n          - c', '- a\n  - b\n    - c'],
+    ['text behind a list', '    - a\n\n    text\n\n  more', '- a\n\ntext\n\nmore'],
+    [
+      'text behind code in a list',
+      '  - a\n    ```\n    x\n    ```\n  b',
+      '- a\n  ```\n  x\n  ```\nb',
+    ],
+    ['a heading behind a list', '    - a\n    # head\n    text', '- a\n# head\ntext'],
+    ['code behind a list', '  - a\n  ```\n  x\n    y\n  ```', '- a\n```\nx\n  y\n```'],
+    ['code outside a list', 'a\n    ```\n    x\n      y\n    ```', 'a\n```\nx\n  y\n```'],
+  ])('removes the uneven indentation of %s', (_name, text, expected) => {
+    expect(trimOutsideCodeFences(text)).toBe(expected);
+  });
+});

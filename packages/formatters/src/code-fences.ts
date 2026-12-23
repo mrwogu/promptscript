@@ -3,6 +3,7 @@ export type FenceLine = 'open' | 'close' | 'code' | 'text';
 
 const MARKER = /^(`{3,}|~{3,})/;
 const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])[ \t]+/g;
+const HEADING = /^\s*#{1,6}(?:\s|$)/;
 const LIST_MARKERS = /^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+/;
 
 /** Whether a line starts a list item. */
@@ -62,36 +63,90 @@ export function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }
 
-/** Remove the indentation of the opening fence from a line of its code. */
-export function stripFenceIndent(line: string, fenceIndent: number): string {
-  return line.slice(Math.min(indentOf(line), fenceIndent));
+/** A list item around a line, in leading characters of the source. */
+interface ListItem {
+  marker: number;
+  content: number;
+  /** Leading characters that do not belong to the list. */
+  excess: number;
+}
+
+/** A line without the indentation that has no meaning. */
+export interface TextLine {
+  kind: FenceLine;
+  text: string;
+  /** Whether the line belongs to a list item. */
+  inList: boolean;
 }
 
 /**
- * Trim every line and collapse blank lines. Fenced code keeps its own
- * indentation and blank lines.
+ * Remove uneven indentation line by line. Text from more than one source can be
+ * indented in different ways, so text and code outside a list lose theirs. In a
+ * list the indentation is the nesting: only the part that the whole list has in
+ * common is removed, and a nested item that is so deep that Markdown does not
+ * read it as an item moves back below its parent.
+ */
+export function createIndentCleaner(): (line: string) => TextLine {
+  const track = createFenceTracker();
+  let items: ListItem[] = [];
+  let afterBlank = false;
+  let fenceExcess = 0;
+
+  const excessOf = (line: string, kind: FenceLine): number => {
+    const indent = indentOf(line);
+    const parents = items.filter((item) => item.content <= indent);
+    const parent = parents.at(-1);
+    if (isListLine(line)) {
+      const sibling = items[parents.length];
+      let excess = indent;
+      if (sibling && sibling.marker <= indent) excess = sibling.excess;
+      else if (parent) {
+        const isTooDeep = indent - parent.content >= 4;
+        excess = isTooDeep ? indent - parent.content + parent.excess : parent.excess;
+      }
+      const marker = /^\s*\S+\s+/.exec(line)?.[0].length ?? indent;
+      items = [...parents, { marker: indent, content: marker, excess }];
+      return excess;
+    }
+    // Without a blank line, text that is not indented still belongs to the item.
+    const endsItems = afterBlank || kind === 'open' || HEADING.test(line);
+    if (endsItems) items = parents;
+    return Math.min(indent, items.at(-1)?.excess ?? indent);
+  };
+
+  return (line) => {
+    const kind = track(line);
+    if (kind === 'code' || kind === 'close') {
+      // Only a paragraph goes on without a blank line, a code block does not.
+      afterBlank = true;
+      const text = line.slice(Math.min(indentOf(line), fenceExcess)).trimEnd();
+      return { kind, text, inList: items.length > 0 };
+    }
+    const isBlank = !line.trim();
+    const excess = isBlank ? 0 : excessOf(line, kind);
+    if (kind === 'open') fenceExcess = excess;
+    afterBlank = isBlank;
+    return { kind, text: line.slice(excess).trimEnd(), inList: items.length > 0 };
+  };
+}
+
+/**
+ * Remove uneven indentation and collapse blank lines. Fenced code keeps its own
+ * indentation and blank lines, and a list keeps its nesting.
  */
 export function trimOutsideCodeFences(text: string): string {
-  const track = createFenceTracker();
+  const clean = createIndentCleaner();
   const result: string[] = [];
-  let fenceIndent = 0;
   let pendingBlank = false;
-  for (const line of text.split('\n')) {
-    const kind = track(line);
-    // The closer follows the code, so a fence in a list item stays closed there.
-    if (kind === 'code' || kind === 'close') {
-      result.push(stripFenceIndent(line, fenceIndent).trimEnd());
-      continue;
-    }
-    const trimmed = line.trim();
-    if (!trimmed) {
+  for (const source of text.split('\n')) {
+    const line = clean(source);
+    if (line.kind === 'text' && !line.text) {
       pendingBlank = result.length > 0;
       continue;
     }
-    if (kind === 'open') fenceIndent = indentOf(line);
     if (pendingBlank) result.push('');
     pendingBlank = false;
-    result.push(trimmed);
+    result.push(line.text);
   }
   return result.join('\n');
 }
