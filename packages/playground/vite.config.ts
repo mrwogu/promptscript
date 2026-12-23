@@ -9,7 +9,9 @@ import { nxReadySignal } from '@nx/vite/plugins/nx-ready-signal.plugin';
 const cliPackagePath = resolve(__dirname, '../cli/package.json');
 const cliPackage = JSON.parse(readFileSync(cliPackagePath, 'utf-8')) as { version: string };
 
-export default defineConfig({
+const fsShim = resolve(__dirname, '../browser-compiler/src/shims/fs.ts');
+
+export default defineConfig(({ mode }) => ({
   root: __dirname,
   base: './',
   cacheDir: '../../node_modules/.vite/packages/playground',
@@ -21,8 +23,11 @@ export default defineConfig({
     tsconfigPaths: true,
     alias: {
       // Provide browser shims for Node.js modules used by dependencies
-      fs: resolve(__dirname, '../browser-compiler/src/shims/fs.ts'),
+      fs: fsShim,
       path: 'path-browserify',
+      // The dev server does not tree-shake, so it also loads the prefixed imports.
+      // Specs read files through them.
+      ...(mode === 'test' ? {} : { 'node:fs': fsShim, 'node:path': 'path-browserify' }),
     },
   },
   build: {
@@ -54,4 +59,4 @@ export default defineConfig({
       provider: 'v8' as const,
     },
   },
-});
+}));
