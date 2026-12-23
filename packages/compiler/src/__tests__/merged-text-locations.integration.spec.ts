@@ -560,6 +560,18 @@ describe('the line of a finding where parameters fill a text', () => {
     expect(hits).toEqual([[skill, 6]]);
   });
 
+  it.each([
+    ['an added contract', '{ name: s, x: y }'],
+    ['a replaced contract', '{ name: s, inputs: { log: { description: old } }, x: y }'],
+  ])('should name the .prs file for %s in a flow mapping', async (_form, frontmatter) => {
+    const hits = await findings('PS005', contract(frontmatter, PHRASE));
+
+    expect(hits).toEqual([
+      ['project.prs', 3],
+      ['project.prs', 3],
+    ]);
+  });
+
   it('should name SKILL.md when the whole frontmatter is printed again', async () => {
     const hits = await findings('PS005', contract(`{ name: s, x: ${PHRASE} }`, 'harmless'));
 
