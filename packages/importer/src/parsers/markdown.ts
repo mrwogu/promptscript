@@ -9,7 +9,12 @@ export interface MarkdownSection {
   metadata?: Record<string, unknown>;
 }
 
-const HEADING_REGEX = /^(#{1,6})\s+(.+)$/;
+const HEADING_REGEX = /^(#{1,6})\s(.+)$/;
+
+/** The level of a heading line, or undefined for another line. */
+export function headingLevel(line: string): number | undefined {
+  return HEADING_REGEX.exec(line)?.[1]!.length;
+}
 
 export function parseMarkdownSections(content: string): MarkdownSection[] {
   if (!content.trim()) return [];

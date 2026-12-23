@@ -329,7 +329,7 @@ if (!textMateControlPattern) {
   }
 }
 
-for (const stringRule of ['double-string', 'single-string', 'triple-string', 'long-fence-body']) {
+for (const stringRule of ['double-string', 'single-string', 'text-body']) {
   const nestedIncludes = new Set(
     grammar.repository?.[stringRule]?.patterns
       ?.map((pattern) => pattern.include)
@@ -412,6 +412,39 @@ if (!isOutsideString(`@identity {\n${'"'.repeat(6)}\n  after: true\n}`, 'after')
   syncErrors.push('TextMate reads two empty blocks as a long fence');
 }
 
+// Open code and open slots end at the closing quotes of their text block.
+const TRIPLE = '"'.repeat(3);
+const block = (quotes: string, body: string): string =>
+  `@identity {\n${quotes}\n${body}\n${quotes}\n}\nafter: true`;
+const openConstructs: Array<[string, string]> = [
+  ['an open code fence in a text block', block(TRIPLE, '```ts\nx')],
+  [
+    'an open code fence before closing quotes after text',
+    `@a {\n${TRIPLE}\n\`\`\`\nx ${TRIPLE}\n}\nafter: true`,
+  ],
+  [
+    'a code fence closed on the line of the closing quotes',
+    `@a {\n${TRIPLE}\n\`\`\`ts\nx\n\`\`\`${TRIPLE}\n}\nafter: true`,
+  ],
+  ['an open slot in a text block', block(TRIPLE, '{{')],
+  ['an open slot in a long fence', block(LONG_FENCE, '{{')],
+];
+for (const [name, code] of openConstructs) {
+  if (!isOutsideString(code, 'after')) {
+    syncErrors.push(`TextMate does not close ${name}`);
+  }
+}
+
+// Only the same number of quotes closes a long fence, also inside open code.
+const fiveQuotes = block('"'.repeat(5), `\`\`\`ts\n${LONG_FENCE}\nkeep`);
+const kept = partsOf(fiveQuotes).find((part) => part.content.includes('keep'));
+if (!kept?.scopes.some((scope) => scope.startsWith('meta.embedded.block'))) {
+  syncErrors.push('TextMate ends open code at a shorter quote run');
+}
+if (!isOutsideString(fiveQuotes, 'after')) {
+  syncErrors.push('TextMate does not close a long fence of five quotes');
+}
+
 // Monaco: the same escape rule must come before the template rule in each string state.
 for (const state of ['string', 'stringSingle', 'multilineString', 'fencedString']) {
   const rules = (prsLanguageDefinition.tokenizer as Record<string, unknown[]>)[state] ?? [];
@@ -433,8 +466,8 @@ const fenceRules = Object.entries(grammar.repository ?? {}).filter(([name]) =>
   name.startsWith('fenced-')
 );
 
-if (!grammar.repository?.['triple-string']?.patterns?.some((p) => p.include === '#fenced-code')) {
-  syncErrors.push('TextMate triple-string is missing #fenced-code');
+if (!grammar.repository?.['text-body']?.patterns?.some((p) => p.include === '#fenced-code')) {
+  syncErrors.push('TextMate text-body is missing #fenced-code');
 }
 
 const fenceLanguages = new Set<string>();

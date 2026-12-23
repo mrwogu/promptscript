@@ -292,7 +292,8 @@ is not imported, so a warning names each heading of a skipped file, except one t
 The reference stays in these cases:
 
 - The file is not part of the import.
-- The reference is inside a sentence, a code block or an HTML comment.
+- The reference is inside a sentence, frontmatter, a code block, a raw HTML block such as `<pre>` or
+  an HTML comment.
 - The target holds only headings.
 - The target is an instructions file that becomes `@guards`, because guards load only for
   matching paths.
@@ -616,7 +617,7 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
-`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. Run `prs fmt` on the file, then fix it again.
+`--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on the file, then fix it again.
 
 ---
 
