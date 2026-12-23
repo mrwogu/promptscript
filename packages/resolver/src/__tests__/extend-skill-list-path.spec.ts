@@ -14,6 +14,14 @@ const BASE = `${META}@skills {
     inputs: { log: { description: "Log" options: ["a"] } }
     metadata: { tags: ["x"] }
   }
+  map: {
+    description: "d"
+    metadata: {
+      references: ["m"] requires: ["m"] scripts: ["m"] examples: ["m"] l: ["m"] plain: "m"
+      sub: { references: ["m"] requires: ["m"] scripts: ["m"] examples: ["m"] l: ["m"] }
+    }
+    inputs: { log: { description: "Log" references: ["m"] requires: ["m"] scripts: ["m"] examples: ["m"] l: ["m"] } }
+  }
   named: { description: "d" examples: { one: { input: "i" output: "o" } } }
   locked: { description: "d" allowedTools: ["Read"] sealed: ["allowedTools"] }
 }
@@ -88,6 +96,84 @@ describe('@extend with a path into a skill: lists and contracts', () => {
 
     expect(inputs).toEqual({ log: { description: 'Log', options: ['a', 'b'] } });
     expect(metadata).toEqual({ tags: ['x', 'y'] });
+  });
+
+  describe('in an object body below a property', () => {
+    const NAMES = ['references', 'requires', 'scripts', 'examples', 'l'];
+    const body = (...items: string[]): string =>
+      NAMES.map((name) => `${name}: ${JSON.stringify(items)}`).join(' ');
+    const lists = (...items: string[]): Record<string, string[]> =>
+      Object.fromEntries(NAMES.map((name) => [name, items]));
+
+    it('appends like the @extend of the skill', async () => {
+      const byPath = await skill(
+        `@extend skills.map.metadata { ${body('m', 'n')} plain: "n" }`,
+        'map'
+      );
+      const byName = await skill(
+        `@extend skills.map { metadata: { ${body('m', 'n')} plain: "n" } }`,
+        'map'
+      );
+
+      expect(byPath['metadata']).toMatchObject({ ...lists('m', 'n'), plain: 'n' });
+      expect(byPath).toEqual(byName);
+    });
+
+    it('appends a text block like the @extend of the skill', async () => {
+      const text = 'plain: """n"""';
+      const base = BASE.replace('plain: "m"', 'plain: """m"""');
+      const plain = async (extend: string): Promise<unknown> => {
+        const { ast, errors } = await run(`@inherit ./base\n${extend}`, { 'base.prs': base });
+        expect(errors).toEqual([]);
+        const metadata = blockEntry(ast, 'skills', 'map')['metadata'] as Record<string, Value>;
+        return metadata['plain'];
+      };
+
+      const merged = { type: 'TextContent', value: 'm\n\nn' };
+      expect(await plain(`@extend skills.map.metadata { ${text} }`)).toMatchObject(merged);
+      expect(await plain(`@extend skills.map { metadata: { ${text} } }`)).toMatchObject(merged);
+    });
+
+    it('appends in a nested object like the @extend of the skill', async () => {
+      const byPath = await skill(`@extend skills.map.metadata.sub { ${body('n')} }`, 'map');
+      const byName = await skill(
+        `@extend skills.map { metadata: { sub: { ${body('n')} } } }`,
+        'map'
+      );
+
+      expect(byPath['metadata']).toMatchObject({ ...lists('m'), sub: lists('m', 'n') });
+      expect(byPath).toEqual(byName);
+    });
+
+    it.each(['.log { BODY }', ' { log: { BODY } }'])(
+      'appends in a contract: inputs%s',
+      async (path) => {
+        const { inputs } = await skill(
+          `@extend skills.map.inputs${path.replace('BODY', body('n'))}`,
+          'map'
+        );
+
+        expect(inputs).toEqual({ log: { description: 'Log', ...lists('m', 'n') } });
+      }
+    );
+
+    it.each([
+      ['metadata', (items: string) => `.metadata { ${items} }`],
+      ['metadata', (items: string) => ` { metadata: { ${items} } }`],
+      ['inputs', (items: string) => `.inputs.log { ${items} }`],
+    ])('appends the lists of three layers to %s', async (property, statement) => {
+      const { ast, errors } = await run(
+        `@inherit ./mid\n@extend skills.map${statement(body('o'))}`,
+        {
+          'base.prs': BASE,
+          'mid.prs': `${META}@inherit ./base\n@extend skills.map${statement(body('n'))}\n`,
+        }
+      );
+
+      expect(errors).toEqual([]);
+      const value = blockEntry(ast, 'skills', 'map')[property] as Record<string, Value>;
+      expect(property === 'inputs' ? value['log'] : value).toMatchObject(lists('m', 'n', 'o'));
+    });
   });
 
   it('does not change a sealed list', async () => {

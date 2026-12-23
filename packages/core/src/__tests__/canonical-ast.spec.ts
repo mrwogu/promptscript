@@ -1558,6 +1558,13 @@ describe('canonical AST compatibility', () => {
     expect(listContentAtPath(empty, base, ['none'], loc, true)).toBeUndefined();
     expect(listContentAtPath(blockContentToBody(base), base, ['list'], loc)).toBeUndefined();
     expect(listContentAtPath(undefined, base, ['list'], loc)).toBeUndefined();
+
+    const text = { type: 'TextContent' as const, value: 'Text', loc };
+    const mixed = { ...base, type: 'MixedContent' as const, text };
+    expect(listContentAtPath(empty, mixed, ['list'], loc)).toEqual({ ...list, elements: [] });
+    expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
+    expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
   });
 
   it('merges array and scalar locations by precedence and value match', () => {

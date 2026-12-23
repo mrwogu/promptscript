@@ -107,6 +107,35 @@ describe('@extend with a path into a property of a skill', () => {
     expect(blockEntry(ast, 'skills', 'other')).toEqual({ inputs: { a: { description: 'A' } } });
   });
 
+  it('records the entry when the block also has a text', async () => {
+    const base = BASE.replace('@skills {', '@skills {\n  """Intro"""');
+    const extend = '@extend skills.s.inputs { added: { description: "New" } }';
+
+    const ast = await resolve(extend, { 'base.prs': base });
+
+    const content = ast.blocks.find((block) => block.name === 'skills')?.content;
+    if (content?.type !== 'MixedContent') throw new Error('No text and skills');
+    expect(content.text?.value).toBe('Intro');
+    expect(content.properties['s']).toMatchObject({
+      inputs: { log: { description: 'Log' }, added: { description: 'New' } },
+      __layerTrace: [layer('inputs', 'merge', 'merged')],
+    });
+  });
+
+  it.each(['{ added: { description: "New" } }', '{\n  - "a"\n}'])(
+    'leaves a block which has only a text as it is: %s',
+    async (body) => {
+      const base = `${META}@skills {\n  """Intro"""\n}\n`;
+
+      const ast = await resolve(`@extend skills.s.inputs ${body}`, { 'base.prs': base });
+
+      expect(ast.blocks.find((block) => block.name === 'skills')?.content).toMatchObject({
+        type: 'TextContent',
+        value: 'Intro',
+      });
+    }
+  );
+
   it('does not let a path overwrite the data of the resolver', async () => {
     const ast = await resolve(`@extend skills.s { description: "New" }
 @extend skills.s.__layerTrace { a: 1 }`);

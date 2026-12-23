@@ -973,6 +973,7 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     allowedTools: ["Read"]
     inputs: { log: { description: "Log" options: ["a"] } }
   }
+  map: { description: "d" metadata: { references: ["m"] l: ["m"] sub: { examples: ["m"] l: ["m"] } } }
   named: { description: "d" examples: { one: { input: "i" output: "o" } } }
 }
 `;
@@ -1022,6 +1023,35 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
 
     expect(references).toEqual(['./a.md', './b.md']);
     expect(inputs).toEqual({ log: { description: 'Log', options: ['a', 'b'] } });
+  });
+
+  it('should append lists in an object body like the @extend of the skill', async () => {
+    const byPath = await skill(
+      `@extend skills.map.metadata { references: ["n"] l: ["n"] }
+@extend skills.map.metadata.sub { examples: ["n"] l: ["n"] }`,
+      'map'
+    );
+    const byName = await skill(
+      `@extend skills.map {
+  metadata: { references: ["n"] l: ["n"] sub: { examples: ["n"] l: ["n"] } }
+}`,
+      'map'
+    );
+
+    const both = ['m', 'n'];
+    expect(byPath['metadata']).toEqual({
+      references: both,
+      l: both,
+      sub: { examples: both, l: both },
+    });
+    expect(byPath).toEqual(byName);
+  });
+
+  it('should not write the data of the resolver by path', async () => {
+    const extended = await skill('@extend skills.s.__layerTrace { a: "b" }');
+
+    expect(extended).toEqual(await skill(''));
+    expect(extended).not.toHaveProperty('__layerTrace');
   });
 
   it.each(['sealed', 'composedFrom', 'references', 'content'])(

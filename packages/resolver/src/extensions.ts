@@ -874,11 +874,8 @@ function withLayerTrace(
   return { ...skill, __layerTrace: [...existing, ...trace] as unknown as Value };
 }
 
-/** The value of a skill in the content of `@skills`. */
-function skillIn(content: BlockContent, name: string): Value | undefined {
-  return content.type === 'ObjectContent' || content.type === 'MixedContent'
-    ? content.properties[name]
-    : undefined;
+function hasProperties(content: BlockContent): content is ObjectContent | MixedContent {
+  return content.type === 'ObjectContent' || content.type === 'MixedContent';
 }
 
 /**
@@ -892,15 +889,12 @@ function traceSkillProperty(
   property: string,
   ext: ExtendBlock
 ): BlockContent {
-  if (merged.type !== 'ObjectContent' && merged.type !== 'MixedContent') return merged;
+  if (!hasProperties(before) || !hasProperties(merged)) return merged;
   const skill = merged.properties[skillName];
-  if (!isSkillRecordCandidate(skill) || !isSkillRecordCandidate(skillIn(before, skillName))) {
-    return merged;
-  }
+  if (!isSkillRecordCandidate(skill)) return merged;
+  if (!isSkillRecordCandidate(before.properties[skillName])) return merged;
   const entry = { property, source: ext.loc.file, ...skillStrategy(property) };
-  const traced = isObjectContent(skill)
-    ? { ...skill, properties: withLayerTrace(skill.properties, [entry]) }
-    : withLayerTrace(skill, [entry]);
+  const traced = withLayerTrace(skill, [entry]);
   return { ...merged, properties: { ...merged.properties, [skillName]: traced } };
 }
 
@@ -930,7 +924,7 @@ function mergeSkillValue(
   const base = propertyBag(existing);
   const trace: LayerTraceEntry[] = [];
   const sealedKeys = resolveSealedKeys(base['sealed']);
-  const source = ext.loc?.file;
+  const source = ext.loc.file;
 
   for (const [key, extVal] of Object.entries(ext.properties)) {
     // Never overwrite resolver-generated metadata
@@ -947,24 +941,21 @@ function mergeSkillValue(
       const before = extractElements(baseVal) ?? [];
       recordReferenceSources(base, before, extractElements(extVal) ?? [], source);
     }
-    trace.push({ property: key, source: source ?? '<unknown>', ...skillStrategy(key) });
+    trace.push({ property: key, source, ...skillStrategy(key) });
   }
   return withLayerTrace(base, trace);
 }
 
 /**
  * Merge into a map below a skill, such as `inputs`. Its keys are names of the
- * author, so no name has a rule of its own, and the skill has the trace.
+ * author, so no name has a rule of its own: lists append, as in an `@extend` of
+ * the skill. The skill has the trace.
  */
 function mergeSkillMap(
   existing: ObjectContentNode | Record<string, Value>,
   ext: ObjectContent
 ): Value {
-  const base = propertyBag(existing);
-  for (const [key, extVal] of Object.entries(ext.properties)) {
-    base[key] = mergeMapValue(base[key], extVal, ext.loc) ?? cloneValue(extVal);
-  }
-  return base;
+  return deepMerge(propertyBag(existing), deepClone(ext.properties), { childLoc: ext.loc });
 }
 
 /** A copy of the fields, regardless of the input shape. */

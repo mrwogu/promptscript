@@ -1370,6 +1370,9 @@ export class BrowserResolver {
       };
     }
 
+    // Never overwrite resolver-generated metadata
+    if (skillContext && SKILL_PRESERVE_PROPERTIES.has(path[1] ?? '')) return block;
+
     const list =
       skillContext && path.length > 1
         ? listContentAtPath(
@@ -1791,14 +1794,11 @@ export class BrowserResolver {
 
   /**
    * Merge into a map below a skill, such as `inputs`. Its keys are names of the
-   * author, so no name has a rule of its own. Mirrors `mergeSkillMap` in `@promptscript/resolver`.
+   * author, so no name has a rule of its own: lists append, as in an `@extend` of
+   * the skill. Mirrors `mergeSkillMap` in `@promptscript/resolver`.
    */
   private mergeSkillMap(existing: Record<string, Value>, ext: ObjectContent): Value {
-    const base: Record<string, Value> = { ...existing };
-    for (const [key, extVal] of Object.entries(ext.properties)) {
-      base[key] = this.mergeMapValue(base[key], extVal, ext.loc);
-    }
-    return base;
+    return deepMerge(existing, deepClone(ext.properties), { childLoc: ext.loc });
   }
 
   /** Merge one value with the strategy of its name. */
