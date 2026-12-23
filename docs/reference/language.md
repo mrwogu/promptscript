@@ -1395,8 +1395,8 @@ Structured few-shot examples for AI assistants (requires syntax `1.2.0`):
 | `output`      | Yes      | The expected output the AI should produce |
 | `description` | No       | Human-readable label for the example      |
 
-`input` and `output` are text: a string or a text block in triple quotes. An object, a list or `null`
-gets the warning PS023.
+`input` and `output` are text: a string or a text block in triple quotes. The warning PS023
+reports an object, a list, `null` or an empty text, and an entry that is not an object.
 
 Examples can also be defined inline within a `@skills` entry via the `examples` property, scoping them to that specific skill.
 

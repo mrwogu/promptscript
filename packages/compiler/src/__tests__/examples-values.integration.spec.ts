@@ -18,6 +18,8 @@ const SOURCE = `@meta { id: "examples-values" syntax: "1.2.0" }
         input: "in"
         output: { b: "2" }
       }
+      empty: { input: "in" output: "" }
+      plain: "text"
     }
   }
 }
@@ -64,6 +66,15 @@ describe('an example with a value that is not text', () => {
       {
         message: 'Skill "demo", example "nested" has an object as "output", but it must be text.',
         at: 'project.prs:16',
+      },
+      {
+        message: 'Skill "demo", example "empty" has an empty "output", so it is not printed.',
+        at: 'project.prs:18',
+      },
+      {
+        message:
+          'Skill "demo", example "plain" is text, but it must be an object with "input" and "output".',
+        at: 'project.prs:19',
       },
     ]);
   });

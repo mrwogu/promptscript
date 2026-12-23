@@ -221,6 +221,51 @@ describe('PS023: valid-examples', () => {
     expect(validate(ast)).toEqual([]);
   });
 
+  it.each([
+    ['an empty string', ''],
+    ['white space', ' \n '],
+    ['an empty text block', { type: 'TextContent', value: ' ', loc }],
+  ])('should report %s as input or output', (_name, value) => {
+    const ast = makeAst([makeExamplesBlock({ bad: { input: value, output: value } })]);
+
+    const messages = validate(ast);
+
+    expect(messages).toEqual(
+      ['input', 'output'].map((field) => ({
+        message: `Example "bad" has an empty "${field}", so it is not printed.`,
+        location: loc,
+        suggestion: `Write the text of "${field}", or remove the example.`,
+      }))
+    );
+  });
+
+  it.each([
+    ['a string', 'text', 'text'],
+    ['a text block', { type: 'TextContent', value: 'text', loc }, 'text'],
+    ['a number', 1, 'a number'],
+    ['a boolean', true, 'a boolean'],
+    ['a list', ['a'], 'a list'],
+    ['null', null, 'null'],
+    ['a type name', { type: 'TypeExpression', kind: 'string', loc }, 'a type name'],
+    ['a placeholder', { type: 'TemplateExpression', name: 'x', loc }, 'a placeholder'],
+  ])('should report %s as an example', (_name, value, kind) => {
+    const ast = makeAst([makeExamplesBlock({ plain: value })]);
+
+    expect(validate(ast)).toEqual([
+      {
+        message: `Example "plain" is ${kind}, but it must be an object with "input" and "output".`,
+        location: loc,
+        suggestion: 'Write it as { input: "..." output: "..." }.',
+      },
+    ]);
+  });
+
+  it('should skip the internal names of an examples object', () => {
+    const ast = makeAst([makeExamplesBlock({ __layerTrace: ['a'] })]);
+
+    expect(validate(ast)).toEqual([]);
+  });
+
   it('should report a value that is not text in an example of a skill', () => {
     const ast = makeAst([
       makeSkillsBlock({ review: { examples: { bad: { input: 'a', output: { b: 'c' } } } } }),

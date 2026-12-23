@@ -52,7 +52,8 @@ Each entry is a named example with `input` and `output` fields (both required).
 | `description` | No       | Human-readable label for the example      |
 
 `input` and `output` are text. An object, a list or `null` gets the warning PS023, because no target
-can print it as it is written. To show JSON, put it in a text block:
+can print it as it is written. An empty text and an entry that is not an object get it too, because the
+example is left out of the output. To show JSON, put it in a text block:
 
 ```promptscript
 @meta {
