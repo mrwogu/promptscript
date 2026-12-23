@@ -46,8 +46,8 @@ export interface ReadSources {
 
 /** What one compile run knows about the sources of skill files. */
 export interface SkillSources extends ReadSources {
-  /** Skill directory of the universal directory, relative to the output directory */
-  directory: string;
+  /** Skill directory of the universal directory, undefined when it is turned off */
+  directory?: string;
   /** Absolute paths of the files this run wrote */
   written: ReadonlySet<string>;
 }
@@ -232,6 +232,20 @@ async function findOrphanedCopies(
   return new Set(orphaned.filter((path): path is string => path !== undefined));
 }
 
+/** Orphaned copies on disk that no marker proves to be generated. */
+async function findUnmarkedOrphans(
+  manifest: GeneratedManifest,
+  sources: ReadSources,
+  outputRoot: string
+): Promise<string[]> {
+  const orphaned = await Promise.all(
+    [...(await findOrphanedCopies(manifest, sources, outputRoot))].map(async (path) =>
+      (await isUnmarked(resolve(outputRoot, path))) ? path : undefined
+    )
+  );
+  return orphaned.filter((path): path is string => path !== undefined);
+}
+
 /**
  * The manifest to judge overwrites with. A skill that was its own source, or an
  * orphaned copy, was not read in this run and is replaced by another source of
@@ -360,6 +374,8 @@ export interface StaleManifestFiles {
   unchanged: string[];
   /** Edited by hand since generated: kept and reported */
   edited: string[];
+  /** Skill files kept because the file they were generated from is gone */
+  orphaned?: string[];
 }
 
 /**
@@ -395,6 +411,12 @@ export async function findStaleManifestFiles(
     if (hash === entry.sha256) stale.unchanged.push(path);
     else stale.edited.push(path);
   });
+  const orphaned = sources
+    ? (await findUnmarkedOrphans(manifest, sources, outputRoot)).filter(
+        (path) => !plannedPaths.has(path) && isInScope(manifest.files[path]!, scope)
+      )
+    : [];
+  if (orphaned.length > 0) stale.orphaned = orphaned.sort(compareCodeUnits);
   return stale;
 }
 
@@ -412,7 +434,7 @@ async function ownSkillDirectories(
     .filter(([, entry]) => entry.origin === 'file')
     .map(([path]) => path);
   if (sources) {
-    listed.push(...(await findOrphanedCopies(manifest, sources, outputRoot)));
+    listed.push(...(await findUnmarkedOrphans(manifest, sources, outputRoot)));
     const read = await sourceKeys(sources.read, outputRoot);
     const unknown = await Promise.all(
       Object.entries(manifest.files)
@@ -421,7 +443,10 @@ async function ownSkillDirectories(
     );
     listed.push(
       ...[...read, ...unknown.filter((path): path is string => path !== undefined)].filter(
-        (path) => path.startsWith(sources.directory) && path.endsWith('/SKILL.md')
+        (path) =>
+          sources.directory !== undefined &&
+          path.startsWith(sources.directory) &&
+          path.endsWith('/SKILL.md')
       )
     );
   }
@@ -597,7 +622,10 @@ async function skillOriginRule(
     ? await findOrphanedCopies(previous, sources, outputRoot)
     : new Set<string>();
   return ({ path, target }, sha256, last) => {
-    if (!path.startsWith(sources.directory) || !path.endsWith('/SKILL.md')) return undefined;
+    const { directory } = sources;
+    if (directory === undefined || !path.startsWith(directory) || !path.endsWith('/SKILL.md')) {
+      return undefined;
+    }
     if (read.has(path)) return 'file';
     const written = sources.written.has(resolve(outputRoot, path));
     const theirs = last?.sha256 !== sha256 || last.origin === 'file' || orphaned.has(path);

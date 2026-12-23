@@ -1301,6 +1301,9 @@ project back.
 In a project that writes the manifest, a resource of a skill that was edited is
 not overwritten without `--force`.
 
+When you turn `universalDir` off and the source of a copy is gone, `prs compile`
+keeps the copy in the universal directory and warns.
+
 A manifest of an earlier release records no origin, so PromptScript keeps those
 files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
 origin on the next compile. A skill that is only written in a `.prs` file stays on

@@ -1,4 +1,4 @@
-import { basename, resolve, isAbsolute, relative } from 'node:path';
+import { posix, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync } from 'node:fs';
@@ -389,6 +389,12 @@ async function syncGeneratedManifest(
   }
   for (const removedDirectory of removal.removedDirectories) {
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
+  }
+  for (const path of stale.orphaned ?? []) {
+    ConsoleOutput.warning(
+      `Kept ${resolve(outputRoot, path)}: the file it was generated from is gone. ` +
+        `Delete ${posix.dirname(path)} if you do not need it.`
+    );
   }
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
@@ -1293,15 +1299,15 @@ async function compileCommandWithResult(
         },
         dryRun: effectiveOptions.dryRun,
         partial: resourceKinds.size > 0,
-        sources: universal?.universalDir
-          ? {
-              directory: universalSkillsKey(universal.universalDir),
-              read: skills.read,
-              inline: skills.inline(),
-              from: skills.from,
-              written: new Set(writeResult.written),
-            }
-          : undefined,
+        sources: {
+          directory: universal?.universalDir
+            ? universalSkillsKey(universal.universalDir)
+            : undefined,
+          read: skills.read,
+          inline: skills.inline(),
+          from: skills.from,
+          written: new Set(writeResult.written),
+        },
       });
       drift.push(...manifestResult.drift);
       if (manifestResult.incomplete) {

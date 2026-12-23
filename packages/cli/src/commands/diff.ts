@@ -363,15 +363,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ...(options.build ? { build: options.build } : {}),
         ...(options.target ? { targets: new Set([options.target]) } : {}),
       },
-      universalDir
-        ? {
-            directory: universalSkillsKey(universalDir),
-            read: skills.read,
-            inline: skills.inline(),
-            from: skills.from,
-            written: new Set(),
-          }
-        : undefined
+      {
+        directory: universalDir ? universalSkillsKey(universalDir) : undefined,
+        read: skills.read,
+        inline: skills.inline(),
+        from: skills.from,
+        written: new Set(),
+      }
     );
 
     const check = options.check === true;

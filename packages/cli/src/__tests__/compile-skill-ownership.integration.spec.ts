@@ -128,6 +128,58 @@ describe('an edited resource of a generated skill', () => {
   });
 });
 
+describe('a skill source moved over its copy', () => {
+  it('stays in the universal directory when that is turned off in the same step', async () => {
+    await createProject(['claude', 'codex']);
+    await compile();
+    await moveSource(UNIVERSAL);
+    await configure('output:\n', 'universalDir: false\noutput:\n');
+
+    const warn = vi.mocked(console.warn);
+    const log = vi.mocked(console.log);
+
+    await compile();
+    await compile();
+
+    expect(await kept(UNIVERSAL)).toContain('Reference.');
+    expect([...warn.mock.calls, ...log.mock.calls].join('\n')).toContain(`Delete ${UNIVERSAL}`);
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+
+  it('keeps the removal of a marked copy when the universal directory is turned off', async () => {
+    await createProject(['claude', 'codex'], '  markers: static\n  manifest: true\n');
+    await compile();
+    await rm(SOURCE, { recursive: true });
+    await configure('output:\n', 'universalDir: false\noutput:\n');
+
+    await compile();
+
+    expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(false);
+  });
+
+  it('still loses the copy of a target that was removed', async () => {
+    await createProject(['claude', 'codex']);
+    await compile();
+    await configure('  - claude\n', '');
+
+    await compile();
+
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
+  });
+
+  it('still loses the copies of a removed skill written in .prs', async () => {
+    await createProject(['claude']);
+    await rm(SOURCE, { recursive: true });
+    await project('@skills { alpha: { description: "Alpha skill" content: """Inline.""" } }\n');
+    await compile();
+    await project();
+
+    await compile();
+
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
+  });
+});
+
 describe('a build with its own output directory', () => {
   it('does not read the generated copy of the project', async () => {
     await createProject(['claude', 'codex']);
