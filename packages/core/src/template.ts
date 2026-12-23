@@ -65,6 +65,14 @@ export const FILE_VALUES_KEY = '__fileValues';
 export const FILE_PATH_KEY = '__file';
 
 /**
+ * The entry of `__fileValues` with the paths of the values which another file
+ * gave, by their key. A local SKILL.md can take the place of an imported file.
+ *
+ * @internal Shared by the resolver.
+ */
+export const OTHER_FILES_KEY = '__otherFiles';
+
+/**
  * The key under which binding keeps the values of the parameters of a file, as
  * pairs of name and text, for a skill from a SKILL.md. The resolver fills the raw
  * frontmatter with them, because a value must be written as YAML there. It is
@@ -454,7 +462,7 @@ function nextFileValues(
   ctx: TemplateContext
 ): Record<string, Value> {
   const next = fillKnown(fileValues, ctx) as Record<string, Value>;
-  for (const key of ['__rawFrontmatter', FILE_PATH_KEY]) {
+  for (const key of ['__rawFrontmatter', FILE_PATH_KEY, OTHER_FILES_KEY]) {
     if (Object.hasOwn(fileValues, key)) next[key] = fileValues[key]!;
   }
   return {

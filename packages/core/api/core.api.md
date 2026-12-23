@@ -3373,6 +3373,9 @@ export interface OpenRouterModelEntry {
 // @internal
 export type OpenRouterPricing = Pick<ModelPricing, 'inputUsdPerMillion' | 'outputUsdPerMillion'>;
 
+// @internal
+export const OTHER_FILES_KEY = "__otherFiles";
+
 // @public
 export const OUTPUT_RESOURCE_KINDS: readonly OutputResourceKind[];
 

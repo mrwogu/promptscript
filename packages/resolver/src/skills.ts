@@ -27,6 +27,7 @@ import {
   BOUND_NAMES_KEY,
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
+  OTHER_FILES_KEY,
   valueNodeToValue,
 } from '@promptscript/core';
 import type {
@@ -1359,6 +1360,7 @@ function pickedSkill(
 
 /** The frontmatter values with text, which a .prs file can set in their place. */
 const FILLED_KEYS = ['inputs', 'outputs', 'compatibility', 'metadata', 'allowedTools'] as const;
+type FilledKey = (typeof FILLED_KEYS)[number] | 'description' | 'license';
 
 /** Whether a value of a skill is still the one which its SKILL.md gave. */
 function isFileValue(skill: Record<string, Value>, key: string): boolean {
@@ -1368,6 +1370,14 @@ function isFileValue(skill: Record<string, Value>, key: string): boolean {
     Object.hasOwn(known, key) &&
     JSON.stringify(known[key]) === JSON.stringify(skill[key])
   );
+}
+
+/** The file which gave a value of a skill, or gave it before a .prs file changed a part. */
+function fileOfValue(skill: Record<string, Value>, key: string): string | undefined {
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  if (!known || !Object.hasOwn(known, key)) return undefined;
+  const others = known[OTHER_FILES_KEY] as Record<string, string> | undefined;
+  return others?.[key] ?? (known[FILE_PATH_KEY] as string | undefined);
 }
 
 /**
@@ -1381,18 +1391,24 @@ export function recordFileValues(
   skill: Record<string, Value>,
   file: string,
   before: Record<string, Value> = {},
-  mixed: ReadonlyMap<string, MixedValue> = new Map()
+  parts: ReadonlyMap<string, FilePart> = new Map()
 ): void {
   const values: Record<string, Value> = { [FILE_PATH_KEY]: file };
+  const others: Record<string, Value> = {};
   const body = bodyOfFile(skill, file);
   if (body !== undefined) values['content'] = body;
   for (const key of [...FRONTMATTER_KEYS.map(([skillKey]) => skillKey), '__rawFrontmatter']) {
     if (!Object.hasOwn(skill, key)) continue;
     const isWritten = key !== '__rawFrontmatter' && before[key] === skill[key];
-    const part = mixed.get(key);
-    if (part) values[key] = part.filled;
-    else if (!isWritten || isFileValue(before, key)) values[key] = skill[key]!;
+    const part = parts.get(key);
+    if (part) {
+      values[key] = part.filled;
+      if (part.loc.file !== file) others[key] = part.loc.file;
+    } else if (!isWritten || isFileValue(before, key)) {
+      values[key] = skill[key]!;
+    }
   }
+  if (Object.keys(others).length > 0) values[OTHER_FILES_KEY] = others;
   skill[FILE_VALUES_KEY] = values;
 }
 
@@ -1487,6 +1503,7 @@ const SKILL_RESERVED_KEYS = new Set([
   'allowed-tools',
   // Written by the resolver, not an argument
   FILE_VALUES_KEY,
+  OTHER_FILES_KEY,
   BOUND_NAMES_KEY,
   '__rawFrontmatter',
   '__baseSource',
@@ -2374,13 +2391,13 @@ function rawFrontmatterWithPrsValues(
   }
 
   const written = frontmatterValues(rawFrontmatter.text);
-  // The values of another skill file, for example from a registry, are no values of this one
   const recorded = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
-  const known = recorded?.[FILE_PATH_KEY] === skillMdPath ? recorded : undefined;
   for (const key of CONTRACT_KEYS) {
     if (isFileValue(skill, key)) continue;
     // A field of the file can be unfilled, or filled with other arguments
-    const native = [parsed[key] ?? {}, (known?.[key] ?? {}) as Record<string, unknown>];
+    // The values of another skill file, for example from a registry, are no values of this one
+    const known = fileOfValue(skill, key) === skillMdPath ? recorded?.[key] : undefined;
+    const native = [parsed[key] ?? {}, (known ?? {}) as Record<string, unknown>];
     const contract = contractToWrite(skill[key], native, written[key]);
     if (contract !== undefined) values[key] = contract;
   }
@@ -2707,8 +2724,8 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
 
 /** The place of a value in its skill file. */
 interface ValuePlace extends SourceLocation {
-  /** Set when only a part of the value is from the file. */
-  mixed?: MixedValue;
+  /** Set when only a part of the value is from the file, or the file is another one. */
+  part?: FilePart;
 }
 
 /** A skill filled from its file. */
@@ -2769,7 +2786,7 @@ async function refillImportedSkill(
   if (!file || !(await fileExists(file.path))) return undefined;
   const raw = await readFile(file.path, 'utf-8');
   const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
-  return fillFromFile(skill, source, options, file.hasBody);
+  return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
 /** A value of a skill file to which a .prs file added or changed something. */
@@ -2780,21 +2797,72 @@ interface MixedValue {
   filled: Value;
 }
 
-/** The values of a file which a .prs file changed only in part. */
-function mixedValues(
+/** A value or a part of one which a skill file gave, and where it is written there. */
+interface FilePart extends MixedValue {
+  loc: SourceLocation;
+  strings: readonly FrontmatterString[];
+}
+
+/** The parts which the file at `path` gave to the values of a skill in `keys`. */
+function fileParts(
+  skill: Record<string, Value>,
+  keys: readonly FilledKey[],
+  { path, parsed }: { path: string; parsed: ParsedSkillMd },
+  fillPart: PartFill
+): Map<string, FilePart> {
+  const result = new Map<string, FilePart>();
+  const values = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  const written = getSkillFrontmatterLocations(parsed);
+  const strings = filledStrings(written?.strings ?? new Map(), fillPart);
+  for (const key of keys) {
+    const yamlKey = FRONTMATTER_KEYS.find(([skillKey]) => skillKey === key)![1];
+    const loc = written?.blocks.get(yamlKey) ?? written?.fields.get(yamlKey);
+    if (parsed[key] === undefined || !loc || fileOfValue(skill, key) !== path) continue;
+    const filled = fillTexts(parsed[key], (text) => fillPart({ text, loc }).text);
+    result.set(key, { known: values![key]!, filled, loc, strings: strings.get(yamlKey) ?? [] });
+  }
+  return result;
+}
+
+/** Whether a .prs file added or changed a part of a value which a file gave. */
+function isMixed(skill: Record<string, Value>, key: string): boolean {
+  const known = (skill[FILE_VALUES_KEY] as Record<string, Value> | undefined)?.[key];
+  return isRecord(known) && isRecord(skill[key]) && !isFileValue(skill, key);
+}
+
+/**
+ * The parts which the skill has from another file than the SKILL.md at `path`,
+ * for example from an import of the same name. They have the parameters of
+ * their own file.
+ */
+async function otherFileParts(
   skill: Record<string, Value>,
   path: string,
-  parsed: ParsedSkillMd,
-  fill: (text: string) => string
-): Map<string, MixedValue> {
-  const result = new Map<string, MixedValue>();
-  const values = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
-  if (values?.[FILE_PATH_KEY] !== path) return result;
-  for (const key of FILLED_KEYS) {
-    const known = Object.hasOwn(values, key) ? values[key] : undefined;
-    if (parsed[key] === undefined || known === undefined || isFileValue(skill, key)) continue;
-    if (isRecord(known) && isRecord(skill[key])) {
-      result.set(key, { known, filled: fillTexts(parsed[key], fill) });
+  native: ParsedSkillMd,
+  { skillName, extendIn, deferParams, deferTemplates }: SkillFillOptions
+): Promise<Map<string, FilePart>> {
+  const keysByFile = new Map<string, FilledKey[]>();
+  for (const key of ['description', 'license', ...FILLED_KEYS] as const) {
+    const file = fileOfValue(skill, key);
+    if (file === undefined || file === path) continue;
+    // A whole value stays only when this SKILL.md has none
+    if (!isMixed(skill, key) && !(isFileValue(skill, key) && !native[key])) continue;
+    keysByFile.set(file, [...(keysByFile.get(file) ?? []), key]);
+  }
+  const result = new Map<string, FilePart>();
+  const args = extractSkillArgs(skill);
+  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn };
+  for (const [file, keys] of keysByFile) {
+    if (!(await fileExists(file))) continue;
+    const parsed = parseSkillMd(await readFile(file, 'utf-8'), file);
+    // A missing argument matters only when a value needs one
+    const hasName = keys.some((key) => JSON.stringify(parsed[key] ?? '').includes('{{'));
+    const waits = !hasName || (deferParams && lacksArgument(parsed.params, args));
+    const fillPart: PartFill = waits
+      ? (part) => part
+      : skillPartFill(skill, parsed.params, args, how);
+    for (const [key, part] of fileParts(skill, keys, { path: file, parsed }, fillPart)) {
+      result.set(key, part);
     }
   }
   return result;
@@ -2847,12 +2915,19 @@ function fillFrontmatterValues(
   }
 }
 
+interface SkillFileUse {
+  /** False when a .prs file replaced the body. */
+  takesBody?: boolean;
+  /** The parts which the skill has from other files. */
+  others?: ReadonlyMap<string, FilePart>;
+}
+
 /** A skill with the body and the frontmatter of its file, filled with its arguments. */
 function fillFromFile(
   skill: Record<string, Value>,
   { path, raw, parsed }: { path: string; raw: string; parsed: ParsedSkillMd },
   { skillName, extendIn, deferParams, deferTemplates, logger }: SkillFillOptions,
-  takesBody = true
+  { takesBody = true, others = new Map() }: SkillFileUse = {}
 ): LoadedSkill {
   const filled: Record<string, Value> = { ...skill };
   const args = extractSkillArgs(skill);
@@ -2882,22 +2957,30 @@ function fillFromFile(
     };
   }
   fillFrontmatterValues(filled, skill, parsed, fill, waits);
+  const own = fileParts(
+    skill,
+    FILLED_KEYS.filter((key) => isMixed(skill, key)),
+    { path, parsed },
+    fillPart
+  );
+  const parts = new Map([...others, ...own]);
+  // The .prs contract with the parts of other files as their parameters fill them
+  const shown = { ...skill };
+  for (const [key, part] of parts) {
+    filled[key] = refillParts(skill[key]!, part);
+    if (others.has(key) && isMixed(skill, key)) shown[key] = filled[key];
+  }
   // The raw frontmatter starts on the line after the opening delimiter
   let rawFrontmatter: FrontmatterUpdate | undefined;
   if (parsed.rawFrontmatter !== undefined) {
     const start = { file: path, line: place.line + 1, column: 1 };
     const original = fillFrontmatter({ text: parsed.rawFrontmatter, loc: start }, fill);
-    rawFrontmatter = rawFrontmatterWithPrsValues(parsed, original, skill, skillName, path, logger);
+    rawFrontmatter = rawFrontmatterWithPrsValues(parsed, original, shown, skillName, path, logger);
     filled['__rawFrontmatter'] = rawFrontmatter.text;
   }
-  const mixed = mixedValues(skill, path, parsed, fill);
-  for (const [key, part] of mixed) filled[key] = refillParts(skill[key]!, part);
-  recordFileValues(filled, path, skill, mixed);
+  recordFileValues(filled, path, skill, parts);
   const locations = frontmatterValueLocations(skill, filled, written, path);
-  for (const [key, part] of mixed) {
-    const loc = locations.get(key);
-    if (loc) locations.set(key, { ...loc, mixed: part });
-  }
+  for (const [key, part] of parts) locations.set(key, { ...part.loc, part });
   const strings = filledStrings(written?.strings ?? new Map(), fillPart);
   return { skill: filled, locations, rawFrontmatter, strings };
 }
@@ -2926,7 +3009,9 @@ async function loadSkill(
     // A SKILL.md always gives its own files
     if (parsed.references !== undefined) delete declared['references'];
     if (parsed.scripts !== undefined) delete declared['scripts'];
-    const loaded = fillFromFile(declared, { path: skillMdPath, raw, parsed }, fillOptions);
+    const others = await otherFileParts(declared, skillMdPath, parsed, fillOptions);
+    const source = { path: skillMdPath, raw, parsed };
+    const loaded = fillFromFile(declared, source, fillOptions, { others });
     await addSkillResources(loaded.skill, parsed, skillMdPath, sharedResources, logger);
     return loaded;
   } catch (error: unknown) {
@@ -3344,19 +3429,18 @@ function heldByOwnFile(node: ValueNode): ValueNode {
 function placeParts(
   node: ValueNode,
   mixed: MixedValue,
-  written: SourceLocation,
-  strings?: readonly FrontmatterString[]
+  { loc, strings }: Pick<FilePart, 'loc' | 'strings'>
 ): ValueNode {
   // A part which stays the same keeps its place
   if (JSON.stringify(mixed.known) === JSON.stringify(mixed.filled)) return node;
   const value = valueNodeToValue(node);
   if (JSON.stringify(value) === JSON.stringify(mixed.filled)) {
-    return placeInSkillFile(createValueNode(value, node.loc), written, strings);
+    return placeInSkillFile(createValueNode(value, node.loc), loc, strings);
   }
   if (node.type !== 'ObjectValueNode') return node;
   const fields = node.fields.map((field) => {
     const part = mixedPart(mixed, field.name);
-    return part ? { ...field, value: placeParts(field.value, part, written, strings) } : field;
+    return part ? { ...field, value: placeParts(field.value, part, { loc, strings }) } : field;
   });
   return { ...node, fields };
 }
@@ -3392,8 +3476,8 @@ function withNativeLocations(
         const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
         const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
         const texts = yamlKey ? strings?.get(yamlKey) : [];
-        if (written.mixed) {
-          return { ...field, value: placeParts(field.value, written.mixed, written, texts) };
+        if (written.part) {
+          return { ...field, value: placeParts(field.value, written.part, written.part) };
         }
         const placed = placeInSkillFile(value, written, texts);
         if (field.name !== '__rawFrontmatter') return { ...field, value: placed };

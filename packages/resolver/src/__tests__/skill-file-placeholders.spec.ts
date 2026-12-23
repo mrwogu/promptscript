@@ -631,3 +631,71 @@ describe('a filled block text in the frontmatter', () => {
     );
   });
 });
+
+describe('a contract field of an imported skill next to a local SKILL.md of the same name', () => {
+  const META = '@meta { id: "p" syntax: "1.6.0" }\n';
+  const ADD = 'inputs: { new: { description: "P" } }';
+  const source = (text: string): string =>
+    `---\nname: y\ndescription: I\ninputs:\n  log: { description: "${text}" }\nparams: { language: { type: string, default: go } }\n---\nBODY I\n`;
+  const LOCAL = '---\nname: y\ndescription: N\n---\nBODY N\n';
+  const imports = [
+    ['a file', 'ext/y.md', '@use ./ext/y.md\n'],
+    ['a SKILL.md', 'ext/y/SKILL.md', '@use ./ext/y/SKILL.md\n'],
+    ['a registry SKILL.md', 'registry/@skills/y/SKILL.md', '@use @skills/y/SKILL.md\n'],
+  ] as const;
+  const locals = ['.promptscript/skills/y/SKILL.md', '.agents/skills/y/SKILL.md'];
+  const forms = [
+    ['@extend', `@extend skills.y { ${ADD} }\n`, 'B go'],
+    ['@extend with a value', `@extend skills.y { language: "rust" ${ADD} }\n`, 'B rust'],
+    ['@skills', `@skills { y: { ${ADD} } }\n`, 'B go'],
+    ['@skills with a value', `@skills { y: { language: "rust" ${ADD} } }\n`, 'B rust'],
+  ] as const;
+
+  async function expectContract(files: Record<string, string>, text: string): Promise<void> {
+    const result = await resolve(files, { universalDir: '.agents' });
+    const skills = result.canonicalAst?.blocks.find((block) => block.name === 'skills');
+    const found = (skills?.content as ObjectContent).properties['y'] as Record<string, unknown>;
+    const expected = { log: { description: text }, new: { description: 'P' } };
+
+    expect(result.errors).toEqual([]);
+    expect(found['description']).toBe('N');
+    expect(found['inputs']).toMatchObject(expected);
+    expect(parseYaml(found['__rawFrontmatter'] as string).inputs).toMatchObject(expected);
+  }
+
+  it.each(
+    imports.flatMap(([from, path, use]) =>
+      locals.flatMap((local) =>
+        forms.map(([form, change, text]) => [from, local, form, path, use, change, text] as const)
+      )
+    )
+  )(
+    'should be filled for %s next to %s with %s',
+    async (_from, local, _form, path, use, change, text) => {
+      const files = { [path]: source('B {{language}}'), [local]: LOCAL };
+
+      await expectContract({ ...files, 'p.prs': `${META}${use}${change}` }, text);
+    }
+  );
+
+  it.each(imports)('should take a value of a later file for %s', async (_from, path, use) => {
+    const files = {
+      [path]: source('B {{language}}'),
+      [locals[0]!]: LOCAL,
+      'b.prs': `@meta { id: "b" syntax: "1.6.0" }\n${use}@extend skills.y { ${ADD} }\n`,
+      'p.prs': `${META}@inherit ./b\n@extend skills.y { language: "rust" }\n`,
+    };
+
+    await expectContract(files, 'B rust');
+  });
+
+  it.each(imports)('should know the parameters of a parent for %s', async (_from, path, use) => {
+    const files = {
+      [path]: source('B {{language}} {{lang}} {{other}}'),
+      [locals[0]!]: LOCAL,
+      'b.prs': `${PARENT}${use}@extend skills.y { language: {{lang}} ${ADD} }\n`,
+    };
+
+    await expectContract(files, 'B py py {{other}}');
+  });
+});
