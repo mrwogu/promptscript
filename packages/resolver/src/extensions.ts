@@ -14,6 +14,9 @@ import type {
 import {
   deepMerge,
   mergeNamedFields,
+  uniqueConcat,
+  normalizePath,
+  isResolverSkillKey,
   deepClone,
   isTextContent,
   isFixedNodeField,
@@ -43,16 +46,6 @@ const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', '
 /** Properties where objects are shallow-merged (extension wins per key). */
 const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
-/** Properties that are never overwritten by @extend (resolver-generated metadata). */
-const SKILL_PRESERVE_PROPERTIES = new Set([
-  'composedFrom',
-  '__composedFrom',
-  'sealed',
-  '__layerTrace',
-  '__baseSource',
-  '__referenceSources',
-]);
-
 // ── AST-node type guards ─────────────────────────────────────────────
 
 interface ArrayContentNode {
@@ -79,28 +72,6 @@ function isObjectContent(v: unknown): v is ObjectContentNode {
     v !== null &&
     (v as Record<string, unknown>)['type'] === 'ObjectContent'
   );
-}
-
-/**
- * Normalize a path for comparison: strip leading ./, resolve ../, collapse //.
- */
-export function normalizePath(path: string): string {
-  if (path === '') return '';
-  // Strip leading ./
-  let result = path.replace(/^\.\//, '');
-  // Collapse duplicate slashes
-  result = result.replace(/\/\/+/g, '/');
-  // Resolve ../ segments
-  const parts = result.split('/');
-  const resolved: string[] = [];
-  for (const part of parts) {
-    if (part === '..') {
-      resolved.pop();
-    } else if (part !== '.') {
-      resolved.push(part);
-    }
-  }
-  return resolved.join('/');
 }
 
 /**
@@ -318,7 +289,7 @@ function mergeExtensionAtPath(
 ): Block {
   const property = skillContext ? path[1] : undefined;
   // Never overwrite resolver-generated metadata
-  if (property && SKILL_PRESERVE_PROPERTIES.has(property)) return block;
+  if (property && isResolverSkillKey(property)) return block;
 
   const list = property
     ? listContentAtPath(
@@ -929,7 +900,7 @@ function mergeSkillValue(
 
   for (const [key, extVal] of Object.entries(ext.properties)) {
     // Never overwrite resolver-generated metadata
-    if (SKILL_PRESERVE_PROPERTIES.has(key)) continue;
+    if (isResolverSkillKey(key)) continue;
     // Block overrides of sealed replace-strategy properties
     if (sealedKeys.has(key)) {
       throw new ResolveError(
@@ -1243,23 +1214,5 @@ function deduplicateConcat(a: string[], b: string[]): string[] {
       result.push(item);
     }
   }
-  return result;
-}
-
-/**
- * Unique concatenation of arrays.
- */
-function uniqueConcat<T>(parent: readonly T[], child: readonly T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-
-  for (const item of [...parent, ...child]) {
-    const key = typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item);
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(deepClone(item));
-    }
-  }
-
   return result;
 }

@@ -25,3 +25,37 @@ export function skillReferenceSources(
   const sources = [base, blockFile];
   return [...new Set(sources.filter((file): file is string => typeof file === 'string' && !!file))];
 }
+
+/**
+ * Normalize a path for comparison: strip leading ./, resolve ../, collapse //.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function normalizePath(path: string): string {
+  if (path === '') return '';
+  // Strip leading ./
+  let result = path.replace(/^\.\//, '');
+  // Collapse duplicate slashes
+  result = result.replaceAll(/\/\/+/g, '/');
+  // Resolve ../ segments
+  const parts = result.split('/');
+  const resolved: string[] = [];
+  for (const part of parts) {
+    if (part === '..') {
+      resolved.pop();
+    } else if (part !== '.') {
+      resolved.push(part);
+    }
+  }
+  return resolved.join('/');
+}
+
+/**
+ * Whether a key of a skill holds data of the resolver, so no `@extend` may write it: every
+ * key with `__` in front, the phases of a composition and the seal of the base.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function isResolverSkillKey(name: string): boolean {
+  return name.startsWith('__') || name === 'composedFrom' || name === 'sealed';
+}

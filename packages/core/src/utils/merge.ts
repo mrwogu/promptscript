@@ -235,14 +235,24 @@ function mergeArrays(
 }
 
 /**
+ * A copy of both lists in their order, with each value once. The number 1 and the text "1"
+ * are two values.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {
+  return deepClone(deduplicateArray([...base, ...incoming]));
+}
+
+/**
  * Deduplicate an array while preserving order.
  */
-function deduplicateArray(arr: unknown[]): unknown[] {
+function deduplicateArray<T>(arr: readonly T[]): T[] {
   const seen = new Set<string>();
-  const result: unknown[] = [];
+  const result: T[] = [];
 
   for (const item of arr) {
-    const key = typeof item === 'object' ? JSON.stringify(item) : String(item);
+    const key = `${typeof item}:${JSON.stringify(item)}`;
     if (!seen.has(key)) {
       seen.add(key);
       result.push(item);
