@@ -483,6 +483,8 @@ Static migration deterministically imports detected instruction files. AI-assist
 generates a migration prompt and installs the PromptScript skill. Existing source instructions
 remain untouched, and existing PromptScript configuration is preserved byte-for-byte. Static
 output is isolated under `.promptscript/migrated/`; no detected candidates means no writes.
+A line that only references another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left
+out of the static output, so those rules appear once.
 
 Projects upgrading from PromptScript 1.15 should preview syntax changes with
 `prs upgrade --dry-run`, then run `prs validate --strict`. Factory targets also

@@ -1371,7 +1371,7 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, absPath);
+      skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
 
@@ -1776,6 +1776,7 @@ export class Resolver {
     }
 
     context.resolving.add(marker);
+    const firstDiagnostic = errors.length;
 
     try {
       // Check lockfile for pinned commit
@@ -2027,12 +2028,9 @@ export class Resolver {
         const source = await this.loader.load(resolvedFullPath);
         const parseResult = parse(source, { filename: resolvedFullPath });
 
+        errors.push(...parseResult.errors.map((e) => fromParseError(e)));
         if (parseResult.ast) {
           resolvedAST = stampSkillBaseSource(parseResult.ast, resolvedFullPath);
-        } else {
-          for (const e of parseResult.errors) {
-            errors.push(fromParseError(e));
-          }
         }
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
@@ -2124,8 +2122,9 @@ export class Resolver {
         result.dependencies = [...dependencies];
       }
 
+      // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled) {
-        this.cache.set(marker, result);
+        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
       return result;
@@ -2358,7 +2357,7 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, skillMdPath);
+      skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
     skillProps['__baseSource'] = skillMdPath;

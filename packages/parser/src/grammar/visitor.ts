@@ -38,6 +38,8 @@ import {
   createCanonicalOverrideBlock,
   createCanonicalProgram,
   createValueNode,
+  findPositionKey,
+  isPositionKey,
   interpolateEnvVars,
   normalizeLegacyHeadingEntries,
   SYNTAX_FEATURES,
@@ -250,6 +252,20 @@ interface ParsedBlockContent {
   replacements: ReplaceModifier[];
 }
 
+const LOC_FIELD = 'under "loc"';
+
+function fieldNames(entries: readonly BlockEntry[]): string[] {
+  return entries.flatMap((entry) => (entry.type === 'FieldEntry' ? [entry.name] : []));
+}
+
+/** The keys an @override writes at its target. */
+function replacedNames(replacement: OverrideReplacement): string[] {
+  if (replacement.type === 'BlockReplacement') return fieldNames(replacement.body.entries);
+  return replacement.value.type === 'ObjectValueNode'
+    ? replacement.value.fields.map((field) => field.name)
+    : [];
+}
+
 interface ParsedRestrictionItem {
   value: string;
   markerLoc: SourceLocation;
@@ -297,6 +313,7 @@ class PromptScriptVisitor extends BaseVisitor {
   private diagnostics: VisitorDiagnostic[] = [];
   private fieldCache = new Map<string, ParsedField>();
   private directBlockFields = new Set<string>();
+  private useAliases = new Set<string>();
   private syntaxFeatures: SyntaxFeatureUsage[] = [];
   private syntaxVersion: string | undefined;
 
@@ -381,6 +398,7 @@ class PromptScriptVisitor extends BaseVisitor {
     this.filename = filename;
     this.fieldCache.clear();
     this.directBlockFields.clear();
+    this.useAliases.clear();
     this.syntaxFeatures = [];
     const meta = ctx.metaBlock ? (this.visit(ctx.metaBlock[0]!) as MetaBlock) : undefined;
     this.syntaxVersion =
@@ -526,6 +544,7 @@ class PromptScriptVisitor extends BaseVisitor {
 
     if (ctx.Identifier) {
       use.alias = ctx.Identifier[0]!.image;
+      this.useAliases.add(use.alias);
     }
 
     if (ctx.StringLiteral) {
@@ -635,6 +654,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const entries = targetPath.includes('.')
       ? body.entries
       : this.normalizeLegacyHeading(targetPath, body.entries);
+    this.rejectPositionPath(targetPath, fieldNames(body.entries), this.loc(ctx.At[0]!));
     return createCanonicalExtendBlock(
       targetPath,
       createBlockBody(entries, this.loc(ctx.LBrace[0]!)),
@@ -660,6 +680,7 @@ class PromptScriptVisitor extends BaseVisitor {
         loc: directiveLoc,
       });
     }
+    this.rejectPositionPath(targetPath, replacedNames(replacement), directiveLoc);
     return createCanonicalOverrideBlock(targetPath, replacement, directiveLoc);
   }
 
@@ -720,7 +741,7 @@ class PromptScriptVisitor extends BaseVisitor {
         entry: {
           type: 'TextEntry',
           text: this.parseTextBlock(token),
-          loc: this.loc(token),
+          loc: this.textBlockLoc(token),
         },
       });
     }
@@ -838,6 +859,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const defaultValue = values.length > 1 ? this.visit(values[1]!) : undefined;
     const loc = this.loc(keyToken);
     this.rejectProtoKey(name, loc);
+    this.rejectLocValues(name, [valueResult, defaultValue], loc);
 
     // Special handling for 'params' field in @meta block
     // Check if the value was parsed as a paramDefList (returns ParamDefinition[])
@@ -902,6 +924,43 @@ class PromptScriptVisitor extends BaseVisitor {
     });
   }
 
+  private rejectLocValues(name: string, values: readonly unknown[], loc: SourceLocation): void {
+    if (name !== 'loc') return;
+    for (const value of values) {
+      this.rejectPositionKey(findPositionKey(value), LOC_FIELD, loc);
+    }
+  }
+
+  private rejectPositionKey(key: string | undefined, where: string, loc: SourceLocation): void {
+    if (key === undefined) return;
+    this.diagnostics.push({
+      message: `The key "${key}" ${where} is reserved for source positions. Rename the key.`,
+      loc,
+    });
+  }
+
+  /**
+   * An @extend or @override path can reach under a `loc` field without writing
+   * `loc` itself, so the keys it would create there are checked too. The first
+   * path segment is a block name, not a field. After a `@use` alias the second
+   * one is the block name.
+   */
+  private rejectPositionPath(
+    targetPath: string,
+    written: readonly string[],
+    loc: SourceLocation
+  ): void {
+    const segments = targetPath.split('.');
+    const blockIndex = this.useAliases.has(segments[0]!) ? 1 : 0;
+    // What sits under each `loc`: the next segment, or the written keys after the last one.
+    const keys = segments.flatMap((segment, index) => {
+      if (index <= blockIndex || segment !== 'loc') return [];
+      const next = segments[index + 1];
+      return next === undefined ? written : [next];
+    });
+    this.rejectPositionKey(keys.find(isPositionKey), LOC_FIELD, loc);
+  }
+
   /** Overflowing literals (e.g. 400 digits) become Infinity, which no later stage can represent. */
   private parseNumber(token: IToken): number {
     const value = Number.parseFloat(token.image);
@@ -951,7 +1010,7 @@ class PromptScriptVisitor extends BaseVisitor {
       return {
         type: 'TextContent',
         value: this.parseTextBlock(token),
-        loc: this.loc(token),
+        loc: this.textBlockLoc(token),
       } as TextContent;
     }
 
@@ -1113,11 +1172,14 @@ class PromptScriptVisitor extends BaseVisitor {
    * paramArg → ParamArgument
    */
   paramArg(ctx: ParamArgCstCtx): ParamArgument {
+    const value = this.visit(ctx.value[0]!) as Value;
+    const loc = this.loc(ctx.Identifier[0]!);
+    this.rejectPositionKey(findPositionKey(value), 'of a template argument', loc);
     return {
       type: 'ParamArgument',
       name: ctx.Identifier[0]!.image,
-      value: this.visit(ctx.value[0]!),
-      loc: this.loc(ctx.Identifier[0]!),
+      value,
+      loc,
     };
   }
 
@@ -1139,6 +1201,11 @@ class PromptScriptVisitor extends BaseVisitor {
     const optional = ctx.Question !== undefined;
     const paramType = this.visit(ctx.paramType[0]!);
     const defaultValue = ctx.value ? this.visit(ctx.value[0]!) : undefined;
+    this.rejectPositionKey(
+      findPositionKey(defaultValue),
+      'of a parameter default',
+      this.loc(ctx.Identifier[0]!)
+    );
 
     return {
       type: 'ParamDefinition',
@@ -1244,12 +1311,28 @@ class PromptScriptVisitor extends BaseVisitor {
       ctx.Null?.[0] ??
       ctx.TextBlock?.[0] ??
       ctx.Identifier?.[0];
-    if (token) return this.loc(token);
+    if (token) return token === ctx.TextBlock?.[0] ? this.textBlockLoc(token) : this.loc(token);
 
     // Both expression kinds locate themselves by their first token. Reading it from the CST
     // avoids visiting the expression a second time, which would repeat its diagnostics.
     const nested = ctx.typeExpr?.[0] ?? ctx.templateExpr?.[0];
     return nested ? this.loc(firstToken(nested)) : fallbackLoc;
+  }
+
+  /** Location of the first text character after the opening quotes, or of the quotes when empty. */
+  private textBlockLoc(token: IToken): SourceLocation {
+    const loc = this.loc(token);
+    const body = token.image.slice(3, -3);
+    if (body.trim() === '') return loc;
+    const before = token.image.slice(0, 3 + body.length - body.trimStart().length);
+    const breaks = before.split('\n');
+    const last = breaks.at(-1)!;
+    return {
+      ...loc,
+      line: loc.line + breaks.length - 1,
+      column: breaks.length === 1 ? loc.column + before.length : last.length + 1,
+      offset: token.startOffset + before.length,
+    };
   }
 
   private parseTextBlock(token: IToken): string {

@@ -421,7 +421,7 @@ export function makeBlock(name: string, content: ObjectContent | TextContent, fi
 export function makeObjectContent(properties: Record<string, Value>, file?: string): ObjectContent;
 
 // @internal
-export function makeTextContent(value: string, file?: string): TextContent;
+export function makeTextContent(value: string, file?: string, source?: string): TextContent;
 
 // @public
 export interface NativeSkillOptions {
