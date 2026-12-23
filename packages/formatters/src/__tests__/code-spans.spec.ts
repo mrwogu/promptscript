@@ -51,6 +51,24 @@ describe('escapeOutsideCode', () => {
       '> a ` b\n> > `__c__`\n> __d__',
       '> a ` b\n> > `__c__`\n> \\_\\_d\\_\\_',
     ],
+    [
+      'text below code in a quote',
+      '> a\n>\n>     code `\n    x `__b__`',
+      '> a\n>\n>     code `\n    x `__b__`',
+    ],
+    [
+      'code below code in a quote',
+      '> a\n>\n>     code\n    __b__',
+      '> a\n>\n>     code\n    __b__',
+    ],
+    ['code below a heading in a nested quote', '> > # a\n    __b__', '> > # a\n    __b__'],
+    ['code below a heading in a quoted list', '> - # a\n    __b__', '> - # a\n    __b__'],
+    ['a backtick in a heading of a list item', '- # a ` b\n  `__c__`', '- # a ` b\n  `__c__`'],
+    [
+      'lines with pipes directly below a quote',
+      '> q\na ` | b\n--|--\n__c__ ` | d',
+      '> q\na ` | b\n--|--\n__c__ ` | d',
+    ],
     ['a span that ends on an unquoted line', '> Call `a\n__b__`', '> Call `a\n__b__`'],
     ['text behind a quote', '> a ` b\n\n`__c__`', '> a ` b\n\n`__c__`'],
     [

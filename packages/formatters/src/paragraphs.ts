@@ -2,7 +2,8 @@ import { createLineTracker, indentWidth, isListLine } from './code-fences.js';
 
 type Transform = (text: string) => string;
 
-const BLANK_OR_HEADING = /^\s*(?:$|#{1,6}(?:\s|$))/;
+/** Also a heading in a list item, such as `- # Title`. */
+const BLANK_OR_HEADING = /^\s*(?:$|(?:(?:[-*+]|\d{1,9}[.)])\s+)*#{1,6}(?:\s|$))/;
 /** A thematic break, or the line below a setext heading. */
 const RULE = /^\s*([-*_=])(?:[ \t]*\1){2,}[ \t]*$/;
 const QUOTE = /^\s*> ?/;
@@ -16,7 +17,7 @@ function isDelimiterRow(line: string): boolean {
   return cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
 }
 
-/** Whether a line below a paragraph starts something else. */
+/** Whether a line without `>` below a quoted paragraph starts something else. */
 function endsParagraph(line: string): boolean {
   return BLANK_OR_HEADING.test(line) || RULE.test(line) || isListLine(line);
 }
@@ -27,10 +28,8 @@ class ParagraphMapper {
   private readonly track = createLineTracker();
   private paragraph: string[] = [];
   private inTable = false;
-  private quote: string[] = [];
-  private trackQuote = createLineTracker();
-  /** Whether a line without `>` can still belong to the quote. */
-  private quoteEndsInText = false;
+  /** The quote around the last line, and what stood before the text of its lines. */
+  private quote?: { mapper: ParagraphMapper; prefixes: string[] };
 
   constructor(
     private readonly transform: Transform,
@@ -40,14 +39,33 @@ class ParagraphMapper {
 
   map(lines: readonly string[]): string[] {
     for (const line of lines) this.add(line);
+    return this.finish();
+  }
+
+  private finish(): string[] {
     this.flush();
     return this.result;
+  }
+
+  /**
+   * Take a line without `>` that goes on with the paragraph of a quote. Such a
+   * line is only text, it cannot start code or a table.
+   */
+  private addLazy(line: string): boolean {
+    if (this.quote) {
+      const isAdded = this.quote.mapper.addLazy(line);
+      if (isAdded) this.quote.prefixes.push('');
+      return isAdded;
+    }
+    if (this.paragraph.length === 0) return false;
+    this.paragraph.push(line);
+    return true;
   }
 
   private add(line: string): void {
     const { kind, content } = this.track(line);
     if (kind === 'text' && this.addToQuote(line)) return;
-    if (this.quote.length > 0) this.flush();
+    if (this.quote) this.flush();
     if (kind !== 'text' || this.isIndentedCode(line, content)) {
       this.flush();
       this.result.push(line);
@@ -101,17 +119,17 @@ class ParagraphMapper {
 
   private addToQuote(line: string): boolean {
     if (this.depth >= MAX_QUOTE_DEPTH) return false;
-    const isQuoted = QUOTE.test(line);
-    if (this.quote.length === 0) {
-      if (!isQuoted) return false;
-      this.flush();
-    } else if (!isQuoted && (!this.quoteEndsInText || endsParagraph(line))) {
-      return false;
+    const prefix = QUOTE.exec(line)?.[0];
+    if (prefix === undefined) {
+      return this.quote !== undefined && !endsParagraph(line) && this.addLazy(line);
     }
-    const inner = line.replace(QUOTE, '');
-    const { kind } = this.trackQuote(inner);
-    this.quoteEndsInText = kind === 'text' && !BLANK_OR_HEADING.test(inner) && !RULE.test(inner);
-    this.quote.push(line);
+    if (!this.quote) {
+      this.flush();
+      const mapper = new ParagraphMapper(this.transform, 0, this.depth + 1);
+      this.quote = { mapper, prefixes: [] };
+    }
+    this.quote.mapper.add(line.slice(prefix.length));
+    this.quote.prefixes.push(prefix);
     return true;
   }
 
@@ -119,17 +137,14 @@ class ParagraphMapper {
     if (this.paragraph.length > 0) {
       this.result.push(...this.transform(this.paragraph.join('\n')).split('\n'));
     }
-    if (this.quote.length > 0) {
-      const inner = new ParagraphMapper(this.transform, 0, this.depth + 1).map(
-        this.quote.map((line) => line.replace(QUOTE, ''))
-      );
-      const prefixes = this.quote.map((line) => QUOTE.exec(line)?.[0] ?? '');
-      this.result.push(...inner.map((line, index) => `${prefixes[index] ?? ''}${line}`));
+    if (this.quote) {
+      const { mapper, prefixes } = this.quote;
+      const lines = mapper.finish();
+      this.result.push(...lines.map((line, index) => `${prefixes[index] ?? ''}${line}`));
     }
     this.paragraph = [];
     this.inTable = false;
-    this.quote = [];
-    this.trackQuote = createLineTracker();
+    this.quote = undefined;
   }
 }
 
