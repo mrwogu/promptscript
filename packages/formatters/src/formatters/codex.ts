@@ -10,6 +10,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
+import { textField } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { toTargetModel } from '../model-mapping.js';
 import {
@@ -53,7 +54,18 @@ export const CODEX_VERSIONS: Readonly<
  * Escape a string for TOML double-quoted context.
  */
 function escapeTomlString(str: string): string {
-  return str.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const escaped = str.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
+  return escapeTomlControls(escaped, '\t');
+}
+
+/** Write as escapes the control characters that a TOML string cannot hold. */
+function escapeTomlControls(str: string, kept: string): string {
+  const escapes: Record<string, string> = { '\n': String.raw`\n`, '\r': String.raw`\r` };
+  return str.replaceAll(/\p{Cc}/gu, (char) => {
+    if (kept.includes(char)) return char;
+    const code = char.codePointAt(0)!.toString(16).padStart(4, '0');
+    return escapes[char] ?? String.raw`\u` + code;
+  });
 }
 
 /**
@@ -73,7 +85,11 @@ function serializeTomlValue(value: unknown, indent = ''): string {
   if (typeof value === 'string') {
     // Use multiline string for content with newlines
     if (value.includes('\n')) {
-      const escaped = value.replace(/"""/g, '\\"\\"\\"');
+      const quoted = value
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\\', String.raw`\\`)
+        .replaceAll('"""', String.raw`\"\"\"`);
+      const escaped = escapeTomlControls(quoted, '\t\n');
       return `"""\n${escaped}"""`;
     }
     return `"${escapeTomlString(value)}"`;
@@ -109,18 +125,13 @@ function mcpServerTomlConfig(server: McpServerDefinition): Record<string, unknow
  * developer_instructions lines from the portable content field.
  */
 function agentInstructionsLines(content: Value | undefined): string[] {
-  if (
+  // A text block keeps its own white space.
+  const isBlock =
     content !== null &&
     typeof content === 'object' &&
-    (content as { type?: string }).type === 'TextContent'
-  ) {
-    const textContent = (content as { value?: string }).value ?? '';
-    return [`developer_instructions = ${serializeTomlValue(textContent)}`];
-  }
-  if (typeof content === 'string') {
-    return [`developer_instructions = ${serializeTomlValue(content)}`];
-  }
-  return [];
+    (content as { type?: string }).type === 'TextContent';
+  const text = isBlock ? ((content as { value?: string }).value ?? '') : textField(content);
+  return text === undefined ? [] : [`developer_instructions = ${serializeTomlValue(text)}`];
 }
 
 /**
@@ -165,7 +176,8 @@ function agentMcpServerLines(
   }
   if (Array.isArray(mcpServers)) {
     return mcpServers
-      .filter((serverName): serverName is string => typeof serverName === 'string')
+      .map(textField)
+      .filter((serverName) => serverName !== undefined)
       .flatMap((serverName) => {
         const config = resolvedMcpServers?.get(serverName);
         return config ? mcpServerTableLines(serverName, config) : [];
@@ -196,8 +208,8 @@ function serializeAgentToml(
   // Required fields
   lines.push(`name = "${escapeTomlString(agentName)}"`);
 
-  const description = agent['description'];
-  if (typeof description === 'string') {
+  const description = textField(agent['description']);
+  if (description !== undefined) {
     lines.push(`description = "${escapeTomlString(description)}"`);
   }
 
@@ -205,21 +217,21 @@ function serializeAgentToml(
   lines.push(...agentInstructionsLines(agent['content']));
 
   // model from agent config (optional), mapped to an OpenAI model id
-  const model = agent['model'];
-  const codexModel = typeof model === 'string' ? toTargetModel(model, 'codex', models) : undefined;
+  const model = textField(agent['model']);
+  const codexModel = model === undefined ? undefined : toTargetModel(model, 'codex', models);
   if (codexModel) {
     lines.push(`model = "${escapeTomlString(codexModel)}"`);
   }
 
   // model_reasoning_effort from reasoningEffort
-  const reasoningEffort = agent['reasoningEffort'];
-  if (typeof reasoningEffort === 'string') {
+  const reasoningEffort = textField(agent['reasoningEffort']);
+  if (reasoningEffort !== undefined) {
     lines.push(`model_reasoning_effort = "${escapeTomlString(reasoningEffort)}"`);
   }
 
   // sandbox_mode from sandboxMode
-  const sandboxMode = agent['sandboxMode'];
-  if (typeof sandboxMode === 'string') {
+  const sandboxMode = textField(agent['sandboxMode']);
+  if (sandboxMode !== undefined) {
     lines.push(`sandbox_mode = "${escapeTomlString(sandboxMode)}"`);
   }
 
@@ -227,7 +239,8 @@ function serializeAgentToml(
   const nicknameCandidates = agent['nicknameCandidates'];
   if (Array.isArray(nicknameCandidates)) {
     const escaped = nicknameCandidates
-      .filter((c): c is string => typeof c === 'string')
+      .map(textField)
+      .filter((c) => c !== undefined)
       .map((c) => `"${escapeTomlString(c)}"`);
     lines.push(`nickname_candidates = [${escaped.join(', ')}]`);
   }
@@ -243,7 +256,8 @@ function serializeAgentToml(
   const skills = agent['skills'];
   if (Array.isArray(skills)) {
     const skillNames = skills
-      .filter((s): s is string => typeof s === 'string')
+      .map(textField)
+      .filter((s) => s !== undefined)
       .map((s) => `"${escapeTomlString(s)}"`);
     lines.push('', '[skills]', `config = [${skillNames.join(', ')}]`);
   }

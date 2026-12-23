@@ -9,6 +9,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
+import { textField } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendAgentSpawnToolWarnings, applyAgentTargeting } from '../agent-targeting.js';
@@ -948,8 +949,9 @@ export class ClaudeFormatter extends BaseFormatter {
    * Parse an array of strings from a Value.
    */
   private parseStringArray(value: Value | undefined): string[] | undefined {
-    if (typeof value === 'string') {
-      const arr = splitToolList(value);
+    const text = textField(value);
+    if (text !== undefined) {
+      const arr = splitToolList(text);
       return arr.length > 0 ? arr : undefined;
     }
     if (!value || !Array.isArray(value)) return undefined;

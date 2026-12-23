@@ -9,6 +9,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
+import { textField } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import {
@@ -441,11 +442,10 @@ export class CursorFormatter extends BaseFormatter {
           const nativeAgentName = nativeNames.get(agentName) ?? agentName;
           agentLines.push(`name: ${nativeAgentName}`);
           if (description) agentLines.push(`description: ${JSON.stringify(description)}`);
-          const model = obj['model'];
+          // The model name may also be written as a text block.
+          const model = textField(obj['model']);
           const cursorModel =
-            typeof model === 'string'
-              ? toTargetModel(model, this.name, options?.models)
-              : undefined;
+            model === undefined ? undefined : toTargetModel(model, this.name, options?.models);
           if (cursorModel) agentLines.push(`model: ${this.yamlString(cursorModel)}`);
 
           // Agent-level mcpServers (references to top-level @mcpServers names)
