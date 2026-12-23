@@ -57,6 +57,10 @@ Bullets and prose paragraphs start items. Nested bullets, tables, code blocks, H
 further paragraphs stay in their item. Soft-wrapped lines are joined, ordered items keep their
 numbers, thematic breaks are dropped and empty sections are not written.
 
+When several files have an identity, `prs init` and `prs migrate` keep the longest one in
+`@identity`. Paragraphs that only the other ones have go to `@context`, and a `# REVIEW:` comment
+names the file.
+
 `@identity`, `@context` and `@knowledge` are text blocks, which cannot hold `"""`. A run of three
 or more double quotes is written there as the same number of single quotes. The block gets a
 `# REVIEW:` comment and import, init and migrate print a warning with the file and block.

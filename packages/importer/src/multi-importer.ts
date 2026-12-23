@@ -1,5 +1,7 @@
-import { basename } from 'node:path';
-import { importFile } from './importer.js';
+import { basename, resolve } from 'node:path';
+import type { ScoredSection } from './confidence.js';
+import { stripImportedReferences } from './file-references.js';
+import { importContent, readInstructionFile } from './importer.js';
 import { mergeSections, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
@@ -9,6 +11,11 @@ export interface FileReport {
   file: string;
   sectionCount: number;
   confidence: number;
+  /**
+   * Set when the file only references other files of the same import (`@AGENTS.md`), so it
+   * has no sections of its own. Holds the paths of those files.
+   */
+  pointsTo?: string[];
 }
 
 export interface MultiImportResult {
@@ -27,16 +34,35 @@ export async function importMultipleFiles(
   const perFileReports: FileReport[] = [];
   const warnings: string[] = [];
 
-  for (const filePath of filePaths) {
+  const sources = await Promise.allSettled(
+    filePaths.map((filePath) => readInstructionFile(filePath))
+  );
+  const importedPaths = collectImportablePaths(filePaths, sources);
+
+  for (const [index, filePath] of filePaths.entries()) {
     try {
-      const result = await importFile(filePath);
+      const read = sources[index]!;
+      if (read.status === 'rejected') throw read.reason;
+      const stripped = stripImportedReferences(read.value, filePath, importedPaths);
+      if (stripped.isPointer) {
+        perFileReports.push({
+          file: filePath,
+          sectionCount: 0,
+          confidence: 1,
+          pointsTo: stripped.references,
+        });
+        warnings.push(...lostHeadingWarnings(filePath, stripped.lostHeadings));
+        continue;
+      }
+      const result = importContent(stripped.content, filePath);
       const source = basename(filePath);
-      for (const section of result.sections) {
+      const sections = dropEmptied(result.sections, stripped.references);
+      for (const section of sections) {
         allSections.push({ ...section, source, path: filePath });
       }
       perFileReports.push({
         file: filePath,
-        sectionCount: result.sections.length,
+        sectionCount: sections.length,
         confidence: result.totalConfidence,
       });
       warnings.push(...result.warnings);
@@ -76,6 +102,39 @@ export async function importMultipleFiles(
     overallConfidence: mergeResult.overallConfidence,
     warnings,
   };
+}
+
+/**
+ * A reference may only be removed when the text of its target is always loaded in the output.
+ * Headings are never written and guards load only for matching paths.
+ */
+function collectImportablePaths(
+  filePaths: string[],
+  sources: PromiseSettledResult<string>[]
+): Set<string> {
+  const importable = filePaths.filter((filePath, index) => {
+    const source = sources[index]!;
+    if (source.status === 'rejected' || source.value.trim() === '') return false;
+    const { sections } = importContent(source.value, filePath);
+    return (
+      sections.some((section) => section.content.trim() !== '') &&
+      sections.every((section) => section.targetBlock !== 'guards')
+    );
+  });
+  return new Set(importable.map((filePath) => resolve(filePath)));
+}
+
+function lostHeadingWarnings(filePath: string, headings: string[]): string[] {
+  const texts = headings.map((heading) => JSON.stringify(heading)).join(', ');
+  return headings.length > 0 ? [`${filePath}: heading text was not imported: ${texts}`] : [];
+}
+
+/** A section that held only a reference has nothing to write and must not count. */
+function dropEmptied(sections: ScoredSection[], references: string[]): ScoredSection[] {
+  if (references.length === 0) return sections;
+  return sections.filter(
+    (section) => section.targetBlock === 'guards' || section.content.trim() !== ''
+  );
 }
 
 function emitEmptyProject(options: MultiImportOptions): string {

@@ -25,9 +25,20 @@ export async function importFile(
   filepath: string,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  // Headings and frontmatter are matched per line, so Windows line endings go first.
-  const raw = (await readFile(filepath, 'utf-8')).replaceAll('\r\n', '\n');
+  return importContent(await readInstructionFile(filepath), filepath, options);
+}
 
+/** Headings and frontmatter are matched per line, so Windows line endings go first. */
+export async function readInstructionFile(filepath: string): Promise<string> {
+  return (await readFile(filepath, 'utf-8')).replaceAll('\r\n', '\n');
+}
+
+/** Import instruction text that was already read; `filepath` picks the format and the name. */
+export function importContent(
+  raw: string,
+  filepath: string,
+  options: ImportOptions = {}
+): ImportResult {
   if (raw.trim().length === 0) {
     throw new Error('Empty file');
   }

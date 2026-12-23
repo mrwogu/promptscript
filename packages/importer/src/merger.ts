@@ -28,7 +28,7 @@ export interface MergeResult {
 
 export function mergeSections(sections: SourcedSection[]): MergeResult {
   const grouped = new Map<string, SourcedSection[]>();
-  for (const s of sections) {
+  for (const s of [...sections, ...losingIdentityText(sections)]) {
     const existing = grouped.get(s.targetBlock);
     if (existing) {
       existing.push(s);
@@ -63,8 +63,28 @@ export function mergeSections(sections: SourcedSection[]): MergeResult {
   return { merged, deduplicatedCount: totalDeduped, overallConfidence };
 }
 
+/** Longest first. The first one is the identity that is kept. */
+function rankIdentity(sections: SourcedSection[]): SourcedSection[] {
+  return [...sections].sort((a, b) => b.content.trim().length - a.content.trim().length);
+}
+
+/**
+ * Only one identity is kept, so the paragraphs that only the others have go to context.
+ */
+function losingIdentityText(sections: SourcedSection[]): SourcedSection[] {
+  const identities = sections.filter((s) => s.targetBlock === 'identity');
+  const winner = rankIdentity(identities)[0];
+  const kept = new Set(splitParagraphs(winner?.content ?? '').map((p) => p.trim()));
+  return identities
+    .filter((s) => s !== winner)
+    .flatMap((s) => {
+      const own = splitParagraphs(s.content).filter((p) => !kept.has(p.trim()));
+      return own.length > 0 ? [{ ...s, targetBlock: 'context', content: own.join('\n\n') }] : [];
+    });
+}
+
 function mergeIdentity(sections: SourcedSection[]): MergedBlock {
-  const sorted = [...sections].sort((a, b) => b.content.trim().length - a.content.trim().length);
+  const sorted = rankIdentity(sections);
   const winner = sorted[0]!;
   const others = sorted.slice(1);
 
