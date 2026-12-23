@@ -9,6 +9,7 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { stripListMarker } from '../list-item.js';
 
 /**
  * Supported Antigravity format versions.
@@ -554,7 +555,7 @@ export class AntigravityFormatter extends BaseFormatter {
         .map((line) => line.trim())
         .filter((line) => line.length > 0);
       stepLines.forEach((step, index) => {
-        const cleanStep = step.replace(/^\d+\.\s*/, '').replace(/^-\s*/, '');
+        const cleanStep = stripListMarker(step.replace(/^\d+\.\s*/, ''));
         lines.push(`${index + 1}. ${cleanStep}`);
       });
     }
@@ -1006,6 +1007,6 @@ ${this.markdownList(items)}`;
    * Format restriction text (convert "Never X" to "Don't X").
    */
   private formatRestriction(text: string): string {
-    return text.replace(/^-\s*/, '').replace(/^Never\s+/i, "Don't ");
+    return text.replace(/^Never\s+/i, "Don't ");
   }
 }

@@ -32,7 +32,7 @@ import {
 } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
-import { bulletList } from './list-item.js';
+import { bulletList, stripListMarker } from './list-item.js';
 import { nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -323,7 +323,7 @@ export abstract class BaseFormatter implements Formatter {
           ? content.text.value
               .trim()
               .split('\n')
-              .map((line) => line.trim().replace(/^-\s*/, ''))
+              .map((line) => stripListMarker(line.trim()))
               .filter((line) => line.length > 0)
           : [];
       return [
@@ -346,7 +346,7 @@ export abstract class BaseFormatter implements Formatter {
           ...entry.text
             .trim()
             .split('\n')
-            .map((line) => line.trim().replace(/^-\s*/, ''))
+            .map((line) => stripListMarker(line.trim()))
             .filter((line) => line.length > 0)
         );
       } else if (entry.type === 'ListEntry') {
