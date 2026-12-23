@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Resolver } from '@promptscript/resolver';
 import { createValidator } from '@promptscript/validator';
@@ -470,13 +471,13 @@ describe('the line of a finding where parameters fill a text', () => {
       `@inherit ./base(p: ${lines})`,
       '@extend standards.a { """x""" }',
     ],
-  ])('should be the start of the part with %s', async (_form, source, load, own) => {
+  ])('should be the line of the words with %s', async (_form, source, load, own) => {
     const hits = await findings('PS005', {
       'base.prs': source,
       'project.prs': file(load, own),
     });
 
-    expect(hits).toEqual([['base.prs', 4]]);
+    expect(hits).toEqual([['base.prs', 5]]);
   });
 
   it('should not move a URL down', async () => {
@@ -526,5 +527,150 @@ describe('the line of a finding where parameters fill a text', () => {
     const hits = await findings('PS005', files);
 
     expect(hits).toEqual([[skill, 6]]);
+  });
+});
+
+describe('the line of a finding in a string whose lines are not those of the file', () => {
+  const skill = '.promptscript/skills/s/SKILL.md';
+  const BREAKS = '\\n'.repeat(12);
+  const ESCAPED = `"${BREAKS}${PHRASE}"`;
+  const frontmatter = (...lines: string[]): Record<string, string> => ({
+    [skill]: `---\nname: s\n${lines.join('\n')}\n---\nbody\n`,
+    'project.prs': file('@identity { """x""" }', '@skills { s: {} }'),
+  });
+  const parameters = (field: string): Record<string, string> => ({
+    'base.prs': `@meta { id: "b" syntax: "1.6.0" params: { p: string } }\n${field}\n`,
+    'project.prs': file(`@inherit ./base(p: """a${'\n'.repeat(12)}b""")`),
+  });
+
+  it.each([
+    ['an escaped string', frontmatter(`description: ${ESCAPED}`), [3, 3]],
+    [
+      'a folded block',
+      frontmatter('description: d', 'license: >', '  a', '', '', '', '', '', `  ${PHRASE}`),
+      [5, 11],
+    ],
+    ['a nested block', frontmatter('metadata:', '  a: |', '    b', `    ${PHRASE}`), [6, 6]],
+  ])('should be a line of SKILL.md for %s', async (_form, files, lines) => {
+    const hits = await findings('PS005', files);
+
+    expect(hits.map(([name]) => name)).toEqual([skill, skill]);
+    expect(hits.map(([, line]) => line).sort((a, b) => Number(a) - Number(b))).toEqual(lines);
+  });
+
+  it.each([
+    [
+      'an escaped string',
+      { 'project.prs': file(`@standards {\n  a: ${ESCAPED}\n}`) },
+      'project',
+      3,
+    ],
+    [
+      'an escaped list item',
+      { 'project.prs': file(`@restrictions {\n  - ${ESCAPED}\n}`) },
+      'project',
+      3,
+    ],
+    ['a filled string', parameters(`@standards {\n  a: "{{p}} ${PHRASE}"\n}`), 'base', 3],
+    ['a filled list item', parameters(`@restrictions {\n  - "{{p}} ${PHRASE}"\n}`), 'base', 3],
+  ])('should be the line of %s in a .prs file', async (_form, files, name, line) => {
+    const hits = await findings('PS005', files);
+
+    expect(hits).toEqual([[`${name}.prs`, line]]);
+  });
+
+  it('should be in SKILL.md for raw frontmatter whose description parameters fill', async () => {
+    const hits = await findings('PS005', {
+      [skill]: `---\nname: s\ndescription: "{{p}} ${PHRASE}"\n---\nbody\n`,
+      'base.prs': '@meta { id: "b" syntax: "1.6.0" params: { p: string } }\n@skills { s: {} }\n',
+      'project.prs': file(`@inherit ./base(p: """a${'\n'.repeat(12)}b""")`),
+    });
+
+    expect(hits).toEqual([
+      [skill, 3],
+      [skill, 3],
+    ]);
+  });
+});
+
+describe('the column of a finding after a placeholder', () => {
+  const skill = '.promptscript/skills/s/SKILL.md';
+  const LONG = 'a'.repeat(20);
+  const PARAMS = '@meta { id: "b" syntax: "1.6.0" params: { p: string } }';
+  const parameters = (field: string, value: string): Record<string, string> => ({
+    'base.prs': `${PARAMS}\n${field}\n`,
+    'project.prs': file(`@inherit ./base(p: ${value})`),
+  });
+  const skillArgument = (value: string, ...lines: string[]): Record<string, string> => ({
+    [skill]: `---\nname: s\n${lines.join('\n')}\n`,
+    'project.prs': file('@identity { """x""" }', `@skills { s: { x: "${value}" } }`),
+  });
+
+  /** The column of a finding and the one at which the words are written. */
+  async function columns(files: Record<string, string>): Promise<[number, number][]> {
+    const root = createTempProject(files);
+    const result = await createProjectCompiler(root, []).compile(join(root, 'project.prs'));
+    return [...result.errors, ...result.warnings]
+      .filter(
+        (message) =>
+          ('ruleId' in message && message.ruleId === 'PS005') ||
+          ('code' in message && message.code === 'PS005')
+      )
+      .map((message) => {
+        const { file: path, line, column } = message.location!;
+        const written = readFileSync(path, 'utf-8').split('\n')[line - 1]!;
+        return [column, written.indexOf(PHRASE) + 1];
+      });
+  }
+
+  it.each([
+    ['a text', parameters(`@identity {\n  """\n  {{p}} ${PHRASE}\n  """\n}`, `"${LONG}"`), 0],
+    // The column of a string counts from its opening quote
+    ['a string', parameters(`@standards {\n  a: "{{p}} ${PHRASE}"\n}`, `"${LONG}"`), 1],
+    [
+      'a SKILL.md body',
+      skillArgument(LONG, 'params:', '  x: { type: string }', '---', `{{x}} ${PHRASE}`),
+      0,
+    ],
+  ])('should not move in %s', async (_form, files, quote) => {
+    const found = await columns(files);
+
+    expect(found.length).toBeGreaterThan(0);
+    for (const [column, written] of found) expect(column).toBe(written - quote);
+  });
+
+  it('should name the line of a SKILL.md body which an argument makes longer', async () => {
+    const hits = await findings(
+      'PS005',
+      skillArgument(
+        'a\\n\\n\\n\\n\\n\\n\\n\\nb',
+        'params:',
+        '  x: { type: string }',
+        '---',
+        '{{x}}',
+        PHRASE
+      )
+    );
+
+    expect(hits).toEqual([[skill, 7]]);
+  });
+});
+
+describe('a .prs description over two lines which replaces the one of SKILL.md', () => {
+  const skill = '.promptscript/skills/s/SKILL.md';
+
+  it('should be found on the second line in the raw frontmatter too', async () => {
+    const hits = await findings('PS005', {
+      [skill]: '---\nname: s\ndescription: d\n---\nbody\n',
+      'project.prs': file(
+        '@identity { """x""" }',
+        `@skills { s: { description: "say \\"x\\"\ntwo ${PHRASE}" } }`
+      ),
+    });
+
+    expect(hits).toEqual([
+      ['project.prs', 4],
+      ['project.prs', 4],
+    ]);
   });
 });

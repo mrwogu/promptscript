@@ -30,6 +30,7 @@ import type { SkillContractField } from '@promptscript/core';
 import type { SourceLocation } from '@promptscript/core';
 import { TemplateContext } from '@promptscript/core';
 import type { TextContent } from '@promptscript/core';
+import type { TextPart } from '@promptscript/core';
 import type { Value } from '@promptscript/core';
 
 // @public
@@ -215,6 +216,16 @@ export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig)
 
 // @public
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
+
+// @internal
+interface FrontmatterString {
+    exact: boolean;
+    // (undocumented)
+    loc: SourceLocation;
+    part?: TextPart;
+    // (undocumented)
+    value: string;
+}
 
 // @public
 export function getCacheKey(url: string, ref?: string): string;
@@ -702,6 +713,8 @@ export interface SkillFrontmatterLocations {
     frontmatter: SourceLocation;
     // (undocumented)
     items: ReadonlyMap<string, readonly SourceLocation[]>;
+    // Warning: (ae-forgotten-export) The symbol "FrontmatterString" needs to be exported by the entry point index.d.ts
+    strings: ReadonlyMap<string, readonly FrontmatterString[]>;
 }
 
 // @internal

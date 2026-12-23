@@ -2,7 +2,13 @@ import { readFile, readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
 import { ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
-import { commandValueFromFile, parseMarkdownFrontmatter, parseSkillMd } from './skills.js';
+import {
+  commandValueFromFile,
+  parseMarkdownFrontmatter,
+  parseSkillMd,
+  placeImportedSkills,
+  rememberSkillSource,
+} from './skills.js';
 import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
@@ -69,6 +75,7 @@ async function buildDiscoveredSkill(
     skillProps['content'] = makeTextContent(parsed.content, skillMdPath, raw);
   }
   addParsedSkillMetadata(skillProps, parsed);
+  rememberSkillSource(skillProps, parsed, skillMdPath);
   skillProps['__baseSource'] = skillMdPath;
 
   const collected = await collectSkillResources(skillMdPath, parsed, logger);
@@ -347,7 +354,9 @@ export async function discoverNativeContent(dir: string, logger?: Logger): Promi
     }
   }
   if (Object.keys(mergedSkills).length > 0) {
-    blocks.push(makeBlock('skills', makeObjectContent(mergedSkills, dir), dir));
+    blocks.push(
+      placeImportedSkills(makeBlock('skills', makeObjectContent(mergedSkills, dir), dir))
+    );
   }
 
   // Discover agents (root + agents/ wrapper)
