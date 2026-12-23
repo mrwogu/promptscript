@@ -321,3 +321,130 @@ export function getWebUrl(url: string): string {
 
   return `https://${parsed.host}/${parsed.owner}/${parsed.repo}`;
 }
+
+/** A host as written after `user:password@` in a URL that has no scheme. */
+function isHost(host: string): boolean {
+  return (
+    host === 'localhost' ||
+    /:\d+$/.test(host) ||
+    /\.[a-z]{2,}$/i.test(host) ||
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)
+  );
+}
+
+/** Characters that may stand before a user name inside a word of a message. */
+const BEFORE_USER_NAME = ['(', '=', ',', '"', "'", '`'];
+
+/**
+ * Where the user name starts in the part of a word before its `@`: ahead of
+ * the first `:` that follows a name. What comes after that `:` is the password,
+ * whatever characters it holds.
+ */
+function userNameStart(before: string): number | undefined {
+  let from = 0;
+  for (let colon = before.indexOf(':'); colon >= 0; colon = before.indexOf(':', from)) {
+    const segment = before.slice(from, colon);
+    const start = from + Math.max(...BEFORE_USER_NAME.map((mark) => segment.lastIndexOf(mark))) + 1;
+    if (start < colon) {
+      return start;
+    }
+    from = colon + 1;
+  }
+  return undefined;
+}
+
+/**
+ * Drop `user:password@` from one part of a word, the text between two slashes.
+ * An e-mail address, a `git@host:path` address and a package name do not have
+ * it. A later part is a URL of its own only if a mark such as `,` or `(` starts
+ * the user name, and is a path otherwise.
+ */
+function redactPart(part: string, isFirst: boolean): string {
+  const at = part.lastIndexOf('@');
+  if (at < 0 || !isHost(part.slice(at + 1))) {
+    return part;
+  }
+  const before = part.slice(0, at);
+  const from = isFirst ? 0 : before.search(/[(=,"'`]/);
+  const found = from < 0 ? undefined : userNameStart(before.slice(from));
+  if (found === undefined || before.indexOf(':', from + found) === before.length - 1) {
+    return part;
+  }
+  const start = from + found;
+  return before.slice(0, start) + part.slice(at + 1);
+}
+
+/** Every `user:password@host/` of a word that has no scheme before it. */
+function redactWithoutScheme(word: string): string {
+  const parts = word.split('/');
+  const last = parts.length - 1;
+  return parts
+    .map((part, index) => (index === last ? part : redactPart(part, index === 0)))
+    .join('/');
+}
+
+/**
+ * A message that holds URLs, without their user names and passwords. A password
+ * may hold a raw `@`, so everything up to the last one before the path is
+ * removed. A raw `/` or `#` in a password cannot be told apart from the path,
+ * so such a password has to be percent-encoded. Where a URL starts in free text
+ * is a guess: use {@link redactRepoUrl} for a value known to be one URL.
+ */
+export function redactUrl(text: string): string {
+  return text
+    .replaceAll(/\/\/[^/?#\s]*@/g, '//')
+    .replaceAll(SECRET_PARAMETER, '$1***')
+    .replaceAll(/\S+/g, redactWithoutScheme);
+}
+
+/** Whether the part before `@` of a URL without a scheme is a token. */
+function isBareToken(user: string, host: string): boolean {
+  return user !== 'git' && /^[^:@\s]+$/.test(user) && isHost(host);
+}
+
+/** A query parameter that carries a secret, such as `?private_token=`. */
+const SECRET_PARAMETER = /([?&][\w-]{0,40}(?:token|password|secret|key|auth)=)[^&#\s'"]+/gi;
+
+/** The credentials of the URL that the value starts with. */
+function redactOwnCredentials(url: string): string {
+  const scheme = /^(?:[a-z][a-z\d+.-]*::)?[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
+  const rest = url.slice(scheme.length);
+  const end = rest.search(scheme ? /[/?#]/ : /\//);
+  const authority = end < 0 ? rest : rest.slice(0, end);
+  const at = authority.lastIndexOf('@');
+  if (at < 0) {
+    return url;
+  }
+  // `token@host/path` is a URL with a token. `git@` is a plain SSH user.
+  // One path segment only, as in `user@host/r`, is taken for an address.
+  const hasRepositoryPath = end >= 0 && rest.includes('/', end + 1);
+  if (
+    !scheme &&
+    hasRepositoryPath &&
+    isBareToken(authority.slice(0, at), authority.slice(at + 1))
+  ) {
+    return rest.slice(at + 1);
+  }
+  if (!scheme) {
+    // Without a scheme only `user:password@host/` is a URL with credentials.
+    // The value is a URL, so a host may be a bare name, but not a version.
+    const colon = authority.indexOf(':');
+    const host = authority.slice(at + 1);
+    const named = isHost(host) || /^[a-z][a-z\d-]*$/i.test(host);
+    if (end < 0 || colon < 1 || colon >= at - 1 || !named) {
+      return url;
+    }
+  }
+  return scheme + rest.slice(at + 1);
+}
+
+/**
+ * One repository URL without its user name and password. The value is not split
+ * into words, so the password may hold any character but `/`, `?` and `#`.
+ * Anything else the value holds is treated as a message.
+ */
+export function redactRepoUrl(url: string): string {
+  const trimmed = url.trim();
+  const own = redactOwnCredentials(trimmed);
+  return redactUrl(own === trimmed ? url : own);
+}
