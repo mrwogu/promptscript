@@ -172,6 +172,9 @@ do not use a reserved word such as `string` as a name.
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
 
+The `params` field itself takes no `?`, no `!` and no default. That is an error, so
+write them on a parameter.
+
 Only the `params` field of `@meta` declares parameters. In any other place
 `{ name: string }` is an ordinary object whose values are type names, at any depth.
 
@@ -1191,6 +1194,18 @@ Define specialized AI agents for target platforms with native agent support:
 | `background`          | boolean  | No       | Run the agent as a background process (Claude, grok only)                            |
 | `isolation`           | string   | No       | Isolation mode: `worktree` (Claude, grok only)                                       |
 | `targets`             | object   | No       | Per-target field overrides, e.g. `targets: { claude: { tools: [...] } }`             |
+
+`tools` and `disallowedTools` may also be one string or text block, with names
+separated by commas or line breaks. A name may start with `- `. A value that
+names no tool, such as `""`, a number or an unbound `{{name}}`, is an error
+(PS033), because a target would leave every tool open. An item of a list names
+one tool.
+
+GitHub Copilot reads `tools: []` as no tools. Claude, grok and factory have no
+documented way to write it: the key is left out, the agent gets every tool, and
+the compile warns (PS4003). The warning does not fail the build, so name the
+tools instead. `tools: []` in `targets.claude`, `targets.grok` or
+`targets.factory` is an error (PS033).
 
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /

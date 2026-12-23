@@ -4216,6 +4216,9 @@ export interface ReleasesConfig {
     environments: ReleaseEnvironmentName[];
 }
 
+// @internal
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
+
 // @public
 export interface ReplaceModifier extends BaseNode {
     property: string;
@@ -4268,6 +4271,9 @@ export const RESERVED_WORDS: readonly ["meta", "inherit", "use", "extend", "iden
 
 // @public
 export type ReservedWord = (typeof RESERVED_WORDS)[number];
+
+// @internal
+export function reshapedLocation(text: string, loc: SourceLocation): SourceLocation;
 
 // @internal
 export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex: number, namespace: string, agentProperties: Readonly<Record<string, Value>>): string[] | undefined;
@@ -4782,6 +4788,16 @@ export interface TextContent extends BaseNode {
 }
 
 // @public
+export interface TextEdit {
+    // (undocumented)
+    readonly at: number;
+    // (undocumented)
+    readonly length: number;
+    // (undocumented)
+    readonly sourceLength: number;
+}
+
+// @public
 export interface TextEntry extends CanonicalNode {
     // (undocumented)
     readonly text: string;
@@ -4789,8 +4805,15 @@ export interface TextEntry extends CanonicalNode {
     readonly type: 'TextEntry';
 }
 
+// @internal
+export function textField(value: Value | undefined): string | undefined;
+
 // @public
 export interface TextPart {
+    readonly from?: {
+        readonly part: TextPart;
+        readonly edits: readonly TextEdit[];
+    };
     // (undocumented)
     readonly loc: SourceLocation;
     readonly reshaped?: boolean;
@@ -4814,6 +4837,9 @@ export function toLegacyProgram(program: CanonicalProgram, options?: LegacyProje
 
 // @internal
 export function toNativeAgentName(name: string): string;
+
+// @internal
+export function toolListItem(item: string): string | undefined;
 
 // @public
 export interface TypeExpression extends BaseNode {

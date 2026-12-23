@@ -2,7 +2,6 @@
  * Tests for template interpolation engine.
  */
 import { describe, it, expect } from 'vitest';
-import { TEXT_PARTS } from '../types/index.js';
 import type {
   ParamDefinition,
   ParamArgument,
@@ -57,6 +56,8 @@ function makeArg(name: string, value: unknown): ParamArgument {
     loc,
   };
 }
+
+import { TEXT_PARTS } from '../types/source.js';
 
 describe('template', () => {
   describe('isTemplateExpression', () => {
@@ -1167,7 +1168,20 @@ describe('template', () => {
       expect(result).toEqual({
         type: 'TextContent',
         value: 'Hello World!',
-        loc,
+        // The position remembers what was filled, for the column of a finding
+        loc: {
+          ...loc,
+          [TEXT_PARTS]: [
+            {
+              text: 'Hello World!',
+              loc,
+              from: {
+                part: { text: 'Hello {{name}}!', loc },
+                edits: [{ at: 6, length: 5, sourceLength: 8 }],
+              },
+            },
+          ],
+        },
       });
     });
 
@@ -1289,7 +1303,10 @@ describe('interpolateContent of a skill read from a SKILL.md', () => {
     const filled = interpolateContent(content, ctx) as ObjectContent;
 
     const body = (filled.properties['a'] as Record<string, unknown>)['content'] as TextContent;
-    expect(body.loc[TEXT_PARTS]).toEqual([{ text: 'py {{other}}', loc }]);
+    const edits = [{ at: 0, length: 2, sourceLength: 8 }];
+    expect(body.loc[TEXT_PARTS]).toEqual([
+      { text: 'py {{other}}', loc, from: { part: parts[0], edits } },
+    ]);
   });
 
   it('should refuse an unknown name in a body written in a .prs file', () => {

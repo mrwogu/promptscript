@@ -1,9 +1,14 @@
 import { isMap, isNode, isScalar, parseDocument, Scalar, visit } from 'yaml';
-import { BOUND_NAMES_KEY, TEMPLATE_VARIABLE_PATTERN } from '@promptscript/core';
-import type { Value } from '@promptscript/core';
+import { BOUND_NAMES_KEY } from '@promptscript/core';
+import type { TextEdit, TextPart, Value } from '@promptscript/core';
 
 /** Fields which name the skill, its parameters or its files. They are no text. */
-const FIXED_FIELDS: ReadonlySet<unknown> = new Set(['name', 'params', 'references', 'scripts']);
+export const FIXED_FIELDS: ReadonlySet<unknown> = new Set([
+  'name',
+  'params',
+  'references',
+  'scripts',
+]);
 
 /** Text which YAML reads as the same string without quotes, also inside `[]` and `{}`. */
 const PLAIN_TEXT = /^[A-Za-z](?:[\w ./()+-]*[\w./()+-])?$/;
@@ -25,13 +30,16 @@ function blockTextRest(source: string): string {
 
 /**
  * Fill the text values of raw YAML frontmatter. The rest of the text stays as it
- * is. A value which YAML would read in another way is written in quotes.
+ * is. A value which YAML would read in another way is written in quotes. The
+ * result knows where the filled values were.
  */
-export function fillFrontmatter(rawFrontmatter: string, fill: (text: string) => string): string {
-  if (!rawFrontmatter.includes('{{')) return rawFrontmatter;
+export function fillFrontmatter(raw: TextPart, fill: (text: string) => string): TextPart {
+  const rawFrontmatter = raw.text;
+  if (!rawFrontmatter.includes('{{')) return raw;
   // The raw text was already parsed as a valid SKILL.md frontmatter mapping.
   const document = parseDocument(rawFrontmatter);
   const fields = isMap(document.contents) ? document.contents.items : [];
+  const edits: TextEdit[] = [];
   let filled = '';
   let position = 0;
   for (const field of fields) {
@@ -46,12 +54,16 @@ export function fillFrontmatter(rawFrontmatter: string, fill: (text: string) => 
         const [start, end] = node.range;
         const source = rawFrontmatter.slice(start, end);
         filled += rawFrontmatter.slice(position, start);
-        filled += toYamlString(text, node.type === Scalar.PLAIN) + blockTextRest(source);
+        const value = toYamlString(text, node.type === Scalar.PLAIN) + blockTextRest(source);
+        edits.push({ at: filled.length, length: value.length, sourceLength: end - start });
+        filled += value;
         position = end;
       },
     });
   }
-  return filled + rawFrontmatter.slice(position);
+  if (edits.length === 0) return raw;
+  const text = filled + rawFrontmatter.slice(position);
+  return { text, loc: raw.loc, from: { part: raw, edits } };
 }
 
 /** Fill every text in a parsed value of the frontmatter. */
@@ -69,11 +81,12 @@ export function fillTexts(value: unknown, fill: (text: string) => string): Value
   return filled;
 }
 
-/** Fills a text with the parameters of the files through which a skill came. */
-export function boundNamesFill(skill: Record<string, Value>): (text: string) => string {
+/** Replaces a name with the parameter of the files through which a skill came. */
+export function boundNamesReplacer(
+  skill: Record<string, Value>
+): (match: string, name: string) => string {
   const pairs = (skill[BOUND_NAMES_KEY] ?? []) as [string, string][];
   // The file which was bound first gives the value.
   const values = new Map([...pairs].reverse());
-  return (text) =>
-    text.replaceAll(TEMPLATE_VARIABLE_PATTERN, (match, name: string) => values.get(name) ?? match);
+  return (match, name) => values.get(name) ?? match;
 }

@@ -38,6 +38,7 @@ import {
   createCanonicalOverrideBlock,
   createCanonicalProgram,
   createValueNode,
+  reshapedLocation,
   findPositionKey,
   isPositionKey,
   interpolateEnvVars,
@@ -514,6 +515,7 @@ class PromptScriptVisitor extends BaseVisitor {
         const { name, value, loc, isParamsDef, paramsDefs } = this.visit(fieldNode);
         // The first position decides the order, like the key order of `fields`.
         if (!Object.hasOwn(fieldLocs, name)) fieldLocs[name] = loc;
+        if (name === 'params') this.rejectParamsMarks(fieldNode, loc, reported);
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
@@ -535,6 +537,18 @@ class PromptScriptVisitor extends BaseVisitor {
     }
 
     return meta;
+  }
+
+  /** The parameter list has no place for a mark or a default, so they would get lost. */
+  private rejectParamsMarks(field: CstNode, loc: SourceLocation, reported: number): void {
+    const { Question, Bang, value } = field.children as unknown as FieldCstCtx;
+    if (this.diagnostics.length > reported || !(Question || Bang || value.length > 1)) return;
+    this.diagnostics.push({
+      message:
+        'The "params" field of @meta takes no "?", no "!" and no default. ' +
+        'Write them on a parameter, such as { name?: string } or { name: string = "x" }.',
+      loc,
+    });
   }
 
   /**
@@ -859,10 +873,11 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   restrictionItem(ctx: RestrictionItemCstCtx): ParsedRestrictionItem {
     const token = ctx.StringLiteral[0]!;
+    const value = this.parseStringLiteral(token.image);
     return {
-      value: this.parseStringLiteral(token.image),
+      value,
       markerLoc: this.loc(ctx.Dash[0]!),
-      valueLoc: this.loc(token),
+      valueLoc: this.stringLoc(token, value),
     };
   }
 
@@ -1341,10 +1356,20 @@ class PromptScriptVisitor extends BaseVisitor {
       };
     }
 
-    return createValueNode(value, this.valueCstLocation(ctx, fallbackLoc));
+    return createValueNode(value, this.valueCstLocation(ctx, value, fallbackLoc));
   }
 
-  private valueCstLocation(ctx: ValueCstCtx, fallbackLoc: SourceLocation): SourceLocation {
+  /** A string with escaped line breaks has more lines than the file. */
+  private stringLoc(token: IToken, value: string): SourceLocation {
+    const escaped = value.split('\n').length > token.image.split('\n').length;
+    return escaped ? reshapedLocation(value, this.loc(token)) : this.loc(token);
+  }
+
+  private valueCstLocation(
+    ctx: ValueCstCtx,
+    value: Value,
+    fallbackLoc: SourceLocation
+  ): SourceLocation {
     const token =
       ctx.StringLiteral?.[0] ??
       ctx.NumberLiteral?.[0] ??
@@ -1353,6 +1378,9 @@ class PromptScriptVisitor extends BaseVisitor {
       ctx.Null?.[0] ??
       ctx.TextBlock?.[0] ??
       ctx.Identifier?.[0];
+    if (token && token === ctx.StringLiteral?.[0]) {
+      return this.stringLoc(token, value as string);
+    }
     if (token) return token === ctx.TextBlock?.[0] ? this.textBlockLoc(token) : this.loc(token);
 
     // Both expression kinds locate themselves by their first token. Reading it from the CST
