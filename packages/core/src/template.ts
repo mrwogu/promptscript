@@ -309,9 +309,9 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 }
 
 /**
- * Interpolate the values of a plain object. The text a skill took from its
- * SKILL.md keeps a `{{name}}` which no parameter has, and the copies of files
- * stay as they are.
+ * Interpolate the values of a plain object. In the body and the copies of files
+ * which a skill took from its SKILL.md, a `{{name}}` which no parameter has
+ * stays as it is written.
  */
 function interpolateObject(
   object: Record<string, Value>,
@@ -322,7 +322,7 @@ function interpolateObject(
   const result: Record<string, Value> = {};
   for (const [key, value] of Object.entries(object)) {
     if (fromFile && (key === '__rawFrontmatter' || key === 'resources')) {
-      result[key] = value;
+      result[key] = fillKnown(value, ctx);
     } else if (key === 'content' && body) {
       result[key] = { ...body, value: replaceVariables(body.value, ctx, true) };
     } else {
@@ -330,6 +330,16 @@ function interpolateObject(
     }
   }
   return result;
+}
+
+/** Fill the known names in every string of a value. */
+function fillKnown(value: Value, ctx: TemplateContext): Value {
+  if (typeof value === 'string') return replaceVariables(value, ctx, true);
+  if (Array.isArray(value)) return value.map((item) => fillKnown(item, ctx));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, Value>).map(([key, item]) => [key, fillKnown(item, ctx)])
+  );
 }
 
 /** The body of a skill, when it was read from a SKILL.md. */
