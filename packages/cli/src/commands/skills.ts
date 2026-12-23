@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import type { Ora } from 'ora';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { parse } from '@promptscript/parser';
+import { maskLongFences, parse } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
 import { loadConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -633,7 +633,8 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
  * (`@use`, `@inherit`, `@meta {`, or the closing `}` of a `@meta` block),
  * and insert after it.
  */
-function findInsertionPoint(lines: string[]): number {
+function findInsertionPoint(entryLines: string[]): number {
+  const lines = maskLongFences(entryLines.join('\n')).split('\n');
   let lastDirectiveLine = -1;
   let metaBraceDepth = 0;
   let inString = false;
@@ -1663,6 +1664,7 @@ export async function skillsRemoveCommand(
     // Read the file
     const content = await readFile(entryFile, 'utf-8');
     const lines = content.split('\n');
+    const maskedLines = maskLongFences(content).split('\n');
     const parsed = parse(content, { filename: entryFile, tolerant: true });
     if (!parsed.ast || parsed.errors.length > 0) {
       throw new Error(`Cannot remove a skill from invalid PromptScript: ${entryFile}`);
@@ -1670,7 +1672,7 @@ export async function skillsRemoveCommand(
     const matches = parsed.ast.uses
       .map((use) => ({
         index: use.path.loc.line - 1,
-        endIndex: findUseEndLine(lines, use.path.loc.line - 1),
+        endIndex: findUseEndLine(maskedLines, use.path.loc.line - 1),
         path: normalizeSkillSource(use.path.raw),
       }))
       .filter((candidate) => candidate.path.includes(name));

@@ -329,7 +329,7 @@ if (!textMateControlPattern) {
   }
 }
 
-for (const stringRule of ['double-string', 'single-string', 'triple-string']) {
+for (const stringRule of ['double-string', 'single-string', 'text-body']) {
   const nestedIncludes = new Set(
     grammar.repository?.[stringRule]?.patterns
       ?.map((pattern) => pattern.include)
@@ -351,18 +351,33 @@ const slotHighlighter = await createHighlighter({
   themes: ['github-dark'],
 });
 
-function scopesOf(code: string, text: string): string[] {
-  const tokens = slotHighlighter
+function partsOf(code: string): Array<{ content: string; scopes: string[] }> {
+  return slotHighlighter
     .codeToTokens(code, { lang: 'promptscript', theme: 'github-dark', includeExplanation: true })
     .tokens.flat()
-    .flatMap((token) => token.explanation ?? []);
-  return tokens.find((part) => part.content === text)?.scopes.map((s) => s.scopeName) ?? [];
+    .flatMap((token) => token.explanation ?? [])
+    .map((part) => ({ content: part.content, scopes: part.scopes.map((s) => s.scopeName) }));
 }
 
+function scopesOf(code: string, text: string): string[] {
+  return partsOf(code).find((part) => part.content === text)?.scopes ?? [];
+}
+
+/**
+ * Scopes of the token that holds `text`, however the line is split. A missing
+ * token fails the check: an open string takes a whole line as one token.
+ */
+function isOutsideString(code: string, text: string): boolean {
+  const part = partsOf(code).find((candidate) => candidate.content.includes(text));
+  return part !== undefined && !part.scopes.includes('string.quoted.triple.prs');
+}
+
+const LONG_FENCE = '"'.repeat(4);
 const slotForms: Array<[string, (body: string) => string]> = [
   ['double-quoted string', (body) => `@prompts { p: { user: "${body}" } }`],
   ['single-quoted string', (body) => `@prompts { p: { user: '${body}' } }`],
   ['text block', (body) => `@prompts { p: { user: """${body}""" } }`],
+  ['long fence', (body) => `@prompts { p: { user: ${LONG_FENCE}\n${body}\n${LONG_FENCE} } }`],
 ];
 for (const [form, wrap] of slotForms) {
   if (!scopesOf(wrap('{{input.name}}'), 'input.').includes('variable.language.slot.prs')) {
@@ -380,8 +395,58 @@ for (const [form, wrap] of slotForms) {
   }
 }
 
+// A long fence stays open across `"""` and ends at its own quote count.
+const fenced = `@identity {\n${LONG_FENCE}\n""" a """\nbody\n${LONG_FENCE}\n}\nafter: true`;
+const stringScope = 'string.quoted.triple.prs';
+if (!scopesOf(fenced, 'body').includes(stringScope)) {
+  syncErrors.push('TextMate closes a long fence at """');
+}
+if (!isOutsideString(fenced, 'after')) {
+  syncErrors.push('TextMate does not close a long fence');
+}
+const openCode = `@identity {\n${LONG_FENCE}\n\`\`\`ts\nx\n${LONG_FENCE}\n}\nafter: true`;
+if (!isOutsideString(openCode, 'after')) {
+  syncErrors.push('TextMate does not close a long fence around an open code fence');
+}
+if (!isOutsideString(`@identity {\n${'"'.repeat(6)}\n  after: true\n}`, 'after')) {
+  syncErrors.push('TextMate reads two empty blocks as a long fence');
+}
+
+// Open code and open slots end at the closing quotes of their text block.
+const TRIPLE = '"'.repeat(3);
+const block = (quotes: string, body: string): string =>
+  `@identity {\n${quotes}\n${body}\n${quotes}\n}\nafter: true`;
+const openConstructs: Array<[string, string]> = [
+  ['an open code fence in a text block', block(TRIPLE, '```ts\nx')],
+  [
+    'an open code fence before closing quotes after text',
+    `@a {\n${TRIPLE}\n\`\`\`\nx ${TRIPLE}\n}\nafter: true`,
+  ],
+  [
+    'a code fence closed on the line of the closing quotes',
+    `@a {\n${TRIPLE}\n\`\`\`ts\nx\n\`\`\`${TRIPLE}\n}\nafter: true`,
+  ],
+  ['an open slot in a text block', block(TRIPLE, '{{')],
+  ['an open slot in a long fence', block(LONG_FENCE, '{{')],
+];
+for (const [name, code] of openConstructs) {
+  if (!isOutsideString(code, 'after')) {
+    syncErrors.push(`TextMate does not close ${name}`);
+  }
+}
+
+// Only the same number of quotes closes a long fence, also inside open code.
+const fiveQuotes = block('"'.repeat(5), `\`\`\`ts\n${LONG_FENCE}\nkeep`);
+const kept = partsOf(fiveQuotes).find((part) => part.content.includes('keep'));
+if (!kept?.scopes.some((scope) => scope.startsWith('meta.embedded.block'))) {
+  syncErrors.push('TextMate ends open code at a shorter quote run');
+}
+if (!isOutsideString(fiveQuotes, 'after')) {
+  syncErrors.push('TextMate does not close a long fence of five quotes');
+}
+
 // Monaco: the same escape rule must come before the template rule in each string state.
-for (const state of ['string', 'stringSingle', 'multilineString']) {
+for (const state of ['string', 'stringSingle', 'multilineString', 'fencedString']) {
   const rules = (prsLanguageDefinition.tokenizer as Record<string, unknown[]>)[state] ?? [];
   const sources = rules.map((rule) => (Array.isArray(rule) ? (rule[0] as RegExp).source : ''));
   const escapeAt = sources.indexOf(String.raw`\\\{\{`);
@@ -401,8 +466,8 @@ const fenceRules = Object.entries(grammar.repository ?? {}).filter(([name]) =>
   name.startsWith('fenced-')
 );
 
-if (!grammar.repository?.['triple-string']?.patterns?.some((p) => p.include === '#fenced-code')) {
-  syncErrors.push('TextMate triple-string is missing #fenced-code');
+if (!grammar.repository?.['text-body']?.patterns?.some((p) => p.include === '#fenced-code')) {
+  syncErrors.push('TextMate text-body is missing #fenced-code');
 }
 
 const fenceLanguages = new Set<string>();
