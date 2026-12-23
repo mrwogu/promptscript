@@ -68,7 +68,8 @@ A heading can carry the instruction itself, so it is imported. The text blocks `
 `@context` and `@knowledge` keep it as a heading line above the section, at its original level.
 A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
 Up to three spaces before the `#` are allowed. With four spaces the line is code, and an indented
-heading inside a list item stays in that item.
+heading inside a list item stays in that item. A byte order mark before the first heading is
+skipped.
 
 A section goes to one block together with its subsections, so no subsection leaves its parent. The
 import classifies it by its own heading. First and second level headings start a section, and
@@ -90,12 +91,13 @@ above a list, a code block, a table or a quote, such as `Do not:`. When only a p
 new, its lead line is written again above that part. An item that is under `Do:` in one file and
 under `Do not:` in another one is kept in both places. A list item and the indented text below it
 are compared as one text, so when they differ the item is written again. A code block directly after
-an item belongs to it too, even without an indent. In `@restrictions`, items without a lead line
-come first, also the items after a divider (`---`), because a list has no divider. In `@context`,
-text without a heading comes first, and there the lists without a lead line come before the others.
-A section that starts deeper than the section before it goes up to that level, together with its
-subsections, so the other section does not take it in. A title stands only above the sections of its
-own file, or of a file with the same title. Other sections after it go up to the first level.
+an item belongs to it too, even without an indent. Indented code is one text too, together with the
+blank lines inside it. In `@restrictions`, items without a lead line come first, also the items
+after a divider (`---`), because a list has no divider. In `@context`, text without a heading comes
+first, and there the lists without a lead line come before the others. A section that starts deeper
+than the section before it goes up to that level, together with its subsections, so the other
+section does not take it in. A title stands only above the sections of its own file, or of a file
+with the same title. Other sections after it go up to the first level.
 
 A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
 named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.
@@ -114,10 +116,18 @@ When several files have an identity, `prs init` and `prs migrate` keep the longe
 `@identity`. Paragraphs that only the other ones have go to `@context`, and a `# REVIEW:` comment
 names the file.
 
-`@identity`, `@context` and `@knowledge` are text blocks, which cannot hold `"""`. A run of three
-or more double quotes is written there as the same number of single quotes. The block gets a
-`# REVIEW:` comment and import, init and migrate print a warning with the file and block.
-`@restrictions`, `@standards` and `@guards` keep such text as it is.
+`@identity`, `@context` and `@knowledge` are text blocks. Text that holds `"""` is written there in
+a [longer fence](../reference/language.md#text-that-holds-triple-quotes), so it stays the same. That
+file and `project.prs` then declare syntax `1.7.0`. A heading that starts the text of such a block
+stays in the text, so the compiled output is the same as without the quotes.
+
+`prs migrate` updates the version of an existing entry from `1.5.0` on. When the entry declares an
+older version or none, or does not parse, it writes nothing and stops: raising
+the version can change the compiled output. Raise it yourself, check the output with
+`prs compile --dry-run` and run `prs migrate` again. It only prints a warning when the entry holds
+four quotes in a row, because they could then be read another way. `prs import` leaves the entry as
+it is and says to run `prs validate --fix` when its version is older. `@restrictions`,
+`@standards` and `@guards` keep such text in a string.
 
 A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
 `@guards` entry. `applyTo` can be a string or a list of strings. Commas separate globs in one string.
