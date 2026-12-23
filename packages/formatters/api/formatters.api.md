@@ -180,6 +180,7 @@ export abstract class BaseFormatter implements Formatter {
     protected diagramGuideItems(diagrams: Record<string, Value>): string[];
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
     protected documentationItems(documentation: Record<string, Value>, defaults: readonly [string, string, string]): string[];
+    protected escapeMarkdown(text: string): string;
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
     protected extractExamples(ast: Program): Array<{
         name: string;

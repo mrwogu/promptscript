@@ -51,7 +51,7 @@ export function escapePairsOutsideCodeSpans(text: string): string {
   return mapOutsideCodeSpans(text, (part) =>
     part
       // __name__ -> \_\_name\_\_ (prevents bold)
-      .replace(/__([^_\n]+)__/g, String.raw`\_\_$1\_\_`)
+      .replaceAll(/__([^_\n]+)__/g, String.raw`\_\_$1\_\_`)
       .replaceAll('/*', String.raw`/\*`)
   );
 }

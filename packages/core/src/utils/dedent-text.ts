@@ -17,7 +17,7 @@ export function dedentText(text: string): string {
   const margin = Math.min(...indents);
   return Number.isFinite(margin)
     ? lines
-        .map((line) => (line.trim() ? line.slice(margin) : line.replace(/[^\r]+/g, '')))
+        .map((line) => (line.trim() ? line.slice(margin) : line.replaceAll(/[^\r]+/g, '')))
         .join('\n')
         .trim()
     : '';

@@ -47,7 +47,7 @@ const CASES: Array<[string, FormatterEntry]> = [
   ...['claude', 'cursor', 'github', 'factory', 'codex', 'gemini', 'antigravity'].flatMap((name) =>
     [undefined, 'full'].map((version): [string, FormatterEntry] => [
       `${name} ${version ?? 'default'}`,
-      { name, config: { version } } as FormatterEntry,
+      { name, config: { version } },
     ])
   ),
   ['factory split', { name: 'factory', config: { version: 'multifile', rulesMode: 'split' } }],
