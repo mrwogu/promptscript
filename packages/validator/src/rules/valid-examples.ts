@@ -1,29 +1,30 @@
-import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import type { ValidationRule, RuleContext } from '../types.js';
+import type { Block, SourceLocation, TextContent, Value, ValueNode } from '@promptscript/core';
 import { walkBlocks, getBlockName } from '../walker.js';
 import { isAstNode } from './guard-utils.js';
+
+const REQUIRED_FIELDS = ['input', 'output'] as const;
 
 /**
  * PS023: Valid examples validation.
  *
- * Validates that every example entry has required `input` and `output` fields.
- * Checks both:
+ * Validates that every example entry has the required `input` and `output`
+ * fields, and that both are text that is not empty. Checks both:
  * - (a) Top-level @examples blocks
  * - (b) `examples` properties nested inside @skills entries
  */
 export const validExamples: ValidationRule = {
   id: 'PS023',
   name: 'valid-examples',
-  description: 'Validate that example entries have required input and output fields',
+  description: 'Validate that example entries have required input and output text fields',
   defaultSeverity: 'warning',
   validate: (ctx) => {
     // (a) Top-level @examples blocks
     walkBlocks(ctx.ast, (block) => {
-      const blockName = getBlockName(block);
-      if (blockName !== 'examples') return;
+      if (getBlockName(block) !== 'examples') return;
 
       if (block.type === 'Block' && block.content.type === 'ObjectContent') {
-        validateExamplesObject(block.content.properties, block.loc, ctx.report);
+        validateExamplesObject(block.content.properties, block, [], ctx.report);
       }
     });
 
@@ -32,61 +33,136 @@ export const validExamples: ValidationRule = {
     if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
 
     for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isAstNode(skillValue)) continue;
+      if (!isRecord(skillValue)) continue;
 
-      const skillObj = skillValue as Record<string, Value>;
-      const examplesVal = skillObj['examples'];
-      if (
-        !examplesVal ||
-        typeof examplesVal !== 'object' ||
-        Array.isArray(examplesVal) ||
-        isAstNode(examplesVal)
-      )
+      const examples = skillValue['examples'];
+      if (examples === undefined) continue;
+
+      const path = [skillName, 'examples'];
+      if (isRecord(examples)) {
+        validateExamplesObject(examples, skillsBlock, path, ctx.report);
         continue;
-
-      validateExamplesObject(
-        examplesVal as Record<string, Value>,
-        skillsBlock.loc,
-        ctx.report,
-        skillName
-      );
+      }
+      ctx.report({
+        message: `Skill "${skillName}" has ${kindOf(examples)} as "examples", but it must be an object with named examples.`,
+        location: locationOf(skillsBlock, path),
+        suggestion: 'Write it as { name: { input: "..." output: "..." } }.',
+      });
     }
   },
 };
 
+/** Whether the value is an object written by the user, not an AST node. */
+function isRecord(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && !isAstNode(value);
+}
+
+/** Name of the kind of a value, for messages. */
+function kindOf(value: Value): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'a list';
+  if (typeof value === 'string') return 'text';
+  if (typeof value !== 'object') return `a ${typeof value}`;
+  switch (value.type) {
+    case 'TextContent':
+      return 'text';
+    case 'TypeExpression':
+      return 'a type name';
+    case 'TemplateExpression':
+      return 'a placeholder';
+    default:
+      return 'an object';
+  }
+}
+
+/** Kinds that no target prints as they are written. */
+const NOT_TEXT: ReadonlySet<string> = new Set(['null', 'a list', 'an object']);
+
+function isEmptyText(value: Value): boolean {
+  const text = isAstNode(value) ? (value as TextContent).value : value;
+  return typeof text === 'string' && text.trim() === '';
+}
+
+/** What is wrong with a required field, undefined when it is fine. */
+function fieldProblem(
+  field: string,
+  value: Value | undefined
+): { problem: string; suggestion: string } | undefined {
+  if (value === undefined) {
+    return {
+      problem: `is missing required "${field}" field.`,
+      suggestion: `Add an "${field}" field to the example entry.`,
+    };
+  }
+  const kind = kindOf(value);
+  if (NOT_TEXT.has(kind)) {
+    return {
+      problem: `has ${kind} as "${field}", but it must be text.`,
+      suggestion: `Write "${field}" as a string, or as a text block in triple quotes when it has more than one line.`,
+    };
+  }
+  if (!isEmptyText(value)) return undefined;
+  return {
+    problem: `has an empty "${field}", so it is not printed.`,
+    suggestion: `Write the text of "${field}", or remove the example.`,
+  };
+}
+
+/**
+ * Location of a value inside a block. When a name of the path is missing, it is
+ * the location of the last object found, or of the block when there is none.
+ */
+function locationOf(block: Block, path: readonly string[]): SourceLocation {
+  const [first, ...rest] = path;
+  // The last field of a name wins, as in the value itself
+  const entry = block.canonicalBody?.entries
+    .filter((item) => item.type === 'FieldEntry' && item.name === first)
+    .at(-1);
+  let node: ValueNode | undefined = entry?.type === 'FieldEntry' ? entry.value : undefined;
+  for (const name of rest) {
+    const fields = node?.type === 'ObjectValueNode' ? node.fields : [];
+    const next = fields.filter((field) => field.name === name).at(-1)?.value;
+    if (!next) break;
+    node = next;
+  }
+  return node?.loc ?? block.loc;
+}
+
+/**
+ * @param path - Names from the block to the object that holds the examples
+ */
 function validateExamplesObject(
-  properties: Record<string, Value>,
-  location: import('@promptscript/core').SourceLocation,
-  report: (msg: {
-    message: string;
-    location?: import('@promptscript/core').SourceLocation;
-    suggestion?: string;
-  }) => void,
-  skillName?: string
+  examples: Record<string, Value>,
+  block: Block,
+  path: readonly string[],
+  report: RuleContext['report']
 ): void {
-  for (const [exampleName, exampleValue] of Object.entries(properties)) {
-    if (!exampleValue || typeof exampleValue !== 'object' || Array.isArray(exampleValue)) continue;
-    if (isAstNode(exampleValue)) continue;
+  const [skillName] = path;
+  for (const [exampleName, example] of Object.entries(examples)) {
+    // The resolver writes this name, all others are from the user
+    if (exampleName === '__layerTrace') continue;
 
-    const exampleObj = exampleValue as Record<string, Value>;
-    const prefix = skillName
-      ? `Skill "${skillName}", example "${exampleName}"`
-      : `Example "${exampleName}"`;
+    const prefix =
+      skillName === undefined
+        ? `Example "${exampleName}"`
+        : `Skill "${skillName}", example "${exampleName}"`;
 
-    if (!('input' in exampleObj)) {
+    if (!isRecord(example)) {
       report({
-        message: `${prefix} is missing required "input" field.`,
-        location,
-        suggestion: 'Add an "input" field to the example entry.',
+        message: `${prefix} is ${kindOf(example)}, but it must be an object with "input" and "output".`,
+        location: locationOf(block, [...path, exampleName]),
+        suggestion: 'Write it as { input: "..." output: "..." }.',
       });
+      continue;
     }
 
-    if (!('output' in exampleObj)) {
+    for (const field of REQUIRED_FIELDS) {
+      const found = fieldProblem(field, example[field]);
+      if (!found) continue;
       report({
-        message: `${prefix} is missing required "output" field.`,
-        location,
-        suggestion: 'Add an "output" field to the example entry.',
+        message: `${prefix} ${found.problem}`,
+        location: locationOf(block, [...path, exampleName, field]),
+        suggestion: found.suggestion,
       });
     }
   }
