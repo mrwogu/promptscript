@@ -250,32 +250,30 @@ function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
 }
 
 /**
- * How many levels the headings of a section go up, so that the section before it does not take
+ * Sets how many levels the headings of each section go up, so that the section before it does not take
  * it in. Only the title of the same file may hold a deeper section.
  */
-function raisedLevels(paragraphs: Paragraph[]): number[] {
+function withRaise(paragraphs: Paragraph[]): (Paragraph & { raise: number })[] {
   let before: { section: SourcedSection; level: number } | undefined;
   let raise = 0;
-  return paragraphs.map(({ section, path }) => {
+  return paragraphs.map((paragraph) => {
+    const { section, path } = paragraph;
     const level = path[0]?.level;
-    if (level === undefined || section === before?.section) return raise;
+    if (level === undefined || section === before?.section) return { ...paragraph, raise };
     const inTitle = before?.section.isTitle && before.section.path === section.path;
     raise = before && !inTitle ? Math.max(level - before.level, 0) : 0;
     before = { section, level: level - raise };
-    return raise;
+    return { ...paragraph, raise };
   });
 }
 
 /** Each heading comes once, above the first paragraph that is left under it. */
 function joinParagraphs(paragraphs: Paragraph[]): string {
-  const raised = raisedLevels(paragraphs);
-  return paragraphs
-    .flatMap(({ path, text }, index) => {
+  return withRaise(paragraphs)
+    .flatMap(({ path, text, raise }, index) => {
       const above = paragraphs[index - 1]?.path ?? [];
       const headings = path.filter((heading, depth) => above[depth] !== heading);
-      return [...headings.map((heading) => heading.line.slice(raised[index]!)), text].filter(
-        Boolean
-      );
+      return [...headings.map((heading) => heading.line.slice(raise)), text].filter(Boolean);
     })
     .join('\n\n');
 }
