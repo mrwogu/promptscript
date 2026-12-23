@@ -2673,26 +2673,51 @@ function frontmatterValueLocations(
 function placeInSkillFile(
   node: ValueNode,
   written: SourceLocation,
-  strings: readonly FrontmatterString[] = []
+  strings: readonly FrontmatterString[] = [],
+  used: Set<FrontmatterString> = new Set()
 ): ValueNode {
   const place = <T extends { value: ValueNode }>(item: T): T => ({
     ...item,
-    value: placeInSkillFile(item.value, written, strings),
+    value: placeInSkillFile(item.value, written, strings, used),
   });
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
   if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
   const value = node.value;
+  // Equal strings are matched in the order in which they are written
+  const equal = strings.filter((string) => string.value.trim() === value.trim());
   // An item of a comma separated list is written inside the string of the list
   const found =
-    strings.find((string) => string.value.trim() === value.trim()) ??
+    equal.find((string) => !used.has(string)) ??
+    equal[0] ??
     strings.find((string) => string.value.includes(value));
+  if (found) used.add(found);
   const part = found?.part ?? {
     text: value,
     loc: found?.loc ?? written,
     reshaped: found?.exact === false,
   };
   return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
+}
+
+function textOf(value: Value): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * The same value, held by the file which its text was read from. A skill which
+ * an import loaded has no statement, so its values are held by SKILL.md.
+ */
+function heldByOwnFile(node: ValueNode): ValueNode {
+  const held = <T extends { value: ValueNode }>(item: T): T => ({
+    ...item,
+    value: heldByOwnFile(item.value),
+  });
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(held) };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(held) };
+  const parts = node.loc[TEXT_PARTS];
+  if (!parts?.[0]) return node;
+  return { ...node, loc: { ...parts[0].loc, [TEXT_PARTS]: parts } };
 }
 
 /**
@@ -2703,7 +2728,8 @@ function withNativeLocations(
   block: Block,
   locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
   rawFrontmatter: ReadonlyMap<string, string>,
-  frontmatterStrings: ReadonlyMap<string, SkillFrontmatterLocations['strings']>
+  frontmatterStrings: ReadonlyMap<string, SkillFrontmatterLocations['strings']>,
+  finish: (skill: ValueNode) => ValueNode = (skill) => skill
 ): BlockBody {
   const body = reconcileBlockBody(
     block.canonicalBody ?? blockContentToBody(block.content),
@@ -2715,7 +2741,7 @@ function withNativeLocations(
     const own = node.fields.find((field) => field.name === 'description')?.value;
     // A description which parameters filled is still the one of SKILL.md
     const description =
-      own && (own.loc[TEXT_PARTS]?.[0] ?? { text: String(valueNodeToValue(own)), loc: own.loc });
+      own && (own.loc[TEXT_PARTS]?.[0] ?? { text: textOf(valueNodeToValue(own)), loc: own.loc });
     const strings = frontmatterStrings.get(name);
     return {
       ...node,
@@ -2742,7 +2768,9 @@ function withNativeLocations(
   return {
     ...body,
     entries: body.entries.map((entry) =>
-      entry.type === 'FieldEntry' ? { ...entry, value: place(entry.name, entry.value) } : entry
+      entry.type === 'FieldEntry'
+        ? { ...entry, value: finish(place(entry.name, entry.value)) }
+        : entry
     ),
   };
 }
@@ -2777,7 +2805,10 @@ export function placeImportedSkills(block: Block): Block {
     locations.set(name, frontmatterValueLocations({}, skill, found, source.path));
     strings.set(name, found.strings);
   }
-  return { ...block, canonicalBody: withNativeLocations(block, locations, new Map(), strings) };
+  return {
+    ...block,
+    canonicalBody: withNativeLocations(block, locations, new Map(), strings, heldByOwnFile),
+  };
 }
 
 /**
