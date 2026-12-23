@@ -9,6 +9,8 @@ describe('trimOutsideCodeFences', () => {
     ['a nested item behind a blank line', '- a\n\n  - b', '- a\n\n  - b'],
     ['the lines of an item', '- a\n  more\n\n  text\n- b', '- a\n  more\n\n  text\n- b'],
     ['code in an item', '- a\n  ```\n  x\n    y\n  ```\n- b', '- a\n  ```\n  x\n    y\n  ```\n- b'],
+    ['text in an item behind a tab', '- a\n\n\tmore\n- b', '- a\n\n\tmore\n- b'],
+    ['tabs in code in an item', '- a\n  ```\n  \tx\n  ```', '- a\n  ```\n  \tx\n  ```'],
     ['a list with tabs', '- a\n\t- b', '- a\n\t- b'],
   ])('keeps %s', (_name, text, expected) => {
     expect(trimOutsideCodeFences(text)).toBe(expected);
@@ -19,6 +21,9 @@ describe('trimOutsideCodeFences', () => {
     ['a list that is indented as a whole', 'Text\n    - a\n      - b', 'Text\n- a\n  - b'],
     ['a list with two sources', '    - a\n      - b\n- c\n  - d', '- a\n  - b\n- c\n  - d'],
     ['a nested item that is too deep', '- a\n        - b\n          - c', '- a\n  - b\n    - c'],
+    ['a list that is indented with a tab', '\t- a\n\t\t- b\n\n\t\t  c', '- a\n    - b\n\n      c'],
+    ['a list with tabs behind spaces', '  - a\n  \t- b', '- a\n  - b'],
+    ['a code block with tabs', 'a\n\t```\n\t\tx\n\t```', 'a\n```\n\tx\n```'],
     ['text behind a list', '    - a\n\n    text\n\n  more', '- a\n\ntext\n\nmore'],
     [
       'text behind code in a list',

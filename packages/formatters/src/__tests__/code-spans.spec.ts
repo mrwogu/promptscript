@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { escapeOutsideCode, escapeOutsideCodeSpans } from '../code-spans.js';
+import {
+  escapeOutsideCode,
+  escapeOutsideCodeSpans,
+  escapePairsOutsideCodeSpans,
+} from '../code-spans.js';
 
 describe('escapeOutsideCodeSpans', () => {
   it.each([
@@ -27,8 +31,61 @@ describe('escapeOutsideCode', () => {
     ['a backtick in a heading', '# a ` b\n__c__ ` d', '# a ` b\n\\_\\_c\\_\\_ ` d'],
     ['a backtick before a heading', 'a ` b\n# __c__ ` d', 'a ` b\n# \\_\\_c\\_\\_ ` d'],
     ['a backtick before a quote', 'a ` b\n> __c__ ` d', 'a ` b\n> \\_\\_c\\_\\_ ` d'],
-    ['a backtick in a table row', '| a ` |\n| __c__ ` |', '| a ` |\n| \\_\\_c\\_\\_ ` |'],
+    [
+      'a backtick in a table row',
+      '| a ` |\n|--|\n| __c__ ` |',
+      '| a ` |\n|--|\n| \\_\\_c\\_\\_ ` |',
+    ],
+    ['lines with pipes that are no table', '| a ` |\n| __c__ ` |', '| a ` |\n| __c__ ` |'],
     ['a backtick before a rule', 'a ` b\n---\n__c__ ` d', 'a ` b\n---\n\\_\\_c\\_\\_ ` d'],
+    ['a lone backtick in a quote', '> quote ` lone\n>\n> `__q__`', '> quote ` lone\n>\n> `__q__`'],
+    ['a lone backtick in a quoted list', '> - a ` b\n> - `__c__`', '> - a ` b\n> - `__c__`'],
+    ['a lone backtick before a quoted heading', '> `q\n> # h\n> `__a__`', '> `q\n> # h\n> `__a__`'],
+    [
+      'a code block in a quote',
+      '> ```\n> __a__\n>\n> __b__\n> ```\n> __c__',
+      '> ```\n> __a__\n>\n> __b__\n> ```\n> \\_\\_c\\_\\_',
+    ],
+    [
+      'a quote in a quote',
+      '> a ` b\n> > `__c__`\n> __d__',
+      '> a ` b\n> > `__c__`\n> \\_\\_d\\_\\_',
+    ],
+    ['a span that ends on an unquoted line', '> Call `a\n__b__`', '> Call `a\n__b__`'],
+    ['text behind a quote', '> a ` b\n\n`__c__`', '> a ` b\n\n`__c__`'],
+    [
+      'a table without outer pipes',
+      'a | b\n--|--\nx ` | `__y__`\nz | `__w__`',
+      'a | b\n--|--\nx ` | `__y__`\nz | `__w__`',
+    ],
+    [
+      'text before and behind a table',
+      't ` u\na | `__b__`\n:-|-:\n__c__ | d\n\n`__e__`',
+      't ` u\na | `__b__`\n:-|-:\n\\_\\_c\\_\\_ | d\n\n`__e__`',
+    ],
+    [
+      'a table with outer pipes',
+      '| a ` | `__b__` |\n|---|---|\n| `__c__` | __d__ |',
+      '| a ` | `__b__` |\n|---|---|\n| `__c__` | \\_\\_d\\_\\_ |',
+    ],
+    ['an escaped pipe in a cell', '| `a \\| __b__` |', '| `a \\| __b__` |'],
+    ['a rule', 'a\n\n___\n\nb', 'a\n\n___\n\nb'],
+    [
+      'indented code in a list item',
+      '- a\n\n      icode __x__\n\n      __y__\n- __z__',
+      '- a\n\n      icode __x__\n\n      __y__\n- \\_\\_z\\_\\_',
+    ],
+    ['indented code with a tab', '- a\n\n		__x__', '- a\n\n		__x__'],
+    [
+      'indented code outside a list',
+      'a\n\n    __x__\n\nb __y__',
+      'a\n\n    __x__\n\nb \\_\\_y\\_\\_',
+    ],
+    [
+      'indented text that is not code',
+      'a\n    __x__\n- b\n      __y__',
+      'a\n    \\_\\_x\\_\\_\n- b\n      \\_\\_y\\_\\_',
+    ],
     [
       'a backtick around a code block',
       'a ` b\n```\n__x__\n```\n__c__ ` d',
@@ -36,5 +93,35 @@ describe('escapeOutsideCode', () => {
     ],
   ])('reads %s', (_name, text, expected) => {
     expect(escapeOutsideCode(text)).toBe(expected);
+  });
+});
+
+describe('escapePairsOutsideCodeSpans', () => {
+  it.each([
+    [
+      'a name with an underscore inside',
+      'last __init_subclass__',
+      'last \\_\\_init_subclass\\_\\_',
+    ],
+    [
+      'two names',
+      '__init_subclass__ and __init__',
+      '\\_\\_init_subclass\\_\\_ and \\_\\_init\\_\\_',
+    ],
+    ['a lone `__`', '__dirname and src/*', '__dirname and src/\\*'],
+    ['a lone `__` on each line', '__dirname\n__filename', '__dirname\n__filename'],
+    ['three runs', '__a_b__c__', '\\_\\_a_b\\_\\_c\\_\\_'],
+    ['text between two runs', '__bold text__', '\\_\\_bold text\\_\\_'],
+    ['names next to punctuation', '(__a_b__), "__c__".', '(\\_\\_a_b\\_\\_), "\\_\\_c\\_\\_".'],
+    [
+      'text that is escaped already',
+      '\\_\\_init_subclass\\_\\_ src/\\*',
+      '\\_\\_init_subclass\\_\\_ src/\\*',
+    ],
+    ['a run of three', '___a___', '\\_\\_\\_a\\_\\_\\_'],
+    ['an escaped underscore before a run', '\\__a_b__', '\\__a_b__'],
+    ['code', '`__a_b__` __c_d__', '`__a_b__` \\_\\_c_d\\_\\_'],
+  ])('reads %s', (_name, text, expected) => {
+    expect(escapePairsOutsideCodeSpans(text)).toBe(expected);
   });
 });

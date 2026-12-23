@@ -29,12 +29,12 @@ import {
   escapeOutsideCode,
   escapeOutsideCodeSpans,
   escapePairsOutsideCodeSpans,
-  mapParagraphs,
 } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList } from './list-item.js';
 import { nodeText } from './node-text.js';
+import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
@@ -855,7 +855,7 @@ export abstract class BaseFormatter implements Formatter {
     const sourceLines = content.split('\n');
     const minIndent = this.commonIndent(sourceLines);
     if (this.verbatimMarkdown) return this.stripIndent(sourceLines, minIndent);
-    const lines = mapParagraphs(sourceLines, escapePairsOutsideCodeSpans);
+    const lines = mapParagraphs(sourceLines, escapePairsOutsideCodeSpans, minIndent);
 
     // Process lines
     const result: string[] = [];
@@ -963,7 +963,8 @@ export abstract class BaseFormatter implements Formatter {
     const clean = createIndentCleaner();
     let wasInList = false;
 
-    for (const source of mapParagraphs(sourceLines, escapeOutsideCodeSpans)) {
+    // Indented text outside a list loses its indentation, so it is not code
+    for (const source of mapParagraphs(sourceLines, escapeOutsideCodeSpans, Infinity)) {
       const { kind, text, inList } = clean(source);
       // A list after text and a code block outside a list need a blank line
       const startsList = kind !== 'code' && !wasInList && isListLine(text);

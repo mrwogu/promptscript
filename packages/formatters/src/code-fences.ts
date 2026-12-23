@@ -11,6 +11,12 @@ export function isListLine(line: string): boolean {
   return LIST_MARKERS.test(line.trimStart());
 }
 
+/** What a line is, and the column where the text of its list item starts. */
+export interface TrackedLine {
+  kind: FenceLine;
+  content?: number;
+}
+
 /**
  * Follow fenced code blocks line by line. As in CommonMark, only a fence of the
  * same character, at least as long and with nothing after it, closes a block,
@@ -18,13 +24,19 @@ export function isListLine(line: string): boolean {
  * of the marker or below it, also ends with its item.
  */
 export function createFenceTracker(): (line: string) => FenceLine {
+  const track = createLineTracker();
+  return (line) => track(line).kind;
+}
+
+/** As `createFenceTracker`, with the list item of the line. */
+export function createLineTracker(): (line: string) => TrackedLine {
   let fence = '';
   // Content columns of the list items around the line, the innermost last.
   let items: number[] = [];
-  return (line) => {
+  const kindOf = (line: string): FenceLine => {
     const trimmed = line.trim();
     if (trimmed) {
-      const column = widthOf(line.slice(0, indentOf(line)));
+      const column = indentWidth(line);
       const open = items.filter((item) => item <= column);
       if (open.length < items.length) fence = '';
       items = open;
@@ -49,6 +61,10 @@ export function createFenceTracker(): (line: string) => FenceLine {
     fence = marker;
     return 'open';
   };
+  return (line) => {
+    const kind = kindOf(line);
+    return { kind, content: items.at(-1) };
+  };
 }
 
 /** Width of a text in columns. A tab goes to the next tab stop of four. */
@@ -58,16 +74,36 @@ function widthOf(text: string): number {
   return column;
 }
 
+/** Width of the indentation of a line in columns. */
+export function indentWidth(line: string): number {
+  return widthOf(line.slice(0, indentOf(line)));
+}
+
+/** Remove columns from the indentation of a text line, tabs become spaces. */
+function removeColumns(line: string, count: number): string {
+  if (count === 0) return line;
+  return ' '.repeat(Math.max(0, indentWidth(line) - count)) + line.trimStart();
+}
+
+/** Remove columns from the indentation of a code line. The tabs behind them stay. */
+function removeCodeColumns(line: string, count: number): string {
+  const limit = indentOf(line);
+  let index = 0;
+  while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
+  const rest = index < limit ? count - widthOf(line.slice(0, index)) : 0;
+  return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
+}
+
 /** Number of leading white space characters of a line. */
 export function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }
 
-/** A list item around a line, in leading characters of the source. */
+/** A list item around a line, in columns of the source. */
 interface ListItem {
   marker: number;
   content: number;
-  /** Leading characters that do not belong to the list. */
+  /** Columns that do not belong to the list. */
   excess: number;
 }
 
@@ -93,7 +129,7 @@ export function createIndentCleaner(): (line: string) => TextLine {
   let fenceExcess = 0;
 
   const excessOf = (line: string, kind: FenceLine): number => {
-    const indent = indentOf(line);
+    const indent = indentWidth(line);
     const parents = items.filter((item) => item.content <= indent);
     const parent = parents.at(-1);
     if (isListLine(line)) {
@@ -104,8 +140,8 @@ export function createIndentCleaner(): (line: string) => TextLine {
         const isTooDeep = indent - parent.content >= 4;
         excess = isTooDeep ? indent - parent.content + parent.excess : parent.excess;
       }
-      const marker = /^\s*\S+\s+/.exec(line)?.[0].length ?? indent;
-      items = [...parents, { marker: indent, content: marker, excess }];
+      const content = widthOf(/^\s*\S+\s+/.exec(line)?.[0] ?? '');
+      items = [...parents, { marker: indent, content, excess }];
       return excess;
     }
     // Without a blank line, text that is not indented still belongs to the item.
@@ -119,14 +155,14 @@ export function createIndentCleaner(): (line: string) => TextLine {
     if (kind === 'code' || kind === 'close') {
       // Only a paragraph goes on without a blank line, a code block does not.
       afterBlank = true;
-      const text = line.slice(Math.min(indentOf(line), fenceExcess)).trimEnd();
+      const text = removeCodeColumns(line, fenceExcess).trimEnd();
       return { kind, text, inList: items.length > 0 };
     }
     const isBlank = !line.trim();
     const excess = isBlank ? 0 : excessOf(line, kind);
     if (kind === 'open') fenceExcess = excess;
     afterBlank = isBlank;
-    return { kind, text: line.slice(excess).trimEnd(), inList: items.length > 0 };
+    return { kind, text: removeColumns(line, excess).trimEnd(), inList: items.length > 0 };
   };
 }
 

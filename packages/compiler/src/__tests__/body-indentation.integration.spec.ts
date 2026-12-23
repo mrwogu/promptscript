@@ -133,3 +133,22 @@ describe('a body from a file', () => {
     }
   );
 });
+
+describe('a name with an underscore inside', () => {
+  // The other bodies are prompts or files that a target prints as written.
+  it.each([
+    ['claude', ['SKILL', 'AGENT', 'GUARD']],
+    ['cursor', ['GUARD']],
+    ['github', ['SKILL', 'AGENT', 'COMMAND', 'GUARD']],
+    ['antigravity', ['COMMAND', 'GUARD']],
+  ])('%s escapes it in %j', async (name, labels) => {
+    const output = await compile(name, SOURCE.replaceAll('code()', '__init_subclass__ __init__'));
+
+    for (const label of labels) {
+      expect(output).toContain(
+        String.raw`${label}:
+    \_\_init_subclass\_\_ \_\_init\_\_`
+      );
+    }
+  });
+});
