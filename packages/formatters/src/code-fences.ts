@@ -31,6 +31,8 @@ export function createFenceTracker(): (line: string) => FenceLine {
 /** As `createFenceTracker`, with the list item of the line. */
 export function createLineTracker(): (line: string) => TrackedLine {
   let fence = '';
+  // As in CommonMark, a closer is at most three columns deeper than its opener
+  let closerLimit = 0;
   // Content columns of the list items around the line, the innermost last.
   let items: number[] = [];
   const kindOf = (line: string): FenceLine => {
@@ -43,7 +45,8 @@ export function createLineTracker(): (line: string) => TrackedLine {
     }
     if (fence) {
       const marker = MARKER.exec(trimmed)?.[1];
-      if (marker?.startsWith(fence) && marker === trimmed) {
+      const isCloser = widthOf(line.slice(0, indentOf(line))) <= closerLimit;
+      if (isCloser && marker?.startsWith(fence) && marker === trimmed) {
         fence = '';
         return 'close';
       }
@@ -59,6 +62,7 @@ export function createLineTracker(): (line: string) => TrackedLine {
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
     fence = marker;
+    closerLimit = Math.max(widthOf(line.slice(0, indentOf(line))), items.at(-1) ?? 0) + 3;
     return 'open';
   };
   return (line) => {
@@ -200,6 +204,6 @@ export function trimText(text: string): string {
   const track = createFenceTracker();
   if (indent === 0 || track(lines[0] ?? '') !== 'open') return text.trim();
   const close = lines.findIndex((line, index) => index > 0 && track(line) === 'close');
-  const block = lines.slice(0, close + 1).map((line) => stripFenceIndent(line, indent));
+  const block = lines.slice(0, close + 1).map((line) => removeCodeColumns(line, indent));
   return [...block, ...lines.slice(close + 1)].join('\n').trim();
 }
