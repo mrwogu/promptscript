@@ -3,15 +3,17 @@ import type { ServerConfig } from '../types.js';
 import { readProjectConfig } from '../source-dirs.js';
 import { holdsCredential } from '../credentials.js';
 
+/** The keys of the project config which the playground reads. */
+const PLAYGROUND_KEYS = new Set(['targets', 'formatting']);
+
 /**
- * Registry settings hold URLs and tokens, and the playground does not read
- * them, so they are not sent. Neither is another key that holds a credential.
+ * The config can hold credentials under any key, also through a YAML alias, so only
+ * what the playground reads is sent, and only without a credential.
  */
-function withoutCredentials(project: object): object {
+function playgroundSettings(project: object): object {
   return Object.fromEntries(
     Object.entries(project).filter(
-      ([key, value]) =>
-        key !== 'registry' && key !== 'registries' && !holdsCredential({ [key]: value })
+      ([key, value]) => PLAYGROUND_KEYS.has(key) && !holdsCredential(value)
     )
   );
 }
@@ -23,6 +25,6 @@ export function registerConfigRoute(
 ): void {
   app.get('/api/config', async () => {
     const projectConfig = await readProjectConfig(workspace);
-    return { ...config, project: projectConfig && withoutCredentials(projectConfig) };
+    return { ...config, project: projectConfig && playgroundSettings(projectConfig) };
   });
 }

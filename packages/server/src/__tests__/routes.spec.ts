@@ -48,24 +48,34 @@ describe('server routes', () => {
     });
   });
 
-  describe('GET /api/config of a project with credentials', () => {
-    it('leaves out the registry settings and other keys with a credential', async () => {
+  describe('GET /api/config of a project with other keys', () => {
+    it('sends only what the playground reads, also when an alias copies a token', async () => {
       await writeFile(
         join(workspace, 'promptscript.yaml'),
         [
           'targets: [claude]',
-          'registry:',
-          '  git: { url: "http://bot:pwsecret@host.example/r", auth: { token: dummytoken } }',
-          'registries:',
-          '  "@x": bot:pwsecret@gitlab/org/r',
-          'eval: { providers: { a: { baseUrl: "https://bot:pwsecret@h.example/v1" } } }',
-          'auth: { token: dummytoken }',
+          'formatting: { tabWidth: 4 }',
+          'x-auth: &a { type: bearer, token: dummytoken }',
+          'registry: { auth: *a }',
+          'x-token: &t dummytoken',
+          'token: *t',
         ].join('\n')
       );
 
       const res = await app.inject({ method: 'GET', url: '/api/config' });
 
-      expect(res.json().project).toEqual({ targets: ['claude'] });
+      expect(res.json().project).toEqual({ targets: ['claude'], formatting: { tabWidth: 4 } });
+    });
+
+    it('leaves out a key the playground reads when it holds a credential', async () => {
+      await writeFile(
+        join(workspace, 'promptscript.yaml'),
+        'targets: [{ claude: { token: dummytoken } }]\nformatting: { tabWidth: 4 }'
+      );
+
+      const res = await app.inject({ method: 'GET', url: '/api/config' });
+
+      expect(res.json().project).toEqual({ formatting: { tabWidth: 4 } });
     });
   });
 

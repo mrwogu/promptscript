@@ -1,25 +1,42 @@
 import { parse as parseYaml } from 'yaml';
 
-/** `${VAR}` and `${VAR:-default}`, as the CLI expands them in the config. */
-const PLACEHOLDER = /\$\{[A-Za-z_]\w*(?::-([^}\n]*))?\}/g;
+/** The start of `${VAR}` or `${VAR:-default}`. */
+const PLACEHOLDER_START = /\$\{[A-Za-z_]\w*(\}|:-)/g;
 /** Stands for a value of the environment, which is not in the file. */
 const FROM_ENV = '\uE000';
-const URL_USERINFO = /(ssh)?:\/\/([^/?#\s]*)@/gi;
+/** The userinfo of a URL and, read ahead, the first segment of its path. */
+const URL_USERINFO = /:\/\/([^/?#\s]*)@(?=[^/?#\s]*(?:\/([^/?#\s"'`]*))?)/g;
 /** A URL without a scheme: `user:password@host/` or `token@host/org/repo`. */
 const BARE_USERINFO = /(?:^|\s)([^\s/?#]*)@([^\s/?#@]+)\/(\S*)/g;
 const TOKEN_KEY = /(?<![\w-])token["']?\s*:/;
 const COMMENT = /(?:^|\s)#(.*)$/gm;
-/** `token:` followed by one word, so that a sentence such as "Token: see the docs" does not count. */
-const COMMENTED_TOKEN =
-  /(?<![\w-])token["']?[ \t]*:[ \t]*["']?([^\s"',{}[\]<>|#]+)["']?[ \t]*(?:[,}#].*)?$/;
+const COMMENTED_TOKEN = /(?<![\w-])token["']?[ \t]*:[ \t]*["']?([^\s"',{}[\]<>|#]+)/g;
 
 export const CREDENTIAL_ERROR =
   'This config file holds, or may hold, a token or a password as plain text, so prs serve ' +
   'does not read or change it. Name the token variable in tokenEnvVar and remove the user ' +
   'name and password from URLs.';
 
+// The CLI expands an expression within one line. The closing brace is searched once, as a
+// regular expression for the whole expression takes quadratic time on `${A:-${A:-`.
+function expandLine(line: string): string {
+  const start = new RegExp(PLACEHOLDER_START);
+  let result = '';
+  let cursor = 0;
+  for (let match = start.exec(line); match; match = start.exec(line)) {
+    const hasDefault = match[1] === ':-';
+    const end = hasDefault ? line.indexOf('}', start.lastIndex) + 1 : start.lastIndex;
+    if (end === 0) break;
+    const value = hasDefault ? line.slice(start.lastIndex, end - 1) : FROM_ENV;
+    result += line.slice(cursor, match.index) + value;
+    cursor = end;
+    start.lastIndex = end;
+  }
+  return result + line.slice(cursor);
+}
+
 function expandPlaceholders(text: string): string {
-  return text.replaceAll(PLACEHOLDER, (_match, fallback?: string) => fallback ?? FROM_ENV);
+  return text.split('\n').map(expandLine).join('\n');
 }
 
 function isLiteral(secret: string): boolean {
@@ -27,11 +44,17 @@ function isLiteral(secret: string): boolean {
 }
 
 function schemeUrlHoldsCredential(text: string): boolean {
-  return Array.from(text.matchAll(URL_USERINFO)).some(([, ssh, userinfo = '']) => {
+  return Array.from(text.matchAll(URL_USERINFO)).some((match) => {
+    const [, userinfo = '', firstSegment] = match;
     const [user = '', ...rest] = userinfo.split(':');
     const password = rest.join(':');
+    if (password) return isLiteral(password);
     // An SSH user name is no secret. Elsewhere a user name alone can be a token.
-    return isLiteral(ssh ? password : password || user);
+    const isSsh = text.slice(Math.max(match.index - 3, 0), match.index).toLowerCase() === 'ssh';
+    // Azure DevOps puts the organization in front of the host: `https://org@dev.azure.com/org/`.
+    // Such a user name is in the path too, so it is no secret.
+    const isInPath = rest.length === 0 && user === firstSegment;
+    return !isSsh && !isInPath && isLiteral(user);
   });
 }
 
@@ -41,7 +64,9 @@ function bareUrlHoldsCredential(text: string): boolean {
       const colon = userinfo.indexOf(':');
       if (colon >= 0) return isLiteral(userinfo.slice(colon + 1));
       // `git@host:org/repo` is an SSH address, not a token.
-      return userinfo !== 'git' && !/:\D/.test(host) && path.includes('/') && isLiteral(userinfo);
+      if (userinfo === 'git' || /:\D/.test(host)) return false;
+      const [first, ...others] = path.split('/');
+      return others.length > 0 && userinfo !== first && isLiteral(userinfo);
     }
   );
 }
@@ -51,15 +76,13 @@ function textHoldsUrlCredential(text: string): boolean {
   return schemeUrlHoldsCredential(expanded) || bareUrlHoldsCredential(expanded);
 }
 
-function isLiteralToken(auth: unknown): boolean {
-  if (typeof auth !== 'object' || auth === null || !('token' in auth)) return false;
-  const { token } = auth;
+function isLiteralToken(token: unknown): boolean {
   if (typeof token === 'string') return isLiteral(expandPlaceholders(token));
-  return token !== null && token !== undefined;
+  return typeof token === 'number' || typeof token === 'boolean';
 }
 
 /**
- * Whether a parsed config value holds a token in an `auth` map or a credential
+ * Whether a parsed config value holds a literal under a `token` key or a credential
  * in a URL. Every key is walked, so a new config key is covered too.
  */
 export function holdsCredential(value: unknown, seen = new Set<object>()): boolean {
@@ -69,18 +92,30 @@ export function holdsCredential(value: unknown, seen = new Set<object>()): boole
   seen.add(value);
   return Object.entries(value).some(
     ([key, entry]) =>
-      (key === 'auth' && isLiteralToken(entry)) ||
+      (key === 'token' && isLiteralToken(entry)) ||
       textHoldsUrlCredential(key) ||
       holdsCredential(entry, seen)
   );
 }
 
+// The value ends the comment or an item of a flow map, so that "Token: see the docs" does not count.
+function endsValue(rest: string): boolean {
+  const next = (rest.startsWith('"') || rest.startsWith("'") ? rest.slice(1) : rest).trimStart();
+  return next === '' || ',}#'.includes(next.charAt(0));
+}
+
+function commentHoldsToken(comment: string): boolean {
+  return Array.from(comment.matchAll(COMMENTED_TOKEN)).some((match) => {
+    const [found, token = ''] = match;
+    // `null`, `~`, `...` and `***` are no tokens.
+    if (token === 'null' || !/[a-z\d]/i.test(token) || !isLiteral(token)) return false;
+    return endsValue(comment.slice(match.index + found.length));
+  });
+}
+
 function commentHoldsCredential(comment: string): boolean {
   const expanded = expandPlaceholders(comment);
-  const token = COMMENTED_TOKEN.exec(expanded)?.[1] ?? '';
-  // `null`, `~`, `...` and `***` are no tokens.
-  if (token !== 'null' && /[a-z\d]/i.test(token) && isLiteral(token)) return true;
-  return textHoldsUrlCredential(expanded.replaceAll(/["'`]/g, ' '));
+  return commentHoldsToken(expanded) || textHoldsUrlCredential(expanded.replaceAll(/["'`]/g, ' '));
 }
 
 /**

@@ -34,6 +34,11 @@ describe('configTextHoldsCredential', () => {
       'a commented-out token after CRLF :: # token: dummy\r\na: 1',
       'a commented-out URL :: # url: "https://u:dummy@h.example/r"\na: 1',
       "a commented-out URL without a scheme :: # '@x': bot:dummy@gitlab/org/r",
+      'a token beside a URL :: registry: { url: https://h.example, token: dummy }',
+      'a merged token :: a: &a { token: dummy }\nregistry: { auth: { <<: *a } }',
+      'a token in a list :: a: [{ b: { token: dummy } }]',
+      'a token at Azure DevOps :: a: https://dummy@dev.azure.com/org/p/_git/r',
+      'a password at Azure DevOps :: a: https://org:dummy@dev.azure.com/org/p/_git/r',
     ])
   )('finds %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(true);
@@ -60,21 +65,48 @@ describe('configTextHoldsCredential', () => {
       'a commented empty or stand-in token :: # token:\n# token: ""\n# token: <token>\n# token: ***',
       'commented addresses :: # git@github.com:org/r.git\n# https://h.example/r a@h.example',
       'a number sign inside a value :: a: https://h.example/r#token',
+      'an Azure DevOps clone URL :: a: https://org@dev.azure.com/org/p/_git/r',
+      'an Azure DevOps URL in a comment :: # url: https://org@dev.azure.com/org/p/_git/r',
+      'an Azure DevOps URL without a scheme :: a: org@dev.azure.com/org/p/_git/r',
+      'a map under a token key :: token: { env: VAR }',
     ])
   )('accepts %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(false);
   });
 });
 
+const MEGABYTE = 1_048_576;
+
+function fill(part: string): string {
+  return part.repeat(Math.ceil(MEGABYTE / part.length));
+}
+
+describe('configTextHoldsCredential on hostile input', () => {
+  // One row per regular expression and way to make it backtrack. Quadratic time takes minutes.
+  it.each([
+    ['a long word', fill('a')],
+    ['URLs without a userinfo', fill('://')],
+    ['a long userinfo', `https://${fill('a@')}`],
+    ['a long host after a userinfo', `https://u@${fill('a')}`],
+    ['open placeholders', fill('${A:-')],
+    ['a long placeholder name', `\${${fill('a')}`],
+    ['many at signs', fill('a@')],
+    ['a long bare host', `a@${fill('a')}`],
+    ['spaces after a token key', `token${fill(' ')}[`],
+    ['many number signs', fill(' #')],
+    ['repeated commented tokens', `# ${fill('token:')} z`],
+    ['spaces after a commented token key', `# token:${fill(' ')}z z`],
+    ['spaces after a commented token', `# token: a${fill(' ')}z`],
+  ])(
+    'answers %s in linear time',
+    (_name, text) => {
+      expect(() => configTextHoldsCredential(text)).not.toThrow();
+    },
+    20_000
+  );
+});
+
 describe('holdsCredential', () => {
-  it('answers a long hostile string in linear time', () => {
-    const hostile = 'a'.repeat(500_000);
-
-    const found = holdsCredential(`${hostile}://${hostile}`);
-
-    expect(found).toBe(false);
-  });
-
   it('reads placeholders in values that were parsed without expansion', () => {
     expect(holdsCredential({ auth: { token: '${TOKEN}' } })).toBe(false);
   });
