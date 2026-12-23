@@ -59,3 +59,32 @@ describe('indented code in knowledge text', () => {
     expect(output).toMatch(/Run:\n\n( *) {4}if a\n\1 {6}go\n/);
   });
 });
+
+describe.each(['## Development Commands', '## Post-Work Verification'])('%s', (header) => {
+  const block = '````markdown\n## Inner\n```bash\nls\n```\n````';
+
+  it.each(TARGET_CASES)(
+    '$name $version does not end the section inside a fence',
+    ({ name, version }) => {
+      const knowledge = `${header}\n\n${block}\n\n## Notes\n\nNOTES_MARKER`;
+      const output = unindented(renderTarget(name, program({ identity, knowledge }), { version }));
+
+      const outsideBlocks = output.split(block).join('');
+      expect(output).toContain('NOTES_MARKER');
+      expect(outsideBlocks).not.toContain('````');
+      expect(outsideBlocks).not.toContain('## Inner');
+    }
+  );
+
+  it.each(TARGET_CASES)(
+    '$name $version keeps a block which only names the header',
+    ({ name, version }) => {
+      const example = `\`\`\`\`markdown\n${header}\n\n\`\`\`\nls\n\`\`\`\n\`\`\`\``;
+      const knowledge = `## Guide\n\n${example}\n\nKEPT_MARKER`;
+      const output = unindented(renderTarget(name, program({ identity, knowledge }), { version }));
+
+      expect(output).toMatch(/````markdown\n#+ [^\n]+\n\n```\nls\n```\n````/);
+      expect(output).toContain('KEPT_MARKER');
+    }
+  );
+});

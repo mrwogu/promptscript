@@ -774,20 +774,34 @@ export abstract class BaseFormatter implements Formatter {
 
     let remaining = this.extractText(knowledge.content);
     for (const header of ['## Development Commands', '## Post-Work Verification']) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      // The section ends at the next ## header, or with the text
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      const nextSection = afterHeader === -1 ? -1 : remaining.indexOf('\n## ', afterHeader);
-      remaining =
-        nextSection === -1
-          ? remaining.substring(0, headerIndex).trimEnd()
-          : remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
+      remaining = this.withoutSection(remaining, header);
     }
 
     remaining = remaining.trim();
     return remaining ? this.stripAllIndent(remaining) : null;
+  }
+
+  /**
+   * The text without the section of `header`, which ends at the next `## `
+   * header or with the text. A header inside a code block is code.
+   */
+  private withoutSection(text: string, header: string): string {
+    const track = createFenceTracker();
+    let start: number | undefined;
+    let offset = 0;
+
+    for (const line of text.split('\n')) {
+      const isText = track(line) === 'text';
+      if (start === undefined) {
+        const column = isText ? line.indexOf(header) : -1;
+        if (column !== -1) start = offset + column;
+      } else if (isText && line.startsWith('## ')) {
+        return text.substring(0, start) + text.substring(offset);
+      }
+      offset += line.length + 1;
+    }
+
+    return start === undefined ? text : text.substring(0, start).trimEnd();
   }
 
   /**
