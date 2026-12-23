@@ -403,3 +403,9 @@ describe('PS033: small values', () => {
     expect(messagesFor({ tools: ['Bash(a:*,\n b:*)'] })).toEqual([]);
   });
 });
+
+describe('PS033: list items that do not name one tool', () => {
+  it.each(['\n,\n', '{{x}}\n-', 'Read, Write', '-', ','])('rejects %j', (item) => {
+    expect(validate({ reviewer: { tools: [item] } })).toHaveLength(1);
+  });
+});

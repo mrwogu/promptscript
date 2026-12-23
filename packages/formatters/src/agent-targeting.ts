@@ -57,6 +57,11 @@ function toolMapFor(target: string): Readonly<Record<string, string>> | undefine
   return undefined;
 }
 
+/** The name in the map. A name such as `constructor` is not in it. */
+function renameTool(map: Readonly<Record<string, string>>, tool: string): string {
+  return Object.hasOwn(map, tool) ? map[tool]! : tool;
+}
+
 /**
  * Rename tool names written for the other tool (Factory or Claude Code) to
  * the names the target knows. Other names and other targets stay as written.
@@ -65,17 +70,14 @@ function toolMapFor(target: string): Readonly<Record<string, string>> | undefine
 export function mapAgentToolNames(tools: readonly string[], target: string): string[] {
   const map = toolMapFor(target);
   if (!map) return [...tools];
-  const mapped = tools.map((tool) => map[tool] ?? tool);
+  const mapped = tools.map((tool) => renameTool(map, tool));
   return [...new Set(mapped)];
 }
 
-/** A list item written over several lines is one line when it names one tool. */
+/** A list item that names one tool is that name, on one line and without a marker. */
 function toolItem(item: Value): Value {
-  const name = textField(item);
-  if (name === undefined) return item;
-  if (!/[\r\n]/.test(name)) return name;
-  const tools = splitToolList(name);
-  return tools.length === 1 ? tools[0]! : name;
+  const tools = splitToolList(textField(item) ?? '');
+  return tools.length === 1 ? tools[0]! : item;
 }
 
 function mapToolValue(value: Value, target: string): Value {
@@ -83,13 +85,17 @@ function mapToolValue(value: Value, target: string): Value {
   if (Array.isArray(value)) {
     const items = value.map(toolItem);
     if (!map) return items;
-    return [...new Set(items.map((item) => (typeof item === 'string' && map[item]) || item))];
+    return [
+      ...new Set(items.map((item) => (typeof item === 'string' ? renameTool(map, item) : item))),
+    ];
   }
   const text = textField(value);
   if (!map || text === undefined) return value;
   const tools = splitToolList(text);
-  // A string stays as written unless a tool in it is renamed.
-  return tools.some((tool) => map[tool]) ? mapAgentToolNames(tools, target) : value;
+  const mapped = mapAgentToolNames(tools, target);
+  // A string stays as written unless a tool in it is renamed or dropped.
+  const isSame = mapped.length === tools.length && mapped.every((tool, i) => tool === tools[i]);
+  return isSame ? value : mapped;
 }
 
 /**

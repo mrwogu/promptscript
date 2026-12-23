@@ -321,3 +321,23 @@ describe('a list item over two lines inside parentheses', () => {
     });
   });
 });
+
+describe('tool names that an object has', () => {
+  const names = ['constructor', 'toString', '__proto__'];
+
+  it.each([...claude, ['factory', () => new FactoryFormatter()] as const])(
+    'are kept for %s',
+    (_, formatter) => {
+      for (const name of names) {
+        expect(frontmatter(formatter(), { tools: [name] })).toMatchObject({ tools: [name] });
+        expect(agentFile(formatter(), agent({ tools: name }))).toContain(name);
+      }
+    }
+  );
+
+  it('are kept for github', () => {
+    expect(frontmatter(new GitHubFormatter(), { tools: names })).toMatchObject({
+      tools: ['constructor', 'tostring', '__proto__'],
+    });
+  });
+});

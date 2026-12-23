@@ -43,8 +43,8 @@ function isName(name: string | undefined): name is string {
 
 /** One item of a list names one tool. */
 function isListItem(item: Value): boolean {
-  const name = textField(item);
-  return isName(name) && !(/[\r\n]/.test(name) && splitToolList(name).length > 1);
+  const names = splitToolList(textField(item) ?? '');
+  return names.length === 1 && isName(names[0]);
 }
 
 /**

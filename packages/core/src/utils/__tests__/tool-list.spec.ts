@@ -40,3 +40,26 @@ describe('splitToolList with parentheses over lines', () => {
     expect(splitToolList(value)).toEqual(items);
   });
 });
+
+describe('splitToolList markers', () => {
+  it.each([
+    ["Bash(printf '%s'\n- foo)", ["Bash(printf '%s' - foo)"]],
+    ['Read,\n  - Write\n- - x', ['Read', 'Write', 'x']],
+    ['Read, - Write,-\n-flag', ['Read', 'Write', '-flag']],
+    ['Bash(a \t\nb)', ['Bash(a b)']],
+  ])('splits %j', (value, items) => {
+    expect(splitToolList(value)).toEqual(items);
+  });
+
+  it('reads a name it returned as the same name', () => {
+    for (const value of ['-  - B', 'a,- - b', '(\n- x)', ') - (\n- y', '-,a,-']) {
+      for (const item of splitToolList(value)) expect(splitToolList(item)).toEqual([item]);
+    }
+  });
+
+  it('reads a long pattern over many lines', () => {
+    const items = splitToolList(`Bash(${'a\n'.repeat(50000)})`);
+
+    expect(items).toHaveLength(1);
+  }, 5000);
+});

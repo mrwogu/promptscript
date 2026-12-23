@@ -1,6 +1,6 @@
 /**
  * Split a tool list written as one string. Items are separated by commas or
- * line breaks, and a line may start with a `- ` list marker. Commas inside
+ * line breaks, and an item may start with `- ` list markers. Commas inside
  * parentheses stay, so `Bash(git add:*, git commit:*)` is one tool, and a line
  * break inside parentheses that are closed becomes a space. Items are trimmed
  * and empty items are dropped.
@@ -8,36 +8,48 @@
  * @internal
  */
 export function splitToolList(value: string): string[] {
-  const text = value.replaceAll(/^[ \t]*-(?:[ \t]+|$)/gm, '');
-  const closed = closedParentheses(text);
+  const closed = closedParentheses(value);
   const items: string[] = [];
   const open: number[] = [];
-  let current = '';
+  /** How many of the open parentheses are closed later. */
+  let closing = 0;
+  let current: string[] = [];
+  let isItemStart = true;
   let isJoining = false;
   const endItem = (): void => {
-    items.push(current.trim());
-    current = '';
+    items.push(current.join('').trim());
+    current = [];
+    isItemStart = true;
   };
   const breakLine = (): void => {
-    if (open.some((at) => closed.has(at))) {
-      current = `${current.trimEnd()} `;
-      isJoining = true;
-    } else {
+    if (closing === 0) {
       open.length = 0;
       endItem();
+    } else if (!isJoining) {
+      while (current.at(-1)?.trim() === '') current.pop();
+      current.push(' ');
+      isJoining = true;
     }
   };
   const addChar = (char: string, index: number): void => {
     isJoining = false;
-    if (char === '(') open.push(index);
-    if (char === ')') open.pop();
+    if (char === '(') {
+      open.push(index);
+      if (closed.has(index)) closing++;
+    }
+    if (char === ')' && closed.has(open.pop() ?? -1)) closing--;
     if (char === ',' && open.length === 0) endItem();
-    else current += char;
+    else current.push(char);
   };
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index]!;
+  const isMarker = (index: number): boolean =>
+    isItemStart && value[index] === '-' && /^(?:[\s,]|$)/.test(value.charAt(index + 1));
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index]!;
     if (char === '\n' || char === '\r') breakLine();
-    else if (!isJoining || char.trim()) addChar(char, index);
+    else if (!isMarker(index) && (!isJoining || char.trim())) {
+      if (char.trim()) isItemStart = false;
+      addChar(char, index);
+    }
   }
   endItem();
   return items.filter((item) => item.length > 0);

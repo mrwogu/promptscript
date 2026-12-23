@@ -170,6 +170,10 @@ const TOOL_NAME_MAPPING: Record<string, string> = {
   TodoRead: 'todo',
 };
 
+function toCopilotTool(tool: string): string {
+  return Object.hasOwn(TOOL_NAME_MAPPING, tool) ? TOOL_NAME_MAPPING[tool]! : tool.toLowerCase();
+}
+
 /**
  * Formatter for GitHub Copilot instructions.
  *
@@ -623,7 +627,7 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.tools && config.tools.length > 0) {
       // Map tool names and use inline YAML array format
       const mappedTools = config.tools
-        .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase())
+        .map(toCopilotTool)
         .filter((t, i, arr) => arr.indexOf(t) === i); // deduplicate
       const toolsArray = mappedTools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
@@ -905,7 +909,7 @@ export class GitHubFormatter extends BaseFormatter {
    * @see https://docs.github.com/en/copilot/reference/custom-agents-configuration
    */
   private parseToolsArray(value: Value | undefined): string[] | undefined {
-    const mapped = nameList(value).map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase());
+    const mapped = nameList(value).map(toCopilotTool);
 
     // Deduplicate (e.g., Grep and Glob both map to 'search')
     const unique = [...new Set(mapped)];
