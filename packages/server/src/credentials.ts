@@ -4,10 +4,14 @@ import { parse as parseYaml } from 'yaml';
 const PLACEHOLDER = /\$\{[A-Za-z_]\w*(?::-([^}\n]*))?\}/g;
 /** Stands for a value of the environment, which is not in the file. */
 const FROM_ENV = '\uE000';
-const URL_USERINFO = /([a-z][a-z\d+.-]*):\/\/([^/?#\s]*)@/gi;
+const URL_USERINFO = /(ssh)?:\/\/([^/?#\s]*)@/gi;
 /** A URL without a scheme: `user:password@host/` or `token@host/org/repo`. */
 const BARE_USERINFO = /(?:^|\s)([^\s/?#]*)@([^\s/?#@]+)\/(\S*)/g;
 const TOKEN_KEY = /(?<![\w-])token["']?\s*:/;
+const COMMENT = /(?:^|\s)#(.*)$/gm;
+/** `token:` followed by one word, so that a sentence such as "Token: see the docs" does not count. */
+const COMMENTED_TOKEN =
+  /(?<![\w-])token["']?[ \t]*:[ \t]*["']?([^\s"',{}[\]<>|#]+)["']?[ \t]*(?:[,}#].*)?$/;
 
 export const CREDENTIAL_ERROR =
   'This config file holds, or may hold, a token or a password as plain text, so prs serve ' +
@@ -15,31 +19,36 @@ export const CREDENTIAL_ERROR =
   'name and password from URLs.';
 
 function expandPlaceholders(text: string): string {
-  return text.replace(PLACEHOLDER, (_match, fallback?: string) => fallback ?? FROM_ENV);
+  return text.replaceAll(PLACEHOLDER, (_match, fallback?: string) => fallback ?? FROM_ENV);
 }
 
 function isLiteral(secret: string): boolean {
   return secret.replaceAll(FROM_ENV, '') !== '';
 }
 
-function textHoldsUrlCredential(text: string): boolean {
-  const expanded = expandPlaceholders(text);
-  for (const [, scheme = '', userinfo = ''] of expanded.matchAll(URL_USERINFO)) {
+function schemeUrlHoldsCredential(text: string): boolean {
+  return Array.from(text.matchAll(URL_USERINFO)).some(([, ssh, userinfo = '']) => {
     const [user = '', ...rest] = userinfo.split(':');
     const password = rest.join(':');
     // An SSH user name is no secret. Elsewhere a user name alone can be a token.
-    if (isLiteral(/ssh$/i.test(scheme) ? password : password || user)) return true;
-  }
-  for (const [, userinfo = '', host = '', path = ''] of expanded.matchAll(BARE_USERINFO)) {
-    const colon = userinfo.indexOf(':');
-    if (colon >= 0) {
-      if (isLiteral(userinfo.slice(colon + 1))) return true;
+    return isLiteral(ssh ? password : password || user);
+  });
+}
+
+function bareUrlHoldsCredential(text: string): boolean {
+  return Array.from(text.matchAll(BARE_USERINFO)).some(
+    ([, userinfo = '', host = '', path = '']) => {
+      const colon = userinfo.indexOf(':');
+      if (colon >= 0) return isLiteral(userinfo.slice(colon + 1));
       // `git@host:org/repo` is an SSH address, not a token.
-    } else if (userinfo !== 'git' && !/:\D/.test(host) && path.includes('/')) {
-      if (isLiteral(userinfo)) return true;
+      return userinfo !== 'git' && !/:\D/.test(host) && path.includes('/') && isLiteral(userinfo);
     }
-  }
-  return false;
+  );
+}
+
+function textHoldsUrlCredential(text: string): boolean {
+  const expanded = expandPlaceholders(text);
+  return schemeUrlHoldsCredential(expanded) || bareUrlHoldsCredential(expanded);
 }
 
 function isLiteralToken(auth: unknown): boolean {
@@ -66,14 +75,24 @@ export function holdsCredential(value: unknown, seen = new Set<object>()): boole
   );
 }
 
+function commentHoldsCredential(comment: string): boolean {
+  const expanded = expandPlaceholders(comment);
+  const token = COMMENTED_TOKEN.exec(expanded)?.[1] ?? '';
+  // `null`, `~`, `...` and `***` are no tokens.
+  if (token !== 'null' && /[a-z\d]/i.test(token) && isLiteral(token)) return true;
+  return textHoldsUrlCredential(expanded.replaceAll(/["'`]/g, ' '));
+}
+
 /**
- * Whether the text of a config file holds a credential. Text that is not valid
+ * Whether the text of a config file holds a credential, comments included. Text that is not valid
  * YAML counts when it has a `token` key or a URL with a credential.
  */
 export function configTextHoldsCredential(text: string): boolean {
+  const comments = Array.from(text.matchAll(COMMENT), ([, comment = '']) => comment);
+  if (comments.some(commentHoldsCredential)) return true;
   try {
     return holdsCredential(parseYaml(expandPlaceholders(text), { logLevel: 'error' }));
   } catch {
-    return TOKEN_KEY.test(text) || textHoldsUrlCredential(text.replace(/["']/g, ' '));
+    return TOKEN_KEY.test(text) || textHoldsUrlCredential(text.replaceAll(/["']/g, ' '));
   }
 }

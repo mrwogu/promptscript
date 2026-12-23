@@ -22,6 +22,12 @@ describe('configTextHoldsCredential', () => {
     ['broken YAML with a token', 'registry:\n  auth:\n    "token": dummy\n  - x'],
     ['broken YAML with a URL', "url: 'bot:dummy@h.example/o/r'\n\t- ["],
     ['a duplicate key beside a token', 'a: 1\na: 2\nauth: { token: dummy }'],
+    ['a commented-out token', 'registry:\n  auth:\n    # token: dummy\n    tokenEnvVar: T'],
+    ['a token in a trailing comment', 'a: 1 # token: "dummy"'],
+    ['a commented-out flow map', '# auth: { type: bearer, token: dummy }'],
+    ['a commented-out token after CRLF', '# token: dummy\r\na: 1'],
+    ['a commented-out URL', '# url: "https://u:dummy@h.example/r"\na: 1'],
+    ['a commented-out URL without a scheme', "# '@x': bot:dummy@gitlab/org/r"],
   ])('finds %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(true);
   });
@@ -40,12 +46,29 @@ describe('configTextHoldsCredential', () => {
     ['a value that holds itself', 'a: &a [*a]'],
     ['broken YAML without a credential', 'registries: { "@x": github.com/o/r }\n  tokenEnvVar: [a'],
     ['an empty file', ''],
+    ['a sentence with the word token', '# Token: see the docs\n# the token is read from CI'],
+    ['a comment about tokenEnvVar', '# tokenEnvVar: GITHUB_TOKEN\n# GITHUB_TOKEN: set in CI'],
+    ['a commented placeholder token', '# token: ${VAR}\n# token: "${VAR}"'],
+    [
+      'a commented empty or stand-in token',
+      '# token:\n# token: ""\n# token: <token>\n# token: ***',
+    ],
+    ['commented addresses', '# git@github.com:org/r.git\n# https://h.example/r a@h.example'],
+    ['a number sign inside a value', 'a: https://h.example/r#token'],
   ])('accepts %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(false);
   });
 });
 
 describe('holdsCredential', () => {
+  it('answers a long hostile string in linear time', () => {
+    const hostile = 'a'.repeat(500_000);
+
+    const found = holdsCredential(`${hostile}://${hostile}`);
+
+    expect(found).toBe(false);
+  });
+
   it('reads placeholders in values that were parsed without expansion', () => {
     expect(holdsCredential({ auth: { token: '${TOKEN}' } })).toBe(false);
   });

@@ -48,8 +48,8 @@ describe('server routes', () => {
     });
   });
 
-  describe('GET /api/config of a project with registries', () => {
-    it('leaves the registry settings out, which may hold credentials', async () => {
+  describe('GET /api/config of a project with credentials', () => {
+    it('leaves out the registry settings and other keys with a credential', async () => {
       await writeFile(
         join(workspace, 'promptscript.yaml'),
         [
@@ -58,21 +58,6 @@ describe('server routes', () => {
           '  git: { url: "http://bot:pwsecret@host.example/r", auth: { token: dummytoken } }',
           'registries:',
           '  "@x": bot:pwsecret@gitlab/org/r',
-        ].join('\n')
-      );
-
-      const res = await app.inject({ method: 'GET', url: '/api/config' });
-
-      expect(res.json().project).toEqual({ targets: ['claude'] });
-    });
-  });
-
-  describe('GET /api/config of a project with a credential in another key', () => {
-    it('leaves that key out', async () => {
-      await writeFile(
-        join(workspace, 'promptscript.yaml'),
-        [
-          'targets: [claude]',
           'eval: { providers: { a: { baseUrl: "https://bot:pwsecret@h.example/v1" } } }',
           'auth: { token: dummytoken }',
         ].join('\n')

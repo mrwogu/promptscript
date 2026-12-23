@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { readFile, writeFile, unlink, stat, mkdir, lstat, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import fg from 'fast-glob';
@@ -65,24 +65,47 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     return { files };
   });
 
-  // Read file
-  app.get<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
-    const filePath = request.params['*'];
+  // Resolves the path of a file route and answers what every one of them refuses.
+  const withSource = async (
+    reply: FastifyReply,
+    filePath: string,
+    failure: { status: number; error: string },
+    handle: (source: SourcePath) => Promise<unknown>
+  ): Promise<unknown> => {
     try {
       const source = await resolveSourcePath(workspace, filePath);
       if (!source) return reply.status(403).send({ error: 'Forbidden' });
+      return await handle(source);
+    } catch (err) {
+      if (err instanceof PathTraversalError) {
+        return reply.status(403).send({ error: 'Forbidden' });
+      }
+      return reply.status(failure.status).send({ error: failure.error });
+    }
+  };
+
+  const withWritableSource: typeof withSource = async (reply, filePath, failure, handle) => {
+    if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
+    return withSource(reply, filePath, failure, async (source) => {
+      if (await holdsCredentialOnDisk(source)) {
+        return reply.status(403).send({ error: CREDENTIAL_ERROR });
+      }
+      return handle(source);
+    });
+  };
+
+  // Read file
+  app.get<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
+    const filePath = request.params['*'];
+    const failure = { status: 404, error: 'File not found' };
+    return withSource(reply, filePath, failure, async (source) => {
       const content = await readFile(source.path, 'utf-8');
       // The bytes that are checked are the bytes that are sent.
       if (source.isConfig && configTextHoldsCredential(content)) {
         return reply.status(403).send({ error: CREDENTIAL_ERROR });
       }
       return { path: filePath, content };
-    } catch (err) {
-      if (err instanceof PathTraversalError) {
-        return reply.status(403).send({ error: 'Forbidden' });
-      }
-      return reply.status(404).send({ error: 'File not found' });
-    }
+    });
   });
 
   // Write file
@@ -90,22 +113,12 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     '/api/files/*',
     { bodyLimit: MAX_BODY_SIZE },
     async (request, reply) => {
-      if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
       const filePath = request.params['*'];
-      try {
-        const source = await resolveSourcePath(workspace, filePath);
-        if (!source) return reply.status(403).send({ error: 'Forbidden' });
-        if (await holdsCredentialOnDisk(source)) {
-          return reply.status(403).send({ error: CREDENTIAL_ERROR });
-        }
+      const failure = { status: 500, error: 'Write failed' };
+      return withWritableSource(reply, filePath, failure, async (source) => {
         await writeFile(source.path, request.body.content, 'utf-8');
         return { path: filePath, status: 'updated' };
-      } catch (err) {
-        if (err instanceof PathTraversalError) {
-          return reply.status(403).send({ error: 'Forbidden' });
-        }
-        return reply.status(500).send({ error: 'Write failed' });
-      }
+      });
     }
   );
 
@@ -114,14 +127,9 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
     '/api/files/*',
     { bodyLimit: MAX_BODY_SIZE },
     async (request, reply) => {
-      if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
       const filePath = request.params['*'];
-      try {
-        const source = await resolveSourcePath(workspace, filePath);
-        if (!source) return reply.status(403).send({ error: 'Forbidden' });
-        if (await holdsCredentialOnDisk(source)) {
-          return reply.status(403).send({ error: CREDENTIAL_ERROR });
-        }
+      const failure = { status: 500, error: 'Create failed' };
+      return withWritableSource(reply, filePath, failure, async (source) => {
         try {
           await stat(source.path);
           return reply.status(409).send({ error: 'File already exists' });
@@ -131,32 +139,17 @@ export function registerRoutes(app: FastifyInstance, workspace: string, readOnly
         await mkdir(dirname(source.path), { recursive: true });
         await writeFile(source.path, request.body.content, 'utf-8');
         return reply.status(201).send({ path: filePath, status: 'created' });
-      } catch (err) {
-        if (err instanceof PathTraversalError) {
-          return reply.status(403).send({ error: 'Forbidden' });
-        }
-        return reply.status(500).send({ error: 'Create failed' });
-      }
+      });
     }
   );
 
   // Delete file
   app.delete<{ Params: { '*': string } }>('/api/files/*', async (request, reply) => {
-    if (readOnly) return reply.status(403).send({ error: 'Read-only mode' });
     const filePath = request.params['*'];
-    try {
-      const source = await resolveSourcePath(workspace, filePath);
-      if (!source) return reply.status(403).send({ error: 'Forbidden' });
-      if (await holdsCredentialOnDisk(source)) {
-        return reply.status(403).send({ error: CREDENTIAL_ERROR });
-      }
+    const failure = { status: 404, error: 'File not found' };
+    return withWritableSource(reply, filePath, failure, async (source) => {
       await unlink(source.path);
       return { path: filePath, status: 'deleted' };
-    } catch (err) {
-      if (err instanceof PathTraversalError) {
-        return reply.status(403).send({ error: 'Forbidden' });
-      }
-      return reply.status(404).send({ error: 'File not found' });
-    }
+    });
   });
 }
