@@ -249,13 +249,16 @@ function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
   });
 }
 
+/** The title line of each file that has one. */
+type TitleByPath = Map<SourcedSection['path'], string | undefined>;
+
 /**
  * Sets how many levels the headings of each section go up, so that the section before it does not
  * take it in. Only the title of the same file may stand above a section.
  */
 function withRaise(
   paragraphs: Paragraph[],
-  titles: Map<string, string | undefined>
+  titles: TitleByPath
 ): (Paragraph & { raise: number })[] {
   let before: { root: Heading; level: number } | undefined;
   let title: SourcedSection | undefined;
@@ -275,7 +278,7 @@ function withRaise(
 }
 
 /** Each heading comes once, above the first paragraph that is left under it. */
-function joinParagraphs(paragraphs: Paragraph[], titles: Map<string, string | undefined>): string {
+function joinParagraphs(paragraphs: Paragraph[], titles: TitleByPath): string {
   return withRaise(paragraphs, titles)
     .flatMap(({ path, text, raise }, index) => {
       const above = paragraphs[index - 1]?.path ?? [];
@@ -315,7 +318,9 @@ function uniqueContent(
   // Text of another file without a heading must not come after a heading
   values.sort((a, b) => Number(a.path.length > 0) - Number(b.path.length > 0));
   // Files may share a title, and then only the first one of them is left
-  const titles = new Map(sections.filter((s) => s.isTitle).map((s) => [s.path, s.headingLine]));
+  const titles: TitleByPath = new Map(
+    sections.filter((s) => s.isTitle).map((s) => [s.path, s.headingLine])
+  );
   return { content: joinParagraphs(values, titles), deduped };
 }
 
