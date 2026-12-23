@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { lstat, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { diffCommand } from '../commands/diff.js';
 
 const directories: string[] = [];
 let consoleLog: ReturnType<typeof vi.spyOn>;
@@ -421,5 +422,279 @@ output:
       '<!-- PromptScript static |'
     );
     expect(await compile(directory, { check: true })).toBeUndefined();
+  });
+});
+
+describe('prs compile --check with timestamp markers', () => {
+  const HTML = /^<!-- PromptScript .+ -->\n/m;
+  const YAML = /^# promptscript-generated: .+\n/m;
+  const files = ['CLAUDE.md', '.claude/skills/alpha/SKILL.md'];
+
+  async function compiledAt(epoch: string): Promise<string> {
+    vi.stubEnv('SOURCE_DATE_EPOCH', epoch);
+    const directory = await project('');
+    await compile(directory);
+    return directory;
+  }
+
+  async function edit(path: string, change: (text: string) => string): Promise<string> {
+    const before = await readFile(path, 'utf-8');
+    const after = change(before);
+    expect(after).not.toBe(before);
+    await writeFile(path, after);
+    return after;
+  }
+
+  it('passes and keeps the files when only the timestamp differs', async () => {
+    const directory = await compiledAt('1700000000');
+    const before = await snapshot(directory);
+    vi.stubEnv('SOURCE_DATE_EPOCH', '1800000000');
+
+    expect(await compile(directory, { check: true })).toBeUndefined();
+    expect(await compile(directory)).toBeUndefined();
+
+    expect(await snapshot(directory)).toEqual(before);
+  });
+
+  it('rewrites a marker that names the source with backslashes', async () => {
+    const directory = await compiledAt('1700000000');
+    for (const file of files) {
+      await edit(join(directory, file), (text) =>
+        text.replace(/(source: )([^|]+)/, (_match, key: string, path: string) => {
+          return `${key}${path.replaceAll('/', '\\')}`;
+        })
+      );
+    }
+
+    expect(await compile(directory, { check: true })).toBe(1);
+    expect(await compile(directory)).toBeUndefined();
+    expect(await compile(directory, { check: true })).toBeUndefined();
+  });
+
+  it.each([
+    ['a removed marker', (text: string) => text.replace(HTML, '').replace(YAML, '')],
+    [
+      'an extra marker',
+      (text: string) =>
+        text.replace(HTML, (line) => line + line).replace(YAML, (line) => line + line),
+    ],
+    ['a changed source', (text: string) => text.replace(/source: [^|]+/, 'source: other.prs ')],
+    ['a changed target', (text: string) => text.replace(/target: \w+/, 'target: other')],
+    [
+      'a timestamp that is no time',
+      (text: string) => text.replace('2023-11-14T22:13:20.000Z', 'static'),
+    ],
+  ])('fails on %s and writes nothing', async (_name, change) => {
+    const directory = await compiledAt('1700000000');
+
+    for (const file of files) {
+      const path = join(directory, file);
+      const original = await readFile(path, 'utf-8');
+      const edited = await edit(path, change);
+
+      expect(await compile(directory, { check: true }), file).toBe(1);
+      expect(await readFile(path, 'utf-8')).toBe(edited);
+      await writeFile(path, original);
+    }
+  });
+
+  it('writes the marker again after a hand edit', async () => {
+    const directory = await compiledAt('1700000000');
+    const path = join(directory, 'CLAUDE.md');
+    const original = await readFile(path, 'utf-8');
+    await edit(path, (text) => text.replace(/target: \w+/, 'target: other'));
+
+    expect(await compile(directory)).toBeUndefined();
+
+    expect(await readFile(path, 'utf-8')).toBe(original);
+  });
+});
+
+describe('marker source label', () => {
+  const originalCwd = process.cwd();
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  async function run(from: string, options: { cwd?: string; check?: boolean }) {
+    process.chdir(from);
+    process.exitCode = undefined;
+    await compileCommand(options);
+    return process.exitCode;
+  }
+
+  async function nested(): Promise<{ root: string; sub: string }> {
+    const root = await project('');
+    const sub = join(root, 'sub');
+    await mkdir(sub);
+    return { root, sub };
+  }
+
+  it('passes --cwd from a subdirectory after a compile in the root', async () => {
+    const { root, sub } = await nested();
+    await run(root, {});
+
+    expect(await run(sub, { cwd: root, check: true })).toBeUndefined();
+
+    const claude = await readFile(join(root, 'CLAUDE.md'), 'utf-8');
+    expect(claude).toContain('| source: .promptscript/project.prs |');
+  });
+
+  it('passes a check in the root after a compile with --cwd from a subdirectory', async () => {
+    const { root, sub } = await nested();
+    await run(sub, { cwd: root });
+
+    expect(await run(root, { check: true })).toBeUndefined();
+  });
+
+  it('passes a check inside a project compiled with --cwd from above it', async () => {
+    const { root } = await nested();
+    await run(dirname(root), { cwd: basename(root) });
+
+    expect(await run(root, { check: true })).toBeUndefined();
+
+    const claude = await readFile(join(root, 'CLAUDE.md'), 'utf-8');
+    expect(claude).toContain('| source: .promptscript/project.prs |');
+  });
+});
+
+describe('compile --check and diff --check', () => {
+  const originalCwd = process.cwd();
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  async function exitCodes(): Promise<{ compile: unknown; diff: unknown }> {
+    process.exitCode = undefined;
+    await compileCommand({ check: true });
+    const compileCode = process.exitCode;
+    process.exitCode = undefined;
+    await diffCommand({ check: true, pager: false });
+    return { compile: compileCode, diff: process.exitCode };
+  }
+
+  async function compiled(markers = 'timestamp'): Promise<string> {
+    const directory = await project(`output:\n  markers: ${markers}\n`);
+    process.chdir(directory);
+    process.exitCode = undefined;
+    await compileCommand({});
+    return directory;
+  }
+
+  async function replace(path: string, from: RegExp, to: string): Promise<void> {
+    const before = await readFile(path, 'utf-8');
+    expect(before).toMatch(from);
+    await writeFile(path, before.replace(from, to));
+  }
+
+  const TIME = /\d{4}-\d{2}-\d{2}T[\d:.]+Z/;
+
+  it.each(['timestamp', 'static', 'none'])('both pass after a compile with %s', async (markers) => {
+    await compiled(markers);
+
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it.each([
+    ['static written as the time', TIME, 'static'],
+    ['the word timestamp as the time', TIME, 'timestamp'],
+    ['backslashes in the source', /\.promptscript\//, '.promptscript\\'],
+    ['another target', /target: claude/, 'target: other'],
+  ])('both fail on %s, and pass after a compile', async (_name, from, to) => {
+    const directory = await compiled();
+    await replace(join(directory, 'CLAUDE.md'), from, to);
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+    expect(outputText()).toContain('CLAUDE.md');
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('both fail after the config switches from timestamp to static', async () => {
+    const directory = await compiled();
+    await replace(join(directory, 'promptscript.yaml'), /markers: timestamp/, 'markers: static');
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('both fail on a removed marker and name --force', async () => {
+    const directory = await compiled();
+    await replace(join(directory, 'CLAUDE.md'), /<!-- PromptScript .+\n/, '');
+    const errors = vi.mocked(console.error).mock.calls as unknown[][];
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    const messages = `${outputText()}\n${errors.flat().map(String).join('\n')}`;
+    expect(messages).toMatch(/delete (it|them) or run prs compile --force/);
+
+    process.exitCode = undefined;
+    await compileCommand({ force: true });
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('both compare an example marker in a skill resource exactly', async () => {
+    const example = (stamp: string): string =>
+      `# Example\n\n\`\`\`markdown\n<!-- PromptScript ${stamp} | source: .promptscript/project.prs | target: claude - do not edit -->\n\`\`\`\n`;
+    const directory = await project('');
+    process.chdir(directory);
+    const resource = join('.promptscript', 'skills', 'alpha', 'templates', 'report.md');
+    await writeFile(resource, example('2026-01-01T00:00:00.000Z'));
+    process.exitCode = undefined;
+    await compileCommand({});
+    const copy = join('.claude', 'skills', 'alpha', 'templates', 'report.md');
+    await writeFile(copy, example('2026-02-02T00:00:00.000Z'));
+
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await readFile(copy, 'utf-8')).toBe(example('2026-01-01T00:00:00.000Z'));
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it.each(['timestamp', 'static'])(
+    'compiles without --force after markers change from none to %s',
+    async (markers) => {
+      const directory = await compiled('none');
+      await replace(join(directory, 'promptscript.yaml'), /markers: none/, `markers: ${markers}`);
+
+      process.exitCode = undefined;
+      await compileCommand({});
+
+      expect(process.exitCode).toBeUndefined();
+      expect(await readFile(join(directory, 'CLAUDE.md'), 'utf-8')).toContain('<!-- PromptScript ');
+      expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+    }
+  );
+});
+
+describe('bundled skill with markers none', () => {
+  it('keeps the manifest after the second compile', async () => {
+    const directory = await project('output:\n  markers: none\n');
+    const config = join(directory, 'promptscript.yaml');
+    const text = await readFile(config, 'utf-8');
+    await writeFile(
+      config,
+      text
+        .replace('  - claude\n  - factory\n', '  - codex\n')
+        .replace('includePromptScriptSkill: false\n', '')
+    );
+    await compile(directory);
+    const manifest = join(directory, '.promptscript-generated.json');
+    const first = await readFile(manifest, 'utf-8');
+    expect(first).toContain('.agents/skills/promptscript/SKILL.md');
+
+    expect(await compile(directory, { check: true })).toBeUndefined();
+    await compile(directory);
+
+    expect(await readFile(manifest, 'utf-8')).toBe(first);
   });
 });

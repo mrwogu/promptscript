@@ -36,6 +36,8 @@ import {
   createGitRegistry,
   normalizeGitUrl,
   type SkillValidationIssue,
+  redactRepoUrl,
+  redactUrl,
 } from '@promptscript/resolver';
 
 /**
@@ -113,7 +115,7 @@ function parseSkillSource(source: string): ParsedSkillSource {
 
   const version = source.slice(versionSeparator + 1);
   if (version.length === 0) {
-    throw new Error(`Invalid source: "${source}". Version after @ cannot be empty.`);
+    throw new Error(`Invalid source: "${redactRepoUrl(source)}". Version after @ cannot be empty.`);
   }
   return { path: source.slice(0, versionSeparator), version };
 }
@@ -432,7 +434,7 @@ async function fetchAndValidateRemoteSkill(
           {
             severity: 'error',
             code: 'SK000',
-            message: `File '${skillFilePath}' does not exist in ${repoUrl} at ${options.version}.`,
+            message: `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`,
           },
         ],
       };
@@ -521,6 +523,16 @@ function extractRepoUrl(source: string): string {
   return `https://${source}`;
 }
 
+/** A caught value for the terminal, without URL credentials. */
+function errorText(error: unknown): string {
+  return redactUrl(error instanceof Error ? error.message : String(error));
+}
+
+/** A `@use` line for the terminal, its import path without URL credentials. */
+function redactLine(line: string): string {
+  return line.split(' ').map(redactRepoUrl).join(' ');
+}
+
 /**
  * Validate that a source string is a remote reference (not a local path).
  * Returns an error message string on failure, or `undefined` on success.
@@ -529,28 +541,29 @@ function validateRemoteSource(source: string): string | undefined {
   if (source.startsWith('./') || source.startsWith('../')) {
     return 'Local paths are not supported. Use a remote source (e.g., github.com/owner/repo/path/SKILL.md)';
   }
+  const shown = redactRepoUrl(source);
   if (!REMOTE_SOURCE_PATTERN.test(source)) {
-    return `Invalid source: "${source}". Expected a remote path (e.g., github.com/owner/repo/path/SKILL.md)`;
+    return `Invalid source: "${shown}". Expected a remote path (e.g., github.com/owner/repo/path/SKILL.md)`;
   }
   const sourcePath = parseSkillSource(source).path;
   if (sourcePath.split('/').length < 4) {
-    return `Invalid source: "${source}". Include the path to a skill file or directory inside the repository.`;
+    return `Invalid source: "${shown}". Include the path to a skill file or directory inside the repository.`;
   }
   const pathSegments = sourcePath.replace(/\\/g, '/').split('/').slice(1);
   if (pathSegments.some((segment) => segment === '.' || segment === '..')) {
-    return `Invalid source: "${source}". Path traversal segments are not allowed.`;
+    return `Invalid source: "${shown}". Path traversal segments are not allowed.`;
   }
 
   // Reject GitHub-style web URLs that include a tree/<ref> or blob/<ref>
   // segment immediately after host/owner/repo. These come from copying
   // a URL out of a browser and they are not valid repository paths.
-  const parts = source.split('/');
+  const parts = shown.split('/');
   if (parts.length > 4 && (parts[3] === 'tree' || parts[3] === 'blob')) {
     const kind = parts[3];
     const ref = parts[4] ?? '<ref>';
     const stripped = [...parts.slice(0, 3), ...parts.slice(5)].join('/').replace(/\/$/, '');
     const example = stripped.length > 0 ? stripped : parts.slice(0, 3).join('/');
-    return `Invalid source: "${source}". Drop the "${kind}/${ref}" segment copied from the GitHub web UI (use "${example}" instead).`;
+    return `Invalid source: "${shown}". Drop the "${kind}/${ref}" segment copied from the GitHub web UI (use "${example}" instead).`;
   }
 
   return undefined;
@@ -1272,7 +1285,7 @@ function reportLocalSkillAdded(ctx: LocalSkillContext, newLine: string, spinner:
 /** Report an aborted local skill add and set the error exit code. */
 function reportLocalSkillError(error: unknown, spinner: Ora): void {
   spinner.fail('Failed to add skill');
-  ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+  ConsoleOutput.error(errorText(error));
   process.exitCode = 1;
 }
 
@@ -1450,7 +1463,7 @@ export async function skillsAddCommand(
     });
 
     if (alreadyImported) {
-      spinner.warn(`Skill already imported: ${source}`);
+      spinner.warn(`Skill already imported: ${redactRepoUrl(source)}`);
       return;
     }
 
@@ -1527,7 +1540,7 @@ export async function skillsAddCommand(
       const hasWarnings = fetched.issues.some((issue) => issue.severity === 'warning');
       if (hasErrors || (options.strict && hasWarnings)) {
         spinner.fail('SKILL.md failed validation');
-        ConsoleOutput.error(skillSource);
+        ConsoleOutput.error(redactRepoUrl(skillSource));
         printValidationIssues(fetched.issues);
         process.exitCode = 1;
         return;
@@ -1536,7 +1549,7 @@ export async function skillsAddCommand(
         spinner.warn(
           skillSource === source
             ? 'SKILL.md has validation warnings'
-            : `${skillSource}: SKILL.md has validation warnings`
+            : `${redactRepoUrl(skillSource)}: SKILL.md has validation warnings`
         );
         printValidationIssues(fetched.issues);
         spinner.start('Adding skill...');
@@ -1582,7 +1595,7 @@ export async function skillsAddCommand(
       spinner.succeed('Dry run — no files modified');
       ConsoleOutput.newline();
       ConsoleOutput.dryRun(`Would add to ${entryFile}:`);
-      ConsoleOutput.dryRun(`  ${newLine}`);
+      ConsoleOutput.dryRun(`  ${redactLine(newLine)}`);
       ConsoleOutput.dryRun(`Would update ${LOCKFILE_PATH}`);
       return;
     }
@@ -1608,7 +1621,7 @@ export async function skillsAddCommand(
 
     spinner.succeed('Skill added');
     ConsoleOutput.newline();
-    ConsoleOutput.success(`${newLine}  →  ${entryFile}`);
+    ConsoleOutput.success(`${redactLine(newLine)}  →  ${entryFile}`);
     ConsoleOutput.muted(`Lockfile updated: ${LOCKFILE_PATH}`);
   } catch (error) {
     let reportedError = error instanceof Error ? error : new Error(String(error));
@@ -1622,7 +1635,7 @@ export async function skillsAddCommand(
       }
     }
     spinner.fail('Failed to add skill');
-    ConsoleOutput.error(reportedError.message);
+    ConsoleOutput.error(redactUrl(reportedError.message));
     process.exitCode = 1;
   } finally {
     if (transactionLock) {
@@ -1676,7 +1689,7 @@ export async function skillsRemoveCommand(
     if (candidates.length > 1) {
       spinner.fail(`Multiple skills matched: ${name}`);
       for (const candidate of candidates) {
-        ConsoleOutput.muted(candidate.path);
+        ConsoleOutput.muted(redactRepoUrl(candidate.path));
       }
       process.exitCode = 1;
       return;
@@ -1738,7 +1751,7 @@ export async function skillsRemoveCommand(
       spinner.succeed('Dry run — no files modified');
       ConsoleOutput.newline();
       ConsoleOutput.dryRun(`Would remove from ${entryFile}:`);
-      ConsoleOutput.dryRun(`  ${removedLine}`);
+      ConsoleOutput.dryRun(`  ${redactLine(removedLine)}`);
       if (lockfileChanged) {
         ConsoleOutput.dryRun(`Would update ${LOCKFILE_PATH}`);
       }
@@ -1773,13 +1786,13 @@ export async function skillsRemoveCommand(
 
     spinner.succeed('Skill removed');
     ConsoleOutput.newline();
-    ConsoleOutput.success(`Removed: ${removedLine}`);
+    ConsoleOutput.success(`Removed: ${redactLine(removedLine)}`);
     if (lockfileChanged) {
       ConsoleOutput.muted(`Lockfile updated: ${LOCKFILE_PATH}`);
     }
   } catch (error) {
     spinner.fail('Failed to remove skill');
-    ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+    ConsoleOutput.error(errorText(error));
     process.exitCode = 1;
   }
 }
@@ -1814,11 +1827,11 @@ export async function skillsListCommand(): Promise<void> {
 
     ConsoleOutput.newline();
     for (const skill of skills) {
-      ConsoleOutput.info(skill);
+      ConsoleOutput.info(redactRepoUrl(skill));
     }
   } catch (error) {
     spinner.fail('Failed to list skills');
-    ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+    ConsoleOutput.error(errorText(error));
     process.exitCode = 1;
   }
 }
@@ -1855,14 +1868,14 @@ export async function skillsUpdateCommand(
 
     if (name && toUpdate.length === 0) {
       spinner.fail(`No skill matched: ${name}`);
-      ConsoleOutput.muted('Available: ' + mdEntries.map(([key]) => key).join(', '));
+      ConsoleOutput.muted('Available: ' + mdEntries.map(([key]) => redactRepoUrl(key)).join(', '));
       process.exitCode = 1;
       return;
     }
     if (name && toUpdate.length > 1) {
       spinner.fail(`Multiple skills matched: ${name}`);
       for (const [key] of toUpdate) {
-        ConsoleOutput.muted(key);
+        ConsoleOutput.muted(redactRepoUrl(key));
       }
       process.exitCode = 1;
       return;
@@ -1908,10 +1921,10 @@ export async function skillsUpdateCommand(
           const hasWarnings = fetched.issues.some((issue) => issue.severity === 'warning');
           if (hasErrors || (options.strict && hasWarnings)) {
             printValidationIssues(fetched.issues);
-            throw new Error(`${key}: SKILL.md failed validation after update`);
+            throw new Error(`${redactRepoUrl(key)}: SKILL.md failed validation after update`);
           }
           if (hasWarnings) {
-            ConsoleOutput.warn(`${key}: validation warnings`);
+            ConsoleOutput.warn(`${redactRepoUrl(key)}: validation warnings`);
             printValidationIssues(fetched.issues);
           }
 
@@ -1952,10 +1965,10 @@ export async function skillsUpdateCommand(
       spinner.succeed('Dry run — lockfile not written');
       ConsoleOutput.newline();
       for (const key of updated) {
-        ConsoleOutput.dryRun(`Would update: ${key}`);
+        ConsoleOutput.dryRun(`Would update: ${redactRepoUrl(key)}`);
       }
       for (const { key, reason } of skipped) {
-        ConsoleOutput.warn(`Would skip ${key}: ${reason}`);
+        ConsoleOutput.warn(`Would skip ${redactRepoUrl(key)}: ${redactUrl(reason)}`);
       }
       if (skipped.length > 0) {
         process.exitCode = 1;
@@ -1971,21 +1984,21 @@ export async function skillsUpdateCommand(
       spinner.succeed(`Updated ${updated.length} skill(s)`);
       ConsoleOutput.newline();
       for (const key of updated) {
-        ConsoleOutput.success(key);
+        ConsoleOutput.success(redactRepoUrl(key));
       }
     } else {
       spinner.warn('No skills were updated');
     }
 
     for (const { key, reason } of skipped) {
-      ConsoleOutput.warn(`Skipped ${key}: ${reason}`);
+      ConsoleOutput.warn(`Skipped ${redactRepoUrl(key)}: ${redactUrl(reason)}`);
     }
     if (skipped.length > 0) {
       process.exitCode = 1;
     }
   } catch (error) {
     spinner.fail('Failed to update skills');
-    ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+    ConsoleOutput.error(errorText(error));
     process.exitCode = 1;
   }
 }

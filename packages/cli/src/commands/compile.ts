@@ -11,8 +11,11 @@ import type {
   TargetEntry,
   TargetConfig,
   Lockfile,
+  MarkerMode,
 } from '@promptscript/core';
 import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
+import { isSameOutput } from '../utils/markers.js';
+import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
 import { loadEffectiveConfig } from '../config/loader.js';
@@ -22,8 +25,8 @@ import { Compiler } from '@promptscript/compiler';
 import { isTTY } from '../output/pager.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
+import { printableConfig } from '../utils/printable-config.js';
 import { parse as parseYaml } from 'yaml';
-import { stripMarkers } from '../utils/markers.js';
 import {
   detectOutputConflicts,
   isPathInsideDir,
@@ -44,9 +47,10 @@ import {
 } from '../utils/managed-output-cleanup.js';
 import {
   buildGeneratedManifest,
+  createOwnershipCheck,
+  findBundledSkillCopies,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
-  isOwnedByManifest,
   readGeneratedManifest,
   renderGeneratedManifest,
   type GeneratedManifest,
@@ -59,7 +63,7 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import { isPromptScriptOwnedOutput } from '../utils/output-ownership.js';
+import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 import { filterOutputsByResources, parseResourceSelection } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
@@ -235,6 +239,8 @@ interface WriteResult {
   created: string[];
   skipped: string[];
   unchanged: string[];
+  /** Dry run only: files in the way that compile would not overwrite */
+  conflicts: string[];
 }
 
 function describeLegacyFactoryMigration(plan: LegacyFactoryMigrationPlan): string {
@@ -333,6 +339,8 @@ interface ManifestSyncOptions {
   outputs: Map<string, FormatterOutput>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
+  /** Output paths where a file on disk replaced the injected skill in the plan */
+  displacedSkills: ReadonlySet<string>;
   outputRoot: string;
   scope: ManifestScope;
   dryRun: boolean;
@@ -389,7 +397,8 @@ async function syncGeneratedManifest(
     [...outputs.values()].filter((output) => !skipped.has(resolve(outputRoot, output.path))),
     outputRoot,
     scope,
-    kept
+    kept,
+    options.displacedSkills
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);
@@ -408,35 +417,10 @@ async function syncGeneratedManifest(
   return { drift, incomplete: removal.unresolvedSelfInvocation === true };
 }
 
-/**
- * Skill files whose current content on disk belongs to PromptScript: marked,
- * listed unchanged in the manifest, or already equal to the planned content.
- */
-async function findOwnedSkillFiles(
-  skillFiles: ReadonlySet<string>,
-  outputs: Map<string, FormatterOutput>,
-  outputRoot: string | undefined,
-  manifest: GeneratedManifest | undefined
-): Promise<Set<string>> {
-  const owned = await Promise.all(
-    [...skillFiles].map(async (skillFile) => {
-      const path = outputRoot ? resolve(outputRoot, skillFile) : resolve(skillFile);
-      const content = await readFileOrUndefined(path);
-      if (content === undefined) return undefined;
-      const isOwned =
-        content === outputs.get(skillFile)?.content ||
-        isPromptScriptOwnedOutput(skillFile, content) ||
-        isOwnedByManifest(manifest, skillFile, content);
-      return isOwned ? skillFile : undefined;
-    })
-  );
-  return new Set(owned.filter((file): file is string => file !== undefined));
-}
-
 /** What decides whether an existing file may be overwritten. */
 interface WriteOwnership {
-  /** Compare byte for byte instead of ignoring marker lines */
-  exactCompare?: boolean;
+  /** Marker mode, which decides how files are compared */
+  markers?: MarkerMode;
   /** Generated files manifest from the previous run */
   manifest?: GeneratedManifest;
 }
@@ -452,7 +436,13 @@ async function writeOutputs(
   services: CliServices,
   ownership: WriteOwnership = {}
 ): Promise<WriteResult> {
-  const result: WriteResult = { written: [], created: [], skipped: [], unchanged: [] };
+  const result: WriteResult = {
+    written: [],
+    created: [],
+    skipped: [],
+    unchanged: [],
+    conflicts: [],
+  };
   let overwriteAll = false;
   const conflicts: string[] = [];
   const targetErrors: string[] = [];
@@ -460,38 +450,17 @@ async function writeOutputs(
   // planned path and its write settings.
   const plannedOutputs = [...outputs.values()];
   const skillResources = collectSkillResourcePaths(outputs.keys());
-  // A timestamp marker changes on every run, so such files are compared
-  // without markers. Static and missing markers are compared byte for byte,
-  // so switching the marker mode rewrites the old markers.
-  const sameContent = (existing: string, desired: string): boolean =>
-    ownership.exactCompare
-      ? existing === desired
-      : stripMarkers(existing) === stripMarkers(desired);
-
-  // Resource files carry no marker, so they belong to PromptScript when the
-  // skill file next to them does.
-  const ownedSkillFiles = await findOwnedSkillFiles(
-    new Set(skillResources.values()),
-    outputs,
-    options.output,
-    ownership.manifest
-  );
-
-  /**
-   * Whether an existing file belongs to PromptScript: it has a marker, the
-   * manifest lists it unchanged, or it is a resource of an owned skill.
-   */
-  const isOwned = (path: string, existing: string): boolean => {
-    if (isPromptScriptOwnedOutput(path, existing)) return true;
-    if (isOwnedByManifest(ownership.manifest, path, existing)) return true;
-    const skillFile = skillResources.get(path);
-    return skillFile !== undefined && ownedSkillFiles.has(skillFile);
-  };
+  const sameContent = (output: FormatterOutput, existing: string, desired: string): boolean =>
+    isSameOutput(output, existing, desired, {
+      markers: ownership.markers,
+      resource: skillResources.has(output.path),
+    });
 
   // Pre-flight: a target `output` comes from the config file, so a checked-in
   // path may point anywhere the user can write. Reject the whole run before
   // writing anything rather than planting files outside the output directory.
   const outputRoot = options.output ?? process.cwd();
+  const isOwned = await createOwnershipCheck(outputs, outputRoot, ownership.manifest);
   const escaping = plannedOutputs
     .flatMap((output) => [
       validateOutputPath(output.path, outputRoot),
@@ -534,7 +503,7 @@ async function writeOutputs(
       if (!existsSync(outputPath)) continue;
       const existingContent = await readFileOrUndefined(outputPath);
       const contentMatches =
-        existingContent !== undefined && sameContent(existingContent, output.content);
+        existingContent !== undefined && sameContent(output, existingContent, output.content);
       if (contentMatches) continue;
       const existingHookOutputOwned =
         existingContent !== undefined &&
@@ -637,15 +606,19 @@ async function writeOutputs(
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
 
     // A file is up to date when it differs from the new output only by the
-    // generation marker. Rewriting such a file would change nothing but the
-    // marker timestamp, so it is skipped in every mode, including --force.
+    // marker time. Rewriting such a file would change nothing else, so it is
+    // skipped in every mode, including --force.
     const contentMatches =
-      existingContent !== undefined && sameContent(existingContent, desiredContent);
+      existingContent !== undefined && sameContent(output, existingContent, desiredContent);
+    const modeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
 
     if (options.dryRun) {
       // In dry-run mode, show what would happen
       if (!fileExists) {
         ConsoleOutput.dryRun(`Would write: ${outputPath}`);
+        result.written.push(outputPath);
+      } else if (modeDrift) {
+        ConsoleOutput.dryRun(`Would update mode: ${outputPath}`);
         result.written.push(outputPath);
       } else if (contentMatches) {
         ConsoleOutput.dryRun(`Unchanged: ${outputPath}`);
@@ -659,6 +632,7 @@ async function writeOutputs(
       } else {
         ConsoleOutput.warning(`Would conflict: ${outputPath} (not generated by PromptScript)`);
         result.written.push(outputPath);
+        result.conflicts.push(outputPath);
       }
       continue;
     }
@@ -673,25 +647,28 @@ async function writeOutputs(
       continue;
     }
 
-    // Nothing but the marker would change - keep the file (and its timestamp)
+    // Nothing but the marker time would change - keep the file (and its timestamp)
     if (contentMatches) {
-      if (output.mode !== undefined && existingContent !== undefined) {
-        const modeUpdated = await rewriteHookOutputIfUnchanged(
-          outputPath,
-          options.output ? resolve(options.output) : process.cwd(),
-          existingContent,
-          existingContent,
-          output.mode
-        );
-        if (!modeUpdated) {
-          const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
-          targetErrors.push(msg);
-          ConsoleOutput.error(msg);
-          continue;
-        }
+      if (!modeDrift) {
+        ConsoleOutput.unchanged(outputPath);
+        result.unchanged.push(outputPath);
+        continue;
       }
-      ConsoleOutput.unchanged(outputPath);
-      result.unchanged.push(outputPath);
+      const modeUpdated = await rewriteHookOutputIfUnchanged(
+        outputPath,
+        options.output ? resolve(options.output) : process.cwd(),
+        existingContent,
+        existingContent,
+        output.mode
+      );
+      if (modeUpdated) {
+        ConsoleOutput.success(outputPath);
+        result.written.push(outputPath);
+      } else {
+        const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
+        targetErrors.push(msg);
+        ConsoleOutput.error(msg);
+      }
       continue;
     }
 
@@ -1024,7 +1001,7 @@ async function compileCommandWithResult(
 
     spinner.text = 'Compiling...';
     logger.verbose(`Registry: ${registryPath}`);
-    logger.debug(`Config: ${JSON.stringify(config, null, 2)}`);
+    logger.debug(`Config: ${printableConfig(config)}`);
 
     // Resolve Prettier options from config
     const prettierOptions = await resolvePrettierOptions(config, projectRoot);
@@ -1038,6 +1015,9 @@ async function compileCommandWithResult(
       skillContent = await loadBundledSkillContent(logger);
     }
 
+    const configuredOutput = options.output ?? buildProfile?.output ?? config.output?.baseDir;
+    const outputBase = resolveOutputBase(projectRoot, configuredOutput);
+
     const localPath = resolve(projectRoot, '.promptscript');
     const compiler = new Compiler({
       resolver: {
@@ -1046,7 +1026,7 @@ async function compileCommandWithResult(
         projectRoot,
         vendorDir,
         referenceRoots,
-        skills: resolveUniversalDir(config.universalDir),
+        skills: resolveUniversalDir(config.universalDir, await findBundledSkillCopies(outputBase)),
         registries: config.registries,
         lockfile,
         skillTargets: config.skillTargets,
@@ -1091,7 +1071,6 @@ async function compileCommandWithResult(
       logger.verbose('Tip: Run "prs lock" to pin remote dependencies for reproducible builds.');
     }
 
-    const configuredOutput = options.output ?? buildProfile?.output ?? config.output?.baseDir;
     // Writing to a sibling directory is a supported build-profile layout, but a
     // base directory that leaves the project comes from a checked-in file, so
     // say where the files are going instead of doing it silently.
@@ -1103,7 +1082,7 @@ async function compileCommandWithResult(
     const check = options.check === true;
     const effectiveOptions = {
       ...options,
-      output: resolveOutputBase(projectRoot, configuredOutput),
+      output: outputBase,
       force: options.force ?? config.output?.overwrite,
       // --check plans everything like a dry run and writes nothing.
       dryRun: options.dryRun === true || check,
@@ -1178,15 +1157,15 @@ async function compileCommandWithResult(
       }
     }
     const markerMode = config.output?.markers ?? 'timestamp';
-    // A resource-only compile plans a part of the outputs, so it never reads
-    // or writes the manifest, like managed cleanup below.
+    // A resource-only compile plans a part of the outputs, so it never writes
+    // the manifest, like managed cleanup below.
     const useManifest =
       resourceKinds.size === 0 && (config.output?.manifest === true || markerMode === 'none');
-    const previousManifest = useManifest
-      ? await readGeneratedManifest(effectiveOptions.output)
-      : undefined;
+    // An existing manifest proves ownership even when this run does not write one,
+    // for example right after markers change from none.
+    const previousManifest = await readGeneratedManifest(effectiveOptions.output);
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
-      exactCompare: markerMode !== 'timestamp',
+      markers: markerMode,
       ...(previousManifest ? { manifest: previousManifest } : {}),
     });
     // Everything --check finds out of date: files to write, files to remove.
@@ -1262,6 +1241,11 @@ async function compileCommandWithResult(
         previous: previousManifest,
         outputs: finalized.outputs,
         skipped: new Set(writeResult.skipped),
+        displacedSkills: new Set(
+          result.outputPlan?.collisions
+            .filter((collision) => collision.incomingRole === 'injected')
+            .map((collision) => collision.path)
+        ),
         outputRoot: effectiveOptions.output,
         scope: {
           ...(options.build !== undefined ? { build: options.build } : {}),
@@ -1282,6 +1266,9 @@ async function compileCommandWithResult(
         ConsoleOutput.error(
           `${outdated.size} generated file(s) out of date. Run prs compile to update them.`
         );
+        if (writeResult.conflicts.length > 0) {
+          ConsoleOutput.error(formatKeptFilesHint(writeResult.conflicts.length));
+        }
         process.exitCode = 1;
         return false;
       }

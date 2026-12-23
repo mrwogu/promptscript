@@ -25,3 +25,11 @@ export function isPromptScriptOwnedOutput(path: string, content: string): boolea
   if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
   return hasPromptScriptMarker(content);
 }
+
+/** What `compile --check` and `diff --check` say about files compile does not overwrite. */
+export function formatKeptFilesHint(count: number): string {
+  return (
+    `prs compile does not overwrite ${count} of them, which are not ` +
+    'marked as generated: delete them or run prs compile --force.'
+  );
+}

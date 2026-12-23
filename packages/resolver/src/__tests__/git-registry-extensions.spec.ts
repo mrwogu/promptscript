@@ -144,7 +144,7 @@ describe('GitRegistry — extended methods', () => {
         '--branch=v1.0.0',
         '--single-branch',
       ]);
-      expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_CONFIG_COUNT: '2' }));
+      expect(mockGit.env).toHaveBeenCalledWith(expect.objectContaining({ GIT_CONFIG_COUNT: '3' }));
       expect(mockGit.env).toHaveBeenCalledWith(
         expect.objectContaining({
           GIT_CONFIG_KEY_1: 'http.https://github.com/org/repo.git.extraHeader',
@@ -160,8 +160,10 @@ describe('GitRegistry — extended methods', () => {
             'GIT_CONFIG_COUNT',
             'GIT_CONFIG_KEY_0',
             'GIT_CONFIG_KEY_1',
+            'GIT_CONFIG_KEY_2',
             'GIT_CONFIG_VALUE_0',
             'GIT_CONFIG_VALUE_1',
+            'GIT_CONFIG_VALUE_2',
             'GIT_LFS_SKIP_SMUDGE',
             'GIT_TERMINAL_PROMPT',
           ],
