@@ -245,6 +245,13 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * Convert a description to text. It is prose, also when it starts with an indent.
+   */
+  protected descriptionText(value: Value): string {
+    return this.valueToString(value).trim();
+  }
+
+  /**
    * Extract a stable one-line summary from any supported shortcut value.
    */
   protected shortcutSummary(value: Value, fallback = ''): string {
@@ -263,7 +270,7 @@ export abstract class BaseFormatter implements Formatter {
       return fallback;
     }
 
-    return this.valueToString(value).split('\n')[0] ?? fallback;
+    return this.valueToString(value).split('\n')[0]?.trim() ?? fallback;
   }
 
   /**
@@ -1023,7 +1030,7 @@ export abstract class BaseFormatter implements Formatter {
 
       if (!input || !output) continue;
 
-      const description = obj['description'] ? this.valueToString(obj['description']) : undefined;
+      const description = obj['description'] ? this.descriptionText(obj['description']) : undefined;
       examples.push({ name, input, output, description });
     }
 
@@ -1309,7 +1316,7 @@ export abstract class BaseFormatter implements Formatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
           resources:

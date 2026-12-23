@@ -34,7 +34,9 @@ export function readTextBlockValue(body: string): TextBlockValue {
   const textStart = body.length - body.trimStart().length;
   const lineStart = body.lastIndexOf('\n', textStart - 1) + 1;
   const space = body.slice(lineStart, textStart);
-  if (value === '' || lineStart === 0 || !space.startsWith(indent)) {
+  // Such as a byte order mark, which is not an indent
+  const hasOtherSpace = /[^ \t]/.test(space);
+  if (value === '' || lineStart === 0 || hasOtherSpace || !space.startsWith(indent)) {
     return { value, offset: textStart };
   }
   return { value: space.slice(indent.length) + value, offset: lineStart + indent.length };

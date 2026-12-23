@@ -434,7 +434,7 @@ export class CursorFormatter extends BaseFormatter {
         if (value && typeof value === 'object' && !Array.isArray(value)) {
           if (!this.isSafeAgentName(agentName)) continue;
           const obj = value as Record<string, Value>;
-          const description = obj['description'] ? this.valueToString(obj['description']) : '';
+          const description = obj['description'] ? this.descriptionText(obj['description']) : '';
           const content = obj['content'] ? this.valueToString(obj['content']) : '';
           if (!description && !content) continue;
 
@@ -583,7 +583,7 @@ export class CursorFormatter extends BaseFormatter {
         name: key,
         patterns: applyTo.map((p) => this.valueToString(p)),
         content: obj['content'] ? this.valueToString(obj['content']) : undefined,
-        description: obj['description'] ? this.valueToString(obj['description']) : `${key} rules`,
+        description: obj['description'] ? this.descriptionText(obj['description']) : `${key} rules`,
       });
     }
 

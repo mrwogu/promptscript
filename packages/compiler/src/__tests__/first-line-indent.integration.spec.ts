@@ -59,4 +59,34 @@ describe('code on the first line of a text block', () => {
     expect(text).toContain(written('own'));
     expect(text).toContain(written('more'));
   });
+
+  it.each(['claude', 'github', 'gemini', 'factory', 'cursor', 'antigravity'])(
+    'should not write it inside a one-line summary for %s',
+    async (target) => {
+      const source = `${META}\n@shortcuts {\n  "/text": ${code('text')}\n  "/body": { content: ${code('body')} }\n}\n`;
+
+      const text = await compile({ 'project.prs': source }, target);
+
+      expect(text).toContain('body1;');
+      expect(text).not.toMatch(/\/(?:text|body).* {4}(?:text|body)1;/);
+    }
+  );
+
+  it.each(['claude', 'github', 'factory', 'opencode', 'cursor', 'antigravity'])(
+    'should not start a description with it for %s',
+    async (target) => {
+      const source = [
+        META,
+        `@skills {\n  deploy: { description: ${code('skill')}, content: "Deploy." }\n}`,
+        `@agents {\n  helper: { description: ${code('agent')}, content: "Help." }\n}`,
+        `@shortcuts {\n  "/go": { prompt: true, description: ${code('cmd')}, content: "Go." }\n}`,
+        `@guards {\n  web: { applyTo: ["src/**"], description: ${code('guard')}, content: "Web." }\n}`,
+      ].join('\n');
+
+      const text = await compile({ 'project.prs': source }, target);
+
+      expect(text).toMatch(/(?:skill|agent|cmd|guard)1;/);
+      expect(text).not.toMatch(/ {4}(?:skill|agent|cmd|guard)1;/);
+    }
+  );
 });

@@ -171,6 +171,7 @@ export abstract class BaseFormatter implements Formatter {
     abstract readonly defaultConvention: string;
     // (undocumented)
     abstract readonly description: string;
+    protected descriptionText(value: Value): string;
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
     protected extractExamples(ast: Program): Array<{

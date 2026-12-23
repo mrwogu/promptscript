@@ -49,6 +49,8 @@ describe('indent of a text block', () => {
     ['the text is on the line of the quotes', '    First    ', 'First'],
     ['a tab stands above spaces', '\n\t\tFirst\n Second\n', 'First\nSecond'],
     ['spaces stand above a tab', '\n        First\n\tSecond\n', 'First\nSecond'],
+    ['a byte order mark comes first', '\n    \uFEFF# Title\n\n    Text.\n  ', '# Title\n\nText.'],
+    ['a no-break space comes first', '\n    \u00A0Title\n\n    Text.\n  ', 'Title\n\nText.'],
     ['the block is empty', '', ''],
     ['the block is blank', '\n   \n\t\n  ', ''],
   ])('adds no indent when %s', (_name, body, expected) => {

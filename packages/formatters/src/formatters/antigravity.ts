@@ -429,7 +429,7 @@ export class AntigravityFormatter extends BaseFormatter {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
 
       const obj = value as Record<string, Value>;
-      const description = obj['description'] ? this.valueToString(obj['description']) : '';
+      const description = obj['description'] ? this.descriptionText(obj['description']) : '';
       const content = obj['content'] ? this.valueToString(obj['content']) : '';
       if (!description && !content) continue;
 
@@ -467,7 +467,7 @@ export class AntigravityFormatter extends BaseFormatter {
     const cleanName = this.workflowFileName(name);
     if (!this.isSafeName(cleanName)) return null;
 
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     return {
       path: `.agent/workflows/${cleanName}.md`,
       content: this.renderWorkflowDocument(this.formatWorkflowTitle(name), description, content),
@@ -494,7 +494,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const obj = value as Record<string, Value>;
       const rawPaths = obj['paths'] ?? obj['applyTo'];
       const paths = Array.isArray(rawPaths) ? rawPaths.map((p) => this.valueToString(p)) : [];
-      const description = obj['description'] ? this.valueToString(obj['description']) : '';
+      const description = obj['description'] ? this.descriptionText(obj['description']) : '';
       const content = obj['content'] ? this.valueToString(obj['content']) : '';
       if (!content.trim() && !description) continue;
 
@@ -559,7 +559,7 @@ export class AntigravityFormatter extends BaseFormatter {
     const lines: string[] = [
       '---',
       `title: "${this.yamlQuoted(this.formatWorkflowTitle(name))}"`,
-      `description: "${this.yamlQuoted(this.valueToString(description))}"`,
+      `description: "${this.yamlQuoted(this.descriptionText(description))}"`,
       '---',
       '',
       '## Steps',
@@ -931,7 +931,7 @@ ${subsections.join('\n\n')}`;
         !Array.isArray(value) &&
         !('type' in value && value.type === 'TextContent')
           ? this.shortcutSummary(value)
-          : this.valueToString(value);
+          : this.valueToString(value).trim();
       // Avoid trailing space when value is empty
       if (valueStr) {
         lines.push(`- **${key}**: ${valueStr}`);
