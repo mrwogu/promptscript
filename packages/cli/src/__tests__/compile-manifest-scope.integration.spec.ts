@@ -6,6 +6,7 @@ import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import {
   compile,
   enterDirectory,
+  read,
   skillFile,
   useCompileHooks,
   write,
@@ -85,5 +86,35 @@ describe('a removal in the diff report', () => {
         content: expect.stringContaining('Reference.'),
       })
     );
+  });
+});
+
+describe('the origin of an inherited skill that the project writes itself', () => {
+  it.each([
+    ['@inherit', '@skills { alpha: { description: "Mine" content: """Inline.""" } }\n'],
+    ['@extend', '@extend skills.alpha { content: """Inline.""" }\n'],
+  ])('is inline: %s', async (_, override) => {
+    await createProject(['claude', 'codex']);
+    await localSkill('shared/.promptscript/skills/alpha');
+    await project(
+      'shared/.promptscript/base.prs',
+      'b',
+      '@skills { alpha: { description: "Alpha skill" } }\n'
+    );
+    await project(
+      '.promptscript/project.prs',
+      't',
+      `@inherit ../shared/.promptscript/base\n${override}`
+    );
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read('.agents/skills/alpha/SKILL.md')).toContain('Inline.');
+    const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+      files: Record<string, { origin?: string; source?: string }>;
+    };
+    const entry = manifest.files['.agents/skills/alpha/SKILL.md'];
+    expect(entry?.origin).toBe('inline');
+    expect(entry?.source).toBeUndefined();
   });
 });
