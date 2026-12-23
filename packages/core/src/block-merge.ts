@@ -7,9 +7,11 @@ import type {
   MixedContent,
   ObjectContent,
   TextContent,
+  SourceLocation,
   Value,
 } from './types/index.js';
 import { deepClone, isPlainObject } from './utils/index.js';
+import { isFixedNodeField, repositionNode } from './utils/merge.js';
 import {
   blockBodyToContent,
   blockContentToBody,
@@ -146,10 +148,13 @@ function mergeOptionalArrays<T>(
 function mergeProperties(
   base: Record<string, Value>,
   incoming: Record<string, Value>,
-  policy: BlockMergePolicy
+  policy: BlockMergePolicy,
+  source: SourceLocation
 ): Record<string, Value> {
   const result = deepClone(base);
+  const before = { ...result };
   for (const [key, incomingValue] of Object.entries(incoming)) {
+    if (isFixedNodeField(base, key)) continue;
     const baseValue = result[key];
     if (baseValue === undefined) {
       result[key] = deepClone(incomingValue);
@@ -159,12 +164,12 @@ function mergeProperties(
       result[key] =
         policy.valuePrecedence === 'incoming' ? deepClone(incomingValue) : deepClone(baseValue);
     } else if (isMergeableRecord(baseValue) && isMergeableRecord(incomingValue)) {
-      result[key] = mergeProperties(baseValue, incomingValue, policy);
+      result[key] = mergeProperties(baseValue, incomingValue, policy, source);
     } else if (policy.valuePrecedence === 'incoming') {
       result[key] = deepClone(incomingValue);
     }
   }
-  return result;
+  return repositionNode(before, result, source);
 }
 
 function mergeObjectContent(
@@ -176,7 +181,7 @@ function mergeObjectContent(
   const inlineUses = mergeOptionalArrays(base.inlineUses, incoming.inlineUses);
   return {
     ...deepClone(incoming),
-    properties: mergeProperties(base.properties, incoming.properties, policy),
+    properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
     ...(listItems ? { listItems } : {}),
     ...(inlineUses ? { inlineUses } : {}),
   };
@@ -202,7 +207,7 @@ function mergeMixedContent(
       base.text && incoming.text
         ? mergeTextContent(base.text, incoming.text)
         : deepClone(incoming.text ?? base.text),
-    properties: mergeProperties(base.properties, incoming.properties, policy),
+    properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
     ...(listItems ? { listItems } : {}),
     ...(inlineUses ? { inlineUses } : {}),
   };
@@ -248,7 +253,7 @@ export function mergeBlockContent(
     const inlineUses = mergeOptionalArrays(base.inlineUses, incoming.inlineUses);
     return {
       ...deepClone(base),
-      properties: mergeProperties(base.properties, incoming.properties, policy),
+      properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
       ...(listItems ? { listItems } : {}),
       ...(inlineUses ? { inlineUses } : {}),
     };
@@ -258,7 +263,7 @@ export function mergeBlockContent(
     const inlineUses = mergeOptionalArrays(base.inlineUses, incoming.inlineUses);
     return {
       ...deepClone(incoming),
-      properties: mergeProperties(base.properties, incoming.properties, policy),
+      properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
       ...(listItems ? { listItems } : {}),
       ...(inlineUses ? { inlineUses } : {}),
     };
@@ -381,7 +386,7 @@ function mergeCanonicalBodies(
     listValues = content.elements;
   } else if (hasStructuredContent(content)) {
     if (hasStructuredContent(baseContent) && hasStructuredContent(incomingContent)) {
-      properties = mergeProperties(baseProperties, incomingProperties, policy);
+      properties = mergeProperties(baseProperties, incomingProperties, policy, incomingContent.loc);
       listValues = uniqueConcat(baseListValues, incomingListValues);
     } else if (baseContent.type === 'MixedContent' && incomingContent.type === 'TextContent') {
       properties = baseProperties;
