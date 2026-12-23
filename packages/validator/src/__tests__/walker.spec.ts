@@ -18,6 +18,89 @@ describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
 
   describe('walkText', () => {
+    const position = { file: '/a/path/project.prs', line: 2, column: 3 };
+
+    it.each([
+      [
+        'a type expression',
+        { type: 'TypeExpression', kind: 'enum', constraints: { options: ['opt'] } },
+      ],
+      ['a template expression', { type: 'TemplateExpression', name: 'opt' }],
+      ['a parameter definition', { type: 'ParamDefinition', name: 'n', defaultValue: 'opt' }],
+    ])('should walk the texts of %s but not its position', (_form, value) => {
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'standards',
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: { a: { ...value, loc: position } },
+              loc: defaultLoc,
+            },
+          },
+        ],
+      });
+
+      walkText(ast, (text) => texts.push(text));
+
+      expect(texts).toContain('opt');
+      expect(texts).not.toContain(position.file);
+    });
+
+    it('should not walk the position of an override which is a type expression', () => {
+      const texts: string[] = [];
+      const ast: Program = {
+        ...createTestProgram(),
+        overrides: [
+          {
+            type: 'OverrideBlock',
+            targetPath: 'standards.a',
+            loc: defaultLoc,
+            replacement: {
+              type: 'ValueReplacement',
+              value: createValueNode(
+                { type: 'TypeExpression', kind: 'string', loc: position },
+                defaultLoc
+              ),
+            },
+          },
+        ],
+      };
+
+      walkText(ast, (text) => texts.push(text), { skipSkillResources: true });
+
+      expect(texts).toContain('TypeExpression');
+      expect(texts).not.toContain(position.file);
+    });
+
+    it.each(['TypeExpression', 'TemplateExpression', 'ParamDefinition'])(
+      'should walk a loc of %s which is not a position',
+      (type) => {
+        const texts: string[] = [];
+        const ast = createTestProgram({
+          blocks: [
+            {
+              type: 'Block',
+              name: 'standards',
+              loc: defaultLoc,
+              content: {
+                type: 'ObjectContent',
+                properties: { a: { type, loc: 'written' } },
+                loc: defaultLoc,
+              },
+            },
+          ],
+        });
+
+        walkText(ast, (text) => texts.push(text));
+
+        expect(texts).toContain('written');
+      }
+    );
+
     it('should walk text content in blocks', () => {
       const texts: string[] = [];
       const ast = createTestProgram({

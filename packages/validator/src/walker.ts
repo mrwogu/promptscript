@@ -184,7 +184,8 @@ function walkOverrideReplacement(
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
-    (value as { type?: unknown }).type !== 'TextContent'
+    (value as { type?: unknown }).type !== 'TextContent' &&
+    !isParserNode(value as Record<string, Value>)
   ) {
     const scoped = withoutSkillResources(override.targetPath.split('.'), {
       type: 'ObjectContent',
@@ -355,10 +356,33 @@ function walkValue(
       node?.type === 'ArrayValueNode' ? node.elements : undefined
     );
   } else if (value !== null && typeof value === 'object') {
-    const fields = walkTextContent(value as Record<string, Value>, valueLoc, callback, node);
+    const record = value as Record<string, Value>;
+    const fields = isParserNode(record)
+      ? withoutPosition(record)
+      : walkTextContent(record, valueLoc, callback, node);
     // Regular object or non-TextContent AST node - recurse into properties
     walkObjectFields(fields, valueLoc, callback, exclude, node);
   }
+}
+
+/** Values for which the parser keeps a source position under `loc`. */
+const POSITIONED_VALUES: ReadonlySet<unknown> = new Set([
+  'TypeExpression',
+  'TemplateExpression',
+  'ParamDefinition',
+]);
+
+/**
+ * Whether a value is one which the parser made and placed. An author cannot
+ * write a location under `loc`, so a `loc` of an author does not match.
+ */
+function isParserNode(value: Record<string, Value>): boolean {
+  return POSITIONED_VALUES.has(value['type']) && isSourceLocation(value['loc']);
+}
+
+/** A source position is not text, and its file path must not be read as one. */
+function withoutPosition(value: Record<string, Value>): Record<string, Value> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'loc'));
 }
 
 /**
