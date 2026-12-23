@@ -70,6 +70,26 @@ const cases: Array<[string, string[], string[]]> = [
     ['Run', '    - cache', '```', '  make', '```', '    - warm'],
     ['1. Run', '   - cache', '   ```', '     make', '   ```', '   - warm'],
   ],
+  [
+    'a fence after a label in a nested list',
+    ['1. Build', '   - Run: ```bash', '     make', '     ```', '2. Test', '3. Ship'],
+    ['1. Build', '   - Run: ```bash', '     make', '     ```', '2. Test', '3. Ship'],
+  ],
+  [
+    'a fence after a label in a nested list without step markers',
+    ['Build', '   - Run: ```bash', '     make', '     ```', 'Test'],
+    ['1. Build', '   - Run: ```bash', '     make', '     ```', '2. Test'],
+  ],
+  [
+    'a fence after a label below a step',
+    ['1. Build', '   See: ```', '   x', '   ```', '2. T'],
+    ['1. Build', '   See: ```', '   x', '   ```', '2. T'],
+  ],
+  [
+    'an unclosed fence below a numbered step',
+    ['1. Run', '   ```', '   make', '2. Test', '3. Ship'],
+    ['1. Run', '   ```', '   make', '2. Test', '3. Ship'],
+  ],
 ];
 
 const antigravity = TARGET_CASES.filter(({ name }) => name === 'antigravity');
@@ -96,6 +116,27 @@ describe.each(antigravity)('antigravity $version workflow steps', ({ name, versi
     expect(stepsOf(workflow('steps', steps))).toBe(
       '1. Run:\n   ```bash\n   make\n   ```\n2. Test\n3. Ship'
     );
+  });
+
+  const bodies: Array<[string, string[]]> = [
+    ['nothing', []],
+    ['text', ['   more']],
+    ['a fence', ['   ```', '   1. code', '   ```']],
+    ['a fence after a label', ['   See: ```', '   - code', '   ```']],
+    ['a fence in a nested list', ['   - Run: ```bash', '     make', '     ```']],
+    ['an unclosed fence', ['   ```', '   make']],
+  ];
+
+  it.each(['1. ', '- '])('makes one step of each %s marker outside a fence', (marker) => {
+    for (const [, first] of bodies) {
+      for (const [, second] of bodies) {
+        const source = [`${marker}a`, ...first, `${marker}b`, ...second, `${marker}c`];
+
+        const numbered = stepsOf(workflow('steps', text(source.join('\n')))).match(/^\d+\. /gm);
+
+        expect(numbered, source.join('\n')).toHaveLength(3);
+      }
+    }
   });
 
   it('reads a string as it reads a text block', () => {

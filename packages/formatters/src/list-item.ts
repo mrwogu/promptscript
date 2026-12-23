@@ -77,6 +77,11 @@ function readHead(line: string, track: (line: string) => string): [string, boole
   const head = stripListMarker(line.trim().replace(/^\d+\.(?:\s+|$)/, ''));
   // The marker is gone, so that it does not count as a list around the fence.
   const [label, opener] = splitLabelledFence(head);
+  // Without a fence the line keeps its marker, so a fence below belongs to the item.
+  if (!opener && !isFenceLine(head)) {
+    track(line);
+    return [head, false];
+  }
   let kind = track(label);
   if (opener) kind = track(opener);
   return [head, kind === 'open'];
@@ -103,7 +108,9 @@ export function textSteps(text: string): string[] {
   let isCode = false;
   let group = 0;
   for (const [index, line] of text.split('\n').entries()) {
-    if (!isCode && startsStep(line, steps.length === 0)) {
+    // In code, a line that ends the list item of the fence is text again.
+    const tracked = isCode ? track(line) : undefined;
+    if ((!isCode || tracked === 'text') && startsStep(line, steps.length === 0)) {
       const [head, opens] = readHead(line, track);
       isCode = opens;
       group = opens ? index + 1 : 0;
@@ -111,7 +118,7 @@ export function textSteps(text: string): string[] {
       blanks = [];
       continue;
     }
-    const kind = track(line);
+    const kind = tracked ?? track(line);
     isCode = kind === 'open' || kind === 'code';
     group = groupOf(kind, line, group, index + 1);
     if (kind === 'text' && !line.trim()) {
