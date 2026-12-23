@@ -2,13 +2,20 @@
  * One letter with what composes with it: combining marks, Hangul vowel and
  * final jamo, halfwidth kana voicing marks and the Thai SARA AA of a split
  * SARA AM. The limit is the Stream-Safe one, so a long run of marks cannot make
- * normalization slow.
+ * normalization slow. A mark composes with no line break, so a line break is on
+ * its own and a mark after it keeps its position.
  */
 const LETTER_WITH_MARKS =
-  /[^](?:[\p{M}\u1160-\u11FF\uD7B0-\uD7FF\uFF9E\uFF9F]|(?<=\u0E4D\p{M}?)\u0E32){0,30}/gu;
+  /[\r\n]|[^](?:[\p{M}\u1160-\u11FF\uD7B0-\uD7FF\uFF9E\uFF9F]|(?<=\u0E4D\p{M}?)\u0E32){0,30}/gu;
 
 /** ASCII text is already in NFKC form. */
 export const NON_ASCII = /[\u0080-\uFFFF]/;
+
+/**
+ * Text without any of these has only clusters of one code point, so its composed
+ * form is the form made one code point at a time.
+ */
+export const CAN_COMPOSE = /[\p{M}\u0E33\u1160-\u11FF\uD7B0-\uD7FF\uFF9E\uFF9F]/u;
 
 /** NFKC splits the Thai SARA AM in two, and the Thai patterns hold it whole. */
 const SPLIT_SARA_AM = /\u0E4D(\p{M}?)\u0E32/u;

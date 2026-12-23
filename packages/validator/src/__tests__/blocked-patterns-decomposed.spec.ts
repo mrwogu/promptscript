@@ -97,6 +97,12 @@ describe('blocked-patterns rule (PS005) - decomposed text', () => {
     expect(messages[0]!.location).toMatchObject({ line: 2, column: 1 });
   });
 
+  it('keeps a mark after a line break apart from the line break', () => {
+    const messages = run('e\u0301\n\u0341', [/(?<=é\n)\u0301/]);
+
+    expect(messages[0]!.location).toMatchObject({ line: 2, column: 1 });
+  });
+
   it('reports halfwidth katakana with a voiced sound mark', () => {
     const messages = run('ﾛｸﾞを削除', BLOCKED_PATTERNS_JA);
 

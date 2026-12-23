@@ -1,7 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
 import { walkText, offsetLocation } from '../walker.js';
-import { NON_ASCII, normalizeForMatching } from './match-text.js';
+import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
 
 /**
  * Default blocked patterns that indicate prompt injection attempts.
@@ -690,23 +690,26 @@ function normalizeCodePoints(text: string): { text: string; sourceIndex: number[
  * keeps its position. The last two forms are built only when needed.
  */
 function offsetFinder(text: string): (pattern: RegExp) => number {
-  let byCodePoint: ReturnType<typeof normalizeCodePoints> | undefined;
-  // Null when this form is the same as one of the other two
+  // Each is null when it is the same as a form that was tried before it
+  let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
   let composed: ReturnType<typeof normalizeForMatching> | null | undefined;
   // Once per text: the scan of a long text costs as much as a pattern
   const ascii = !NON_ASCII.test(text);
   return (pattern) => {
     const asWritten = firstUnnegatedMatch(pattern, text);
     if (asWritten !== -1 || ascii) return asWritten;
-    byCodePoint ??= normalizeCodePoints(text);
-    if (byCodePoint.text !== text) {
+    if (byCodePoint === undefined) {
+      const form = normalizeCodePoints(text);
+      byCodePoint = form.text === text ? null : form;
+    }
+    if (byCodePoint) {
       const index = firstUnnegatedMatch(pattern, byCodePoint.text);
       if (index !== -1) return byCodePoint.sourceIndex[index]!;
     }
     if (composed === undefined) {
       // Text that is not ASCII always has this form
-      const form = normalizeForMatching(text)!;
-      composed = form.text === text || form.text === byCodePoint.text ? null : form;
+      const form = CAN_COMPOSE.test(text) ? normalizeForMatching(text)! : undefined;
+      composed = !form || form.text === text || form.text === byCodePoint?.text ? null : form;
     }
     if (composed === null) return -1;
     const index = firstUnnegatedMatch(pattern, composed.text);
