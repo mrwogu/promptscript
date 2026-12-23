@@ -2182,7 +2182,12 @@ export async function resolveNativeSkills(
           const registryCandidate = resolve(registryPath, '@skills', skillName, 'SKILL.md');
 
           if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
-          if (universalCandidate && (await fileExists(universalCandidate)))
+          // A generated file is no source, so it must not hide the registry.
+          if (
+            universalCandidate &&
+            (await fileExists(universalCandidate)) &&
+            !(await isGeneratedOutput(universalCandidate, options?.isGeneratedCopy))
+          )
             return universalCandidate;
           // A skill already read from a SKILL.md (for example by an inherited
           // project) is read again from that file, so this project's arguments
