@@ -1284,8 +1284,14 @@ directory into the universal directory, and no other source has the skill,
 Delete its directory if you do not need it. When a `.prs` file or a registry also
 has the skill, `prs compile` reports a conflict instead and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.
-They stay in the universal directory: `prs compile` names each of them once and
-no longer lists them, so delete them if you do not need them.
+They stay in the universal directory: `prs compile` names their directory once
+and no longer lists them, so delete them if you do not need them.
+
+A source outside the output directory is not recorded: a registry outside the
+project, or, for a build with its own `output`, a source in the project. An
+unchanged copy from such a source is replaced without `--force` when a registry
+or another `SKILL.md` has the skill. Before you move such a source onto its copy,
+keep another copy of it elsewhere.
 
 With `markers: none`, a source that you move into a skill directory of a target,
 such as `.claude/skills`, looks like its generated copy and can be deleted.
