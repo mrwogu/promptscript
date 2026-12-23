@@ -176,6 +176,26 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     });
   });
 
+  it('keeps the place of a text for a field of the author', async () => {
+    const base = `${META}@skills { s: { description: "d" note: """old""" more: """old""" } }`;
+    const line = '@extend skills.s { note: """new""" more: { a: "1" } }';
+
+    const { ast } = await run(`@inherit ./base\n${line}`, { 'base.prs': base });
+
+    const { note, more } = blockEntry(ast, 'skills', 's');
+    const column = line.indexOf('"""') + 4;
+    expect(note).toMatchObject({ value: 'new', loc: { line: 3, column } });
+    expect(more).toEqual({ a: '1' });
+  });
+
+  it('does not take a file in a parent folder for one in the folder', async () => {
+    const { references } = await skill(
+      '@extend skills.s.references {\n  - "!../a.md"\n  - "../b.md"\n  - "!./b.md"\n}'
+    );
+
+    expect(references).toEqual(['./a.md', '../b.md']);
+  });
+
   it('keeps a number and a text with the same digits, and each only once', async () => {
     const base = BASE.replace('tags: ["x"]', 'tags: [1, true]');
     const items = '1, "1", "true", "1"';

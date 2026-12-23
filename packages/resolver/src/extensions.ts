@@ -15,7 +15,11 @@ import {
   deepMerge,
   mergeNamedFields,
   uniqueConcat,
-  normalizePath,
+  appendSkillList,
+  skillListItems,
+  warnAboutLostExamples,
+  warnAboutLostExamplesAtPath,
+  withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
   isTextContent,
@@ -72,20 +76,6 @@ function isObjectContent(v: unknown): v is ObjectContentNode {
     v !== null &&
     (v as Record<string, unknown>)['type'] === 'ObjectContent'
   );
-}
-
-/**
- * Extract string elements from a value that may be a plain array or ArrayContent node.
- * Returns null if the value is neither.
- */
-function extractElements(val: unknown): string[] | null {
-  if (Array.isArray(val)) {
-    return val.filter((el): el is string => typeof el === 'string');
-  }
-  if (isArrayContent(val)) {
-    return val.elements.filter((el): el is string => typeof el === 'string');
-  }
-  return null;
 }
 
 /**
@@ -300,11 +290,14 @@ function mergeExtensionAtPath(
         path.length === 2 && SKILL_APPEND_PROPERTIES.has(property)
       )
     : undefined;
+  const newContent =
+    skillContext && path.length === 1 ? withoutResolverKeys(ext.content) : ext.content;
   // A list for a property of a skill has the rules of the property
   const isSkillList = list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
     ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
-    : (list ?? ext.content);
+    : (list ?? newContent);
+  if (property) warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, logger);
 
   // Deep path merge - navigate into ObjectContent or MixedContent
   const merged = mergeAtPath(
@@ -370,7 +363,13 @@ function mergeSkillsBlockContent(
           `If this was an overlay targeting an existing skill, verify the base still defines "${skillName}".`
       );
     }
-    properties[skillName] = mergeValue(properties[skillName], extContent, new Set(), true, logger);
+    properties[skillName] = mergeValue(
+      properties[skillName],
+      withoutResolverKeys(extContent),
+      new Set(),
+      true,
+      logger
+    );
   }
 
   return {
@@ -765,44 +764,6 @@ function mergeFields(base: Value | undefined, ext: Value): Value | undefined {
   return { ...baseFields, ...deepClone(extFields) };
 }
 
-function isListValue(value: unknown): boolean {
-  return Array.isArray(value) || isArrayContent(value);
-}
-
-/** Whether the value is a list or an object with nothing in it. */
-function isEmptyValue(value: Value | undefined): boolean {
-  if (isArrayContent(value)) return value.elements.length === 0;
-  return Object.keys(objectFields(value) ?? value ?? {}).length === 0;
-}
-
-/** A list and an object cannot be merged, so the examples of the base are lost. */
-function warnAboutLostExamples(
-  base: Value | undefined,
-  ext: Value,
-  loc: SourceLocation,
-  logger?: Logger
-): void {
-  const isMixed =
-    (isListValue(base) && objectFields(ext) !== undefined) ||
-    (objectFields(base) !== undefined && isListValue(ext));
-  if (!isMixed || isEmptyValue(base)) return;
-  logger?.warn(
-    `@extend at ${loc.file}:${loc.line} replaces the "examples" of the base skill, ` +
-      `because one side is a list and the other an object. Write both as named examples to keep them.`
-  );
-}
-
-/** Append the list of the extension, undefined when the extension has no list. */
-function appendList(base: Value | undefined, ext: Value, logger?: Logger): string[] | undefined {
-  // Elements come from either plain arrays or ArrayContent nodes.
-  const extElems = extractElements(ext);
-  if (extElems === null) return undefined;
-  const baseElems = extractElements(base);
-  if (baseElems !== null) return processAppendWithNegations(baseElems, extElems, logger);
-  // Base is not an array - extension array wins (strip negations)
-  return extElems.filter((item) => !item.startsWith('!'));
-}
-
 /** Merge the examples of a skill: by name, or as lists when both sides are lists. */
 function mergeExamples(
   base: Value | undefined,
@@ -811,7 +772,7 @@ function mergeExamples(
   logger?: Logger
 ): Value | undefined {
   warnAboutLostExamples(base, ext, loc, logger);
-  return mergeFields(base, ext) ?? appendList(base, ext, logger);
+  return mergeFields(base, ext) ?? appendSkillList(base, ext, logger);
 }
 
 /** Keep which file added each new reference path: the path is relative to it. */
@@ -910,8 +871,8 @@ function mergeSkillValue(
     const baseVal = base[key];
     base[key] = mergeSkillProperty(key, baseVal, extVal, ext.loc, logger);
     if (key === 'references' && source) {
-      const before = extractElements(baseVal) ?? [];
-      recordReferenceSources(base, before, extractElements(extVal) ?? [], source);
+      const before = skillListItems(baseVal) ?? [];
+      recordReferenceSources(base, before, skillListItems(extVal) ?? [], source);
     }
     trace.push({ property: key, source, ...skillStrategy(key) });
   }
@@ -935,14 +896,17 @@ function propertyBag(value: ObjectContentNode | Record<string, Value>): Record<s
   return isObjectContent(value) ? { ...value.properties } : { ...value };
 }
 
-/** Merge the fields of two objects, undefined when one side is no object. */
+/**
+ * Merge the fields of two objects, undefined when one side is no object. A text is a node, so it
+ * is no object with fields.
+ */
 function mergeMapValue(
   base: Value | undefined,
   ext: Value,
   loc: SourceLocation
 ): Value | undefined {
-  if (!isObjectValue(base) || !isObjectValue(ext)) return undefined;
-  return deepMerge(base, ext, { childLoc: loc });
+  if (!isSkillRecordCandidate(base) || !isSkillRecordCandidate(ext)) return undefined;
+  return deepMerge(base as Record<string, Value>, ext as Record<string, Value>, { childLoc: loc });
 }
 
 function cloneValue(value: Value): Value {
@@ -960,7 +924,9 @@ function mergeSkillProperty(
   let merged: Value | undefined;
   if (SKILL_APPEND_PROPERTIES.has(key)) {
     merged =
-      key === 'examples' ? mergeExamples(base, ext, loc, logger) : appendList(base, ext, logger);
+      key === 'examples'
+        ? mergeExamples(base, ext, loc, logger)
+        : appendSkillList(base, ext, logger);
   } else if (SKILL_MERGE_PROPERTIES.has(key)) {
     merged = mergeFields(base, ext);
   } else if (!SKILL_REPLACE_PROPERTIES.has(key)) {
@@ -968,10 +934,6 @@ function mergeSkillProperty(
   }
   // The extension wins outright, also over a value of another shape
   return merged ?? cloneValue(ext);
-}
-
-function isObjectValue(value: Value | undefined): value is Value & Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -1152,67 +1114,4 @@ function mergeContent(
 
   // Default - extension wins
   return deepClone(ext);
-}
-
-/**
- * Process append-strategy arrays with negation support.
- *
- * Entries in `extItems` starting with `!` are negations — they remove matching
- * entries from `baseItems` (after path normalization). Remaining entries are
- * appended with deduplication.
- */
-function processAppendWithNegations(
-  baseItems: string[],
-  extItems: string[],
-  logger?: Logger
-): string[] {
-  // 1. Partition extension items into negations and additions
-  const negations = new Set<string>();
-  const additions: string[] = [];
-  for (const item of extItems) {
-    if (item.startsWith('!')) {
-      negations.add(normalizePath(item.slice(1)));
-    } else {
-      additions.push(item);
-    }
-  }
-
-  // 2. If no negations, fast path — just deduplicate concat
-  if (negations.size === 0) {
-    return deduplicateConcat(baseItems, additions);
-  }
-
-  // 3. Filter base items, track which negations matched
-  const unmatchedNegations = new Set(negations);
-  const filtered = baseItems.filter((item) => {
-    const normalized = normalizePath(item);
-    if (negations.has(normalized)) {
-      unmatchedNegations.delete(normalized);
-      return false;
-    }
-    return true;
-  });
-
-  // 4. Log unmatched negations (non-blocking)
-  for (const unmatchedPath of unmatchedNegations) {
-    logger?.warn(`Negation "!${unmatchedPath}" did not match any base entry — it may be stale.`);
-  }
-
-  // 5. Append additions with deduplication
-  return deduplicateConcat(filtered, additions);
-}
-
-/**
- * Concatenate two string arrays with deduplication (preserves order, first occurrence wins).
- */
-function deduplicateConcat(a: string[], b: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of [...a, ...b]) {
-    if (!seen.has(item)) {
-      seen.add(item);
-      result.push(item);
-    }
-  }
-  return result;
 }

@@ -17,7 +17,10 @@ import {
   deepMerge,
   mergeNamedFields,
   uniqueConcat,
-  normalizePath,
+  appendSkillList,
+  warnAboutLostExamples,
+  warnAboutLostExamplesAtPath,
+  withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
   AgentConflictError,
@@ -319,14 +322,6 @@ function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
     !Array.isArray(v) &&
     (v as Record<string, unknown>)['type'] !== 'TextContent'
   );
-}
-
-/** Extract string elements from a plain array. */
-function extractSkillElements(val: unknown): string[] | null {
-  if (Array.isArray(val)) {
-    return val.filter((el): el is string => typeof el === 'string');
-  }
-  return null;
 }
 
 /**
@@ -1379,11 +1374,16 @@ export class BrowserResolver {
             path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
           )
         : undefined;
+    const isSkill = skillContext && path.length === 1;
+    const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
     // A list for a property of a skill has the rules of the property
     const isSkillList = list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
       ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
-      : (list ?? ext.content);
+      : (list ?? newContent);
+    if (skillContext) {
+      warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, this.logger);
+    }
     const content = this.mergeAtPath(
       block.content,
       isSkillList ? path.slice(0, 1) : path,
@@ -1434,7 +1434,7 @@ export class BrowserResolver {
       }
       properties[skillName] = this.mergeExtendValue(
         properties[skillName],
-        extContent,
+        withoutResolverKeys(extContent),
         new Set(),
         true
       );
@@ -1804,9 +1804,9 @@ export class BrowserResolver {
     ext: Value,
     loc: SourceLocation
   ): Value {
-    if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext);
+    if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
-    if (SKILL_REPLACE_PROPERTIES.has(key)) return this.deepCloneValue(ext);
+    if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
     return this.mergeMapValue(base, ext, loc);
   }
 
@@ -1817,7 +1817,7 @@ export class BrowserResolver {
         childLoc: loc,
       }) as unknown as Value;
     }
-    return this.deepCloneValue(ext);
+    return deepClone(ext);
   }
 
   /**
@@ -1826,57 +1826,24 @@ export class BrowserResolver {
    * one side is not an object.
    */
   private mergeFields(base: Value | undefined, ext: Value): Value {
-    const overlay = this.deepCloneValue(ext);
+    const overlay = deepClone(ext);
     const baseFields = objectFields(base);
     const extFields = objectFields(overlay);
     return baseFields && extFields ? { ...baseFields, ...extFields } : overlay;
   }
 
   /** Merge an append-strategy property: lists are joined, examples are merged by name. */
-  private mergeAppended(key: string, base: Value | undefined, ext: Value): Value {
-    return key === 'examples' && !Array.isArray(ext)
-      ? this.mergeFields(base, ext)
-      : this.appendList(base, ext);
-  }
-
-  /** Append the list of the overlay to the list of the base. */
-  private appendList(base: Value | undefined, ext: Value): string[] {
-    // The validator rejects non-array values for references and requires,
-    // so we trust the overlay is an array here.
-    const extElems = extractSkillElements(ext) ?? [];
-    const baseElems = extractSkillElements(base) ?? [];
-    return this.processSkillAppend(baseElems, extElems);
-  }
-
-  /**
-   * Append-strategy with negation support: `!path` entries remove matching
-   * base entries, remaining entries are appended with deduplication.
-   */
-  private processSkillAppend(baseItems: string[], extItems: string[]): string[] {
-    const negations = new Set<string>();
-    const additions: string[] = [];
-    for (const item of extItems) {
-      if (item.startsWith('!')) {
-        negations.add(normalizePath(item.slice(1)));
-      } else {
-        additions.push(item);
-      }
-    }
-
-    const filtered =
-      negations.size === 0
-        ? baseItems
-        : baseItems.filter((item) => !negations.has(normalizePath(item)));
-
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const item of [...filtered, ...additions]) {
-      if (!seen.has(item)) {
-        seen.add(item);
-        result.push(item);
-      }
-    }
-    return result;
+  private mergeAppended(
+    key: string,
+    base: Value | undefined,
+    ext: Value,
+    loc: SourceLocation
+  ): Value {
+    const isExamples = key === 'examples';
+    if (isExamples) warnAboutLostExamples(base, ext, loc, this.logger);
+    const joined = appendSkillList(base, ext, this.logger);
+    if (joined) return joined;
+    return isExamples ? this.mergeFields(base, ext) : deepClone(ext);
   }
 
   /**
@@ -1899,7 +1866,7 @@ export class BrowserResolver {
     for (const key of replacementKeys) {
       if (isFixedNodeField(target, key)) continue;
       if (Object.prototype.hasOwnProperty.call(ext, key)) {
-        merged[key] = this.deepCloneValue(ext[key]!);
+        merged[key] = deepClone(ext[key]!);
       }
     }
     return repositionNode(target, merged, source);
@@ -2036,28 +2003,5 @@ export class BrowserResolver {
     }
 
     return deepClone(ext);
-  }
-
-  // ============================================================
-  // Utility Methods
-  // ============================================================
-
-  /**
-   * Deep clone a value.
-   */
-  private deepCloneValue(value: Value): Value {
-    if (value === null || typeof value !== 'object') {
-      return value;
-    }
-
-    if (Array.isArray(value)) {
-      return value.map((v) => this.deepCloneValue(v));
-    }
-
-    const result: Record<string, Value> = {};
-    for (const [key, val] of Object.entries(value)) {
-      result[key] = this.deepCloneValue(val as Value);
-    }
-    return result;
   }
 }

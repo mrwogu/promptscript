@@ -53,6 +53,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillList(base: Value | undefined, ext: Value, logger?: Warner): string[] | undefined;
+
+// @internal
 export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
 
 // @internal
@@ -4442,6 +4445,9 @@ export interface SkillDefinition {
     userInvocable?: boolean;
 }
 
+// @internal
+export function skillListItems(value: unknown): string[] | undefined;
+
 // @public
 export interface SkillPathConfig {
     // (undocumented)
@@ -5063,6 +5069,15 @@ export interface ValueReplacement extends BaseNode {
 
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
+
+// @internal
+export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: SourceLocation, logger?: Warner): void;
+
+// @internal
+export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Warner): void;
+
+// @internal
+export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

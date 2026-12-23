@@ -10,7 +10,8 @@ import { BrowserResolver } from '../resolver.js';
 import { BrowserCompiler } from '../compiler.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 import { resolveGuardRequires } from '../guard-requires.js';
-import type { ObjectContent, Value, ResolveError } from '@promptscript/core';
+import { TEXT_PARTS } from '@promptscript/core';
+import type { ObjectContent, TextContent, Value, ResolveError } from '@promptscript/core';
 import type { Formatter, FormatterOutput, FormatOptions } from '@promptscript/formatters';
 import type { Program } from '@promptscript/core';
 
@@ -978,9 +979,13 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
 }
 `;
 
+  const warn = vi.fn();
+
   async function skill(extend: string, name = 's'): Promise<Record<string, Value>> {
+    warn.mockClear();
     const fs = new VirtualFileSystem({ 'project.prs': `${BASE}${extend}\n` });
-    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+    const logger = { verbose: vi.fn(), debug: vi.fn(), warn };
+    const result = await new BrowserResolver({ fs, logger }).resolve('project.prs');
     expect(result.errors).toEqual([]);
     const content = result.canonicalAst?.blocks.find((block) => block.name === 'skills')?.content;
     if (content?.type !== 'ObjectContent') throw new Error('expected ObjectContent for skills');
@@ -1075,6 +1080,68 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
 
     expect(list['inputs']).toEqual({ log: { description: 'Log', options: ['a', 1, '1'] } });
     expect(map).toEqual(list);
+  });
+
+  it.each([
+    ['@extend skills.named.examples {\n  - "two"\n}', 'named', ['two']],
+    ['@extend skills.named { examples: ["two"] }', 'named', ['two']],
+    ['@extend skills.s.examples { two: { input: "i" } }', 's', { two: { input: 'i' } }],
+    ['@extend skills.s { examples: { two: { input: "i" } } }', 's', { two: { input: 'i' } }],
+  ])('should warn about the lost examples: %s', async (statement, name, examples) => {
+    expect((await skill(statement, name))['examples']).toEqual(examples);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^@extend at project\.prs:\d+ replaces the "examples"/)
+    );
+  });
+
+  it('should warn about a negation without an entry', async () => {
+    const { references } = await skill('@extend skills.s { references: ["!../a.md"] }');
+
+    expect(references).toEqual(['./a.md', './b.md']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Negation "!../a.md" did not match'));
+  });
+
+  it('should not warn about examples below another property', async () => {
+    await skill('@extend skills.map.metadata.sub.examples { a: "1" }', 'map');
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('should take no key of the resolver into a new skill', async () => {
+    const fields = '{ description: "N" __layerTrace: "x" sealed: ["description"] }';
+
+    for (const statement of [`@extend skills.new ${fields}`, `@extend skills { new: ${fields} }`]) {
+      expect(await skill(statement, 'new')).toEqual({ description: 'N', sealed: ['description'] });
+    }
+  });
+
+  it('should replace a list with a value of another shape', async () => {
+    const { requires } = await skill('@extend skills.s { requires: { a: "1" } }');
+
+    expect(requires).toEqual({ a: '1' });
+  });
+
+  it('should keep the places in a text with a parameter', async () => {
+    const line = '  note: """{{team}} new"""';
+    const base = `@meta { id: "b" syntax: "1.6.0" params: { team: string } }
+@skills { s: { description: "d" note: """old""" } }
+@extend skills.s {
+${line}
+}`;
+    const project = '@meta { id: "p" syntax: "1.6.0" }\n@inherit ./base(team: "T")';
+    const fs = new VirtualFileSystem({ 'base.prs': base, 'project.prs': project });
+
+    const { canonicalAst } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    const skills = canonicalAst?.blocks.find((block) => block.name === 'skills')
+      ?.content as ObjectContent;
+    const note = (skills.properties['s'] as Record<string, Value>)['note'] as TextContent;
+    const place = { file: 'base.prs', line: 4, column: line.indexOf('"""') + 4 };
+    expect(note).toMatchObject({ value: 'T new', loc: place });
+    expect(note.loc[TEXT_PARTS]).toEqual([
+      expect.objectContaining({ text: 'T new', loc: expect.objectContaining(place) }),
+    ]);
   });
 
   it('should compare the paths of a negation without their notation', async () => {
