@@ -176,6 +176,16 @@ describe('importMultipleFiles with @path references', () => {
     expect(occurrences(output, '@AGENTS.md')).toBe(2);
   });
 
+  it('keeps a reference in the frontmatter of an instructions file', async () => {
+    const { output } = await importSources({
+      '.github/instructions/ts.instructions.md':
+        '---\napplyTo: "src/**"\ndescription: |\n  @../../AGENTS.md\n---\n\nUse types.\n',
+      'AGENTS.md': RULES,
+    });
+
+    expect(output).toContain('description: "@../../AGENTS.md"');
+  });
+
   it('keeps the reference when the referencing file is imported alone', async () => {
     await writeFile(join(dir, 'AGENTS.md'), RULES, 'utf-8');
 
