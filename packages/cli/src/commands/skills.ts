@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import type { Ora } from 'ora';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { maskLongFences, parse } from '@promptscript/parser';
+import { maskLongFences, parse, tokenize } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
 import { loadConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -711,6 +711,17 @@ function extractUsePath(line: string): string | undefined {
   return parts[0]?.trim();
 }
 
+/** The lines of a source with multiline strings and text blocks blanked. */
+function codeLines(content: string): string[] {
+  let code = content;
+  for (const { image, startOffset } of tokenize(content).tokens) {
+    if (!image.includes('\n')) continue;
+    const blank = image.replaceAll(/[^\r\n]/g, ' ');
+    code = code.slice(0, startOffset) + blank + code.slice(startOffset + image.length);
+  }
+  return code.split('\n');
+}
+
 function findUseEndLine(lines: string[], startLine: number): number {
   let depth = 0;
   let foundParams = false;
@@ -1321,7 +1332,8 @@ async function addLocalSkill(
     const ctx = prepared.value;
 
     const lines = ctx.originalEntryContent.split('\n');
-    const alreadyImported = lines.some((line) => extractUsePath(line) === ctx.usePath);
+    const code = codeLines(ctx.originalEntryContent);
+    const alreadyImported = code.some((line) => extractUsePath(line) === ctx.usePath);
     if (alreadyImported) {
       spinner.warn(`Skill already imported: ${ctx.usePath}`);
       return;
@@ -1330,7 +1342,7 @@ async function addLocalSkill(
     const lockfile = await loadLockfile();
     const existingNames = await collectLocalExistingNames(
       lockfile,
-      lines,
+      code,
       ctx.skillDir,
       ctx.entryDir
     );
@@ -1458,10 +1470,7 @@ export async function skillsAddCommand(
     const lines = content.split('\n');
 
     // Check if the skill is already imported
-    const alreadyImported = lines.some((line) => {
-      const usePath = extractUsePath(line);
-      return usePath === source;
-    });
+    const alreadyImported = codeLines(content).some((line) => extractUsePath(line) === source);
 
     if (alreadyImported) {
       spinner.warn(`Skill already imported: ${redactRepoUrl(source)}`);
@@ -1810,10 +1819,8 @@ export async function skillsListCommand(): Promise<void> {
   try {
     const entryFile = await resolveEntryFile();
     const content = await readFile(entryFile, 'utf-8');
-    const lines = content.split('\n');
-
     const skills: string[] = [];
-    for (const line of lines) {
+    for (const line of codeLines(content)) {
       const usePath = extractUsePath(line);
       if (usePath) {
         skills.push(usePath);

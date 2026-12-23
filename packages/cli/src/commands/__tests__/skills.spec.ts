@@ -1071,6 +1071,27 @@ describe('skillsAddCommand', () => {
     ).toHaveLength(2);
   });
 
+  it('should add a skill whose @use line only appears in a text block', async () => {
+    mockExistsSync.mockImplementation((p: string) => p.includes('entry.prs'));
+    mockReadFile.mockResolvedValue(
+      [
+        '@meta {\n  id: "test"\n}',
+        '@identity {',
+        '  """',
+        '@use github.com/company/skills/SKILL.md',
+        '  """',
+        '}',
+      ].join('\n')
+    );
+
+    await skillsAddCommand('github.com/company/skills/SKILL.md', {
+      file: 'entry.prs',
+      dryRun: true,
+    });
+
+    expect(mockWarn).not.toHaveBeenCalledWith(expect.stringContaining('already imported'));
+  });
+
   it('should warn if skill is already imported', async () => {
     mockExistsSync.mockImplementation((p: string) => {
       if (p.includes('entry.prs')) return true;
@@ -2077,6 +2098,23 @@ describe('skillsListCommand', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+  });
+
+  it.each([
+    ['a text block', '  """', '  """'],
+    ['a long fence', '  """"', '  """"'],
+    ['a multiline string', '  role: "', '"'],
+  ])('should not list @use lines inside %s', async (_name, open, close) => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue(
+      ['@use ./real', '@identity {', open, '@use ./example', close, '}'].join('\n')
+    );
+
+    await skillsListCommand();
+
+    expect(mockSucceed).toHaveBeenCalledWith('Found 1 skill(s)');
   });
 
   it('should list all imported skills', async () => {
@@ -4366,6 +4404,17 @@ describe('skillsAddCommand local sources', () => {
     const written = findPrsWrite('entry.prs');
     expect(written).toContain('@use ./vendor/my-skill');
     expect(written).not.toContain('@use ./vendor/my-skill/SKILL.md');
+  });
+
+  it('adds a local skill whose @use line only appears in a text block', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const entry = '@identity {\n  """\n@use ../vendor/my-skill\n  """\n}\n';
+    arrangeLocalSkillSource(skillDir, entryFile, entry);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(mockSucceed).toHaveBeenCalledWith('Skill added');
   });
 
   it('uses a ../ path when the entry lives in .promptscript/', async () => {
