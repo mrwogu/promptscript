@@ -361,6 +361,17 @@ interface ManifestSyncOptions {
   partial?: boolean;
 }
 
+/** Name the files of skill copies that stay, a SKILL.md with its directory. */
+function warnOrphanedFiles(paths: readonly string[], outputRoot: string): void {
+  for (const path of paths) {
+    const unwanted = path.endsWith('/SKILL.md') ? posix.dirname(path) : path;
+    ConsoleOutput.warning(
+      `Kept ${resolve(outputRoot, path)}: the file it was generated from is gone. ` +
+        `Delete ${unwanted} if you do not need it.`
+    );
+  }
+}
+
 /**
  * Remove generated files the manifest lists but this run no longer produces,
  * then write the new manifest. In dry-run mode nothing changes and the result
@@ -395,12 +406,7 @@ async function syncGeneratedManifest(
   for (const removedDirectory of removal.removedDirectories) {
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
-  for (const path of stale.orphaned ?? []) {
-    ConsoleOutput.warning(
-      `Kept ${resolve(outputRoot, path)}: the file it was generated from is gone. ` +
-        `Delete ${path.endsWith('/SKILL.md') ? posix.dirname(path) : path} if you do not need it.`
-    );
-  }
+  warnOrphanedFiles(stale.orphaned ?? [], outputRoot);
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
     drift.push(absolutePath);
