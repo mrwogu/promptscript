@@ -1037,3 +1037,27 @@ describe('walkText on text content nodes', () => {
     expect(visit(content)).toEqual([['intro', 1]]);
   });
 });
+
+describe('offsetLocation in a joined text', () => {
+  const base: SourceLocation = {
+    file: 'b.prs',
+    line: 20,
+    column: 1,
+    parts: [
+      { text: 'one', loc: { file: 'a.prs', line: 3, column: 5 } },
+      { text: 'two', loc: { file: 'b.prs', line: 20, column: 1 } },
+    ],
+  };
+
+  it('should use the position of the part which holds the character', () => {
+    expect(offsetLocation(base, 'one\n\ntwo', 1)).toMatchObject({
+      file: 'a.prs',
+      line: 3,
+      column: 6,
+    });
+  });
+
+  it('should count from the base for a character outside every part', () => {
+    expect(offsetLocation(base, 'one\n\ntwo', 3)).toMatchObject({ file: 'b.prs', line: 20 });
+  });
+});

@@ -1,4 +1,5 @@
 import type {
+  TextContent,
   Program,
   ExtendBlock,
   Block,
@@ -6,7 +7,6 @@ import type {
   BlockContent,
   ObjectContent,
   MixedContent,
-  TextContent,
   ArrayContent,
   Value,
   Logger,
@@ -16,7 +16,7 @@ import {
   deepClone,
   isTextContent,
   isFixedNodeField,
-  joinedLocation,
+  appendText,
   repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
@@ -633,13 +633,7 @@ function mergeValue(
   if (existingMixed && extContent.type === 'TextContent') {
     return {
       ...(deepClone(existingMixed) as unknown as MixedContent),
-      text: existingMixed.text
-        ? {
-            ...extContent,
-            value: `${existingMixed.text.value}\n\n${extContent.value}`,
-            loc: joinedLocation(extContent.loc, existingMixed.text, extContent),
-          }
-        : deepClone(extContent),
+      text: appendText(existingMixed.text, deepClone(extContent)),
     } as unknown as Value;
   }
 
@@ -681,14 +675,9 @@ function mergeValue(
     if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
       return properties;
     }
-    const text =
-      existingMixed?.text && extContent.text
-        ? {
-            ...extContent.text,
-            value: `${existingMixed.text.value}\n\n${extContent.text.value}`,
-            loc: joinedLocation(extContent.text.loc, existingMixed.text, extContent.text),
-          }
-        : (extContent.text ?? existingMixed?.text);
+    const text = extContent.text
+      ? appendText(existingMixed?.text, extContent.text)
+      : existingMixed?.text;
     return {
       ...deepClone(extContent),
       ...(text ? { text } : {}),
@@ -706,11 +695,7 @@ function mergeValue(
 
   // TextContent merging
   if (isTextContent(existing) && extContent.type === 'TextContent') {
-    return {
-      ...extContent,
-      value: `${existing.value}\n\n${extContent.value}`,
-      loc: joinedLocation(extContent.loc, existing, extContent),
-    };
+    return appendText(existing, extContent);
   }
 
   // Default - extension wins
@@ -871,11 +856,7 @@ function mergeSameTypeContent(
 ): BlockContent {
   switch (ext.type) {
     case 'TextContent':
-      return {
-        ...ext,
-        value: `${(target as TextContent).value}\n\n${ext.value}`,
-        loc: joinedLocation(ext.loc, target as TextContent, ext),
-      };
+      return appendText(target as TextContent, ext);
     case 'ObjectContent':
       return {
         ...ext,
@@ -905,14 +886,7 @@ function mergeMixedContent(
   ext: MixedContent,
   replacementKeys: ReadonlySet<string>
 ): MixedContent {
-  const mergedText =
-    target.text && ext.text
-      ? {
-          ...ext.text,
-          value: `${target.text.value}\n\n${ext.text.value}`,
-          loc: joinedLocation(ext.text.loc, target.text, ext.text),
-        }
-      : (ext.text ?? target.text);
+  const mergedText = ext.text ? appendText(target.text, ext.text) : target.text;
 
   return {
     ...ext,
@@ -998,13 +972,7 @@ function mergeContent(
     const mixed = target as MixedContent;
     return {
       ...mixed,
-      text: mixed.text
-        ? {
-            ...ext,
-            value: `${mixed.text.value}\n\n${ext.value}`,
-            loc: joinedLocation(ext.loc, mixed.text, ext),
-          }
-        : ext,
+      text: appendText(mixed.text, ext),
     };
   }
 

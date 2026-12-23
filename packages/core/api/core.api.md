@@ -53,6 +53,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
+
+// @internal
 export function applyOverride(ast: Program, override: OverrideBlock, options?: ApplyOverrideOptions): Program;
 
 // @internal

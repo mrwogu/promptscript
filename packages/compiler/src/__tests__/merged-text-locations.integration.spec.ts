@@ -112,3 +112,14 @@ describe('findings in SKILL.md frontmatter', () => {
     expect(new Set(hits.map(([name]) => name))).toEqual(new Set([path]));
   });
 });
+
+describe('a skills block which also has a list item', () => {
+  it('should name the skill file', async () => {
+    const { hits } = await compile({
+      'project.prs': file('@skills {', '  r: {}', '  - "note"', '}'),
+      '.promptscript/skills/r/SKILL.md': `---\nname: r\ndescription: d\nnote: ${PHRASE}\n---\nbody\n`,
+    });
+
+    expect(hits).toEqual([['.promptscript/skills/r/SKILL.md', 4]]);
+  });
+});

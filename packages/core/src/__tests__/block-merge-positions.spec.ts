@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
 import type { BlockContent, SourceLocation, Value } from '../types/index.js';
-import { findTextPart, joinedLocation } from '../utils/index.js';
+import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
 
 const at = (file: string, line = 1): SourceLocation => ({ file, line, column: 1 });
 
@@ -87,5 +87,10 @@ describe('the parts of a joined text', () => {
       index: 1,
     });
     expect(findTextPart([{ text: 'gone', loc: at('d.prs') }], 'two', 1)).toBeUndefined();
+  });
+
+  it('should append a text to another one or leave it alone', () => {
+    expect(appendText(undefined, second)).toBe(second);
+    expect(appendText(first, second)).toMatchObject({ value: '  one\n\n\ntwo' });
   });
 });

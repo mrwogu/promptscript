@@ -59,6 +59,21 @@ export function joinedLocation(
 }
 
 /**
+ * `second` appended to `first` with a blank line between them. Without a first
+ * text it is `second` alone.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function appendText(first: TextContent | undefined, second: TextContent): TextContent {
+  if (!first) return second;
+  return {
+    ...second,
+    value: `${first.value}\n\n${second.value}`,
+    loc: joinedLocation(second.loc, first, second),
+  };
+}
+
+/**
  * The part of a joined text which holds the character at `index` of `value`,
  * with the index of that character in the part. A part is looked up by its text
  * without the outer white space, in the order of the parts.
