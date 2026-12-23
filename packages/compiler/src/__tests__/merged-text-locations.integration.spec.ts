@@ -451,3 +451,80 @@ describe('the line of a finding in SKILL.md frontmatter', () => {
     expect(hits).toEqual(lines.map((line) => [skill, line]));
   });
 });
+
+describe('the line of a finding where parameters fill a text', () => {
+  const skill = '.promptscript/skills/s/SKILL.md';
+  const PARAM_META = '@meta { id: "b" syntax: "1.6.0" params: { p: string } }';
+  const lines = `"""a${'\n'.repeat(9)}b"""`;
+  const base = (...block: string[]): string => `${[PARAM_META, ...block].join('\n')}\n`;
+  const identity = base('@identity {', '  """', '  {{p}}', `  ${PHRASE}`, '  """', '}');
+  const standards = base('@standards {', '  a: """', '  {{p}}', `  ${PHRASE}`, '  """', '}');
+
+  it.each([
+    ['@inherit and own text', identity, `@inherit ./base(p: ${lines})`, '@identity { """x""" }'],
+    ['@use and own text', identity, `@use ./base(p: ${lines})`, '@identity { """x""" }'],
+    ['@extend', identity, `@inherit ./base(p: ${lines})`, '@extend identity { """x""" }'],
+    [
+      'a @standards field',
+      standards,
+      `@inherit ./base(p: ${lines})`,
+      '@extend standards.a { """x""" }',
+    ],
+  ])('should be the start of the part with %s', async (_form, source, load, own) => {
+    const hits = await findings('PS005', {
+      'base.prs': source,
+      'project.prs': file(load, own),
+    });
+
+    expect(hits).toEqual([['base.prs', 4]]);
+  });
+
+  it('should not move a URL down', async () => {
+    const hits = await findings('PS010', {
+      'base.prs': base('@identity {', '  """', '  {{p}} http://example.com', '  """', '}'),
+      'project.prs': file(`@use ./base(p: ${lines})`, '@identity { """x""" }'),
+    });
+
+    expect(hits).toEqual([['base.prs', 4]]);
+  });
+
+  it('should be in SKILL.md for a name which a parent fills', async () => {
+    const hits = await findings('PS005', {
+      [skill]: `---\nname: s\ndescription: ${PHRASE} {{p}}\n---\nbody\n`,
+      'b.prs': base('@identity { """x""" }', '@skills { s: {} }'),
+      'project.prs': file('@inherit ./b(p: "v")'),
+    });
+
+    expect(hits).toEqual([
+      [skill, 3],
+      [skill, 3],
+    ]);
+  });
+
+  const replaced = (frontmatter: string, description: string): Record<string, string> => ({
+    [skill]: `---\nname: s\n${frontmatter}\n---\nbody\n`,
+    'project.prs': file(
+      '@identity { """x""" }',
+      `@skills { s: { description: "${description}" } }`
+    ),
+  });
+
+  it('should name the .prs file for a description which replaces the one of SKILL.md', async () => {
+    const files = replaced(`description: harmless\nx: ${PHRASE}`, PHRASE);
+
+    const hits = await findings('PS005', files);
+
+    expect(hits).toEqual([
+      ['project.prs', 3],
+      ['project.prs', 3],
+    ]);
+  });
+
+  it('should keep the SKILL.md line of the text after a replaced block scalar', async () => {
+    const files = replaced(`description: |\n  one\n  two\nx: ${PHRASE}`, 'harmless');
+
+    const hits = await findings('PS005', files);
+
+    expect(hits).toEqual([[skill, 6]]);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
-import { interpolateContent } from '../template.js';
+import { interpolateAST, interpolateContent } from '../template.js';
 import {
   createBlockBody,
   createValueNode,
@@ -14,6 +14,7 @@ import type {
   Value,
   ObjectValueNode,
   ValueNode,
+  ArrayValueNode,
 } from '../types/index.js';
 import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
 import { TEXT_PARTS } from '../types/source.js';
@@ -305,6 +306,86 @@ describe('a part whose lines parameters change', () => {
     }) as TextContent;
 
     expect(filled.loc[TEXT_PARTS]![0]!.reshaped).toBe(reshaped);
+  });
+});
+
+describe('a text with one source whose lines parameters change', () => {
+  const content: TextContent = { type: 'TextContent', value: '{{p}} x', loc: at('b.prs', 3) };
+  const fill = (value: string): TextContent =>
+    interpolateContent(content, {
+      params: new Map([['p', value]]),
+      sourceFile: 'a.prs',
+    }) as TextContent;
+
+  it('should keep its start as a part for a later join', () => {
+    expect(fill('a\n\nb').loc[TEXT_PARTS]).toEqual([
+      { text: 'a\n\nb x', loc: at('b.prs', 3), reshaped: true },
+    ]);
+  });
+
+  it('should fill a text which has no position of the parser', () => {
+    const written = { ...content, loc: {} as SourceLocation };
+
+    const filled = interpolateContent(written, {
+      params: new Map([['p', 'a\nb']]),
+      sourceFile: 'a.prs',
+    }) as TextContent;
+
+    expect(filled).toEqual({ type: 'TextContent', value: 'a\nb x', loc: {} });
+  });
+
+  it('should keep its position when the lines stay', () => {
+    expect(fill('c').loc).toEqual(at('b.prs', 3));
+  });
+});
+
+describe('the parts of the placed values of a canonical body', () => {
+  const placed = (): ValueNode => ({
+    type: 'ScalarValueNode',
+    value: '{{p}} x',
+    loc: { ...at('a.prs'), [TEXT_PARTS]: [{ text: '{{p}} x', loc: at('SKILL.md', 3) }] },
+  });
+  const skill: ValueNode = {
+    type: 'ObjectValueNode',
+    loc: at('a.prs'),
+    fields: [
+      { type: 'ObjectFieldNode', name: 'description', value: placed(), loc: at('a.prs') },
+      {
+        type: 'ObjectFieldNode',
+        name: 'inputs',
+        value: {
+          type: 'ArrayValueNode',
+          elements: [{ type: 'ArrayElementNode', value: placed(), loc: at('a.prs') }],
+          loc: at('a.prs'),
+        },
+        loc: at('a.prs'),
+      },
+    ],
+  };
+
+  it('should be filled as their values are', () => {
+    const block = {
+      type: 'Block' as const,
+      name: 'skills',
+      content: object('a.prs', 'x'),
+      canonicalBody: createBlockBody(
+        [{ type: 'FieldEntry', name: 's', value: skill, loc: at('a.prs') }],
+        at('a.prs')
+      ),
+      loc: at('a.prs'),
+    };
+
+    const filled = interpolateAST(
+      { type: 'Program', blocks: [block], uses: [], extends: [], loc: at('a.prs') },
+      { params: new Map([['p', 'v']]), sourceFile: 'a.prs' }
+    );
+
+    const entry = filled.blocks[0]!.canonicalBody!.entries[0] as { value: ObjectValueNode };
+    const [description, inputs] = entry.value.fields;
+    const item = (inputs!.value as ArrayValueNode).elements[0]!.value;
+    for (const node of [description!.value, item]) {
+      expect(node.loc[TEXT_PARTS]![0]!.text).toBe('v x');
+    }
   });
 });
 

@@ -13,9 +13,9 @@ import type {
   TextContent,
   TemplateExpression,
   SourceLocation,
+  ValueNode,
 } from './types/index.js';
-import { TEXT_PARTS } from './types/source.js';
-import type { TextPart } from './types/source.js';
+import { TEXT_PARTS, type TextPart } from './types/source.js';
 import {
   MissingParamError,
   UnknownParamError,
@@ -253,14 +253,44 @@ function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
  */
 function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextContent {
   const result = { ...text, value: interpolateText(text.value, ctx) };
-  const parts = isSourceLocation(text.loc) ? text.loc[TEXT_PARTS] : undefined;
+  if (!isSourceLocation(text.loc)) return result;
+  const parts = text.loc[TEXT_PARTS];
   if (parts) {
     result.loc = {
       ...text.loc,
       [TEXT_PARTS]: parts.map((part) => interpolatePart(part, ctx)),
     };
+  } else if (result.value.split('\n').length !== text.value.split('\n').length) {
+    // A later join copies this part, so it has to know that its lines moved
+    result.loc = {
+      ...text.loc,
+      [TEXT_PARTS]: [{ text: result.value, loc: text.loc, reshaped: true }],
+    };
   }
   return result;
+}
+
+/**
+ * Fill the parts of the placed values below a node, as their values are filled.
+ */
+function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
+  const fill = <T extends { value: ValueNode }>(item: T): T => ({
+    ...item,
+    value: interpolateNodeParts(item.value, ctx),
+  });
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
+  const parts = node.loc[TEXT_PARTS];
+  if (!parts) return node;
+  const filled = parts.map((part) => interpolatePart(part, ctx));
+  return { ...node, loc: { ...node.loc, [TEXT_PARTS]: filled } };
+}
+
+/** Fill the placeholders of a canonical value. */
+function interpolateCanonicalValue(node: ValueNode, ctx: TemplateContext): ValueNode {
+  // The value is filled first, so a missing variable is reported as before
+  const value = interpolateValue(valueNodeToValue(node), ctx);
+  return reconcileValueNode(interpolateNodeParts(node, ctx), value);
 }
 
 /**
@@ -387,28 +417,14 @@ function interpolateBlockBody(
     if (entry.type === 'FieldEntry') {
       return {
         ...entry,
-        value: reconcileValueNode(
-          entry.value,
-          interpolateValue(valueNodeToValue(entry.value), ctx)
-        ),
+        value: interpolateCanonicalValue(entry.value, ctx),
         ...(entry.defaultValue
-          ? {
-              defaultValue: reconcileValueNode(
-                entry.defaultValue,
-                interpolateValue(valueNodeToValue(entry.defaultValue), ctx)
-              ),
-            }
+          ? { defaultValue: interpolateCanonicalValue(entry.defaultValue, ctx) }
           : {}),
       };
     }
     if (entry.type === 'ListEntry') {
-      return {
-        ...entry,
-        value: reconcileValueNode(
-          entry.value,
-          interpolateValue(valueNodeToValue(entry.value), ctx)
-        ),
-      };
+      return { ...entry, value: interpolateCanonicalValue(entry.value, ctx) };
     }
     return entry;
   });

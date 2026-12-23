@@ -8,8 +8,23 @@ const KEYS = ['config', 'git', 'documentation', 'diagrams', 'typescript'];
 
 const FIELDS = KEYS.map((key) => `  ${key}: """from base"""`);
 const EXTENDS = KEYS.map((key) => `@extend standards.${key} { """from project""" }`);
-const BASE = [META, '@standards {', ...FIELDS, '}', ''].join('\n');
-const PROJECT = [META, '@inherit ./base', ...EXTENDS, ''].join('\n');
+const BASE = [
+  META,
+  '@identity { """from base""" }',
+  '@standards {',
+  ...FIELDS,
+  '}',
+  // The prompt targets write nothing without a prompt
+  '@prompts { greet: { description: "Greet" compose: [identity] system: "Say hello." } }',
+  '',
+].join('\n');
+const PROJECT = [
+  META,
+  '@inherit ./base',
+  '@extend identity { """from project""" }',
+  ...EXTENDS,
+  '',
+].join('\n');
 
 afterEach(removeTempProjects);
 
@@ -20,6 +35,8 @@ describe('the output of a text joined from two files', () => {
 
     const result = await compiler.compile(join(root, 'project.prs'));
 
+    expect(result.success).toBe(true);
+    expect(result.outputs.size).toBeGreaterThan(0);
     for (const output of result.outputs.values()) {
       expect(output.content).not.toContain('parts');
     }

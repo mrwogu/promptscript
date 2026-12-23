@@ -27,6 +27,7 @@ import type {
   SourceLocation,
   BlockBody,
   ValueNode,
+  TextPart,
 } from '@promptscript/core';
 import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -2076,18 +2077,52 @@ function rawFrontmatterWithPrsDescription(
   return updated;
 }
 
+/** Where the top-level `description` value of raw YAML frontmatter is written. */
+function frontmatterDescriptionRange(rawFrontmatter: string): [number, number] | undefined {
+  const document = parseDocument(rawFrontmatter);
+  const items = isMap(document.contents) ? document.contents.items : [];
+  const value = items.find((item) => isScalar(item.key) && item.key.value === 'description')?.value;
+  return isNode(value) && value.range ? [value.range[0], value.range[1]] : undefined;
+}
+
+/**
+ * The parts of raw frontmatter in which the .prs description replaced the one of
+ * SKILL.md. The new description is placed in the .prs file, and the text around
+ * it where SKILL.md writes it.
+ */
+function rawFrontmatterParts(
+  original: string,
+  updated: string,
+  written: SourceLocation,
+  description: SourceLocation
+): TextPart[] | undefined {
+  if (original === updated) return undefined;
+  // Only a description with a known range is ever replaced
+  const [start, end] = frontmatterDescriptionRange(original)!;
+  const lines = original.slice(0, end).split('\n');
+  const after = {
+    file: written.file,
+    line: written.line + lines.length - 1,
+    column: lines.at(-1)!.length + 1,
+  };
+  const rest = original.length - end;
+  return [
+    { text: updated.slice(0, start), loc: written },
+    { text: updated.slice(start, updated.length - rest), loc: description },
+    { text: original.slice(end), loc: after },
+  ];
+}
+
 /**
  * Replace the top-level `description` value of raw YAML frontmatter, keeping
  * the rest of the text as it is.
  */
 function replaceFrontmatterDescription(rawFrontmatter: string, description: string): string {
   // The raw text was already parsed as a valid SKILL.md frontmatter mapping.
-  const document = parseDocument(rawFrontmatter);
-  const items = isMap(document.contents) ? document.contents.items : [];
-  const value = items.find((item) => isScalar(item.key) && item.key.value === 'description')?.value;
-  if (!isNode(value) || !value.range) return rawFrontmatter;
+  const range = frontmatterDescriptionRange(rawFrontmatter);
+  if (!range) return rawFrontmatter;
 
-  const [start, end] = value.range;
+  const [start, end] = range;
   const original = rawFrontmatter.slice(start, end);
   const trailing = original.endsWith('\n') ? '\n' : '';
   return (
@@ -2209,6 +2244,7 @@ export async function resolveNativeSkills(
 
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
+  const nativeRawFrontmatter = new Map<string, string>();
 
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
@@ -2320,6 +2356,7 @@ export async function resolveNativeSkills(
         }
 
         if (parsed.rawFrontmatter !== undefined) {
+          nativeRawFrontmatter.set(skillName, parsed.rawFrontmatter);
           updatedSkill['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
             parsed.rawFrontmatter,
             parsed.description,
@@ -2449,7 +2486,11 @@ export async function resolveNativeSkills(
       properties: updatedProperties,
     },
   };
-  updatedSkillsBlock.canonicalBody = withNativeLocations(updatedSkillsBlock, nativeLocations);
+  updatedSkillsBlock.canonicalBody = withNativeLocations(
+    updatedSkillsBlock,
+    nativeLocations,
+    nativeRawFrontmatter
+  );
 
   // Replace or add skills block in AST
   const updatedBlocks = skillsBlock
@@ -2522,7 +2563,8 @@ function placeInSkillFile(node: ValueNode, written: SourceLocation): ValueNode {
  */
 function withNativeLocations(
   block: Block,
-  locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>
+  locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  rawFrontmatter: ReadonlyMap<string, string>
 ): BlockBody {
   const body = reconcileBlockBody(
     block.canonicalBody ?? blockContentToBody(block.content),
@@ -2531,13 +2573,23 @@ function withNativeLocations(
   const place = (name: string, node: ValueNode): ValueNode => {
     const found = locations.get(name);
     if (!found || node.type !== 'ObjectValueNode') return node;
+    const description = node.fields.find((field) => field.name === 'description')?.value.loc;
     return {
       ...node,
       fields: node.fields.map((field) => {
         const written = found.get(field.name);
         if (!written) return field;
         const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
-        return { ...field, value: placeInSkillFile(value, written) };
+        const placed = placeInSkillFile(value, written);
+        if (field.name !== '__rawFrontmatter' || !description) return { ...field, value: placed };
+        const parts = rawFrontmatterParts(
+          rawFrontmatter.get(name)!,
+          valueNodeToValue(field.value) as string,
+          written,
+          description
+        );
+        if (!parts) return { ...field, value: placed };
+        return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
       }),
     };
   };
