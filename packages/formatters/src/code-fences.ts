@@ -186,3 +186,20 @@ export function trimOutsideCodeFences(text: string): string {
   }
   return result.join('\n');
 }
+
+/**
+ * Trim a text without breaking a fenced code block which it starts with. The
+ * first heading of a block can be lifted as its title, so the rest of the text
+ * starts with the blank line and the indentation in front of the fence. A plain
+ * `trim` would move the opener to the margin and leave the closer behind, so the
+ * whole block moves together.
+ */
+export function trimText(text: string): string {
+  const lines = text.replace(/^(?:[ \t\r]*\n)+/, '').split('\n');
+  const indent = indentOf(lines[0] ?? '');
+  const track = createFenceTracker();
+  if (indent === 0 || track(lines[0] ?? '') !== 'open') return text.trim();
+  const close = lines.findIndex((line, index) => index > 0 && track(line) === 'close');
+  const block = lines.slice(0, close + 1).map((line) => stripFenceIndent(line, indent));
+  return [...block, ...lines.slice(close + 1)].join('\n').trim();
+}
