@@ -27,7 +27,8 @@ import { CONFIG_FILES } from '../config/loader.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
-import { isTargetConfig } from '../utils/target-config.js';
+import { isTargetConfig, parseTargetEntries } from '../utils/target-config.js';
+import { scopedRuleWarning } from '../utils/scoped-rules.js';
 import { readImports } from '../utils/use-imports.js';
 
 export async function migrateCommand(
@@ -384,7 +385,11 @@ async function createStaticMigrationWrites(
 
   assertCompleteImport(result, candidates.length);
 
-  printWarnings(result.warnings);
+  const targets = parseTargetEntries(getConfiguredTargetEntries(config));
+  printWarnings([
+    ...result.warnings,
+    ...scopedRuleWarning(result.scopedRules, services.cwd, targets),
+  ]);
 
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
