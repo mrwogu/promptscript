@@ -15,7 +15,8 @@ import {
   ResolveError,
   CircularDependencyError,
   deepMerge,
-  mergeNamedFields,
+  mergeSkillField,
+  mergeSkillFields,
   uniqueConcat,
   appendSkillList,
   warnAboutLostExamples,
@@ -313,15 +314,13 @@ function resolveSealedKeys(val: unknown): Set<string> {
  * Type guard for values that should be treated as a skill object. The parser
  * emits nested object literals inside `@skills` as plain `Record<string, Value>`,
  * never as ObjectContent AST nodes — so any non-array, non-AST-node object
- * qualifies. TextContent (`{ type: 'TextContent', ... }`) must be excluded.
+ * qualifies. A text and a value with a text and fields must be excluded. They
+ * have a position, which a field `type` of the author does not have.
  */
 function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    (v as Record<string, unknown>)['type'] !== 'TextContent'
-  );
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const { type, loc } = v as Record<string, unknown>;
+  return typeof type !== 'string' || type === 'ObjectContent' || !isSourceLocation(loc);
 }
 
 /**
@@ -1584,7 +1583,7 @@ export class BrowserResolver {
     if (rest.length === 0) {
       const merged =
         skillContext && extContent.type === 'ObjectContent' && isSkillRecordCandidate(existing)
-          ? this.mergeSkillMap(existing, extContent)
+          ? mergeSkillFields(existing, extContent.properties, extContent.loc)
           : this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
       return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
     }
@@ -1788,15 +1787,6 @@ export class BrowserResolver {
     return base;
   }
 
-  /**
-   * Merge into a map below a skill, such as `inputs`. Its keys are names of the
-   * author, so no name has a rule of its own: lists append, as in an `@extend` of
-   * the skill. Mirrors `mergeSkillMap` in `@promptscript/resolver`.
-   */
-  private mergeSkillMap(existing: Record<string, Value>, ext: ObjectContent): Value {
-    return mergeNamedFields(existing, deepClone(ext.properties), ext.loc);
-  }
-
   /** Merge one value with the strategy of its name. */
   private mergeSkillProperty(
     key: string,
@@ -1807,17 +1797,7 @@ export class BrowserResolver {
     if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
     if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
-    return this.mergeMapValue(base, ext, loc);
-  }
-
-  /** Deep-merge two objects, otherwise the overlay wins. */
-  private mergeMapValue(base: Value | undefined, ext: Value, loc: SourceLocation): Value {
-    if (isSkillRecordCandidate(base) && isSkillRecordCandidate(ext)) {
-      return deepMerge(base as Record<string, unknown>, ext as Record<string, unknown>, {
-        childLoc: loc,
-      }) as unknown as Value;
-    }
-    return deepClone(ext);
+    return mergeSkillField(base, ext, loc) ?? deepClone(ext);
   }
 
   /**

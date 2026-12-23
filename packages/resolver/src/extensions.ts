@@ -13,7 +13,8 @@ import type {
 } from '@promptscript/core';
 import {
   deepMerge,
-  mergeNamedFields,
+  mergeSkillField,
+  mergeSkillFields,
   uniqueConcat,
   appendSkillList,
   skillListItems,
@@ -888,25 +889,12 @@ function mergeSkillMap(
   existing: ObjectContentNode | Record<string, Value>,
   ext: ObjectContent
 ): Value {
-  return mergeNamedFields(propertyBag(existing), deepClone(ext.properties), ext.loc);
+  return mergeSkillFields(propertyBag(existing), ext.properties, ext.loc);
 }
 
 /** A copy of the fields, regardless of the input shape. */
 function propertyBag(value: ObjectContentNode | Record<string, Value>): Record<string, Value> {
   return isObjectContent(value) ? { ...value.properties } : { ...value };
-}
-
-/**
- * Merge the fields of two objects, undefined when one side is no object. A text is a node, so it
- * is no object with fields.
- */
-function mergeMapValue(
-  base: Value | undefined,
-  ext: Value,
-  loc: SourceLocation
-): Value | undefined {
-  if (!isSkillRecordCandidate(base) || !isSkillRecordCandidate(ext)) return undefined;
-  return deepMerge(base as Record<string, Value>, ext as Record<string, Value>, { childLoc: loc });
 }
 
 function cloneValue(value: Value): Value {
@@ -930,7 +918,7 @@ function mergeSkillProperty(
   } else if (SKILL_MERGE_PROPERTIES.has(key)) {
     merged = mergeFields(base, ext);
   } else if (!SKILL_REPLACE_PROPERTIES.has(key)) {
-    merged = mergeMapValue(base, ext, loc);
+    merged = mergeSkillField(base, ext, loc);
   }
   // The extension wins outright, also over a value of another shape
   return merged ?? cloneValue(ext);

@@ -1095,6 +1095,32 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     );
   });
 
+  it('should merge into maps, texts and texts with fields like the CLI', async () => {
+    const own = '@extend skills.s { own: { type: "TextContent" a: "1" } }\n';
+    const text = '@extend skills.s { own: { t: """T""" a: "1" } }\n';
+    const mixed = '@extend skills.s { own: { a: "1" } }\n@extend skills.s.own { """T""" b: "2" }\n';
+
+    for (const write of ['@extend skills.s { own: X }', '@extend skills.s.own X']) {
+      const added = async (base: string, value: string): Promise<Value | undefined> =>
+        (await skill(base + write.replace('X', value)))['own'];
+
+      const kept = { type: 'TextContent', a: '1', c: '3' };
+      expect(await added(own, '{ c: "3" }')).toEqual(kept);
+      expect(await added(text, '{ t: { c: "3" } }')).toEqual({ t: { c: '3' }, a: '1' });
+      expect(await added(mixed, '{ c: "3" }')).toMatchObject({
+        type: 'MixedContent',
+        text: { value: 'T' },
+        properties: { a: '1', b: '2', c: '3' },
+      });
+    }
+  });
+
+  it('should write each item of a new list once', async () => {
+    const { requires } = await skill('@extend skills.named { requires: ["a", "a"] }', 'named');
+
+    expect(requires).toEqual(['a']);
+  });
+
   it('should warn about a negation without an entry', async () => {
     const { references } = await skill('@extend skills.s { references: ["!../a.md"] }');
 
