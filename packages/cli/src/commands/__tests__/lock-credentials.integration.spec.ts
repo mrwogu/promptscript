@@ -1,6 +1,6 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,43 +11,10 @@ import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { vendorCheckCommand, vendorSyncCommand } from '../vendor.js';
 import { validateCommand } from '../validate.js';
+import { serveGit } from './git-http-backend.js';
 
 const PASSWORD = 'pwsecret';
 const WARNING = 'If it is a password or token, change it';
-
-/** Serve the bare repositories under `root` with Git's smart HTTP protocol. */
-function serveGit(root: string, request: IncomingMessage, response: ServerResponse): void {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  const backend = spawn('git', ['http-backend'], {
-    env: {
-      ...process.env,
-      GIT_PROJECT_ROOT: root,
-      GIT_HTTP_EXPORT_ALL: '1',
-      PATH_INFO: url.pathname,
-      QUERY_STRING: url.search.slice(1),
-      REQUEST_METHOD: request.method,
-      CONTENT_TYPE: request.headers['content-type'] ?? '',
-      HTTP_CONTENT_ENCODING: request.headers['content-encoding'] ?? '',
-      GIT_PROTOCOL: String(request.headers['git-protocol'] ?? ''),
-    },
-  });
-  request.pipe(backend.stdin);
-  const chunks: Buffer[] = [];
-  backend.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-  backend.on('close', () => {
-    const output = Buffer.concat(chunks);
-    const end = output.indexOf('\r\n\r\n');
-    const headers = Object.fromEntries(
-      output
-        .subarray(0, end)
-        .toString()
-        .split('\r\n')
-        .map((line) => line.split(': ', 2) as [string, string])
-    );
-    response.writeHead(Number.parseInt(headers['Status'] ?? '200', 10), headers);
-    response.end(output.subarray(end + 4));
-  });
-}
 
 describe.skipIf(process.platform === 'win32')('registry passwords and the lockfile', () => {
   const originalCwd = process.cwd();

@@ -275,7 +275,9 @@ function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {
 }
 
 function toRemoteUrl(repoUrl: string): string {
-  if (repoUrl.startsWith('git@') || /^ssh:\/\//i.test(repoUrl) || /^file:\/\//i.test(repoUrl)) {
+  // Normalizing gives an https URL, so an http registry is asked as written, as
+  // a clone does. GitRegistry then sends it no token.
+  if (repoUrl.startsWith('git@') || /^(?:ssh|file|http):\/\//i.test(repoUrl)) {
     return repoUrl;
   }
   const withProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) ? repoUrl : `https://${repoUrl}`;
