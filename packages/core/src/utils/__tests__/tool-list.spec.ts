@@ -18,3 +18,14 @@ describe('splitToolList', () => {
     expect(splitToolList('Read, , ), Grep,')).toEqual(['Read', ')', 'Grep']);
   });
 });
+
+describe('splitToolList with lines', () => {
+  it.each([
+    ['Read\nWrite', ['Read', 'Write']],
+    ['- Read\r\n- Bash(git add:*, git commit:*)\n-\n', ['Read', 'Bash(git add:*, git commit:*)']],
+    ['Bash(\nWrite', ['Bash(', 'Write']],
+    ['-flag', ['-flag']],
+  ])('splits %j', (value, items) => {
+    expect(splitToolList(value)).toEqual(items);
+  });
+});
