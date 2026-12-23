@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import { Compiler } from '@promptscript/compiler';
 import {
   isKnownSyntaxVersion,

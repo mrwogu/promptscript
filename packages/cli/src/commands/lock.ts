@@ -1,7 +1,8 @@
 import { writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { stringify as stringifyYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { LockOptions } from '../types.js';
 import { loadConfig, loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -271,7 +272,9 @@ function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {
 }
 
 function toRemoteUrl(repoUrl: string): string {
-  if (repoUrl.startsWith('git@') || /^ssh:\/\//i.test(repoUrl) || /^file:\/\//i.test(repoUrl)) {
+  // Normalizing gives an https URL, so an http registry is asked as written, as
+  // a clone does. GitRegistry then sends it no token.
+  if (repoUrl.startsWith('git@') || /^(?:ssh|file|http):\/\//i.test(repoUrl)) {
     return repoUrl;
   }
   const withProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) ? repoUrl : `https://${repoUrl}`;

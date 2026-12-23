@@ -367,6 +367,7 @@ export interface HttpRegistryOptions {
         enabled: boolean;
         ttl: number;
     };
+    onWarning?: (message: string) => void;
     retry?: {
         maxRetries: number;
         initialDelay: number;
@@ -446,8 +447,11 @@ export function makeTextContent(value: string, file?: string, source?: string): 
 // @public
 export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
+    isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
+    onInlineSkill?: (skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string) => void;
     projectRoot?: string;
     universalDir?: string;
 }

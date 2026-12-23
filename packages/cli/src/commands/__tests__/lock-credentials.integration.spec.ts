@@ -247,4 +247,16 @@ describe.skipIf(process.platform === 'win32')('registry passwords and the lockfi
     expect(await read('promptscript.lock')).not.toMatch(/pwsecret|other/);
     await compile();
   });
+
+  it('does not print a token written as a user name when tags cannot be listed', async () => {
+    await configureRegistry(`http://tok3nvalue@${host}/private/repo.git`);
+    await writeEntry('@use @x/std/sec@^1.0.0 as one');
+    process.exitCode = undefined;
+
+    await lockCommand({});
+
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain('could not read Password');
+    expect(printed()).not.toContain('tok3nvalue');
+  });
 });

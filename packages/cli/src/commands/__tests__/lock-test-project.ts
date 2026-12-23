@@ -100,21 +100,24 @@ export const redirectToHost = (host: string, prefixes: string[]): Promise<void> 
     )
   );
 
-/** Write the config with these lines under `registries`. */
-export const configure = (...registries: string[]): Promise<void> =>
+/** Write a config with these top level lines. */
+export const writeConfig = (...lines: string[]): Promise<void> =>
   writeFile(
     'promptscript.yaml',
     [
       'id: t',
       "syntax: '1.0.0'",
       'includePromptScriptSkill: false',
-      'registries:',
-      ...registries,
+      ...lines,
       'targets:',
       '  - claude',
       '',
     ].join('\n')
   );
+
+/** Write a config with these lines under `registries`. */
+export const configure = (...aliases: string[]): Promise<void> =>
+  writeConfig('registries:', ...aliases);
 
 export const writeEntry = (body: string): Promise<void> =>
   writeFile('.promptscript/project.prs', `@meta { id: "p" syntax: "1.0.0" }\n${body}\n`);
