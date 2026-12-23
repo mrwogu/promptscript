@@ -33,7 +33,8 @@ interface OpenBlock {
   dedented?: boolean;
 }
 
-function indentOf(line: string): number {
+/** The indent of a line, with tabs as four spaces. */
+export function indentOf(line: string): number {
   const space = line.length - line.trimStart().length;
   return line.slice(0, space).replaceAll('\t', '    ').length;
 }

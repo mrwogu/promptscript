@@ -1073,6 +1073,27 @@ describe('skillsAddCommand', () => {
     ).toHaveLength(2);
   });
 
+  it('should add a skill whose @use line only appears in a text block', async () => {
+    mockExistsSync.mockImplementation((p: string) => p.includes('entry.prs'));
+    mockReadFile.mockResolvedValue(
+      [
+        '@meta {\n  id: "test"\n}',
+        '@identity {',
+        '  """',
+        '@use github.com/company/skills/SKILL.md',
+        '  """',
+        '}',
+      ].join('\n')
+    );
+
+    await skillsAddCommand('github.com/company/skills/SKILL.md', {
+      file: 'entry.prs',
+      dryRun: true,
+    });
+
+    expect(mockWarn).not.toHaveBeenCalledWith(expect.stringContaining('already imported'));
+  });
+
   it('should warn if skill is already imported', async () => {
     mockExistsSync.mockImplementation((p: string) => {
       if (p.includes('entry.prs')) return true;
@@ -1759,6 +1780,32 @@ describe('skillsRemoveCommand', () => {
     expect(mockWriteFile.mock.calls[0]?.[1]).toBe(`@use ${source}\n`);
   });
 
+  it.each([
+    ['as on the next line', ['@use github.com/org/repo/skills/foo(', '  x: "1"', ')', 'as foo']],
+    ['the path on the next line', ['@use', '  github.com/org/repo/skills/foo']],
+    ['a comment', ['@use github.com/org/repo/skills/foo # note']],
+  ])('should remove the whole import with %s', async (_name, use) => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue(['@use ./keep', ...use, '@use ./last', ''].join('\n'));
+
+    await skillsRemoveCommand('foo', {});
+
+    expect(mockWriteFile.mock.calls[0]?.[1]).toBe('@use ./keep\n@use ./last\n');
+  });
+
+  it('should keep an import that shares the line with the removed one', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue('@use github.com/org/repo/skills/foo @use ./keep\n');
+
+    await skillsRemoveCommand('foo', {});
+
+    expect(mockWriteFile.mock.calls[0]?.[1]).toBe(' @use ./keep\n');
+  });
+
   it('should ignore use-like text inside triple-quoted content', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
@@ -1861,7 +1908,9 @@ describe('skillsRemoveCommand', () => {
     mockReadFile.mockResolvedValue(`@use ${source}(\n  // no closing parenthesis`);
     mockParse.mockReturnValueOnce({
       ast: {
-        uses: [{ path: { raw: source, loc: { line: 1 } } }],
+        uses: [{ path: { raw: source }, loc: { offset: 0 } }],
+        blocks: [],
+        extends: [],
       },
       errors: [],
     });
@@ -2079,6 +2128,37 @@ describe('skillsListCommand', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.exitCode = undefined;
+  });
+
+  it.each([
+    ['a text block', '  """', '  """'],
+    ['a long fence', '  """"', '  """"'],
+    ['a multiline string', '  role: "', '"'],
+  ])('should not list @use lines inside %s', async (_name, open, close) => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue(
+      ['@use ./real', '@identity {', open, '@use ./example', close, '}'].join('\n')
+    );
+
+    await skillsListCommand();
+
+    expect(mockSucceed).toHaveBeenCalledWith('Found 1 skill(s)');
+  });
+
+  it('should list an import without its comment and parameters', async () => {
+    mockFindConfigFile.mockReturnValue('promptscript.yaml');
+    mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
+    mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
+    mockReadFile.mockResolvedValue('@use ../skills/real # note\n@use ../skills/new(x: "1")\n');
+
+    await skillsListCommand();
+
+    expect(vi.mocked(ConsoleOutput.info).mock.calls).toEqual([
+      ['../skills/real'],
+      ['../skills/new'],
+    ]);
   });
 
   it('should list all imported skills', async () => {
@@ -4368,6 +4448,121 @@ describe('skillsAddCommand local sources', () => {
     const written = findPrsWrite('entry.prs');
     expect(written).toContain('@use ./vendor/my-skill');
     expect(written).not.toContain('@use ./vendor/my-skill/SKILL.md');
+  });
+
+  it('adds a local skill whose @use line only appears in a text block', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const entry = '@identity {\n  """\n@use ../vendor/my-skill\n  """\n}\n';
+    arrangeLocalSkillSource(skillDir, entryFile, entry);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(mockSucceed).toHaveBeenCalledWith('Skill added');
+  });
+
+  it.each(['# note', '(x: "1")'])(
+    'sees a local skill imported with %s as imported',
+    async (suffix) => {
+      const skillDir = resolve('vendor/my-skill');
+      const entryFile = resolve('.promptscript/project.prs');
+      arrangeLocalSkillSource(skillDir, entryFile, `@use ../vendor/my-skill ${suffix}\n`);
+
+      await skillsAddCommand('./vendor/my-skill', {});
+
+      expect(mockWarn).toHaveBeenCalledWith('Skill already imported: ../vendor/my-skill');
+      expect(mockWriteFile).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['\n', '\r\n'])(
+    'inserts after an import with parameters of several lines, with %j',
+    async (eol) => {
+      const skillDir = resolve('vendor/my-skill');
+      const entryFile = resolve('.promptscript/project.prs');
+      const old = ['@use ../skills/real(', '  x: "1"', ')'];
+      arrangeLocalSkillSource(skillDir, entryFile, [...old, ''].join(eol));
+
+      await skillsAddCommand('./vendor/my-skill', {});
+
+      expect(findPrsWrite('project.prs')).toContain(
+        [...old, ''].join(eol).trimEnd() +
+          (eol === '\n' ? '\n' : '\r\n') +
+          '@use ../vendor/my-skill'
+      );
+    }
+  );
+
+  it('inserts after an @inherit with parameters that follows an import', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const header = '@use ../skills/new\n@inherit ./base(\n  x: "1"\n)\n';
+    arrangeLocalSkillSource(skillDir, entryFile, header);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toContain(`${header}@use ../vendor/my-skill`);
+  });
+
+  it('inserts after an @inherit that starts on the line where an import ends', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const header = '@use ../skills/new(\n  x: "1"\n) @inherit ./base(\n  y: "2"\n)\n';
+    arrangeLocalSkillSource(skillDir, entryFile, header);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toContain(`${header}@use ../vendor/my-skill`);
+  });
+
+  const BLOCK = '  role: "x"\n}\n';
+  const NEW = '@use ../vendor/my-skill';
+
+  it.each([
+    ['@use ./u0()', '@use ./u0()'],
+    ['@inherit ./base', '@inherit ./base'],
+    ['@use ./a @use ./b', '@use ./a @use ./b'],
+    ['a list of several lines', '@use ./u0(\n  x: "1"\n)'],
+  ])('puts the import before a block that opens after %s', async (_name, header) => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    arrangeLocalSkillSource(skillDir, entryFile, `${header} @identity {\n${BLOCK}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`${header}\n${NEW}\n@identity {\n${BLOCK}`);
+  });
+
+  it('leaves the imports that follow a block where they are', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const rest = '@identity {\n  role: "x"\n}\n@use ./late';
+    arrangeLocalSkillSource(skillDir, entryFile, `@use ./u0\n${rest}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`@use ./u0\n${NEW}\n${rest}`);
+  });
+
+  it('adds after an import that ends the file', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    arrangeLocalSkillSource(skillDir, entryFile, '@use ./u0');
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`@use ./u0\n${NEW}`);
+  });
+
+  it('keeps the line ends and inline imports when it splits a line', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const block = '  @use ./inline\r\n}\r\n';
+    arrangeLocalSkillSource(skillDir, entryFile, `@use ./u0 @skills {\r\n${block}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`@use ./u0\r\n${NEW}\r\n@skills {\r\n${block}`);
   });
 
   it('uses a ../ path when the entry lives in .promptscript/', async () => {
