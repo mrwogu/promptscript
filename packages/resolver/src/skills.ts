@@ -2229,8 +2229,10 @@ function warnReplacedKeys(
   const current = frontmatterValues(updated);
   for (const key of keys) {
     if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
-    const files = changedFiles(source.prsValue(key), previous[key], current[key]);
-    const prsFile = files.size === 1 ? [...files][0] : 'the .prs file';
+    const files = [...changedFiles(source.prsValue(key), previous[key], current[key])];
+    const prsFiles = files.filter((file) => file.endsWith('.prs'));
+    const named = prsFiles.length > 0 ? prsFiles : files;
+    const prsFile = named.length === 1 ? named[0] : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
     logger.warn(
       `Skill '${source.skillName}': ${key} in ${prsFile} ${verb} from ${source.skillMdPath}. ` +
@@ -2250,7 +2252,8 @@ function changedFiles(
   if (node.type === 'ObjectValueNode' && isRecord(current)) {
     const before = isRecord(previous) ? previous : {};
     for (const { name, value } of node.fields) {
-      if (name.startsWith('__')) continue;
+      // Written by the merge of an @extend, not by the user.
+      if (name === '__layerTrace') continue;
       for (const file of changedFiles(value, before[name], current[name])) files.add(file);
     }
   }
