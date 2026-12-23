@@ -8,7 +8,7 @@ import {
   getExampleIdFromUrl,
   mergeConfigWithDefaults,
 } from '../utils/share';
-import type { FileState, PlaygroundConfig } from '../store';
+import { usePlaygroundStore, type FileState, type PlaygroundConfig } from '../store';
 
 describe('share utilities', () => {
   const mockFiles: FileState[] = [
@@ -164,23 +164,7 @@ describe('share utilities', () => {
   });
 
   describe('config encoding', () => {
-    const defaultConfig: PlaygroundConfig = {
-      targets: {
-        github: { enabled: true, version: 'full' },
-        claude: { enabled: true, version: 'full' },
-        cursor: { enabled: true, version: 'standard' },
-        antigravity: { enabled: true, version: 'frontmatter' },
-        factory: { enabled: false, version: 'full' },
-        opencode: { enabled: false, version: 'full' },
-        gemini: { enabled: false, version: 'full' },
-      },
-      formatting: {
-        tabWidth: 2,
-        proseWrap: 'preserve',
-        printWidth: 80,
-      },
-      envVars: {},
-    };
+    const defaultConfig = usePlaygroundStore.getInitialState().config;
 
     it('should not include config if all values are default', () => {
       const encoded = encodeState(mockFiles, 'github', undefined, defaultConfig);
