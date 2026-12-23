@@ -4,6 +4,7 @@ import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
+import { nameList } from '../text-field.js';
 import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
@@ -168,6 +169,10 @@ const TOOL_NAME_MAPPING: Record<string, string> = {
   TodoWrite: 'todo',
   TodoRead: 'todo',
 };
+
+function toCopilotTool(tool: string): string {
+  return Object.hasOwn(TOOL_NAME_MAPPING, tool) ? TOOL_NAME_MAPPING[tool]! : tool.toLowerCase();
+}
 
 /**
  * Formatter for GitHub Copilot instructions.
@@ -622,9 +627,9 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.tools && config.tools.length > 0) {
       // Map tool names and use inline YAML array format
       const mappedTools = config.tools
-        .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase())
+        .map(toCopilotTool)
         .filter((t, i, arr) => arr.indexOf(t) === i); // deduplicate
-      const toolsArray = mappedTools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = mappedTools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
     if (config.handoffs && config.handoffs.length > 0) {
@@ -884,10 +889,7 @@ export class GitHubFormatter extends BaseFormatter {
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const mcpServersValue = obj['mcpServers'];
-    const mcpServerNames = Array.isArray(mcpServersValue)
-      ? mcpServersValue.filter((serverName): serverName is string => typeof serverName === 'string')
-      : [];
+    const mcpServerNames = nameList(obj['mcpServers']);
     const mcpServers = availableMcpServers.filter((server) => mcpServerNames.includes(server.name));
     return {
       name: nativeName,
@@ -907,17 +909,14 @@ export class GitHubFormatter extends BaseFormatter {
    * @see https://docs.github.com/en/copilot/reference/custom-agents-configuration
    */
   private parseToolsArray(value: Value | undefined): string[] | undefined {
-    if (!value || !Array.isArray(value)) return undefined;
-
-    const mapped = value
-      .map((v) => this.valueToString(v))
-      .filter((s) => s.length > 0)
-      .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase());
+    const mapped = nameList(value).map(toCopilotTool);
 
     // Deduplicate (e.g., Grep and Glob both map to 'search')
     const unique = [...new Set(mapped)];
 
-    return unique.length > 0 ? unique : undefined;
+    // An empty list is kept: GitHub Copilot reads `tools: []` as no tools.
+    const isEmptyList = Array.isArray(value) && value.length === 0;
+    return unique.length > 0 || isEmptyList ? unique : undefined;
   }
 
   /**
@@ -994,9 +993,9 @@ export class GitHubFormatter extends BaseFormatter {
     lines.push(`name: ${config.name}`);
     lines.push(`description: ${config.description}`);
 
-    if (config.tools && config.tools.length > 0) {
+    if (config.tools) {
       // Use inline YAML array format as per GitHub Copilot spec
-      const toolsArray = config.tools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = config.tools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
 

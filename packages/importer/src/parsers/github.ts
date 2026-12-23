@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
-import { parseMarkdownSections } from './markdown.js';
+import { withoutByteOrderMark } from '../byte-order-mark.js';
+import { parseMarkdownSections, readHeadings, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
@@ -118,7 +119,9 @@ export function readFrontmatter(content: string): Frontmatter {
   const text = { data: {}, body: content, notes: [] };
   const match = FRONTMATTER.exec(content);
   if (!match) return text;
-  const [, yaml = '', body = ''] = match;
+  const [, yaml = '', rest = ''] = match;
+  // Some tools write the frontmatter above the mark of the file
+  const body = withoutByteOrderMark(rest);
   try {
     const { data, notes } = parseYaml(yaml);
     if (data === null || data === undefined) return { data: {}, body, notes };
@@ -195,7 +198,7 @@ function instructionSection(
   const { data, body } = frontmatter;
   const entryName = deriveEntryName(filename);
   const description = textOf(data?.['description']) || extractDescription(body, entryName);
-  const content = body.trim();
+  const content = trimBlankLines(body);
   const warnings = instructionWarnings(frontmatter, applyTo);
 
   return {
@@ -220,8 +223,8 @@ function deriveEntryName(filename: string): string {
 }
 
 export function extractDescription(body: string, entryName: string): string {
-  const headingMatch = /^#\s+(.+)$/m.exec(body);
-  return headingMatch ? headingMatch[1]!.trim() : `${entryName} rules`;
+  const title = readHeadings(body.split(/\r?\n/)).find((heading) => heading?.level === 1);
+  return title?.text || `${entryName} rules`;
 }
 
 export const githubParser: FormatParser = {
@@ -237,7 +240,7 @@ export const githubParser: FormatParser = {
   },
 
   parse(content: string, filename?: string): MarkdownSection[] {
-    const text = content.replace(/^\uFEFF/, '');
+    const text = withoutByteOrderMark(content);
 
     if (filename) {
       const frontmatter = readFrontmatter(text);

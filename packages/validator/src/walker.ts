@@ -13,8 +13,16 @@ import type {
   ValueNode,
   SourceLocation,
   UseDeclaration,
+  TextEdit,
+  TextPart,
 } from '@promptscript/core';
-import { blockBodyToContent, isSourceLocation, valueNodeToValue } from '@promptscript/core';
+import {
+  TEXT_PARTS,
+  blockBodyToContent,
+  findTextPart,
+  isSourceLocation,
+  valueNodeToValue,
+} from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -93,7 +101,12 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
  * `__composedFrom` each composed phase. A path there is not prompt text, and a
  * random path segment would read as Base64 to the obfuscation scan.
  */
-const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom'];
+const RESOLVER_SKILL_METADATA = [
+  '__baseSource',
+  '__referenceSources',
+  '__layerTrace',
+  '__composedFrom',
+];
 
 /**
  * Drop the resolver metadata from each skill. Only these keys on skill records
@@ -405,6 +418,10 @@ export function offsetLocation(
   text: string,
   charIndex: number
 ): SourceLocation {
+  const parts = baseLoc[TEXT_PARTS];
+  const found = parts && findTextPart(parts, text, charIndex);
+  if (found) return partOffset(found.part, found.index);
+
   let line = baseLoc.line;
   let column = baseLoc.column;
 
@@ -423,6 +440,38 @@ export function offsetLocation(
     column,
     offset: baseLoc.offset !== undefined ? baseLoc.offset + charIndex : undefined,
   };
+}
+
+/** Where the character at `index` of a part is written. */
+function partOffset(part: TextPart, index: number): SourceLocation {
+  // A part whose lines are not those of the file can only name its start
+  if (part.reshaped) return part.loc;
+  if (part.from) return partOffset(part.from.part, sourceIndex(part.from.edits, index));
+  return offsetLocation(part.loc, part.text, index);
+}
+
+/**
+ * The index in the source text of the character at `index` of the new one. A
+ * position inside a replacement is the start of what was replaced.
+ */
+function sourceIndex(edits: readonly TextEdit[], index: number): number {
+  let grown = 0;
+  for (const edit of edits) {
+    if (index < edit.at) break;
+    if (index < edit.at + edit.length) return edit.at - grown;
+    grown += edit.length - edit.sourceLength;
+  }
+  return index - grown;
+}
+
+/**
+ * The location of a finding for a rule which reports the start of a text. A
+ * joined text has a part for each file, so the finding is placed in its part.
+ *
+ * @internal
+ */
+export function partLocation(loc: SourceLocation, text: string, charIndex: number): SourceLocation {
+  return loc[TEXT_PARTS] ? offsetLocation(loc, text, charIndex) : loc;
 }
 
 /**

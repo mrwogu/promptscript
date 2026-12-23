@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TEXT_PARTS } from '@promptscript/core';
 import type { BlockContent, SourceLocation, Value } from '@promptscript/core';
 import {
   StandardsExtractor,
@@ -967,5 +968,29 @@ describe('StandardsExtractor', () => {
         'type: SomeOtherType, someValue: test',
       ]);
     });
+  });
+});
+
+describe('StandardsExtractor and the parts of a position', () => {
+  const at = { file: 'a.prs', line: 1, column: 1 };
+  const loc = { ...at, [TEXT_PARTS]: [{ text: 'twice', loc: at }] };
+  const items = (value: unknown): string[] =>
+    new StandardsExtractor()
+      .extract({
+        type: 'ObjectContent',
+        properties: { a: value, config: value },
+        loc,
+      } as never)
+      .codeStandards.get('a')!.items;
+
+  it('should not print them with the position of a text node', () => {
+    const node = { type: 'TextContent', value: 'one', loc };
+
+    expect(items(node)).toContain('loc: file: a.prs, line: 1, column: 1');
+    expect(items(node).join()).not.toContain('twice');
+  });
+
+  it('should keep a key named parts which an author wrote', () => {
+    expect(items({ pos: { ...at, parts: 'mine' } }).join()).toContain('parts: mine');
   });
 });

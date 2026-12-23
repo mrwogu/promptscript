@@ -42,6 +42,7 @@ import type {
   Value,
   ValueNode,
 } from './types/index.js';
+import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
@@ -571,6 +572,69 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     });
   }
   return createValueNode(value, node.loc);
+}
+
+/**
+ * Whether a value was read from a SKILL.md for a statement in another file. Such
+ * a value has no position of its own, only the one of the statement.
+ */
+function holdsSkillFileText(node: ValueNode): boolean {
+  if (node.type === 'ObjectValueNode') {
+    return node.fields.some((field) => holdsSkillFileText(field.value));
+  }
+  if (node.type === 'ArrayValueNode') {
+    return node.elements.some((element) => holdsSkillFileText(element.value));
+  }
+  return (
+    node.loc[TEXT_PARTS]?.some(
+      (part) => part.loc.file !== node.loc.file && /(?:^|[/\\])SKILL\.md$/.test(part.loc.file)
+    ) ?? false
+  );
+}
+
+/** Move such a value to the statement which now holds it. */
+function moveToHolder(node: ValueNode, holder: SourceLocation): ValueNode {
+  const move = <T extends { value: ValueNode; loc: SourceLocation }>(item: T): T => {
+    // What a .prs file wrote keeps its position
+    if (!holdsSkillFileText(item.value)) return item;
+    const value = moveToHolder(item.value, holder);
+    return { ...item, value, loc: value.loc };
+  };
+  const parts = node.loc[TEXT_PARTS];
+  const loc = { ...deepClone(holder), ...(parts && { [TEXT_PARTS]: parts }) };
+  if (node.type === 'ObjectValueNode') {
+    const moved = node.fields.every((field) => holdsSkillFileText(field.value));
+    return { ...node, loc: moved ? loc : node.loc, fields: node.fields.map(move) };
+  }
+  if (node.type === 'ArrayValueNode') {
+    const moved = node.elements.every((element) => holdsSkillFileText(element.value));
+    return { ...node, loc: moved ? loc : node.loc, elements: node.elements.map(move) };
+  }
+  return { ...node, loc };
+}
+
+/**
+ * After a block-form `@extend skills`, the values which an extended skill read
+ * from its SKILL.md move to the extending statement. They have no statement of
+ * their own, so exclusions and the external content skip follow that one.
+ *
+ * @internal Used by the resolver.
+ */
+export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>): BlockBody {
+  return {
+    ...body,
+    entries: body.entries.map((entry) => {
+      if (entry.type !== 'FieldEntry' || !skills.has(entry.name)) return entry;
+      const skill = entry.value;
+      if (skill.type !== 'ObjectValueNode') return entry;
+      const fields = skill.fields.map((field) => {
+        if (!holdsSkillFileText(field.value)) return field;
+        const value = moveToHolder(field.value, skill.loc);
+        return { ...field, value, loc: value.loc };
+      });
+      return { ...entry, value: { ...skill, fields } };
+    }),
+  };
 }
 
 /** @internal Used by the resolver for block composition. */

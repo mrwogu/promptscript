@@ -10,9 +10,10 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
+import { textField } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import { appendAgentSpawnToolWarnings } from '../agent-targeting.js';
+import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
   findRawFrontmatterModel,
@@ -230,7 +231,10 @@ export class ClaudeFormatter extends BaseFormatter {
     output = appendTargetHookCapabilityWarnings(output, ast, this.name, version);
     output = appendAgentCapabilityWarnings(output, ast, this.name, version);
     output = appendModelCompatibilityWarnings(output, ast, this.name, version, options?.models);
-    if (version === 'full') output = appendAgentSpawnToolWarnings(output, ast, this.name);
+    if (version === 'full') {
+      output = appendAgentSpawnToolWarnings(output, ast, this.name);
+      output = appendEmptyToolListWarnings(output, ast, this.name);
+    }
     output = {
       ...output,
       managedOutputFiles: [
@@ -949,8 +953,9 @@ export class ClaudeFormatter extends BaseFormatter {
    * Parse an array of strings from a Value.
    */
   private parseStringArray(value: Value | undefined): string[] | undefined {
-    if (typeof value === 'string') {
-      const arr = splitToolList(value);
+    const text = textField(value);
+    if (text !== undefined) {
+      const arr = splitToolList(text);
       return arr.length > 0 ? arr : undefined;
     }
     if (!value || !Array.isArray(value)) return undefined;
@@ -1012,7 +1017,7 @@ export class ClaudeFormatter extends BaseFormatter {
   /** Push `key: ['a', 'b']` when the list has values. */
   private pushQuotedList(lines: string[], key: string, values: string[] | undefined): void {
     if (!values || values.length === 0) return;
-    const quoted = values.map((value) => `'${value}'`).join(', ');
+    const quoted = values.map((value) => this.yamlSingleQuoted(value)).join(', ');
     lines.push(`${key}: [${quoted}]`);
   }
 
@@ -1045,7 +1050,8 @@ export class ClaudeFormatter extends BaseFormatter {
     if (config.skills && config.skills.length > 0) {
       lines.push('skills:');
       for (const skill of config.skills) {
-        lines.push(`  - ${skill}`);
+        const plain = /^[A-Za-z_](?:[\w ./:@-]*[\w./@-])?$/.test(skill) && !skill.includes(': ');
+        lines.push(`  - ${plain ? skill : this.yamlDoubleQuoted(skill)}`);
       }
     }
 

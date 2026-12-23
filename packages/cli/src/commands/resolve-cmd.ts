@@ -1,10 +1,11 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { Lockfile, LockfileDependency, PathReference } from '@promptscript/core';
 import { isValidLockfile } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
+import { openLockfile } from '../utils/lock-credentials.js';
 import type { ResolveCommandOptions } from '../types.js';
 import { loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { ConsoleOutput } from '../output/console.js';
@@ -19,6 +20,8 @@ import {
   validateAlias,
   verifyGitRepositoryCheckout,
   redactRepoUrl,
+  redactUrl,
+  findLockedDependency,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -52,28 +55,12 @@ function loadLockfile(): Lockfile | undefined {
   return parsed;
 }
 
-function normalizeLockKey(value: string): string {
-  return value
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
-}
-
 function findLockEntry(
   lockfile: Lockfile | undefined,
   repoUrl: string,
   path: string
 ): [string, LockfileDependency] | undefined {
-  const normalizedRepoUrl = normalizeLockKey(repoUrl);
-  const entries = Object.entries(lockfile?.dependencies ?? {});
-  const repositoryEntry = entries.find(([key]) => normalizeLockKey(key) === normalizedRepoUrl);
-  return (
-    repositoryEntry ??
-    entries.find(([key, dependency]) => {
-      const normalizedKey = normalizeLockKey(key);
-      return dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${path}`;
-    })
-  );
+  return findLockedDependency(lockfile?.dependencies ?? {}, repoUrl, { path });
 }
 
 function parseImportReference(importPath: string): PathReference {
@@ -103,10 +90,22 @@ function parseImportReference(importPath: string): PathReference {
   return reference;
 }
 
-function printResolution(info: ResolutionInfo, format: string): void {
+/** Hide credentials, also where a value repeats an import path that has them. */
+function hideCredentials(value: string, importPath: string): string {
+  return redactUrl(value.replaceAll(importPath, () => redactRepoUrl(importPath)));
+}
+
+function printResolution(resolution: ResolutionInfo, format: string): void {
+  const hide = (value: string): string => hideCredentials(value, resolution.import);
+  const info: ResolutionInfo = {
+    ...resolution,
+    import: hide(resolution.import),
+    path: hide(resolution.path),
+    location: hide(resolution.location),
+    ...(resolution.repoUrl ? { repoUrl: redactRepoUrl(resolution.repoUrl) } : {}),
+  };
   if (format === 'json') {
-    const repoUrl = info.repoUrl && redactRepoUrl(info.repoUrl);
-    console.log(JSON.stringify({ success: true, ...info, repoUrl }, null, 2));
+    console.log(JSON.stringify({ success: true, ...info }, null, 2));
     return;
   }
 
@@ -114,7 +113,7 @@ function printResolution(info: ResolutionInfo, format: string): void {
   console.log(`  Import:   ${info.import}`);
   console.log(`  Type:     ${info.kind === 'registry' ? info.type : 'local file'}`);
   if (info.alias) console.log(`  Alias:    ${info.alias}`);
-  if (info.repoUrl) console.log(`  Repo:     ${redactRepoUrl(info.repoUrl)}`);
+  if (info.repoUrl) console.log(`  Repo:     ${info.repoUrl}`);
   if (info.kind === 'registry') {
     console.log(`  Path:     ${info.path || '(root)'}`);
     console.log(
@@ -128,8 +127,11 @@ function printResolution(info: ResolutionInfo, format: string): void {
   ConsoleOutput.newline();
 }
 
-function reportError(error: unknown, format: string): void {
-  const message = error instanceof Error ? error.message : String(error);
+function reportError(error: unknown, format: string, importPath: string): void {
+  const message = hideCredentials(
+    error instanceof Error ? error.message : String(error),
+    importPath
+  );
   if (format === 'json') {
     console.log(JSON.stringify({ success: false, error: message }, null, 2));
   } else {
@@ -163,7 +165,9 @@ export async function resolveCommand(
     const alias = importPath.startsWith('@') ? (importPath.split('/')[0] ?? '') : undefined;
     if (alias) {
       if (!validateAlias(alias)) {
-        throw new Error(`Invalid alias format: "${alias}". Must match @[a-z0-9][a-z0-9-]*`);
+        // A URL after the "@" may carry a password
+        const shown = redactRepoUrl(importPath).split('/')[0];
+        throw new Error(`Invalid alias format: "${shown}". Must match @[a-z0-9][a-z0-9-]*`);
       }
       if (Object.keys(registries).length === 0) {
         throw new Error('No registries configured.');
@@ -199,7 +203,8 @@ export async function resolveCommand(
       return;
     }
 
-    const lockfile = loadLockfile();
+    const storedLockfile = loadLockfile();
+    const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const locked = findLockEntry(lockfile, marker.repoUrl, marker.path);
     const lockKey = locked?.[0];
     const dependency = locked?.[1];
@@ -308,6 +313,6 @@ export async function resolveCommand(
       format
     );
   } catch (error) {
-    reportError(error, format);
+    reportError(error, format, importPath);
   }
 }
