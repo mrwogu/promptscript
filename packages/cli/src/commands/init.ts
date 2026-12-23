@@ -23,6 +23,7 @@ import {
   type MigrationCandidate,
 } from '../utils/ai-tools-detector.js';
 import { copyToClipboard } from '../utils/clipboard.js';
+import { assertCompleteImport } from '../utils/import-result.js';
 import { isGitRepo, createBackup } from '../utils/backup.js';
 import { generateMigrationPrompt } from '../utils/migration-prompt.js';
 import {
@@ -493,13 +494,7 @@ async function handleStaticMigration(
       }
     );
 
-    if (
-      result.perFileReports.length !== selectedPaths.length ||
-      result.perFileReports.some((report) => report.sectionCount === 0)
-    ) {
-      const details = result.warnings.length > 0 ? ` ${result.warnings.join(' ')}` : '';
-      throw new Error(`Not all selected instruction files could be imported.${details}`);
-    }
+    assertCompleteImport(result, selectedPaths.length);
   } catch (error) {
     spinner.fail?.('Instruction import failed');
     throw error;
@@ -510,6 +505,11 @@ async function handleStaticMigration(
   ConsoleOutput.newline();
   ConsoleOutput.stats('Import Summary:');
   for (const report of result.perFileReports) {
+    if (report.pointsTo) {
+      const targets = report.pointsTo.map((file) => basename(file)).join(', ');
+      ConsoleOutput.muted(`  ${basename(report.file)} -> only references ${targets}, skipped`);
+      continue;
+    }
     const pct = Math.round(report.confidence * 100);
     ConsoleOutput.muted(`  ${basename(report.file)} -> ${report.sectionCount} sections (${pct}%)`);
   }
