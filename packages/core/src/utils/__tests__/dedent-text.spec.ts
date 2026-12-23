@@ -22,4 +22,13 @@ describe('dedentText', () => {
   ])('removes %s', (_name, text, expected) => {
     expect(dedentText(text)).toBe(expected);
   });
+
+  it('should read a text with very many lines', () => {
+    const text = '  a\n'.repeat(150_000);
+
+    const result = dedentText(text);
+
+    expect(result.split('\n')).toHaveLength(150_000);
+    expect(result.startsWith('a\na\n')).toBe(true);
+  });
 });
