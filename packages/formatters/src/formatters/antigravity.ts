@@ -1,4 +1,5 @@
 import type { Program, Value } from '@promptscript/core';
+import { trimText } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -708,7 +709,7 @@ ${this.stripAllIndent(content)}`;
       // Look for architecture section in text content
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
       if (archMatch) {
-        const content = archMatch.replace('## Architecture', '').trim();
+        const content = trimText(archMatch.replace('## Architecture', ''));
         // Apply stripAllIndent to normalize content for Prettier compatibility
         return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
@@ -754,7 +755,7 @@ ${this.stripAllIndent(content)}`;
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
@@ -901,7 +902,7 @@ ${this.markdownList(items)}`;
     const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = commandsMatch.replace('## Development Commands', '').trim();
+    const content = trimText(commandsMatch.replace('## Development Commands', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}
 
@@ -921,7 +922,7 @@ ${this.stripAllIndent(content)}`;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = postMatch.replace('## Post-Work Verification', '').trim();
+    const content = trimText(postMatch.replace('## Post-Work Verification', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}
 
