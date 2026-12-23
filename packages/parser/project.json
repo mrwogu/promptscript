@@ -23,6 +23,9 @@
       }
     },
     "typecheck": {},
+    "test": {
+      "inputs": ["...", "{workspaceRoot}/**/*.prs"]
+    },
     "nx-release-publish": {
       "options": {
         "packageRoot": "dist/{projectRoot}"

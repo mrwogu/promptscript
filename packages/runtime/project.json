@@ -18,6 +18,14 @@
         "assets": ["packages/runtime/*.md"]
       }
     },
-    "typecheck": {}
+    "typecheck": {},
+    "test": {
+      "inputs": [
+        "...",
+        "{workspaceRoot}/conformance/**/*",
+        "{workspaceRoot}/examples/runtime-node/**/*",
+        "{workspaceRoot}/packages/eval/src/cost.ts"
+      ]
+    }
   }
 }
