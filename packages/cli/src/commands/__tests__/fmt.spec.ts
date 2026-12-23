@@ -122,6 +122,21 @@ describe('fmtCommand', () => {
     expect(readFileSync(file, 'utf-8')).toBe(once);
   });
 
+  it.each([
+    ['rewrites a long fence that is not needed', 'Hi', '"'.repeat(3)],
+    ['keeps a long fence that the text needs', `Hi ${'"'.repeat(3)}`, '"'.repeat(4)],
+  ])('%s', (_name, body, fence) => {
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, `@identity {\n${'"'.repeat(4)}\n${body}\n${'"'.repeat(4)}\n}\n`);
+
+    fmtCommand({ paths: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(
+      `@identity {\n  ${fence}\n    ${body}\n  ${fence}\n}\n`
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it('--check names the file, writes nothing and exits 1', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
