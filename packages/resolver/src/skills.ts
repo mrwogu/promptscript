@@ -2683,7 +2683,10 @@ function placeInSkillFile(
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
   if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
   const value = node.value;
-  const found = strings.find((string) => string.value.trim() === value.trim());
+  // An item of a comma separated list is written inside the string of the list
+  const found =
+    strings.find((string) => string.value.trim() === value.trim()) ??
+    strings.find((string) => string.value.includes(value));
   const part = found?.part ?? {
     text: value,
     loc: found?.loc ?? written,
@@ -2795,11 +2798,64 @@ export function commandValueFromFile(
   if (!parsed) {
     return { type: 'TextContent', value: content.trim(), loc } as TextContent;
   }
-  return {
+  const command: Record<string, Value> = {
     ...commandPropsFromFrontmatter(parsed.fields, sourceFile),
     prompt: true,
-    content: { type: 'TextContent', value: parsed.body, loc } as TextContent,
+    content: { type: 'TextContent', value: parsed.body, loc },
   };
+  rememberMarkdownSource(command, parsed, sourceFile);
+  return command;
+}
+
+/** The YAML key of each property of an agent or command which is named differently. */
+const MARKDOWN_YAML_KEYS: Readonly<Record<string, string>> = {
+  argumentHint: 'argument-hint',
+  allowedTools: 'allowed-tools',
+};
+
+/** The file an agent or command was read from, by its properties. */
+const markdownSources = new WeakMap<object, { parsed: MarkdownFrontmatter; path: string }>();
+
+/**
+ * Note the file which the properties of an agent or command were read from.
+ *
+ * @internal Used by the resolver and auto-discovery.
+ */
+export function rememberMarkdownSource(
+  props: object,
+  parsed: MarkdownFrontmatter,
+  path: string
+): void {
+  markdownSources.set(props, { parsed, path });
+}
+
+/**
+ * A block of agents or commands, with their frontmatter values placed in the
+ * markdown file they come from. A body already has its position.
+ *
+ * @internal Used by the resolver and auto-discovery.
+ */
+export function placeMarkdownValues(block: Block): Block {
+  const properties = (block.content as ObjectContent).properties;
+  const body = reconcileBlockBody(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    block.content
+  );
+  const entries = body.entries.map((entry) => {
+    if (entry.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return entry;
+    const source = markdownSources.get(properties[entry.name] as object);
+    if (!source) return entry;
+    const top = { file: source.path, line: 1, column: 1 };
+    const fields = entry.value.fields.map((field) => {
+      if (field.name === 'content') return field;
+      const yamlKey = MARKDOWN_YAML_KEYS[field.name] ?? field.name;
+      const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
+      const strings = source.parsed.strings?.get(yamlKey);
+      return { ...field, value: placeInSkillFile(value, top, strings) };
+    });
+    return { ...entry, value: { ...entry.value, fields } };
+  });
+  return { ...block, canonicalBody: { ...body, entries } };
 }
 
 /**
@@ -2939,10 +2995,11 @@ export async function resolveNativeCommands(
       properties: mergedProperties,
     },
   };
+  const placedBlock = placeMarkdownValues(updatedBlock);
 
   const updatedBlocks = shortcutsBlock
-    ? ast.blocks.map((b) => (b === shortcutsBlock ? updatedBlock : b))
-    : [...ast.blocks, updatedBlock];
+    ? ast.blocks.map((b) => (b === shortcutsBlock ? placedBlock : b))
+    : [...ast.blocks, placedBlock];
 
   return {
     ...ast,
@@ -2962,6 +3019,8 @@ export interface MarkdownFrontmatter {
   fields: Record<string, unknown>;
   /** Markdown body after the closing delimiter, without a leading marker, trimmed */
   body: string;
+  /** Where the strings of each key are written, unless the line parser read them */
+  strings?: SkillFrontmatterLocations['strings'];
 }
 
 /**
@@ -3039,7 +3098,11 @@ export function parseMarkdownFrontmatter(
   if (frontmatter === null) return null;
   try {
     const parsed = parseYamlFrontmatter(frontmatter, sourceFile);
-    return { fields: parsed.fields, body: stripLeadingHtmlMarker(frontmatter.body).trim() };
+    return {
+      fields: parsed.fields,
+      body: stripLeadingHtmlMarker(frontmatter.body).trim(),
+      strings: parsed.strings,
+    };
   } catch (error: unknown) {
     if (!(error instanceof ResolveError)) throw error;
     const legacy = parseLegacyFrontmatter(content);
@@ -3121,6 +3184,7 @@ async function discoverAgentFiles(
           } as TextContent;
         }
 
+        rememberMarkdownSource(agentProps, parsed, fullPath);
         agents[name] = { value: agentProps, source: fullPath };
         logger.verbose(`Auto-discovered agent: ${name} (from ${dir})`);
       } catch (error: unknown) {
@@ -3250,9 +3314,10 @@ export async function resolveNativeAgents(
     },
   };
 
+  const placedBlock = placeMarkdownValues(updatedBlock);
   const updatedBlocks = agentsBlock
-    ? ast.blocks.map((b) => (b === agentsBlock ? updatedBlock : b))
-    : [...ast.blocks, updatedBlock];
+    ? ast.blocks.map((b) => (b === agentsBlock ? placedBlock : b))
+    : [...ast.blocks, placedBlock];
 
   return {
     ...ast,
