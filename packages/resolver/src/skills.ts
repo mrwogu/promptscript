@@ -1175,6 +1175,24 @@ export function composedSkillName(names: readonly string[], filePath: string): s
   return names.find((name) => name === fileName) ?? names[0];
 }
 
+function pickedSkill(
+  options: NativeSkillOptions | undefined,
+  skills: Record<string, Value>,
+  sourceFile: string
+): string | undefined {
+  return options?.composed ? composedSkillName(Object.keys(skills), sourceFile) : undefined;
+}
+
+function recordTemplateParams(
+  skill: Record<string, Value>,
+  composed: boolean,
+  parsed: ParsedSkillMd,
+  args: Record<string, Value>
+): void {
+  delete skill['__templateArgs'];
+  if (composed) skill['__templateArgs'] = templateParams(parsed, args);
+}
+
 /** Parameters which put a `{{template}}` into the text of a SKILL.md. */
 function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
   const text = [parsed.content, parsed.description].join('\n');
@@ -2222,9 +2240,7 @@ export async function resolveNativeSkills(
   }
 
   // A composed file gives away one skill, and nothing reads that file again.
-  const picked = options?.composed
-    ? composedSkillName(Object.keys(updatedProperties), sourceFile)
-    : undefined;
+  const picked = pickedSkill(options, updatedProperties, sourceFile);
 
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
@@ -2303,8 +2319,7 @@ export async function resolveNativeSkills(
         };
 
         // The composition checks these after it binds the arguments of its `@use`.
-        delete updatedSkill['__templateArgs'];
-        if (composed) updatedSkill['__templateArgs'] = templateParams(parsed, skillArgs);
+        recordTemplateParams(updatedSkill, composed, parsed, skillArgs);
 
         // Use native content (with interpolation if params defined)
         if (parsed.content) {
