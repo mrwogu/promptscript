@@ -49,6 +49,32 @@ describe('stripImportedReferences', () => {
     expect(result).toMatchObject({ isPointer: true, lostHeadings });
   });
 
+  it.each([
+    ['a pre block', '<pre>\n@AGENTS.md\n</pre>'],
+    ['a pre block with attributes', '  <PRE class="x">\n@AGENTS.md\n\n@AGENTS.md\n  </PRE>'],
+    ['a pre block in a list', '- <pre>\n  @AGENTS.md\n  </pre>'],
+    ['a textarea block', '<textarea>\n@AGENTS.md\n</textarea>'],
+    ['an unclosed pre block', '<pre>\n@AGENTS.md'],
+    ['frontmatter', '---\ndescription: |\n  @AGENTS.md\n---\n\nText.'],
+    ['frontmatter after a BOM', '\uFEFF---\ndescription: |\n  @AGENTS.md\n---\nText.'],
+  ])('keeps a reference in %s', (_name, content) => {
+    const result = stripImportedReferences(content, own, imported);
+
+    expect(result).toMatchObject({ content, references: [] });
+  });
+
+  it.each([
+    ['after a pre block', '<pre>\ncode\n</pre>\n@AGENTS.md'],
+    ['after a pre block on one line', '<pre>code</pre>\n@AGENTS.md'],
+    ['after a word like pre in a sentence', 'Use <pre> tags.\n@AGENTS.md'],
+    ['after a fence that shows a pre tag', '```\n<pre>\n```\n@AGENTS.md'],
+    ['after frontmatter', '---\napplyTo: a\n---\n@AGENTS.md'],
+  ])('removes a reference %s', (_name, content) => {
+    const result = stripImportedReferences(content, own, imported);
+
+    expect(result.references).toEqual([agents]);
+  });
+
   it('resolves the path relative to the referencing file', () => {
     const nested = resolve('/repo/.claude/CLAUDE.md');
 

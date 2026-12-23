@@ -42,6 +42,7 @@ import {
 } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
+import { CODE_BLOCK_REGEX, OUTPUT_BLOCK_REGEX } from './docs-fences.mjs';
 
 // Import PromptScript packages (using swc-node for direct TypeScript imports)
 import { parse, type ParseResult } from '../packages/parser/src/index.js';
@@ -82,6 +83,7 @@ interface OutputBlock {
   metaId: string;
   outputFile: string | null; // null = main output file, string = specific file path
   expectedOutput: string;
+  fence: string;
   file: string;
   line: number;
   startIndex: number;
@@ -121,14 +123,6 @@ const TARGET_EXTENSIONS: Record<string, string> = {
   github: '.md',
   cursor: '.mdc',
 };
-
-// Regex to match PRS code blocks (same as add-playground-links.mts)
-const CODE_BLOCK_REGEX = /```(?:prs|promptscript)(?:[ \t]+[^\n]*)?\n([\s\S]*?)```/g;
-
-// Regex to match output blocks: <!-- output:TARGET for="META_ID" [file="PATH"] --> ... <!-- /output -->
-// The closing tag is optional. The file attribute is optional (defaults to main output file).
-const OUTPUT_BLOCK_REGEX =
-  /<!-- output:(\w+) for="([^"]+)"(?: file="([^"]+)")? -->\s*```(?:markdown|md|yaml)?\n([\s\S]*?)```\s*(?:<!-- \/output -->)?/g;
 
 // Colors for terminal output
 const colors = {
@@ -306,7 +300,7 @@ function extractCodeBlocks(filePath: string): CodeBlock[] {
   CODE_BLOCK_REGEX.lastIndex = 0;
 
   while ((match = CODE_BLOCK_REGEX.exec(content)) !== null) {
-    const codeContent = match[1];
+    const codeContent = match[2];
     const trimmedCode = dedent(codeContent).trim();
 
     // Skip empty or very short examples
@@ -362,7 +356,7 @@ function extractOutputBlocks(filePath: string): OutputBlock[] {
     const target = match[1];
     const metaId = match[2];
     const outputFile = match[3] || null; // Optional file attribute
-    const expectedOutput = match[4].trim();
+    const expectedOutput = match[5].trim();
 
     // Calculate line number
     const beforeMatch = content.slice(0, match.index);
@@ -373,6 +367,7 @@ function extractOutputBlocks(filePath: string): OutputBlock[] {
       metaId,
       outputFile,
       expectedOutput,
+      fence: match[4],
       file: filePath,
       line,
       startIndex: match.index,
@@ -896,7 +891,7 @@ function updateOutputBlocks(
 
       // Build the new block content, preserving the file attribute if present
       const fileAttr = block.outputFile ? ` file="${block.outputFile}"` : '';
-      const newBlock = `<!-- output:${block.target} for="${block.metaId}"${fileAttr} -->\n\`\`\`markdown\n${actualOutput.trim()}\n\`\`\`\n<!-- /output -->`;
+      const newBlock = `<!-- output:${block.target} for="${block.metaId}"${fileAttr} -->\n${block.fence}markdown\n${actualOutput.trim()}\n${block.fence}\n<!-- /output -->`;
 
       // Replace in content (accounting for previous replacements via offset)
       const adjustedStart = block.startIndex + offset;

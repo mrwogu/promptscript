@@ -3,6 +3,7 @@ import {
   getLatestSyntaxVersion,
   type PromptScriptConfig,
   type RegistryManifest,
+  type TargetEntry,
 } from '@promptscript/core';
 import { stringify as stringifyYaml } from 'yaml';
 import { type CliServices, createDefaultServices } from '../services.js';
@@ -24,6 +25,8 @@ import {
 } from '../utils/ai-tools-detector.js';
 import { copyToClipboard } from '../utils/clipboard.js';
 import { assertCompleteImport } from '../utils/import-result.js';
+import { parseTargetEntries } from '../utils/target-config.js';
+import { scopedRuleWarning, withRuleVersions, type ScopedRule } from '../utils/scoped-rules.js';
 import { isGitRepo, createBackup } from '../utils/backup.js';
 import { generateMigrationPrompt } from '../utils/migration-prompt.js';
 import {
@@ -193,12 +196,14 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     ];
     let importedFiles: Map<string, string> | undefined;
     if (migrationMode === 'static') {
-      importedFiles = await handleStaticMigration(
+      const imported = await handleStaticMigration(
         aiToolsDetection.migrationCandidates,
         config,
         options,
         services
       );
+      importedFiles = imported.files;
+      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd);
       for (const [fileName, content] of importedFiles) {
         if (
           fileName.includes('/') ||
@@ -460,7 +465,7 @@ async function handleStaticMigration(
   config: ResolvedConfig,
   options: InitOptions,
   services: CliServices
-): Promise<Map<string, string>> {
+): Promise<Awaited<ReturnType<typeof importMultipleFiles>>> {
   // If specific files were requested (prs migrate --files), filter candidates
   const effectiveCandidates =
     options._migrateFiles && options._migrateFiles.length > 0
@@ -510,6 +515,10 @@ async function handleStaticMigration(
       ConsoleOutput.muted(`  ${basename(report.file)} -> only references ${targets}, skipped`);
       continue;
     }
+    if (report.empty) {
+      ConsoleOutput.muted(`  ${basename(report.file)} -> no text, skipped`);
+      continue;
+    }
     const pct = Math.round(report.confidence * 100);
     ConsoleOutput.muted(`  ${basename(report.file)} -> ${report.sectionCount} sections (${pct}%)`);
   }
@@ -521,7 +530,7 @@ async function handleStaticMigration(
     ConsoleOutput.warn(w);
   }
 
-  return result.files;
+  return result;
 }
 
 function prepareLlmMigration(candidates: MigrationCandidate[], options: InitOptions): string {
@@ -1003,15 +1012,24 @@ function getTargetSkillDir(
   return { dir, path: `${dir}/${fileName}` };
 }
 
+/** The new config, with the versions that write the imported scoped rules. */
+function configForImport(config: ResolvedConfig, rules: ScopedRule[], cwd: string): string {
+  const targets = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
+  for (const warning of scopedRuleWarning(rules, cwd, parseTargetEntries(targets))) {
+    ConsoleOutput.warn(warning);
+  }
+  return generateConfig(config, targets);
+}
+
 /**
  * Generate the config file content.
  */
-function generateConfig(config: ResolvedConfig): string {
+function generateConfig(config: ResolvedConfig, targets: TargetEntry[] = config.targets): string {
   const syntaxVersion = getLatestSyntaxVersion();
   const output: PromptScriptConfig = {
     id: config.projectId,
     syntax: syntaxVersion,
-    targets: config.targets,
+    targets,
     validation: {
       rules: {
         'empty-block': 'warning',

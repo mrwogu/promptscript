@@ -448,19 +448,23 @@ function collapseSpaces(text: string): NormalizedText {
 }
 
 /**
- * The text that patterns are also matched against: NFKC, so fullwidth and other
- * compatibility forms do not hide a phrase, with runs of spaces as one space. The
- * ranges point into the original text.
+ * The other forms of the text that patterns are matched against: with runs of
+ * spaces as one space, and the same in NFKC, so fullwidth and other compatibility
+ * forms do not hide a phrase. The ranges point into the original text.
  */
-function normalizeText(text: string): NormalizedText {
+function normalizedForms(text: string): NormalizedText[] {
+  const collapsed = collapseSpaces(text);
   const compat = normalizeForMatching(text);
-  if (!compat) return collapseSpaces(text);
+  if (!compat || compat.text === text) return [collapsed];
   const { value, sourceStarts, sourceEnds } = collapseSpaces(compat.text);
-  return {
-    value,
-    sourceStarts: sourceStarts.map((start) => compat.sourceStarts[start]!),
-    sourceEnds: sourceEnds.map((end) => compat.sourceEnds[end - 1]!),
-  };
+  return [
+    collapsed,
+    {
+      value,
+      sourceStarts: sourceStarts.map((start) => compat.sourceStarts[start]!),
+      sourceEnds: sourceEnds.map((end) => compat.sourceEnds[end - 1]!),
+    },
+  ];
 }
 
 function getNormalizedRange(
@@ -650,11 +654,11 @@ export const authorityInjection: ValidationRule = {
         }
         const strippedText = stripFencedCodeBlocks(text);
         const listItems = findDefensiveListItems(strippedText);
-        const normalizedText = normalizeText(strippedText);
+        const otherForms = normalizedForms(strippedText);
         for (const pattern of AUTHORITY_PATTERNS) {
           if (
             hasUnexemptMatch(pattern, strippedText, listItems) ||
-            hasUnexemptMatch(pattern, normalizedText.value, listItems, normalizedText)
+            otherForms.some((form) => hasUnexemptMatch(pattern, form.value, listItems, form))
           ) {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,

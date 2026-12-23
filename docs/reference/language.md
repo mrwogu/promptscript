@@ -181,6 +181,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `1.4.0` | Stable  | All 1.3.0 features + `@hooks`, `@mcpServers`, `@plugins`                                                                                                       |
 | `1.5.0` | Stable  | All 1.4.0 features + `@header` section titles, `@override` replacement, declaration order, unquoted `${VAR}` values                                            |
 | `1.6.0` | Current | All 1.5.0 features + validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them, `bundle` and `prompt-text` compile them |
+| `1.7.0` | Opt-in  | All 1.6.0 features + [long text fences](#text-that-holds-triple-quotes) for text that holds `"""`                                                              |
 
 :::note[Block Availability]
 `@workflows` emits workflow files such as `.claude/workflows/<name>.md`.
@@ -200,7 +201,7 @@ The `syntax` field in `@meta` declares which version of the PromptScript languag
 | `@plugins`    | `1.4.0`                    |
 
 All other built-in blocks are available from `1.0.0`.
-Regular block field replacement with `field!: value` requires syntax `1.3.0`. Generated section title overrides with `@header`, atomic target replacement with `@override`, and unquoted `${VAR}` values require syntax `1.5.0`.
+Regular block field replacement with `field!: value` requires syntax `1.3.0`. Generated section title overrides with `@header`, atomic target replacement with `@override`, and unquoted `${VAR}` values require syntax `1.5.0`. [Long text fences](#text-that-holds-triple-quotes) require syntax `1.7.0`.
 
 ### Validation (PS018, PS019)
 
@@ -218,9 +219,9 @@ prs validate --fix          # Fix syntax versions in .prs files
 prs upgrade                 # Upgrade all .prs files to the latest syntax version
 ```
 
-`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition.
+`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on that file, then fix it again.
 
-`prs upgrade` upgrades all files to the latest known syntax version regardless of what blocks they use.
+`prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it yourself in files that use a long text fence. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
 
 ## @inherit Declaration
 
@@ -1973,6 +1974,53 @@ Multi-line strings:
 
 Both forms are semantically equivalent - choose based on readability.
 :::
+
+#### Text That Holds Triple Quotes
+
+A `"""` block ends at the next `"""`, so its text cannot hold one. For such
+text, open the block with a long fence: four or more quotes at the end of a
+line. Close it with a line that starts with the same number of quotes. All
+quotes inside a line are text, including `"""` and shorter runs.
+
+````promptscript
+@meta { id: "docstrings" syntax: "1.7.0" }
+
+@context {
+  """"
+  Write a docstring for every function:
+
+  ```python
+  def add(a, b):
+      """Add two numbers."""
+  ```
+  """"
+}
+````
+
+Use four quotes. If the text holds four, use five. If it holds five, use seven.
+
+Rules:
+
+- Only spaces or tabs may follow the opening quotes on their line.
+- The closing quotes are the first thing on their line, after optional spaces or
+  tabs. Punctuation such as `,` or `}` may follow, as after `"""`.
+- A text line that starts with the same number of quotes closes the block, even
+  when it is indented or has text after it. Take a longer fence for such text.
+- The text is dedented like a `"""` block.
+- A run whose length is a multiple of three, such as `""""""`, is read as empty
+  `"""` blocks, not as a fence.
+- Some files are valid both with long fences and with only `"""` blocks. Such a
+  file is read with long fences when `@meta` declares syntax `1.7.0` or higher.
+  With an older or no `syntax` it keeps the `"""` meaning, so files written
+  before long fences do not change. Declare `1.7.0` to be sure how a fence is
+  read: a declared file that does not parse with long fences reports the error.
+  The reading follows `syntax` as written, so `"${V}"` never selects long fences.
+- `prs fmt` writes a long fence only for text that holds `"""`. It reads the
+  result back, takes a longer fence if needed, and leaves the file as it is when
+  no fence gives the same meaning.
+
+Long fences need syntax `1.7.0`. Compiler releases from before this syntax
+version cannot read them.
 
 #### Example: Mixed Usage
 
