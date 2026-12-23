@@ -228,6 +228,7 @@ export abstract class BaseFormatter implements Formatter {
         items: string[];
     } | null;
     protected knowledgeRemainder(ast: Program): string | null;
+    protected knowledgeSection(text: string, header: string): string | null;
     protected knowledgeSections(text: string | null, fields: {
         title?: string;
         items: string[];

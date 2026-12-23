@@ -67,6 +67,14 @@ export function createLineTracker(): (line: string) => TrackedLine {
   };
 }
 
+/** Whether a line starts a fenced code block. */
+function opensFence(line: string): boolean {
+  const trimmed = line.trim();
+  const marker = MARKER.exec(trimmed)?.[1];
+  // A backtick run with more backticks on the line is an inline code span.
+  return !!marker && !(marker.startsWith('`') && trimmed.includes('`', marker.length));
+}
+
 /** Width of a text in columns. A tab goes to the next tab stop of four. */
 function widthOf(text: string): number {
   let column = 0;
@@ -113,12 +121,15 @@ export interface TextLine {
   text: string;
   /** Whether the line belongs to a list item. */
   inList: boolean;
+  /** Set on a line of indented code. */
+  indented?: boolean;
 }
 
 /**
  * Remove uneven indentation line by line. Text from more than one source can be
  * indented in different ways, so text and fenced code outside a list lose theirs.
- * Indented code keeps the four or more columns it has over the text above. In a
+ * Indented code, which follows a blank line, keeps the four or more columns it has
+ * over the text above. A fence or a list is one at any indentation. In a
  * list the indentation is the nesting: only the part that the whole list has in
  * common is removed, and a nested item that is so deep that Markdown does not
  * read it as an item moves back below its parent.
@@ -131,12 +142,13 @@ export function createIndentCleaner(): (line: string) => TextLine {
   let fenced = false;
   // Indentation of the last line outside code, which indented code is measured from
   let margin: number | undefined;
-  let afterHeading = false;
+  let previousBlank = false;
   let inIndentedCode = false;
 
   const isIndentedCode = (line: string): boolean => {
-    if (fenced || margin === undefined || !line.trim()) return false;
-    if (!inIndentedCode && !afterBlank && !afterHeading) return false;
+    if (fenced || margin === undefined || !line.trim() || opensFence(line)) return false;
+    // A list behind a blank line stays a list, it only goes on in code
+    if (!inIndentedCode && (!previousBlank || isListLine(line))) return false;
     const indent = indentWidth(line);
     return indent >= margin + 4 && items.every((item) => item.content > indent);
   };
@@ -164,12 +176,14 @@ export function createIndentCleaner(): (line: string) => TextLine {
   };
 
   return (line) => {
-    if (isIndentedCode(line)) {
+    const isCode = isIndentedCode(line);
+    previousBlank = !line.trim();
+    if (isCode) {
       inIndentedCode = true;
       items = [];
       afterBlank = true;
       const text = removeCodeColumns(line, margin ?? 0).trimEnd();
-      return { kind: 'code', text, inList: false };
+      return { kind: 'code', text, inList: false, indented: true };
     }
     const kind = track(line);
     fenced = kind === 'open' || kind === 'code';
@@ -183,7 +197,6 @@ export function createIndentCleaner(): (line: string) => TextLine {
     if (!isBlank) {
       inIndentedCode = false;
       margin = indentWidth(line);
-      afterHeading = HEADING.test(line);
     }
     const excess = isBlank ? 0 : excessOf(line, kind);
     if (kind === 'open') fenceExcess = excess;
@@ -199,16 +212,25 @@ export function createIndentCleaner(): (line: string) => TextLine {
 export function trimOutsideCodeFences(text: string): string {
   const clean = createIndentCleaner();
   const result: string[] = [];
-  let pendingBlank = false;
+  let pendingBlanks = 0;
+  let afterCode = false;
   for (const source of text.split('\n')) {
     const line = clean(source);
     if (line.kind === 'text' && !line.text) {
-      pendingBlank = result.length > 0;
+      if (result.length > 0) pendingBlanks++;
       continue;
     }
-    if (pendingBlank) result.push('');
-    pendingBlank = false;
+    // Every blank line counts inside indented code
+    const blanks = afterCode && line.indented ? pendingBlanks : Math.min(pendingBlanks, 1);
+    for (let count = 0; count < blanks; count++) result.push('');
+    pendingBlanks = 0;
+    afterCode = line.indented === true;
     result.push(line.text);
   }
   return result.join('\n');
+}
+
+/** Drop blank lines at both ends. The first line keeps its indentation. */
+export function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t\r]*\n)+/, '').trimEnd();
 }

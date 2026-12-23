@@ -20,9 +20,12 @@ import {
 import { applyAgentTargeting } from './agent-targeting.js';
 import {
   createFenceTracker,
+  type FenceLine,
+  createLineTracker,
   indentOf,
   isListLine,
   createIndentCleaner,
+  trimBlankLines,
   trimOutsideCodeFences,
 } from './code-fences.js';
 import {
@@ -774,34 +777,15 @@ export abstract class BaseFormatter implements Formatter {
 
     let remaining = this.extractText(knowledge.content);
     for (const header of ['## Development Commands', '## Post-Work Verification']) {
-      remaining = this.withoutSection(remaining, header);
+      const found = this.findKnowledgeSection(remaining, header);
+      if (!found || !(found.hasBlock || found.isEmpty)) continue;
+      const before = remaining.substring(0, found.start);
+      const after = remaining.substring(found.end);
+      remaining = after ? before + after : before.trimEnd();
     }
 
     remaining = remaining.trim();
     return remaining ? this.stripAllIndent(remaining) : null;
-  }
-
-  /**
-   * The text without the section of `header`, which ends at the next `## `
-   * header or with the text. A header inside a code block is code.
-   */
-  private withoutSection(text: string, header: string): string {
-    const track = createFenceTracker();
-    let start: number | undefined;
-    let offset = 0;
-
-    for (const line of text.split('\n')) {
-      const isText = track(line) === 'text';
-      if (start === undefined) {
-        const column = isText ? line.indexOf(header) : -1;
-        if (column !== -1) start = offset + column;
-      } else if (isText && line.startsWith('## ')) {
-        return text.substring(0, start) + text.substring(offset);
-      }
-      offset += line.length + 1;
-    }
-
-    return start === undefined ? text : text.substring(0, start).trimEnd();
   }
 
   /**
@@ -817,13 +801,70 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * The text from a header to the end of the first backtick code block behind
-   * it. A header or a fence inside a code block is code.
+   * The text from a header to the end of the first backtick code block behind it. A block
+   * in a list takes the rest of the list with it, which would not be a list on
+   * its own. A header or a fence inside a code block is code.
    */
   protected extractSectionWithCodeBlock(text: string, header: string): string | null {
+    const track = createLineTracker();
+    const lines = text.split('\n').map((line) => ({ line, ...track(line) }));
+    const first = lines.findIndex((entry) => entry.kind === 'text' && entry.line.includes(header));
+    if (first === -1) return null;
+    const open = lines.findIndex(
+      (entry, index) => index > first && entry.kind === 'open' && entry.line.includes('```')
+    );
+    if (open === -1) return null;
+    const close = lines.findIndex((entry, index) => index > open && entry.kind === 'close');
+    if (close === -1) return null;
+
+    const last = lines[open]?.content === undefined ? close : this.lastLineOfList(lines, close);
+    const offsetOf = (end: number): number =>
+      lines.slice(0, end).reduce((length, entry) => length + entry.line.length + 1, 0);
+    return text.substring(
+      offsetOf(first) + (lines[first]?.line.indexOf(header) ?? 0),
+      offsetOf(last) + (lines[last]?.line.trimEnd().length ?? 0)
+    );
+  }
+
+  /** The last line of the list which holds the line at `from`. */
+  private lastLineOfList(
+    lines: readonly { line: string; kind: FenceLine }[],
+    from: number
+  ): number {
+    let last = from;
+    let afterBlank = false;
+    for (const [index, { line, kind }] of lines.entries()) {
+      if (index <= from) continue;
+      if (!line.trim()) {
+        afterBlank = true;
+        continue;
+      }
+      if (!this.goesOnList(line, kind, afterBlank)) break;
+      last = index;
+      afterBlank = false;
+    }
+    return last;
+  }
+
+  /** Whether a line below a list item still belongs to the list. */
+  private goesOnList(line: string, kind: FenceLine, afterBlank: boolean): boolean {
+    if (kind === 'code' || kind === 'close' || isListLine(line) || indentOf(line) > 0) return true;
+    // Text without a blank line above it goes on with the item
+    return kind === 'text' && !afterBlank && !/^#{1,6}\s/.test(line);
+  }
+
+  /**
+   * Where the section of `header` in @knowledge is. It ends at the next `## `
+   * header or with the text. A header inside a code block is code.
+   */
+  private findKnowledgeSection(
+    text: string,
+    header: string
+  ): { start: number; end: number; hasBlock: boolean; isEmpty: boolean } | undefined {
     const track = createFenceTracker();
     let start: number | undefined;
-    let inBlock = false;
+    let hasBlock = false;
+    let isEmpty = true;
     let offset = 0;
 
     for (const line of text.split('\n')) {
@@ -831,15 +872,27 @@ export abstract class BaseFormatter implements Formatter {
       if (start === undefined) {
         const column = kind === 'text' ? line.indexOf(header) : -1;
         if (column !== -1) start = offset + column;
-      } else if (kind === 'open') {
-        inBlock = line.includes('```');
-      } else if (kind === 'close' && inBlock) {
-        return text.substring(start, offset + line.trimEnd().length);
+      } else if (kind === 'text' && line.startsWith('## ')) {
+        break;
+      } else {
+        hasBlock ||= kind === 'close';
+        isEmpty &&= !line.trim();
       }
       offset += line.length + 1;
     }
 
-    return null;
+    if (start === undefined) return undefined;
+    return { start, end: Math.min(offset, text.length), hasBlock, isEmpty };
+  }
+
+  /**
+   * The text below `header` in @knowledge, which is rendered on its own when it
+   * holds a code block. Otherwise it is null and the other text keeps it.
+   */
+  protected knowledgeSection(text: string, header: string): string | null {
+    const found = this.findKnowledgeSection(text, header);
+    if (!found?.hasBlock) return null;
+    return trimBlankLines(text.substring(found.start + header.length, found.end));
   }
 
   /**
@@ -880,7 +933,13 @@ export abstract class BaseFormatter implements Formatter {
     const sourceLines = content.split('\n');
     const minIndent = this.commonIndent(sourceLines);
     if (this.verbatimMarkdown) return this.stripIndent(sourceLines, minIndent);
-    const lines = mapParagraphs(sourceLines, escapePairsOutsideCodeSpans, minIndent);
+    const indented = this.indentedCodeLines(sourceLines, minIndent);
+    const lines = this.escapeOutsideIndentedCode(
+      sourceLines,
+      indented,
+      escapePairsOutsideCodeSpans,
+      minIndent
+    );
 
     // Process lines
     const result: string[] = [];
@@ -890,6 +949,7 @@ export abstract class BaseFormatter implements Formatter {
     // lines, nested content). No blank lines go in there, so tight lists
     // stay tight.
     let inList = false;
+    let fenceIndent = 0;
 
     const flushTable = (): void => {
       if (tableLines.length === 0) return;
@@ -897,11 +957,19 @@ export abstract class BaseFormatter implements Formatter {
       tableLines = [];
     };
 
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
       const trimmedLine = line.trimEnd();
 
       // Strip common indentation from all lines
       const unindentedLine = minIndent > 0 ? trimmedLine.slice(minIndent) : trimmedLine;
+
+      // Indented code is only unindented too
+      if (indented.has(index)) {
+        flushTable();
+        inList = false;
+        result.push(unindentedLine);
+        continue;
+      }
 
       // Fenced code, markers included, is only unindented
       const kind = track(line);
@@ -909,17 +977,9 @@ export abstract class BaseFormatter implements Formatter {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
-          const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-          // An indented fence inside a list belongs to the item, a fence at
-          // column 0 ends the list
-          const opensItem = isListLine(unindentedLine);
-          const fenceInList = inList && (opensItem || /^\s/.test(unindentedLine));
-          if (!fenceInList) inList = opensItem;
-          if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) {
-            result.push('');
-          }
+          ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
         }
-        result.push(unindentedLine);
+        result.push(unindentedLine.slice(Math.min(indentOf(unindentedLine), fenceIndent)));
         continue;
       }
 
@@ -972,6 +1032,53 @@ export abstract class BaseFormatter implements Formatter {
     return result.join('\n');
   }
 
+  /** Put the blank line in front of a fence and tell where the fence belongs. */
+  private openFence(
+    result: string[],
+    line: string,
+    inList: boolean
+  ): { inList: boolean; fenceIndent: number } {
+    const prevLine = result.at(-1) ?? '';
+    // An indented fence inside a list belongs to the item, a fence at
+    // column 0 ends the list
+    const opensItem = isListLine(line);
+    const fenceInList = inList && (opensItem || /^\s/.test(line));
+    if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) result.push('');
+    // A fence outside a list loses its indentation, or `trim` would break it
+    return {
+      inList: fenceInList || opensItem,
+      fenceIndent: fenceInList ? 0 : indentOf(line),
+    };
+  }
+
+  /** The indexes of the lines of indented code, below the margin of the text. */
+  private indentedCodeLines(lines: string[], minIndent: number): Set<number> {
+    const clean = createIndentCleaner();
+    const found = new Set<number>();
+    lines.forEach((line, index) => {
+      if (clean(line.trimEnd().slice(minIndent)).indented) found.add(index);
+    });
+    return found;
+  }
+
+  /** Escape the text between the lines of indented code, which stay as written. */
+  private escapeOutsideIndentedCode(
+    lines: string[],
+    indented: ReadonlySet<number>,
+    escape: (text: string) => string,
+    baseIndent = 0
+  ): string[] {
+    const result: string[] = [];
+    let start = 0;
+    for (const [index, line] of lines.entries()) {
+      if (!indented.has(index)) continue;
+      result.push(...mapParagraphs(lines.slice(start, index), escape, baseIndent), line);
+      start = index + 1;
+    }
+    result.push(...mapParagraphs(lines.slice(start), escape, baseIndent));
+    return result;
+  }
+
   /**
    * Strip uneven indentation from markdown content.
    * Used for AGENTS.md where content from multiple sources has inconsistent indentation.
@@ -985,21 +1092,24 @@ export abstract class BaseFormatter implements Formatter {
       return this.stripIndent(sourceLines, this.commonIndent(sourceLines));
     }
     const result: string[] = [];
+    const indented = new Set<number>();
     const clean = createIndentCleaner();
     let wasInList = false;
 
-    // Indented text outside a list loses its indentation, so it is not code
-    for (const source of mapParagraphs(sourceLines, escapeOutsideCodeSpans, Infinity)) {
-      const { kind, text, inList } = clean(source);
+    // Indented text outside a list loses its indentation, so it is not code. The text is
+    // escaped after that, and only indented code is left as code.
+    for (const source of sourceLines) {
+      const { kind, text, inList, ...line } = clean(source);
       // A list after text and a code block outside a list need a blank line
       const startsList = kind !== 'code' && !wasInList && isListLine(text);
       const startsCode = kind === 'open' && !inList;
       if ((startsList || startsCode) && result.at(-1)?.trim()) result.push('');
+      if (line.indented) indented.add(result.length);
       result.push(text);
       wasInList = inList;
     }
 
-    return result.join('\n');
+    return this.escapeOutsideIndentedCode(result, indented, escapeOutsideCodeSpans).join('\n');
   }
 
   /**

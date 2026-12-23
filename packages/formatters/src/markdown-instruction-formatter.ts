@@ -1,4 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
+import { trimBlankLines } from './code-fences.js';
 import { BaseFormatter } from './base-formatter.js';
 import type { ConventionRenderer } from './convention-renderer.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
@@ -751,7 +752,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'architecture', renderer),
-        normalizedContent.trim()
+        trimBlankLines(normalizedContent)
       ) + '\n'
     );
   }
@@ -874,11 +875,10 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
     if (knowledge) {
       const text = this.extractText(knowledge.content);
-      const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+      const match = this.knowledgeSection(text, '## Development Commands');
       if (match) {
-        const devCmds = match.replace('## Development Commands', '');
-        const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        contentParts.push(normalizedDevCmds.trim());
+        const normalizedDevCmds = this.normalizeMarkdownForPrettier(match);
+        contentParts.push(trimBlankLines(normalizedDevCmds));
       }
     }
 
@@ -901,15 +901,13 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
-
-    const content = match.replace('## Post-Work Verification', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
+    const normalizedContent = this.normalizeMarkdownForPrettier(match);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'postWork', renderer),
-        normalizedContent.trim()
+        trimBlankLines(normalizedContent)
       ) + '\n'
     );
   }

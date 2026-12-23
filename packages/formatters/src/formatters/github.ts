@@ -1,4 +1,5 @@
 import type { GithubVersion, Program, Value } from '@promptscript/core';
+import { trimBlankLines } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -1200,7 +1201,7 @@ export class GitHubFormatter extends BaseFormatter {
       );
     }
 
-    const content = archMatch.replace('## Architecture', '').trim();
+    const content = trimBlankLines(archMatch.replace('## Architecture', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
@@ -1307,14 +1308,13 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = commandsMatch.replace('## Development Commands', '').trim();
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'commands', 'commands'),
-      this.stripAllIndent(content)
+      this.stripAllIndent(commandsMatch)
     );
   }
 
@@ -1400,16 +1400,15 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const postMatch = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const postMatch = this.knowledgeSection(text, '## Post-Work Verification');
     if (!postMatch) return null;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = postMatch.replace('## Post-Work Verification', '').trim();
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'post-work', 'post-work-verification'),
-      `${intro}\n${this.stripAllIndent(content)}`
+      `${intro}\n${this.stripAllIndent(postMatch)}`
     );
   }
 

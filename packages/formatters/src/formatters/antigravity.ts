@@ -1,4 +1,5 @@
 import type { Program, Value } from '@promptscript/core';
+import { trimBlankLines } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -708,7 +709,7 @@ ${this.stripAllIndent(content)}`;
       // Look for architecture section in text content
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
       if (archMatch) {
-        const content = archMatch.replace('## Architecture', '').trim();
+        const content = trimBlankLines(archMatch.replace('## Architecture', ''));
         // Apply stripAllIndent to normalize content for Prettier compatibility
         return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
@@ -898,14 +899,13 @@ ${this.markdownList(items)}`;
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = commandsMatch.replace('## Development Commands', '').trim();
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}
 
-${this.stripAllIndent(content)}`;
+${this.stripAllIndent(commandsMatch)}`;
   }
 
   /**
@@ -916,17 +916,16 @@ ${this.stripAllIndent(content)}`;
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const postMatch = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const postMatch = this.knowledgeSection(text, '## Post-Work Verification');
     if (!postMatch) return null;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = postMatch.replace('## Post-Work Verification', '').trim();
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}
 
 ${intro}
-${this.stripAllIndent(content)}`;
+${this.stripAllIndent(postMatch)}`;
   }
 
   /**

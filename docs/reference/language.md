@@ -1339,6 +1339,13 @@ Reference documentation and knowledge:
 The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
 Every target renders them as a `Label: value` list under a Knowledge heading.
 
+Targets with their own command sections print `## Development Commands` and `## Post-Work
+Verification` there when the section holds a fenced code block. A section ends at the next `## `
+heading. A section without a code block stays with the rest of the text.
+
+In every block, a line that is indented by four columns or more after a blank line is indented code
+and stays as written. A code fence or a list keeps its meaning at any indentation.
+
 ```promptscript
 @knowledge {
   """

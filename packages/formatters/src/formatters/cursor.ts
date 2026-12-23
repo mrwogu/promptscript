@@ -1103,11 +1103,10 @@ ${body}`;
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const match = this.knowledgeSection(text, '## Development Commands');
     if (!match) return null;
 
-    const content = match.replace('## Development Commands', '').trim();
-    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${content}`;
+    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${match}`;
   }
 
   private postWork(ast: Program): string | null {
@@ -1115,11 +1114,10 @@ ${body}`;
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
 
-    const content = match.replace('## Post-Work Verification', '').trim();
-    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${content}`;
+    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${match}`;
   }
 
   private documentation(ast: Program): string | null {
