@@ -37,7 +37,7 @@ async function withoutManifest(mode: string, how: 'lost' | 'turned on'): Promise
 
 useCompileHooks();
 
-const CASES = ['static', 'timestamp'].flatMap((mode) =>
+const CASES = ['static', 'timestamp', 'none'].flatMap((mode) =>
   (['lost', 'turned on'] as const).map((how) => [mode, how] as const)
 );
 
@@ -62,11 +62,62 @@ describe.each(CASES)('the first compile with markers %s and a manifest %s', (mod
     expect(await compile()).toBeUndefined();
   });
 
+  it('needs no --force for a CRLF checkout', async () => {
+    await withoutManifest(mode, how);
+    for (const path of [`${LOCAL}/SKILL.md`, `${LOCAL}/references/r.md`, RESOURCE]) {
+      await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+    }
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+  });
+
   it('does not overwrite an edit of the user', async () => {
     await withoutManifest(mode, how);
     await write(RESOURCE, 'Mine.\n');
 
     expect(await compile()).toBe(1);
     expect(await read(RESOURCE)).toBe('Mine.\n');
+  });
+});
+
+describe('a CRLF checkout after the markers change from static to none', () => {
+  it('needs no --force', async () => {
+    await withoutManifest('static', 'turned on');
+    await configure('none', false);
+    const files = [`${LOCAL}/SKILL.md`, `${LOCAL}/references/r.md`, RESOURCE];
+    for (const path of [...files, '.claude/skills/alpha/SKILL.md']) {
+      await write(path, (await read(path)).replaceAll('\n', '\r\n'));
+    }
+
+    expect(await compile()).toBeUndefined();
+  });
+});
+
+describe('a resource of a skill that another source replaced', () => {
+  it('is refused without saying that there is no record of it', async () => {
+    await enterDirectory();
+    await write(
+      'promptscript.yaml',
+      "id: t\nsyntax: '1.0.0'\ntargets:\n  - claude\n  - codex\nincludePromptScriptSkill: false\n" +
+        'registry:\n  path: ./registry\noutput:\n  markers: none\n'
+    );
+    await write(
+      '.promptscript/project.prs',
+      '@meta { id: "t" syntax: "1.0.0" }\n@identity { """Tester.""" }\n' +
+        '@skills { alpha: { description: "Alpha skill" } }\n'
+    );
+    await write(`${LOCAL}/SKILL.md`, skillFile('Local.'));
+    await write(`${LOCAL}/references/r.md`, 'Local.\n');
+    await write('registry/@skills/alpha/SKILL.md', skillFile('Registry.'));
+    await write('registry/@skills/alpha/references/r.md', 'Registry.\n');
+    expect(await compile()).toBeUndefined();
+    await rm(LOCAL, { recursive: true });
+
+    expect(await compile()).toBe(1);
+
+    const errors = vi.mocked(console.error).mock.calls.join('\n');
+    expect(errors).toContain('.agents/skills/alpha/references/r.md');
+    expect(errors).not.toContain('no record of it');
   });
 });

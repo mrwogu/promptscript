@@ -22,10 +22,10 @@ import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
   findStaleManifestFiles,
   readGeneratedManifest,
-  universalSkillsKey,
+  universalSkillsKeys,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
-import { loadProjectLockfile, resolveUniversalDir } from '../utils/project-config.js';
+import { loadProjectLockfile } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
@@ -364,7 +364,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       : finalized.outputs;
     await unmarkSkillSources(outputs, skills.read, outputRoot);
 
-    const universalDir = resolveUniversalDir(config.universalDir)?.universalDir;
     // Files that compile would remove because the manifest lists them and no target writes them.
     const manifest =
       config.output?.manifest === true || config.output?.markers === 'none'
@@ -379,15 +378,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ...(options.target ? { targets: new Set([options.target]) } : {}),
         ...(partial ? { targets: new Set<string>() } : {}),
       },
-      universalDir
-        ? {
-            directory: universalSkillsKey(universalDir),
-            read: skills.read,
-            inline: skills.inline(),
-            from: skills.from,
-            written: new Set(),
-          }
-        : undefined
+      {
+        directories: universalSkillsKeys(config.universalDir),
+        read: skills.read,
+        inline: skills.inline(),
+        from: skills.from,
+        written: new Set(),
+      }
     );
 
     const check = options.check === true;

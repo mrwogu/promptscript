@@ -223,7 +223,7 @@ describe('manifest copies of a skill file', () => {
       [],
       {
         sources: {
-          directory: '.agents/skills/',
+          directories: ['.agents/skills/'],
           read: [],
           inline: new Set(),
           from: new Map(from.map(([name, file]) => [name, join(root, file)])),
