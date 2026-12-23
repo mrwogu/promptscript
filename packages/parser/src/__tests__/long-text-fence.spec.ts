@@ -225,6 +225,64 @@ describe('sources that parse both ways', () => {
     expect((result.ast!.blocks[0]!.content as TextContent).value).toBe('"\nt');
   });
 
+  describe('with a failing long fence reading', () => {
+    const body = `@identity {\n${Q4}\nt\n${Q3}\n}\n@context {\n${Q4}xa: \n${Q3}\n}\n`;
+
+    it.each(['1.7.0', '1.8.0'])('reports the error when syntax %s is declared', (version) => {
+      const source = `@meta {\n  id: "a"\n  syntax: "${version}"\n}\n${body}`;
+
+      const result = parse(source);
+
+      expect(result.ast).toBeNull();
+      expect(result.errors.length).toBeGreaterThan(0);
+      expect(maskLongFences(source)).not.toBe(source);
+    });
+
+    it.each([
+      ['no @meta', ''],
+      ['an older syntax', '@meta { id: "a" syntax: "1.6.0" }\n'],
+      ['syntax only in a comment', '# @meta { syntax: "1.7.0" }\n'],
+      ['syntax only in a string', '@meta { id: "syntax: 1.7.0" }\n'],
+      ['syntax only in another block', '@standards { syntax: "1.7.0" }\n'],
+      ['syntax only in a nested object', '@meta { id: "a" x: { syntax: "1.7.0" } }\n'],
+      ['a syntax that is not a version', '@meta { id: "a" syntax: "new" }\n'],
+      ['a syntax that is not a string', '@meta { id: "a" syntax: 2 }\n'],
+    ])('keeps the triple quote meaning with %s', (_name, head) => {
+      const result = parse(head + body);
+
+      expect(result.errors).toEqual([]);
+      expect(maskLongFences(head + body)).toBe(head + body);
+    });
+  });
+
+  it('reports the errors of a @meta block that never closes', () => {
+    const result = parse(`@meta {\n  syntax: "1.7.0"\n  x: ${Q4}\n  a\n  ${Q4}\n`);
+
+    expect(result.ast).toBeNull();
+    expect(result.errors.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['the triple quote reading', `# ${Q4}\n@context { token: "\${TOKEN}" }\n`, 'first'],
+    [
+      'the long fence reading',
+      `@context {\n  token: "\${TOKEN}"\n  ${Q4}\n  a ${Q3}\n  ${Q4}\n}\n`,
+      'first',
+    ],
+  ])('asks the env provider once for %s', (_name, source, expected) => {
+    const values = ['first', 'second'];
+    let calls = 0;
+
+    const result = parseCanonical(source, {
+      interpolateEnv: true,
+      envProvider: () => values[calls++],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(calls).toBe(1);
+    expect(JSON.stringify(result.ast)).toContain(expected);
+  });
+
   it('uses the long fence when the triple quote reading fails', () => {
     const source = identity(`${Q4}\n@context {\n  ${Q3}x${Q3}\n}\n${Q4}`);
 

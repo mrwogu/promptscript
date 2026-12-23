@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ILexingError, Lexer } from 'chevrotain';
 import { PSLexer, TripleQuoteLexer, tokenize } from './lexer/lexer.js';
 import { findQuoteHint, longFenceLength } from './lexer/text-block.js';
-import { TextBlock } from './lexer/tokens.js';
+import { LBrace, Meta, RBrace, TextBlock } from './lexer/tokens.js';
 import { collectComments, type Comment } from './comments.js';
 import { acquireParser, releaseParser } from './grammar/parser-pool.js';
 import { createVisitor, type EnvProvider } from './grammar/visitor.js';
@@ -106,30 +106,62 @@ export function parseCanonical(source: string, options: ParseOptions = {}): Cano
 const MAY_HOLD_FENCE = /"{4}[ \t]*\r?\n/;
 
 /**
- * Parse with long fences. A source that is also valid with only `"""` blocks was
- * written before long fences and keeps that meaning, unless it declares a syntax
- * version that has them.
+ * Pick how to read the source and parse it. The pick is made without
+ * interpolation, so the env provider only sees the reading that is returned.
  */
 function readSource(
   source: string,
   options: ParseOptions
 ): { result: CanonicalParseResult; tripleQuotesOnly: boolean } {
+  if (!options.interpolateEnv || !MAY_HOLD_FENCE.test(source)) {
+    return pickReading(source, options);
+  }
+  const { tripleQuotesOnly } = pickReading(source, { ...options, interpolateEnv: false });
+  const lexer = tripleQuotesOnly ? TripleQuoteLexer : PSLexer;
+  const result = parseSource(source, options, lexer);
+  return { result: withQuoteHint(result, source, options.filename), tripleQuotesOnly };
+}
+
+/**
+ * Parse with long fences. A source that is also valid with only `"""` blocks was
+ * written before long fences and keeps that meaning, unless it declares a syntax
+ * version that has them.
+ */
+function pickReading(
+  source: string,
+  options: ParseOptions
+): { result: CanonicalParseResult; tripleQuotesOnly: boolean } {
   const result = parseSource(source, options, PSLexer);
   const failed = result.errors.length > 0;
-  if (!MAY_HOLD_FENCE.test(source)) {
-    return {
-      result: failed ? withQuoteHint(result, source, options.filename) : result,
-      tripleQuotesOnly: false,
-    };
-  }
   // The declared version is taken from the long fence reading, the one it would select.
-  if (!failed && declaresLongFences(result.ast)) return { result, tripleQuotesOnly: false };
-  const older = parseSource(source, options, TripleQuoteLexer);
-  if (older.errors.length === 0) return { result: older, tripleQuotesOnly: true };
+  if (
+    MAY_HOLD_FENCE.test(source) &&
+    !declaresLongFences(failed ? parseMetaOnly(source) : result.ast)
+  ) {
+    const older = parseSource(source, options, TripleQuoteLexer);
+    if (older.errors.length === 0) return { result: older, tripleQuotesOnly: true };
+  }
   return {
-    result: failed ? withQuoteHint(result, source, options.filename) : result,
+    result: withQuoteHint(result, source, options.filename),
     tripleQuotesOnly: false,
   };
+}
+
+/**
+ * The `@meta` block on its own, so that it can be read when the rest of the
+ * source does not parse. It is always the first declaration.
+ */
+function parseMetaOnly(source: string): CanonicalProgram | null {
+  const { tokens } = tokenize(source);
+  if (tokens[1]?.tokenType !== Meta) return null;
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.tokenType === LBrace) depth++;
+    else if (token.tokenType === RBrace && --depth === 0) {
+      return parseSource(source.slice(0, token.endOffset! + 1), {}, PSLexer).ast;
+    }
+  }
+  return null;
 }
 
 function declaresLongFences(program: CanonicalProgram | null): boolean {
@@ -146,6 +178,7 @@ function withQuoteHint(
   source: string,
   filename = '<unknown>'
 ): CanonicalParseResult {
+  if (result.errors.length === 0) return result;
   const hint = findQuoteHint(source, tokenize(source).tokens);
   if (!hint) return result;
   const error = new ParseError(hint.message, {
