@@ -28,6 +28,7 @@ import { parseConfigYaml } from '../config/env-yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig } from '../utils/target-config.js';
+import { readImports } from '../utils/use-imports.js';
 
 export async function migrateCommand(
   options: MigrateOptions,
@@ -413,11 +414,12 @@ async function createStaticMigrationWrites(
   writes.push({ path: migratedProjectPath, content: markMigrationOutput(importedProject) });
 
   for (const entryPath of entryPaths) {
-    const useLine = `@use ${toUsePath(entryPath, migratedProjectPath)}`;
+    const usePath = toUsePath(entryPath, migratedProjectPath);
+    const useLine = `@use ${usePath}`;
     if (services.fs.existsSync(entryPath)) {
       const existing = await services.fs.readFile(entryPath, 'utf-8');
-      const hasUseLine = existing.split(/\r?\n/).some((line) => line.trim() === useLine);
-      if (hasUseLine) {
+      const { uses } = readImports(existing, entryPath);
+      if (uses.some((use) => use.topLevel && use.path === usePath)) {
         continue;
       }
       writes.push({

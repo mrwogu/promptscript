@@ -717,6 +717,29 @@ describe('migrateCommand', () => {
     );
   });
 
+  it.each([
+    ['inside a text block only', '@identity {\n  """\n@use ./migrated/project\n  """\n}', true],
+    ['with a comment', '@use ./migrated/project # moved', false],
+    ['with an alias', '@use ./migrated/project as old', false],
+  ])('checks an import written %s', async (_name, body, added) => {
+    mockFs.readFile.mockImplementation(async (path: string) => {
+      if (path === 'promptscript.yaml') {
+        return 'id: preserved\nsyntax: "1.4.0"\ntargets:\n  - claude\n';
+      }
+      if (path === '.promptscript/project.prs') {
+        return `@meta { id: "preserved" syntax: "1.4.0" }\n${body}\n`;
+      }
+      return '# Existing instructions';
+    });
+
+    await migrateCommand({ static: true }, services);
+
+    const writes = mockFs.writeFile.mock.calls.filter(
+      ([path]) => path === '.promptscript/project.prs'
+    );
+    expect(writes).toHaveLength(added ? 1 : 0);
+  });
+
   it('supports dry-run without writing', async () => {
     await migrateCommand({ static: true, dryRun: true }, services);
 

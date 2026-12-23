@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import type { Ora } from 'ora';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { maskLongFences, parse, tokenize } from '@promptscript/parser';
+import { maskLongFences } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
 import { loadConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -39,6 +39,7 @@ import {
   redactRepoUrl,
   redactUrl,
 } from '@promptscript/resolver';
+import { readImports, type ImportSpan } from '../utils/use-imports.js';
 
 /**
  * Pattern to match remote source strings.
@@ -628,6 +629,7 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
 /**
  * Find the insertion point for a new `@use` directive.
  * Returns the line index (0-based) where the new line should be inserted.
+ * An import of several lines that starts above that line is not split.
  *
  * Strategy: Find the last line that starts with a header directive
  * (`@use`, `@inherit`, `@meta {`, or the closing `}` of a `@meta` block),
@@ -694,65 +696,42 @@ function findInsertionPoint(entryLines: string[]): number {
 
   // Insert after the last directive line.
   // If no directives found, insert at line 0.
-  return lastDirectiveLine + 1;
+  return afterImports(entryLines.join('\n'), lastDirectiveLine + 1);
+}
+
+/** Move a line index that falls inside a header import after its last line. */
+function afterImports(content: string, lineIndex: number): number {
+  const { uses, inherit } = readImports(content, 'entry.prs');
+  const spans: ImportSpan[] = uses.filter((use) => use.topLevel);
+  if (inherit) spans.unshift(inherit);
+  let index = lineIndex;
+  for (const span of spans) {
+    if (lineOf(content, span.start) < index) {
+      index = Math.max(index, lineOf(content, span.end) + 1);
+    }
+  }
+  return index;
+}
+
+/** Index of the line that holds `offset`. */
+function lineOf(content: string, offset: number): number {
+  return content.slice(0, offset).split('\n').length - 1;
 }
 
 /**
- * Extract the skill name from a `@use` line.
- * `@use github.com/foo/bar/SKILL.md` -> `github.com/foo/bar/SKILL.md`
- * `@use github.com/foo/bar/SKILL.md as myskill` -> `github.com/foo/bar/SKILL.md`
+ * Cut an import out of the entry file, with its whole lines when nothing but a
+ * comment shares them.
  */
-function extractUsePath(line: string): string | undefined {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith('@use ')) return undefined;
-  const rest = trimmed.slice(5).trim();
-  // Strip alias: `path as alias` -> `path`
-  const parts = rest.split(/\s+as\s+/);
-  return parts[0]?.trim();
-}
-
-/** The lines of a source with multiline strings and text blocks blanked. */
-function codeLines(content: string): string[] {
-  let code = content;
-  for (const { image, startOffset } of tokenize(content).tokens) {
-    if (!image.includes('\n')) continue;
-    const blank = image.replaceAll(/[^\r\n]/g, ' ');
-    code = code.slice(0, startOffset) + blank + code.slice(startOffset + image.length);
-  }
-  return code.split('\n');
-}
-
-function findUseEndLine(lines: string[], startLine: number): number {
-  let depth = 0;
-  let foundParams = false;
-  let inString = false;
-
-  for (let lineIndex = startLine; lineIndex < lines.length; lineIndex++) {
-    const line = lines[lineIndex]!;
-    for (let index = 0; index < line.length; index++) {
-      if (line[index] === '"' && line[index - 1] !== '\\') {
-        inString = !inString;
-        continue;
-      }
-      if (inString) {
-        continue;
-      }
-      if (line[index] === '#' || line.slice(index, index + 2) === '//') {
-        break;
-      }
-      if (line[index] === '(') {
-        foundParams = true;
-        depth++;
-      } else if (line[index] === ')') {
-        depth--;
-      }
-    }
-    if (!foundParams || depth === 0) {
-      return lineIndex;
-    }
-  }
-
-  return startLine;
+function removeImport(content: string, { start, end }: ImportSpan): string {
+  const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+  const newline = content.indexOf('\n', end);
+  const rest = content.slice(end, newline < 0 ? content.length : newline).trim();
+  const alone = content.slice(lineStart, start).trim() === '' && /^(#|$)/.test(rest);
+  if (!alone) return content.slice(0, start) + content.slice(end);
+  const lines = content.split('\n');
+  const first = lineOf(content, start);
+  lines.splice(first, lineOf(content, end) - first + 1);
+  return lines.join('\n');
 }
 
 /**
@@ -967,14 +946,13 @@ async function scanManagedSkillNames(managedRoot: string, skillDir: string): Pro
  * paths that resolve to the directory being added.
  */
 function collectLocalUseNames(
-  lines: readonly string[],
+  usePaths: readonly string[],
   skillDir: string,
   entryDir: string
 ): string[] {
   const names: string[] = [];
-  for (const line of lines) {
-    const usePath = extractUsePath(line);
-    if (!usePath || !(usePath.startsWith('./') || usePath.startsWith('../'))) continue;
+  for (const usePath of usePaths) {
+    if (!(usePath.startsWith('./') || usePath.startsWith('../'))) continue;
     const absUsePath = resolve(entryDir, usePath);
     const dir = usePath.endsWith('.md') ? dirname(absUsePath) : absUsePath;
     if (dir === resolve(skillDir)) continue;
@@ -990,7 +968,7 @@ function collectLocalUseNames(
  */
 async function collectLocalExistingNames(
   lockfile: Lockfile,
-  lines: readonly string[],
+  usePaths: readonly string[],
   skillDir: string,
   entryDir: string
 ): Promise<Set<string>> {
@@ -999,7 +977,7 @@ async function collectLocalExistingNames(
   for (const name of await scanManagedSkillNames(managedRoot, skillDir)) {
     names.add(name);
   }
-  for (const name of collectLocalUseNames(lines, skillDir, entryDir)) {
+  for (const name of collectLocalUseNames(usePaths, skillDir, entryDir)) {
     names.add(name);
   }
   return names;
@@ -1332,8 +1310,9 @@ async function addLocalSkill(
     const ctx = prepared.value;
 
     const lines = ctx.originalEntryContent.split('\n');
-    const code = codeLines(ctx.originalEntryContent);
-    const alreadyImported = code.some((line) => extractUsePath(line) === ctx.usePath);
+    const { uses } = readImports(ctx.originalEntryContent, ctx.entryFile);
+    const usePaths = uses.map((use) => use.path);
+    const alreadyImported = usePaths.includes(ctx.usePath);
     if (alreadyImported) {
       spinner.warn(`Skill already imported: ${ctx.usePath}`);
       return;
@@ -1342,7 +1321,7 @@ async function addLocalSkill(
     const lockfile = await loadLockfile();
     const existingNames = await collectLocalExistingNames(
       lockfile,
-      code,
+      usePaths,
       ctx.skillDir,
       ctx.entryDir
     );
@@ -1470,7 +1449,7 @@ export async function skillsAddCommand(
     const lines = content.split('\n');
 
     // Check if the skill is already imported
-    const alreadyImported = codeLines(content).some((line) => extractUsePath(line) === source);
+    const alreadyImported = readImports(content, entryFile).uses.some((use) => use.path === source);
 
     if (alreadyImported) {
       spinner.warn(`Skill already imported: ${redactRepoUrl(source)}`);
@@ -1672,18 +1651,13 @@ export async function skillsRemoveCommand(
 
     // Read the file
     const content = await readFile(entryFile, 'utf-8');
-    const lines = content.split('\n');
-    const maskedLines = maskLongFences(content).split('\n');
-    const parsed = parse(content, { filename: entryFile, tolerant: true });
-    if (!parsed.ast || parsed.errors.length > 0) {
+    const imports = readImports(content, entryFile);
+    if (!imports.valid) {
       throw new Error(`Cannot remove a skill from invalid PromptScript: ${entryFile}`);
     }
-    const matches = parsed.ast.uses
-      .map((use) => ({
-        index: use.path.loc.line - 1,
-        endIndex: findUseEndLine(maskedLines, use.path.loc.line - 1),
-        path: normalizeSkillSource(use.path.raw),
-      }))
+    const matches = imports.uses
+      .filter((use) => use.topLevel)
+      .map((use) => ({ ...use, path: normalizeSkillSource(use.path) }))
       .filter((candidate) => candidate.path.includes(name));
     const exactMatches = matches.filter((candidate) => candidate.path === name);
     const uniquePartialMatches = [
@@ -1707,11 +1681,7 @@ export async function skillsRemoveCommand(
     }
 
     const candidate = candidates[0]!;
-    const lineIndex = candidate.index;
-    const removedLine = lines
-      .slice(lineIndex, candidate.endIndex + 1)
-      .join('\n')
-      .trim();
+    const removedLine = content.slice(candidate.start, candidate.end).trim();
     const removedPath = candidate.path;
     const lockfile = await loadLockfile();
     const projectImports = await collectProjectRemoteImports(entryFile);
@@ -1769,8 +1739,7 @@ export async function skillsRemoveCommand(
       return;
     }
 
-    lines.splice(lineIndex, candidate.endIndex - lineIndex + 1);
-    await writeFile(entryFile, lines.join('\n'), 'utf-8');
+    await writeFile(entryFile, removeImport(content, candidate), 'utf-8');
 
     // Update lockfile - remove the matching entry
     if (removedPath in lockfile.dependencies && !hasSameImportRemaining) {
@@ -1819,13 +1788,7 @@ export async function skillsListCommand(): Promise<void> {
   try {
     const entryFile = await resolveEntryFile();
     const content = await readFile(entryFile, 'utf-8');
-    const skills: string[] = [];
-    for (const line of codeLines(content)) {
-      const usePath = extractUsePath(line);
-      if (usePath) {
-        skills.push(usePath);
-      }
-    }
+    const skills = readImports(content, entryFile).uses.map((use) => use.path);
 
     spinner.succeed(`Found ${skills.length} skill(s)`);
 
