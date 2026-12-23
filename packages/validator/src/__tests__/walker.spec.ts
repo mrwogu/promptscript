@@ -61,6 +61,7 @@ describe('walker', () => {
             loc: defaultLoc,
             replacement: {
               type: 'ValueReplacement',
+              loc: defaultLoc,
               value: createValueNode(
                 { type: 'TypeExpression', kind: 'string', loc: position },
                 defaultLoc
