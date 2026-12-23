@@ -1,7 +1,7 @@
-import { posix, dirname, basename, resolve, isAbsolute, relative } from 'node:path';
+import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { existsSync, lstatSync } from 'node:fs';
+import { readdirSync, existsSync, lstatSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -13,8 +13,9 @@ import type {
   Lockfile,
   MarkerMode,
 } from '@promptscript/core';
+import { openLockfile } from '../utils/lock-credentials.js';
 import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
-import { isSameOutput } from '../utils/markers.js';
+import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
@@ -51,6 +52,7 @@ import {
   withoutReplacedSources,
   unmarkSkillSources,
   universalSkillsKeys,
+  withRecordedHashes,
   type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
@@ -73,6 +75,7 @@ import {
   collectSkillBaseDirs,
   filterOutputsByResources,
   parseResourceSelection,
+  unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
@@ -252,6 +255,8 @@ interface WriteResult {
   conflicts: string[];
   /** Skill files that had a marker before this run */
   markedBefore: string[];
+  /** Files that differ from the output only in line endings, and stay so */
+  ownLineEndings: string[];
 }
 
 function describeLegacyFactoryMigration(plan: LegacyFactoryMigrationPlan): string {
@@ -352,6 +357,8 @@ interface ManifestSyncOptions {
   written: ReadonlySet<string>;
   /** Absolute paths of the skill files that had a marker before this run */
   markedBefore: ReadonlySet<string>;
+  /** Absolute paths of the files that keep their own line endings */
+  ownLineEndings: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
@@ -365,21 +372,32 @@ interface ManifestSyncOptions {
   partial?: boolean;
 }
 
-/** Name the files of skill copies that stay, a SKILL.md with its directory. */
-function warnOrphanedFiles(paths: readonly string[], outputRoot: string): void {
-  for (const path of paths) {
-    const unwanted = path.endsWith('/SKILL.md') ? posix.dirname(path) : path;
+/** Name the directories of skill copies that stay. */
+function warnOrphanedSkills(directories: readonly string[], outputRoot: string): void {
+  for (const directory of directories) {
     ConsoleOutput.warning(
-      `Kept ${resolve(outputRoot, path)}: the file it was generated from is gone. ` +
-        `Delete ${unwanted} if you do not need it.`
+      `Kept ${resolve(outputRoot, directory)}: the file its SKILL.md was generated from is gone. ` +
+        `Delete ${directory} if you do not need it.`
     );
   }
 }
 
-/** Name the directories of removed skills that still have files, which nothing lists. */
-function warnFilesLeftOfSkills(removed: readonly string[]): void {
+function hasOtherFiles(directory: string, named: ReadonlySet<string>): boolean {
+  if (!existsSync(directory)) return false;
+  return readdirSync(directory, { recursive: true, withFileTypes: true }).some(
+    (entry) => !entry.isDirectory() && !named.has(resolve(entry.parentPath, entry.name))
+  );
+}
+
+/**
+ * Name the directories of removed skills that still have files, which nothing lists.
+ *
+ * @param removed - Removed files
+ * @param named - Kept files that have their own warning
+ */
+function warnFilesLeftOfSkills(removed: readonly string[], named: ReadonlySet<string>): void {
   for (const path of removed) {
-    if (basename(path) === 'SKILL.md' && existsSync(dirname(path))) {
+    if (basename(path) === 'SKILL.md' && hasOtherFiles(dirname(path), named)) {
       ConsoleOutput.warning(
         `Kept files in ${dirname(path)}: the manifest does not list them. ` +
           'Delete them if you do not need them.'
@@ -407,10 +425,10 @@ async function syncGeneratedManifest(
     covered,
     options.sources
   );
-  const removal = await removeStaleGeneratedFiles(
-    stale.unchanged.map((path) => ({ path, sha256: previous?.files[path]?.sha256 ?? '' })),
-    { outputRoot, dryRun }
-  );
+  const removal = await removeStaleGeneratedFiles(withRecordedHashes(previous, stale.unchanged), {
+    outputRoot,
+    dryRun,
+  });
   for (const removedPath of removal.removed) {
     drift.push(removedPath);
     if (dryRun) {
@@ -422,8 +440,12 @@ async function syncGeneratedManifest(
   for (const removedDirectory of removal.removedDirectories) {
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
-  warnOrphanedFiles(stale.orphaned ?? [], outputRoot);
-  warnFilesLeftOfSkills(removal.removed);
+  warnOrphanedSkills(stale.orphaned ?? [], outputRoot);
+  // A dry run removes nothing, so the files are still there.
+  if (!dryRun) {
+    const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
+    warnFilesLeftOfSkills(removal.removed, named);
+  }
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
     drift.push(absolutePath);
@@ -517,6 +539,7 @@ async function writeOutputs(
     unchanged: [],
     conflicts: [],
     markedBefore: [],
+    ownLineEndings: [],
   };
   let overwriteAll = false;
   const conflicts: string[] = [];
@@ -529,6 +552,7 @@ async function writeOutputs(
     isSameOutput(output, existing, desired, {
       markers: ownership.markers,
       resource: skillResources.has(output.path),
+      isOwned: () => isOwned(output.path, existing),
     });
   // A run that keeps the manifest takes a resource for its own only when listed.
   const unrecorded = new Set<string>();
@@ -702,6 +726,11 @@ async function writeOutputs(
     const contentMatches =
       existingContent !== undefined && sameContent(output, existingContent, desiredContent);
     const modeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
+    const keepsLineEndings =
+      contentMatches &&
+      existingContent !== desiredContent &&
+      differsInLineEndingsOnly(existingContent, desiredContent);
+    if (keepsLineEndings) result.ownLineEndings.push(outputPath);
 
     if (options.dryRun) {
       // In dry-run mode, show what would happen
@@ -1030,10 +1059,7 @@ async function compileCommandWithResult(
     const resourceSelection = parseResourceSelection(cliResources ?? config.output?.resources);
     if (resourceSelection.invalid.length > 0) {
       spinner.fail('Invalid resource selection');
-      ConsoleOutput.error(
-        `Unknown resource kind(s): ${resourceSelection.invalid.join(', ')}. ` +
-          'Valid kinds: agents, skills, commands, mcp, hooks, plugins, main.'
-      );
+      ConsoleOutput.error(unknownResourceKindsMessage(resourceSelection.invalid));
       process.exitCode = 1;
       return false;
     }
@@ -1072,7 +1098,8 @@ async function compileCommandWithResult(
       }
     }
 
-    const lockfile = await loadCompileLockfile(projectRoot, logger);
+    const storedLockfile = await loadCompileLockfile(projectRoot, logger);
+    const lockfile = storedLockfile && openLockfile(storedLockfile, config);
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     // Resolve registry path - use CLI flag override, or resolve from config (handles git registries)
@@ -1339,6 +1366,7 @@ async function compileCommandWithResult(
         skipped: new Set(writeResult.skipped),
         written: new Set(writeResult.written),
         markedBefore: new Set(writeResult.markedBefore),
+        ownLineEndings: new Set(writeResult.ownLineEndings),
         displacedSkills: new Set(
           result.outputPlan?.collisions
             .filter((collision) => collision.incomingRole === 'injected')

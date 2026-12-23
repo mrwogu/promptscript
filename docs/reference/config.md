@@ -400,6 +400,7 @@ Defines short aliases for Git repository URLs. Aliases are used as scope prefixe
 
 Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
 `?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+`promptscript.lock` and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
 Cache folders made by an older version can hold a password in their name. You can delete
 `~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.
@@ -1313,8 +1314,10 @@ every file of that run. A later run can ask again, for example after a
 `--target` run, or with `markers: none` for a resource that no run has written
 since. A manifest left over from earlier settings does not count. In a project
 that keeps no manifest, an edited resource next to an unchanged `SKILL.md` is
-overwritten. A difference in CRLF line endings does not make a file yours, but a
-stale file with CRLF line endings is kept with a warning.
+overwritten. A difference in CRLF line endings does not make a
+file yours: it needs no `--force`. A file that was not listed before keeps its
+line endings and stays unlisted. A stale file with CRLF line endings is kept
+with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its

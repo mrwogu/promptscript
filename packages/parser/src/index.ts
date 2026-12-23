@@ -19,6 +19,7 @@ export {
   parseFileCanonical,
   parseFileCanonicalOrThrow,
   maskLongFences,
+  readTokens,
 } from './parse.js';
 export type { CanonicalParseResult, ParseOptions, ParseResult } from './parse.js';
 

@@ -40,6 +40,14 @@ export function parseResourceSelection(values: readonly string[] | undefined): {
   return { kinds, invalid };
 }
 
+/** The error for resource kinds that {@link parseResourceSelection} does not know. */
+export function unknownResourceKindsMessage(invalid: readonly string[]): string {
+  return (
+    `Unknown resource kind(s): ${invalid.join(', ')}. ` +
+    'Valid kinds: agents, skills, commands, mcp, hooks, plugins, main.'
+  );
+}
+
 export interface ResourceFilteredOutputs {
   /** Outputs whose resource kind is selected. */
   readonly outputs: Map<string, FormatterOutput>;

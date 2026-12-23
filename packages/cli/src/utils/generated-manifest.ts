@@ -316,6 +316,14 @@ export async function withoutReplacedSources(
   return { version: 1, files: Object.fromEntries(files) };
 }
 
+/** Each path with the hash that the manifest records for it. */
+export function withRecordedHashes(
+  manifest: GeneratedManifest | undefined,
+  paths: readonly string[]
+): Array<{ path: string; sha256: string }> {
+  return paths.map((path) => ({ path, sha256: manifest?.files[path]?.sha256 ?? '' }));
+}
+
 /**
  * The manifest directories of universal skills, for {@link SkillSources}. The
  * default one always counts: a manifest can list files of a user there from
@@ -375,16 +383,8 @@ export async function createOwnershipCheck(
   manifest: GeneratedManifest | undefined,
   keepsManifest = false
 ): Promise<(path: string, content: string) => boolean> {
-  // A checkout with CRLF of the planned content loses nothing when it is rewritten.
-  const isPlanned = (path: string, content: string): boolean => {
-    const planned = outputs.get(path)?.content;
-    if (planned === undefined || planned === content || content.includes('\0')) return false;
-    return isSameText(content, hashContent(planned.replaceAll('\r\n', '\n')));
-  };
   const isOwnFile = (path: string, content: string): boolean =>
-    isPromptScriptOwnedOutput(path, content) ||
-    isOwnedByManifest(manifest, path, content) ||
-    isPlanned(path, content);
+    isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
   if (keepsManifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(
@@ -539,6 +539,8 @@ export interface SkillRunFacts {
   readonly written?: ReadonlySet<string>;
   /** Absolute paths of the skill files that had a marker before this run */
   readonly markedBefore?: ReadonlySet<string>;
+  /** Absolute paths of the files that keep their own line endings in this run */
+  readonly ownLineEndings?: ReadonlySet<string>;
 }
 
 /**
@@ -561,7 +563,7 @@ export async function buildGeneratedManifest(
   keptStale: readonly string[],
   facts: SkillRunFacts = {}
 ): Promise<Record<string, GeneratedManifestEntry>> {
-  const { displacedSkills, sources, written, markedBefore } = facts;
+  const { displacedSkills, sources, written, markedBefore, ownLineEndings } = facts;
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
   for (const [path, entry] of Object.entries(previous?.files ?? {})) {
@@ -589,12 +591,14 @@ export async function buildGeneratedManifest(
   // A skill directory can be removed as a whole, so a file that only happens to equal
   // the output is not claimed there: it must be written or listed before. When the
   // manifest has no record of the skill, a marker that its skill file had before this
-  // run shows that PromptScript generated the files beside it.
+  // run shows that PromptScript generated the files beside it. A file with other line
+  // endings that was not listed stays unlisted, so a later run does not rewrite it.
   const isForeign = ({ path }: FormatterOutput): boolean => {
+    const file = resolve(outputRoot, path);
+    if (previous?.files[path] !== undefined || written?.has(file)) return false;
+    if (ownLineEndings?.has(file)) return true;
     const skillFile = skillResources.get(path) ?? (path.endsWith('/SKILL.md') ? path : undefined);
     if (skillFile === undefined || written === undefined) return false;
-    const file = resolve(outputRoot, path);
-    if (previous?.files[path] !== undefined || written.has(file)) return false;
     if (previous?.files[skillFile] !== undefined) return true;
     return markedBefore?.has(resolve(outputRoot, skillFile)) !== true;
   };
