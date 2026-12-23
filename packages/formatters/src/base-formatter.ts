@@ -21,16 +21,21 @@ import { applyAgentTargeting } from './agent-targeting.js';
 import {
   createFenceTracker,
   indentOf,
-  indentWidth,
   isListLine,
-  removeCodeColumns,
+  createIndentCleaner,
   trimOutsideCodeFences,
   trimText,
 } from './code-fences.js';
-import { escapeOutsideCode, escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
+import {
+  escapeOutsideCode,
+  escapeOutsideCodeSpans,
+  escapePairsOutsideCodeSpans,
+} from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList } from './list-item.js';
+import { nodeText } from './node-text.js';
+import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
@@ -111,32 +116,34 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Replace text block values (`key: """..."""`) in data blocks with their
-   * text, so no section ever prints the AST node. Blocks such as `@shortcuts`
-   * are left alone, because there a text block can mean a command. The parser
-   * already removed the common indentation, so what is left has a meaning.
+   * Replace AST nodes in block values with their text, so no section ever
+   * prints a node. Type names and placeholders are replaced in every block,
+   * text block values (`key: """..."""`) only in data blocks: in blocks such as
+   * `@shortcuts` a text block can mean a command. The parser already removed
+   * the common indentation, so what is left has a meaning.
    */
   protected resolveTextValues(ast: Program): Program {
     const blocks = ast.blocks.map((block): Block => {
       const { content } = block;
-      if (!BaseFormatter.DATA_BLOCKS.has(block.name)) return block;
       if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
-      const properties = this.plainValue(content.properties) as Record<string, Value>;
-      const listItems = content.listItems?.map((item) => this.plainValue(item));
+      const isData = BaseFormatter.DATA_BLOCKS.has(block.name);
+      const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
+      const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
       return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
     });
     return { ...ast, blocks };
   }
 
-  private plainValue(value: Value): Value {
-    if (Array.isArray(value)) return value.map((item) => this.plainValue(item));
+  private plainValue(value: Value, isData: boolean): Value {
+    if (Array.isArray(value)) return value.map((item) => this.plainValue(item, isData));
     if (value === null || typeof value !== 'object') return value;
     if (value.type === 'TextContent' && typeof value.value === 'string') {
-      return value.value.trim();
+      return isData ? value.value.trim() : value;
     }
-    if (value.type === 'TypeExpression' || value.type === 'TemplateExpression') return value;
+    const node = nodeText(value);
+    if (node !== undefined) return node;
     const entries = Object.entries(value as Record<string, Value>);
-    return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item)]));
+    return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item, isData)]));
   }
 
   /**
@@ -386,8 +393,12 @@ export abstract class BaseFormatter implements Formatter {
 
   /** A dash list with its Markdown escaped, unless the text is kept as written. */
   protected markdownList(items: readonly string[]): string {
-    const list = bulletList(items);
-    return this.verbatimMarkdown ? list : escapeOutsideCode(list);
+    return this.escapeMarkdown(bulletList(items));
+  }
+
+  /** Escape Markdown text outside code, unless the text is kept as written. */
+  protected escapeMarkdown(text: string): string {
+    return this.verbatimMarkdown ? text : escapeOutsideCode(text);
   }
 
   /**
@@ -842,9 +853,10 @@ export abstract class BaseFormatter implements Formatter {
    * indentation is removed and the text stays as written.
    */
   protected normalizeMarkdownForPrettier(content: string): string {
-    const lines = content.split('\n');
-    const minIndent = this.commonIndent(lines);
-    if (this.verbatimMarkdown) return this.stripIndent(lines, minIndent);
+    const sourceLines = content.split('\n');
+    const minIndent = this.commonIndent(sourceLines);
+    if (this.verbatimMarkdown) return this.stripIndent(sourceLines, minIndent);
+    const lines = mapParagraphs(sourceLines, escapePairsOutsideCodeSpans, minIndent);
 
     // Process lines
     const result: string[] = [];
@@ -887,39 +899,29 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
 
-      let processedLine = unindentedLine;
-
-      // Escape markdown special characters in path-like content, outside code spans
-      processedLine = mapOutsideCodeSpans(processedLine, (part) =>
-        // __name__ -> \_\_name\_\_ (prevents bold)
-        part.replace(/__([^_]+)__/g, String.raw`\_\_$1\_\_`)
-      );
-      // Escape * in glob patterns (like packages/* or .cursor/rules/*.md) outside backticks
-      processedLine = this.escapeGlobAsteriskOutsideBackticks(processedLine);
-
       // Check for blank line after headers BEFORE table detection
       const prevLine = result.length > 0 ? result[result.length - 1] : '';
       const isHeader = prevLine?.trimStart().startsWith('#');
 
       // Add blank line after header if content follows
-      if (isHeader && processedLine.trim()) {
+      if (isHeader && unindentedLine.trim()) {
         result.push('');
       }
 
       // Detect table rows (lines starting with |)
-      if (processedLine.trimStart().startsWith('|') && processedLine.trimEnd().endsWith('|')) {
-        tableLines.push(processedLine);
+      if (unindentedLine.trimStart().startsWith('|') && unindentedLine.trimEnd().endsWith('|')) {
+        tableLines.push(unindentedLine);
         continue;
       }
       flushTable();
 
-      const trimmedStart = processedLine.trimStart();
+      const trimmedStart = unindentedLine.trimStart();
       const isListItem = /^[-*+]\s/.test(trimmedStart) || /^\d+[.)]\s/.test(trimmedStart);
-      const isIndented = processedLine.length > trimmedStart.length;
+      const isIndented = unindentedLine.length > trimmedStart.length;
       const prevIsBlank = !prevLine?.trim();
 
       if (!trimmedStart) {
-        result.push(processedLine);
+        result.push(unindentedLine);
         continue;
       }
 
@@ -937,7 +939,7 @@ export abstract class BaseFormatter implements Formatter {
       }
       if (isListItem) inList = true;
 
-      result.push(processedLine);
+      result.push(unindentedLine);
     }
 
     // Handle table at end of content
@@ -947,60 +949,30 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Escape glob asterisks (like packages/* or .cursor/rules/*.md) outside of backticks.
-   * Prettier escapes these to prevent them from being interpreted as emphasis markers.
-   */
-  private escapeGlobAsteriskOutsideBackticks(line: string): string {
-    // Escape * when preceded by / (glob patterns like packages/* or .cursor/rules/*.md)
-    return mapOutsideCodeSpans(line, (part) => part.replaceAll('/*', String.raw`/\*`));
-  }
-
-  /**
-   * Strip all leading indentation from markdown content.
+   * Strip uneven indentation from markdown content.
    * Used for AGENTS.md where content from multiple sources has inconsistent indentation.
-   * Preserves indentation inside code blocks.
+   * Preserves the nesting of lists and the indentation inside code blocks.
    *
    * With `verbatimMarkdown` only the common indentation is removed.
    */
   protected stripAllIndent(content: string): string {
-    const lines = content.split('\n');
-    if (this.verbatimMarkdown) return this.stripIndent(lines, this.commonIndent(lines));
+    const sourceLines = content.split('\n');
+    if (this.verbatimMarkdown) {
+      return this.stripIndent(sourceLines, this.commonIndent(sourceLines));
+    }
     const result: string[] = [];
-    const track = createFenceTracker();
-    let fenceIndent = 0;
+    const clean = createIndentCleaner();
+    let wasInList = false;
 
-    for (const line of lines) {
-      const trimmedEnd = line.trimEnd();
-      const kind = track(line);
-
-      if (kind === 'open') {
-        // Add blank line before code block if previous line was non-empty
-        const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-        if (prevLine.trim() && !(isListLine(line) && isListLine(prevLine))) {
-          result.push('');
-        }
-        fenceIndent = indentWidth(line);
-      }
-
-      // Markers lose their indent, code keeps its indent relative to the fence
-      if (kind !== 'text') {
-        result.push(removeCodeColumns(trimmedEnd, fenceIndent));
-        continue;
-      }
-
-      // Outside code blocks, strip all leading whitespace
-      const stripped = escapeOutsideCodeSpans(trimmedEnd.trimStart());
-
-      // Add blank line before list item if previous line was non-empty and not a list
-      const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
-      const isListItem = stripped.startsWith('- ') || /^\d+\.\s/.test(stripped);
-      const isPrevList = prevLine.startsWith('- ') || /^\d+\.\s/.test(prevLine);
-      const prevEndsWithColon = prevLine.trimEnd().endsWith(':');
-      if (isListItem && ((prevLine && !isPrevList) || prevEndsWithColon)) {
-        result.push('');
-      }
-
-      result.push(stripped);
+    // Indented text outside a list loses its indentation, so it is not code
+    for (const source of mapParagraphs(sourceLines, escapeOutsideCodeSpans, Infinity)) {
+      const { kind, text, inList } = clean(source);
+      // A list after text and a code block outside a list need a blank line
+      const startsList = kind !== 'code' && !wasInList && isListLine(text);
+      const startsCode = kind === 'open' && !inList;
+      if ((startsList || startsCode) && result.at(-1)?.trim()) result.push('');
+      result.push(text);
+      wasInList = inList;
     }
 
     return result.join('\n');

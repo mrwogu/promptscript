@@ -2,17 +2,34 @@ import { describe, expect, it } from 'vitest';
 import { dedentText } from '../dedent-text.js';
 
 describe('dedentText', () => {
-  it.each([
-    ['the common indentation', '\n    a\n      b\n\n    c\n', 'a\n  b\n\nc'],
-    ['nothing below a first line at column 0', 'a:\n    b\n        c', 'a:\n    b\n        c'],
-    ['only what every line has', '      a\n  b', 'a\nb'],
-    ['tabs', '\ta\n\t\tb', 'a\n\tb'],
-    ['the spaces of one line', '  a  ', 'a'],
-    ['a byte order mark, which is not indentation', '\uFEFFa\n  b', 'a\n  b'],
-    ['the indentation of all lines after a byte order mark', '\uFEFF    a\n    b', 'a\nb'],
-    ['blank text', ' \n  \n', ''],
-    ['empty text', '', ''],
-  ])('removes %s', (_name, text, expected) => {
+  it.each(
+    Object.entries<[string, string]>({
+      'the common indentation': ['\n    a\n      b\n\n    c\n', 'a\n  b\n\nc'],
+      'nothing below a first line at column 0': ['a:\n    b\n        c', 'a:\n    b\n        c'],
+      'only what every line has': ['      a\n  b', 'a\nb'],
+      tabs: ['\ta\n\t\tb', 'a\n\tb'],
+      'the spaces of one line': ['  a  ', 'a'],
+      'a byte order mark, which is not indentation': ['\uFEFFa\n  b', 'a\n  b'],
+      'white space in blank lines': [
+        '\n    A:\n\n        b\n      \n            \n        c\n',
+        'A:\n\n    b\n\n\n    c',
+      ],
+      'white space in blank lines without a margin': ['a\n  \nb', 'a\n\nb'],
+      'no carriage return': ['\r\n    A:\r\n\r\n        b\r\n', 'A:\r\n\r\n    b'],
+      'the indentation of all lines after a byte order mark': ['\uFEFF    a\n    b', 'a\nb'],
+      'blank text': [' \n  \n', ''],
+      'empty text': ['', ''],
+    })
+  )('removes %s', (_name, [text, expected]) => {
     expect(dedentText(text)).toBe(expected);
+  });
+
+  it('should read a text with very many lines', () => {
+    const text = '  a\n'.repeat(150_000);
+
+    const result = dedentText(text);
+
+    expect(result.split('\n')).toHaveLength(150_000);
+    expect(result.startsWith('a\na\n')).toBe(true);
   });
 });

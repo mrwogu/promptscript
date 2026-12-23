@@ -8,6 +8,7 @@ import type {
   StandardsEntry,
   StandardsExtractionOptions,
 } from './types.js';
+import { nodeText } from '../node-text.js';
 import { getSectionTitle, NON_CODE_KEYS, normalizeSectionName } from './types.js';
 
 /**
@@ -132,8 +133,12 @@ export class StandardsExtractor {
   private extractEntry(key: string, value: Value): StandardsEntry | null {
     const items: string[] = [];
 
+    const node = nodeText(value);
+    if (node !== undefined) {
+      items.push(node);
+    }
     // Array format: typescript: ["Strict mode", ...]
-    if (Array.isArray(value)) {
+    else if (Array.isArray(value)) {
       for (const item of value) {
         const str = this.valueToString(item);
         if (str) items.push(str);
@@ -319,6 +324,8 @@ export class StandardsExtractor {
   private valueToString(value: Value): string {
     if (value === null || value === undefined) return '';
     if (typeof value === 'string') return value;
+    const node = nodeText(value);
+    if (node !== undefined) return node;
     if (typeof value === 'number' || typeof value === 'boolean') {
       return String(value);
     }
@@ -329,20 +336,6 @@ export class StandardsExtractor {
       // TextContent: { type: 'TextContent', value: string }
       if (value.type === 'TextContent' && typeof value.value === 'string') {
         return value.value.trim();
-      }
-      // TemplateExpression: an unresolved {{placeholder}}. Rendering the node
-      // itself would leak its AST shape into the output.
-      if (value.type === 'TemplateExpression' && 'name' in value) {
-        return `{{${String(value.name)}}}`;
-      }
-      // TypeExpression: { type: 'TypeExpression', kind: 'range'|'enum'|etc, params?: Value[] }
-      if (value.type === 'TypeExpression' && 'kind' in value) {
-        const kind = value.kind as string;
-        const params = 'params' in value && Array.isArray(value.params) ? value.params : [];
-        if (params.length > 0) {
-          return `${kind}(${params.map((p) => this.valueToString(p as Value)).join(', ')})`;
-        }
-        return kind;
       }
     }
     // Plain object (Record<string, Value>) - convert to key-value string

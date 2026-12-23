@@ -98,12 +98,7 @@ describe('indentation below the first line of a body', () => {
     );
     expect(printed).not.toEqual([]);
     for (const label of printed) {
-      expect(output).toMatch(
-        name === 'antigravity'
-          ? // Antigravity prints rules and workflows without any indentation.
-            new RegExp(`^${label}:\\ncode\\(\\)\\ndeeper\\(\\)`, 'm')
-          : new RegExp(`^${label}:\\n {4}code\\(\\)\\n {8}deeper\\(\\)`, 'm')
-      );
+      expect(output).toMatch(new RegExp(`^${label}:\\n {4}code\\(\\)\\n {8}deeper\\(\\)`, 'm'));
     }
   });
 });
@@ -137,4 +132,23 @@ describe('a body from a file', () => {
       expect(output).toMatch(/^NESTED:\n {4}code\(\)$/m);
     }
   );
+});
+
+describe('a name with an underscore inside', () => {
+  // The other bodies are prompts or files that a target prints as written.
+  it.each([
+    ['claude', ['SKILL', 'AGENT', 'GUARD']],
+    ['cursor', ['GUARD']],
+    ['github', ['SKILL', 'AGENT', 'COMMAND', 'GUARD']],
+    ['antigravity', ['COMMAND', 'GUARD']],
+  ])('%s escapes it in %j', async (name, labels) => {
+    const output = await compile(name, SOURCE.replaceAll('code()', '__init_subclass__ __init__'));
+
+    for (const label of labels) {
+      expect(output).toContain(
+        String.raw`${label}:
+    \_\_init_subclass\_\_ \_\_init\_\_`
+      );
+    }
+  });
 });

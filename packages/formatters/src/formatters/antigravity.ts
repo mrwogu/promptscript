@@ -481,7 +481,7 @@ export class AntigravityFormatter extends BaseFormatter {
         lines.push(`globs: [${paths.map((p) => `"${this.yamlQuoted(p)}"`).join(', ')}]`);
       }
       lines.push(`description: "${this.yamlQuoted(description)}"`, '---', '');
-      if (content.trim()) lines.push(this.stripAllIndent(this.dedent(content)));
+      if (content.trim()) lines.push(this.normalizeMarkdownForPrettier(this.dedent(content)));
 
       // A guard named after the main rules file would overwrite it, so give the
       // scoped rules their own file instead of dropping them.
@@ -502,7 +502,7 @@ export class AntigravityFormatter extends BaseFormatter {
       '---',
       '',
     ];
-    if (content) lines.push(this.stripAllIndent(this.dedent(content)));
+    if (content) lines.push(this.normalizeMarkdownForPrettier(this.dedent(content)));
     return lines.join('\n');
   }
 
