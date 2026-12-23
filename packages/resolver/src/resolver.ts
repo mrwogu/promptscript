@@ -90,6 +90,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { redactRepoUrl } from './git-url-utils.js';
+import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -569,6 +570,28 @@ export class Resolver {
         allowPartial: true,
       }
     );
+  }
+
+  /**
+   * The cache folder that holds the file in a checkout of the locked commit.
+   * Every URL of a repository has its own folder, and some can be stale.
+   */
+  private async cacheFolderAt(
+    cachePaths: readonly string[],
+    relativePath: string,
+    commit: string | undefined
+  ): Promise<string | undefined> {
+    if (!commit) return undefined;
+    for (const cachePath of cachePaths) {
+      if (!existsSync(join(cachePath, relativePath))) continue;
+      try {
+        await this.verifyCacheCommit(cachePath, commit);
+        return cachePath;
+      } catch {
+        // A checkout of another commit, or a changed one
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1780,21 +1803,9 @@ export class Resolver {
 
     try {
       // Check lockfile for pinned commit
-      const normalizeLockKey = (value: string): string =>
-        value
-          .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-          .replace(/^git@([^:]+):/, '$1/')
-          .replace(/\.git(?=\/|$)/, '');
-      const normalizedRepoUrl = normalizeLockKey(repoUrl);
-      const lockEntry = Object.entries(this.options.lockfile?.dependencies ?? {}).find(
-        ([key, dependency]) => {
-          const normalizedKey = normalizeLockKey(key);
-          return (
-            normalizedKey === normalizedRepoUrl ||
-            (dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${subPath}`)
-          );
-        }
-      )?.[1];
+      const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {
+        path: subPath,
+      })?.[1];
       const effectiveVersion = lockEntry?.version ?? (version || 'latest');
       const lockfileCommit =
         lockEntry?.commit &&
@@ -2464,18 +2475,18 @@ export class Resolver {
           repositoryPath = vendoredPath;
         } else {
           const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
-            ([configuredRepoUrl]) =>
-              configuredRepoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '') ===
-              repoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '')
+            ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
           )?.[1];
+          const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
+            this.registryCache.getCachePath(url, version)
+          );
           repositoryPath =
             configuredRoots?.find((root) => existsSync(root)) ??
+            (await this.cacheFolderAt(
+              cachePaths,
+              relativePath,
+              lockfile.dependencies[repoUrl]?.commit
+            )) ??
             this.registryCache.getCachePath(repoUrl, version);
         }
         const fullPath = join(repositoryPath, relativePath);
