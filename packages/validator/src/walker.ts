@@ -1,4 +1,8 @@
 import type {
+  ArrayElementNode,
+  FieldEntry,
+  MixedContent,
+  ObjectContent,
   Program,
   Block,
   BlockBody,
@@ -6,10 +10,11 @@ import type {
   BlockContent,
   OverrideBlock,
   Value,
+  ValueNode,
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
-import { blockBodyToContent, valueNodeToValue } from '@promptscript/core';
+import { blockBodyToContent, isSourceLocation, valueNodeToValue } from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -60,7 +65,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   for (const block of ast.blocks) {
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
     if (skipResources) content = withoutSkillResources([block.name], content);
-    walkBlockContent(content, block.loc, callback, exclude);
+    walkBlockContent(content, block.loc, callback, exclude, block.canonicalBody);
     walkPresentationTitles(block.canonicalBody, callback);
   }
 
@@ -69,7 +74,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     const content = skipResources
       ? withoutSkillResources(ext.targetPath.split('.'), ext.content)
       : ext.content;
-    walkBlockContent(content, ext.loc, callback, exclude);
+    walkBlockContent(content, ext.loc, callback, exclude, ext.canonicalBody);
     walkPresentationTitles(ext.canonicalBody, callback);
   }
 
@@ -152,7 +157,8 @@ function walkOverrideReplacement(
       skipResources ? withoutSkillResources(override.targetPath.split('.'), body) : body,
       replacement.loc ?? override.loc,
       callback,
-      exclude
+      exclude,
+      replacement.body
     );
     walkPresentationTitles(replacement.body, callback);
     return;
@@ -176,7 +182,7 @@ function walkOverrideReplacement(
     return;
   }
   if (skipResources && isSkillResourcesPath(override.targetPath)) return;
-  walkValue(value, loc, callback, exclude);
+  walkValue(value, loc, callback, exclude, replacement.value);
 }
 
 function isSkillResourcesPath(targetPath: string): boolean {
@@ -226,6 +232,24 @@ export function walkUses(ast: Program, callback: UseCallback): void {
   }
 }
 
+/** Canonical nodes that hold the source locations plain values do not carry. */
+interface ContentNodes {
+  fields: ReadonlyMap<string, FieldEntry>;
+  items: readonly ArrayElementNode[];
+}
+
+function contentNodes(body: BlockBody | undefined): ContentNodes {
+  const fields = new Map<string, FieldEntry>();
+  const items: ArrayElementNode[] = [];
+  for (const entry of body?.entries ?? []) {
+    if (entry.type === 'FieldEntry') fields.set(entry.name, entry);
+    if (entry.type === 'ListEntry') {
+      items.push({ type: 'ArrayElementNode', value: entry.value, loc: entry.loc });
+    }
+  }
+  return { fields, items };
+}
+
 /**
  * Walk content within a block.
  */
@@ -233,40 +257,49 @@ function walkBlockContent(
   content: BlockContent,
   fallbackLoc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude?: Set<string>,
+  body?: BlockBody
 ): void {
+  const loc = content.loc ?? fallbackLoc;
+  const nodes = contentNodes(body);
   switch (content.type) {
     case 'TextContent':
-      callback(content.value, content.loc ?? fallbackLoc);
-      break;
-    case 'ObjectContent':
-      walkObjectProperties(content.properties, content.loc ?? fallbackLoc, callback, exclude);
+      callback(content.value, loc);
       break;
     case 'ArrayContent':
-      walkArrayElements(content.elements, content.loc ?? fallbackLoc, callback, exclude);
+      walkArrayElements(content.elements, loc, callback, exclude, nodes.items);
       break;
     case 'MixedContent':
-      if (content.text) {
-        callback(content.text.value, content.text.loc ?? fallbackLoc);
-      }
-      walkObjectProperties(content.properties, content.loc ?? fallbackLoc, callback, exclude);
+      if (content.text) callback(content.text.value, content.text.loc ?? fallbackLoc);
+      walkContentProperties(content, loc, callback, exclude, nodes);
+      break;
+    case 'ObjectContent':
+      walkContentProperties(content, loc, callback, exclude, nodes);
       break;
   }
 }
 
 /**
- * Walk object properties looking for text content.
+ * Walk the properties and dash list items of object or mixed content.
  */
-function walkObjectProperties(
-  properties: Record<string, Value>,
+function walkContentProperties(
+  content: ObjectContent | MixedContent,
   loc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude: Set<string> | undefined,
+  { fields, items }: ContentNodes
 ): void {
-  for (const [key, value] of Object.entries(properties)) {
+  for (const [key, value] of Object.entries(content.properties)) {
     if (exclude?.has(key)) continue;
-    walkValue(value, loc, callback, exclude);
+    const field = fields.get(key);
+    // Without an `items` field, the dash list is projected onto `items`.
+    if (!field && key === 'items' && Array.isArray(value)) {
+      walkArrayElements(value, loc, callback, exclude, items);
+    } else {
+      walkValue(value, field?.loc ?? loc, callback, exclude, field?.value);
+    }
   }
+  if (content.listItems) walkArrayElements(content.listItems, loc, callback, exclude, items);
 }
 
 /**
@@ -276,11 +309,15 @@ function walkArrayElements(
   elements: Value[],
   loc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude?: Set<string>,
+  nodes?: readonly ArrayElementNode[]
 ): void {
-  for (const element of elements) {
-    walkValue(element, loc, callback, exclude);
-  }
+  // A stale body must not label an element with the location of another one.
+  const aligned = nodes?.length === elements.length ? nodes : undefined;
+  elements.forEach((element, index) => {
+    const node = aligned?.[index];
+    walkValue(element, node?.loc ?? loc, callback, exclude, node?.value);
+  });
 }
 
 /**
@@ -290,23 +327,69 @@ function walkValue(
   value: Value,
   loc: SourceLocation,
   callback: TextCallback,
-  exclude?: Set<string>
+  exclude?: Set<string>,
+  node?: ValueNode
 ): void {
+  const valueLoc = node?.loc ?? loc;
   if (typeof value === 'string') {
-    callback(value, loc);
+    callback(value, valueLoc);
   } else if (Array.isArray(value)) {
-    walkArrayElements(value, loc, callback, exclude);
+    walkArrayElements(
+      value,
+      valueLoc,
+      callback,
+      exclude,
+      node?.type === 'ArrayValueNode' ? node.elements : undefined
+    );
   } else if (value !== null && typeof value === 'object') {
-    // Check if it's a TextContent node (terminal — extract text and stop)
-    if ('type' in value) {
-      const typed = value as { type: string; value?: string; loc?: SourceLocation };
-      if (typed.type === 'TextContent' && typeof typed.value === 'string') {
-        callback(typed.value, typed.loc ?? loc);
-        return;
-      }
-    }
-    // Regular object or non-TextContent AST node — recurse into properties
-    walkObjectProperties(value as Record<string, Value>, loc, callback, exclude);
+    const fields = walkTextContent(value as Record<string, Value>, valueLoc, callback, node);
+    // Regular object or non-TextContent AST node - recurse into properties
+    walkObjectFields(fields, valueLoc, callback, exclude, node);
+  }
+}
+
+/**
+ * Report the text of a TextContent node. `@extend` can add keys to such a node, and they ship too,
+ * so returns the fields that are left to walk. A `loc` that is not a location is a key from a
+ * file, so it is left to walk as well.
+ */
+function walkTextContent(
+  value: Record<string, Value>,
+  loc: SourceLocation,
+  callback: TextCallback,
+  node?: ValueNode
+): Record<string, Value> {
+  const { type, value: text, loc: textLoc, ...rest } = value;
+  if (type !== 'TextContent' || typeof text !== 'string') return value;
+  if (isSourceLocation(textLoc)) {
+    callback(text, textLoc);
+    return rest;
+  }
+  const written =
+    node?.type === 'ObjectValueNode'
+      ? node.fields.find((field) => field.name === 'value')
+      : undefined;
+  callback(text, written?.value.loc ?? loc);
+  return textLoc === undefined ? rest : { ...rest, loc: textLoc };
+}
+
+/**
+ * Walk the fields of a plain object value.
+ */
+function walkObjectFields(
+  value: Record<string, Value>,
+  loc: SourceLocation,
+  callback: TextCallback,
+  exclude?: Set<string>,
+  node?: ValueNode
+): void {
+  const fields = new Map(
+    node?.type === 'ObjectValueNode' ? node.fields.map((field) => [field.name, field]) : []
+  );
+  for (const [key, item] of Object.entries(value)) {
+    if (exclude?.has(key)) continue;
+    const field = fields.get(key);
+    walkValue(item, field?.loc ?? loc, callback, exclude, field?.value);
   }
 }
 

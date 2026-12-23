@@ -1006,6 +1006,34 @@ describe('number literal overflow', () => {
   });
 });
 
+describe('text block locations', () => {
+  const textLoc = (block: string): unknown => {
+    const ast = parseOrThrow(`@identity {\n${block}\n}\n`, { filename: 'text.prs' });
+    const content = ast.blocks[0]!.content;
+    return content.type === 'TextContent' ? content.loc : undefined;
+  };
+
+  it.each([
+    ['on the line after the quotes', '  """\n  text\n  """', { line: 3, column: 3, offset: 20 }],
+    ['on the line of the quotes', '  """text"""', { line: 2, column: 6, offset: 17 }],
+    ['after blank lines', '  """\n\n\n  text\n  """', { line: 5, column: 3, offset: 22 }],
+    ['of an empty block', '  """\n  """', { line: 2, column: 3, offset: 14 }],
+  ])('should point at the text %s', (_name, block, expected) => {
+    expect(textLoc(block)).toEqual({ file: 'text.prs', ...expected });
+  });
+
+  it('should point at the text of a field value', () => {
+    const ast = parseOrThrow('@standards {\n  note: """\nHello\n  """\n}\n');
+    const content = ast.blocks[0]!.content;
+    const note = content.type === 'ObjectContent' ? content.properties['note'] : undefined;
+
+    expect(note).toMatchObject({ type: 'TextContent', loc: { line: 3, column: 1 } });
+    expect(ast.blocks[0]!.canonicalBody?.entries[0]).toMatchObject({
+      value: { loc: { line: 3, column: 1 } },
+    });
+  });
+});
+
 describe('@meta field positions', () => {
   it('records where each field key starts, params included, keeping the first of a repeat', () => {
     const { ast } = parse('@meta {\n  id: "a"\n    params: { a: string }\n  id: "b"\n}');

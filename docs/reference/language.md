@@ -2264,6 +2264,23 @@ The following are reserved and cannot be used as identifiers:
 `@shortcuts` with `prompt: true`. Use the `@workflows` block for reusable procedures.
 :::
 
+## Keys Reserved for Source Positions
+
+`file`, `line`, `column` and `offset` under a field named `loc` are reserved for
+source positions. The parser reports an error when one of them is written:
+
+- in the object value of a `loc` field, at any depth
+- through an `@extend` or `@override` path, such as `@extend standards.a.loc { file: "x" }`
+  or `@override standards.a.loc.line { 1 }`
+- in an object passed as a template argument or used as a parameter default
+
+The same applies to a `loc` key in a `default` of `params`, `inputs` or `outputs` in
+`SKILL.md` frontmatter.
+
+`loc` itself is an ordinary field name, so `loc: "Warsaw"` and `loc: { city: "Warsaw" }`
+are allowed. If a file already uses one of the reserved keys under `loc`, rename the key
+or the `loc` field.
+
 ## File Extensions
 
 | Extension       | Description                       |
