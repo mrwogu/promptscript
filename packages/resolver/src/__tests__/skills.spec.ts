@@ -1170,6 +1170,33 @@ Generated skill content.
       expect(JSON.stringify(result.blocks)).not.toContain('Generated.');
     });
 
+    it.each([
+      ['a marker', '---\n# promptscript-generated: static\nname: shared\n---\n\nGenerated.\n'],
+      ['the manifest', '---\nname: shared\n---\n\nGenerated.\n'],
+    ])('should read the registry file past a copy known by %s', async (_name, content) => {
+      const localPath = join(testDir, '.promptscript');
+      for (const [directory, text] of [
+        [join(testDir, '.agents', 'skills', 'shared'), content],
+        [join(registryPath, '@skills', 'shared'), '---\nname: shared\n---\n\nRegistry.\n'],
+      ] as const) {
+        await mkdir(directory, { recursive: true });
+        await writeFile(join(directory, 'SKILL.md'), text);
+      }
+
+      const result = await resolveNativeSkills(
+        createProgram([createSkillsBlock({ shared: {} })]),
+        registryPath,
+        join(localPath, 'project.prs'),
+        localPath,
+        {
+          universalDir: '.agents',
+          isGeneratedCopy: (path) => path.startsWith(join(testDir, '.agents')),
+        }
+      );
+
+      expect(JSON.stringify(result.blocks)).toContain('Registry.');
+    });
+
     it('should read a copy only when no other source has the skill', async () => {
       const localPath = join(testDir, '.promptscript');
       const copy = join(testDir, '.agents', 'skills', 'mine', 'SKILL.md');

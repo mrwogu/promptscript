@@ -1287,6 +1287,18 @@ directory into the universal directory, and no other source has the skill,
 Delete its directory if you do not need it. When a `.prs` file or a registry also
 has the skill, `prs compile` reports a conflict instead and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.
+They stay in the universal directory: `prs compile` names their directory once
+and no longer lists them, so delete them if you do not need them.
+
+A source outside the output directory is not recorded: a registry outside the
+project, or, for a build with its own `output`, a source in the project. An
+unchanged copy from such a source is replaced without `--force` when a registry
+or another `SKILL.md` has the skill. Before you move such a source onto its copy,
+keep another copy of it elsewhere.
+
+With `markers: none`, a source that you move into a skill directory of a target,
+such as `.claude/skills`, looks like its generated copy and can be deleted.
+Commit the moved source before the next compile, or use markers.
 
 A skill that you wrote there by hand stays a source while no other source has
 the skill, with any marker mode: it gets no marker, and it is not removed when
@@ -1312,8 +1324,11 @@ every file of that run. A later run can ask again, for example after a
 since. A manifest left over from earlier settings does not count. In a project
 that keeps no manifest, an edited resource next to an unchanged `SKILL.md` is
 overwritten. A difference in CRLF line endings does not make a
-file yours: it needs no `--force`. A file that was not listed before keeps its
-line endings and stays unlisted. A stale file with CRLF line endings is kept
+file yours: it needs no `--force`. In a project that keeps a manifest, a file
+without a marker that was not listed before keeps its line endings and stays
+unlisted. A file with a marker, like a marked `SKILL.md`, is rewritten with LF
+and listed. In a project that keeps no manifest, a resource next to its
+`SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept
 with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
@@ -1325,7 +1340,12 @@ when it was listed before. There is one exception, with markers: when the
 manifest has no record of the skill, a marked `SKILL.md` that was there already
 also lists the files beside it. A file that is not listed stays when you remove
 the skill. `prs compile` names its directory in a warning, so you can delete it.
-A build with its own output directory has its own manifest and copies.
+A build with its own output directory has its own manifest and copies. While the source exists, it
+does not read a generated copy from the universal directory of the project back.
+When the source is gone, the build reads that copy and warns.
+
+When you turn `universalDir` off and the source of a copy without a marker is
+gone, `prs compile` keeps the copy in the universal directory and warns.
 
 A manifest of an earlier release records no origin, so PromptScript keeps those
 files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
