@@ -602,7 +602,8 @@ Things the AI should never do:
 Restrictions are concatenated during inheritance.
 
 A named field in this block is printed as one more list item, after the list and with its name as a
-label. For example `network: "no uploads"` gives `- Network: no uploads`.
+label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
+Fields that are `false`, `null` or empty are not printed.
 
 ### @shortcuts
 

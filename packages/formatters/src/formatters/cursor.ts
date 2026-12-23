@@ -1103,7 +1103,7 @@ ${body}`;
     }
 
     return lines.length > 0
-      ? `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Commands' })}:\n${lines.join('\n')}`
+      ? `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Commands' })}:\n${this.escapeMarkdown(lines.join('\n'))}`
       : null;
   }
 

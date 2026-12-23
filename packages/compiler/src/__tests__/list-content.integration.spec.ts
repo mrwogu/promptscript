@@ -139,3 +139,17 @@ describe('Markdown characters in list values', () => {
     expect(output).not.toContain(String.raw`\_`);
   });
 });
+
+describe('Markdown characters in cursor commands', () => {
+  const BLOCKS = '@shortcuts { "/x": "do __x__ in src/*, not `__y__`" }';
+
+  it.each([undefined, 'legacy', 'agents-md'])('%s escapes them', async (version) => {
+    const formatter = { name: 'cursor', config: { version } } as FormatterEntry;
+
+    const output = [...(await compile(formatter, BLOCKS)).values()].join('\n');
+    const verbatim = [...(await compile(formatter, BLOCKS, true)).values()].join('\n');
+
+    expect(output).toContain(String.raw`/x - do \_\_x\_\_ in src/\*, not ` + '`__y__`');
+    expect(verbatim).toContain('/x - do __x__ in src/*, not `__y__`');
+  });
+});

@@ -392,8 +392,12 @@ export abstract class BaseFormatter implements Formatter {
 
   /** A dash list with its Markdown escaped, unless the text is kept as written. */
   protected markdownList(items: readonly string[]): string {
-    const list = bulletList(items);
-    return this.verbatimMarkdown ? list : escapeOutsideCode(list);
+    return this.escapeMarkdown(bulletList(items));
+  }
+
+  /** Escape Markdown text outside code, unless the text is kept as written. */
+  protected escapeMarkdown(text: string): string {
+    return this.verbatimMarkdown ? text : escapeOutsideCode(text);
   }
 
   /**
