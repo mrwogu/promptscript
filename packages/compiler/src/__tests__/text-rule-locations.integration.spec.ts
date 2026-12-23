@@ -276,6 +276,25 @@ describe('text rule locations through the parser and resolver', () => {
       }
     );
 
+    it('should name the file of each field when one @extend sets a parameter and a field', async () => {
+      const path = 'ext/review/SKILL.md';
+      const source = lined(
+        'description: d',
+        'inputs:',
+        '  log:',
+        `    description: "${PHRASE} {{language}}"`
+      );
+      const prs = `@meta { id: "p" syntax: "1.6.0" }\n@use ./ext/review/SKILL.md\n@extend skills.review {\n  language: "rs"\n  inputs: {\n    more: { description: "${PHRASE}" }\n  }\n}\n`;
+
+      const found = await hits({ 'project.prs': prs, [path]: source }, 'PS005');
+
+      const places = found.map(([file, line]) => `${file}:${line}`);
+      expect(places).toContain(`${path}:6`);
+      expect(places).toContain('project.prs:6');
+      // The raw frontmatter names the line of the contract, which has both fields
+      expect(new Set(places)).toEqual(new Set([`${path}:6`, 'project.prs:6', 'project.prs:5']));
+    });
+
     it('should name the exact line after a filled block text', async () => {
       const source = skill('|\n  Reviews\n  {{language}}', PHRASE);
 

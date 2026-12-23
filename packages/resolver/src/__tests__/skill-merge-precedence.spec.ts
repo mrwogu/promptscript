@@ -409,6 +409,71 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
           more: { description: 'from prs' },
         });
       });
+
+      describe('and a field of the project next to it', () => {
+        const PARENT = '@meta { id: "base" syntax: "1.6.0" params: { lang: string } }\n';
+        const USE = '@use ./ext/imported/SKILL.md\n';
+        const ADD = 'inputs: { more: { description: "from prs" } }';
+
+        it.each([
+          [
+            'one @extend sets both',
+            {
+              'project.prs': `${META('project')}${USE}@extend skills.imported { language: "rust" ${ADD} }\n`,
+            },
+            'Log of rust',
+          ],
+          [
+            'the parameter comes in a later file',
+            {
+              'base.prs': `${META('base')}${USE}@extend skills.imported { ${ADD} }\n`,
+              'project.prs': `${META('project')}@inherit ./base\n@extend skills.imported { language: "rust" }\n`,
+            },
+            'Log of rust',
+          ],
+          [
+            'a parent with parameters adds the field',
+            {
+              'base.prs': `${PARENT}${USE}@extend skills.imported { language: {{lang}} ${ADD} }\n`,
+              'project.prs': `${META('project')}@inherit ./base(lang: "py")\n`,
+            },
+            'Log of py',
+          ],
+        ])('should fill both forms the same when %s', async (_name, files, description) => {
+          await mkdir(join(local, 'ext', 'imported'), { recursive: true });
+          await writeFile(
+            join(local, 'ext', 'imported', 'SKILL.md'),
+            `---\n${FILLED.replace('name: x', 'name: imported')}\n---\nBody.`
+          );
+
+          const { errors, skills } = await resolveProject(files);
+
+          const expected = { log: { description }, more: { description: 'from prs' } };
+          expect(errors).toEqual([]);
+          expect(skills['imported']?.['inputs']).toMatchObject(expected);
+          expect(parse(skills['imported']?.['__rawFrontmatter'] as string)['inputs']).toMatchObject(
+            expected
+          );
+        });
+
+        it('should keep a name without a value in the field of the file', async () => {
+          await mkdir(join(local, 'ext', 'imported'), { recursive: true });
+          await writeFile(
+            join(local, 'ext', 'imported', 'SKILL.md'),
+            `---\n${FILLED.replace('name: x', 'name: imported').replace('Log of', 'Log {{other}} of')}\n---\nBody.`
+          );
+
+          const { errors, skills } = await resolveProject({
+            'base.prs': `${PARENT}${USE}@extend skills.imported { ${ADD} }\n`,
+            'project.prs': `${META('project')}@inherit ./base(lang: "py")\n`,
+          });
+
+          expect(errors).toEqual([]);
+          expect(skills['imported']?.['inputs']).toMatchObject({
+            log: { description: 'Log {{other}} of go' },
+          });
+        });
+      });
     });
 
     it('should write a type expression and a template as plain text', async () => {

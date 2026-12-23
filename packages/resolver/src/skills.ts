@@ -1380,7 +1380,8 @@ function isFileValue(skill: Record<string, Value>, key: string): boolean {
 export function recordFileValues(
   skill: Record<string, Value>,
   file: string,
-  before: Record<string, Value> = {}
+  before: Record<string, Value> = {},
+  mixed: ReadonlyMap<string, MixedValue> = new Map()
 ): void {
   const values: Record<string, Value> = { [FILE_PATH_KEY]: file };
   const body = bodyOfFile(skill, file);
@@ -1388,7 +1389,9 @@ export function recordFileValues(
   for (const key of [...FRONTMATTER_KEYS.map(([skillKey]) => skillKey), '__rawFrontmatter']) {
     if (!Object.hasOwn(skill, key)) continue;
     const isWritten = key !== '__rawFrontmatter' && before[key] === skill[key];
-    if (!isWritten || isFileValue(before, key)) values[key] = skill[key]!;
+    const part = mixed.get(key);
+    if (part) values[key] = part.filled;
+    else if (!isWritten || isFileValue(before, key)) values[key] = skill[key]!;
   }
   skill[FILE_VALUES_KEY] = values;
 }
@@ -2702,11 +2705,17 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
 }
 
+/** The place of a value in its skill file. */
+interface ValuePlace extends SourceLocation {
+  /** Set when only a part of the value is from the file. */
+  mixed?: MixedValue;
+}
+
 /** A skill filled from its file. */
 interface LoadedSkill {
   skill: Record<string, Value>;
   /** Positions in the file of the values which the skill took from its frontmatter. */
-  locations: Map<string, SourceLocation>;
+  locations: Map<string, ValuePlace>;
   /** The filled raw frontmatter with the .prs values in it. */
   rawFrontmatter: FrontmatterUpdate | undefined;
   /** The strings of the frontmatter as the parameters fill them. */
@@ -2761,6 +2770,55 @@ async function refillImportedSkill(
   const raw = await readFile(file.path, 'utf-8');
   const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path) };
   return fillFromFile(skill, source, options, file.hasBody);
+}
+
+/** A value of a skill file to which a .prs file added or changed something. */
+interface MixedValue {
+  /** The value of the file as the arguments of before filled it. */
+  known: Value;
+  /** The same value, filled with the arguments of now. */
+  filled: Value;
+}
+
+/** The values of a file which a .prs file changed only in part. */
+function mixedValues(
+  skill: Record<string, Value>,
+  path: string,
+  parsed: ParsedSkillMd,
+  fill: (text: string) => string
+): Map<string, MixedValue> {
+  const result = new Map<string, MixedValue>();
+  const values = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  if (values?.[FILE_PATH_KEY] !== path) return result;
+  for (const key of FILLED_KEYS) {
+    const known = Object.hasOwn(values, key) ? values[key] : undefined;
+    if (parsed[key] === undefined || known === undefined || isFileValue(skill, key)) continue;
+    if (isRecord(known) && isRecord(skill[key])) {
+      result.set(key, { known, filled: fillTexts(parsed[key], fill) });
+    }
+  }
+  return result;
+}
+
+/** Fill the parts of a value which are still the ones of the file. */
+function refillParts(value: Value, mixed: MixedValue): Value {
+  let result = value;
+  if (JSON.stringify(value) === JSON.stringify(mixed.known)) {
+    result = mixed.filled;
+  } else if (isRecord(value)) {
+    const entries = Object.entries(value as Record<string, Value>).map(([key, item]) => {
+      const part = mixedPart(mixed, key);
+      return [key, part ? refillParts(item, part) : item] as const;
+    });
+    result = Object.fromEntries(entries);
+  }
+  return result;
+}
+
+function mixedPart({ known, filled }: MixedValue, key: string): MixedValue | undefined {
+  if (!isRecord(known) || !isRecord(filled)) return undefined;
+  if (!Object.hasOwn(known, key) || !Object.hasOwn(filled, key)) return undefined;
+  return { known: known[key] as Value, filled: filled[key] as Value };
 }
 
 /** Fill the parsed frontmatter values which the .prs files leave to the skill file. */
@@ -2832,8 +2890,14 @@ function fillFromFile(
     rawFrontmatter = rawFrontmatterWithPrsValues(parsed, original, skill, skillName, path, logger);
     filled['__rawFrontmatter'] = rawFrontmatter.text;
   }
-  recordFileValues(filled, path, skill);
+  const mixed = mixedValues(skill, path, parsed, fill);
+  for (const [key, part] of mixed) filled[key] = refillParts(skill[key]!, part);
+  recordFileValues(filled, path, skill, mixed);
   const locations = frontmatterValueLocations(skill, filled, written, path);
+  for (const [key, part] of mixed) {
+    const loc = locations.get(key);
+    if (loc) locations.set(key, { ...loc, mixed: part });
+  }
   const strings = filledStrings(written?.strings ?? new Map(), fillPart);
   return { skill: filled, locations, rawFrontmatter, strings };
 }
@@ -3076,7 +3140,7 @@ export async function resolveNativeSkills(
     : 'a .prs file which you compose instead';
 
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
-  const nativeLocations = new Map<string, Map<string, SourceLocation>>();
+  const nativeLocations = new Map<string, Map<string, ValuePlace>>();
   const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
@@ -3202,8 +3266,8 @@ function frontmatterValueLocations(
   updated: Record<string, Value>,
   locations: SkillFrontmatterLocations | undefined,
   skillMdPath: string
-): Map<string, SourceLocation> {
-  const result = new Map<string, SourceLocation>([
+): Map<string, ValuePlace> {
+  const result = new Map<string, ValuePlace>([
     // The raw frontmatter starts on the line after the opening delimiter
     [
       '__rawFrontmatter',
@@ -3276,13 +3340,34 @@ function heldByOwnFile(node: ValueNode): ValueNode {
   return { ...node, loc: { ...parts[0].loc, [TEXT_PARTS]: parts } };
 }
 
+/** Place only the parts of a value which the file gave and new arguments filled. */
+function placeParts(
+  node: ValueNode,
+  mixed: MixedValue,
+  written: SourceLocation,
+  strings?: readonly FrontmatterString[]
+): ValueNode {
+  // A part which stays the same keeps its place
+  if (JSON.stringify(mixed.known) === JSON.stringify(mixed.filled)) return node;
+  const value = valueNodeToValue(node);
+  if (JSON.stringify(value) === JSON.stringify(mixed.filled)) {
+    return placeInSkillFile(createValueNode(value, node.loc), written, strings);
+  }
+  if (node.type !== 'ObjectValueNode') return node;
+  const fields = node.fields.map((field) => {
+    const part = mixedPart(mixed, field.name);
+    return part ? { ...field, value: placeParts(field.value, part, written, strings) } : field;
+  });
+  return { ...node, fields };
+}
+
 /**
  * The canonical body of the skills block, with the values read from SKILL.md
  * placed in that file, so that a finding in them names it.
  */
 function withNativeLocations(
   block: Block,
-  locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
+  locations: ReadonlyMap<string, ReadonlyMap<string, ValuePlace>>,
   frontmatterUpdates: ReadonlyMap<string, FrontmatterUpdate>,
   frontmatterStrings: ReadonlyMap<string, SkillFrontmatterLocations['strings']>,
   finish: (skill: ValueNode) => ValueNode = (skill) => skill
@@ -3306,7 +3391,11 @@ function withNativeLocations(
         if (!written) return field;
         const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
         const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
-        const placed = placeInSkillFile(value, written, yamlKey ? strings?.get(yamlKey) : []);
+        const texts = yamlKey ? strings?.get(yamlKey) : [];
+        if (written.mixed) {
+          return { ...field, value: placeParts(field.value, written.mixed, written, texts) };
+        }
+        const placed = placeInSkillFile(value, written, texts);
         if (field.name !== '__rawFrontmatter') return { ...field, value: placed };
         const update = frontmatterUpdates.get(name);
         if (update === undefined) return { ...field, value: placed };
