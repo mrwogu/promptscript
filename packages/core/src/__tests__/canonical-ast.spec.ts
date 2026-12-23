@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockBody, BlockEntry, Program } from '../types/ast.js';
+import type { SourceLocation } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
 import {
   composeBlockBodies,
@@ -19,6 +20,7 @@ import {
   normalizeProgram,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  listContentAtPath,
   reconcileBlockBody,
   reconcileValueNode,
   mergeValueNodeLocations,
@@ -1523,6 +1525,46 @@ describe('canonical AST compatibility', () => {
       listItems: ['dash item'],
       loc: LOC,
     });
+  });
+
+  it('keeps the place of an object when an empty one is merged into it', () => {
+    const at = (file: string): SourceLocation => ({ file, line: 1, column: 1 });
+    const base = createValueNode({ one: 'text' }, at('base.prs'));
+    const empty = createValueNode({}, at('incoming.prs'));
+
+    const kept = mergeValueNodeLocations(base, empty, { one: 'text' }, 'incoming', empty);
+    const cleared = mergeValueNodeLocations(base, empty, {}, 'incoming', empty);
+
+    expect(kept).toEqual(base);
+    expect(cleared).toEqual(empty);
+  });
+
+  it('reads a dash list as the value of a path', () => {
+    const loc: SourceLocation = { file: 'x.prs', line: 1, column: 1 };
+    const base = {
+      type: 'ObjectContent' as const,
+      properties: { list: ['a'], object: { k: 1 } },
+      loc,
+    };
+    const body = blockContentToBody({ type: 'ArrayContent', elements: ['b'], loc });
+    const empty = blockContentToBody({ type: 'ObjectContent', properties: {}, loc });
+    const list = { type: 'ArrayContent', elements: ['b'], loc };
+
+    expect(listContentAtPath(body, base, ['list'], loc)).toEqual(list);
+    expect(listContentAtPath(body, base, ['none', 'deep'], loc)).toEqual(list);
+    expect(listContentAtPath(body, base, ['object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, base, ['object'], loc, true)).toEqual(list);
+    expect(listContentAtPath(empty, base, ['list'], loc)).toEqual({ ...list, elements: [] });
+    expect(listContentAtPath(empty, base, ['none'], loc, true)).toBeUndefined();
+    expect(listContentAtPath(blockContentToBody(base), base, ['list'], loc)).toBeUndefined();
+    expect(listContentAtPath(undefined, base, ['list'], loc)).toBeUndefined();
+
+    const text = { type: 'TextContent' as const, value: 'Text', loc };
+    const mixed = { ...base, type: 'MixedContent' as const, text };
+    expect(listContentAtPath(empty, mixed, ['list'], loc)).toEqual({ ...list, elements: [] });
+    expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
+    expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
   });
 
   it('merges array and scalar locations by precedence and value match', () => {

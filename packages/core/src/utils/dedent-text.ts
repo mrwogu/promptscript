@@ -15,7 +15,8 @@ export function dedentText(text: string): string {
   const indents = lines
     .filter((line) => line.trim().length > 0)
     .map((line) => line.search(/[^ \t]/));
-  const margin = Math.min(...indents);
+  // No spread here, a long text has more lines than a call can have arguments
+  const margin = indents.reduce((least, indent) => Math.min(least, indent), Infinity);
   return Number.isFinite(margin)
     ? lines
         .map((line) => (line.trim() ? line.slice(margin) : line.replaceAll(/[^\r]+/g, '')))

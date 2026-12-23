@@ -94,6 +94,15 @@ describe('escapeOutsideCode', () => {
   ])('reads %s', (_name, text, expected) => {
     expect(escapeOutsideCode(text)).toBe(expected);
   });
+
+  it.each(['', '> '])('should read very many lines behind "%s"', (prefix) => {
+    const text = `${prefix}some __a__\n`.repeat(150_000);
+
+    const result = escapeOutsideCode(text);
+
+    expect(result.split('\n')).toHaveLength(150_001);
+    expect(result).not.toContain('__a__');
+  });
 });
 
 describe('escapePairsOutsideCodeSpans', () => {

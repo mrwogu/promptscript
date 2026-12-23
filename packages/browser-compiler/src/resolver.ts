@@ -15,6 +15,14 @@ import {
   ResolveError,
   CircularDependencyError,
   deepMerge,
+  mergeSkillField,
+  mergeSkillFields,
+  uniqueConcat,
+  appendSkillList,
+  warnAboutLostExamples,
+  warnAboutLostExamplesAtPath,
+  withoutResolverKeys,
+  isResolverSkillKey,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -47,6 +55,7 @@ import {
   composeBlockBodies,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  listContentAtPath,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -283,14 +292,6 @@ const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', '
 /** Properties where objects are shallow-merged (extension wins per key). */
 const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
-/** Properties that are never overwritten by @extend (resolver-generated). */
-const SKILL_PRESERVE_PROPERTIES = new Set([
-  'composedFrom',
-  '__composedFrom',
-  'sealed',
-  '__layerTrace',
-]);
-
 /**
  * Resolve the `sealed` property value into a set of enforceable property names.
  * Only replace-strategy property names are enforceable; others are silently ignored.
@@ -313,33 +314,13 @@ function resolveSealedKeys(val: unknown): Set<string> {
  * Type guard for values that should be treated as a skill object. The parser
  * emits nested object literals inside `@skills` as plain `Record<string, Value>`,
  * never as ObjectContent AST nodes — so any non-array, non-AST-node object
- * qualifies. TextContent (`{ type: 'TextContent', ... }`) must be excluded.
+ * qualifies. A text and a value with a text and fields must be excluded. They
+ * have a position, which a field `type` of the author does not have.
  */
 function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    (v as Record<string, unknown>)['type'] !== 'TextContent'
-  );
-}
-
-/** Extract string elements from a plain array. */
-function extractSkillElements(val: unknown): string[] | null {
-  if (Array.isArray(val)) {
-    return val.filter((el): el is string => typeof el === 'string');
-  }
-  return null;
-}
-
-/** True for plain `{}` objects, false for arrays, primitives, and AST nodes. */
-function isPlainSkillObject(v: unknown): v is Record<string, Value> {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    (v as Record<string, unknown>)['type'] !== 'TextContent'
-  );
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const { type, loc } = v as Record<string, unknown>;
+  return typeof type !== 'string' || type === 'ObjectContent' || !isSourceLocation(loc);
 }
 
 /**
@@ -1379,10 +1360,33 @@ export class BrowserResolver {
       };
     }
 
+    // Never overwrite resolver-generated metadata
+    if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
+
+    const list =
+      skillContext && path.length > 1
+        ? listContentAtPath(
+            ext.canonicalBody,
+            block.content,
+            path,
+            ext.content.loc,
+            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
+          )
+        : undefined;
+    const isSkill = skillContext && path.length === 1;
+    const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
+    // A list for a property of a skill has the rules of the property
+    const isSkillList = list !== undefined && path.length === 2;
+    const extContent: BlockContent = isSkillList
+      ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
+      : (list ?? newContent);
+    if (skillContext) {
+      warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, this.logger);
+    }
     const content = this.mergeAtPath(
       block.content,
-      path,
-      ext.content,
+      isSkillList ? path.slice(0, 1) : path,
+      extContent,
       replacementKeys,
       skillContext
     );
@@ -1393,7 +1397,7 @@ export class BrowserResolver {
         block.canonicalBody,
         ext.canonicalBody,
         block.content,
-        ext.content,
+        list ?? ext.content,
         content,
         path
       ),
@@ -1429,7 +1433,7 @@ export class BrowserResolver {
       }
       properties[skillName] = this.mergeExtendValue(
         properties[skillName],
-        extContent,
+        withoutResolverKeys(extContent),
         new Set(),
         true
       );
@@ -1577,7 +1581,10 @@ export class BrowserResolver {
     const existing = obj[currentKey];
 
     if (rest.length === 0) {
-      const merged = this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
+      const merged =
+        skillContext && extContent.type === 'ObjectContent' && isSkillRecordCandidate(existing)
+          ? mergeSkillFields(existing, extContent.properties, extContent.loc)
+          : this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
       return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
     }
 
@@ -1697,7 +1704,7 @@ export class BrowserResolver {
     }
 
     if (Array.isArray(existing) && extContent.type === 'ArrayContent') {
-      return this.uniqueConcat(existing, extContent.elements);
+      return uniqueConcat(existing, extContent.elements);
     }
 
     if (
@@ -1766,49 +1773,31 @@ export class BrowserResolver {
    */
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
-
+    const sealedKeys = resolveSealedKeys(base['sealed']);
     for (const [key, extVal] of Object.entries(ext.properties)) {
-      if (SKILL_PRESERVE_PROPERTIES.has(key)) {
-        continue;
-      }
-
-      // Check sealed properties — block overrides of sealed replace-strategy properties
-      const sealedKeys = resolveSealedKeys(base['sealed']);
+      if (isResolverSkillKey(key)) continue;
+      // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
           `Cannot override sealed property '${key}' on skill (sealed by base definition)`
         );
       }
-
-      if (SKILL_REPLACE_PROPERTIES.has(key)) {
-        base[key] = this.deepCloneValue(extVal as Value);
-        continue;
-      }
-
-      if (SKILL_APPEND_PROPERTIES.has(key)) {
-        base[key] = this.mergeAppended(key, base[key], extVal);
-        continue;
-      }
-
-      if (SKILL_MERGE_PROPERTIES.has(key)) {
-        base[key] = this.mergeFields(base[key], extVal);
-        continue;
-      }
-
-      // Unknown property — deep-merge nested objects, otherwise overlay wins.
-      const baseVal = base[key];
-      if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
-        base[key] = deepMerge(
-          baseVal as Record<string, unknown>,
-          extVal as Record<string, unknown>,
-          { childLoc: ext.loc }
-        ) as unknown as Value;
-      } else {
-        base[key] = this.deepCloneValue(extVal as Value);
-      }
+      base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
     }
+    return base;
+  }
 
-    return base as unknown as Value;
+  /** Merge one value with the strategy of its name. */
+  private mergeSkillProperty(
+    key: string,
+    base: Value | undefined,
+    ext: Value,
+    loc: SourceLocation
+  ): Value {
+    if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
+    if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
+    if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);
+    return mergeSkillField(base, ext, loc) ?? deepClone(ext);
   }
 
   /**
@@ -1817,55 +1806,24 @@ export class BrowserResolver {
    * one side is not an object.
    */
   private mergeFields(base: Value | undefined, ext: Value): Value {
-    const overlay = this.deepCloneValue(ext);
+    const overlay = deepClone(ext);
     const baseFields = objectFields(base);
     const extFields = objectFields(overlay);
     return baseFields && extFields ? { ...baseFields, ...extFields } : overlay;
   }
 
   /** Merge an append-strategy property: lists are joined, examples are merged by name. */
-  private mergeAppended(key: string, base: Value | undefined, ext: Value): Value {
-    return key === 'examples' && !Array.isArray(ext)
-      ? this.mergeFields(base, ext)
-      : this.appendList(base, ext);
-  }
-
-  /** Append the list of the overlay to the list of the base. */
-  private appendList(base: Value | undefined, ext: Value): string[] {
-    // The validator rejects non-array values for references and requires,
-    // so we trust the overlay is an array here.
-    const extElems = extractSkillElements(ext) ?? [];
-    const baseElems = extractSkillElements(base) ?? [];
-    return this.processSkillAppend(baseElems, extElems);
-  }
-
-  /**
-   * Append-strategy with negation support: `!path` entries remove matching
-   * base entries, remaining entries are appended with deduplication.
-   */
-  private processSkillAppend(baseItems: string[], extItems: string[]): string[] {
-    const negations = new Set<string>();
-    const additions: string[] = [];
-    for (const item of extItems) {
-      if (item.startsWith('!')) {
-        negations.add(item.slice(1));
-      } else {
-        additions.push(item);
-      }
-    }
-
-    const filtered =
-      negations.size === 0 ? baseItems : baseItems.filter((item) => !negations.has(item));
-
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const item of [...filtered, ...additions]) {
-      if (!seen.has(item)) {
-        seen.add(item);
-        result.push(item);
-      }
-    }
-    return result;
+  private mergeAppended(
+    key: string,
+    base: Value | undefined,
+    ext: Value,
+    loc: SourceLocation
+  ): Value {
+    const isExamples = key === 'examples';
+    if (isExamples) warnAboutLostExamples(base, ext, loc, this.logger);
+    const joined = appendSkillList(base, ext, this.logger);
+    if (joined) return joined;
+    return isExamples ? this.mergeFields(base, ext) : deepClone(ext);
   }
 
   /**
@@ -1888,7 +1846,7 @@ export class BrowserResolver {
     for (const key of replacementKeys) {
       if (isFixedNodeField(target, key)) continue;
       if (Object.prototype.hasOwnProperty.call(ext, key)) {
-        merged[key] = this.deepCloneValue(ext[key]!);
+        merged[key] = deepClone(ext[key]!);
       }
     }
     return repositionNode(target, merged, source);
@@ -1903,11 +1861,11 @@ export class BrowserResolver {
   ): Pick<ObjectContent, 'listItems' | 'inlineUses'> {
     const listItems =
       target.listItems || ext.listItems
-        ? this.uniqueConcat(target.listItems ?? [], ext.listItems ?? [])
+        ? uniqueConcat(target.listItems ?? [], ext.listItems ?? [])
         : undefined;
     const inlineUses =
       target.inlineUses || ext.inlineUses
-        ? this.uniqueConcat(target.inlineUses ?? [], ext.inlineUses ?? [])
+        ? uniqueConcat(target.inlineUses ?? [], ext.inlineUses ?? [])
         : undefined;
     return {
       ...(listItems ? { listItems } : {}),
@@ -1938,7 +1896,7 @@ export class BrowserResolver {
         case 'ArrayContent':
           return {
             ...ext,
-            elements: this.uniqueConcat((target as ArrayContent).elements, ext.elements),
+            elements: uniqueConcat((target as ArrayContent).elements, ext.elements),
           };
         case 'MixedContent': {
           const targetMixed = target as MixedContent;
@@ -2025,46 +1983,5 @@ export class BrowserResolver {
     }
 
     return deepClone(ext);
-  }
-
-  // ============================================================
-  // Utility Methods
-  // ============================================================
-
-  /**
-   * Unique concatenation of arrays, preserving order.
-   */
-  private uniqueConcat<T>(parent: readonly T[], child: readonly T[]): T[] {
-    const seen = new Set<string>();
-    const result: T[] = [];
-
-    for (const item of [...parent, ...child]) {
-      const key = typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push(deepClone(item));
-      }
-    }
-
-    return result;
-  }
-
-  /**
-   * Deep clone a value.
-   */
-  private deepCloneValue(value: Value): Value {
-    if (value === null || typeof value !== 'object') {
-      return value;
-    }
-
-    if (Array.isArray(value)) {
-      return value.map((v) => this.deepCloneValue(v));
-    }
-
-    const result: Record<string, Value> = {};
-    for (const [key, val] of Object.entries(value)) {
-      result[key] = this.deepCloneValue(val as Value);
-    }
-    return result;
   }
 }
