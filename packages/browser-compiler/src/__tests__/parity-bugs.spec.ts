@@ -986,21 +986,28 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     return content.properties[name] as Record<string, Value>;
   }
 
-  it.each([
-    ['references', '"./c.md"', ['./a.md', './b.md', './c.md']],
-    ['references', '"!./a.md"\n  - "./c.md"', ['./b.md', './c.md']],
-    ['examples', '"two"', ['one', 'two']],
-    ['requires', '"test"', ['lint', 'test']],
-    ['scripts', '"b.sh"', ['a.sh', 'b.sh']],
-    ['allowedTools', '"Bash"', ['Bash']],
-  ])('should merge a list into %s: %s', async (property, items, expected) => {
-    const byPath = await skill(`@extend skills.s.${property} {\n  - ${items}\n}`);
-    const list = items.replace('\n  - ', ', ');
-    const byName = await skill(`@extend skills.s { ${property}: [${list}] }`);
+  const lists = [
+    { property: 'references', written: ['./c.md'], merged: ['./a.md', './b.md', './c.md'] },
+    { property: 'references', written: ['!./a.md', './c.md'], merged: ['./b.md', './c.md'] },
+    { property: 'examples', written: ['two'], merged: ['one', 'two'] },
+    { property: 'requires', written: ['test'], merged: ['lint', 'test'] },
+    { property: 'scripts', written: ['b.sh'], merged: ['a.sh', 'b.sh'] },
+    { property: 'allowedTools', written: ['Bash'], merged: ['Bash'] },
+  ];
 
-    expect(byPath[property]).toEqual(expected);
-    expect(byPath).toEqual(byName);
-  });
+  it.each(lists)(
+    'should merge the list $written into $property',
+    async ({ property, written, merged }) => {
+      const dashes = written.map((item) => `- "${item}"`).join('\n');
+
+      const byPath = await skill(`@extend skills.s.${property} {\n${dashes}\n}`);
+
+      expect(byPath[property]).toEqual(merged);
+      expect(byPath).toEqual(
+        await skill(`@extend skills.s { ${property}: ${JSON.stringify(written)} }`)
+      );
+    }
+  );
 
   it('should replace named examples with a list, as without a path', async () => {
     const { examples } = await skill('@extend skills.named.examples {\n  - "two"\n}', 'named');

@@ -1,9 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import type { CanonicalProgram, ObjectValueNode, Value, ValueNode } from '@promptscript/core';
-import { Resolver } from '../resolver.js';
+import { describe, expect, it } from 'vitest';
+import type { ObjectValueNode, Value, ValueNode } from '@promptscript/core';
+import { blockEntry, useSkillProject } from './skill-project.js';
 
 const META = '@meta { id: "extend-list" syntax: "1.6.0" }\n';
 const BASE = `${META}@skills {
@@ -25,41 +22,18 @@ const SKILL_MD =
   '---\nname: y\ndescription: d\ninputs:\n  one:\n    description: File\n---\nBODY\n';
 
 describe('@extend with a path into a skill: lists and contracts', () => {
-  let dir: string;
+  const project = useSkillProject();
 
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'prs-extend-list-'));
-  });
-
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
-
-  async function run(
+  const run = (
     statements: string,
     files: Record<string, string> = { 'base.prs': BASE }
-  ): Promise<{ ast: CanonicalProgram | null | undefined; errors: string[] }> {
-    const all = { ...files, 'project.prs': `${META}${statements}\n` };
-    for (const [name, text] of Object.entries(all)) {
-      await mkdir(dirname(join(dir, name)), { recursive: true });
-      await writeFile(join(dir, name), text);
-    }
-    const resolver = new Resolver({
-      registryPath: dir,
-      projectRoot: dir,
-      localPath: join(dir, '.promptscript'),
-      cache: false,
-    });
-    const { canonicalAst, errors } = await resolver.resolve(join(dir, 'project.prs'));
-    return { ast: canonicalAst, errors: errors.map((error) => error.message) };
-  }
+  ): ReturnType<typeof project.resolve> =>
+    project.resolve({ ...files, 'project.prs': `${META}${statements}\n` });
 
   async function skill(extend: string, name = 's'): Promise<Record<string, Value>> {
     const { ast, errors } = await run(`@inherit ./base\n${extend}`);
     expect(errors).toEqual([]);
-    const content = ast?.blocks.find((block) => block.name === 'skills')?.content;
-    if (content?.type !== 'ObjectContent') throw new Error('No @skills block');
-    return content.properties[name] as Record<string, Value>;
+    return blockEntry(ast, 'skills', name);
   }
 
   it.each([
@@ -83,7 +57,7 @@ describe('@extend with a path into a skill: lists and contracts', () => {
       '@extend skills.s.references {\n  - "./c.md"\n}'
     );
 
-    expect(sources).toEqual({ './c.md': join(dir, 'project.prs') });
+    expect(sources).toEqual({ './c.md': project.path('project.prs') });
   });
 
   it('creates a list which the base does not have', async () => {
@@ -178,9 +152,9 @@ describe('@extend with a path into a skill: lists and contracts', () => {
       const inputs = field(entry.value, 'inputs');
       const one = field(inputs, 'one');
       const isEmpty = !extend.includes('more');
-      expect(inputs.loc.file).toBe(join(dir, isEmpty ? 'imp/y/SKILL.md' : 'project.prs'));
-      expect(one.loc.file).toBe(join(dir, 'imp/y/SKILL.md'));
-      expect(field(one, 'description').loc.file).toBe(join(dir, 'imp/y/SKILL.md'));
+      expect(inputs.loc.file).toBe(project.path(isEmpty ? 'imp/y/SKILL.md' : 'project.prs'));
+      expect(one.loc.file).toBe(project.path('imp/y/SKILL.md'));
+      expect(field(one, 'description').loc.file).toBe(project.path('imp/y/SKILL.md'));
     });
   });
 });
