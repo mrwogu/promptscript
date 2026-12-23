@@ -340,6 +340,88 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect(rawFrontmatter(skills)).toBe(NATIVE);
     });
 
+    describe('the .prs file in the warning', () => {
+      const CONTRACT = 'inputs: { log: { description: "from prs" } }';
+      const USE = '@use ./ext/imported/SKILL.md\n';
+      const OTHER = 'name: imported\ndescription: d\ninputs:\n  log:\n    description: local';
+
+      it.each([
+        [
+          'an @extend of an imported skill',
+          {
+            'project.prs': `${META('project')}${USE}@extend skills.imported { ${CONTRACT} description: "Mine" }\n`,
+          },
+          { inputs: 'project.prs', description: 'project.prs' },
+        ],
+        [
+          'an @extend in a parent',
+          {
+            'base.prs': `${META('base')}${USE}@extend skills.imported { ${CONTRACT} }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n`,
+          },
+          { inputs: 'base.prs' },
+        ],
+        [
+          'an @extend of the skill of a parent',
+          {
+            'base.prs': `${META('base')}@skills { x: {} }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x { ${CONTRACT} }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+        [
+          'two files which set one value each',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@skills { x: { description: "Mine" } }\n`,
+          },
+          { inputs: 'base.prs', description: 'project.prs' },
+        ],
+        [
+          'an @extend of one field of a contract',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x.inputs.log { description: "Mine" }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+        [
+          'a field added to an import which a local file also has',
+          {
+            'project.prs': `${META('project')}${USE}@skills { imported: { inputs: { new: { description: "Mine" } } } }\n`,
+          },
+          { inputs: 'project.prs' },
+          OTHER,
+        ],
+        [
+          'an @extend which adds a field to a contract',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x { inputs: { new: { description: "Mine" } } }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+      ])('should be the one with the value for %s', async (_name, files, expected, other = '') => {
+        await mkdir(join(local, 'ext', 'imported'), { recursive: true });
+        await writeFile(
+          join(local, 'ext', 'imported', 'SKILL.md'),
+          `---\n${NATIVE.replace('name: x', 'name: imported')}\n---\nBody.`
+        );
+        await writeSkill('x', NATIVE);
+        if (other) await writeSkill('imported', other);
+
+        const { errors } = await resolveProject(files);
+
+        expect(errors).toEqual([]);
+        // A parent warns about its own values first.
+        const last = warnings.slice(-Object.keys(expected).length);
+        expect(last).toHaveLength(Object.keys(expected).length);
+        for (const [key, file] of Object.entries(expected)) {
+          expect(last.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
+        }
+      });
+    });
+
     it.each([
       [
         'a described field',
