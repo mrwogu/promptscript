@@ -124,6 +124,20 @@ export interface HttpRegistryOptions {
 
 /** As many redirects as `fetch` follows */
 const MAX_REDIRECTS = 20;
+/** The statuses whose `Location` `fetch` follows */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * The URL a redirect leads to. As `fetch`, only http and https without
+ * credentials. The error holds no text of the `Location`.
+ */
+function redirectTarget(location: string, from: string): string {
+  const next = URL.canParse(location, from) ? new URL(location, from) : undefined;
+  if (!next || !/^https?:$/.test(next.protocol) || next.username || next.password) {
+    throw new Error('Unsupported redirect');
+  }
+  return next.href;
+}
 
 function isHttps(url: string): boolean {
   return URL.canParse(url) && new URL(url).protocol === 'https:';
@@ -199,10 +213,11 @@ export class HttpRegistry implements Registry {
         headers: this.buildHeaders(target),
         redirect: 'manual',
       });
-      const redirected = response.status >= 300 && response.status < 400;
-      const location = redirected ? response.headers.get('location') : null;
+      const location = REDIRECT_STATUSES.has(response.status)
+        ? response.headers.get('location')
+        : null;
       if (!location) return response;
-      target = new URL(location, target).href;
+      target = redirectTarget(location, target);
     }
     throw new Error('Too many redirects');
   }

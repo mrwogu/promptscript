@@ -129,4 +129,55 @@ describe('the token of an HTTP registry', () => {
 
     expect(sent.length).toBeLessThanOrEqual(21);
   });
+
+  /** A fetch whose first answer has this status and `Location`. */
+  function answersWith(status: number, location: string): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      return Promise.resolve(
+        asked.length === 1
+          ? new Response(null, { status, headers: { location } })
+          : new Response('["a"]')
+      );
+    });
+    return asked;
+  }
+
+  /** The messages of an error and of all its causes. */
+  const messagesOf = async (load: Promise<unknown>): Promise<string> => {
+    let error: unknown = await load.then(
+      () => undefined,
+      (reason: unknown) => reason
+    );
+    const messages: string[] = [];
+    for (; error instanceof Error; error = error.cause) {
+      messages.push(error.message, String((error as { input?: string }).input ?? ''));
+    }
+    return messages.join(' ');
+  };
+
+  it.each([
+    ['a data: target', 'data:text/plain,s3cretvalue'],
+    ['credentials', 'https://bot:s3cretvalue@r.invalid/b.prs'],
+    ['a user name', 'https://s3cretvalue@r.invalid/b.prs'],
+    ['no URL', 'https://[s3cretvalue'],
+  ])('refuses a redirect with %s, without printing it', async (_name, location) => {
+    const asked = answersWith(302, location);
+
+    const messages = await messagesOf(registry('https://r.invalid').fetch('a.prs'));
+
+    expect(messages).toContain('Unsupported redirect');
+    expect(messages).not.toContain('s3cretvalue');
+    expect(asked).toEqual(['https://r.invalid/a.prs']);
+  });
+
+  it.each([300, 304])('does not follow the Location of a %i', async (status) => {
+    const asked = answersWith(status, 'https://r.invalid/b.prs');
+
+    const messages = await messagesOf(registry('https://r.invalid').fetch('a.prs'));
+
+    expect(messages).toContain(`HTTP ${status}`);
+    expect(asked).toEqual(['https://r.invalid/a.prs']);
+  });
 });
