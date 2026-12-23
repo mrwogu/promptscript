@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { rename, rm, symlink } from 'node:fs/promises';
+import { chmod, rename, rm, symlink } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import {
@@ -289,4 +289,60 @@ describe('an unknown resource kind with JSON output', () => {
     expect(report.success).toBe(false);
     expect(report.errors[0]?.message).toContain('Unknown resource kind(s): bogus.');
   });
+});
+
+/** A mode update changes no content, so it must not make a file of the user ours. */
+const MODES = ['none', 'static'].flatMap((mode) =>
+  [0o755, 0o644].flatMap((source) =>
+    ['LF', 'CRLF'].map((ends) => [mode, source, source === 0o755 ? 0o644 : 0o755, ends] as const)
+  )
+);
+const SCRIPT = 'scripts/run.sh';
+
+async function skillWithScript(mode: string, permissions: number): Promise<void> {
+  await enterDirectory();
+  await configure(mode, '', ['claude']);
+  await project();
+  await write(
+    `${LOCAL}/SKILL.md`,
+    `---\nname: alpha\ndescription: Alpha skill\nscripts:\n  - ${SCRIPT}\n---\n\nText.\n`
+  );
+  await write(`${LOCAL}/${SCRIPT}`, '#!/bin/sh\necho alpha\n');
+  await chmod(`${LOCAL}/${SCRIPT}`, permissions);
+}
+
+describe.skipIf(process.platform === 'win32')('a script with another mode than the output', () => {
+  it.each(MODES)(
+    'markers %s, source %s, own file %s, %s: stays after the skill is removed',
+    async (mode, source, own, ends) => {
+      await skillWithScript(mode, source);
+      const path = `${CLAUDE}/${SCRIPT}`;
+      const text = await read(`${LOCAL}/${SCRIPT}`);
+      await write(path, ends === 'CRLF' ? text.replaceAll('\n', '\r\n') : text);
+      await chmod(path, own);
+      expect(await compile()).toBeUndefined();
+      expect(await compile()).toBeUndefined();
+
+      await rm(LOCAL, { recursive: true });
+      expect(await compile()).toBeUndefined();
+
+      expect(existsSync(path)).toBe(true);
+    }
+  );
+
+  it.each(['none', 'static'])(
+    'markers %s: a listed file stays listed after a mode update and goes with its skill',
+    async (mode) => {
+      await skillWithScript(mode, 0o644);
+      expect(await compile()).toBeUndefined();
+      await chmod(`${LOCAL}/${SCRIPT}`, 0o755);
+      expect(await compile()).toBeUndefined();
+      expect(await read(GENERATED_MANIFEST_FILE)).toContain(`${CLAUDE}/${SCRIPT}`);
+
+      await rm(LOCAL, { recursive: true });
+      expect(await compile()).toBeUndefined();
+
+      expect(existsSync(`${CLAUDE}/${SCRIPT}`)).toBe(false);
+    }
+  );
 });

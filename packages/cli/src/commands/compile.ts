@@ -248,6 +248,8 @@ async function promptForOverwrite(
  */
 interface WriteResult {
   written: string[];
+  /** Written files where only the executable bit changed */
+  modeOnly: string[];
   created: string[];
   skipped: string[];
   unchanged: string[];
@@ -523,6 +525,7 @@ async function writeOutputs(
 ): Promise<WriteResult> {
   const result: WriteResult = {
     written: [],
+    modeOnly: [],
     created: [],
     skipped: [],
     unchanged: [],
@@ -729,6 +732,7 @@ async function writeOutputs(
       } else if (modeDrift) {
         ConsoleOutput.dryRun(`Would update mode: ${outputPath}`);
         result.written.push(outputPath);
+        result.modeOnly.push(outputPath);
       } else if (contentMatches) {
         ConsoleOutput.dryRun(`Unchanged: ${outputPath}`);
         result.unchanged.push(outputPath);
@@ -774,6 +778,7 @@ async function writeOutputs(
       if (modeUpdated) {
         ConsoleOutput.success(outputPath);
         result.written.push(outputPath);
+        result.modeOnly.push(outputPath);
       } else {
         const msg = `Skipped '${outputPath}' because it changed or became unsafe while PromptScript was updating its mode.`;
         targetErrors.push(msg);
@@ -1347,13 +1352,16 @@ async function compileCommandWithResult(
       }
     }
     if (useManifest) {
+      // A mode update changes no content, so it gives no ownership of the file.
+      const modeOnly = new Set(writeResult.modeOnly);
+      const contentWritten = new Set(writeResult.written.filter((path) => !modeOnly.has(path)));
       const manifestResult = await syncGeneratedManifest({
         previous: previousManifest,
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.
         outputs: effectiveOutputs,
         skipped: new Set(writeResult.skipped),
-        written: new Set(writeResult.written),
+        written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
         displacedSkills: new Set(
@@ -1373,7 +1381,7 @@ async function compileCommandWithResult(
           read: skills.read,
           inline: skills.inline(),
           from: skills.from,
-          written: new Set(writeResult.written),
+          written: contentWritten,
         },
       });
       drift.push(...manifestResult.drift);
