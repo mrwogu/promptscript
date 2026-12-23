@@ -37,14 +37,14 @@ const TOOL_FIELDS = ['tools', 'disallowedTools'] as const;
 /** A parameter that nothing bound, as `textField` prints it. */
 const UNBOUND = /^\{\{[^{}]*\}\}$/;
 
-function isName(name: string | undefined): boolean {
+function isName(name: string | undefined): name is string {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
 /** One item of a list names one tool. */
 function isListItem(item: Value): boolean {
   const name = textField(item);
-  return isName(name) && !(/[\r\n]/.test(name!) && splitToolList(name!).length > 1);
+  return isName(name) && !(/[\r\n]/.test(name) && splitToolList(name).length > 1);
 }
 
 /**
@@ -93,9 +93,34 @@ function reasoningLevels(target: string | undefined): ReadonlySet<string> | unde
 }
 
 /**
- * Check the fields that an override may also set. A tool list that names nothing
- * is left out by most targets, which leaves every tool open, so it is reported.
+ * A tool list that names nothing is left out by most targets, which leaves every
+ * tool open, so it is reported.
  */
+function checkToolLists(
+  target: string | undefined,
+  prefix: string,
+  fields: Record<string, Value>,
+  report: (message: string, suggestion?: string) => void
+): void {
+  for (const field of TOOL_FIELDS) {
+    const value = fields[field];
+    if (value !== undefined && !namesTools(value)) {
+      report(
+        `${prefix}${field} must name its tools`,
+        'Write a list such as ["Read", "Grep"], or leave the field out.'
+      );
+    }
+  }
+  const tools = fields['tools'];
+  if (target && NO_EMPTY_TOOLS.has(target) && Array.isArray(tools) && tools.length === 0) {
+    report(
+      `${prefix}tools can not be empty, ${target} would give the agent every tool`,
+      `Name the tools, or leave the agent out with excludeAgents for ${target}.`
+    );
+  }
+}
+
+/** Check the fields that an override may also set. */
 function checkScopedFields(
   agent: Record<string, Value>,
   report: (message: string, suggestion?: string) => void
@@ -109,22 +134,7 @@ function checkScopedFields(
     if (target === undefined || target === 'codex') {
       checkChoice(`${prefix}sandboxMode`, fields['sandboxMode'], VALID_SANDBOX_MODE, report);
     }
-    for (const field of TOOL_FIELDS) {
-      const value = fields[field];
-      if (value !== undefined && !namesTools(value)) {
-        report(
-          `${prefix}${field} must name its tools`,
-          'Write a list such as ["Read", "Grep"], or leave the field out.'
-        );
-      }
-    }
-    const tools = fields['tools'];
-    if (target && NO_EMPTY_TOOLS.has(target) && Array.isArray(tools) && tools.length === 0) {
-      report(
-        `${prefix}tools can not be empty, ${target} would give the agent every tool`,
-        `Name the tools, or leave the agent out with excludeAgents for ${target}.`
-      );
-    }
+    checkToolLists(target, prefix, fields, report);
   }
 }
 
