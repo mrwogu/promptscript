@@ -170,10 +170,20 @@ describe('bodyLoc', () => {
     expect(bodyLoc(source, 'One.\nTwo.', 'a.md')).toEqual({ file: 'a.md', line: 4, column: 1 });
   });
 
-  it('keeps the line when the body lost its common indentation', () => {
-    const source = '---\nname: a\n---\n\n    One.\n        Two.\n';
+  it.each([
+    ['spaces', '---\nname: a\n---\n\n    One.\n        Two.\n', 'One.\n    Two.', 5],
+    ['CRLF', '---\r\nname: a\r\n---\r\n\r\n    One.\r\n        Two.\r\n', 'One.\r\n    Two.', 5],
+    ['a byte order mark', '\uFEFF    One.\n        Two.\n', 'One.\n    Two.', 1],
+  ])('gives the written column of a body which lost its indentation, with %s', (...row) => {
+    const [, source, body, line] = row;
 
-    expect(bodyLoc(source, 'One.\n    Two.', 'a.md')).toEqual({ file: 'a.md', line: 5, column: 1 });
+    expect(bodyLoc(source, body, 'a.md')).toMatchObject({ file: 'a.md', line, column: 5 });
+  });
+
+  it('keeps the line when the lines of the body are not those of the source', () => {
+    const source = '---\nname: a\n---\n\n    One.\n    Two.\n';
+
+    expect(bodyLoc(source, 'One.\nChanged.', 'a.md')).toEqual({ file: 'a.md', line: 5, column: 1 });
   });
 
   it('is used by makeTextContent when the source is given', () => {

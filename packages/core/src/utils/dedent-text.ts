@@ -10,7 +10,8 @@
  * @internal Used by the resolver and formatters for Markdown bodies.
  */
 export function dedentText(text: string): string {
-  const lines = text.split('\n');
+  // A byte order mark is not text, and would count as a line without indentation
+  const lines = text.replace(/^\uFEFF/, '').split('\n');
   const indents = lines
     .filter((line) => line.trim().length > 0)
     .map((line) => line.search(/[^ \t]/));

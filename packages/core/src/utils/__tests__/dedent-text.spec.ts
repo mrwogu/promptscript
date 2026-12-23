@@ -16,6 +16,7 @@ describe('dedentText', () => {
     ],
     ['white space in blank lines without a margin', 'a\n  \nb', 'a\n\nb'],
     ['no carriage return', '\r\n    A:\r\n\r\n        b\r\n', 'A:\r\n\r\n    b'],
+    ['the indentation of all lines after a byte order mark', '\uFEFF    a\n    b', 'a\nb'],
     ['blank text', ' \n  \n', ''],
     ['empty text', '', ''],
   ])('removes %s', (_name, text, expected) => {
