@@ -280,3 +280,14 @@ describe('deepClone', () => {
     expect(JSON.stringify(cloned)).toBe(JSON.stringify(value));
   });
 });
+
+describe('deepMerge of texts without a position', () => {
+  it('should add none to the joined text', () => {
+    const bare = (value: string): TextContent =>
+      ({ type: 'TextContent', value }) as unknown as TextContent;
+
+    const merged = deepMerge({ a: bare('one') }, { a: bare('two') });
+
+    expect(merged.a).not.toHaveProperty('loc');
+  });
+});

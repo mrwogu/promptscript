@@ -1,11 +1,12 @@
 /**
  * The registry token with real Git: which requests carry it. The servers are
- * local and the token is a dummy.
+ * local, their certificate is made for the test and the token is a dummy.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer, Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +19,7 @@ import {
   GitRegistry,
   validateRemoteAccess,
 } from '../git-registry.js';
+import { makeTestCertificate } from './tls-certificate.js';
 
 const TOKEN = 'dummy-token';
 const HEADER = `Authorization: Basic ${Buffer.from(`${TOKEN}:`).toString('base64')}`;
@@ -71,7 +73,8 @@ const REDIRECTS = [
 
 async function listen(server: Server, host: string): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
-  return `http://${host}:${(server.address() as AddressInfo).port}`;
+  const scheme = server instanceof HttpsServer ? 'https' : 'http';
+  return `${scheme}://${host}:${(server.address() as AddressInfo).port}`;
 }
 
 describe('GitRegistry token scope', () => {
@@ -83,6 +86,7 @@ describe('GitRegistry token scope', () => {
   let otherUrl: string;
   let primarySeen: Seen[];
   let otherSeen: Seen[];
+  let certificate: string;
   let primaryStatus: number;
   let primaryNeedsDotGit: boolean;
   let warn: ReturnType<typeof vi.spyOn>;
@@ -102,8 +106,10 @@ describe('GitRegistry token scope', () => {
     git('-C', 'work', 'tag', 'v1.0.0');
     git('clone', '--bare', 'work', 'repo.git');
     git('clone', '--bare', 'work', 'group/sub/repo.git');
+    const tls = makeTestCertificate(root);
+    certificate = tls.path;
 
-    primary = createServer((request, response) => {
+    primary = createHttpsServer(tls, (request, response) => {
       primarySeen.push({
         method: request.method ?? '',
         authorization: request.headers.authorization,
@@ -122,7 +128,7 @@ describe('GitRegistry token scope', () => {
       response.writeHead(primaryStatus, { location: `${otherUrl}/repo.git${REFS}` });
       response.end();
     });
-    other = createServer((request, response) => {
+    other = createHttpsServer(tls, (request, response) => {
       otherSeen.push({
         method: request.method ?? '',
         authorization: request.headers.authorization,
@@ -144,6 +150,7 @@ describe('GitRegistry token scope', () => {
   beforeEach(async () => {
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
     vi.stubEnv('GIT_CONFIG_GLOBAL', join(root, 'no-config'));
+    vi.stubEnv('GIT_SSL_CAINFO', certificate);
     vi.stubEnv('no_proxy', '127.0.0.1,localhost');
     cacheDir = await fs.mkdtemp(join(root, 'cache-'));
     primarySeen = [];
@@ -163,6 +170,27 @@ describe('GitRegistry token scope', () => {
 
     expect(primarySeen.length).toBeGreaterThan(0);
     expect(primarySeen.every((seen) => HEADER.endsWith(seen.authorization ?? 'none'))).toBe(true);
+  });
+
+  it.each([
+    ['a URL with a user name and a password', 'someone:dummy-secret@'],
+    ['a plain URL', ''],
+  ])('sends no token over plain http to %s', async (_name, userInfo) => {
+    const authorizations: (string | undefined)[] = [];
+    const plain = createServer((request, response) => {
+      authorizations.push(request.headers.authorization);
+      serveGit(root, request, response);
+    });
+    const url = (await listen(plain, '127.0.0.1')).replace('//', `//${userInfo}`);
+
+    await expect(registry(`${url}/repo.git`).fetch('a.prs')).resolves.toBe('content');
+
+    plain.closeAllConnections();
+    plain.close();
+    expect(authorizations.length).toBeGreaterThan(0);
+    expect(
+      authorizations.filter((value) => value === HEADER.slice('Authorization: '.length))
+    ).toEqual([]);
   });
 
   it.each([301, 302, 307])('does not follow a %i redirect with the token', async (status) => {

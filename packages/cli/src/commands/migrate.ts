@@ -1,10 +1,15 @@
 import { dirname, relative, resolve } from 'node:path';
 import {
+  compareVersions,
   getLatestSyntaxVersion,
+  getMinimumVersionForFeature,
+  isValidVersion,
+  SYNTAX_FEATURES,
   type PromptScriptConfig,
   type TargetEntry,
 } from '@promptscript/core';
 import { importMultipleFiles } from '@promptscript/importer';
+import { fixSyntaxVersion } from './validate.js';
 import type { MigrateOptions } from '../types.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { ConsoleOutput, createSpinner, getContext, setContext } from '../output/console.js';
@@ -29,6 +34,8 @@ import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig, parseTargetEntries } from '../utils/target-config.js';
 import { scopedRuleWarning } from '../utils/scoped-rules.js';
+import { readImports } from '../utils/use-imports.js';
+import { readDeclaredSyntax, type DeclaredSyntax } from '../utils/declared-syntax.js';
 
 export async function migrateCommand(
   options: MigrateOptions,
@@ -393,6 +400,9 @@ async function createStaticMigrationWrites(
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
   }
+  // A long fence needs a newer syntax, and the validator reads the version of the entry
+  const needsLongFence = [...result.files.values()].some((content) => /^[ \t]*""""/m.test(content));
+  if (needsLongFence) await assertRaiseKeepsMeaning(entryPaths, services);
   const writes: PlannedWrite[] = [];
   let importedProject: string | undefined;
 
@@ -418,35 +428,104 @@ async function createStaticMigrationWrites(
   writes.push({ path: migratedProjectPath, content: markMigrationOutput(importedProject) });
 
   for (const entryPath of entryPaths) {
-    const useLine = `@use ${toUsePath(entryPath, migratedProjectPath)}`;
-    if (services.fs.existsSync(entryPath)) {
-      const existing = await services.fs.readFile(entryPath, 'utf-8');
-      const hasUseLine = existing.split(/\r?\n/).some((line) => line.trim() === useLine);
-      if (hasUseLine) {
-        continue;
-      }
-      writes.push({
-        path: entryPath,
-        content: `${existing.trimEnd()}\n\n${useLine}\n`,
-      });
-    } else {
-      writes.push({
-        path: entryPath,
-        content: [
-          '# promptscript-generated: migration',
-          '@meta {',
-          `  id: ${JSON.stringify(config.id)}`,
-          `  syntax: ${JSON.stringify(config.syntax)}`,
-          '}',
-          '',
-          useLine,
-          '',
-        ].join('\n'),
-      });
-    }
+    const usePath = toUsePath(entryPath, migratedProjectPath);
+    const content = await migratedEntry(entryPath, usePath, config, needsLongFence, services);
+    if (content !== undefined) writes.push({ path: entryPath, content });
   }
 
   return deduplicateWrites(writes);
+}
+
+/** The new text of an entry that imports the migrated project, or undefined to leave it. */
+async function migratedEntry(
+  entryPath: string,
+  usePath: string,
+  config: PromptScriptConfig,
+  needsLongFence: boolean,
+  services: CliServices
+): Promise<string | undefined> {
+  const useLine = `@use ${usePath}`;
+  if (!services.fs.existsSync(entryPath)) {
+    const syntax = needsLongFence ? longFenceSyntax(config.syntax) : config.syntax;
+    return [
+      '# promptscript-generated: migration',
+      '@meta {',
+      `  id: ${JSON.stringify(config.id)}`,
+      `  syntax: ${JSON.stringify(syntax)}`,
+      '}',
+      '',
+      useLine,
+      '',
+    ].join('\n');
+  }
+
+  const existing = await services.fs.readFile(entryPath, 'utf-8');
+  const upgraded = needsLongFence ? withLongFenceSyntax(existing, entryPath) : existing;
+  const { uses } = readImports(existing, entryPath);
+  if (!uses.some((use) => use.topLevel && use.path === usePath)) {
+    return `${upgraded.trimEnd()}\n\n${useLine}\n`;
+  }
+  return upgraded === existing ? undefined : upgraded;
+}
+
+/**
+ * An entry of syntax 1.7.0 uses declaration order, which came in 1.5.0. Stop when
+ * an entry is older than that.
+ */
+async function assertRaiseKeepsMeaning(entryPaths: string[], services: CliServices): Promise<void> {
+  const ordered = getMinimumVersionForFeature(SYNTAX_FEATURES.ORDERED_OPERATIONS)!;
+  for (const path of entryPaths) {
+    if (!services.fs.existsSync(path)) continue;
+    const declared = readDeclaredSyntax(await services.fs.readFile(path, 'utf-8'), path);
+    const reason = tooOld(declared, ordered);
+    if (reason) {
+      const needed = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+      const advice = declared
+        ? `From syntax ${ordered} a program is read in another way, so raising the version can ` +
+          `change the output. Raise the version in ${path}, check the compiled output ` +
+          '(prs compile --dry-run), then run prs migrate again.'
+        : `Fix the errors in ${path}, then run prs migrate again.`;
+      throw new Error(
+        `Nothing was written. The migrated text needs syntax ${needed}, and ${path} ${reason}. ` +
+          advice
+      );
+    }
+  }
+}
+
+/** Why an entry cannot take a newer syntax, if it cannot. */
+function tooOld(declared: DeclaredSyntax | undefined, ordered: string): string | undefined {
+  if (!declared) return 'does not parse';
+  const { syntax } = declared;
+  if (syntax === undefined) return 'declares no syntax version';
+  const older = isValidVersion(syntax) && compareVersions(syntax, ordered) < 0;
+  return older ? `declares syntax "${syntax}"` : undefined;
+}
+
+function longFenceSyntax(declared: string | undefined): string {
+  const minimum = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  return declared && isValidVersion(declared) && compareVersions(declared, minimum) > 0
+    ? declared
+    : minimum;
+}
+
+/** The entry with a syntax version that allows the long fences of the migrated files. */
+function withLongFenceSyntax(content: string, entryPath: string): string {
+  const { syntax: declared, metaOffset } = readDeclaredSyntax(content, entryPath) ?? {};
+  // An invalid version stays for `prs validate` to report
+  if (declared === undefined || !isValidVersion(declared)) return content;
+  const target = longFenceSyntax(declared);
+  if (target === declared) return content;
+  // Four quotes in the entry may read another way under the new version
+  const fixed = content.includes('""""')
+    ? null
+    : fixSyntaxVersion(content, declared, target, metaOffset);
+  if (!fixed) {
+    ConsoleOutput.warn(`Set syntax "${target}" in ${entryPath}: the migrated text needs it.`);
+    return content;
+  }
+  ConsoleOutput.info(`Syntax ${declared} -> ${target} in ${entryPath}, for the migrated text`);
+  return fixed;
 }
 
 function createLlmMigrationWrites(

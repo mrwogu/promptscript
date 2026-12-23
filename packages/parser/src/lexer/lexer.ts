@@ -23,11 +23,28 @@ export const TripleQuoteLexer = new Lexer(
 );
 
 /**
+ * Run a lexer, skipping one byte order mark at the start. Offsets count the
+ * mark, so that they index the source. Lines and columns do not, as in editors.
+ *
+ * @internal
+ */
+export function lex(lexer: Lexer, source: string): ILexingResult {
+  if (!source.startsWith('\uFEFF')) return lexer.tokenize(source);
+  const result = lexer.tokenize(source.slice(1));
+  for (const token of [...result.tokens, ...Object.values(result.groups).flat()]) {
+    token.startOffset++;
+    token.endOffset!++;
+  }
+  for (const error of result.errors) error.offset++;
+  return result;
+}
+
+/**
  * Tokenize PromptScript source code.
  *
  * @param source - Source code to tokenize
  * @returns Lexing result with tokens and any errors
  */
 export function tokenize(source: string): ILexingResult {
-  return PSLexer.tokenize(source);
+  return lex(PSLexer, source);
 }

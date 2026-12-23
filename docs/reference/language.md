@@ -24,6 +24,8 @@ above explain decisions and show resolved results step by step.
 
 ## File Structure
 
+Files are UTF-8. A byte order mark at the start is ignored.
+
 A PromptScript file (`.prs`) consists of:
 
 ```promptscript
@@ -1159,6 +1161,18 @@ Define specialized AI agents for target platforms with native agent support:
 | `isolation`           | string   | No       | Isolation mode: `worktree` (Claude, grok only)                                       |
 | `targets`             | object   | No       | Per-target field overrides, e.g. `targets: { claude: { tools: [...] } }`             |
 
+`tools` and `disallowedTools` may also be one string or text block, with names
+separated by commas or line breaks. A name may start with `- `. A value that
+names no tool, such as `""`, a number or an unbound `{{name}}`, is an error
+(PS033), because a target would leave every tool open. An item of a list names
+one tool.
+
+GitHub Copilot reads `tools: []` as no tools. Claude, grok and factory have no
+documented way to write it: the key is left out, the agent gets every tool, and
+the compile warns (PS4003). The warning does not fail the build, so name the
+tools instead. `tools: []` in `targets.claude`, `targets.grok` or
+`targets.factory` is an error (PS033).
+
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /
 `excludeAgents`.
@@ -1845,7 +1859,7 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | Strategy          | Properties                                                                                                                    |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
-| **Append**        | `references`, `requires`                                                                                                      |
+| **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
 ### Reference Negation
