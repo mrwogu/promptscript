@@ -9,19 +9,34 @@ The `prs import` command converts existing AI instruction files into PromptScrip
 
 ## Supported Formats
 
-| Source Format    | File                               |
-| :--------------- | :--------------------------------- |
-| Claude Code      | `CLAUDE.md`                        |
-| GitHub Copilot   | `.github/copilot-instructions.md`  |
-| Cursor           | `.cursorrules`, `.cursor/rules.md` |
-| Generic Markdown | Any `.md` file                     |
+| Source Format    | File                                        |
+| :--------------- | :------------------------------------------ |
+| Claude Code      | `CLAUDE.md`                                 |
+| GitHub Copilot   | `.github/copilot-instructions.md`           |
+| Cursor           | `.cursorrules`, `.cursor/rules.md`, `*.mdc` |
+| Generic Markdown | Any `.md` file                              |
 
-Modern Cursor `.cursor/rules/*.mdc` files are not auto-detected. Import one with
-`--format cursor`, then manually map its frontmatter globs to named `@guards` entries:
+## Cursor Rule Files
 
-```bash
-prs import .cursor/rules/project.mdc --format cursor
-```
+The frontmatter of a `.cursor/rules/*.mdc` file sets its scope and is never imported as text.
+
+| Frontmatter                  | Result                                                 |
+| :--------------------------- | :----------------------------------------------------- |
+| `alwaysApply: true`          | Global text, mapped like any other instruction file    |
+| `globs`                      | A `@guards` entry with these globs and the description |
+| No `globs`, not always apply | A `@guards` entry with `applyTo: ["**"]` and a warning |
+
+Cursor loads a rule with only a `description` when the agent asks for it. PromptScript has no such
+scope, so the rule applies to every file and the warning says so. Keys that the result does not
+show, for example the `description` of a rule that always applies, are named in a warning.
+
+Not every target writes `@guards`, so keep the source files. `prs import`, `prs init` and
+`prs migrate` print a warning that names each imported rule and lists the configured targets that do
+not write it. `claude`, `github` and `factory` do not write them with `version: simple`. `factory`
+writes them as skills. Cursor and Grok write them only with `version: multifile`. When `prs init`
+imports such rules, it sets this version for Cursor in the new config. It does not set it for Grok,
+because Grok then also writes `CLAUDE.md` and `.claude/rules/`, which can collide with your own
+files or with the `claude` target. `prs migrate` and `prs import` do not change a config.
 
 ## Quick Start
 
@@ -43,9 +58,38 @@ prs import CLAUDE.md --output ./my-project
 
 1. **Detect Format** - Automatically identifies the source format from the filename
 2. **Parse Sections** - Extracts markdown headings and content blocks
-3. **Classify** - Heuristically maps sections to PromptScript blocks (`@identity`, `@standards`, `@restrictions`, `@knowledge`, `@context`)
+3. **Classify** - Heuristically maps sections to PromptScript blocks (`@identity`, `@restrictions`, `@knowledge`, `@context`, `@guards`)
 4. **Score** - Assigns a confidence score (0-100%) to each classification
 5. **Emit** - Generates `.prs` output with `# REVIEW:` comments on low-confidence sections
+
+## Heading Text
+
+A heading can carry the instruction itself, so it is imported. The text blocks `@identity`,
+`@context` and `@knowledge` keep it as a heading line above the section, at its original level.
+A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
+
+A section goes to one block together with its subsections, so no subsection leaves its parent. The
+import classifies it by its own heading. First and second level headings start a section, and
+deeper headings belong to the section above. A single `#` heading at the top is the title of the
+file, so its `##` sections are classified on their own. In a file without `##` headings, the
+shallowest level starts a section. In a file with several `#` headings, each `#` section keeps its
+`##` headings.
+
+A list cannot hold a heading. So only a section headed `Don'ts`, `Restrictions` or `Forbidden`
+that has no subsections becomes `@restrictions`, and the compiled file shows the title of that
+block. Every other section with a list, including `Rules` or `Code Style`, stays in `@context` with
+its heading. The import of markdown files does not create `@standards`.
+
+A title above a section is not repeated when the section goes to `@knowledge` or `@restrictions`.
+
+A text that two files have is written once. It is compared together with all the headings above
+it, so text never moves under another heading. In `@context`, text without a heading comes first. A
+section that starts deeper than the section before it goes up to that level, together with its
+subsections, so the other section does not take it in. A title stands only above the sections of
+its own file, or of a file with the same title. Other sections after it go up to the first level.
+
+A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
+named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.
 
 ## Emitted Shapes
 
@@ -82,7 +126,7 @@ that is not valid YAML.
 
 YAML reads a leading `*` as an alias and a leading `!` as a tag. The importer also reads such a
 glob without quotes, as in `applyTo: **/*.ts` or `- !src/legacy/**`, under `applyTo`, `globs` and
-`paths`. Quote it inside an inline `[...]` list.
+`paths`. Quote it inside an inline `[...]` list. A `description` with a colon followed by a space is read without quotes too.
 
 `prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
 block.

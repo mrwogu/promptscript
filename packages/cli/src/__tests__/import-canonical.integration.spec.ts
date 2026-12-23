@@ -27,7 +27,7 @@ const CASES: [string, string, string[]][] = [
   ],
   [
     'nested bullets',
-    '## Rules\n\n- Never commit secrets:\n  - API keys\n  - tokens\n\n## Style\n\n- Use strict mode:\n  - noImplicitAny\n  - tokens',
+    "## Don'ts\n\n- Never commit secrets:\n  - API keys\n  - tokens\n\n## Style\n\n- Use strict mode:\n  - noImplicitAny\n  - tokens",
     [
       "- Don't commit secrets:\n  - API keys\n  - tokens",
       '- Use strict mode:\n  - noImplicitAny\n  - tokens',
@@ -35,20 +35,20 @@ const CASES: [string, string, string[]][] = [
   ],
   [
     'ordered lists and paragraphs',
-    '## Rules\n\n1. Never skip lint\n2. Then tag\n\n## Style\n\n- Use this flow\n\n  Second paragraph of the item.',
+    "## Don'ts\n\n1. Never skip lint\n2. Then tag\n\n## Style\n\n- Use this flow\n\n  Second paragraph of the item.",
     ['- 1. Never skip lint\n- 2. Then tag', '- Use this flow\n\n  Second paragraph of the item.'],
   ],
   [
     'tables and fences',
-    '## Rules\n\n| Action | Allowed |\n| ------ | ------- |\n| push   | no      |\n\nNever run:\n\n~~~bash\nrm -rf /\n  indented\n~~~\n\n## Style\n\n- Use this command:\n\n  ```bash\n  pnpm i\n  ```',
+    "## Don'ts\n\n| Action | Allowed |\n| ------ | ------- |\n| push   | no      |\n\nNever run:\n\n~~~bash\nrm -rf /\n  indented\n~~~\n\n## Style\n\n- Use this command:\n\n  ```bash\n  pnpm i\n  ```",
     ['| push   | no      |', 'rm -rf /\n    indented', 'pnpm i'],
   ],
   [
     'quotes, templates and triple quotes in lists',
-    '## Rules\n\n- Never use `{{x}}` or \\d+ "quotes"\n\n## Style\n\n- Use """ docstrings or zażółć 🚀',
-    ['- Don\'t use `{{x}}` or \\d+ "quotes"', '- Use """ docstrings or zażółć 🚀'],
+    '## Don\'ts\n\n- Never use `{{x}}` or \\d+ "quotes"\n\n## Style\n\n- Use """ docstrings or zażółć 🚀',
+    ['- Don\'t use `{{x}}` or \\d+ "quotes"', "- Use ''' docstrings or zażółć 🚀"],
   ],
-  ['an empty section', '## Rules\n\n## Style\n\n- Use tabs', ['- Use tabs']],
+  ['an empty section', "## Don'ts\n\n## Style\n\n- Use tabs", ['- Use tabs']],
 ];
 
 describe('fresh import', () => {
@@ -209,4 +209,62 @@ describe('fresh import', () => {
       expect(lines).toEqual([expect.stringContaining('api.instructions.md')]);
     }
   );
+
+  describe('scoped Cursor rules', () => {
+    const RULE =
+      '---\ndescription: React rules\nglobs: src/**/*.tsx\n---\n\n- Use SCOPED_MARKER.\n';
+    let printed: string[];
+
+    beforeEach(async () => {
+      printed = [];
+      for (const method of ['log', 'error'] as const) {
+        vi.spyOn(console, method).mockImplementation((...args) => printed.push(args.join(' ')));
+      }
+      await mkdir('.cursor/rules', { recursive: true });
+      await writeFile('.cursor/rules/react.mdc', RULE);
+      await writeFile('CLAUDE.md', 'You are a dev.\n');
+    });
+
+    it('init keeps the rule in the Cursor output and warns about other targets', async () => {
+      await initCommand({
+        yes: true,
+        autoImport: true,
+        targets: ['cursor', 'claude', 'opencode'],
+        hooks: false,
+      });
+      await compileCommand({ force: true });
+
+      expect(process.exitCode ?? 0).toBe(0);
+      expect(await readFile('promptscript.yaml', 'utf-8')).toContain(
+        '- cursor:\n      version: multifile'
+      );
+      const rule = await readFile('.cursor/rules/react.mdc', 'utf-8');
+      expect(rule).toContain('SCOPED_MARKER');
+      expect(rule).toContain('"src/**/*.tsx"');
+      expect(printed.join('\n')).toMatch(
+        /"react" \(\.cursor\/rules\/react\.mdc\).*do not delete.*do not write them: opencode\./
+      );
+    });
+
+    it('migrate warns and leaves the config as it is', async () => {
+      const config = 'id: t\nsyntax: "1.4.0"\ntargets:\n  - cursor\n';
+      await mkdir('.promptscript', { recursive: true });
+      await writeFile('promptscript.yaml', config);
+      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+
+      await migrateCommand({ static: true, files: ['.cursor/rules/react.mdc'] });
+
+      expect(await readFile('promptscript.yaml', 'utf-8')).toBe(config);
+      expect(printed.join('\n')).toContain('Configured targets that do not write them: cursor.');
+    });
+
+    it.each(['.cursor/rules/react.mdc', 'rules'])('prs import %s warns', async (source) => {
+      await mkdir('rules', { recursive: true });
+      await writeFile('rules/api.instructions.md', '---\napplyTo: "src/**"\n---\n\nUse REST.\n');
+
+      await importCommand(source, { dryRun: true });
+
+      expect(printed.join('\n')).toContain('do not delete the source files');
+    });
+  });
 });

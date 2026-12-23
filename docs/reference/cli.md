@@ -292,7 +292,8 @@ is not imported, so a warning names each heading of a skipped file, except one t
 The reference stays in these cases:
 
 - The file is not part of the import.
-- The reference is inside a sentence, a code block or an HTML comment.
+- The reference is inside a sentence, frontmatter, a code block, a raw HTML block such as `<pre>` or
+  an HTML comment.
 - The target holds only headings.
 - The target is an instructions file that becomes `@guards`, because guards load only for
   matching paths.

@@ -77,6 +77,7 @@ describe('migrateCommand', () => {
       ]),
       perFileReports: [{ file: 'CLAUDE.md', sectionCount: 1, confidence: 1 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -405,6 +406,7 @@ describe('migrateCommand', () => {
         { file: 'AGENTS.md', sectionCount: 2, confidence: 1 },
       ],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -420,6 +422,7 @@ describe('migrateCommand', () => {
       files: new Map([['project.prs', '@meta { id: "preserved" syntax: "1.4.0" }\n']]),
       perFileReports: [],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 0,
       warnings: ['Could not import CLAUDE.md: unreadable'],
     });
@@ -438,6 +441,7 @@ describe('migrateCommand', () => {
       ]),
       perFileReports: [{ file: 'CLAUDE.md', sectionCount: 1, confidence: 1 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });
@@ -453,6 +457,7 @@ describe('migrateCommand', () => {
       files: new Map([['context.prs', '@context { project: "preserved" }\n']]),
       perFileReports: [{ file: 'CLAUDE.md', sectionCount: 1, confidence: 1 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 1,
       warnings: [],
     });

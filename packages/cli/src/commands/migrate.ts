@@ -27,7 +27,8 @@ import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js'
 import { CONFIG_FILES, interpolateEnvVars } from '../config/loader.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
-import { isTargetConfig } from '../utils/target-config.js';
+import { isTargetConfig, parseTargetEntries } from '../utils/target-config.js';
+import { scopedRuleWarning } from '../utils/scoped-rules.js';
 
 export async function migrateCommand(
   options: MigrateOptions,
@@ -383,7 +384,11 @@ async function createStaticMigrationWrites(
 
   assertCompleteImport(result, candidates.length);
 
-  printWarnings(result.warnings);
+  const targets = parseTargetEntries(getConfiguredTargetEntries(config));
+  printWarnings([
+    ...result.warnings,
+    ...scopedRuleWarning(result.scopedRules, services.cwd, targets),
+  ]);
 
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
