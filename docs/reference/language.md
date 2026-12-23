@@ -1161,6 +1161,11 @@ Define specialized AI agents for target platforms with native agent support:
 | `isolation`           | string   | No       | Isolation mode: `worktree` (Claude, grok only)                                       |
 | `targets`             | object   | No       | Per-target field overrides, e.g. `targets: { claude: { tools: [...] } }`             |
 
+`tools` and `disallowedTools` may also be one string or text block, with names
+separated by commas or line breaks. A line may start with `- `. A value that
+names no tool, such as `""`, a number or an unbound `{{name}}`, is an error
+(PS033), because a target would leave every tool open.
+
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /
 `excludeAgents`.

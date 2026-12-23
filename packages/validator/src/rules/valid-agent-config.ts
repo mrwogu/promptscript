@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { isKnownTarget, type Value } from '@promptscript/core';
+import { isKnownTarget, splitToolList, textField, type Value } from '@promptscript/core';
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
@@ -16,6 +16,50 @@ const VALID_REASONING_EFFORT = new Set(['low', 'medium', 'high']);
 /** Valid sandboxMode values (fixture-confirmed from Codex agent TOML). */
 const VALID_SANDBOX_MODE = new Set(['read-only', 'workspace-write', 'danger-full-access']);
 
+/** Agent fields that hold tool names. */
+const TOOL_FIELDS = ['tools', 'disallowedTools'] as const;
+
+/** A parameter that nothing bound, as `textField` prints it. */
+const UNBOUND = /^\{\{[^{}]*\}\}$/;
+
+function isName(name: string | undefined): boolean {
+  return name !== undefined && name !== '' && !UNBOUND.test(name);
+}
+
+/** A list may be empty. A string has to name at least one tool. */
+function namesTools(value: Value): boolean {
+  if (Array.isArray(value)) return value.every((item) => isName(textField(item)));
+  const names = splitToolList(textField(value) ?? '');
+  return names.length > 0 && names.every(isName);
+}
+
+/**
+ * A tool list that names nothing is dropped, which leaves every tool open, so it
+ * is reported. Target overrides are checked too.
+ */
+function reportToolLists(
+  agentName: string,
+  agent: Record<string, Value>,
+  report: (message: string) => void
+): void {
+  const overrides = agent['targets'];
+  const scopes: Array<[string, Value]> = [['', agent]];
+  if (overrides !== undefined && isPlainObject(overrides)) {
+    for (const [target, fields] of Object.entries(overrides)) {
+      scopes.push([`targets.${target}.`, fields]);
+    }
+  }
+  for (const [prefix, fields] of scopes) {
+    if (!isPlainObject(fields)) continue;
+    for (const field of TOOL_FIELDS) {
+      const value = fields[field];
+      if (value !== undefined && !namesTools(value)) {
+        report(`Agent "${agentName}": ${prefix}${field} must name its tools`);
+      }
+    }
+  }
+}
+
 /**
  * PS033: Valid agent configuration fields.
  *
@@ -24,6 +68,7 @@ const VALID_SANDBOX_MODE = new Set(['read-only', 'workspace-write', 'danger-full
  * - `reasoningEffort` values against the fixture-confirmed enum
  * - `sandboxMode` values against Codex fixture-confirmed values
  * - `nicknameCandidates` as a non-empty unique string array
+ * - `tools` and `disallowedTools` that name their tools
  * - `targets` as an object of per-target field objects with known target names
  * - Rejects `modelReasoningEffort` (duplicate of `reasoningEffort`)
  * - Rejects `developerInstructions` (use `content` instead)
@@ -47,15 +92,16 @@ export const validAgentConfig: ValidationRule = {
       // Validate reasoningEffort
       const reasoningEffort = agent['reasoningEffort'];
       if (reasoningEffort !== undefined) {
-        if (typeof reasoningEffort !== 'string') {
+        const text = textField(reasoningEffort);
+        if (text === undefined) {
           ctx.report({
             message: `Agent "${agentName}": reasoningEffort must be a string`,
             location: agentsBlock.loc,
             severity: 'error',
           });
-        } else if (!VALID_REASONING_EFFORT.has(reasoningEffort)) {
+        } else if (!VALID_REASONING_EFFORT.has(text)) {
           ctx.report({
-            message: `Agent "${agentName}": invalid reasoningEffort "${reasoningEffort}"`,
+            message: `Agent "${agentName}": invalid reasoningEffort "${text}"`,
             location: agentsBlock.loc,
             suggestion: `Valid values: ${[...VALID_REASONING_EFFORT].join(', ')}`,
             severity: 'error',
@@ -66,15 +112,16 @@ export const validAgentConfig: ValidationRule = {
       // Validate sandboxMode
       const sandboxMode = agent['sandboxMode'];
       if (sandboxMode !== undefined) {
-        if (typeof sandboxMode !== 'string') {
+        const text = textField(sandboxMode);
+        if (text === undefined) {
           ctx.report({
             message: `Agent "${agentName}": sandboxMode must be a string`,
             location: agentsBlock.loc,
             severity: 'error',
           });
-        } else if (!VALID_SANDBOX_MODE.has(sandboxMode)) {
+        } else if (!VALID_SANDBOX_MODE.has(text)) {
           ctx.report({
-            message: `Agent "${agentName}": invalid sandboxMode "${sandboxMode}"`,
+            message: `Agent "${agentName}": invalid sandboxMode "${text}"`,
             location: agentsBlock.loc,
             suggestion: `Valid values: ${[...VALID_SANDBOX_MODE].join(', ')}`,
             severity: 'error',
@@ -99,8 +146,9 @@ export const validAgentConfig: ValidationRule = {
           });
         } else {
           const seen = new Set<string>();
-          for (const candidate of nicknameCandidates) {
-            if (typeof candidate !== 'string') {
+          for (const item of nicknameCandidates) {
+            const candidate = textField(item);
+            if (candidate === undefined || UNBOUND.test(candidate)) {
               ctx.report({
                 message: `Agent "${agentName}": nicknameCandidates must contain only strings`,
                 location: agentsBlock.loc,
@@ -119,6 +167,15 @@ export const validAgentConfig: ValidationRule = {
           }
         }
       }
+
+      reportToolLists(agentName, agent, (message) =>
+        ctx.report({
+          message,
+          location: agentsBlock.loc,
+          suggestion: 'Write a list such as ["Read", "Grep"], or leave the field out.',
+          severity: 'error',
+        })
+      );
 
       // Reject forbidden fields
       if (agent['modelReasoningEffort'] !== undefined) {

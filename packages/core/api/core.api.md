@@ -4755,6 +4755,9 @@ export interface TextEntry extends CanonicalNode {
     readonly type: 'TextEntry';
 }
 
+// @internal
+export function textField(value: Value | undefined): string | undefined;
+
 // @public
 export interface TextValueNode extends CanonicalNode {
     // (undocumented)

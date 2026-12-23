@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
+
+afterEach(removeTempProjects);
+
+async function compile(field: string): Promise<{ errors: string[]; agent: string }> {
+  const root = createTempProject({
+    '.promptscript/project.prs': `@meta { id: "a" syntax: "1.2.0" }
+@agents {
+  helper: {
+    description: "d"
+    content: "c"
+    ${field}
+  }
+}
+`,
+  });
+  const compiler = createProjectCompiler(root, [{ name: 'codex', config: { version: 'full' } }]);
+  const result = await compiler.compile(`${root}/.promptscript/project.prs`);
+  return {
+    errors: result.errors.map(({ message }) => message),
+    agent: result.outputs.get('.codex/agents/helper.toml')?.content ?? '',
+  };
+}
+
+const textBlock = (value: string): string => `"""\n      ${value}\n    """`;
+
+describe('agent values written as a text block', () => {
+  it.each([
+    ['sandboxMode', 'read-only', 'sandbox_mode = "read-only"'],
+    ['reasoningEffort', 'high', 'model_reasoning_effort = "high"'],
+  ])('compiles %s', async (field, value, line) => {
+    const { errors, agent } = await compile(`${field}: ${textBlock(value)}`);
+
+    expect(errors).toEqual([]);
+    expect(agent).toContain(line);
+  });
+
+  it('compiles nickname candidates', async () => {
+    const { errors, agent } = await compile(`nicknameCandidates: [${textBlock('Ann')}]`);
+
+    expect(errors).toEqual([]);
+    expect(agent).toContain('nickname_candidates = ["Ann"]');
+  });
+
+  it.each(['"wrong"', textBlock('wrong'), '{{mode}}'])(
+    'does not compile the sandboxMode %s',
+    async (value) => {
+      const { errors } = await compile(`sandboxMode: ${value}`);
+
+      expect(errors.join()).toContain('sandboxMode');
+    }
+  );
+
+  it('does not compile a tool list without a name', async () => {
+    const { errors } = await compile('tools: ""');
+
+    expect(errors.join()).toContain('tools must name its tools');
+  });
+});
