@@ -1344,7 +1344,9 @@ Verification` there when the section holds a fenced code block. A section ends a
 heading. A section without a code block stays with the rest of the text.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
-and stays as written. A code fence or a list keeps its meaning at any indentation.
+and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+indented code. A fence indented by four columns or more without a closing fence opens no block.
+Cursor prints most text as written.
 
 ```promptscript
 @knowledge {

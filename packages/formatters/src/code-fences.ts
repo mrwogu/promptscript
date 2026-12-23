@@ -23,17 +23,36 @@ export interface TrackedLine {
  * so `~~~` inside a backtick fence is code. A fence in a list item, on the line
  * of the marker or below it, also ends with its item.
  */
-export function createFenceTracker(): (line: string) => FenceLine {
-  const track = createLineTracker();
-  return (line) => track(line).kind;
+export function createFenceTracker(
+  lines?: readonly string[]
+): (line: string, index?: number) => FenceLine {
+  const track = createLineTracker(lines);
+  return (line, index) => track(line, index).kind;
 }
 
-/** As `createFenceTracker`, with the list item of the line. */
-export function createLineTracker(): (line: string) => TrackedLine {
+/** Whether a line below `from` closes the fence which is opened there. */
+function closesLater(lines: readonly string[], from: number, fence: string): boolean {
+  const column = indentWidth(lines[from] ?? '');
+  return lines.some((line, index) => {
+    // The closer of an indented fence is indented as far as the fence
+    if (index <= from || indentWidth(line) < column) return false;
+    const trimmed = line.trim();
+    return trimmed.startsWith(fence) && MARKER.exec(trimmed)?.[1] === trimmed;
+  });
+}
+
+/**
+ * As `createFenceTracker`, with the list item of the line. With all `lines` and
+ * the index of each, a fence indented by four columns or more is one only when
+ * it is closed. Without a closer it would swallow the rest of the text.
+ */
+export function createLineTracker(
+  lines?: readonly string[]
+): (line: string, index?: number) => TrackedLine {
   let fence = '';
   // Content columns of the list items around the line, the innermost last.
   let items: number[] = [];
-  const kindOf = (line: string): FenceLine => {
+  const kindOf = (line: string, position: number | undefined): FenceLine => {
     const trimmed = line.trim();
     if (trimmed) {
       const column = indentWidth(line);
@@ -58,21 +77,26 @@ export function createLineTracker(): (line: string) => TrackedLine {
     const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
+    const isIndented = indentWidth(line) >= (items.at(-1) ?? 0) + 4;
+    if (isIndented && lines && position !== undefined && !closesLater(lines, position, marker)) {
+      return 'text';
+    }
     fence = marker;
     return 'open';
   };
-  return (line) => {
-    const kind = kindOf(line);
+  return (line, index) => {
+    const kind = kindOf(line, index);
     return { kind, content: items.at(-1) };
   };
 }
 
-/** Whether a line starts a fenced code block. */
-function opensFence(line: string): boolean {
+/** The marker of the fenced code block which a line starts. */
+export function fenceMarker(line: string): string | undefined {
   const trimmed = line.trim();
   const marker = MARKER.exec(trimmed)?.[1];
   // A backtick run with more backticks on the line is an inline code span.
-  return !!marker && !(marker.startsWith('`') && trimmed.includes('`', marker.length));
+  const isSpan = marker?.startsWith('`') && trimmed.includes('`', marker.length);
+  return isSpan ? undefined : marker;
 }
 
 /** Width of a text in columns. A tab goes to the next tab stop of four. */
@@ -134,8 +158,10 @@ export interface TextLine {
  * common is removed, and a nested item that is so deep that Markdown does not
  * read it as an item moves back below its parent.
  */
-export function createIndentCleaner(): (line: string) => TextLine {
-  const track = createFenceTracker();
+export function createIndentCleaner(
+  lines?: readonly string[]
+): (line: string, index?: number) => TextLine {
+  const track = createFenceTracker(lines);
   let items: ListItem[] = [];
   let afterBlank = false;
   let fenceExcess = 0;
@@ -145,8 +171,15 @@ export function createIndentCleaner(): (line: string) => TextLine {
   let previousBlank = false;
   let inIndentedCode = false;
 
-  const isIndentedCode = (line: string): boolean => {
-    if (fenced || margin === undefined || !line.trim() || opensFence(line)) return false;
+  // A fence is never indented code, unless it has no closer
+  const startsFence = (line: string, index: number | undefined): boolean => {
+    const marker = fenceMarker(line);
+    if (!marker) return false;
+    return !lines || index === undefined || closesLater(lines, index, marker);
+  };
+
+  const isIndentedCode = (line: string, index: number | undefined): boolean => {
+    if (fenced || margin === undefined || !line.trim() || startsFence(line, index)) return false;
     // A list behind a blank line stays a list, it only goes on in code
     if (!inIndentedCode && (!previousBlank || isListLine(line))) return false;
     const indent = indentWidth(line);
@@ -175,8 +208,8 @@ export function createIndentCleaner(): (line: string) => TextLine {
     return Math.min(indent, items.at(-1)?.excess ?? indent);
   };
 
-  return (line) => {
-    const isCode = isIndentedCode(line);
+  return (line, index) => {
+    const isCode = isIndentedCode(line, index);
     previousBlank = !line.trim();
     if (isCode) {
       inIndentedCode = true;
@@ -185,7 +218,7 @@ export function createIndentCleaner(): (line: string) => TextLine {
       const text = removeCodeColumns(line, margin ?? 0).trimEnd();
       return { kind: 'code', text, inList: false, indented: true };
     }
-    const kind = track(line);
+    const kind = track(line, index);
     fenced = kind === 'open' || kind === 'code';
     if (kind === 'code' || kind === 'close') {
       // Only a paragraph goes on without a blank line, a code block does not.
@@ -198,7 +231,9 @@ export function createIndentCleaner(): (line: string) => TextLine {
       inIndentedCode = false;
       margin = indentWidth(line);
     }
-    const excess = isBlank ? 0 : excessOf(line, kind);
+    // A fence without a closer keeps its indentation, moved to the margin it would open
+    const isLoneFence = kind === 'text' && fenceMarker(line) !== undefined;
+    const excess = isBlank || isLoneFence ? 0 : excessOf(line, kind);
     if (kind === 'open') fenceExcess = excess;
     afterBlank = isBlank;
     return { kind, text: removeColumns(line, excess).trimEnd(), inList: items.length > 0 };
@@ -210,12 +245,13 @@ export function createIndentCleaner(): (line: string) => TextLine {
  * indentation and blank lines, and a list keeps its nesting.
  */
 export function trimOutsideCodeFences(text: string): string {
-  const clean = createIndentCleaner();
+  const sourceLines = text.split('\n');
+  const clean = createIndentCleaner(sourceLines);
   const result: string[] = [];
   let pendingBlanks = 0;
   let afterCode = false;
-  for (const source of text.split('\n')) {
-    const line = clean(source);
+  for (const [index, source] of sourceLines.entries()) {
+    const line = clean(source, index);
     if (line.kind === 'text' && !line.text) {
       if (result.length > 0) pendingBlanks++;
       continue;

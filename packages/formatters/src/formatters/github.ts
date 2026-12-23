@@ -1,5 +1,4 @@
 import type { GithubVersion, Program, Value } from '@promptscript/core';
-import { trimBlankLines } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -1201,11 +1200,12 @@ export class GitHubFormatter extends BaseFormatter {
       );
     }
 
-    const content = trimBlankLines(archMatch.replace('## Architecture', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      this.stripAllIndent(content)
+      content
     );
   }
 
@@ -1311,10 +1311,11 @@ export class GitHubFormatter extends BaseFormatter {
     const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'commands', 'commands'),
-      this.stripAllIndent(commandsMatch)
+      this.sectionBody(commandsMatch, '## Development Commands', (part) =>
+        this.stripAllIndent(part)
+      )
     );
   }
 
@@ -1405,10 +1406,12 @@ export class GitHubFormatter extends BaseFormatter {
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(postMatch, '## Post-Work Verification', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'post-work', 'post-work-verification'),
-      `${intro}\n${this.stripAllIndent(postMatch)}`
+      this.introduce(intro, content)
     );
   }
 

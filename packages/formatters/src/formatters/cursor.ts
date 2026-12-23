@@ -1,4 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
+import { trimBlankLines } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -918,10 +919,11 @@ ${fullText}`;
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
     if (!archMatch) return null;
 
-    const content = archMatch.replace('## Architecture', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
-    return `## ${title}\n\n${normalizedContent.trim()}`;
+    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+      this.normalizeMarkdownForPrettier(part)
+    );
+    return `## ${title}\n\n${content}`;
   }
 
   private contextSection(ast: Program): string | null {
@@ -1106,7 +1108,7 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Development Commands');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${match}`;
+    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${trimBlankLines(match.replace('## Development Commands', ''))}`;
   }
 
   private postWork(ast: Program): string | null {
@@ -1117,7 +1119,7 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${match}`;
+    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${trimBlankLines(match.replace('## Post-Work Verification', ''))}`;
   }
 
   private documentation(ast: Program): string | null {

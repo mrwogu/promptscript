@@ -1,5 +1,4 @@
 import type { Block, Program, Value } from '@promptscript/core';
-import { trimBlankLines } from './code-fences.js';
 import { BaseFormatter } from './base-formatter.js';
 import type { ConventionRenderer } from './convention-renderer.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
@@ -747,12 +746,12 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       );
     }
 
-    const content = archMatch.replace('## Architecture', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'architecture', renderer),
-        trimBlankLines(normalizedContent)
+        this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
@@ -877,8 +876,11 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       const text = this.extractText(knowledge.content);
       const match = this.knowledgeSection(text, '## Development Commands');
       if (match) {
-        const normalizedDevCmds = this.normalizeMarkdownForPrettier(match);
-        contentParts.push(trimBlankLines(normalizedDevCmds));
+        contentParts.push(
+          this.sectionBody(match, '## Development Commands', (part) =>
+            this.normalizeMarkdownForPrettier(part)
+          )
+        );
       }
     }
 
@@ -903,11 +905,12 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     const text = this.extractText(knowledge.content);
     const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
-    const normalizedContent = this.normalizeMarkdownForPrettier(match);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'postWork', renderer),
-        trimBlankLines(normalizedContent)
+        this.sectionBody(match, '## Post-Work Verification', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }

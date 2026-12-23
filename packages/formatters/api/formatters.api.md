@@ -220,6 +220,7 @@ export abstract class BaseFormatter implements Formatter {
     getSkillFileName(): string | null;
     protected gitFieldItems(git: Record<string, Value>): string[];
     protected humanizeLabel(value: string): string;
+    protected introduce(intro: string, content: string): string;
     protected isSafeAgentName(name: string): boolean;
     protected isSafeName(name: string): boolean;
     protected isSafeSkillName(name: string): boolean;
@@ -261,6 +262,7 @@ export abstract class BaseFormatter implements Formatter {
         content: string;
         executable?: boolean;
     }> | undefined, targetDir: string): FormatterOutput[];
+    protected sectionBody(section: string, header: string, format: (text: string) => string): string;
     protected shiftContextHeadings(text: string): string;
     protected shiftHeadingsToMinLevel(text: string, targetLevel: number): string;
     protected shortcutSummary(value: Value, fallback?: string): string;
@@ -2173,6 +2175,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:537:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:538:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```

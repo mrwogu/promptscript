@@ -1,5 +1,4 @@
 import type { Program, Value } from '@promptscript/core';
-import { trimBlankLines } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -709,11 +708,12 @@ ${this.stripAllIndent(content)}`;
       // Look for architecture section in text content
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
       if (archMatch) {
-        const content = trimBlankLines(archMatch.replace('## Architecture', ''));
-        // Apply stripAllIndent to normalize content for Prettier compatibility
+        const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.stripAllIndent(part)
+        );
         return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
-${this.stripAllIndent(content)}`;
+${content}`;
       }
 
       // Also try explicit architecture property
@@ -902,10 +902,9 @@ ${this.markdownList(items)}`;
     const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}
 
-${this.stripAllIndent(commandsMatch)}`;
+${this.sectionBody(commandsMatch, '## Development Commands', (part) => this.stripAllIndent(part))}`;
   }
 
   /**
@@ -921,11 +920,12 @@ ${this.stripAllIndent(commandsMatch)}`;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(postMatch, '## Post-Work Verification', (part) =>
+      this.stripAllIndent(part)
+    );
     return `## ${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}
 
-${intro}
-${this.stripAllIndent(postMatch)}`;
+${this.introduce(intro, content)}`;
   }
 
   /**

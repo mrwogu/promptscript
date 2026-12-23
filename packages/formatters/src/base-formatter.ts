@@ -20,6 +20,7 @@ import {
 import { applyAgentTargeting } from './agent-targeting.js';
 import {
   createFenceTracker,
+  fenceMarker,
   type FenceLine,
   createLineTracker,
   indentOf,
@@ -806,9 +807,12 @@ export abstract class BaseFormatter implements Formatter {
    * its own. A header or a fence inside a code block is code.
    */
   protected extractSectionWithCodeBlock(text: string, header: string): string | null {
-    const track = createLineTracker();
-    const lines = text.split('\n').map((line) => ({ line, ...track(line) }));
-    const first = lines.findIndex((entry) => entry.kind === 'text' && entry.line.includes(header));
+    const sourceLines = text.split('\n');
+    const track = createLineTracker(sourceLines);
+    const lines = sourceLines.map((line, index) => ({ line, ...track(line, index) }));
+    const first = lines.findIndex(
+      (entry) => entry.kind === 'text' && this.isSectionHeader(entry.line, header)
+    );
     if (first === -1) return null;
     const open = lines.findIndex(
       (entry, index) => index > first && entry.kind === 'open' && entry.line.includes('```')
@@ -821,9 +825,14 @@ export abstract class BaseFormatter implements Formatter {
     const offsetOf = (end: number): number =>
       lines.slice(0, end).reduce((length, entry) => length + entry.line.length + 1, 0);
     return text.substring(
-      offsetOf(first) + (lines[first]?.line.indexOf(header) ?? 0),
+      offsetOf(first),
       offsetOf(last) + (lines[last]?.line.trimEnd().length ?? 0)
     );
+  }
+
+  /** A `### ` header or a header in a sentence is not the one of a section. */
+  private isSectionHeader(line: string, header: string): boolean {
+    return line.trimStart().startsWith(header);
   }
 
   /** The last line of the list which holds the line at `from`. */
@@ -861,17 +870,17 @@ export abstract class BaseFormatter implements Formatter {
     text: string,
     header: string
   ): { start: number; end: number; hasBlock: boolean; isEmpty: boolean } | undefined {
-    const track = createFenceTracker();
+    const lines = text.split('\n');
+    const track = createFenceTracker(lines);
     let start: number | undefined;
     let hasBlock = false;
     let isEmpty = true;
     let offset = 0;
 
-    for (const line of text.split('\n')) {
-      const kind = track(line);
+    for (const [index, line] of lines.entries()) {
+      const kind = track(line, index);
       if (start === undefined) {
-        const column = kind === 'text' ? line.indexOf(header) : -1;
-        if (column !== -1) start = offset + column;
+        if (kind === 'text' && this.isSectionHeader(line, header)) start = offset;
       } else if (kind === 'text' && line.startsWith('## ')) {
         break;
       } else {
@@ -886,13 +895,26 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * The text below `header` in @knowledge, which is rendered on its own when it
+   * The section of `header` in @knowledge, which is rendered on its own when it
    * holds a code block. Otherwise it is null and the other text keeps it.
    */
   protected knowledgeSection(text: string, header: string): string | null {
     const found = this.findKnowledgeSection(text, header);
     if (!found?.hasBlock) return null;
-    return trimBlankLines(text.substring(found.start + header.length, found.end));
+    return text.substring(found.start, found.end).trimEnd();
+  }
+
+  /**
+   * Format a section and drop its header. The header stays in while it is
+   * formatted, so indented code right below it has a margin to be measured from.
+   */
+  protected sectionBody(section: string, header: string, format: (text: string) => string): string {
+    return trimBlankLines(format(section).replace(header, ''));
+  }
+
+  /** Indented code needs a blank line below the text which introduces it. */
+  protected introduce(intro: string, content: string): string {
+    return `${intro}${content.startsWith('    ') ? '\n\n' : '\n'}${content}`;
   }
 
   /**
@@ -901,9 +923,9 @@ export abstract class BaseFormatter implements Formatter {
    */
   private commonIndent(lines: string[]): number {
     let minIndent = Infinity;
-    const track = createFenceTracker();
-    for (const line of lines) {
-      if (track(line) === 'code' || line.trim().length === 0) continue;
+    const track = createFenceTracker(lines);
+    for (const [index, line] of lines.entries()) {
+      if (track(line, index) === 'code' || line.trim().length === 0) continue;
       minIndent = Math.min(minIndent, indentOf(line));
     }
     return minIndent === Infinity ? 0 : minIndent;
@@ -943,13 +965,16 @@ export abstract class BaseFormatter implements Formatter {
 
     // Process lines
     const result: string[] = [];
-    const track = createFenceTracker();
+    const track = createFenceTracker(lines);
     let tableLines: string[] = [];
     // True while the current block belongs to a list (items, continuation
     // lines, nested content). No blank lines go in there, so tight lists
     // stay tight.
     let inList = false;
     let fenceIndent = 0;
+    // A list indented by four columns or more would be code, so it moves to the margin
+    let listIndent = 0;
+    const outdent = (text: string): string => text.slice(Math.min(indentOf(text), listIndent));
 
     const flushTable = (): void => {
       if (tableLines.length === 0) return;
@@ -967,19 +992,21 @@ export abstract class BaseFormatter implements Formatter {
       if (indented.has(index)) {
         flushTable();
         inList = false;
+        listIndent = 0;
         result.push(unindentedLine);
         continue;
       }
 
       // Fenced code, markers included, is only unindented
-      const kind = track(line);
+      const kind = track(line, index);
       if (kind !== 'text') {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
           ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
+          if (!inList) listIndent = 0;
         }
-        result.push(unindentedLine.slice(Math.min(indentOf(unindentedLine), fenceIndent)));
+        result.push(outdent(unindentedLine.slice(Math.min(indentOf(unindentedLine), fenceIndent))));
         continue;
       }
 
@@ -994,14 +1021,13 @@ export abstract class BaseFormatter implements Formatter {
 
       // Detect table rows (lines starting with |)
       if (unindentedLine.trimStart().startsWith('|') && unindentedLine.trimEnd().endsWith('|')) {
-        tableLines.push(unindentedLine);
+        tableLines.push(outdent(unindentedLine));
         continue;
       }
       flushTable();
 
       const trimmedStart = unindentedLine.trimStart();
       const isListItem = /^[-*+]\s/.test(trimmedStart) || /^\d+[.)]\s/.test(trimmedStart);
-      const isIndented = unindentedLine.length > trimmedStart.length;
       const prevIsBlank = !prevLine?.trim();
 
       if (!trimmedStart) {
@@ -1011,8 +1037,10 @@ export abstract class BaseFormatter implements Formatter {
 
       // A heading, or a paragraph at column 0 after a blank line, ends the list
       const isHeading = /^#{1,6}(\s|$)/.test(trimmedStart);
-      if (!isIndented && (isHeading || (!isListItem && prevIsBlank))) {
+      const isBelowList = indentOf(unindentedLine) < Math.max(listIndent, 1);
+      if (isBelowList && (isHeading || (!isListItem && prevIsBlank))) {
         inList = false;
+        listIndent = 0;
       }
 
       // Add a blank line before a list that follows a paragraph. Inside a
@@ -1021,9 +1049,13 @@ export abstract class BaseFormatter implements Formatter {
       if (isListItem && !inList && prevLine && !prevIsBlank && !isHeader) {
         result.push('');
       }
+      if (isListItem && !inList && indentOf(unindentedLine) >= 4) {
+        listIndent = indentOf(unindentedLine);
+      }
       if (isListItem) inList = true;
 
-      result.push(unindentedLine);
+      // A fence without a closer would open a block at the margin
+      result.push(fenceMarker(unindentedLine) ? unindentedLine : outdent(unindentedLine));
     }
 
     // Handle table at end of content
@@ -1053,10 +1085,11 @@ export abstract class BaseFormatter implements Formatter {
 
   /** The indexes of the lines of indented code, below the margin of the text. */
   private indentedCodeLines(lines: string[], minIndent: number): Set<number> {
-    const clean = createIndentCleaner();
+    const sourceLines = lines.map((line) => line.trimEnd().slice(minIndent));
+    const clean = createIndentCleaner(sourceLines);
     const found = new Set<number>();
-    lines.forEach((line, index) => {
-      if (clean(line.trimEnd().slice(minIndent)).indented) found.add(index);
+    sourceLines.forEach((line, index) => {
+      if (clean(line, index).indented) found.add(index);
     });
     return found;
   }
@@ -1093,13 +1126,13 @@ export abstract class BaseFormatter implements Formatter {
     }
     const result: string[] = [];
     const indented = new Set<number>();
-    const clean = createIndentCleaner();
+    const clean = createIndentCleaner(sourceLines);
     let wasInList = false;
 
     // Indented text outside a list loses its indentation, so it is not code. The text is
     // escaped after that, and only indented code is left as code.
-    for (const source of sourceLines) {
-      const { kind, text, inList, ...line } = clean(source);
+    for (const [index, source] of sourceLines.entries()) {
+      const { kind, text, inList, ...line } = clean(source, index);
       // A list after text and a code block outside a list need a blank line
       const startsList = kind !== 'code' && !wasInList && isListLine(text);
       const startsCode = kind === 'open' && !inList;
@@ -1188,7 +1221,7 @@ export abstract class BaseFormatter implements Formatter {
 
   /**
    * Shift all ATX headings by the same amount so the shallowest heading lands
-   * at targetLevel. Levels clamp to h1-h6 and fenced code blocks are ignored.
+   * at targetLevel. Levels clamp to h1-h6 and code blocks, fenced or indented, are ignored.
    */
   protected shiftHeadingsToMinLevel(text: string, targetLevel: number): string {
     const headingPattern = /^(\s*)(#{1,6}) /;
@@ -1210,10 +1243,13 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   private mapHeadingsOutsideCodeFences(text: string, mapLine: (line: string) => string): string {
-    const track = createFenceTracker();
-    return text
-      .split('\n')
-      .map((line) => (track(line) === 'text' ? mapLine(line) : line))
+    const lines = text.split('\n');
+    const clean = createIndentCleaner(lines);
+    return lines
+      .map((line, index) => {
+        const { kind, indented } = clean(line, index);
+        return kind === 'text' && !indented ? mapLine(line) : line;
+      })
       .join('\n');
   }
 
