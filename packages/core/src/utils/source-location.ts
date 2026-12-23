@@ -1,4 +1,5 @@
 import type { SourceLocation, TextContent, TextPart } from '../types/index.js';
+import { TEXT_PARTS } from '../types/source.js';
 
 /**
  * Whether a value has the fields of a source location.
@@ -45,13 +46,13 @@ export function findPositionKey(value: unknown): string | undefined {
  */
 function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
   if (!isSourceLocation(content.loc)) return [{ text: content.value, loc: fallback }];
-  const { parts, ...loc } = content.loc;
-  return parts ?? [{ text: content.value, loc }];
+  const loc = withoutParts(content.loc);
+  return content.loc[TEXT_PARTS] ?? [{ text: content.value, loc }];
 }
 
 function withoutParts(location: SourceLocation): SourceLocation {
   const copy = { ...location };
-  delete copy.parts;
+  delete copy[TEXT_PARTS];
   return copy;
 }
 
@@ -69,7 +70,7 @@ export function joinedLocation(
 ): SourceLocation {
   if (!isSourceLocation(own)) return own;
   const loc = withoutParts(own);
-  return { ...loc, parts: [...textParts(first, loc), ...textParts(second, loc)] };
+  return { ...loc, [TEXT_PARTS]: [...textParts(first, loc), ...textParts(second, loc)] };
 }
 
 /**
@@ -81,7 +82,7 @@ export function joinedLocation(
 export function heldLocation(own: SourceLocation, holder: TextContent): SourceLocation {
   if (!isSourceLocation(own)) return own;
   const loc = withoutParts(own);
-  return { ...loc, parts: [...textParts(holder, loc)] };
+  return { ...loc, [TEXT_PARTS]: [...textParts(holder, loc)] };
 }
 
 /**

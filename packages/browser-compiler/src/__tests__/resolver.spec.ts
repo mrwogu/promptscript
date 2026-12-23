@@ -10,6 +10,7 @@ import {
 } from '@promptscript/core';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
+import { TEXT_PARTS } from '@promptscript/core';
 
 describe('BrowserResolver', () => {
   describe('resolve', () => {
@@ -3010,7 +3011,7 @@ plain
           value: 'Base\n\nExtension',
           loc: {
             ...loc,
-            parts: [
+            [TEXT_PARTS]: [
               { text: 'Base', loc },
               { text: 'Extension', loc },
             ],

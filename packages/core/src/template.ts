@@ -14,6 +14,8 @@ import type {
   TemplateExpression,
   SourceLocation,
 } from './types/index.js';
+import { TEXT_PARTS } from './types/source.js';
+import type { TextPart } from './types/source.js';
 import {
   MissingParamError,
   UnknownParamError,
@@ -239,15 +241,23 @@ export function interpolateText(text: string, ctx: TemplateContext): string {
   });
 }
 
+/** Fill a part, and note when its lines no longer match the file. */
+function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
+  const text = interpolateText(part.text, ctx);
+  const reshaped = text.split('\n').length !== part.text.split('\n').length;
+  return { ...part, text, ...(reshaped && { reshaped }) };
+}
+
 /**
  * Interpolate a text and the text of its parts, which findings are placed by.
  */
 function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextContent {
   const result = { ...text, value: interpolateText(text.value, ctx) };
-  if (isSourceLocation(text.loc) && text.loc.parts) {
+  const parts = isSourceLocation(text.loc) ? text.loc[TEXT_PARTS] : undefined;
+  if (parts) {
     result.loc = {
       ...text.loc,
-      parts: text.loc.parts.map((part) => ({ ...part, text: interpolateText(part.text, ctx) })),
+      [TEXT_PARTS]: parts.map((part) => interpolatePart(part, ctx)),
     };
   }
   return result;

@@ -315,5 +315,9 @@ export function deepClone<T>(value: T): T {
       result[key] = deepClone(val);
     }
   }
+  // Symbol keys hold what outputs must not print, such as the parts of a text.
+  for (const key of Object.getOwnPropertySymbols(value)) {
+    Object.assign(result, { [key]: deepClone((value as Record<symbol, unknown>)[key]) });
+  }
   return result as T;
 }

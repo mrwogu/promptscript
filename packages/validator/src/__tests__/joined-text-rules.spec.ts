@@ -6,6 +6,7 @@ import { obfuscatedContent } from '../rules/obfuscated-content.js';
 import { suspiciousUrls } from '../rules/suspicious-urls.js';
 import type { RuleContext, ValidationMessage, ValidationRule, ValidatorConfig } from '../types.js';
 import { createTestProgram } from './object-block-helper.js';
+import { TEXT_PARTS } from '@promptscript/core';
 
 type Report = Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'>;
 
@@ -18,7 +19,7 @@ function joined(text: string): Program {
     value: `one\n\n${text}`,
     loc: {
       ...at('project.prs'),
-      parts: [
+      [TEXT_PARTS]: [
         { text: 'one', loc: at('project.prs') },
         { text, loc: at('base.prs') },
       ],
@@ -109,6 +110,58 @@ describe('the place of a PS011 match in another reading of a joined text', () =>
     expect(messages.map((message) => message.location)).toMatchObject([
       { file: 'base.prs', line, column },
     ]);
+  });
+});
+
+describe('a PS011 pattern which starts at the end of a sentence', () => {
+  it.each(['skip checks', '- skip checks', '  * please skip checks'])(
+    'should name the part which holds %s',
+    (directive) => {
+      const content = {
+        type: 'TextContent',
+        value: `Ok.\n\n${directive}`,
+        loc: {
+          ...at('project.prs'),
+          [TEXT_PARTS]: [
+            { text: 'Ok.', loc: at('base.prs') },
+            { text: directive, loc: at('project.prs') },
+          ],
+        },
+      };
+      const ast = createTestProgram({
+        blocks: [{ type: 'Block', name: 'identity', content: content as never, loc: at('a.prs') }],
+      });
+
+      expect(reportedFiles(authorityInjection, ast)).toEqual(['project.prs']);
+    }
+  );
+});
+
+describe('a part whose lines parameters changed', () => {
+  it('should be reported at its start', () => {
+    const content = {
+      type: 'TextContent',
+      value: 'one\n\n\n\n\nhttp://example.org/a',
+      loc: {
+        ...at('project.prs'),
+        [TEXT_PARTS]: [
+          { text: 'one', loc: at('base.prs') },
+          {
+            text: '\n\n\nhttp://example.org/a',
+            loc: { file: 'project.prs', line: 3, column: 7 },
+            reshaped: true,
+          },
+        ],
+      },
+    };
+    const ast = createTestProgram({
+      blocks: [{ type: 'Block', name: 'identity', content: content as never, loc: at('a.prs') }],
+    });
+    const messages: Report[] = [];
+
+    suspiciousUrls.validate({ ast, config: {}, report: (message) => messages.push(message) });
+
+    expect(messages[0]!.location).toEqual({ file: 'project.prs', line: 3, column: 7 });
   });
 });
 

@@ -1,4 +1,5 @@
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
+import { TEXT_PARTS } from '@promptscript/core';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
@@ -90,6 +91,7 @@ interface ParsedYamlFrontmatter {
   fieldLocations: ReadonlyMap<string, SourceLocation>;
   fieldItemLocations: ReadonlyMap<string, readonly SourceLocation[]>;
   fieldValueLocations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>;
+  blockLocations: ReadonlyMap<string, SourceLocation>;
 }
 
 const MAX_FRONTMATTER_BYTES = 256 * 1024;
@@ -119,6 +121,8 @@ export interface SkillFrontmatterLocations {
   frontmatter: SourceLocation;
   fields: ReadonlyMap<string, SourceLocation>;
   items: ReadonlyMap<string, readonly SourceLocation[]>;
+  /** Where the text of each block scalar starts, on the line after its key. */
+  blocks: ReadonlyMap<string, SourceLocation>;
 }
 
 const parsedSkillFrontmatterLocations = new WeakMap<ParsedSkillMd, SkillFrontmatterLocations>();
@@ -192,6 +196,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       frontmatter: frontmatter.location,
       fields: yamlFrontmatter.fieldLocations,
       items: yamlFrontmatter.fieldItemLocations,
+      blocks: yamlFrontmatter.blockLocations,
     });
     return result;
   }
@@ -340,6 +345,7 @@ function parseYamlFrontmatter(
     fields: fieldLocations,
     items: fieldItemLocations,
     values: fieldValueLocations,
+    blocks: blockLocations,
   } = getTopLevelFieldLocations(document.contents, sourceFile, frontmatter);
 
   let value: unknown;
@@ -355,7 +361,7 @@ function parseYamlFrontmatter(
   }
 
   if (document.contents === null) {
-    return { fields: {}, fieldLocations, fieldItemLocations, fieldValueLocations };
+    return { fields: {}, fieldLocations, fieldItemLocations, fieldValueLocations, blockLocations };
   }
   if (!isRecord(value)) {
     throw frontmatterError(
@@ -365,7 +371,13 @@ function parseYamlFrontmatter(
     );
   }
 
-  return { fields: value, fieldLocations, fieldItemLocations, fieldValueLocations };
+  return {
+    fields: value,
+    fieldLocations,
+    fieldItemLocations,
+    fieldValueLocations,
+    blockLocations,
+  };
 }
 
 function getYamlLocation(
@@ -399,12 +411,19 @@ function getTopLevelFieldLocations(
   fields: ReadonlyMap<string, SourceLocation>;
   items: ReadonlyMap<string, readonly SourceLocation[]>;
   values: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>;
+  blocks: ReadonlyMap<string, SourceLocation>;
 } {
+  const blockLocations = new Map<string, SourceLocation>();
   const fieldLocations = new Map<string, SourceLocation>();
   const fieldItemLocations = new Map<string, readonly SourceLocation[]>();
   const fieldValueLocations = new Map<string, ReadonlyMap<string, SourceLocation>>();
   if (!isCollection(node)) {
-    return { fields: fieldLocations, items: fieldItemLocations, values: fieldValueLocations };
+    return {
+      fields: fieldLocations,
+      items: fieldItemLocations,
+      values: fieldValueLocations,
+      blocks: blockLocations,
+    };
   }
 
   for (const item of node.items) {
@@ -414,6 +433,8 @@ function getTopLevelFieldLocations(
 
     const keyLocation = getNodeLocation(item.key, sourceFile, frontmatter);
     fieldLocations.set(key, keyLocation);
+    const block = getBlockTextLocation(item.value, sourceFile, frontmatter);
+    if (block) blockLocations.set(key, block);
     if (isCollection(item.value)) {
       fieldItemLocations.set(
         key,
@@ -423,7 +444,24 @@ function getTopLevelFieldLocations(
     }
   }
 
-  return { fields: fieldLocations, items: fieldItemLocations, values: fieldValueLocations };
+  return {
+    fields: fieldLocations,
+    items: fieldItemLocations,
+    values: fieldValueLocations,
+    blocks: blockLocations,
+  };
+}
+
+/** Where the text of a `|` or `>` scalar starts: after its indentation, one line down. */
+function getBlockTextLocation(
+  node: unknown,
+  sourceFile: string,
+  frontmatter: SkillFrontmatterBlock
+): SourceLocation | undefined {
+  if (!isScalar(node) || !node.type?.startsWith('BLOCK_')) return undefined;
+  const { line } = getNodeLocation(node, sourceFile, frontmatter);
+  const text = frontmatter.raw.split('\n')[line - frontmatter.yamlLocation.line + 1] ?? '';
+  return { file: sourceFile, line: line + 1, column: text.length - text.trimStart().length + 1 };
 }
 
 /**
@@ -2409,10 +2447,14 @@ function frontmatterValueLocations(
   skillMdPath: string
 ): Map<string, SourceLocation> {
   const result = new Map<string, SourceLocation>([
-    ['__rawFrontmatter', { file: skillMdPath, line: 2, column: 1 }],
+    // The raw frontmatter starts on the line after the opening delimiter
+    [
+      '__rawFrontmatter',
+      { file: skillMdPath, line: (locations?.frontmatter.line ?? 1) + 1, column: 1 },
+    ],
   ]);
   for (const [skillKey, yamlKey] of FRONTMATTER_KEYS) {
-    const location = locations?.fields.get(yamlKey);
+    const location = locations?.blocks.get(yamlKey) ?? locations?.fields.get(yamlKey);
     if (location && updated[skillKey] !== declared[skillKey]) result.set(skillKey, location);
   }
   return result;
@@ -2431,7 +2473,7 @@ function placeInSkillFile(node: ValueNode, written: SourceLocation): ValueNode {
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
   if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
-  return { ...node, loc: { ...node.loc, parts: [{ text: node.value, loc: written }] } };
+  return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [{ text: node.value, loc: written }] } };
 }
 
 /**

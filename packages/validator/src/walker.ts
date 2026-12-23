@@ -14,6 +14,7 @@ import type {
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
+import { TEXT_PARTS } from '@promptscript/core';
 import {
   blockBodyToContent,
   findTextPart,
@@ -410,7 +411,10 @@ export function offsetLocation(
   text: string,
   charIndex: number
 ): SourceLocation {
-  const found = baseLoc.parts && findTextPart(baseLoc.parts, text, charIndex);
+  const parts = baseLoc[TEXT_PARTS];
+  const found = parts && findTextPart(parts, text, charIndex);
+  // A part whose lines changed since it was written can only name its start
+  if (found?.part.reshaped) return found.part.loc;
   if (found) return offsetLocation(found.part.loc, found.part.text, found.index);
 
   let line = baseLoc.line;
@@ -440,7 +444,7 @@ export function offsetLocation(
  * @internal
  */
 export function partLocation(loc: SourceLocation, text: string, charIndex: number): SourceLocation {
-  return loc.parts ? offsetLocation(loc, text, charIndex) : loc;
+  return loc[TEXT_PARTS] ? offsetLocation(loc, text, charIndex) : loc;
 }
 
 /**

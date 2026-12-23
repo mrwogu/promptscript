@@ -692,6 +692,7 @@ export interface SkillFrontmatterBlock {
 
 // @internal
 export interface SkillFrontmatterLocations {
+    blocks: ReadonlyMap<string, SourceLocation>;
     // (undocumented)
     fields: ReadonlyMap<string, SourceLocation>;
     // (undocumented)

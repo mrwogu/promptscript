@@ -10,6 +10,7 @@ import {
 } from '../canonical-ast.js';
 import type { ObjectValueNode, ValueNode } from '../types/index.js';
 import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
+import { TEXT_PARTS } from '../types/source.js';
 
 const at = (file: string, line = 1): SourceLocation => ({ file, line, column: 1 });
 
@@ -70,13 +71,13 @@ describe('the parts of a joined text', () => {
       loc: joinedLocation(at('b.prs'), first, second),
     };
 
-    const { parts } = joinedLocation(at('c.prs'), joined, third);
+    const parts = joinedLocation(at('c.prs'), joined, third)[TEXT_PARTS];
 
     expect(parts?.map((part) => part.loc.file)).toEqual(['a.prs', 'b.prs', 'c.prs']);
   });
 
   it('should find the part and the index in it without the outer white space', () => {
-    const { parts } = joinedLocation(at('b.prs'), first, second);
+    const parts = joinedLocation(at('b.prs'), first, second)[TEXT_PARTS];
 
     expect(findTextPart(parts!, 'one\n\ntwo', 0)).toMatchObject({ index: 2 });
     expect(findTextPart(parts!, 'one\n\ntwo', 5)).toMatchObject({
@@ -87,7 +88,7 @@ describe('the parts of a joined text', () => {
   });
 
   it('should skip an empty part and a part which is not in the value', () => {
-    const { parts } = joinedLocation(at('b.prs'), textOf(' ', 'a.prs'), second);
+    const parts = joinedLocation(at('b.prs'), textOf(' ', 'a.prs'), second)[TEXT_PARTS];
 
     expect(findTextPart([...parts!, { text: 'gone', loc: at('d.prs') }], 'two', 1)).toMatchObject({
       index: 1,
@@ -120,7 +121,7 @@ describe('text nodes which the author wrote', () => {
   it('should not read parts which came with the text', () => {
     const joined = appendText(written({ parts: [{ text: 'x', loc: 'y' }] }), more);
 
-    expect(joined.loc.parts).toEqual([
+    expect(joined.loc[TEXT_PARTS]).toEqual([
       { text: 'mine', loc: at('b.prs') },
       { text: 'more', loc: at('b.prs') },
     ]);
@@ -137,7 +138,7 @@ describe('a text which already holds the incoming one', () => {
 
     expect((merged as TextContent).loc).toEqual({
       ...at('project.prs'),
-      parts: [{ text: 'one\ntwo', loc: at('base.prs') }],
+      [TEXT_PARTS]: [{ text: 'one\ntwo', loc: at('base.prs') }],
     });
   });
 });
@@ -189,7 +190,7 @@ describe('the parts of a text with template variables', () => {
     const content: BlockContent = {
       type: 'TextContent',
       value: '{{a}} x',
-      loc: { ...at('a.prs'), parts: [{ text: '{{a}} x', loc: at('b.prs') }] },
+      loc: { ...at('a.prs'), [TEXT_PARTS]: [{ text: '{{a}} x', loc: at('b.prs') }] },
     };
 
     const filled = interpolateContent(content, {
@@ -197,8 +198,15 @@ describe('the parts of a text with template variables', () => {
       sourceFile: 'a.prs',
     });
 
-    expect((filled as TextContent).loc.parts).toEqual([{ text: 'A x', loc: at('b.prs') }]);
+    expect((filled as TextContent).loc[TEXT_PARTS]).toEqual([{ text: 'A x', loc: at('b.prs') }]);
   });
+});
+
+const field = (name: string, value: ValueNode) => ({
+  type: 'ObjectFieldNode' as const,
+  name,
+  value,
+  loc: value.loc,
 });
 
 describe('the values of a SKILL.md after a block-form @extend skills', () => {
@@ -210,13 +218,7 @@ describe('the values of a SKILL.md after a block-form @extend skills', () => {
   const fromSkillFile = (text: string): ValueNode => ({
     type: 'ScalarValueNode',
     value: text,
-    loc: { ...declared, parts: [{ text, loc: written }] },
-  });
-  const field = (name: string, value: ValueNode) => ({
-    type: 'ObjectFieldNode' as const,
-    name,
-    value,
-    loc: value.loc,
+    loc: { ...declared, [TEXT_PARTS]: [{ text, loc: written }] },
   });
   const skill: ValueNode = {
     type: 'ObjectValueNode',
@@ -255,7 +257,10 @@ describe('the values of a SKILL.md after a block-form @extend skills', () => {
   it('should move to the statement and keep the place in the file', () => {
     const [license, metadata, tools] = fieldsOf(0);
 
-    expect(license!.value.loc).toEqual({ ...statement, parts: [{ text: 'L', loc: written }] });
+    expect(license!.value.loc).toEqual({
+      ...statement,
+      [TEXT_PARTS]: [{ text: 'L', loc: written }],
+    });
     expect(license!.loc).toEqual(license!.value.loc);
     expect((metadata!.value as ObjectValueNode).fields[0]!.value.loc.file).toBe('project.prs');
     expect(tools!.value).toMatchObject({
@@ -274,5 +279,60 @@ describe('the values of a SKILL.md after a block-form @extend skills', () => {
 
   it('should leave a skill which is not extended', () => {
     expect(fieldsOf(1)[0]!.value.loc.file).toBe('lib.prs');
+  });
+});
+
+describe('a part whose lines parameters change', () => {
+  it.each([
+    ['many lines', 'a\n\nb', true],
+    ['one line', 'c', undefined],
+  ])('should be marked when a value has %s', (_form, value, reshaped) => {
+    const content: TextContent = {
+      type: 'TextContent',
+      value: '{{p}} x',
+      loc: { ...at('a.prs'), [TEXT_PARTS]: [{ text: '{{p}} x', loc: at('b.prs', 3) }] },
+    };
+
+    const filled = interpolateContent(content, {
+      params: new Map([['p', value]]),
+      sourceFile: 'a.prs',
+    }) as TextContent;
+
+    expect(filled.loc[TEXT_PARTS]![0]!.reshaped).toBe(reshaped);
+  });
+});
+
+describe('a skill value which holds inputs of two origins', () => {
+  const statement = at('project.prs', 9);
+  const written = at('/skills/a/SKILL.md', 4);
+  const native: ValueNode = {
+    type: 'ScalarValueNode',
+    value: 'N',
+    loc: { ...at('lib.prs', 2), [TEXT_PARTS]: [{ text: 'N', loc: written }] },
+  };
+  const own = createValueNode('P', at('mid.prs', 5));
+  const inputs: ValueNode = {
+    type: 'ObjectValueNode',
+    loc: at('lib.prs', 2),
+    fields: [field('native', native), field('own', own)],
+  };
+  const skill: ValueNode = {
+    type: 'ObjectValueNode',
+    loc: statement,
+    fields: [field('inputs', inputs)],
+  };
+
+  it('should move only what the SKILL.md holds', () => {
+    const body = createBlockBody(
+      [{ type: 'FieldEntry', name: 'a', value: skill, loc: statement }],
+      statement
+    );
+
+    const moved = moveSkillFileValues(body, new Set(['a']));
+
+    const entry = moved.entries[0] as { value: ObjectValueNode };
+    const result = entry.value.fields[0]!.value as ObjectValueNode;
+    expect(result.loc.file).toBe('lib.prs');
+    expect(result.fields.map((f) => f.value.loc.file)).toEqual(['project.prs', 'mid.prs']);
   });
 });

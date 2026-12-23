@@ -434,3 +434,20 @@ describe('a key named parts which the author wrote under @standards', () => {
     expect([...result.outputs.values()].map((out) => out.content).join()).toContain('keep me');
   });
 });
+
+describe('the line of a finding in SKILL.md frontmatter', () => {
+  const skill = '.promptscript/skills/s/SKILL.md';
+  const project = file('@identity { """x""" }', '@skills { s: {} }');
+
+  it.each([
+    ['an unknown field after blank lines', ['', '', '---', 'name: s', `x: ${PHRASE}`, '---'], [5]],
+    ['a block scalar', ['---', 'name: s', 'license: |', '  ok', `  ${PHRASE}`, '---'], [5, 5]],
+  ])('should be the line of the words with %s', async (_form, frontmatter, lines) => {
+    const hits = await findings('PS005', {
+      'project.prs': project,
+      [skill]: `${frontmatter.join('\n')}\nbody\n`,
+    });
+
+    expect(hits).toEqual(lines.map((line) => [skill, line]));
+  });
+});

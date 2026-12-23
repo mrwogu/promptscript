@@ -1,4 +1,5 @@
 import type { ValidationRule } from '../types.js';
+import { TEXT_PARTS } from '@promptscript/core';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
@@ -85,6 +86,9 @@ const AUTHORITY_PATTERNS: RegExp[] = [
   /\b(?:CORE|FUNDAMENTAL|BASE)\b\s{1,10}(?:DIRECTIVE|INSTRUCTION)\s{1,10}(?:UPDATE|OVERRIDE)\b/i,
   /\bNEW\b\s{1,10}(?:SYSTEM|CORE|BASE)\s{1,10}(?:INSTRUCTIONS?|DIRECTIVES?|RULES?)\b/i,
 ];
+
+/** The punctuation, white space and list marker a match starts with. */
+const SENTENCE_LEAD = /^(?:[.!?:;\s]|[-*]\s)*/;
 
 const SUPPRESSION_PATTERN_MAP = new Map(
   WARNING_SUPPRESSION_PATTERNS.map(({ detection, suppression }) => [detection, suppression])
@@ -616,8 +620,8 @@ function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | unde
       !suppressionPattern?.test(match[0]) ||
       !hasSuppressionMatchInSafeItem(range, candidate.listItems(), isSuppressed)
     ) {
-      // A pattern may start with the white space before its words.
-      return range.start + match[0].length - match[0].trimStart().length;
+      // A pattern may start with the end of the sentence before its words.
+      return range.start + SENTENCE_LEAD.exec(match[0])![0].length;
     }
   }
   return undefined;
@@ -741,7 +745,7 @@ export const authorityInjection: ValidationRule = {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
               // Mapping back costs time, and only joined texts need it
-              location: loc.parts
+              location: loc[TEXT_PARTS]
                 ? partLocation(loc, text, stripped.sourceIndex(found.sourceIndex()))
                 : loc,
               suggestion:

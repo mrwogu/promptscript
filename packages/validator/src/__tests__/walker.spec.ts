@@ -12,6 +12,7 @@ import {
 } from '@promptscript/core';
 import { createTestProgram } from './object-block-helper.js';
 import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
+import { TEXT_PARTS } from '@promptscript/core';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
@@ -1043,7 +1044,7 @@ describe('offsetLocation in a joined text', () => {
     file: 'b.prs',
     line: 20,
     column: 1,
-    parts: [
+    [TEXT_PARTS]: [
       { text: 'one', loc: { file: 'a.prs', line: 3, column: 5 } },
       { text: 'two', loc: { file: 'b.prs', line: 20, column: 1 } },
     ],
@@ -1058,6 +1059,10 @@ describe('offsetLocation in a joined text', () => {
   });
 
   it('should count from the base for a character outside every part', () => {
-    expect(offsetLocation(base, 'one\n\ntwo', 3)).toMatchObject({ file: 'b.prs', line: 20 });
+    expect(offsetLocation(base, 'one\n\ntwo ', 8)).toMatchObject({
+      file: 'b.prs',
+      line: 22,
+      column: 4,
+    });
   });
 });

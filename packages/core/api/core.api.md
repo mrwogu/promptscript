@@ -4452,11 +4452,11 @@ export interface SourceAttribution {
 
 // @public
 export interface SourceLocation {
+    [TEXT_PARTS]?: readonly TextPart[];
     column: number;
     file: string;
     line: number;
     offset?: number;
-    parts?: readonly TextPart[];
 }
 
 // @public
@@ -4757,6 +4757,9 @@ export interface TemplateValueNode extends CanonicalNode {
 }
 
 // @public
+export const TEXT_PARTS: unique symbol;
+
+// @public
 export interface TextContent extends BaseNode {
     // (undocumented)
     readonly type: 'TextContent';
@@ -4775,6 +4778,7 @@ export interface TextEntry extends CanonicalNode {
 export interface TextPart {
     // (undocumented)
     readonly loc: SourceLocation;
+    readonly reshaped?: boolean;
     // (undocumented)
     readonly text: string;
 }

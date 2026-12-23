@@ -42,6 +42,7 @@ import type {
   Value,
   ValueNode,
 } from './types/index.js';
+import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
@@ -585,7 +586,7 @@ function holdsSkillFileText(node: ValueNode): boolean {
     return node.elements.some((element) => holdsSkillFileText(element.value));
   }
   return (
-    node.loc.parts?.some(
+    node.loc[TEXT_PARTS]?.some(
       (part) => part.loc.file !== node.loc.file && /(?:^|[/\\])SKILL\.md$/.test(part.loc.file)
     ) ?? false
   );
@@ -594,12 +595,21 @@ function holdsSkillFileText(node: ValueNode): boolean {
 /** Move such a value to the statement which now holds it. */
 function moveToHolder(node: ValueNode, holder: SourceLocation): ValueNode {
   const move = <T extends { value: ValueNode; loc: SourceLocation }>(item: T): T => {
+    // What a .prs file wrote keeps its position
+    if (!holdsSkillFileText(item.value)) return item;
     const value = moveToHolder(item.value, holder);
     return { ...item, value, loc: value.loc };
   };
-  const loc = { ...deepClone(holder), ...(node.loc.parts && { parts: node.loc.parts }) };
-  if (node.type === 'ObjectValueNode') return { ...node, loc, fields: node.fields.map(move) };
-  if (node.type === 'ArrayValueNode') return { ...node, loc, elements: node.elements.map(move) };
+  const parts = node.loc[TEXT_PARTS];
+  const loc = { ...deepClone(holder), ...(parts && { [TEXT_PARTS]: parts }) };
+  if (node.type === 'ObjectValueNode') {
+    const moved = node.fields.every((field) => holdsSkillFileText(field.value));
+    return { ...node, loc: moved ? loc : node.loc, fields: node.fields.map(move) };
+  }
+  if (node.type === 'ArrayValueNode') {
+    const moved = node.elements.every((element) => holdsSkillFileText(element.value));
+    return { ...node, loc: moved ? loc : node.loc, elements: node.elements.map(move) };
+  }
   return { ...node, loc };
 }
 

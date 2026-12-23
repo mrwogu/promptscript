@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TEXT_PARTS } from '@promptscript/core';
 import type { BlockContent, SourceLocation, Value } from '@promptscript/core';
 import {
   StandardsExtractor,
@@ -958,7 +959,8 @@ describe('StandardsExtractor', () => {
 });
 
 describe('StandardsExtractor and the parts of a position', () => {
-  const loc = { file: 'a.prs', line: 1, column: 1, parts: [{ text: 'twice' }] };
+  const at = { file: 'a.prs', line: 1, column: 1 };
+  const loc = { ...at, [TEXT_PARTS]: [{ text: 'twice', loc: at }] };
   const items = (value: unknown): string[] =>
     new StandardsExtractor()
       .extract({
@@ -968,16 +970,14 @@ describe('StandardsExtractor and the parts of a position', () => {
       } as never)
       .codeStandards.get('a')!.items;
 
-  it('should leave them out of the position of a text node', () => {
+  it('should not print them with the position of a text node', () => {
     const node = { type: 'TextContent', value: 'one', loc };
 
     expect(items(node)).toContain('loc: file: a.prs, line: 1, column: 1');
+    expect(items(node).join()).not.toContain('twice');
   });
 
-  it.each([
-    ['another object', { pos: loc }, 'parts: text: twice'],
-    ['a text node with a written loc', { type: 'TextContent', loc: { parts: 'x' } }, 'parts: x'],
-  ])('should keep the key named parts of %s', (_name, value, kept) => {
-    expect(items(value).join()).toContain(kept);
+  it('should keep a key named parts which an author wrote', () => {
+    expect(items({ pos: { ...at, parts: 'mine' } }).join()).toContain('parts: mine');
   });
 });
