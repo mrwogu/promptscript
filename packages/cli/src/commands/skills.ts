@@ -36,6 +36,7 @@ import {
   hashContent,
   createGitRegistry,
   repositoryKey,
+  findLockedDependency,
   type LockConflictHandler,
   type SkillValidationIssue,
   redactRepoUrl,
@@ -170,19 +171,17 @@ function findSkillOwnerEntry(
   lockfile: Lockfile,
   repoUrl: string
 ): [string, LockfileDependency] | undefined {
-  return Object.entries(lockfile.dependencies).find(
-    ([key, dependency]) =>
-      dependency.skills !== undefined && repositoryKey(key) === repositoryKey(repoUrl)
+  const owners = Object.entries(lockfile.dependencies).filter(
+    ([, dependency]) => dependency.skills !== undefined
   );
+  return findLockedDependency(Object.fromEntries(owners), repoUrl);
 }
 
 function findRepoEntry(
   lockfile: Lockfile,
   repoUrl: string
 ): [string, LockfileDependency] | undefined {
-  return Object.entries(lockfile.dependencies).find(
-    ([key]) => repositoryKey(key) === repositoryKey(repoUrl)
-  );
+  return findLockedDependency(lockfile.dependencies, repoUrl);
 }
 
 async function collectProjectRemoteImports(entryFile?: string): Promise<RemoteImport[]> {

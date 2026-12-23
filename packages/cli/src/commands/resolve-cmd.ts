@@ -21,7 +21,7 @@ import {
   verifyGitRepositoryCheckout,
   redactRepoUrl,
   redactUrl,
-  repositoryKey,
+  findLockedDependency,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -60,16 +60,7 @@ function findLockEntry(
   repoUrl: string,
   path: string
 ): [string, LockfileDependency] | undefined {
-  const normalizedRepoUrl = repositoryKey(repoUrl);
-  const entries = Object.entries(lockfile?.dependencies ?? {});
-  const repositoryEntry = entries.find(([key]) => repositoryKey(key) === normalizedRepoUrl);
-  return (
-    repositoryEntry ??
-    entries.find(([key, dependency]) => {
-      const normalizedKey = repositoryKey(key);
-      return dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${path}`;
-    })
-  );
+  return findLockedDependency(lockfile?.dependencies ?? {}, repoUrl, { path });
 }
 
 function parseImportReference(importPath: string): PathReference {

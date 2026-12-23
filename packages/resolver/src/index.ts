@@ -82,6 +82,8 @@ export {
   hasLockfileCredentials,
   sameRepositoryUrls,
   repositoryKey,
+  findLockedDependency,
+  type LockLookupOptions,
   type LockConflictHandler,
 } from './lock-credentials.js';
 

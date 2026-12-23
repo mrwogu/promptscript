@@ -1,7 +1,12 @@
 import { homedir } from 'node:os';
 import { resolve, join } from 'node:path';
 import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
-import { RegistryCache, Resolver, redactRepoUrl, repositoryKey } from '@promptscript/resolver';
+import {
+  RegistryCache,
+  Resolver,
+  redactRepoUrl,
+  findLockedDependency,
+} from '@promptscript/resolver';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import type { RemoteImport } from './lock-scanner.js';
 import { collectRegistryReferences, type RegistryReferenceRoot } from './lock-reference-scanner.js';
@@ -56,9 +61,7 @@ export async function generateLockfileReferences(
   }
   if (registry.repositoryUrl && registry.repositoryPath) {
     const repositoryUrl = registry.repositoryUrl;
-    const dependency = Object.entries(lockfile.dependencies).find(
-      ([repoUrl]) => repositoryKey(repoUrl) === repositoryKey(repositoryUrl)
-    );
+    const dependency = findLockedDependency(lockfile.dependencies, repositoryUrl);
     if (!dependency) {
       throw new Error(
         `Cannot lock references for unpinned repository: ${redactRepoUrl(repositoryUrl)}`
@@ -71,13 +74,8 @@ export async function generateLockfileReferences(
     });
   }
   for (const remoteImport of imports) {
-    const normalizedRepoUrl = repositoryKey(remoteImport.repoUrl);
-    const dependency = Object.entries(lockfile.dependencies).find(([repoUrl, entry]) => {
-      const normalizedKey = repositoryKey(repoUrl);
-      return (
-        normalizedKey === normalizedRepoUrl ||
-        (entry.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${remoteImport.path}`)
-      );
+    const dependency = findLockedDependency(lockfile.dependencies, remoteImport.repoUrl, {
+      path: remoteImport.path,
     });
     if (!dependency) {
       throw new Error(

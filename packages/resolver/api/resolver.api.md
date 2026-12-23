@@ -13,6 +13,7 @@ import { interpolateContent } from '@promptscript/core';
 import { interpolateText } from '@promptscript/core';
 import { isTemplateExpression } from '@promptscript/core';
 import { Lockfile } from '@promptscript/core';
+import { LockfileDependency } from '@promptscript/core';
 import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
@@ -205,6 +206,9 @@ export function filterSkillsBlock(program: Program, options: SkillFilterOptions)
 
 // @internal
 export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): string | undefined;
+
+// @public
+export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
 
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
@@ -419,6 +423,12 @@ export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | 
 
 // @public
 export type LockConflictHandler = (message: string) => void;
+
+// @public
+export interface LockLookupOptions {
+    gitUrl?: boolean;
+    path?: string;
+}
 
 // @public
 export function lockRepositoryUrl(url: string): string;
