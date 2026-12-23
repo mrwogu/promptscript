@@ -1293,8 +1293,12 @@ While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
 its directory. A file that you add there is not copied to other targets, and
 `prs compile` never deletes it.
 
-In a project with a manifest, a resource file next to a `SKILL.md` is overwritten
-without `--force` only when the manifest lists it unchanged.
+In a project that keeps a manifest (`manifest: true` or `markers: none`), a
+resource file next to a `SKILL.md` is overwritten without `--force` only when the
+manifest lists it unchanged. A manifest left over from earlier settings does not
+count. Without a manifest, an edited resource next to an unchanged `SKILL.md` is
+overwritten. A difference in CRLF line endings does not make a file yours, but a
+stale file with CRLF line endings is kept with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its
