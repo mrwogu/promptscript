@@ -171,7 +171,7 @@ describe('importMultipleFiles with @path references', () => {
     expect(output).toContain('@docs/extra.md');
     expect(output).toContain('Use @AGENTS.md as the source');
     // The list of @standards holds the fenced block as one item.
-    expect(result.files.get('standards.prs')).toContain(JSON.stringify('```\n  @AGENTS.md\n  ```'));
+    expect(result.files.get('standards.prs')).toContain(JSON.stringify('```\n@AGENTS.md\n```'));
     expect(occurrences(output, '@AGENTS.md')).toBe(2);
   });
 
