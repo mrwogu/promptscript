@@ -183,7 +183,11 @@ and the parameter. Give the value in `@skills` or with `@extend`, or add a
 imported or composed `SKILL.md`, including one from a third party, and to a skill
 with its own `content`. To keep that content, remove or rename the `SKILL.md`.
 A composed file gets its values from itself and from the arguments of its
-`@use`. A `{{name}}` in the `params` of a skill takes the value of the
+`@use`.
+
+The frontmatter and the resource files of a `SKILL.md` are copied as they are
+when a parameterized file is bound. In its body, a `{{name}}` which no parameter
+has stays as it is written. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
 
 ## Syntax Versions

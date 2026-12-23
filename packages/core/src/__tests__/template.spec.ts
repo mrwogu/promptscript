@@ -1240,3 +1240,38 @@ describe('valueToText', () => {
     expect(() => valueToText({ n: typeName })).toThrow('A type name cannot be inserted');
   });
 });
+
+describe('interpolateContent of a skill read from a SKILL.md', () => {
+  const loc = { file: '/project/skills/a/SKILL.md', line: 5, column: 1 };
+  const ctx = { params: new Map<string, Value>([['lang', 'py']]), sourceFile: 'b.prs' };
+  const skillWith = (file: string): ObjectContent => ({
+    type: 'ObjectContent',
+    properties: {
+      a: {
+        content: { type: 'TextContent', value: '{{lang}} {{other}}', loc: { ...loc, file } },
+        __rawFrontmatter: 'description: {{other}}',
+        resources: [{ relativePath: 'n.md', content: '{{other}}' }],
+      },
+    },
+    loc,
+  });
+
+  it('should fill its body and leave the copies of files alone', () => {
+    expect(interpolateContent(skillWith(loc.file), ctx)).toMatchObject({
+      properties: {
+        a: {
+          content: { value: 'py {{other}}' },
+          __rawFrontmatter: 'description: {{other}}',
+          resources: [{ content: '{{other}}' }],
+        },
+      },
+    });
+  });
+
+  it('should refuse an unknown name in a body written in a .prs file', () => {
+    const content = skillWith('/project/b.prs');
+    delete (content.properties['a'] as Record<string, Value>)['__rawFrontmatter'];
+
+    expect(() => interpolateContent(content, ctx)).toThrow('{{other}}');
+  });
+});

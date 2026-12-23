@@ -239,12 +239,18 @@ export const TEMPLATE_VARIABLE_PATTERN = /\{\{([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\
  * @throws UndefinedVariableError if a variable is used but not defined
  */
 export function interpolateText(text: string, ctx: TemplateContext): string {
+  return replaceVariables(text, ctx, false);
+}
+
+/** `keepUnknown` leaves a name without a value as it is written. */
+function replaceVariables(text: string, ctx: TemplateContext, keepUnknown: boolean): string {
   // Dotted names such as the runtime slot {{input.name}} are never compile time
   // variables, so they pass through untouched.
   return text.replace(TEMPLATE_VARIABLE_PATTERN, (match, varName: string) => {
     if (varName.includes('.')) return match;
     const value = ctx.params.get(varName);
     if (value === undefined) {
+      if (keepUnknown) return match;
       throw new UndefinedVariableError(varName, ctx.sourceFile);
     }
     return valueToText(value);
@@ -296,14 +302,43 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 
   // Plain object - interpolate all values
   if (typeof value === 'object') {
-    const result: Record<string, Value> = {};
-    for (const [key, val] of Object.entries(value as Record<string, Value>)) {
-      result[key] = interpolateValue(val, ctx);
-    }
-    return result;
+    return interpolateObject(value as Record<string, Value>, ctx);
   }
 
   return value;
+}
+
+/**
+ * Interpolate the values of a plain object. The text a skill took from its
+ * SKILL.md keeps a `{{name}}` which no parameter has, and the copies of files
+ * stay as they are.
+ */
+function interpolateObject(
+  object: Record<string, Value>,
+  ctx: TemplateContext
+): Record<string, Value> {
+  const body = skillFileBody(object);
+  const fromFile = body !== undefined || '__rawFrontmatter' in object;
+  const result: Record<string, Value> = {};
+  for (const [key, value] of Object.entries(object)) {
+    if (fromFile && (key === '__rawFrontmatter' || key === 'resources')) {
+      result[key] = value;
+    } else if (key === 'content' && body) {
+      result[key] = { ...body, value: replaceVariables(body.value, ctx, true) };
+    } else {
+      result[key] = interpolateValue(value, ctx);
+    }
+  }
+  return result;
+}
+
+/** The body of a skill, when it was read from a SKILL.md. */
+function skillFileBody(object: Record<string, Value>): TextContent | undefined {
+  const content = object['content'];
+  if (typeof content !== 'object' || content === null || !('loc' in content)) return undefined;
+  const text = content as unknown as TextContent;
+  if (text.type !== 'TextContent') return undefined;
+  return /(?:^|[/\\])SKILL\.md$/.test(text.loc.file) ? text : undefined;
 }
 
 /**
