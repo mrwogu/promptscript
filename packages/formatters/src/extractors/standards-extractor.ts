@@ -1,3 +1,4 @@
+import { isSourceLocation } from '@promptscript/core';
 import type { BlockContent, Program, Value } from '@promptscript/core';
 import type {
   ConfigStandards,
@@ -330,7 +331,11 @@ export class StandardsExtractor {
     }
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {
-      const entries = Object.entries(value as Record<string, Value>);
+      // A text node printed field by field has its position. The parts of a
+      // joined text would print the text a second time.
+      const entries = Object.entries(value as Record<string, Value>).filter(
+        ([key]) => key !== 'parts' || !isSourceLocation(value)
+      );
       if (entries.length > 0) {
         return entries.map(([k, v]) => `${k}: ${this.valueToString(v)}`).join(', ');
       }

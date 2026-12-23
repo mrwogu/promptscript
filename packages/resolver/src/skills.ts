@@ -2241,11 +2241,6 @@ export async function resolveNativeSkills(
           updatedSkill['allowedTools'] = parsed.allowedTools as unknown as Value;
         }
 
-        nativeLocations.set(
-          skillName,
-          frontmatterValueLocations(skillObj, updatedSkill, frontmatterLocations, skillMdPath)
-        );
-
         if (parsed.rawFrontmatter !== undefined) {
           updatedSkill['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
             parsed.rawFrontmatter,
@@ -2261,6 +2256,11 @@ export async function resolveNativeSkills(
         if (parsed.license !== undefined && !skillObj['license']) {
           updatedSkill['license'] = parsed.license;
         }
+
+        nativeLocations.set(
+          skillName,
+          frontmatterValueLocations(skillObj, updatedSkill, frontmatterLocations, skillMdPath)
+        );
 
         // Discover resource files alongside SKILL.md
         const skillDir = dirname(skillMdPath);
