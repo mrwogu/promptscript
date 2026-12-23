@@ -26,8 +26,9 @@ function isMetaWithFieldLocs(value: unknown): value is { fieldLocs: unknown } {
  * @returns A string that is equal for programs with the same meaning
  */
 export function programKey(program: unknown): string {
-  return JSON.stringify(program, (key, value: unknown) => {
-    if (key === 'syntaxFeatures' && Array.isArray(value)) {
+  return JSON.stringify(program, function (this: unknown, key, value: unknown) {
+    // Only the list of the program itself, a @meta field may have the same name.
+    if (this === program && key === 'syntaxFeatures' && Array.isArray(value)) {
       const names = value
         .map((usage: { feature?: unknown }) => usage.feature)
         .filter((name) => name !== SYNTAX_FEATURES.LONG_TEXT_FENCE);

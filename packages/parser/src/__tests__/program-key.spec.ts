@@ -39,6 +39,13 @@ describe('programKey', () => {
     expect(using('a')).not.toBe(using('a', 'b'));
   });
 
+  it('keeps a @meta field named syntaxFeatures as it is', () => {
+    const using = (value: string): string => keyOf(`@meta { syntaxFeatures: ${value} }\n`);
+
+    expect(using('[null]')).not.toBe(using('[]'));
+    expect(using('["a", "a"]')).not.toBe(using('["a"]'));
+  });
+
   it('keeps a field named like a position when it holds no position', () => {
     expect(programKey({ location: 'Krakow' })).not.toBe(programKey({ location: 'Paris' }));
     expect(programKey({ loc: { line: 1 } })).toBe(programKey({ loc: { line: 2 } }));
