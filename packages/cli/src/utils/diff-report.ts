@@ -188,12 +188,12 @@ function contentHash(content: string): string {
   return `sha256-${createHash('sha256').update(canonicalContent(content), 'utf8').digest('hex')}`;
 }
 
-/** The hash of a removed file, and its content when asked. Empty when it cannot be read. */
+/** The hash of a removed file, and its content when asked. None when it was not read. */
 function removedContent(
-  content: string,
+  content: string | undefined,
   includeContent: boolean
 ): { contentHash?: string; content?: string } {
-  if (!content) return {};
+  if (content === undefined) return {};
   return {
     contentHash: contentHash(content),
     ...(includeContent ? { content: canonicalContent(content) } : {}),
@@ -569,13 +569,9 @@ export async function buildCompilationDiff(
       omittedDirectories: options.omittedDirectories,
     });
     for (const removedPath of cleanup.removed) {
-      let existingContent = '';
-      try {
-        existingContent = await readFile(removedPath, 'utf8');
-      } catch {
-        // A file can disappear between the read-only cleanup scan and report.
-      }
-      const marker = parseMarkerMetadata(existingContent);
+      // A file can disappear between the read-only cleanup scan and report.
+      const existingContent = await readFile(removedPath, 'utf8').catch(() => undefined);
+      const marker = parseMarkerMetadata(existingContent ?? '');
       const owner = findManagedOutputOwner(
         removedPath,
         options.outputs,
@@ -628,7 +624,7 @@ export async function buildCompilationDiff(
   for (const stale of options.staleFiles ?? []) {
     const path = reportPath(outputRoot, stale);
     if (changes.some((change) => change.path === path)) continue;
-    const content = await readFile(resolve(outputRoot, stale), 'utf8').catch(() => '');
+    const content = await readFile(resolve(outputRoot, stale), 'utf8').catch(() => undefined);
     changes.push({
       target: 'unknown',
       path,

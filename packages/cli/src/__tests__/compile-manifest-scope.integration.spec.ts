@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
@@ -64,32 +65,64 @@ describe('a resource-only compile', () => {
   });
 });
 
+const RESOURCE = '.claude/skills/alpha/references/r.md';
+
+/** Make the compiled resource an empty file that the manifest lists as its own. */
+async function emptyResource(): Promise<void> {
+  const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+    files: Record<string, { sha256: string }>;
+  };
+  const entry = manifest.files[RESOURCE];
+  if (entry) entry.sha256 = createHash('sha256').update('').digest('hex');
+  await write(GENERATED_MANIFEST_FILE, JSON.stringify(manifest));
+  await write(RESOURCE, '');
+}
+
+async function diffChanges(): Promise<Record<string, unknown>[]> {
+  const chunks: string[] = [];
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    chunks.push(String(chunk));
+    return true;
+  });
+  vi.mocked(console.log).mockImplementation((...parts) => {
+    chunks.push(parts.join(' '));
+  });
+  await diffCommand({ format: 'json', includeContent: true });
+  return (JSON.parse(chunks.join('')) as { changes: Record<string, unknown>[] }).changes;
+}
+
 describe('a removal in the diff report', () => {
-  it('has the hash and the content of the stale file', async () => {
+  it.each([
+    ['a file', false, expect.stringContaining('Reference.')],
+    ['an empty file', true, ''],
+  ])('has the hash and the content of %s', async (_, empty, content: unknown) => {
     await createProject(['claude']);
     await localSkill();
     await compile();
+    if (empty) await emptyResource();
     await rm(LOCAL, { recursive: true });
-    const chunks: string[] = [];
-    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
-      chunks.push(String(chunk));
-      return true;
-    });
-    vi.mocked(console.log).mockImplementation((...parts) => {
-      chunks.push(parts.join(' '));
-    });
 
-    await diffCommand({ format: 'json', includeContent: true });
-
-    const report = JSON.parse(chunks.join('')) as { changes: Record<string, unknown>[] };
-    expect(report.changes).toContainEqual(
+    expect(await diffChanges()).toContainEqual(
       expect.objectContaining({
-        path: '.claude/skills/alpha/references/r.md',
+        path: RESOURCE,
         kind: 'removed',
         contentHash: expect.any(String),
-        content: expect.stringContaining('Reference.'),
+        content,
       })
     );
+  });
+});
+
+describe('a resource-only diff', () => {
+  it('passes over the files that compile does not write', async () => {
+    await createProject(['claude'], '  resources:\n    - skills\n');
+    await localSkill();
+    await compile();
+    expect(existsSync('CLAUDE.md')).toBe(false);
+
+    await diffCommand({ check: true, pager: false });
+
+    expect(process.exitCode).toBeUndefined();
   });
 });
 

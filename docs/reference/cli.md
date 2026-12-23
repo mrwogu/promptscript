@@ -884,15 +884,17 @@ each file as `kind: path`. For `user-owned` files the command also says on stder
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
 `--check`, only the exit code differs.
 
-`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
-time in the header marker is ignored, and skill resource files and the `static` and `none` modes are
-compared byte for byte. So `prs diff --check` also fails for an edited marker and for text that only
-looks like a marker. The command names a file that differs only in such text as `marker differs:
-path` on stderr, also with `--format json`. The common case is a renamed entry file, which changes
-the marker source. Run `prs compile`. A file whose marker was removed is not overwritten: delete it
-or run `prs compile --force`. With the generated files manifest, `prs diff` lists the files that
-`prs compile` would remove, so it lists none when `output.resources` selects a part of the outputs. Unlike `prs compile --check`, `prs diff --check` does not fail when
-only the manifest itself is out of date.
+`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
+the time in the header marker is ignored, and skill resource files and the `static` and `none`
+modes are compared byte for byte. So `prs diff --check` also fails for an edited marker and for
+text that only looks like a marker. The command names a file that differs only in such text as
+`marker differs: path` on stderr, also with `--format json`. The common case is a renamed entry
+file, which changes the marker source. Run `prs compile`. A file whose marker was removed is not
+overwritten: delete it or run `prs compile --force`. With the generated files manifest, `prs
+diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
+selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
+compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
+manifest itself is out of date.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
