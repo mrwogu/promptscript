@@ -1,4 +1,4 @@
-import { ConfidenceLevel, type ScoredSection } from './confidence.js';
+import { ConfidenceLevel, sectionText, type ScoredSection } from './confidence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import type { MergedBlock } from './merger.js';
 import { oneLine } from './one-line.js';
@@ -141,13 +141,8 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
   const grouped = groupByBlock(sections);
 
   for (const [block, blockSections] of grouped) {
-    const rendered =
-      block === 'guards'
-        ? []
-        : renderBlock(
-            block,
-            blockSections.map((s) => s.content)
-          );
+    const contents = blockSections.map(sectionText);
+    const rendered = block === 'guards' ? [] : renderBlock(block, contents);
     if (block !== 'guards' && rendered.length === 0) continue;
 
     lines.push('');
@@ -167,12 +162,7 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
       continue;
     }
 
-    if (
-      replacesQuotes(
-        block,
-        blockSections.map((s) => s.content)
-      )
-    ) {
+    if (replacesQuotes(block, contents)) {
       lines.push(QUOTE_COMMENT);
       options.onReplacedQuotes?.(block);
     }

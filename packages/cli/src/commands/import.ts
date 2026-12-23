@@ -4,8 +4,13 @@ import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
 import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
+import { scopedRuleWarning, scopedRulesOf, type ScopedRule } from '../utils/scoped-rules.js';
 
-export async function importDirectory(dirPath: string, warnings: string[] = []): Promise<string> {
+export async function importDirectory(
+  dirPath: string,
+  warnings: string[] = [],
+  scopedRules: ScopedRule[] = []
+): Promise<string> {
   const allFiles = await readdir(dirPath);
   const instructionFiles = allFiles
     .filter((f) => f.endsWith('.instructions.md'))
@@ -22,6 +27,7 @@ export async function importDirectory(dirPath: string, warnings: string[] = []):
     const result = await importFile(filePath, { format: 'github' });
     sections.push(...result.sections);
     warnings.push(...result.warnings);
+    scopedRules.push(...scopedRulesOf(result.sections, filePath));
   }
 
   return emitPrs(sections, { projectName: 'instructions' });
@@ -47,8 +53,9 @@ async function importDirectoryCommand(
 ): Promise<void> {
   try {
     const warnings: string[] = [];
-    const prsContent = await importDirectory(dirPath, warnings);
-    printWarnings(warnings);
+    const scopedRules: ScopedRule[] = [];
+    const prsContent = await importDirectory(dirPath, warnings, scopedRules);
+    printWarnings([...warnings, ...scopedRuleWarning(scopedRules, process.cwd())]);
     if (options.dryRun) {
       console.log(prsContent);
       return;
@@ -92,7 +99,11 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     ConsoleOutput.info(`Overall confidence: ${pct}%`);
 
     // Show warnings
-    printWarnings([...result.warnings, ...result.emitWarnings]);
+    printWarnings([
+      ...result.warnings,
+      ...result.emitWarnings,
+      ...scopedRuleWarning(scopedRulesOf(result.sections, filepath), process.cwd()),
+    ]);
 
     if (options.dryRun) {
       ConsoleOutput.newline();
