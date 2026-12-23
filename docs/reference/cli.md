@@ -1949,6 +1949,25 @@ prs lock --dry-run
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
 
+**URLs in the lockfile:** `promptscript.lock` and the vendor manifest store repository URLs
+without the user name, password or token before the host, and with `***` for the value of a query
+parameter whose name ends in `token`, `password`, `secret`, `key` or `auth`. Only the SSH user `git`
+stays. A secret anywhere else in a URL is stored as it is. The other commands take the full URL
+from your config.
+
+URLs that differ only in credentials are one repository with one pin, so all of them have to ask
+for versions that fit together. Entries that write one repository another way (SSH, `https`, a
+`.git` suffix) keep their own pins, and each URL uses its own. A URL without an entry uses the
+others when their pins agree, else the command stops.
+
+Earlier versions wrote the URL as it was in the config. `prs` reads such a file and prints a
+warning. When the file has two different pins for URLs that differ only in credentials, the commands stop
+and ask for `prs lock`, which pins it again. When one of the two entries holds skills of
+`prs skills`, `prs skills update` does that. Run `prs lock` (and `prs vendor sync` if you use a
+vendor directory) to clean the files. If a stored value is a password or token, change it, because
+it can be in your Git history. Earlier versions of `prs` cannot find a pin whose URL was cleaned,
+so update `prs` everywhere together.
+
 ---
 
 ### prs update

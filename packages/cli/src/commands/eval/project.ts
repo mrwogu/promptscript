@@ -78,7 +78,7 @@ export async function compileBundles(
     );
   }
   try {
-    const lockfile = await loadProjectLockfile(root);
+    const lockfile = await loadProjectLockfile(root, config);
     const vendorDir = resolve(root, '.promptscript/vendor');
     const found = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
     const registry = { ...found, path: resolveProjectPath(root, found.path) };

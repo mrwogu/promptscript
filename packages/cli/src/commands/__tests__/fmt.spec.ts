@@ -111,6 +111,19 @@ describe('fmtCommand', () => {
     expect(text()).toContain('0 formatted, 1 unchanged, 0 failed');
   });
 
+  it('keeps a byte order mark', () => {
+    const file = join(dir, 'a.prs');
+    writeFileSync(file, `\uFEFF${MESSY}`);
+
+    fmtCommand({ paths: [file] });
+    const once = readFileSync(file, 'utf-8');
+    fmtCommand({ paths: [file] });
+
+    expect(once.startsWith('\uFEFF@meta {\n')).toBe(true);
+    expect(readFileSync(file, 'utf-8')).toBe(once);
+    expect(text()).toContain('0 formatted, 1 unchanged, 0 failed');
+  });
+
   it('is idempotent', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);
