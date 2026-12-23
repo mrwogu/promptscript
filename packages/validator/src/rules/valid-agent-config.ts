@@ -26,39 +26,72 @@ function isName(name: string | undefined): boolean {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
-/** Whether every item of a list, or a string, names a tool. */
-function namesTools(value: Value, mayBeEmpty: boolean): boolean {
-  if (Array.isArray(value)) {
-    return (mayBeEmpty || value.length > 0) && value.every((item) => isName(textField(item)));
-  }
+/** One item of a list names one tool. */
+function isListItem(item: Value): boolean {
+  const name = textField(item);
+  return isName(name) && !(/[\r\n]/.test(name!) && splitToolList(name!).length > 1);
+}
+
+/**
+ * Whether every item of a list, or a string, names a tool. An empty list is
+ * accepted, the formatters report the targets that can not write it.
+ */
+function namesTools(value: Value): boolean {
+  if (Array.isArray(value)) return value.every(isListItem);
   const names = splitToolList(textField(value) ?? '');
   return names.length > 0 && names.every(isName);
 }
 
-/**
- * A tool list that names nothing is left out by most targets, which leaves every
- * tool open, so it is reported. An empty deny list denies nothing, and GitHub
- * Copilot reads an empty `tools` list as no tools.
- */
-function reportToolLists(
-  agentName: string,
-  agent: Record<string, Value>,
-  report: (message: string) => void
-): void {
+/** The agent itself and its target overrides, each with a prefix for messages. */
+function agentScopes(agent: Record<string, Value>): Array<[string, Record<string, Value>]> {
+  const scopes: Array<[string, Record<string, Value>]> = [['', agent]];
   const overrides = agent['targets'];
-  const scopes: Array<[string, Value]> = [['', agent]];
-  if (overrides !== undefined && isPlainObject(overrides)) {
-    for (const [target, fields] of Object.entries(overrides)) {
-      scopes.push([`targets.${target}.`, fields]);
-    }
+  if (overrides === undefined || !isPlainObject(overrides)) return scopes;
+  for (const [target, fields] of Object.entries(overrides)) {
+    if (isPlainObject(fields)) scopes.push([`targets.${target}.`, fields]);
   }
-  for (const [prefix, fields] of scopes) {
-    if (!isPlainObject(fields)) continue;
+  return scopes;
+}
+
+/** Report a field that has to hold one of the valid values. */
+function checkChoice(
+  label: string,
+  value: Value | undefined,
+  valid: ReadonlySet<string>,
+  report: (message: string, suggestion?: string) => void
+): void {
+  if (value === undefined) return;
+  const text = textField(value);
+  if (text === undefined) {
+    report(`${label} must be a string`);
+  } else if (!valid.has(text)) {
+    report(`invalid ${label} "${text}"`, `Valid values: ${[...valid].join(', ')}`);
+  }
+}
+
+/**
+ * Check the fields that an override may also set. A tool list that names nothing
+ * is left out by most targets, which leaves every tool open, so it is reported.
+ */
+function checkScopedFields(
+  agent: Record<string, Value>,
+  report: (message: string, suggestion?: string) => void
+): void {
+  for (const [prefix, fields] of agentScopes(agent)) {
+    checkChoice(
+      `${prefix}reasoningEffort`,
+      fields['reasoningEffort'],
+      VALID_REASONING_EFFORT,
+      report
+    );
+    checkChoice(`${prefix}sandboxMode`, fields['sandboxMode'], VALID_SANDBOX_MODE, report);
     for (const field of TOOL_FIELDS) {
       const value = fields[field];
-      const mayBeEmpty = field === 'disallowedTools' || prefix === 'targets.github.';
-      if (value !== undefined && !namesTools(value, mayBeEmpty)) {
-        report(`Agent "${agentName}": ${prefix}${field} must name its tools`);
+      if (value !== undefined && !namesTools(value)) {
+        report(
+          `${prefix}${field} must name its tools`,
+          'Write a list such as ["Read", "Grep"], or leave the field out.'
+        );
       }
     }
   }
@@ -93,45 +126,14 @@ export const validAgentConfig: ValidationRule = {
 
       const agent = agentValue as Record<string, Value>;
 
-      // Validate reasoningEffort
-      const reasoningEffort = agent['reasoningEffort'];
-      if (reasoningEffort !== undefined) {
-        const text = textField(reasoningEffort);
-        if (text === undefined) {
-          ctx.report({
-            message: `Agent "${agentName}": reasoningEffort must be a string`,
-            location: agentsBlock.loc,
-            severity: 'error',
-          });
-        } else if (!VALID_REASONING_EFFORT.has(text)) {
-          ctx.report({
-            message: `Agent "${agentName}": invalid reasoningEffort "${text}"`,
-            location: agentsBlock.loc,
-            suggestion: `Valid values: ${[...VALID_REASONING_EFFORT].join(', ')}`,
-            severity: 'error',
-          });
-        }
-      }
-
-      // Validate sandboxMode
-      const sandboxMode = agent['sandboxMode'];
-      if (sandboxMode !== undefined) {
-        const text = textField(sandboxMode);
-        if (text === undefined) {
-          ctx.report({
-            message: `Agent "${agentName}": sandboxMode must be a string`,
-            location: agentsBlock.loc,
-            severity: 'error',
-          });
-        } else if (!VALID_SANDBOX_MODE.has(text)) {
-          ctx.report({
-            message: `Agent "${agentName}": invalid sandboxMode "${text}"`,
-            location: agentsBlock.loc,
-            suggestion: `Valid values: ${[...VALID_SANDBOX_MODE].join(', ')}`,
-            severity: 'error',
-          });
-        }
-      }
+      checkScopedFields(agent, (message, suggestion) =>
+        ctx.report({
+          message: `Agent "${agentName}": ${message}`,
+          location: agentsBlock.loc,
+          suggestion,
+          severity: 'error',
+        })
+      );
 
       // Validate nicknameCandidates
       const nicknameCandidates = agent['nicknameCandidates'];
@@ -142,7 +144,10 @@ export const validAgentConfig: ValidationRule = {
             location: agentsBlock.loc,
             severity: 'error',
           });
-        } else if (nicknameCandidates.length === 0) {
+        } else if (
+          nicknameCandidates.length === 0 ||
+          nicknameCandidates.some((item) => textField(item) === '')
+        ) {
           ctx.report({
             message: `Agent "${agentName}": nicknameCandidates must not be empty`,
             location: agentsBlock.loc,
@@ -171,15 +176,6 @@ export const validAgentConfig: ValidationRule = {
           }
         }
       }
-
-      reportToolLists(agentName, agent, (message) =>
-        ctx.report({
-          message,
-          location: agentsBlock.loc,
-          suggestion: 'Write a list such as ["Read", "Grep"], or leave the field out.',
-          severity: 'error',
-        })
-      );
 
       // Reject forbidden fields
       if (agent['modelReasoningEffort'] !== undefined) {

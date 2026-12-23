@@ -173,3 +173,124 @@ describe('an empty github tool list', () => {
     expect(frontmatter(new GitHubFormatter(), { tools: [] })).toMatchObject({ tools: [] });
   });
 });
+
+describe.each(claude)('a pattern over two lines for %s', (_, formatter) => {
+  it('stays one tool', () => {
+    const value = block('Bash(git add:*,\n git commit:*)');
+    const read = frontmatter(formatter(), { tools: value, disallowedTools: value });
+
+    expect(read).toMatchObject({
+      tools: ['Bash(git add:*, git commit:*)'],
+      disallowedTools: ['Bash(git add:*, git commit:*)'],
+    });
+  });
+
+  it('does not swallow the next line when it is never closed', () => {
+    const value = 'Bash(git\nWrite';
+
+    expect(frontmatter(formatter(), { tools: value, disallowedTools: value })).toMatchObject({
+      tools: ['Bash(git', 'Write'],
+      disallowedTools: ['Bash(git', 'Write'],
+    });
+  });
+});
+
+describe('text block items in a list', () => {
+  it.each(claude)('are renamed for %s', (_, formatter) => {
+    expect(frontmatter(formatter(), { tools: [block('Execute')] })).toMatchObject({
+      tools: ['Bash'],
+    });
+  });
+
+  it('are renamed for factory', () => {
+    const tools = ['Bash', block('Write')];
+
+    expect(frontmatter(new FactoryFormatter(), { tools })).toMatchObject({
+      tools: ['Execute', 'Create'],
+    });
+  });
+});
+
+describe('github tool names', () => {
+  it.each<[string, Value, string[]]>([
+    ['a quote', "Bash('x'), Write", ["bash('x')", 'edit']],
+    ['a line break', ['a\nhooks: x'], ['a\nhooks: x']],
+  ])('are quoted when they hold %s', (_, tools, expected) => {
+    const read = frontmatter(new GitHubFormatter(), { tools });
+
+    expect(read).toMatchObject({ tools: expected });
+    expect(read).not.toHaveProperty('hooks');
+  });
+});
+
+describe('an empty tool list that a target can not express', () => {
+  const warningsOf = (formatter: Formatter, fields: Record<string, Value>): string[] =>
+    (formatter.format(agent(fields), { version: 'full' }).warnings ?? [])
+      .map(({ message }) => message)
+      .filter((message) => message.includes('every tool'));
+
+  it.each([...claude, ['factory', () => new FactoryFormatter()] as const])(
+    'is reported for %s',
+    (name, formatter) => {
+      const written: Array<Record<string, Value>> = [
+        { tools: [] },
+        { targets: { [name]: { tools: [] } } },
+      ];
+      for (const fields of written) {
+        expect(warningsOf(formatter(), fields)).toEqual([
+          `Agent "helper": ${name} has no way to write an empty tools list, so the agent gets every tool.`,
+        ]);
+      }
+    }
+  );
+
+  it.each([...claude, ['factory', () => new FactoryFormatter()] as const])(
+    'is not reported for a list of %s with a name, or an empty deny list',
+    (_, formatter) => {
+      expect(warningsOf(formatter(), { tools: ['Read'], disallowedTools: [] })).toEqual([]);
+    }
+  );
+
+  it('skips an agent that is not an object', () => {
+    const ast = createProgram([
+      createBlock(
+        'agents',
+        { type: 'ObjectContent' as const, properties: { note: 'text' }, loc },
+        1
+      ),
+    ]);
+
+    expect(new ClaudeFormatter().format(ast, { version: 'full' }).warnings ?? []).toEqual([]);
+  });
+
+  it('is not reported for github, which writes it', () => {
+    expect(warningsOf(new GitHubFormatter(), { tools: [] })).toEqual([]);
+  });
+});
+
+describe('codex skills that name nothing', () => {
+  it.each<[Value]>([[''], [5]])('writes no skills table for %j', (skills) => {
+    expect(agentFile(new CodexFormatter(), agent({ skills }))).not.toContain('[skills]');
+  });
+
+  it('writes the names of a text block', () => {
+    expect(agentFile(new CodexFormatter(), agent({ skills: block('a\nb') }))).toContain(
+      'config = ["a", "b"]'
+    );
+  });
+});
+
+describe('factory tools written as one line', () => {
+  it.each(['*', 'Read: x', '"Read", Grep', '@x', 'Read # note, Grep'])(
+    'keeps %j as one value',
+    (tools) => {
+      expect(frontmatter(new FactoryFormatter(), { tools })).toMatchObject({ tools });
+    }
+  );
+
+  it('writes a plain line as before', () => {
+    expect(agentFile(new FactoryFormatter(), agent({ tools: 'read-only' }))).toContain(
+      'tools: read-only\n'
+    );
+  });
+});

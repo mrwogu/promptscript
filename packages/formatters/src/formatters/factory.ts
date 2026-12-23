@@ -27,7 +27,7 @@ import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plu
 import { pickTargetSettings } from '../settings-helpers.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
+import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
 
 const FACTORY_MANAGED_FILES: Record<FactoryHooksFile, string[]> = {
   'hooks.json': ['.factory/hooks.json'],
@@ -317,12 +317,13 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         : [];
     const warnings = [...hookWarnings, ...this.settingsWarnings(version, options)];
 
-    return {
+    const result: FormatterOutput = {
       ...output,
       ...(warnings.length > 0 ? { warnings: [...(output.warnings ?? []), ...warnings] } : {}),
       managedOutputDirectories: ['.factory/rules'],
       managedOutputFiles: FACTORY_MANAGED_FILES[hooksFile],
     };
+    return version === 'full' ? appendEmptyToolListWarnings(result, ast, this.name) : result;
   }
 
   private settingsWarnings(version: string, options?: FormatOptions): FormatterWarning[] {
@@ -1170,7 +1171,8 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     if (!value) return undefined;
     const text = textField(value);
     // A list written on several lines is not one YAML value.
-    if (text !== undefined) return /(?:^-)|[\r\n]/.test(text) ? splitToolList(text) : text;
+    if (text !== undefined)
+      return /(?:^-)|[\r\n]/.test(text) ? splitToolList(text) : this.yamlString(text);
     if (Array.isArray(value)) {
       const arr = value.map((v) => this.valueToString(v)).filter((s) => s.length > 0);
       return arr.length > 0 ? arr : undefined;

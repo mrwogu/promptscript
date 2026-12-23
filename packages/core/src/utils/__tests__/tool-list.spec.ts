@@ -29,3 +29,14 @@ describe('splitToolList with lines', () => {
     expect(splitToolList(value)).toEqual(items);
   });
 });
+
+describe('splitToolList with parentheses over lines', () => {
+  it.each([
+    ['Bash(git add:*,\n git commit:*), Read', ['Bash(git add:*, git commit:*)', 'Read']],
+    ['Bash(a\r\n\r\n  (b)\n)', ['Bash(a (b) )']],
+    ['Bash(git\nWrite', ['Bash(git', 'Write']],
+    ['Bash(git\nWrite\nEdit(x)', ['Bash(git', 'Write', 'Edit(x)']],
+  ])('splits %j', (value, items) => {
+    expect(splitToolList(value)).toEqual(items);
+  });
+});

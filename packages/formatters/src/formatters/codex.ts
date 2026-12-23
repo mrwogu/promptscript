@@ -248,8 +248,10 @@ function serializeAgentToml(
   }
 
   // skills.config from skills
-  if (agent['skills'] !== undefined) {
-    const skillNames = nameList(agent['skills']).map((s) => `"${escapeTomlString(s)}"`);
+  // A list is written even when it is empty, another value only when it names skills.
+  const skills = agent['skills'];
+  if (Array.isArray(skills) || textField(skills)) {
+    const skillNames = nameList(skills).map((s) => `"${escapeTomlString(s)}"`);
     lines.push('', '[skills]', `config = [${skillNames.join(', ')}]`);
   }
 

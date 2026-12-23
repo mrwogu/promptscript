@@ -12,7 +12,11 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { textField } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import { appendAgentSpawnToolWarnings, applyAgentTargeting } from '../agent-targeting.js';
+import {
+  appendAgentSpawnToolWarnings,
+  appendEmptyToolListWarnings,
+  applyAgentTargeting,
+} from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
   findRawFrontmatterModel,
@@ -230,7 +234,10 @@ export class ClaudeFormatter extends BaseFormatter {
     output = appendTargetHookCapabilityWarnings(output, ast, this.name, version);
     output = appendAgentCapabilityWarnings(output, ast, this.name, version);
     output = appendModelCompatibilityWarnings(output, ast, this.name, version, options?.models);
-    if (version === 'full') output = appendAgentSpawnToolWarnings(output, ast, this.name);
+    if (version === 'full') {
+      output = appendAgentSpawnToolWarnings(output, ast, this.name);
+      output = appendEmptyToolListWarnings(output, ast, this.name);
+    }
     output = {
       ...output,
       managedOutputFiles: [
@@ -1013,9 +1020,7 @@ export class ClaudeFormatter extends BaseFormatter {
   /** Push `key: ['a', 'b']` when the list has values. */
   private pushQuotedList(lines: string[], key: string, values: string[] | undefined): void {
     if (!values || values.length === 0) return;
-    const quoted = values
-      .map((value) => (/['\p{Cc}]/u.test(value) ? this.yamlDoubleQuoted(value) : `'${value}'`))
-      .join(', ');
+    const quoted = values.map((value) => this.yamlSingleQuoted(value)).join(', ');
     lines.push(`${key}: [${quoted}]`);
   }
 

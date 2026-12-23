@@ -194,3 +194,33 @@ export function appendAgentSpawnToolWarnings(
   if (warnings.length === 0) return output;
   return { ...output, warnings: [...(output.warnings ?? []), ...warnings] };
 }
+
+/**
+ * Warn when an agent has an empty `tools` list and the target only leaves the
+ * key out, which gives the agent every tool. Expects a program already passed
+ * through {@link applyAgentTargeting}.
+ */
+export function appendEmptyToolListWarnings(
+  output: FormatterOutput,
+  ast: Program,
+  target: string
+): FormatterOutput {
+  const block = ast.blocks.find((candidate) => candidate.name === 'agents');
+  const content = block?.content;
+  if (content?.type !== 'ObjectContent' && content?.type !== 'MixedContent') return output;
+
+  const warnings: FormatterWarning[] = Object.entries(content.properties)
+    .filter(([, value]) => {
+      const tools = isPlainObject(value) ? value['tools'] : undefined;
+      return Array.isArray(tools) && tools.length === 0;
+    })
+    .map(([name]) => ({
+      code: 'PS4003',
+      ruleName: 'agent-compatibility',
+      message: `Agent "${name}": ${target} has no way to write an empty tools list, so the agent gets every tool.`,
+      suggestion: `Name the tools in targets.${target}.tools, or leave the agent out with excludeAgents for ${target}.`,
+      location: block!.loc,
+    }));
+  if (warnings.length === 0) return output;
+  return { ...output, warnings: [...(output.warnings ?? []), ...warnings] };
+}

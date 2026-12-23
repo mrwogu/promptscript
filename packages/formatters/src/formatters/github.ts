@@ -625,7 +625,7 @@ export class GitHubFormatter extends BaseFormatter {
       const mappedTools = config.tools
         .map((tool) => TOOL_NAME_MAPPING[tool] ?? tool.toLowerCase())
         .filter((t, i, arr) => arr.indexOf(t) === i); // deduplicate
-      const toolsArray = mappedTools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = mappedTools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
     if (config.handoffs && config.handoffs.length > 0) {
@@ -991,7 +991,7 @@ export class GitHubFormatter extends BaseFormatter {
 
     if (config.tools) {
       // Use inline YAML array format as per GitHub Copilot spec
-      const toolsArray = config.tools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = config.tools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
 

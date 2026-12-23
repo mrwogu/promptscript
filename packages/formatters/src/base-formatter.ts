@@ -1225,6 +1225,11 @@ export abstract class BaseFormatter implements Formatter {
     return `'${value}'`;
   }
 
+  /** A single quoted YAML scalar, double quoted when it needs an escape. */
+  protected yamlSingleQuoted(value: string): string {
+    return /['\p{Cc}]/u.test(value) ? this.yamlDoubleQuoted(value) : `'${value}'`;
+  }
+
   /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
   protected yamlDoubleQuoted(value: string): string {
     return JSON.stringify(value).replaceAll(

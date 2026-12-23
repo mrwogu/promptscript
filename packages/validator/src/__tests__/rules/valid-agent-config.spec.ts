@@ -332,17 +332,39 @@ describe('PS033: values written as a text block or a parameter', () => {
 });
 
 describe('PS033: empty tool lists', () => {
+  it('accepts them, the formatters report the targets that can not write them', () => {
+    const fields: Record<string, Value> = {
+      tools: [],
+      disallowedTools: [],
+      targets: { claude: { tools: [] } },
+    };
+
+    expect(validate({ reviewer: fields })).toEqual([]);
+  });
+});
+
+describe('PS033: small values', () => {
   const messagesFor = (fields: Record<string, Value>): string[] =>
     validate({ reviewer: fields }).map(({ message }) => message);
 
-  it.each<[string, Record<string, Value>]>([
-    ['tools', { tools: [] }],
-    ['targets.claude.tools', { targets: { claude: { tools: [] } } }],
-  ])('rejects an empty %s', (name, fields) => {
-    expect(messagesFor(fields)).toEqual([`Agent "reviewer": ${name} must name its tools`]);
+  it.each<[string, Record<string, Value>, string]>([
+    [
+      'an override sandboxMode',
+      { targets: { codex: { sandboxMode: 'bad' } } },
+      'invalid targets.codex.sandboxMode "bad"',
+    ],
+    [
+      'an override reasoningEffort',
+      { targets: { factory: { reasoningEffort: 1 } } },
+      'targets.factory.reasoningEffort must be a string',
+    ],
+    ['an empty nickname', { nicknameCandidates: [''] }, 'nicknameCandidates must not be empty'],
+    ['two tools in one item', { tools: ['Read\nWrite'] }, 'tools must name its tools'],
+  ])('rejects %s', (_, fields, message) => {
+    expect(messagesFor(fields)).toEqual([`Agent "reviewer": ${message}`]);
   });
 
-  it('accepts an empty github list and an empty deny list', () => {
-    expect(messagesFor({ disallowedTools: [], targets: { github: { tools: [] } } })).toEqual([]);
+  it('accepts a pattern over two lines in one item', () => {
+    expect(messagesFor({ tools: ['Bash(a:*,\n b:*)'] })).toEqual([]);
   });
 });
