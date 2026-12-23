@@ -268,6 +268,19 @@ describe('sources that parse both ways', () => {
     });
   });
 
+  it('explains long fences that close where the next block opens one', () => {
+    const block = (name: string, text: string): string =>
+      `@${name} {\n  ${Q4}\n${text}\n  ${Q3}\n}\n`;
+    const source = `@meta { id: "a" syntax: "1.7.0" }\n${block('identity', 'Hello')}${block('context', 'World')}`;
+
+    const result = parse(source);
+
+    const hint = result.errors.at(-1)!;
+    expect(hint.message).toContain(`text block fence ${Q4}`);
+    expect(hint.message).toContain(`starts with exactly ${Q4}`);
+    expect(hint.location).toMatchObject({ line: 3, column: 3 });
+  });
+
   it('reports the errors of a @meta block that never closes', () => {
     const result = parse(`@meta {\n  syntax: "1.7.0"\n  x: ${Q4}\n  a\n  ${Q4}\n`);
 

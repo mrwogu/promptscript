@@ -98,11 +98,13 @@ export interface QuoteHint {
 function unclosedFence(source: string, tokens: readonly IToken[]): QuoteHint | undefined {
   let closedBefore = false;
   let runsOn: IToken | undefined;
+  let closedByOpener: IToken | undefined;
   for (const token of tokens) {
     const length = openerAt(source, token.startOffset);
     if (length === undefined) continue;
     if (longFenceLength(token.image) !== undefined) {
       closedBefore = true;
+      if (opensBlock(token.image, length)) closedByOpener ??= token;
       if (BLOCK_HEADER_LINE.test(token.image)) runsOn ??= token;
       continue;
     }
@@ -116,7 +118,24 @@ function unclosedFence(source: string, tokens: readonly IToken[]): QuoteHint | u
       certain: !closedBefore && !source.includes('"""', token.startOffset + length),
     };
   }
-  return undefined;
+  return closedByOpener && misplacedCloser(source, closedByOpener);
+}
+
+/** True when the closing quotes follow a block header, so they open its text. */
+function opensBlock(image: string, length: number): boolean {
+  const body = image.slice(length, -length).trimEnd();
+  return BLOCK_HEADER_LINE.test(body.slice(body.lastIndexOf('\n') + 1));
+}
+
+function misplacedCloser(source: string, token: IToken): QuoteHint {
+  const fence = '"'.repeat(openerAt(source, token.startOffset)!);
+  return {
+    message:
+      `The text block fence ${fence} only closes where the next block opens one. ` +
+      `Close it with a line that starts with exactly ${fence}.`,
+    token,
+    certain: false,
+  };
 }
 
 function emptyBlocksRun(source: string, tokens: readonly IToken[]): QuoteHint | undefined {
