@@ -49,3 +49,13 @@ describe('a fence which holds a fence', () => {
     }
   );
 });
+
+describe('indented code in knowledge text', () => {
+  const ast = program({ identity, knowledge: '## Commands\n\nRun:\n\n    if a\n      go\n\nEnd.' });
+
+  it.each(TARGET_CASES)('$name $version keeps its indentation', ({ name, version }) => {
+    const output = renderTarget(name, ast, { version });
+
+    expect(output).toMatch(/Run:\n\n( *) {4}if a\n\1 {6}go\n/);
+  });
+});

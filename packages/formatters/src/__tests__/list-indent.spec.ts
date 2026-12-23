@@ -37,3 +37,25 @@ describe('trimOutsideCodeFences', () => {
     expect(trimOutsideCodeFences(text)).toBe(expected);
   });
 });
+
+describe('indented code outside a list', () => {
+  it.each([
+    [
+      'after a blank line',
+      'Run:\n\n    a\n      b\n\n    c\nd',
+      'Run:\n\n    a\n      b\n\n    c\nd',
+    ],
+    ['after a heading', '# Run\n    a', '# Run\n    a'],
+    ['below text with uneven indentation', '  Run:\n\n      a', 'Run:\n\n    a'],
+    ['behind a list', '- x\n\nRun:\n\n    a', '- x\n\nRun:\n\n    a'],
+    ['which starts like a list', 'Run:\n\n    - a\n        b', 'Run:\n\n    - a\n        b'],
+    [
+      'which holds a fence',
+      'Run:\n\n    ```\n    a\ntext\n\n    b',
+      'Run:\n\n    ```\n    a\ntext\n\n    b',
+    ],
+    ['with tabs', 'Run:\n\n\ta\n\t\tb', 'Run:\n\n\ta\n\t\tb'],
+  ])('is kept %s', (_name, text, expected) => {
+    expect(trimOutsideCodeFences(text)).toBe(expected);
+  });
+});

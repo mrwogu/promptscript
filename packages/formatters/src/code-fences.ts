@@ -117,7 +117,8 @@ export interface TextLine {
 
 /**
  * Remove uneven indentation line by line. Text from more than one source can be
- * indented in different ways, so text and code outside a list lose theirs. In a
+ * indented in different ways, so text and fenced code outside a list lose theirs.
+ * Indented code keeps the four or more columns it has over the text above. In a
  * list the indentation is the nesting: only the part that the whole list has in
  * common is removed, and a nested item that is so deep that Markdown does not
  * read it as an item moves back below its parent.
@@ -127,6 +128,18 @@ export function createIndentCleaner(): (line: string) => TextLine {
   let items: ListItem[] = [];
   let afterBlank = false;
   let fenceExcess = 0;
+  let fenced = false;
+  // Indentation of the last line outside code, which indented code is measured from
+  let margin: number | undefined;
+  let afterHeading = false;
+  let inIndentedCode = false;
+
+  const isIndentedCode = (line: string): boolean => {
+    if (fenced || margin === undefined || !line.trim()) return false;
+    if (!inIndentedCode && !afterBlank && !afterHeading) return false;
+    const indent = indentWidth(line);
+    return indent >= margin + 4 && items.every((item) => item.content > indent);
+  };
 
   const excessOf = (line: string, kind: FenceLine): number => {
     const indent = indentWidth(line);
@@ -151,7 +164,15 @@ export function createIndentCleaner(): (line: string) => TextLine {
   };
 
   return (line) => {
+    if (isIndentedCode(line)) {
+      inIndentedCode = true;
+      items = [];
+      afterBlank = true;
+      const text = removeCodeColumns(line, margin ?? 0).trimEnd();
+      return { kind: 'code', text, inList: false };
+    }
     const kind = track(line);
+    fenced = kind === 'open' || kind === 'code';
     if (kind === 'code' || kind === 'close') {
       // Only a paragraph goes on without a blank line, a code block does not.
       afterBlank = true;
@@ -159,6 +180,11 @@ export function createIndentCleaner(): (line: string) => TextLine {
       return { kind, text, inList: items.length > 0 };
     }
     const isBlank = !line.trim();
+    if (!isBlank) {
+      inIndentedCode = false;
+      margin = indentWidth(line);
+      afterHeading = HEADING.test(line);
+    }
     const excess = isBlank ? 0 : excessOf(line, kind);
     if (kind === 'open') fenceExcess = excess;
     afterBlank = isBlank;

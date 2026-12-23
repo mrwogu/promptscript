@@ -76,7 +76,7 @@ describe('a fence that opens on a list marker line', () => {
       '',
       '## After',
       '',
-      '    TRAILING __name__',
+      '  TRAILING __name__',
     ].join('\n');
 
     it.each(TARGET_CASES)('$name $version closes it', ({ name, version }) => {
@@ -85,7 +85,7 @@ describe('a fence that opens on a list marker line', () => {
       expect(output).toContain(
         `${marker} \`\`\`js\n${pad}if (a) {\n${pad}  b();\n${pad}}\n${pad}\`\`\``
       );
-      expect(output).not.toContain('    TRAILING __name__\n```');
+      expect(output).not.toContain('  TRAILING __name__\n```');
     });
 
     it.each(['claude', 'github', 'antigravity'])('%s treats the text below as text', (name) => {
