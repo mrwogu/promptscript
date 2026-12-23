@@ -26,8 +26,20 @@ export interface SourceLocation {
 export interface TextPart {
   readonly text: string;
   readonly loc: SourceLocation;
-  /** Set when parameters changed the number of lines of the text. */
+  /** Set when the lines of the text are not lines of the file. */
   readonly reshaped?: boolean;
+  /** Set when `text` was made by replacing ranges of another part. */
+  readonly from?: { readonly part: TextPart; readonly edits: readonly TextEdit[] };
+}
+
+/**
+ * A replaced range: `length` characters at `at` of the new text stand for
+ * `sourceLength` characters of the source text.
+ */
+export interface TextEdit {
+  readonly at: number;
+  readonly length: number;
+  readonly sourceLength: number;
 }
 
 /**

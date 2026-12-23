@@ -1,4 +1,4 @@
-import type { SourceLocation, TextContent, TextPart } from '../types/index.js';
+import type { SourceLocation, TextContent, TextEdit, TextPart } from '../types/index.js';
 import { TEXT_PARTS } from '../types/source.js';
 
 /**
@@ -83,6 +83,40 @@ export function heldLocation(own: SourceLocation, holder: TextContent): SourceLo
   if (!isSourceLocation(own)) return own;
   const loc = withoutParts(own);
   return { ...loc, [TEXT_PARTS]: [...textParts(holder, loc)] };
+}
+
+/**
+ * A part with the matches of `pattern` replaced, which remembers where each
+ * replacement is so a position in it can be traced to the file. `pattern` is
+ * global and captures the name.
+ *
+ * @internal Used by the template and skill parameter interpolation.
+ */
+export function replacedText(
+  part: TextPart,
+  pattern: RegExp,
+  replace: (match: string, name: string) => string
+): TextPart {
+  const edits: TextEdit[] = [];
+  let grown = 0;
+  const text = part.text.replace(pattern, (match, name: string, offset: number) => {
+    const value = replace(match, name);
+    if (value === match) return match;
+    edits.push({ at: offset + grown, length: value.length, sourceLength: match.length });
+    grown += value.length - match.length;
+    return value;
+  });
+  return edits.length === 0 ? part : { text, loc: part.loc, from: { part, edits } };
+}
+
+/**
+ * The location of a text whose lines do not match the lines of the file, such as
+ * a string with escaped line breaks. A finding in it names `loc`.
+ *
+ * @internal Used by the parser and the resolvers.
+ */
+export function reshapedLocation(text: string, loc: SourceLocation): SourceLocation {
+  return { ...loc, [TEXT_PARTS]: [{ text, loc, reshaped: true }] };
 }
 
 /**
