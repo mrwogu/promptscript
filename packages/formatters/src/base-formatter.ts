@@ -29,6 +29,7 @@ import { escapeOutsideCode, escapeOutsideCodeSpans, mapOutsideCodeSpans } from '
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList } from './list-item.js';
+import { nodeText } from './node-text.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
@@ -109,32 +110,34 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Replace text block values (`key: """..."""`) in data blocks with their
-   * text, so no section ever prints the AST node. Blocks such as `@shortcuts`
-   * are left alone, because there a text block can mean a command. The parser
-   * already removed the common indentation, so what is left has a meaning.
+   * Replace AST nodes in block values with their text, so no section ever
+   * prints a node. Type names and placeholders are replaced in every block,
+   * text block values (`key: """..."""`) only in data blocks: in blocks such as
+   * `@shortcuts` a text block can mean a command. The parser already removed
+   * the common indentation, so what is left has a meaning.
    */
   protected resolveTextValues(ast: Program): Program {
     const blocks = ast.blocks.map((block): Block => {
       const { content } = block;
-      if (!BaseFormatter.DATA_BLOCKS.has(block.name)) return block;
       if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
-      const properties = this.plainValue(content.properties) as Record<string, Value>;
-      const listItems = content.listItems?.map((item) => this.plainValue(item));
+      const isData = BaseFormatter.DATA_BLOCKS.has(block.name);
+      const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
+      const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
       return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
     });
     return { ...ast, blocks };
   }
 
-  private plainValue(value: Value): Value {
-    if (Array.isArray(value)) return value.map((item) => this.plainValue(item));
+  private plainValue(value: Value, isData: boolean): Value {
+    if (Array.isArray(value)) return value.map((item) => this.plainValue(item, isData));
     if (value === null || typeof value !== 'object') return value;
     if (value.type === 'TextContent' && typeof value.value === 'string') {
-      return value.value.trim();
+      return isData ? value.value.trim() : value;
     }
-    if (value.type === 'TypeExpression' || value.type === 'TemplateExpression') return value;
+    const node = nodeText(value);
+    if (node !== undefined) return node;
     const entries = Object.entries(value as Record<string, Value>);
-    return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item)]));
+    return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item, isData)]));
   }
 
   /**

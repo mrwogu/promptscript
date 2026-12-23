@@ -19,7 +19,6 @@ import {
   type McpServerDefinition,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
 
 /**
  * Supported Codex output format versions.
@@ -493,7 +492,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     // Override agent files with full TOML including all fields.
     // super.format() already applied the agent targeting, do the same here.
-    const targetedAst = applyAgentTargeting(ast, this.name, options?.targetConfig);
+    const targetedAst = this.targetedAst(ast, options);
     const agentsBlock = targetedAst.blocks.find((b) => b.name === 'agents');
     if (agentsBlock && agentsBlock.content.type === 'ObjectContent') {
       const nativeNames = this.getNativeAgentNameMap(targetedAst);
