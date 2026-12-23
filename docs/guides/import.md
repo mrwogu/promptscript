@@ -109,9 +109,15 @@ names the file.
 
 `@identity`, `@context` and `@knowledge` are text blocks. Text that holds `"""` is written there in
 a [longer fence](../reference/language.md#text-that-holds-triple-quotes), so it stays the same. That
-file and `project.prs` then declare syntax `1.7.0`. When `prs migrate` adds such text to an entry
-with an older syntax version, it updates the version in the entry. It only prints a warning when the
-entry holds four quotes in a row, because they could then be read another way. `@restrictions`,
+file and `project.prs` then declare syntax `1.7.0`. A heading that starts the text of such a block
+stays in the text, so the compiled output is the same as without the quotes.
+
+`prs migrate` updates the version of an existing entry from `1.5.0` on. When the entry, or a file it
+uses, declares an older version, or the entry declares none, it writes nothing and stops: raising
+the version can change the compiled output. Raise it yourself, check the output with
+`prs compile --dry-run` and run `prs migrate` again. It only prints a warning when the entry holds
+four quotes in a row, because they could then be read another way. `prs import` leaves the entry as
+it is and says to run `prs validate --fix` when its version is older. `@restrictions`,
 `@standards` and `@guards` keep such text in a string.
 
 A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a

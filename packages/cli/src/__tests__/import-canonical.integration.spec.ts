@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { compileCommand } from '../commands/compile.js';
 import { importCommand } from '../commands/import.js';
 import { initCommand } from '../commands/init.js';
@@ -106,7 +107,7 @@ describe('fresh import', () => {
     if (name === 'migrate') {
       await mkdir('.promptscript', { recursive: true });
       await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
-      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.5.0" }\n');
     }
 
     await run();
@@ -129,37 +130,92 @@ describe('fresh import', () => {
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.7.0"');
   });
 
-  it('migrate leaves an entry with four quotes and says what to set', async () => {
-    await writeFile('CLAUDE.md', 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
-    await mkdir('.promptscript', { recursive: true });
-    await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
-    const entry = '# """"\n@meta { id: "t" syntax: "1.4.0" }\n';
-    await writeFile('.promptscript/project.prs', entry);
-
-    await migrateCommand({ static: true });
-
-    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.4.0"');
-    const printed = [console.log, console.error]
-      .flatMap((write) => vi.mocked(write).mock.calls.flat())
-      .join('\n');
-    expect(printed).toContain('Set syntax "1.7.0" in');
-  });
-
-  it.each([
-    ['writes a new entry with syntax 1.7.0', undefined, '  syntax: "1.7.0"'],
-    ['keeps an entry without a syntax version', '@meta { id: "t" }\n', '@meta { id: "t" }\n'],
-  ])('migrate %s for triple quotes, also when run again', async (_name, entry, expected) => {
+  async function setUpMigration(entry?: string): Promise<void> {
     await writeFile('CLAUDE.md', 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
     await mkdir('.promptscript', { recursive: true });
     await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
     if (entry) await writeFile('.promptscript/project.prs', entry);
+  }
+
+  function output(): string {
+    return [console.log, console.error]
+      .flatMap((write) => vi.mocked(write).mock.calls.flat())
+      .join('\n');
+  }
+
+  it('migrate leaves an entry with four quotes and says what to set', async () => {
+    await setUpMigration('# """"\n@meta { id: "t" syntax: "1.5.0" }\n');
+
+    await migrateCommand({ static: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.5.0"');
+    expect(output()).toContain('Set syntax "1.7.0" in');
+  });
+
+  it('migrate writes a new entry with syntax 1.7.0, also when run again', async () => {
+    await setUpMigration();
 
     await migrateCommand({ static: true });
     const first = await readFile('.promptscript/project.prs', 'utf-8');
     await migrateCommand({ static: true, force: true });
 
-    expect(first).toContain(expected);
+    expect(first).toContain('  syntax: "1.7.0"');
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toBe(first);
+  });
+
+  it.each([
+    ['an entry below 1.5.0', '@meta { id: "t" syntax: "1.4.0" }\n', 'project.prs'],
+    ['an entry without a syntax version', '@meta { id: "t" }\n', 'project.prs'],
+    ['an entry that does not parse', '@meta { id: "t"\n', 'project.prs'],
+    ['a used file below 1.5.0', '@meta { id: "t" syntax: "1.6.0" }\n@use ./old\n', 'old.prs'],
+  ])('migrate writes nothing for %s', async (_name, entry, named) => {
+    await setUpMigration(entry);
+    const old = '@meta { id: "old" syntax: "1.4.0" }\n';
+    await writeFile('.promptscript/old.prs', old);
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(output()).toContain(`.promptscript/${named}`);
+    expect(output()).toContain('Nothing was written');
+    expect(existsSync('.promptscript/migrated')).toBe(false);
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toBe(entry);
+    expect(await readFile('.promptscript/old.prs', 'utf-8')).toBe(old);
+  });
+
+  it('migrate raises the version of @meta, not of a comment', async () => {
+    const comment = '# @meta { syntax: "1.6.0" }\n';
+    await setUpMigration(`${comment}@meta { id: "t" syntax: "1.6.0" }\n`);
+
+    await migrateCommand({ static: true });
+
+    const entry = await readFile('.promptscript/project.prs', 'utf-8');
+    expect(entry).toContain(`${comment}@meta { id: "t" syntax: "1.7.0" }`);
+  });
+
+  it.each(['1.6', 'abc', '${V:-1.6.0}'])('migrate keeps the syntax "%s"', async (syntax) => {
+    const entry = `@meta { id: "t" syntax: "${syntax}" }\n`;
+    await setUpMigration(entry);
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain(
+      `${entry.trimEnd()}\n\n@use ./migrated/project`
+    );
+  });
+
+  it('import says to raise the version of an older entry', async () => {
+    await setUpMigration('@meta { id: "t" syntax: "1.6.0" }\n');
+
+    await importCommand('CLAUDE.md', {});
+    const printed = output();
+    const entry = await readFile('.promptscript/project.prs', 'utf-8');
+    await writeFile('.promptscript/project.prs', `${entry}\n@use ./imported\n`);
+    await validateCommand({ fix: true });
+
+    expect(printed).toContain('prs validate --fix');
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.7.0"');
   });
 
   it('keeps instruction files through init', async () => {
@@ -231,7 +287,7 @@ describe('fresh import', () => {
       if (name === 'migrate') {
         await mkdir('.promptscript', { recursive: true });
         await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
-        await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+        await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.5.0" }\n');
       }
 
       if (name === 'init') {
@@ -287,7 +343,7 @@ describe('fresh import', () => {
       const config = 'id: t\nsyntax: "1.4.0"\ntargets:\n  - cursor\n';
       await mkdir('.promptscript', { recursive: true });
       await writeFile('promptscript.yaml', config);
-      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.5.0" }\n');
 
       await migrateCommand({ static: true, files: ['.cursor/rules/react.mdc'] });
 
