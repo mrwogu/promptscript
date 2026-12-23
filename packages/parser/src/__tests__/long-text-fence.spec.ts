@@ -51,6 +51,19 @@ describe('long text fence', () => {
     expect(textOf(source)).toBe(`Use \`${Q3}\` for docstrings.\n""`);
   });
 
+  it('locates the text at its first character like a triple quoted block', () => {
+    const at = (fence: string): string[] => {
+      const { ast } = parse(
+        `@meta { note: ${fence}\n\n   First\n${fence} }\n${identity(`${fence}\n  Text\n${fence}`)}`
+      );
+      return [
+        ...JSON.stringify({ ...ast, syntaxFeatures: [] }).matchAll(/"line":\d+,"column":\d+/g),
+      ].map(String);
+    };
+
+    expect(at(Q4)).toEqual(at(Q3));
+  });
+
   it('dedents like a triple quoted block', () => {
     const body = '    a\n      b\n\n    c';
 

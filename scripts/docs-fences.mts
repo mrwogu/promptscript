@@ -8,7 +8,7 @@ export const CODE_BLOCK_REGEX = /(?<!`)(`{3,})(?:prs|promptscript)(?:[ \t][^\n]*
 // Built from strings, one per part of the block. \x60 is a backtick.
 const OUTPUT_MARKER = String.raw`<!-- output:(\w+) for="([^"]+)"(?: file="([^"]+)")? -->\s*`;
 const OUTPUT_OPENER = String.raw`(\x60{3,})(?:markdown|md|yaml)?\n`;
-const OUTPUT_BODY = String.raw`((?:.*\n)*?)[ \t]*\4\x60*[ \t]*(?![^\r\n])`;
+const OUTPUT_BODY = String.raw`((?:[^\n]*\n)*?)[ \t]*\4\x60*[ \t]*(?![^\r\n])`;
 const OUTPUT_CLOSING_COMMENT = String.raw`(?:\s*<!-- \/output -->)?`;
 
 /**

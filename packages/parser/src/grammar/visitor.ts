@@ -1322,9 +1322,10 @@ class PromptScriptVisitor extends BaseVisitor {
   /** Location of the first text character after the opening quotes, or of the quotes when empty. */
   private textBlockLoc(token: IToken): SourceLocation {
     const loc = this.loc(token);
-    const body = token.image.slice(3, -3);
+    const quotes = longFenceLength(token.image) ?? 3;
+    const body = token.image.slice(quotes, -quotes);
     if (body.trim() === '') return loc;
-    const before = token.image.slice(0, 3 + body.length - body.trimStart().length);
+    const before = token.image.slice(0, quotes + body.length - body.trimStart().length);
     const breaks = before.split('\n');
     const last = breaks.at(-1)!;
     return {

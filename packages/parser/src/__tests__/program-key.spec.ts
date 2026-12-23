@@ -48,6 +48,10 @@ describe('programKey', () => {
 
   it('keeps a field named like a position when it holds no position', () => {
     expect(programKey({ location: 'Krakow' })).not.toBe(programKey({ location: 'Paris' }));
-    expect(programKey({ loc: { line: 1 } })).toBe(programKey({ loc: { line: 2 } }));
+    expect(keyOf('@meta { location: { line: 1 } }')).not.toBe(
+      keyOf('@meta { location: { line: 2 } }')
+    );
+    const at = (line: number): string => programKey({ loc: { file: 'a.prs', line, column: 1 } });
+    expect(at(1)).toBe(at(2));
   });
 });

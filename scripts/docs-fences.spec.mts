@@ -54,6 +54,15 @@ describe('OUTPUT_BLOCK_REGEX', () => {
     expect(match![0]).toBe(block);
   });
 
+  it('keeps other line separators in the output', () => {
+    const output = 'a\r\nb\u2028c\u2029d\n';
+    const markdown = `<!-- output:claude for="a" -->\n${F3}\n${output}${F3}`;
+
+    const [match] = [...markdown.matchAll(OUTPUT_BLOCK_REGEX)];
+
+    expect(match?.[5]).toBe(output);
+  });
+
   it('reads an empty output block', () => {
     const [match] = [...`<!-- output:a for="a" -->\n${F3}\n${F3}`.matchAll(OUTPUT_BLOCK_REGEX)];
 

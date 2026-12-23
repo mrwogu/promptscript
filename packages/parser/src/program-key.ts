@@ -35,7 +35,13 @@ export function programKey(program: unknown): string {
       return [...new Set(names)].sort((a, b) => String(a).localeCompare(String(b)));
     }
     if (isMetaWithFieldLocs(value)) return { ...value, fieldLocs: undefined };
-    const isPosition = typeof value === 'object' && value !== null && 'line' in value;
+    // A user object can have a `line` field too, but not next to `file` and `column` by chance.
+    const isPosition =
+      typeof value === 'object' &&
+      value !== null &&
+      'file' in value &&
+      'line' in value &&
+      'column' in value;
     return POSITION_KEYS.has(key) && isPosition ? undefined : value;
   });
 }
