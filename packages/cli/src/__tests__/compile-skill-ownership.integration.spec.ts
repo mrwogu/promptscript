@@ -89,14 +89,17 @@ describe('an edited resource of a generated skill', () => {
     expect(await read(`${UNIVERSAL}/references/r.md`)).toContain('New reference.');
   });
 
-  it('follows its source after the markers change to none', async () => {
+  // The switch to markers none turns the manifest on, so there is no record yet.
+  it('follows its source with one --force after the markers change to none', async () => {
     await createProject(['claude', 'codex'], '  markers: static\n');
     await compile();
     await configure('markers: static', 'markers: none');
     await source('Text.', 'New reference.');
 
-    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBe(1);
+    expect(await compile({ force: true })).toBeUndefined();
     expect(await read(`${UNIVERSAL}/references/r.md`)).toContain('New reference.');
+    expect(await compile()).toBeUndefined();
   });
 });
 

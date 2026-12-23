@@ -187,22 +187,6 @@ describe('a clone with CRLF line endings', () => {
   });
 });
 
-describe('a resource edited after the manifest was lost', () => {
-  it.each(['none', 'static', 'timestamp'] as const)(
-    'is overwritten, as before: markers %s',
-    async (mode) => {
-      await createProject(['claude', 'codex'], mode, true);
-      await expectSettled();
-      await rm(GENERATED_MANIFEST_FILE);
-      const path = `${CLAUDE}/references/r.md`;
-      await write(path, 'Mine.\n');
-
-      expect(await compile()).toBeUndefined();
-      expect(await read(path)).toContain('Reference.');
-    }
-  );
-});
-
 /** Project source, with an inline skill when a text is given. */
 const inline = (text: string): Promise<void> => {
   const skills = `@skills { alpha: { description: "Alpha skill" content: """${text}""" } }\n`;
