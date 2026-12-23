@@ -811,6 +811,124 @@ describe('BrowserResolver', () => {
       expect(standards.content.properties['linting']).toEqual(['Use ESLint', 'Use Biome']);
     });
 
+    it.each([
+      '@extend standards.a { loc: "here" }',
+      '@extend standards.a { loc!: "here" }',
+      '@extend standards.a { loc: { city: "x" } }',
+    ])('should keep the position of a text value with %s', async (extension) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+${extension}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({
+        ast: {
+          blocks: [{ content: { properties: { a: { loc: { file: 'project.prs', line: 4 } } } } }],
+        },
+      });
+    });
+
+    it.each([
+      '@extend standards.a.value { """new""" }',
+      '@extend standards.a { value: "new" }',
+      '@extend standards.a { value!: "new" }',
+    ])('should move a text value to the new text with %s', async (extension) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+${extension}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({
+        ast: { blocks: [{ content: { properties: { a: { value: 'new', loc: { line: 7 } } } } }] },
+      });
+    });
+
+    it.each([
+      '@extend standards.a.value.extra { """new""" }',
+      '@extend standards.a { value: null }',
+      '@override standards.a.value { ["new"] }',
+    ])('should refuse something that is not text written by %s', async (statement) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+${statement}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors.map((error) => error.message).join()).toContain(
+        'The value of a text can only be replaced with text'
+      );
+    });
+
+    it.each([
+      '@extend standards.a.constraints { options: ["x"] }',
+      '@extend standards.a.constraints.options { - "x" }',
+      '@extend standards.a.other.deep { """x""" }',
+    ])('should move a type annotation that is written into with %s', async (statement) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: enum("y")
+}
+${statement}`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({
+        ast: {
+          blocks: [
+            { content: { properties: { a: { type: 'TypeExpression', loc: { line: 5 } } } } },
+          ],
+        },
+      });
+    });
+
+    it('should refuse an override of the loc of a text value', async () => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "project" syntax: "1.4.0" }
+@standards {
+  a: """
+plain
+  """
+}
+@override standards.a.loc { """other.prs""" }`,
+      });
+      const resolver = new BrowserResolver({ fs });
+
+      const result = await resolver.resolve('project.prs');
+
+      expect(result.errors.map((error) => error.message).join()).toContain(
+        'cannot be changed at segment "loc"'
+      );
+    });
+
     it('should retain inherited replacement feature usage', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.2.0" }
@@ -3784,5 +3902,22 @@ describe('BrowserResolver composed-from markers and the cache', () => {
     await resolver.resolve('b.prs');
 
     expect(await resolver.resolve('a.prs')).toBe(first);
+  });
+});
+
+describe('BrowserResolver replacing a text with !', () => {
+  it('does not merge the new value into the old text', async () => {
+    const fs = new VirtualFileSystem({
+      'a.prs': `@meta { id: "a" syntax: "1.4.0" }
+@standards { a: """old""" b: "x" }
+@extend standards { a!: { value: 5 } }`,
+    });
+
+    const result = await new BrowserResolver({ fs }).resolve('a.prs');
+
+    expect(result.errors).toEqual([]);
+    expect(result).toMatchObject({
+      ast: { blocks: [{ content: { properties: { a: { value: 5 }, b: 'x' } } }] },
+    });
   });
 });

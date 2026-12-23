@@ -2,6 +2,7 @@ import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
+  findPositionKey,
   isGeneratedByPromptScript,
   ResolveError,
   stripFrontmatterMarkerLines,
@@ -20,6 +21,7 @@ import type {
   SkillContractField,
   SourceLocation,
 } from '@promptscript/core';
+import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -984,6 +986,15 @@ function toPromptValue(
   if (isRecord(value)) {
     const result = createSafeRecord<Value>();
     for (const [key, item] of Object.entries(value)) {
+      const reserved = key === 'loc' ? findPositionKey(item) : undefined;
+      if (reserved !== undefined) {
+        throw frontmatterError(
+          `${context} default: the key "${reserved}" under "loc" is reserved for source positions. ` +
+            'Rename the key.',
+          sourceFile,
+          location
+        );
+      }
       result[key] = toPromptValue(item, context, sourceFile, location);
     }
     return result;
@@ -2224,7 +2235,7 @@ export async function resolveNativeSkills(
           updatedSkill['content'] = {
             type: 'TextContent',
             value: interpolated,
-            loc: { file: skillMdPath, line: 1, column: 1, offset: 0 },
+            loc: bodyLoc(rawContent, parsed.content, skillMdPath),
           } as TextContent;
         }
 
@@ -2412,7 +2423,7 @@ export function commandValueFromFile(
   logger?: Logger,
   parsed: MarkdownFrontmatter | null = parseMarkdownFrontmatter(content, sourceFile, logger)
 ): Value {
-  const loc = { file: sourceFile, line: 1, column: 1, offset: 0 };
+  const loc = bodyLoc(content, parsed ? parsed.body : content.trim(), sourceFile);
   if (!parsed) {
     return { type: 'TextContent', value: content.trim(), loc } as TextContent;
   }
@@ -2738,7 +2749,7 @@ async function discoverAgentFiles(
           agentProps['content'] = {
             type: 'TextContent',
             value: agentBody,
-            loc: { file: fullPath, line: 1, column: 1, offset: 0 },
+            loc: bodyLoc(fileContent, agentBody, fullPath),
           } as TextContent;
         }
 
