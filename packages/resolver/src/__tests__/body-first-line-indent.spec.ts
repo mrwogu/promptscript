@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { blockBodyToContent } from '@promptscript/core';
 import { discoverNativeContent } from '../auto-discovery.js';
 import { Resolver } from '../resolver.js';
 import { commandValueFromFile, parseMarkdownFrontmatter, parseSkillMd } from '../skills.js';
@@ -51,9 +52,10 @@ describe('indent of the first line of a Markdown body', () => {
       const file = join(dir, 'project.prs');
       await writeFile(file, `@meta { id: "t" syntax: "1.5.0" }\n${source}\n`);
       const resolver = new Resolver({ registryPath: dir, localPath: dir, cache: false });
-      const { ast, errors } = await resolver.resolve(file);
+      const { canonicalAst, errors } = await resolver.resolve(file);
       expect(errors).toEqual([]);
-      return ast?.blocks.find((block) => block.name === name)?.content;
+      const block = canonicalAst?.blocks.find((candidate) => candidate.name === name);
+      return block && blockBodyToContent(block.body);
     }
 
     it('is kept for an imported skill file', async () => {

@@ -98,7 +98,7 @@ describe('indent of a text block', () => {
 
     expect([loc.line, loc.column]).toEqual([line, column]);
     const [first = ''] = value.split('\n');
-    expect(source.startsWith(first, loc.offset)).toBe(true);
+    expect(source.indexOf(first, loc.offset ?? 0)).toBe(loc.offset);
     expect(first).not.toBe('');
   });
 
