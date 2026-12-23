@@ -7,6 +7,7 @@ function result(perFileReports: FileReport[], warnings: string[] = []): MultiImp
     files: new Map(),
     perFileReports,
     deduplicatedCount: 0,
+    scopedRules: [],
     overallConfidence: 1,
     warnings,
   };

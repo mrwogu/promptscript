@@ -24,6 +24,8 @@ export interface MultiImportResult {
   deduplicatedCount: number;
   overallConfidence: number;
   warnings: string[];
+  /** The `@guards` entries with their source files. */
+  scopedRules: { name: string; file: string }[];
 }
 
 export async function importMultipleFiles(
@@ -81,6 +83,7 @@ export async function importMultipleFiles(
       deduplicatedCount: 0,
       overallConfidence: 0,
       warnings,
+      scopedRules: [],
     };
   }
 
@@ -102,6 +105,12 @@ export async function importMultipleFiles(
     deduplicatedCount: mergeResult.deduplicatedCount,
     overallConfidence: mergeResult.overallConfidence,
     warnings,
+    scopedRules: allSections
+      .filter((section) => section.targetBlock === 'guards')
+      .map((section) => ({
+        name: String(section.metadata?.['entryName'] ?? section.heading),
+        file: section.path!,
+      })),
   };
 }
 

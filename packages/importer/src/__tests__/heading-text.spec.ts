@@ -132,6 +132,17 @@ describe('heading text', () => {
     expect(lines(output)).toContain('## Never log card numbers');
   });
 
+  it('lists the scoped rules with their files', async () => {
+    const { result } = await importSources({
+      '.cursor/rules/react.mdc': '---\nglobs: src/**\n---\n\n- Use hooks.\n',
+      'CLAUDE.md': 'Notes.\n',
+    });
+
+    expect(result.scopedRules).toEqual([
+      { name: 'react', file: join(dir, '.cursor/rules/react.mdc') },
+    ]);
+  });
+
   it('names a heading whose only text was a reference', async () => {
     const { result } = await importSources({
       'CLAUDE.md': 'Some notes.\n\n## Shared rules\n\n@AGENTS.md\n',

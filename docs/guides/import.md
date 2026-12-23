@@ -30,8 +30,11 @@ Cursor loads a rule with only a `description` when the agent asks for it. Prompt
 scope, so the rule applies to every file and the warning says so. Keys that the result does not
 show, for example the `description` of a rule that always applies, are named in a warning.
 
-Targets differ in their support for `@guards`. With the default Cursor version, `prs compile`
-writes no file for them, so keep the source `.mdc` file or set the target version to `multifile`.
+Not every target writes `@guards`, so keep the source files. `prs import`, `prs init` and
+`prs migrate` print a warning that names each imported rule and lists the configured targets that do
+not write it. Cursor and Grok write them only with `version: multifile`. When `prs init` imports
+such rules, it sets this version in the new config. `prs migrate` and `prs import` do not change a
+config.
 
 ## Quick Start
 

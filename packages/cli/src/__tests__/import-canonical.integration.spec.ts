@@ -209,4 +209,62 @@ describe('fresh import', () => {
       expect(lines).toEqual([expect.stringContaining('api.instructions.md')]);
     }
   );
+
+  describe('scoped Cursor rules', () => {
+    const RULE =
+      '---\ndescription: React rules\nglobs: src/**/*.tsx\n---\n\n- Use SCOPED_MARKER.\n';
+    let printed: string[];
+
+    beforeEach(async () => {
+      printed = [];
+      for (const method of ['log', 'error'] as const) {
+        vi.spyOn(console, method).mockImplementation((...args) => printed.push(args.join(' ')));
+      }
+      await mkdir('.cursor/rules', { recursive: true });
+      await writeFile('.cursor/rules/react.mdc', RULE);
+      await writeFile('CLAUDE.md', 'You are a dev.\n');
+    });
+
+    it('init keeps the rule in the Cursor output and warns about other targets', async () => {
+      await initCommand({
+        yes: true,
+        autoImport: true,
+        targets: ['cursor', 'claude', 'opencode'],
+        hooks: false,
+      });
+      await compileCommand({ force: true });
+
+      expect(process.exitCode ?? 0).toBe(0);
+      expect(await readFile('promptscript.yaml', 'utf-8')).toContain(
+        '- cursor:\n      version: multifile'
+      );
+      const rule = await readFile('.cursor/rules/react.mdc', 'utf-8');
+      expect(rule).toContain('SCOPED_MARKER');
+      expect(rule).toContain('"src/**/*.tsx"');
+      expect(printed.join('\n')).toMatch(
+        /"react" \(\.cursor\/rules\/react\.mdc\).*do not delete.*do not write them: opencode\./
+      );
+    });
+
+    it('migrate warns and leaves the config as it is', async () => {
+      const config = 'id: t\nsyntax: "1.4.0"\ntargets:\n  - cursor\n';
+      await mkdir('.promptscript', { recursive: true });
+      await writeFile('promptscript.yaml', config);
+      await writeFile('.promptscript/project.prs', '@meta { id: "t" syntax: "1.4.0" }\n');
+
+      await migrateCommand({ static: true, files: ['.cursor/rules/react.mdc'] });
+
+      expect(await readFile('promptscript.yaml', 'utf-8')).toBe(config);
+      expect(printed.join('\n')).toContain('Configured targets that do not write them: cursor.');
+    });
+
+    it.each(['.cursor/rules/react.mdc', 'rules'])('prs import %s warns', async (source) => {
+      await mkdir('rules', { recursive: true });
+      await writeFile('rules/api.instructions.md', '---\napplyTo: "src/**"\n---\n\nUse REST.\n');
+
+      await importCommand(source, { dryRun: true });
+
+      expect(printed.join('\n')).toContain('do not delete the source files');
+    });
+  });
 });
