@@ -3927,3 +3927,36 @@ describe('BrowserResolver replacing a text with !', () => {
     });
   });
 });
+
+describe('BrowserResolver mixed extension without a text', () => {
+  const loc = { file: 'test.prs', line: 1, column: 1 };
+  const original = {
+    type: 'MixedContent',
+    text: { type: 'TextContent', value: 'original', loc },
+    properties: {},
+    loc,
+  };
+  const added = { type: 'MixedContent', properties: { added: 'yes' }, loc };
+
+  it.each(['identity', 'config.mixed'])('keeps the text of %s', (path) => {
+    const content =
+      path === 'identity'
+        ? original
+        : { type: 'ObjectContent', properties: { mixed: original }, loc };
+    const ast = {
+      type: 'Program',
+      blocks: [{ type: 'Block', name: path.split('.')[0], content, loc }],
+      uses: [],
+      extends: [{ type: 'ExtendBlock', targetPath: path, content: added, loc }],
+      loc,
+    } as unknown as Program;
+    const resolver = new BrowserResolver({ fs: new VirtualFileSystem({}) });
+
+    const result = (
+      resolver as unknown as { applyExtends(program: Program): Program }
+    ).applyExtends(ast);
+
+    expect(JSON.stringify(result)).toContain('"value":"original"');
+    expect(JSON.stringify(result)).toContain('"added":"yes"');
+  });
+});
