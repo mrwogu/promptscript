@@ -5,6 +5,7 @@ import { mergeGeneratedSettings } from './managed-output-cleanup.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
 import type { FormatterOutput } from '@promptscript/compiler';
 import type { FactoryHooksFile, TargetConfig } from '@promptscript/core';
+import { jsonFileError } from './json-error.js';
 
 export interface LegacyFactoryMigrationResult {
   canonical: Record<string, unknown>;
@@ -561,8 +562,7 @@ function parseJsonObject(content: string, path: string): Record<string, unknown>
     if (!object) throw new Error('expected a JSON object');
     return object;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to parse Factory hooks file ${path}: ${message}`, { cause: error });
+    throw jsonFileError(`Failed to parse Factory hooks file ${path}`, error);
   }
 }
 

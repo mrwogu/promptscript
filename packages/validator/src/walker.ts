@@ -14,7 +14,13 @@ import type {
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
-import { blockBodyToContent, isSourceLocation, valueNodeToValue } from '@promptscript/core';
+import {
+  TEXT_PARTS,
+  blockBodyToContent,
+  findTextPart,
+  isSourceLocation,
+  valueNodeToValue,
+} from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -93,7 +99,12 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
  * `__composedFrom` each composed phase. A path there is not prompt text, and a
  * random path segment would read as Base64 to the obfuscation scan.
  */
-const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom'];
+const RESOLVER_SKILL_METADATA = [
+  '__baseSource',
+  '__referenceSources',
+  '__layerTrace',
+  '__composedFrom',
+];
 
 /**
  * Drop the resolver metadata from each skill. Only these keys on skill records
@@ -405,6 +416,12 @@ export function offsetLocation(
   text: string,
   charIndex: number
 ): SourceLocation {
+  const parts = baseLoc[TEXT_PARTS];
+  const found = parts && findTextPart(parts, text, charIndex);
+  // A part whose lines changed since it was written can only name its start
+  if (found?.part.reshaped) return found.part.loc;
+  if (found) return offsetLocation(found.part.loc, found.part.text, found.index);
+
   let line = baseLoc.line;
   let column = baseLoc.column;
 
@@ -423,6 +440,16 @@ export function offsetLocation(
     column,
     offset: baseLoc.offset !== undefined ? baseLoc.offset + charIndex : undefined,
   };
+}
+
+/**
+ * The location of a finding for a rule which reports the start of a text. A
+ * joined text has a part for each file, so the finding is placed in its part.
+ *
+ * @internal
+ */
+export function partLocation(loc: SourceLocation, text: string, charIndex: number): SourceLocation {
+  return loc[TEXT_PARTS] ? offsetLocation(loc, text, charIndex) : loc;
 }
 
 /**
