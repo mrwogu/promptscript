@@ -340,6 +340,24 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect(rawFrontmatter(skills)).toBe(NATIVE);
     });
 
+    it('should write a .prs contract that is the same as the registry one', async () => {
+      await mkdir(join(root, '@skills', 'x'), { recursive: true });
+      await writeFile(
+        join(root, '@skills', 'x', 'SKILL.md'),
+        '---\nname: x\ndescription: X from md\ninputs:\n  log: { description: shared, type: string }\n---\nRegistry body.'
+      );
+      await writeSkill('x', NATIVE);
+      const { errors, skills } = await resolveProject({
+        'project.prs': `${META('project')}@use @skills/x/SKILL.md\n@skills {\n  x: { inputs: { log: { description: "shared", type: "string" } } }\n}\n`,
+      });
+
+      expect(errors).toEqual([]);
+      expect(parse(rawFrontmatter(skills))).toMatchObject({
+        inputs: { log: { description: 'shared', type: 'string' } },
+      });
+      expect(warnings.filter((w) => w.includes(': inputs in'))).toHaveLength(1);
+    });
+
     it('should write a type expression and a template as plain text', async () => {
       await writeSkill('x', NATIVE);
       const loc = { file: join(local, 'project.prs'), line: 1, column: 1 };
