@@ -1,13 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { compileCommand } from '../commands/compile.js';
+import { rm } from 'node:fs/promises';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
-
-const directories: string[] = [];
-const originalCwd = process.cwd();
+import {
+  compile,
+  compileForcing,
+  enterDirectory,
+  expectSettled,
+  read,
+  skillFile,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
 
 const UNIVERSAL = '.agents/skills/alpha';
 const CLAUDE = '.claude/skills/alpha';
@@ -17,16 +21,6 @@ type Mode = 'none' | 'static' | 'timestamp';
 /** How the project stands with the manifest when the action starts */
 type State = 'on' | 'off' | 'leftover' | 'lost' | 'turned on later';
 type Action = 'edit SKILL.md' | 'edit a resource' | 'remove the skill' | 'user files';
-
-const skillFile = (text: string): string =>
-  `---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - references/r.md\n---\n\n${text}\n`;
-
-async function write(path: string, content: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content);
-}
-
-const read = (path: string): Promise<string> => readFile(path, 'utf-8');
 
 async function configure(targets: string[], mode: Mode, manifest: boolean): Promise<void> {
   const list = targets.map((name) => `  - ${name}\n`).join('');
@@ -38,9 +32,7 @@ async function configure(targets: string[], mode: Mode, manifest: boolean): Prom
 }
 
 async function createProject(targets: string[], mode: Mode, manifest: boolean): Promise<void> {
-  const directory = await mkdtemp(join(tmpdir(), 'promptscript-states-'));
-  directories.push(directory);
-  process.chdir(directory);
+  await enterDirectory();
   await configure(targets, mode, manifest);
   await write(
     '.promptscript/project.prs',
@@ -48,28 +40,6 @@ async function createProject(targets: string[], mode: Mode, manifest: boolean): 
   );
   await write(`${LOCAL}/SKILL.md`, skillFile('First.'));
   await write(`${LOCAL}/references/r.md`, 'Reference.\n');
-}
-
-async function compile(options: Parameters<typeof compileCommand>[0] = {}): Promise<unknown> {
-  process.exitCode = undefined;
-  await compileCommand(options);
-  const code = process.exitCode;
-  process.exitCode = undefined;
-  return code;
-}
-
-/** Two compiles without --force and a clean --check. */
-async function expectSettled(): Promise<void> {
-  expect(await compile()).toBeUndefined();
-  expect(await compile()).toBeUndefined();
-  expect(await compile({ check: true })).toBeUndefined();
-}
-
-/** Compile, with --force when the first compile refuses. Returns how often it was needed. */
-async function compileForcing(): Promise<number> {
-  if ((await compile()) === undefined) return 0;
-  expect(await compile({ force: true })).toBeUndefined();
-  return 1;
 }
 
 /** Bring a new project into the state, without --force. */
@@ -93,20 +63,7 @@ async function enter(targets: string[], mode: Mode, state: State): Promise<void>
   }
 }
 
-beforeEach(() => {
-  vi.spyOn(console, 'log').mockImplementation(() => undefined);
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-});
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  process.exitCode = undefined;
-  process.chdir(originalCwd);
-  for (const directory of directories.splice(0)) {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+useCompileHooks();
 
 const STATES: Record<Mode, State[]> = {
   none: ['on', 'lost', 'turned on later'],

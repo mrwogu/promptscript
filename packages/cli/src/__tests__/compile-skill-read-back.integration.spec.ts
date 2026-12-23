@@ -1,14 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { compileCommand } from '../commands/compile.js';
+import { rename, rm } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
-
-const directories: string[] = [];
-const originalCwd = process.cwd();
+import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
 const UNIVERSAL = '.agents/skills/alpha/SKILL.md';
 const CLAUDE = '.claude/skills/alpha/SKILL.md';
@@ -17,13 +12,6 @@ const RESOURCE = '.agents/skills/alpha/references/r.md';
 
 const skillFile = (text: string): string =>
   `---\nname: alpha\ndescription: Alpha skill\n---\n\n${text}\n`;
-
-async function write(path: string, content: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content);
-}
-
-const read = (path: string): Promise<string> => readFile(path, 'utf-8');
 
 /** Project source, with an inline skill when a text is given. */
 const project = (text?: string): Promise<void> =>
@@ -35,9 +23,7 @@ const project = (text?: string): Promise<void> =>
 
 /** An empty project without markers, with a target in the universal directory. */
 async function createProject(text?: string): Promise<void> {
-  const directory = await mkdtemp(join(tmpdir(), 'promptscript-read-back-'));
-  directories.push(directory);
-  process.chdir(directory);
+  await enterDirectory();
   await write(
     'promptscript.yaml',
     "id: t\nsyntax: '1.0.0'\ntargets:\n  - claude\n  - codex\n" +
@@ -45,14 +31,6 @@ async function createProject(text?: string): Promise<void> {
       'builds:\n  docs:\n    targets:\n      - claude\n'
   );
   await project(text);
-}
-
-async function compile(options: Parameters<typeof compileCommand>[0] = {}): Promise<unknown> {
-  process.exitCode = undefined;
-  await compileCommand(options);
-  const code = process.exitCode;
-  process.exitCode = undefined;
-  return code;
 }
 
 const manifest = (): Promise<string> => read(GENERATED_MANIFEST_FILE);
@@ -64,20 +42,7 @@ async function forgetOrigins(): Promise<void> {
   await write(GENERATED_MANIFEST_FILE, `${JSON.stringify(parsed, null, 2)}\n`);
 }
 
-beforeEach(() => {
-  vi.spyOn(console, 'log').mockImplementation(() => undefined);
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-});
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  process.exitCode = undefined;
-  process.chdir(originalCwd);
-  for (const directory of directories.splice(0)) {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+useCompileHooks();
 
 describe('a skill written by hand in the universal directory', () => {
   const hand = skillFile('Hand text.');

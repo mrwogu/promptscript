@@ -1,13 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { compileCommand } from '../commands/compile.js';
+import { rename, rm } from 'node:fs/promises';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
-
-const directories: string[] = [];
-const originalCwd = process.cwd();
+import {
+  compile,
+  compileForcing,
+  enterDirectory,
+  expectSettled,
+  read,
+  skillFile,
+  useCompileHooks,
+  write,
+} from './skill-compile-harness.js';
 
 const UNIVERSAL = '.agents/skills/alpha';
 const CLAUDE = '.claude/skills/alpha';
@@ -24,16 +28,6 @@ const MARKERS = {
   timestamp: '  markers: timestamp\n  manifest: true\n',
 };
 
-const skillFile = (text: string): string =>
-  `---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - references/r.md\n---\n\n${text}\n`;
-
-async function write(path: string, content: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content);
-}
-
-const read = (path: string): Promise<string> => readFile(path, 'utf-8');
-
 async function skill(directory: string, text: string, resource = 'Reference.'): Promise<void> {
   await write(`${directory}/SKILL.md`, skillFile(text));
   await write(`${directory}/references/r.md`, `${resource}\n`);
@@ -48,9 +42,7 @@ const inline = (text: string): string =>
 const DECLARED = '@skills { alpha: { description: "Alpha skill" } }\n';
 
 async function createProject(output: string, targets = ['claude', 'codex']): Promise<void> {
-  const directory = await mkdtemp(join(tmpdir(), 'promptscript-sequences-'));
-  directories.push(directory);
-  process.chdir(directory);
+  await enterDirectory();
   const list = targets.map((name) => `  - ${name}\n`).join('');
   await write(
     'promptscript.yaml',
@@ -60,42 +52,7 @@ async function createProject(output: string, targets = ['claude', 'codex']): Pro
   await project();
 }
 
-async function compile(options: Parameters<typeof compileCommand>[0] = {}): Promise<unknown> {
-  process.exitCode = undefined;
-  await compileCommand(options);
-  const code = process.exitCode;
-  process.exitCode = undefined;
-  return code;
-}
-
-/** Two compiles without --force and a clean --check. */
-async function expectSettled(): Promise<void> {
-  expect(await compile()).toBeUndefined();
-  expect(await compile()).toBeUndefined();
-  expect(await compile({ check: true })).toBeUndefined();
-}
-
-/** Compile, with --force when the first compile refuses to overwrite. */
-async function compileForcing(): Promise<number> {
-  if ((await compile()) === undefined) return 0;
-  expect(await compile({ force: true })).toBeUndefined();
-  return 1;
-}
-
-beforeEach(() => {
-  vi.spyOn(console, 'log').mockImplementation(() => undefined);
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-});
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  process.exitCode = undefined;
-  process.chdir(originalCwd);
-  for (const directory of directories.splice(0)) {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+useCompileHooks();
 
 const SOURCES: Record<
   Origin,
