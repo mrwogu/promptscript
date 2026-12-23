@@ -371,6 +371,12 @@ const POSITIONED_VALUES: ReadonlySet<unknown> = new Set([
   'TypeExpression',
   'TemplateExpression',
   'ParamDefinition',
+  'ObjectContent',
+  'ArrayContent',
+  'MixedContent',
+  'InlineUseDeclaration',
+  'PathReference',
+  'ParamArgument',
 ]);
 
 /**
@@ -407,7 +413,7 @@ function walkTextContent(
   if (type !== 'TextContent' || typeof text !== 'string') return value;
   if (isSourceLocation(textLoc)) {
     callback(text, textLoc);
-    return rest;
+    return withoutPosition({ ...rest, loc: textLoc });
   }
   const written =
     node?.type === 'ObjectValueNode'
