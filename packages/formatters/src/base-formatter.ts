@@ -23,6 +23,8 @@ import {
   type FenceLine,
   createLineTracker,
   indentOf,
+  indentWidth,
+  removeCodeColumns,
   isListLine,
   createIndentCleaner,
   trimBlankLines,
@@ -980,7 +982,7 @@ export abstract class BaseFormatter implements Formatter {
         if (kind === 'open') {
           ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
         }
-        result.push(unindentedLine.slice(Math.min(indentOf(unindentedLine), fenceIndent)));
+        result.push(removeCodeColumns(unindentedLine, fenceIndent));
         continue;
       }
 
@@ -1048,7 +1050,7 @@ export abstract class BaseFormatter implements Formatter {
     // A fence outside a list loses its indentation, or `trim` would break it
     return {
       inList: fenceInList || opensItem,
-      fenceIndent: fenceInList ? 0 : indentOf(line),
+      fenceIndent: fenceInList ? 0 : indentWidth(line),
     };
   }
 
