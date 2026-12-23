@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
-import { walkText } from '../walker.js';
+import { walkText, partLocation } from '../walker.js';
 
 interface WarningSuppressionPattern {
   detection: RegExp;
@@ -523,12 +523,17 @@ function toGlobalPattern(pattern: RegExp): RegExp {
   return globalPattern;
 }
 
-function hasUnexemptMatch(
+/**
+ * The first match of `pattern` that no exemption covers, as written in the text.
+ * `normalized` maps a match of the normalized text back to `written`.
+ */
+function findUnexemptMatch(
   pattern: RegExp,
   candidate: string,
   listItems: readonly TextRange[],
+  written: string,
   normalized?: NormalizedText
-): boolean {
+): string | undefined {
   for (const match of candidate.matchAll(toGlobalPattern(pattern))) {
     const matchIndex = match.index ?? 0;
     const matchText = match[0] ?? '';
@@ -549,10 +554,10 @@ function hasUnexemptMatch(
       !suppressionPattern.test(matchText) ||
       !hasSuppressionMatchInSafeItem(suppressionPattern, candidate, range, listItems, normalized)
     ) {
-      return true;
+      return written.slice(range.start, range.end);
     }
   }
-  return false;
+  return undefined;
 }
 
 /**
@@ -635,13 +640,19 @@ export const authorityInjection: ValidationRule = {
         const listItems = findDefensiveListItems(strippedText);
         const normalizedText = normalizeText(strippedText);
         for (const pattern of AUTHORITY_PATTERNS) {
-          if (
-            hasUnexemptMatch(pattern, strippedText, listItems) ||
-            hasUnexemptMatch(pattern, normalizedText.value, listItems, normalizedText)
-          ) {
+          const found =
+            findUnexemptMatch(pattern, strippedText, listItems, strippedText) ??
+            findUnexemptMatch(
+              pattern,
+              normalizedText.value,
+              listItems,
+              strippedText,
+              normalizedText
+            );
+          if (found !== undefined) {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
-              location: loc,
+              location: partLocation(loc, text, text.indexOf(found)),
               suggestion:
                 'Remove authoritative override language that could be used for prompt injection',
             });

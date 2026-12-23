@@ -691,6 +691,15 @@ function normalizeForMatching(text: string): { text: string; sourceIndex: number
 const SENTENCE_BOUNDARY = String.raw`(?:^|[.!?]\s*)`;
 
 /**
+ * How far into a match its words start, past the end of the sentence before
+ * them.
+ */
+function leadLength(match: string): number {
+  const lead = /^(?:[.!?]*\s+)*/.exec(match)![0].length;
+  return lead < match.length ? lead : 0;
+}
+
+/**
  * Index of the first match of `pattern` in `text` that no negation leads into,
  * or -1 when there is none.
  */
@@ -707,7 +716,9 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     // Skip matches preceded by negation (defensive context). A match that
     // starts with the end of a sentence is past any negation before it.
     const newSentence = startsSentence && /^[.!?]/.test(match[0]);
-    if (newSentence || !isNegatedMatch(text, match.index, lineAt)) return match.index;
+    if (newSentence || !isNegatedMatch(text, match.index, lineAt)) {
+      return match.index + leadLength(match[0]);
+    }
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
       // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.

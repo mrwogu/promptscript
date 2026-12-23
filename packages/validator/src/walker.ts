@@ -434,6 +434,16 @@ export function offsetLocation(
 }
 
 /**
+ * The location of a finding for a rule which reports the start of a text. A
+ * joined text has a part for each file, so the finding is placed in its part.
+ *
+ * @internal
+ */
+export function partLocation(loc: SourceLocation, text: string, charIndex: number): SourceLocation {
+  return loc.parts ? offsetLocation(loc, text, charIndex) : loc;
+}
+
+/**
  * Check if a block has any meaningful content.
  *
  * @internal
