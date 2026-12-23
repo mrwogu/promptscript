@@ -454,12 +454,15 @@ has no executable bit, so the mode is not checked there.
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
 comma-separated and the flag overrides `output.resources` in the config. A
 selection without `main` omits root instruction files (and rule, workflow, and
-local-memory outputs), so a global install can generate only
-`.claude/agents/`, `.factory/droids/`, or skill directories. Resource-only
-runs skip managed cleanup, because cleanup would classify every unselected
-file as obsolete; run a full compile to prune stale generated files. Writing
-into the home directory without a resource selection prints a warning, and
-protected personal files such as `~/.factory/AGENTS.md` are refused outright.
+local-memory outputs), so a global install can generate only `.claude/agents/`,
+`.factory/droids/`, or skill directories. Resource-only runs skip managed
+cleanup, because cleanup would classify every unselected file as obsolete; run a
+full compile to prune stale generated files. With the generated files manifest,
+they record the files they write and keep every other entry. Hook files and
+merged outputs, for example `.claude/settings.json`, are never in the manifest,
+so it does not list every written file. Writing into the home directory without
+a resource selection prints a warning, and protected personal files such as
+`~/.factory/AGENTS.md` are refused outright.
 
 **Examples:**
 
@@ -869,8 +872,8 @@ direct automation. `success: false` with `errors` means compilation or report ge
 for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
-by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
-resource of a generated skill.
+by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
+project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by
@@ -881,14 +884,17 @@ each file as `kind: path`. For `user-owned` files the command also says on stder
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
 `--check`, only the exit code differs.
 
-`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
-time in the header marker is ignored, and skill resource files and the `static` and `none` modes are
-compared byte for byte. So `prs diff --check` also fails for an edited marker and for text that only
-looks like a marker. The command names a file that differs only in such text as `marker differs:
-path` on stderr, also with `--format json`. The common case is a renamed entry file, which changes
-the marker source. Run `prs compile`. A file whose marker was removed is not overwritten: delete it
-or run `prs compile --force`. Unlike `prs compile --check`, `prs diff --check` does not look at
-`output.manifest`.
+`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
+the time in the header marker is ignored, and skill resource files and the `static` and `none`
+modes are compared byte for byte. So `prs diff --check` also fails for an edited marker and for
+text that only looks like a marker. The command names a file that differs only in such text as
+`marker differs: path` on stderr, also with `--format json`. The common case is a renamed entry
+file, which changes the marker source. Run `prs compile`. A file whose marker was removed is not
+overwritten: delete it or run `prs compile --force`. With the generated files manifest, `prs
+diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
+selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
+compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
+manifest itself is out of date.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier

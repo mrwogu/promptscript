@@ -13,12 +13,15 @@ import { CONFIG_FILES } from '../config/loader.js';
  */
 export function resolveUniversalDir(
   universalDir: string | boolean | undefined,
-  isGeneratedCopy?: NativeSkillOptions['isGeneratedCopy']
+  hooks: Pick<
+    NativeSkillOptions,
+    'isGeneratedCopy' | 'isCopyOfSource' | 'onSkillSource' | 'onInlineSkill'
+  > = {}
 ): NativeSkillOptions | undefined {
   if (universalDir === false) return undefined;
   return {
     universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
-    ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
+    ...hooks,
   };
 }
 

@@ -1169,6 +1169,46 @@ Generated skill content.
 
       expect(JSON.stringify(result.blocks)).not.toContain('Generated.');
     });
+
+    it('should read a copy only when no other source has the skill', async () => {
+      const localPath = join(testDir, '.promptscript');
+      const copy = join(testDir, '.agents', 'skills', 'mine', 'SKILL.md');
+      await mkdir(join(testDir, '.agents', 'skills', 'mine'), { recursive: true });
+      await writeFile(copy, '---\nname: mine\n---\n\nCopy.\n');
+      const inline: string[] = [];
+      const read = async (ast: ReturnType<typeof createProgram>): Promise<string> =>
+        JSON.stringify(
+          await resolveNativeSkills(ast, registryPath, join(localPath, 'project.prs'), localPath, {
+            universalDir: '.agents',
+            isCopyOfSource: () => true,
+            onInlineSkill: (name) => inline.push(name),
+          })
+        );
+      await mkdir(localPath, { recursive: true });
+
+      expect(await read(createProgram([]))).toContain('Copy.');
+      const written = createProgram([createSkillsBlock({ mine: { content: 'Written here.' } })]);
+      expect(await read(written)).not.toContain('Copy.');
+      expect(inline).toEqual(['mine']);
+    });
+
+    it('should report each SKILL.md it reads as a source', async () => {
+      const localPath = join(testDir, '.promptscript');
+      const skillDir = join(localPath, 'skills', 'mine');
+      await mkdir(skillDir, { recursive: true });
+      await writeFile(join(skillDir, 'SKILL.md'), '---\nname: mine\n---\n\nText.\n');
+      const sources: string[] = [];
+
+      await resolveNativeSkills(
+        createProgram([]),
+        registryPath,
+        join(localPath, 'project.prs'),
+        localPath,
+        { onSkillSource: (path) => sources.push(path) }
+      );
+
+      expect(sources).toEqual([join(skillDir, 'SKILL.md')]);
+    });
   });
 
   describe('security', () => {
