@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { withoutByteOrderMark } from '../byte-order-mark.js';
 import {
   extractDescription,
   isEmptyItem,
@@ -74,7 +75,7 @@ function guardSection(frontmatter: Frontmatter, filename: string): MarkdownSecti
 }
 
 function parseRule(content: string, filename: string): MarkdownSection[] {
-  const frontmatter = readFrontmatter(content.replace(/^\uFEFF/, ''));
+  const frontmatter = readFrontmatter(withoutByteOrderMark(content));
   return isAlways(frontmatter.data)
     ? globalSections(frontmatter)
     : [guardSection(frontmatter, filename)];
