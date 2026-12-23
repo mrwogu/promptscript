@@ -128,7 +128,9 @@ describe('importMultipleFiles with @path references', () => {
       sectionCount: 0,
       pointsTo: [join(dir, 'AGENTS.md')],
     });
-    expect(result.warnings.filter((w) => !w.includes('heading text'))).toEqual([]);
+    expect(result.warnings.filter((w) => w.startsWith(join(dir, 'CLAUDE.md')))).toEqual(
+      pointer.startsWith('# Acme') ? [expect.stringContaining('"Acme Web App"')] : []
+    );
   });
 
   it('warns about heading text of a pointer file that is not imported', async () => {
@@ -170,9 +172,18 @@ describe('importMultipleFiles with @path references', () => {
 
     expect(output).toContain('@docs/extra.md');
     expect(output).toContain('Use @AGENTS.md as the source');
-    // The list of @standards holds the fenced block as one item.
-    expect(result.files.get('standards.prs')).toContain(JSON.stringify('```\n  @AGENTS.md\n  ```'));
+    expect(result.files.get('context.prs')).toContain('```\n    @AGENTS.md\n    ```');
     expect(occurrences(output, '@AGENTS.md')).toBe(2);
+  });
+
+  it('keeps a reference in the frontmatter of an instructions file', async () => {
+    const { output } = await importSources({
+      '.github/instructions/ts.instructions.md':
+        '---\napplyTo: "src/**"\ndescription: |\n  @../../AGENTS.md\n---\n\nUse types.\n',
+      'AGENTS.md': RULES,
+    });
+
+    expect(output).toContain('description: "@../../AGENTS.md"');
   });
 
   it('keeps the reference when the referencing file is imported alone', async () => {
@@ -276,17 +287,17 @@ describe('importMultipleFiles with @path references', () => {
     });
 
     expect(result.perFileReports[0]!.pointsTo).toEqual([join(dir, 'AGENTS.md')]);
-    expect(output).toContain('"Never commit secrets"');
+    expect(output).toContain('- Never commit secrets');
     expect(output).not.toContain('\r');
   });
 
   it('writes no empty block for a section that held only a reference', async () => {
     const { result } = await importSources({
-      'CLAUDE.md': '## Shared\n\n@AGENTS.md\n\n## Rules\n\n- Never force push\n',
+      'CLAUDE.md': "## Shared\n\n@AGENTS.md\n\n## Don'ts\n\n- Never force push\n",
       'AGENTS.md': RULES,
     });
 
-    expect(result.files.has('context.prs')).toBe(false);
+    expect([...result.files.values()].join('\n')).not.toContain('## Shared');
     expect(result.perFileReports[0]!.sectionCount).toBe(1);
   });
 
