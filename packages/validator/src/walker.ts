@@ -14,8 +14,8 @@ import type {
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
-import { TEXT_PARTS } from '@promptscript/core';
 import {
+  TEXT_PARTS,
   blockBodyToContent,
   findTextPart,
   isSourceLocation,

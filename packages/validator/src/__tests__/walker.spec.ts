@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { createTestProgram } from './object-block-helper.js';
+import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 import {
   blockBodyToContent,
   createBlockBody,
@@ -9,10 +11,8 @@ import {
   type ValueNode,
   type Program,
   type SourceLocation,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { createTestProgram } from './object-block-helper.js';
-import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
-import { TEXT_PARTS } from '@promptscript/core';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };

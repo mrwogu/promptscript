@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { BrowserResolver } from '../resolver.js';
+import { VirtualFileSystem } from '../virtual-fs.js';
 import {
   SYNTAX_FEATURES,
   type Block,
@@ -7,10 +9,8 @@ import {
   type Program,
   type ProvenanceEvent,
   type Value,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { BrowserResolver } from '../resolver.js';
-import { VirtualFileSystem } from '../virtual-fs.js';
-import { TEXT_PARTS } from '@promptscript/core';
 
 describe('BrowserResolver', () => {
   describe('resolve', () => {

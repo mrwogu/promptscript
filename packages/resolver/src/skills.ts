@@ -1,8 +1,8 @@
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
-import { TEXT_PARTS } from '@promptscript/core';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
 import {
+  TEXT_PARTS,
   blockContentToBody,
   createValueNode,
   findPositionKey,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
-import type { BlockContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { interpolateContent } from '../template.js';
 import {
   createBlockBody,
@@ -8,7 +7,14 @@ import {
   moveSkillFileValues,
   valueNodeToValue,
 } from '../canonical-ast.js';
-import type { ObjectValueNode, ValueNode } from '../types/index.js';
+import type {
+  BlockContent,
+  SourceLocation,
+  TextContent,
+  Value,
+  ObjectValueNode,
+  ValueNode,
+} from '../types/index.js';
 import { appendText, findTextPart, joinedLocation } from '../utils/index.js';
 import { TEXT_PARTS } from '../types/source.js';
 
