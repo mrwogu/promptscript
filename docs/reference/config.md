@@ -1247,13 +1247,15 @@ templates, references and scripts) never get a marker.
 
 `manifest: true` writes `.promptscript-generated.json` in the output directory.
 It lists every generated file with its SHA-256 hash, target and build profile.
-On the next compile, files that are in the manifest but no longer generated,
-for example the files of a removed skill or agent, are deleted, and directories
-left empty go too. A stale file that was edited after it was generated is kept
-with a warning. `--target` and `--build` runs only touch entries of their own
-target and build. Commit the manifest when CI runs `prs compile --check`, so
-the check also finds stale files. Hook files that PromptScript merges with your
-own entries are not listed; managed cleanup handles them.
+On the next compile, files that are in the manifest but no longer generated, for
+example the files of a removed skill or agent, are deleted, and directories left
+empty go too. A stale file that was edited after it was generated is kept with a
+warning. `--target` and `--build` runs only touch entries of their own target
+and build. Commit the manifest when CI runs `prs compile --check`, so the check
+also finds stale files. Hook files that PromptScript merges with your own
+entries are not listed; managed cleanup handles them. The first compile after
+the manifest is turned on or lost can ask for one `--force`, for a skill
+resource that differs from the new output.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
@@ -1294,11 +1296,14 @@ its directory. A file that you add there is not copied to other targets, and
 `prs compile` never deletes it.
 
 In a project that keeps a manifest (`manifest: true` or `markers: none`), a
-resource file next to a `SKILL.md` is overwritten without `--force` only when the
-manifest lists it unchanged. A manifest left over from earlier settings does not
-count. Without a manifest, an edited resource next to an unchanged `SKILL.md` is
-overwritten. A difference in CRLF line endings does not make a file yours, but a
-stale file with CRLF line endings is kept with a warning.
+resource file next to a `SKILL.md` is overwritten without `--force` only when
+the manifest lists it unchanged. So the first compile after the manifest is
+turned on or lost can ask for one `--force`: a resource that differs from the
+new output has no record, and it can be your edit or an older output. Save your
+edits first. A manifest left over from earlier settings does not count. In a
+project that keeps no manifest, an edited resource next to an unchanged
+`SKILL.md` is overwritten. A difference in CRLF line endings does not make a
+file yours, but a stale file with CRLF line endings is kept with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its

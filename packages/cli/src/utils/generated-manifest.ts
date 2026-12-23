@@ -314,7 +314,8 @@ async function findOwnedSkillFiles(
  * The rule that says whether compile may overwrite an existing file. `compile`
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
  * manifest lists it unchanged. Resource files carry no marker: a run that keeps
- * the manifest needs them listed, otherwise the skill file next to them decides.
+ * the manifest needs them listed, also when the manifest is new or lost. Without
+ * a manifest the skill file next to them decides.
  * A manifest left over from earlier settings is not kept up to date, so it
  * never makes the rule stricter.
  *
@@ -331,7 +332,7 @@ export async function createOwnershipCheck(
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
     isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
-  if (keepsManifest && manifest) return isOwnFile;
+  if (keepsManifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(
     new Set(skillResources.values()),
