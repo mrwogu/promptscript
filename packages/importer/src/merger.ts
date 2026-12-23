@@ -1,7 +1,6 @@
 import { sectionText, type ScoredSection } from './confidence.js';
-import { scanLines } from './markdown-fence.js';
 import { oneLine } from './one-line.js';
-import { headingLevel } from './parsers/markdown.js';
+import { readHeadings } from './parsers/markdown.js';
 import {
   createScopeIds,
   itemTexts,
@@ -221,16 +220,15 @@ function headingSegments(section: SourcedSection): Segment[] {
   };
 
   const lines = section.content.split('\n');
-  const states = scanLines(lines);
+  const headings = readHeadings(lines);
   for (const [index, line] of lines.entries()) {
-    const { inside, open } = states[index]!;
-    const level = inside || open ? undefined : headingLevel(line);
+    const level = headings[index]?.level;
     if (level === undefined) {
       text.push(line);
       continue;
     }
     close();
-    path = [...path.filter((heading) => heading.level < level), { line, level }];
+    path = [...path.filter((heading) => heading.level < level), { line: line.trimStart(), level }];
   }
   close();
   return segments;

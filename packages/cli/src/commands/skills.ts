@@ -636,7 +636,9 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
  * and insert after it.
  */
 function findInsertionPoint(entryLines: string[]): number {
-  const lines = maskLongFences(entryLines.join('\n')).split('\n');
+  // Pairs of backslashes are blanked, so that only a lone one escapes a quote.
+  const code = maskLongFences(entryLines.join('\n')).replaceAll('\\\\', '  ');
+  const lines = code.split('\n');
   let lastDirectiveLine = -1;
   let metaBraceDepth = 0;
   let inString = false;
@@ -674,7 +676,7 @@ function findInsertionPoint(entryLines: string[]): number {
       continue;
     }
 
-    if (trimmed.startsWith('@meta ') || trimmed === '@meta{' || trimmed === '@meta {') {
+    if (/^@meta(?:\s|\{|$)/.test(trimmed)) {
       lastDirectiveLine = i;
       metaBraceDepth = braceDelta(trimmed);
       continue;
@@ -699,37 +701,47 @@ function findInsertionPoint(entryLines: string[]): number {
   return lastDirectiveLine + 1;
 }
 
-/** What may follow an import on its line: nothing, a comment or an import. */
-const NO_BLOCK_AFTER = /^(?:$|#|@use\s|@inherit\s)/;
-
 /**
- * Add an import line after the header imports. It does not split an import of
- * several lines, and it goes before a block that opens where an import ends.
+ * Add an import line after the header of the entry file, with the line ends of
+ * the file. A block that opens where the header ends moves to its own line.
  */
 function insertImport(lines: string[], newLine: string): void {
   const content = lines.join('\n');
-  const { uses, inherit, valid } = readImports(content, 'entry.prs');
-  const spans: ImportSpan[] = uses.filter((use) => use.topLevel);
-  if (inherit) spans.push(inherit);
-  spans.sort((a, b) => a.start - b.start);
-
-  let index = findInsertionPoint(lines);
-  for (const span of spans) {
-    if (lineOf(content, span.start) >= index) continue;
-    const last = lineOf(content, span.end);
-    const newline = content.indexOf('\n', span.end);
-    const rest = content.slice(span.end, newline < 0 ? content.length : newline).trim();
-    if (valid && !NO_BLOCK_AFTER.test(rest)) {
-      const line = lines[last]!;
-      const column = span.end - content.lastIndexOf('\n', span.end - 1) - 1;
-      const eol = line.endsWith('\r') ? '\r' : '';
-      const head = line.slice(0, column).trimEnd();
-      lines.splice(last, 1, head + eol, newLine + eol, line.slice(column).trimStart());
-      return;
-    }
-    index = Math.max(index, last + 1);
+  const { uses, header } = readImports(content, 'entry.prs');
+  const eol = content.includes('\r\n') ? '\r' : '';
+  if (!header) {
+    // A file that does not parse is read line by line.
+    const index = header === undefined ? afterImports(content, findInsertionPoint(lines), uses) : 0;
+    insertLine(lines, index, newLine, eol);
+    return;
   }
-  lines.splice(index, 0, newLine);
+
+  const last = lineOf(content, header);
+  const line = lines[last]!;
+  const column = header - content.lastIndexOf('\n', header - 1) - 1;
+  const rest = line.slice(column).trimStart();
+  if (rest === '' || rest.startsWith('#')) {
+    insertLine(lines, last + 1, newLine, eol);
+    return;
+  }
+  lines.splice(last, 1, line.slice(0, column).trimEnd() + eol, newLine + eol, rest);
+}
+
+function insertLine(lines: string[], index: number, newLine: string, eol: string): void {
+  // The last line has no line end of its own until another one follows it.
+  if (eol && index === lines.length) lines[index - 1] += eol;
+  lines.splice(index, 0, index < lines.length ? newLine + eol : newLine);
+}
+
+/** Move a line index that falls inside an import after its last line. */
+function afterImports(content: string, lineIndex: number, spans: readonly ImportSpan[]): number {
+  let index = lineIndex;
+  for (const span of spans) {
+    if (lineOf(content, span.start) < index) {
+      index = Math.max(index, lineOf(content, span.end) + 1);
+    }
+  }
+  return index;
 }
 
 /** Index of the line that holds `offset`. */

@@ -297,6 +297,54 @@ describe('lines that lead to a list', () => {
       itemsOf(result.files.get('restrictions.prs') ?? '');
     const donts = (...parts: string[]): string => `## Don'ts\n\n${parts.join('\n\n')}\n`;
 
+    /** Code as a string of the list, with the indent of its item. */
+    const written = (code: string, indent = '  '): string =>
+      code
+        .split('\n')
+        .map((line, index) => (index > 0 && line !== '' ? indent + line : line))
+        .join(String.raw`\n`);
+
+    it.each([
+      ['a code block', FENCE, OTHER_FENCE],
+      ['a comment and a code block', `<!-- a -->\n\n${FENCE}`, `<!-- a -->\n\n${OTHER_FENCE}`],
+      ['a longer comment', `<!-- a\nb -->\n\n${FENCE}`, `<!-- a\nb -->\n\n${OTHER_FENCE}`],
+      ['two code blocks', `${FENCE}\n\n${FENCE}`, `${FENCE}\n\n${OTHER_FENCE}`],
+    ])('keeps %s without an indent under its item', async (_name, first, second) => {
+      const item = (code: string): string => String.raw`Run:\n\n  ${written(code)}`;
+
+      const single = importContent(donts('- Run:', first, '- Push'), 'CLAUDE.md').prsContent;
+      const result = await importTexts(
+        donts('- Run:', first, '- Push'),
+        donts('- Run:', second, '- Push')
+      );
+
+      expect(itemsOf(single)).toEqual([item(first), 'Push']);
+      expect(items(result)).toEqual([item(first), 'Push', item(second)]);
+    });
+
+    it('keeps code without an indent directly below its item, also a numbered one', async () => {
+      const result = await importTexts(
+        donts(`- Run:\n${FENCE}`, `1. Test:\n${FENCE}`),
+        donts(`- Run:\n${OTHER_FENCE}`)
+      );
+
+      expect(items(result)).toEqual([
+        String.raw`Run:\n  ${written(FENCE)}`,
+        String.raw`1. Test:\n     ${written(FENCE, '     ')}`,
+        String.raw`Run:\n  ${written(OTHER_FENCE)}`,
+      ]);
+    });
+
+    it('does not put code after a paragraph, a comment or a divider under an item', () => {
+      const parts = ['- Push', 'Then:', FENCE, '- Drop', '---', FENCE, '- Test', '<!-- a -->'];
+      const { prsContent } = importContent(donts(...parts), 'CLAUDE.md');
+
+      expect(itemsOf(prsContent)).toEqual([
+        ...['Push', written(FENCE), 'Test', '<!-- a -->'],
+        ...['Then:', written(FENCE), 'Drop'],
+      ]);
+    });
+
     it('repeats the lead line of an item', async () => {
       const result = await importTexts(
         donts('In tests:', '- Mock', '- Sleep'),
