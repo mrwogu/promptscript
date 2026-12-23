@@ -395,7 +395,8 @@ export async function findStaleManifestFiles(
         (path) => !plannedPaths.has(path) && isInScope(manifest.files[path]!, scope)
       )
     : [];
-  if (orphaned.length > 0) stale.orphaned = orphaned.sort(compareCodeUnits);
+  orphaned.sort(compareCodeUnits);
+  if (orphaned.length > 0) stale.orphaned = orphaned;
   return stale;
 }
 

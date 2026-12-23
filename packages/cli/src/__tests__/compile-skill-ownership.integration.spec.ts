@@ -38,9 +38,10 @@ async function createProject(targets: string[], output = '  markers: none\n'): P
   const directory = await mkdtemp(join(tmpdir(), 'promptscript-ownership-'));
   directories.push(directory);
   process.chdir(directory);
+  const list = targets.map((name) => `  - ${name}\n`).join('');
   await write(
     'promptscript.yaml',
-    `id: t\nsyntax: '1.0.0'\ntargets:\n${targets.map((name) => `  - ${name}\n`).join('')}` +
+    `id: t\nsyntax: '1.0.0'\ntargets:\n${list}` +
       `includePromptScriptSkill: false\noutput:\n${output}` +
       'builds:\n  docs:\n    output: out\n    targets:\n      - claude\n'
   );
@@ -65,8 +66,10 @@ async function moveSource(target: string): Promise<void> {
   await rename(SOURCE, target);
 }
 
-const kept = async (directory: string): Promise<string> =>
-  `${await read(`${directory}/SKILL.md`)}${await read(`${directory}/references/r.md`)}`;
+async function kept(directory: string): Promise<string> {
+  const skill = await read(`${directory}/SKILL.md`);
+  return skill + (await read(`${directory}/references/r.md`));
+}
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
