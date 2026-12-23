@@ -324,9 +324,9 @@ export function splitTextUnits(content: string, scope: string, ids: ScopeIds): T
   return new UnitBuilder(scope, ids).build(parts);
 }
 
-/** `splitTypedItems` indents the lines below a paragraph, and code by four more spaces. */
+/** `splitTypedItems` writes indented code with four spaces. */
 function startsItemCode(line: string, index: number, lines: string[]): boolean {
-  const isIndented = lines[index - 1] === '' && indentOf(line) >= NESTED_INDENT + CODE_INDENT;
+  const isIndented = lines[index - 1] === '' && indentOf(line) >= CODE_INDENT;
   return isIndented || FENCE.test(line);
 }
 

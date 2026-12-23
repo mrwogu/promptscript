@@ -450,7 +450,10 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented to remove source indentation.
+Multiline strings are automatically dedented to remove source indentation. Text that starts on the
+line of the opening `"""` is not measured: the common indentation of the lines below it is removed.
+Nested lists and code get flat this way, for example `"""- parent` with its children below. Start them
+on a new line, so the first line counts and the nesting is kept.
 :::
 
 ### @context
@@ -518,7 +521,7 @@ The `errors` key is automatically mapped to `error-handling` in the output for b
 
 #### Structured Keys: git, config, documentation, diagrams
 
-Four keys render as dedicated sections instead of code-standard subsections: `git` (commit conventions), `config` (tool configuration), `documentation` (doc standards), and `diagrams` (diagram preferences). Each known field gets specialized rendering (e.g. `git.format`, `git.types`, `diagrams.format`).
+Four keys render as dedicated sections instead of code-standard subsections: `git` (commit conventions), `config` (tool configuration), `documentation` (doc standards), and `diagrams` (diagram preferences). Each known field gets specialized rendering (e.g. `git.format`, `git.types`, `diagrams.format`). GitHub and Antigravity link the commit format to `git.reference` when it is a URL or a path; other text is listed as `Reference:`.
 
 **Custom fields are kept.** Any extra key inside these objects renders as a generic `Label: value` list item - `true` renders as a bare label, `false`/`null` are dropped, nested objects render inline as `key: value` pairs. Known fields accept the same shapes: `true` emits the built-in wording, while a string replaces it with your own text:
 
@@ -577,7 +580,7 @@ Free-form text is also supported via a triple-quoted string:
 <!-- playground-link-end -->
 
 :::note[Per-target support]
-Free-form text `@standards` currently renders only for the Factory target. Other targets render property-style `@standards` content only.
+Free-form text renders under the code standards heading on every target, above any keys declared in the same block. Headings in the text are shifted to nest under that heading.
 :::
 
 ### @restrictions
@@ -600,6 +603,9 @@ Things the AI should never do:
 <!-- playground-link-end -->
 
 Restrictions are concatenated during inheritance.
+
+A named field in this block is printed as one more list item, after the list and with its name as a
+label. For example `network: "no uploads"` gives `- Network: no uploads`.
 
 ### @shortcuts
 
@@ -1328,6 +1334,9 @@ A file may declare either block once. Before syntax `1.5.0`, `@shortcuts` and `@
 ### @knowledge
 
 Reference documentation and knowledge:
+
+The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
+Every target renders them as a `Label: value` list under a Knowledge heading.
 
 ```promptscript
 @knowledge {

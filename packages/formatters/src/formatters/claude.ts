@@ -1,4 +1,6 @@
-import type { Block, BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
+import { bulletList } from '../list-item.js';
+import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
+import { trimText } from '../code-fences.js';
 import { splitToolList } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
@@ -12,11 +14,7 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { textField } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import {
-  appendAgentSpawnToolWarnings,
-  appendEmptyToolListWarnings,
-  applyAgentTargeting,
-} from '../agent-targeting.js';
+import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
   findRawFrontmatterModel,
@@ -219,7 +217,7 @@ export class ClaudeFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.modelTarget, options?.targetConfig);
+    const ast = this.targetedAst(input, options, this.modelTarget);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -574,7 +572,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (entry) items.push(...entry.items);
     }
 
-    return items.map((item) => `- ${item}`).join('\n');
+    return bulletList(items);
   }
 
   /**
@@ -1191,7 +1189,8 @@ export class ClaudeFormatter extends BaseFormatter {
     this.addSection(sections, this.postWork(ast, renderer));
     this.addSection(sections, this.documentation(ast, renderer));
     this.addSection(sections, this.diagrams(ast, renderer));
-    this.addSection(sections, this.knowledgeContent(ast, renderer));
+    const knowledge = this.knowledgeContent(ast, renderer);
+    sections.push(...this.renderKnowledgeSections(ast, knowledge, renderer));
     this.addSection(sections, this.donts(ast, renderer));
     this.addSection(sections, this.examples(ast, renderer));
   }
@@ -1213,36 +1212,8 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   private project(ast: Program, renderer: ConventionRenderer): string | null {
-    const identity = this.findBlock(ast, 'identity');
-
-    let text = '';
-    if (identity) {
-      text = this.extractText(identity.content);
-    } else {
-      const context = this.findBlock(ast, 'context');
-      const contextTitle = resolveSourceSectionTitle(ast, 'context');
-      const projectTitle = resolveSourceSectionTitle(ast, 'project');
-      if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        text = this.extractText(context.content).trim();
-      }
-    }
-
-    if (!text) return null;
-    // Preserve paragraph breaks while trimming lines
-    const cleanText = text
-      .split(/\n{2,}/) // Split on paragraph breaks
-      .map((para) =>
-        para
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line)
-          .join('\n')
-      )
-      .filter((para) => para)
-      .join('\n\n'); // Rejoin with single blank line
-
-    // Normalize for Prettier compatibility (blank lines before lists, etc.)
-    const normalizedText = this.normalizeMarkdownForPrettier(cleanText);
+    const normalizedText = this.projectMarkdown(ast);
+    if (!normalizedText) return null;
     return (
       renderer.renderSection(this.sectionTitle(ast, renderer, 'project'), normalizedText) + '\n'
     );
@@ -1316,7 +1287,7 @@ export class ClaudeFormatter extends BaseFormatter {
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'architecture'),
-        normalizedContent.trim()
+        trimText(normalizedContent)
       ) + '\n'
     );
   }
@@ -1333,11 +1304,11 @@ export class ClaudeFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = this.normalizeMarkdownForPrettier(downgradedText).trim();
+        body = trimText(this.normalizeMarkdownForPrettier(downgradedText));
       }
     }
 
@@ -1354,17 +1325,8 @@ export class ClaudeFormatter extends BaseFormatter {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return null;
 
-    // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
-    const items: string[] = [];
-
-    // Collect all items from extracted code standards (dynamically iterates ALL keys)
-    for (const entry of extracted.codeStandards.values()) {
-      items.push(...entry.items);
-    }
-
-    if (items.length === 0) return null;
-    const content = renderer.renderList(items);
+    const content = this.codeStandardsBody(ast, standards.content, renderer);
+    if (!content) return null;
     return (
       renderer.renderSection(this.sectionTitle(ast, renderer, 'code-standards'), content) + '\n'
     );
@@ -1377,17 +1339,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const git = this.getProp(standards.content, 'git');
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const g = git as Record<string, Value>;
-    const items: string[] = [];
-
-    if (g['format']) items.push(`Format: ${this.valueToString(g['format'])}`);
-    if (g['types'] && Array.isArray(g['types'])) {
-      items.push(`Types: ${g['types'].map(String).join(', ')}`);
-    }
-    if (g['scope']) items.push(`Scope: ${this.valueToString(g['scope'])}`);
-    if (g['example']) items.push(`Example: \`${this.valueToString(g['example'])}\``);
-
-    this.appendGenericStandardItems(items, g, new Set(['format', 'types', 'scope', 'example']));
+    const items = this.gitFieldItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -1404,8 +1356,8 @@ export class ClaudeFormatter extends BaseFormatter {
     const c = config as Record<string, Value>;
     const items: string[] = [];
 
-    if (c['eslint']) items.push(`ESLint: ${this.valueToString(c['eslint'])}`);
-    if (c['viteRoot']) items.push(`Vite root: ${this.valueToString(c['viteRoot'])}`);
+    if (c['eslint']) items.push(`ESLint: ${this.standardsExtractor.stringify(c['eslint'])}`);
+    if (c['viteRoot']) items.push(`Vite root: ${this.standardsExtractor.stringify(c['viteRoot'])}`);
 
     this.appendGenericStandardItems(items, c, new Set(['eslint', 'viteRoot']));
 
@@ -1444,7 +1396,7 @@ export class ClaudeFormatter extends BaseFormatter {
         const devCmds = match.replace('## Development Commands', '');
         // Normalize for Prettier compatibility
         const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        content += '\n\n' + normalizedDevCmds.trim();
+        content += '\n\n' + trimText(normalizedDevCmds);
       }
     }
 
@@ -1466,7 +1418,7 @@ export class ClaudeFormatter extends BaseFormatter {
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'post-work'),
-        normalizedContent.trim()
+        trimText(normalizedContent)
       ) + '\n'
     );
   }
@@ -1508,15 +1460,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const diag = this.getProp(standards.content, 'diagrams');
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const d = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    if (d['format']) items.push(`Use ${this.valueToString(d['format'])} for diagrams`);
-    if (d['types'] && Array.isArray(d['types'])) {
-      items.push(`Types: ${d['types'].map(String).join(', ')}`);
-    }
-
-    this.appendGenericStandardItems(items, d, new Set(['format', 'types']));
+    const items = this.diagramFieldItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -1528,38 +1472,9 @@ export class ClaudeFormatter extends BaseFormatter {
    * commands() (## Development Commands) or postWork() (## Post-Work Verification).
    */
   private knowledgeContent(ast: Program, renderer: ConventionRenderer): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    // Remove sections already consumed by other methods
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title =
       renderer.getConvention().name === 'xml'
         ? undefined
@@ -1571,7 +1486,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.extractDontsItems(block);
+    const items = this.restrictionItems(block, (text) => text.replace(/^Never\s+/i, "Don't "));
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
     return (
@@ -1582,33 +1497,5 @@ export class ClaudeFormatter extends BaseFormatter {
 
   private examples(ast: Program, renderer: ConventionRenderer): string | null {
     return this.renderExamplesSection(ast, renderer, this.sectionTitle(ast, renderer, 'examples'));
-  }
-
-  private extractDontsItems(block: Block): string[] {
-    const { content } = block;
-    const transform = (s: string): string => s.replace(/^Never\s+/i, "Don't ");
-
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item: Value) => transform(this.valueToString(item)));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line: string) => line.trim().replace(/^-\s*/, ''))
-        .filter((line: string) => line.length > 0)
-        .map(transform);
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) => transform(this.valueToString(item as Value)));
-      }
-    }
-
-    return [];
   }
 }

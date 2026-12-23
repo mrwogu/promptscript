@@ -119,7 +119,7 @@ export class AntigravityFormatter extends BaseFormatter {
     // (undocumented)
     readonly description = "Google Antigravity rules (Markdown)";
     // (undocumented)
-    format(ast: Program, options?: FormatOptions): FormatterOutput;
+    format(input: Program, options?: FormatOptions): FormatterOutput;
     // (undocumented)
     getDotDir(): string | null;
     static getSupportedVersions(): typeof ANTIGRAVITY_VERSIONS;
@@ -161,6 +161,11 @@ export type AugmentVersion = 'simple' | 'multifile' | 'full';
 // @public
 export abstract class BaseFormatter implements Formatter {
     protected appendGenericStandardItems(items: string[], props: Record<string, Value>, knownKeys: ReadonlySet<string>): void;
+    protected codeStandardsBody(ast: Program, standards: BlockContent, renderer: ConventionRenderer): string;
+    protected commitLink(reference: Value | undefined): {
+        url: string;
+        linked: boolean;
+    };
     protected static readonly CONTEXT_RENDERED_KEYS: ReadonlySet<string>;
     protected contextArchitectureProperty(ast: Program): string | null;
     protected contextPropertyItems(ast: Program, alsoRenderedKeys?: readonly string[]): string[];
@@ -171,7 +176,10 @@ export abstract class BaseFormatter implements Formatter {
     abstract readonly defaultConvention: string;
     // (undocumented)
     abstract readonly description: string;
+    protected diagramFieldItems(diagrams: Record<string, Value>): string[];
+    protected diagramGuideItems(diagrams: Record<string, Value>): string[];
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
+    protected documentationItems(documentation: Record<string, Value>, defaults: readonly [string, string, string]): string[];
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
     protected extractExamples(ast: Program): Array<{
         name: string;
@@ -209,10 +217,25 @@ export abstract class BaseFormatter implements Formatter {
     protected getProps(content: BlockContent): Record<string, Value>;
     getSkillBasePath(): string | null;
     getSkillFileName(): string | null;
+    protected gitFieldItems(git: Record<string, Value>): string[];
     protected humanizeLabel(value: string): string;
     protected isSafeAgentName(name: string): boolean;
     protected isSafeName(name: string): boolean;
     protected isSafeSkillName(name: string): boolean;
+    protected knowledgeFields(ast: Program, textSection: string | null): {
+        title?: string;
+        items: string[];
+    } | null;
+    protected knowledgeRemainder(ast: Program): string | null;
+    protected knowledgeSections(text: string | null, fields: {
+        title?: string;
+        items: string[];
+    } | null, render: (fields: {
+        title?: string;
+        items: string[];
+    }) => string): string[];
+    protected linkedGitItems(git: Record<string, Value>): string[];
+    protected markdownList(items: readonly string[]): string;
     protected mergeRequiredSkillFrontmatter(rawFrontmatter: string, name: string, description: string): string;
     // (undocumented)
     abstract readonly name: string;
@@ -221,12 +244,16 @@ export abstract class BaseFormatter implements Formatter {
     protected normalizeResourcePath(relativePath: string): string | null;
     // (undocumented)
     abstract readonly outputPath: string;
+    protected projectMarkdown(ast: Program): string | null;
     protected referenceProvenance(sourcePath: string): string;
     referencesMode(): 'directory' | 'inline' | 'none';
     protected removeRawFrontmatterKeys(rawFrontmatter: string, keys: ReadonlySet<string>): string;
     protected renderCodeFence(content: string, lang?: string): string;
     protected renderExamplesSection(ast: Program, renderer: ConventionRenderer, sectionName?: string): string | null;
+    protected renderKnowledgeSections(ast: Program, text: string | null, renderer: ConventionRenderer): string[];
     protected resolveSkillDir(defaultSkillBasePath: string, skillName: string, outputDir?: string, options?: FormatOptions): string;
+    protected resolveTextValues(ast: Program): Program;
+    protected restrictionItems(block: Block, transform?: (text: string) => string): string[];
     protected sanitizeResourceFiles(resources: Array<{
         relativePath: string;
         content: string;
@@ -238,8 +265,10 @@ export abstract class BaseFormatter implements Formatter {
     protected shouldIncludeSkill(name: string, options?: FormatOptions): boolean;
     // Warning: (ae-forgotten-export) The symbol "StandardsExtractor" needs to be exported by the entry point index.d.ts
     protected readonly standardsExtractor: StandardsExtractor;
+    protected standardsText(ast: Program, headingLevel?: number): string;
     protected startFormat(options?: FormatOptions): void;
     protected stripAllIndent(content: string): string;
+    protected targetedAst(input: Program, options: FormatOptions | undefined, target?: string): Program;
     transformInjectedSkillContent(content: string): string;
     protected truncate(str: string, max: number): string;
     protected valueToString(value: Value): string;
@@ -593,6 +622,7 @@ export type ContinueVersion = 'simple' | 'multifile' | 'full';
 // @public
 export class ConventionRenderer {
     constructor(conventionOrOptions?: OutputConvention | string | ConventionRendererOptions);
+    escapeText(content: string): string;
     getConvention(): OutputConvention;
     getPrettierOptions(): Required<PrettierMarkdownOptions>;
     getSectionSeparator(): string;
@@ -2022,6 +2052,7 @@ interface StandardsExtractionOptions {
 class StandardsExtractor {
     // Warning: (ae-forgotten-export) The symbol "StandardsExtractionOptions" needs to be exported by the entry point index.d.ts
     constructor(options?: StandardsExtractionOptions);
+    codeSectionEntries(content: BlockContent): StandardsEntry[];
     // Warning: (ae-forgotten-export) The symbol "ExtractedStandards" needs to be exported by the entry point index.d.ts
     extract(content: BlockContent): ExtractedStandards;
     extractFromProgram(ast: Program): ExtractedStandards | null;
@@ -2140,6 +2171,6 @@ export type ZencoderVersion = 'simple' | 'multifile' | 'full';
 
 // Warnings were encountered during analysis:
 //
-// src/formatters/cursor.ts:534:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
+// src/formatters/cursor.ts:537:3 - (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/formatters" does not have an export "GlobCategorizer"
 
 ```

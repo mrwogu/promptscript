@@ -430,7 +430,7 @@ describe('CursorFormatter', () => {
       expect(result.content).toContain('Tech stack: TypeScript');
     });
 
-    it('should skip never section when content is ObjectContent', () => {
+    it('should print the fields in the never section when content is ObjectContent', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -450,7 +450,7 @@ describe('CursorFormatter', () => {
       };
 
       const result = formatter.format(ast);
-      expect(result.content).not.toContain('Never:');
+      expect(result.content).toContain('Never:\n- Key: value');
     });
 
     it('should extract never items from ObjectContent with items array', () => {
