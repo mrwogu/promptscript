@@ -20,6 +20,7 @@ import {
   TEXT_PARTS,
   blockBodyToContent,
   findTextPart,
+  isPositionKey,
   isSourceLocation,
   valueNodeToValue,
 } from '@promptscript/core';
@@ -380,9 +381,15 @@ function isParserNode(value: Record<string, Value>): boolean {
   return POSITIONED_VALUES.has(value['type']) && isSourceLocation(value['loc']);
 }
 
-/** A source position is not text, and its file path must not be read as one. */
+/**
+ * A source position is not text, and its file path must not be read as one.
+ * `@extend` can merge the keys of an author into a position, so the other keys
+ * of `loc` are left to walk.
+ */
 function withoutPosition(value: Record<string, Value>): Record<string, Value> {
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'loc'));
+  const { loc, ...rest } = value;
+  const others = Object.entries(loc as object).filter(([key]) => !isPositionKey(key));
+  return others.length > 0 ? { ...rest, loc: Object.fromEntries(others) } : rest;
 }
 
 /**

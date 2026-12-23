@@ -77,6 +77,35 @@ describe('walker', () => {
       expect(texts).not.toContain(position.file);
     });
 
+    it('should walk the other keys of a position', () => {
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'standards',
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: {
+                a: {
+                  type: 'TypeExpression',
+                  kind: 'string',
+                  loc: { ...position, note: 'written' },
+                },
+              },
+              loc: defaultLoc,
+            },
+          },
+        ],
+      });
+
+      walkText(ast, (text) => texts.push(text));
+
+      expect(texts).toContain('written');
+      expect(texts).not.toContain(position.file);
+    });
+
     it.each(['TypeExpression', 'TemplateExpression', 'ParamDefinition'])(
       'should walk a loc of %s which is not a position',
       (type) => {

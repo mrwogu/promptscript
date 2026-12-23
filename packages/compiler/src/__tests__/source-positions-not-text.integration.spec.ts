@@ -106,3 +106,24 @@ describe('text which the author writes', () => {
     expect(hits.map((hit) => hit.line)).toEqual([3]);
   });
 });
+
+describe('the other keys of a loc which @extend merges with a position', () => {
+  it.each([
+    ['a range type', 'range(1..3)'],
+    ['a string type', 'string'],
+    ['an enum type', 'enum("a")'],
+    ['a template expression', '{{v}}'],
+  ])('should be checked beside %s', async (_form, value) => {
+    const hits = await findings(
+      [
+        '@standards {',
+        `  a: { m: { x: 1 loc: { note: "${PHRASE}" } } }`,
+        '}',
+        `@extend standards.a { m: ${value} }`,
+      ],
+      'PS005'
+    );
+
+    expect(hits.length).toBeGreaterThan(0);
+  });
+});
