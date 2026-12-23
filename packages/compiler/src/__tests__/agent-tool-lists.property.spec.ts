@@ -120,7 +120,12 @@ describe('agent tool lists, from the text to the agent file', { timeout: 60_000 
     }
   });
 
-  const quoted = ["Bash(echo ':)', x)", 'Bash(grep ")" , a:*, b)', "Bash(x ')', 'y, z')"];
+  const quoted = [
+    "Bash(echo ':)', x)",
+    'Bash(grep ")" , a:*, b)',
+    "Bash(x ')', 'y, z')",
+    "Bash(echo '),x')",
+  ];
 
   it.each(quoted)('reads %s behind a marker, and not joined with another tool', (item) => {
     for (const source of [item, `- ${item}`, `  - - ${item}`]) {

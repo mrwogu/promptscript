@@ -74,7 +74,10 @@ const LEADING_MARKERS = /^(?:(?:-(?=[\s,])|,)\s*)+/;
 /**
  * The tool that one item of a list names, undefined when it names none or
  * several. A one line item whose first and last part are no names by themselves,
- * such as `Bash(echo ':)', x)`, is one tool as written, without its markers.
+ * such as `Bash(echo ':)', x)`, is one tool as written, without its markers: an
+ * item that we can not read for sure is kept. The first part is no name either
+ * when a quote in it has no pair. The last part is not checked for that, so that
+ * apostrophes do not join two patterns.
  *
  * @internal
  */
@@ -82,7 +85,9 @@ export function toolListItem(item: string): string | undefined {
   const names = splitToolList(item);
   if (names.length <= 1) return names[0];
   const written = item.trim().replace(LEADING_MARKERS, '');
-  const isOne = !isCompleteName(names[0]!) && !isCompleteName(names.at(-1)!);
+  const first = names[0]!;
+  const isFirstCut = !isCompleteName(first) || hasOpenQuote(first);
+  const isOne = isFirstCut && !isCompleteName(names.at(-1)!);
   return isOne && !/[\r\n]/.test(written) ? written : undefined;
 }
 
@@ -94,4 +99,8 @@ function isCompleteName(name: string): boolean {
     if (name[index] === ')' && --depth === 0) return index === name.length - 1;
   }
   return !name.includes('(') && !name.includes(')');
+}
+
+function hasOpenQuote(text: string): boolean {
+  return ["'", '"'].some((quote) => text.split(quote).length % 2 === 0);
 }

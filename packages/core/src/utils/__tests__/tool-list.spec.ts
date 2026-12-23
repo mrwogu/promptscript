@@ -72,6 +72,9 @@ describe('toolListItem', () => {
     ["Bash(echo ':)', x)", "Bash(echo ':)', x)"],
     [" Bash(echo ':)', x)\n", "Bash(echo ':)', x)"],
     ["Bash(echo ':)', x, y)", "Bash(echo ':)', x, y)"],
+    ["Bash(echo '),x')", "Bash(echo '),x')"],
+    ['Bash(echo "),x")', 'Bash(echo "),x")'],
+    [`Bash(git commit -m "don't")`, `Bash(git commit -m "don't")`],
     ["- Bash(echo ':)', x)", "Bash(echo ':)', x)"],
     [" - - Bash(echo ':)', x)", "Bash(echo ':)', x)"],
     ["-, Bash(echo ':)', x)", "Bash(echo ':)', x)"],
@@ -79,9 +82,17 @@ describe('toolListItem', () => {
     expect(toolListItem(item)).toBe(name);
   });
 
+  // An item that we can not read for sure is kept as written.
+  it('keeps two patterns with a quoted parenthesis in one item', () => {
+    const item = "Bash(echo ':)', x), Bash(echo ':)', y)";
+
+    expect(toolListItem(item)).toBe(item);
+  });
+
   it.each([
     'Read, Write',
     'Bash(a:*), Bash(b:*)',
+    "Bash(echo don't, x), Bash(echo won't)",
     'Bash((a), b), Read',
     "Read, Bash(echo ':)', x)",
     "Bash(echo ':)', x), Bash(b)",
