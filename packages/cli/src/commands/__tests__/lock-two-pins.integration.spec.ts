@@ -10,7 +10,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { resolveCommand } from '../resolve-cmd.js';
-import { skillsAddCommand } from '../skills.js';
+import { skillsAddCommand, skillsUpdateCommand } from '../skills.js';
 import { serveGit } from './git-http-backend.js';
 
 const SKILL = 'git.test/org/repo/sk/demo/SKILL.md';
@@ -181,5 +181,96 @@ describe.skipIf(process.platform === 'win32')('two pins of one repository', () =
     await compile();
 
     expect(await readFile('.claude/skills/demo/SKILL.md', 'utf-8')).toContain('Second body');
+  });
+
+  const SSH = 'ssh://git@git.test/org/repo';
+  const SCP = 'git@git.test:org/repo';
+  const HTTPS = 'https://git.test/org/repo.git';
+  const IMPORTS = '@use @a/co/base@1.0.0 as one\n@use @b/co/base@2.0.0 as two';
+
+  /** A lockfile with an SSH and an scp entry of one repository, at different pins. */
+  const twoPins = async (): Promise<void> => {
+    await configure(`  '@a': '${SSH}'`, `  '@b': '${SCP}'`);
+    await imports(IMPORTS);
+    await lock();
+  };
+  const oneHttpsAlias = async (): Promise<void> => {
+    await configure(`  '@c': '${HTTPS}'`);
+    await imports('@use @c/co/base@1.0.0');
+  };
+
+  it.each([
+    ['lock', {}],
+    ['update', { update: true }],
+  ])('pins a third way to write the URL again with prs %s', async (_name, options) => {
+    await twoPins();
+    await oneHttpsAlias();
+
+    const printed = await succeeds(() => lockCommand(options));
+
+    expect(printed).toContain('different pins');
+    expect(await versions()).toEqual(['1.0.0']);
+    await compile();
+  });
+
+  it('adds and updates a skill beside two pins of other ways to write the URL', async () => {
+    await twoPins();
+
+    await succeeds(() => skillsAddCommand(SKILL, {}));
+    await compile();
+    await succeeds(() => skillsUpdateCommand(undefined, {}));
+
+    await compile();
+    expect((await lockfile()).dependencies).toHaveProperty([SSH]);
+    expect((await lockfile()).dependencies).toHaveProperty([SCP]);
+  });
+
+  /** The command that the message of a failed one names, run, and the failed one again. */
+  const repairsAsSaid = async (): Promise<void> => {
+    output = [];
+    process.exitCode = undefined;
+    await compileCommand({ force: true });
+    expect(process.exitCode).toBe(1);
+    const named = /(?:`|")prs (lock|skills update)(?:`|")/.exec(output.join('\n'))?.[1];
+    expect(named, output.join('\n')).toBeDefined();
+
+    await succeeds(() => (named === 'lock' ? lockCommand({}) : skillsUpdateCommand(undefined, {})));
+
+    await compile();
+  };
+
+  it('repairs what it says when a reader finds two pins', async () => {
+    await twoPins();
+    await oneHttpsAlias();
+
+    await repairsAsSaid();
+  });
+
+  it('repairs what it says when both pins hold skills', async () => {
+    await twoPins();
+    const written = await lockfile();
+    for (const dependency of Object.values(written.dependencies)) {
+      Object.assign(dependency, { source: 'md', skills: [SKILL] });
+    }
+    await writeFile('promptscript.lock', stringifyYaml(written));
+    await oneHttpsAlias();
+
+    await repairsAsSaid();
+  });
+
+  it('repairs what it says for two entries that differ in credentials only', async () => {
+    await configure("  '@a': 'https://git.test/org/repo'");
+    await imports('@use @a/co/base@1.0.0 as one');
+    await lock();
+    const written = await lockfile();
+    const [entry] = Object.values(written.dependencies);
+    written.dependencies['https://bot:PW1@git.test/org/repo'] = {
+      ...entry!,
+      version: '2.0.0',
+      commit: '2'.repeat(40),
+    };
+    await writeFile('promptscript.lock', stringifyYaml(written));
+
+    await repairsAsSaid();
   });
 });

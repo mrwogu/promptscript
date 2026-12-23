@@ -54,6 +54,11 @@ export interface LockLookupOptions {
   path?: string;
   /** Also match the clone URL that an entry stores */
   gitUrl?: boolean;
+  /**
+   * For a command that resolves the repository again: called instead of the
+   * throw, and the lookup finds nothing
+   */
+  onConflict?: LockConflictHandler;
 }
 
 /**
@@ -63,8 +68,8 @@ export interface LockLookupOptions {
  * @param dependencies - Dependencies of the lockfile
  * @param repoUrl - Repository URL, with or without credentials
  * @returns The key and the entry, or undefined
- * @throws ResolveError when only other ways to write the URL are locked, with
- * different pins
+ * @throws ResolveError without `onConflict`, when only other ways to write the
+ * URL are locked, with different pins
  */
 export function findLockedDependency(
   dependencies: Lockfile['dependencies'],
@@ -98,8 +103,16 @@ export function findLockedDependency(
       ([, { version, commit }]) => version !== first[1].version || commit !== first[1].commit
     )
   ) {
-    const found = [first, ...others].map(([, dependency]) => dependency);
-    refuse(`${conflictOf(repoUrl, found)} ${repairOf(found)}`);
+    const conflict = conflictOf(
+      repoUrl,
+      [first, ...others].map(([, dependency]) => dependency)
+    );
+    if (options.onConflict) {
+      options.onConflict(conflict);
+      return undefined;
+    }
+    // Only `prs lock` writes an entry for every URL that is asked
+    refuse(`${conflict} Run \`prs lock\` to pin it again.`);
   }
   return first;
 }
