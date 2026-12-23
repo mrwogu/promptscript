@@ -448,6 +448,19 @@ async function sourceKeys(read: readonly string[], outputRoot: string): Promise<
   return read.map((path) => manifestKey(root, path));
 }
 
+/** What a run knows about the skill files it handled. */
+export interface SkillRunFacts {
+  /** Paths where a file on disk replaced the injected skill. */
+  readonly displacedSkills?: ReadonlySet<string>;
+  /** Skill sources of the run. */
+  readonly sources?: SkillSources;
+  /**
+   * Absolute paths the run wrote. With it, a skill file that the run did not
+   * write and that was not listed before stays out.
+   */
+  readonly written?: ReadonlySet<string>;
+}
+
 /**
  * Build the next manifest: entries of other builds and targets stay, entries
  * of this run are the files it generated, hashed as they are on disk now, and
@@ -458,10 +471,7 @@ async function sourceKeys(read: readonly string[], outputRoot: string): Promise<
  * @param outputRoot - Absolute output directory
  * @param scope - Build and targets of this run
  * @param keptStale - Stale paths that were kept because they were edited
- * @param displacedSkills - Paths where a file on disk replaced the injected skill
- * @param sources - Skill sources of this run
- * @param written - Absolute paths this run wrote. With it, a skill file that the
- * run did not write and that was not listed before stays out
+ * @param facts - What is known about the skills of this run
  */
 export async function buildGeneratedManifest(
   previous: GeneratedManifest | undefined,
@@ -469,10 +479,9 @@ export async function buildGeneratedManifest(
   outputRoot: string,
   scope: ManifestScope,
   keptStale: readonly string[],
-  displacedSkills: ReadonlySet<string> = new Set(),
-  sources?: SkillSources,
-  written?: ReadonlySet<string>
+  facts: SkillRunFacts = {}
 ): Promise<Record<string, GeneratedManifestEntry>> {
+  const { displacedSkills, sources, written } = facts;
   const files: Record<string, GeneratedManifestEntry> = {};
   const kept = new Set(keptStale);
   for (const [path, entry] of Object.entries(previous?.files ?? {})) {
@@ -510,7 +519,9 @@ export async function buildGeneratedManifest(
     // the bundled one, so the manifest is stable.
     const last = previous?.files[output.path];
     const bundled =
-      displacedSkills.has(output.path) && last?.target === 'promptscript' && last.sha256 === sha256;
+      displacedSkills?.has(output.path) === true &&
+      last?.target === 'promptscript' &&
+      last.sha256 === sha256;
     const target = bundled ? last.target : output.target;
     const origin = originOf(output, sha256, last);
     files[output.path] = {

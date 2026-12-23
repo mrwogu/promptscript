@@ -25,7 +25,7 @@ import {
   universalSkillsKey,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
-import { resolveUniversalDir } from '../utils/project-config.js';
+import { loadProjectLockfile, resolveUniversalDir } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
@@ -36,7 +36,6 @@ import {
 import { finalizeOutputPlan } from '../utils/output-plan.js';
 import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
-import { loadProjectLockfile } from '../utils/project-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
 

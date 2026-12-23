@@ -416,9 +416,7 @@ async function syncGeneratedManifest(
     outputRoot,
     covered,
     kept,
-    options.displacedSkills,
-    options.sources,
-    options.written
+    options
   );
   const manifestPath = resolve(outputRoot, GENERATED_MANIFEST_FILE);
   const content = renderGeneratedManifest(files);

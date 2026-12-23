@@ -170,7 +170,7 @@ describe('generated files manifest', () => {
       root,
       {},
       [],
-      displaced
+      { displacedSkills: displaced }
     );
 
     expect(files).toEqual({ 'SKILL.md': { sha256, target } });
@@ -221,15 +221,16 @@ describe('manifest copies of a skill file', () => {
       root,
       {},
       [],
-      new Set(),
       {
-        directory: '.agents/skills/',
-        read: [],
-        inline: new Set(),
-        from: new Map(from.map(([name, file]) => [name, join(root, file)])),
+        sources: {
+          directory: '.agents/skills/',
+          read: [],
+          inline: new Set(),
+          from: new Map(from.map(([name, file]) => [name, join(root, file)])),
+          written: new Set(),
+        },
         written: new Set(),
-      },
-      new Set()
+      }
     );
     await rm(root, { recursive: true });
     return files[path];
