@@ -66,6 +66,11 @@
       "begin": "(?<!\")(?!(?:\"\"\")+(?!\"))(\"{4,})[ \\t]*$",
       "end": "^[ \\t]*(\\1)(?!\")",
       "name": "string.quoted.triple.prs",
+      "patterns": [{ "include": "#long-fence-body" }]
+    },
+    "long-fence-body": {
+      "begin": "^",
+      "while": "^(?![ \\t]*\"{4,}(?!\"))",
       "patterns": [
         { "include": "#fenced-code" },
         { "include": "#escaped-slot" },

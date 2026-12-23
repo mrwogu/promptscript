@@ -329,7 +329,7 @@ if (!textMateControlPattern) {
   }
 }
 
-for (const stringRule of ['double-string', 'single-string', 'triple-string', 'long-fence-string']) {
+for (const stringRule of ['double-string', 'single-string', 'triple-string', 'long-fence-body']) {
   const nestedIncludes = new Set(
     grammar.repository?.[stringRule]?.patterns
       ?.map((pattern) => pattern.include)
@@ -351,12 +351,25 @@ const slotHighlighter = await createHighlighter({
   themes: ['github-dark'],
 });
 
-function scopesOf(code: string, text: string): string[] {
-  const tokens = slotHighlighter
+function partsOf(code: string): Array<{ content: string; scopes: string[] }> {
+  return slotHighlighter
     .codeToTokens(code, { lang: 'promptscript', theme: 'github-dark', includeExplanation: true })
     .tokens.flat()
-    .flatMap((token) => token.explanation ?? []);
-  return tokens.find((part) => part.content === text)?.scopes.map((s) => s.scopeName) ?? [];
+    .flatMap((token) => token.explanation ?? [])
+    .map((part) => ({ content: part.content, scopes: part.scopes.map((s) => s.scopeName) }));
+}
+
+function scopesOf(code: string, text: string): string[] {
+  return partsOf(code).find((part) => part.content === text)?.scopes ?? [];
+}
+
+/**
+ * Scopes of the token that holds `text`, however the line is split. A missing
+ * token fails the check: an open string takes a whole line as one token.
+ */
+function isOutsideString(code: string, text: string): boolean {
+  const part = partsOf(code).find((candidate) => candidate.content.includes(text));
+  return part !== undefined && !part.scopes.includes('string.quoted.triple.prs');
 }
 
 const LONG_FENCE = '"'.repeat(4);
@@ -388,10 +401,14 @@ const stringScope = 'string.quoted.triple.prs';
 if (!scopesOf(fenced, 'body').includes(stringScope)) {
   syncErrors.push('TextMate closes a long fence at """');
 }
-if (scopesOf(fenced, 'after').includes(stringScope)) {
+if (!isOutsideString(fenced, 'after')) {
   syncErrors.push('TextMate does not close a long fence');
 }
-if (scopesOf(`@identity {\n${'"'.repeat(6)}\n  after: true\n}`, 'after').includes(stringScope)) {
+const openCode = `@identity {\n${LONG_FENCE}\n\`\`\`ts\nx\n${LONG_FENCE}\n}\nafter: true`;
+if (!isOutsideString(openCode, 'after')) {
+  syncErrors.push('TextMate does not close a long fence around an open code fence');
+}
+if (!isOutsideString(`@identity {\n${'"'.repeat(6)}\n  after: true\n}`, 'after')) {
   syncErrors.push('TextMate reads two empty blocks as a long fence');
 }
 
