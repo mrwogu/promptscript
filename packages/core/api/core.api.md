@@ -4791,6 +4791,16 @@ export interface TextContent extends BaseNode {
 }
 
 // @public
+export interface TextCopy {
+    // (undocumented)
+    readonly at: number;
+    // (undocumented)
+    readonly length: number;
+    // (undocumented)
+    readonly loc: SourceLocation;
+}
+
+// @public
 export interface TextEdit {
     // (undocumented)
     readonly at: number;
@@ -4813,7 +4823,7 @@ export function textField(value: Value | undefined): string | undefined;
 
 // @public
 export interface TextPart {
-    readonly copyOf?: readonly SourceLocation[];
+    readonly copies?: readonly TextCopy[];
     readonly from?: {
         readonly part: TextPart;
         readonly edits: readonly TextEdit[];

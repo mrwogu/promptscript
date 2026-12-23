@@ -223,6 +223,7 @@ export interface FrontmatterString {
     // (undocumented)
     loc: SourceLocation;
     part?: TextPart;
+    path: readonly (string | number)[];
     // (undocumented)
     value: string;
 }

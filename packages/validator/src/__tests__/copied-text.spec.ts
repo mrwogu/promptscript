@@ -15,16 +15,30 @@ describe('textToScan', () => {
     expect(textToScan('text', at('own.md'), isImported)).toBe('text');
   });
 
-  it('should blank only the copy of a skipped value and keep the offsets', () => {
+  it('should blank only the ranges of skipped values and keep the offsets', () => {
     const loc = joined(
       { text: 'a: same\n', loc: at('own.md') },
-      { text: 'same\n  one', loc: at('own.md'), copyOf: [at('own.md'), at('import.md')] },
-      { text: '\nb: same', loc: at('own.md'), copyOf: [at('own.md')] }
+      {
+        text: 'same:\n  same one\n  two',
+        loc: at('own.md'),
+        copies: [
+          { at: 8, length: 8, loc: at('import.md') },
+          { at: 19, length: 3, loc: at('own.md') },
+        ],
+      },
+      { text: '\nb: same', loc: at('own.md') }
     );
 
-    expect(textToScan('a: same\nsame\n  one\nb: same', loc, isImported)).toBe(
-      'a: same\n    \n     \nb: same'
+    expect(textToScan('a: same\nsame:\n  same one\n  two\nb: same', loc, isImported)).toBe(
+      'a: same\nsame:\n          \n  two\nb: same'
     );
+  });
+
+  it('should keep the line breaks of a blanked range', () => {
+    const copies = [{ at: 0, length: 7, loc: at('import.md') }];
+    const loc = joined({ text: 'one\ntwo', loc: at('own.md'), copies });
+
+    expect(textToScan('one\ntwo', loc, isImported)).toBe('   \n   ');
   });
 
   it('should scan a joined part of a skipped place which is no copy', () => {
@@ -33,9 +47,10 @@ describe('textToScan', () => {
     expect(textToScan('one\ntwo', loc, isImported)).toBe('one\ntwo');
   });
 
-  it('should scan a copy which is not in the text', () => {
-    const loc = joined({ text: 'gone', loc: at('own.md'), copyOf: [at('import.md')] });
+  it('should scan a copy when the text is not made of the parts', () => {
+    const copies = [{ at: 0, length: 3, loc: at('import.md') }];
+    const loc = joined({ text: 'one', loc: at('own.md'), copies });
 
-    expect(textToScan('text', loc, isImported)).toBe('text');
+    expect(textToScan('text one', loc, isImported)).toBe('text one');
   });
 });

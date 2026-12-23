@@ -46,6 +46,7 @@ import type {
   BlockBody,
   ObjectFieldNode,
   ValueNode,
+  TextCopy,
   TextPart,
 } from '@promptscript/core';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
@@ -163,6 +164,8 @@ export interface SkillFrontmatterLocations {
 export interface FrontmatterString {
   value: string;
   loc: SourceLocation;
+  /** The keys and list indexes from the top-level key down to the string. */
+  path: readonly (string | number)[];
   /** Whether the lines of the value are lines of the file. */
   exact: boolean;
   /** Set on a value which skill parameters filled. */
@@ -516,17 +519,20 @@ function collectStrings(
   node: unknown,
   sourceFile: string,
   frontmatter: SkillFrontmatterBlock,
-  into: FrontmatterString[]
+  into: FrontmatterString[],
+  path: FrontmatterString['path'] = []
 ): FrontmatterString[] {
   if (isCollection(node)) {
-    for (const item of node.items) {
-      collectStrings(isPair(item) ? item.value : item, sourceFile, frontmatter, into);
-    }
+    node.items.forEach((item, index) => {
+      const [step, value] = isPair(item) ? [getScalarString(item.key), item.value] : [index, item];
+      collectStrings(value, sourceFile, frontmatter, into, [...path, step ?? index]);
+    });
   } else if (isScalar(node) && typeof node.value === 'string') {
     const block = getBlockTextLocation(node, sourceFile, frontmatter);
     into.push({
       value: node.value,
       loc: block ?? getNodeLocation(node, sourceFile, frontmatter),
+      path,
       // Only a `|` block keeps the lines as they are written
       exact: node.type === 'BLOCK_LITERAL' || !node.value.includes('\n'),
     });
@@ -2476,26 +2482,60 @@ interface FrontmatterUpdate {
  */
 function rawFrontmatterParts(
   update: FrontmatterUpdate,
-  source: (key: string) => TextPart | undefined
+  source: (key: string) => { text: TextPart; value: ValueNode } | undefined
 ): TextPart[] | undefined {
   const { original, text, edits } = update;
   if (edits === undefined) return [{ text, loc: original.loc, reshaped: true }];
   if (edits.length === 0) return original.from && [original];
 
+  const own = frontmatterValues(original.text);
+  const contents = parseDocument(text).contents;
   const parts: TextPart[] = [];
   let position = 0;
+  let start = 0;
   for (const edit of edits) {
-    parts.push(slicePart(original, position, edit.start));
+    const before = slicePart(original, position, edit.start);
+    parts.push(before);
+    start += before.text.length;
     const from = source(edit.key);
     const part =
       from && edit.key === 'description'
-        ? quotedPart(from, edit.text)
-        : { text: edit.text, loc: from?.loc ?? original.loc, reshaped: true };
-    parts.push({ ...part, copyOf: from?.copyOf });
+        ? quotedPart(from.text, edit.text)
+        : { text: edit.text, loc: from?.text.loc ?? original.loc, reshaped: true };
+    const written = isMap(contents) ? contents.get(edit.key, true) : undefined;
+    const copies = copiedTexts(written, from?.value, own[edit.key]);
+    parts.push({ ...part, copies: copies.map((copy) => ({ ...copy, at: copy.at - start })) });
+    start += edit.text.length;
     position = edit.end;
   }
   parts.push(slicePart(original, position));
   return parts;
+}
+
+/**
+ * The strings of a written value which repeat the texts of `source`. A string
+ * which SKILL.md itself has in the same place, a key and a value of another form
+ * are no certain copies.
+ */
+function copiedTexts(written: unknown, source: ValueNode | undefined, own: unknown): TextCopy[] {
+  if (isMap(written) && source?.type === 'ObjectValueNode') {
+    return written.items.flatMap((pair) => {
+      const name = getScalarString(pair.key);
+      const field = source.fields.find((candidate) => candidate.name === name);
+      const ownValue = isRecord(own) && field ? own[field.name] : undefined;
+      return copiedTexts(pair.value, field?.value, ownValue);
+    });
+  }
+  if (isSeq(written) && source?.type === 'ArrayValueNode') {
+    return written.items.flatMap((item, index) =>
+      copiedTexts(item, source.elements[index]?.value, Array.isArray(own) ? own[index] : undefined)
+    );
+  }
+  if (!isScalar(written) || typeof written.value !== 'string' || !written.range) return [];
+  if (!source || own === written.value) return [];
+  if (toFrontmatterValue(valueNodeToValue(source)) !== written.value) return [];
+  const [at, end] = written.range;
+  return [{ at, length: end - at, loc: source.loc }];
 }
 
 /** The part of a text from `start` to `end`. */
@@ -2795,6 +2835,20 @@ async function refillImportedSkill(
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
 
+/** The canonical values of the skills of a block. */
+function valueNodes(block: Block | undefined): ReadonlyMap<string, ValueNode> {
+  if (!block) return new Map();
+  const { entries } = reconcileBlockBody(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    block.content
+  );
+  return new Map(
+    entries.flatMap((entry) =>
+      entry.type === 'FieldEntry' ? [[entry.name, entry.value] as const] : []
+    )
+  );
+}
+
 /** A value of a skill file to which a .prs file added or changed something. */
 interface MixedValue {
   /** The value of the file as the arguments of before filled it. */
@@ -2807,6 +2861,74 @@ interface MixedValue {
 interface FilePart extends MixedValue {
   loc: SourceLocation;
   strings: readonly FrontmatterString[];
+}
+
+/** The keys of the texts which a skill file can give. */
+const TEXT_KEYS = ['description', 'license', ...FILLED_KEYS] as const;
+
+/**
+ * The skill with a record of only those file values which are still written in
+ * their file. A .prs file can write a text which is equal to the one of the file.
+ */
+function withoutPrsTexts(
+  skill: Record<string, Value>,
+  node: ValueNode | undefined
+): Record<string, Value> {
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  if (!known || node?.type !== 'ObjectValueNode') return skill;
+  const checked = { ...known };
+  for (const key of TEXT_KEYS) {
+    const file = fileOfValue(skill, key);
+    const value = node.fields.find((field) => field.name === key)?.value;
+    if (file === undefined || !value) continue;
+    const own = writtenIn(file, known[key]!, value);
+    if (own === undefined) delete checked[key];
+    else checked[key] = own;
+  }
+  return { ...skill, [FILE_VALUES_KEY]: checked };
+}
+
+/** The part of a known value whose texts are written in `file`. */
+function writtenIn(file: string, known: Value, node: ValueNode): Value | undefined {
+  let own: Value | undefined;
+  if (node.type === 'ObjectValueNode' && isRecord(known)) {
+    const fields = new Map(node.fields.map((field) => [field.name, field.value]));
+    const entries = Object.entries(known as Record<string, Value>).flatMap(([key, item]) => {
+      const field = fields.get(key);
+      const value = field ? writtenIn(file, item, field) : item;
+      return value === undefined ? [] : [[key, value] as const];
+    });
+    own = Object.fromEntries(entries);
+  } else if (!isWrittenOutside(node, file)) {
+    own = known;
+  }
+  return own;
+}
+
+/** Whether a text of the value is written in another file than the given one. */
+function isWrittenOutside(node: ValueNode, file: string): boolean {
+  if (node.type === 'ObjectValueNode') {
+    return node.fields.some((field) => isWrittenOutside(field.value, file));
+  }
+  if (node.type === 'ArrayValueNode') {
+    return node.elements.some((element) => isWrittenOutside(element.value, file));
+  }
+  const written = node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
+  // Only the texts of a skill file have a place in it
+  const isText = node.type !== 'ScalarValueNode' || typeof node.value === 'string';
+  return isText && written.file !== file;
+}
+
+/** The fields of a filled value which the known one has too. */
+function commonPart(filled: Value, known: Value): Value {
+  let common = filled;
+  if (isRecord(filled) && isRecord(known)) {
+    const entries = Object.entries(filled as Record<string, Value>)
+      .filter(([key]) => Object.hasOwn(known, key))
+      .map(([key, item]) => [key, commonPart(item, known[key] as Value)] as const);
+    common = Object.fromEntries(entries);
+  }
+  return common;
 }
 
 /** The parts which the file at `path` gave to the values of a skill in `keys`. */
@@ -2824,8 +2946,10 @@ function fileParts(
     const yamlKey = FRONTMATTER_KEYS.find(([skillKey]) => skillKey === key)![1];
     const loc = written?.blocks.get(yamlKey) ?? written?.fields.get(yamlKey);
     if (parsed[key] === undefined || !loc || fileOfValue(skill, key) !== path) continue;
-    const filled = fillTexts(parsed[key], (text) => fillPart({ text, loc }).text);
-    result.set(key, { known: values![key]!, filled, loc, strings: strings.get(yamlKey) ?? [] });
+    const known = values![key]!;
+    const texts = fillTexts(parsed[key], (text) => fillPart({ text, loc }).text);
+    const filled = commonPart(texts, known);
+    result.set(key, { known, filled, loc, strings: strings.get(yamlKey) ?? [] });
   }
   return result;
 }
@@ -2848,7 +2972,7 @@ async function otherFileParts(
   { skillName, extendIn, deferParams, deferTemplates }: SkillFillOptions
 ): Promise<Map<string, FilePart>> {
   const keysByFile = new Map<string, FilledKey[]>();
-  for (const key of ['description', 'license', ...FILLED_KEYS] as const) {
+  for (const key of TEXT_KEYS) {
     const file = fileOfValue(skill, key);
     if (file === undefined || file === path) continue;
     // A whole value stays only when this SKILL.md has none
@@ -3235,6 +3359,8 @@ export async function resolveNativeSkills(
   const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
+  const skillNodes = valueNodes(skillsBlock);
+
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
     if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue)) {
@@ -3289,7 +3415,8 @@ export async function resolveNativeSkills(
           return other;
         })();
 
-    const loaded = await loadSkill(skillObj, skillMdPath, sharedResources, options, fillOptions);
+    const known = withoutPrsTexts(skillObj, skillNodes.get(skillName));
+    const loaded = await loadSkill(known, skillMdPath, sharedResources, options, fillOptions);
     if (loaded) {
       updatedProperties[skillName] = loaded.skill;
       const isLocal = isInLocalSkills(skillMdPath, localPath, universalSkillsDir);
@@ -3388,20 +3515,25 @@ function placeInSkillFile(
   node: ValueNode,
   written: SourceLocation,
   strings: readonly FrontmatterString[] = [],
+  path: FrontmatterString['path'] = [],
   used: Set<FrontmatterString> = new Set()
 ): ValueNode {
-  const place = <T extends { value: ValueNode }>(item: T): T => ({
+  const place = <T extends { value: ValueNode }>(item: T, step: string | number): T => ({
     ...item,
-    value: placeInSkillFile(item.value, written, strings, used),
+    value: placeInSkillFile(item.value, written, strings, [...path, step], used),
   });
-  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
+  if (node.type === 'ObjectValueNode') {
+    return { ...node, fields: node.fields.map((field) => place(field, field.name)) };
+  }
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
   if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
   const value = node.value;
-  // Equal strings are matched in the order in which they are written
+  const steps = JSON.stringify(path);
+  // Equal strings of another path are matched in the order in which they are written
   const equal = strings.filter((string) => string.value.trim() === value.trim());
   // An item of a comma separated list is written inside the string of the list
   const found =
+    equal.find((string) => JSON.stringify(string.path) === steps) ??
     equal.find((string) => !used.has(string)) ??
     equal[0] ??
     strings.find((string) => string.value.includes(value));
@@ -3435,17 +3567,6 @@ function heldByOwnFile(node: ValueNode): ValueNode {
   return { ...node, loc: { ...parts[0].loc, [TEXT_PARTS]: parts } };
 }
 
-/** Where each text of a value is held. */
-function textLocations(node: ValueNode): SourceLocation[] {
-  if (node.type === 'ObjectValueNode') {
-    return node.fields.flatMap((field) => textLocations(field.value));
-  }
-  if (node.type === 'ArrayValueNode') {
-    return node.elements.flatMap((element) => textLocations(element.value));
-  }
-  return [node.loc];
-}
-
 /** Whether a SKILL.md is one of the project, and not of an import or the registry. */
 function isInLocalSkills(
   skillMdPath: string | null,
@@ -3477,18 +3598,21 @@ function heldPlaces(
 function placeParts(
   node: ValueNode,
   mixed: MixedValue,
-  { loc, strings }: Pick<FilePart, 'loc' | 'strings'>
+  { loc, strings }: Pick<FilePart, 'loc' | 'strings'>,
+  path: FrontmatterString['path'] = []
 ): ValueNode {
   // A part which stays the same keeps its place
   if (JSON.stringify(mixed.known) === JSON.stringify(mixed.filled)) return node;
   const value = valueNodeToValue(node);
   if (JSON.stringify(value) === JSON.stringify(mixed.filled)) {
-    return placeInSkillFile(createValueNode(value, node.loc), loc, strings);
+    return placeInSkillFile(createValueNode(value, node.loc), loc, strings, path);
   }
   if (node.type !== 'ObjectValueNode') return node;
   const fields = node.fields.map((field) => {
     const part = mixedPart(mixed, field.name);
-    return part ? { ...field, value: placeParts(field.value, part, { loc, strings }) } : field;
+    if (!part) return field;
+    const value = placeParts(field.value, part, { loc, strings }, [...path, field.name]);
+    return { ...field, value };
   });
   return { ...node, fields };
 }
@@ -3532,9 +3656,12 @@ function withNativeLocations(
       if (update === undefined) return { ...field, value: hold(placed) };
       const parts = rawFrontmatterParts(update, (key) => {
         const value = node.fields.find((candidate) => candidate.name === key);
-        const copyOf = value && textLocations(placedField(value).value);
-        if (key === 'description') return description && { ...description, copyOf };
-        return value && { text: '', loc: value.value.loc, copyOf };
+        if (!value) return undefined;
+        const text = key === 'description' ? description : undefined;
+        return {
+          text: text ?? { text: '', loc: value.value.loc },
+          value: placedField(value).value,
+        };
       });
       if (!parts) return { ...field, value: hold(placed) };
       const loc = { ...placed.loc, [TEXT_PARTS]: parts };
