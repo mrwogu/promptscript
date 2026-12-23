@@ -2419,6 +2419,22 @@ function frontmatterValueLocations(
 }
 
 /**
+ * A value read from SKILL.md. Its texts are reported in that file, while its
+ * position stays in the project, which is what exclusions and the external
+ * content skip look at.
+ */
+function placeInSkillFile(node: ValueNode, written: SourceLocation): ValueNode {
+  const place = <T extends { value: ValueNode }>(item: T): T => ({
+    ...item,
+    value: placeInSkillFile(item.value, written),
+  });
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
+  if (node.type !== 'ScalarValueNode' || typeof node.value !== 'string') return node;
+  return { ...node, loc: { ...node.loc, parts: [{ text: node.value, loc: written }] } };
+}
+
+/**
  * The canonical body of the skills block, with the values read from SKILL.md
  * placed in that file, so that a finding in them names it.
  */
@@ -2436,9 +2452,10 @@ function withNativeLocations(
     return {
       ...node,
       fields: node.fields.map((field) => {
-        const loc = found.get(field.name);
-        if (!loc) return field;
-        return { ...field, loc, value: createValueNode(valueNodeToValue(field.value), loc) };
+        const written = found.get(field.name);
+        if (!written) return field;
+        const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
+        return { ...field, value: placeInSkillFile(value, written) };
       }),
     };
   };
