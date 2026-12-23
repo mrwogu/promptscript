@@ -9,6 +9,13 @@ describe('dedentText', () => {
     ['tabs', '\ta\n\t\tb', 'a\n\tb'],
     ['the spaces of one line', '  a  ', 'a'],
     ['a byte order mark, which is not indentation', '\uFEFFa\n  b', 'a\n  b'],
+    [
+      'white space in blank lines',
+      '\n    A:\n\n        b\n      \n            \n        c\n',
+      'A:\n\n    b\n\n\n    c',
+    ],
+    ['white space in blank lines without a margin', 'a\n  \nb', 'a\n\nb'],
+    ['no carriage return', '\r\n    A:\r\n\r\n        b\r\n', 'A:\r\n\r\n    b'],
     ['blank text', ' \n  \n', ''],
     ['empty text', '', ''],
   ])('removes %s', (_name, text, expected) => {

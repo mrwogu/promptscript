@@ -2,7 +2,8 @@
  * Remove the common indentation of all lines and trim the text.
  *
  * The first line counts too, so give it raw text: after a `trim()` the first
- * line has no indentation and nothing is removed from the lines below.
+ * line has no indentation and nothing is removed from the lines below. White
+ * space alone on a line is removed, but not the carriage return of its end.
  *
  * @param text - Text as written in the source
  * @returns Text without its common indentation
@@ -16,7 +17,7 @@ export function dedentText(text: string): string {
   const margin = Math.min(...indents);
   return Number.isFinite(margin)
     ? lines
-        .map((line) => line.slice(margin))
+        .map((line) => (line.trim() ? line.slice(margin) : line.replace(/[^\r]+/g, '')))
         .join('\n')
         .trim()
     : '';
