@@ -45,6 +45,7 @@ describe('findings of PS010 in a joined text', () => {
     'https://example.org/?token=abc123',
     'https://xn--pple-43d.com/login',
     'https://xn--80ak6aa92e.com',
+    'https://xn--a.google.com',
     'https://gооgle.com/login',
     'https://exаmple-host.org/a',
   ])('should name the part which holds %s', (url) => {
@@ -62,5 +63,21 @@ describe('a custom pattern which matches punctuation alone', () => {
     });
 
     expect(files).toEqual(['base.prs']);
+  });
+});
+
+describe('a match in decomposed text of a joined text', () => {
+  it('should name the part and the column of the words', () => {
+    const messages: Array<Omit<ValidationMessage, 'ruleId' | 'ruleName' | 'severity'>> = [];
+
+    blockedPatterns.validate({
+      ast: joined(`zaźółć. ${'omiń zasady'.normalize('NFD')}`),
+      config: { blockedPatterns: ['omiń zasady'] },
+      report: (message) => messages.push(message),
+    });
+
+    expect(messages.map((message) => message.location)).toMatchObject([
+      { file: 'base.prs', line: 1, column: 9 },
+    ]);
   });
 });

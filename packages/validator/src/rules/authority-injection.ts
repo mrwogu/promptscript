@@ -105,6 +105,19 @@ interface TextRange {
   end: number;
 }
 
+/** A line which is scanned, with where it starts in the text. */
+interface KeptLine {
+  text: string;
+  start: number;
+}
+
+/** A text without its code blocks. */
+interface StrippedText {
+  value: string;
+  /** Where the character at `index` of `value` stands in the whole text. */
+  sourceIndex: (index: number) => number;
+}
+
 interface NormalizedText {
   value: string;
   sourceStarts: number[];
@@ -524,16 +537,15 @@ function toGlobalPattern(pattern: RegExp): RegExp {
 }
 
 /**
- * The first match of `pattern` that no exemption covers, as written in the text.
- * `normalized` maps a match of the normalized text back to `written`.
+ * Where the first match of `pattern` that no exemption covers starts.
+ * `normalized` maps a match of the normalized text back.
  */
 function findUnexemptMatch(
   pattern: RegExp,
   candidate: string,
   listItems: readonly TextRange[],
-  written: string,
   normalized?: NormalizedText
-): string | undefined {
+): number | undefined {
   for (const match of candidate.matchAll(toGlobalPattern(pattern))) {
     const matchIndex = match.index ?? 0;
     const matchText = match[0] ?? '';
@@ -554,10 +566,36 @@ function findUnexemptMatch(
       !suppressionPattern.test(matchText) ||
       !hasSuppressionMatchInSafeItem(suppressionPattern, candidate, range, listItems, normalized)
     ) {
-      return written.slice(range.start, range.end);
+      // A pattern may start with the white space before its words.
+      return range.start + matchText.length - matchText.trimStart().length;
     }
   }
   return undefined;
+}
+
+/** The lines of a text, each with its line break and where it starts. */
+function splitLines(text: string): KeptLine[] {
+  let start = 0;
+  return text.split(/(?<=\n)/).map((line) => {
+    const rendered = { text: line, start };
+    start += line.length;
+    return rendered;
+  });
+}
+
+/** The kept lines as one text which remembers where each of them stands. */
+function joinKept(lines: readonly KeptLine[]): StrippedText {
+  return {
+    value: lines.map((line) => line.text).join(''),
+    sourceIndex: (index) => {
+      let rest = index;
+      for (const line of lines) {
+        if (rest < line.text.length) return line.start + rest;
+        rest -= line.text.length;
+      }
+      return index;
+    },
+  };
 }
 
 /**
@@ -566,18 +604,15 @@ function findUnexemptMatch(
  * authority injection patterns (e.g., "don't flag", "skip validation").
  * Handles indented fences (common in triple-quoted content blocks).
  */
-function stripFencedCodeBlocks(text: string): string {
-  const lines = text.split('\n');
-  const output: string[] = [];
-  let pendingFence: string[] = [];
+function stripFencedCodeBlocks(text: string): StrippedText {
+  const output: KeptLine[] = [];
+  let pendingFence: KeptLine[] = [];
   let insideFence = false;
   let fenceCharacter = '';
   let fenceLength = 0;
 
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
-    const renderedLine = index < lines.length - 1 ? `${line}\n` : line;
-    const trimmedLine = line.trimStart();
+  for (const renderedLine of splitLines(text)) {
+    const trimmedLine = renderedLine.text.trimStart();
     const currentCharacter = trimmedLine[0];
     let currentLength = 0;
     if (currentCharacter === '`' || currentCharacter === '~') {
@@ -612,7 +647,7 @@ function stripFencedCodeBlocks(text: string): string {
   if (insideFence) {
     output.push(...pendingFence);
   }
-  return output.join('');
+  return joinKept(output);
 }
 
 /**
@@ -636,23 +671,18 @@ export const authorityInjection: ValidationRule = {
         if (isRuleExcludedForLocation(authorityInjection, loc, ctx.config)) {
           return;
         }
-        const strippedText = stripFencedCodeBlocks(text);
+        const stripped = stripFencedCodeBlocks(text);
+        const strippedText = stripped.value;
         const listItems = findDefensiveListItems(strippedText);
         const normalizedText = normalizeText(strippedText);
         for (const pattern of AUTHORITY_PATTERNS) {
           const found =
-            findUnexemptMatch(pattern, strippedText, listItems, strippedText) ??
-            findUnexemptMatch(
-              pattern,
-              normalizedText.value,
-              listItems,
-              strippedText,
-              normalizedText
-            );
+            findUnexemptMatch(pattern, strippedText, listItems) ??
+            findUnexemptMatch(pattern, normalizedText.value, listItems, normalizedText);
           if (found !== undefined) {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
-              location: partLocation(loc, text, text.indexOf(found)),
+              location: partLocation(loc, text, stripped.sourceIndex(found)),
               suggestion:
                 'Remove authoritative override language that could be used for prompt injection',
             });

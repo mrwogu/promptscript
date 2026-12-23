@@ -649,8 +649,12 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
     if (newIssues.length > 0) {
       matches.push({
         type: 'ROT13 cipher',
-        // The whole text is encoded.
-        index: 0,
+        // ROT13 keeps the length, so a match stands at the same place in the text.
+        index: Math.max(
+          ...DECODED_CONTENT_SECURITY_PATTERNS.filter(({ description }) =>
+            newIssues.includes(description)
+          ).map(({ pattern }) => rot13Decoded.search(pattern))
+        ),
         raw: text.substring(0, 30) + '...',
         decoded: rot13Decoded.substring(0, 100),
         issues: newIssues,
