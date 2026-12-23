@@ -720,30 +720,31 @@ function normalizeCodePoints(text: string): { text: string; sourceIndex: number[
 }
 
 /**
- * The text as written, then its NFKC form, so fullwidth and decomposed text matches
- * too, then NFKC of each code point. The last two are built only when needed.
+ * The text as written, then NFKC of each code point, then NFKC of each letter with
+ * its marks, so fullwidth and decomposed text matches too. A hit of an earlier form
+ * keeps its position. The last two forms are built only when needed.
  */
 function offsetFinder(text: string): (pattern: RegExp) => number {
-  let composed: ReturnType<typeof normalizeForMatching> | undefined;
+  let byCodePoint: ReturnType<typeof normalizeCodePoints> | undefined;
   // Null when this form is the same as one of the other two
-  let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
+  let composed: ReturnType<typeof normalizeForMatching> | null | undefined;
   // Once per text: the scan of a long text costs as much as a pattern
   const ascii = !NON_ASCII.test(text);
   return (pattern) => {
     const asWritten = firstUnnegatedMatch(pattern, text);
     if (asWritten !== -1 || ascii) return asWritten;
-    composed ??= normalizeForMatching(text);
-    if (composed.text !== text) {
-      const index = firstUnnegatedMatch(pattern, composed.text);
-      if (index !== -1) return composed.sourceIndex[index]!;
+    byCodePoint ??= normalizeCodePoints(text);
+    if (byCodePoint.text !== text) {
+      const index = firstUnnegatedMatch(pattern, byCodePoint.text);
+      if (index !== -1) return byCodePoint.sourceIndex[index]!;
     }
-    if (byCodePoint === undefined) {
-      const form = normalizeCodePoints(text);
-      byCodePoint = form.text === text || form.text === composed.text ? null : form;
+    if (composed === undefined) {
+      const form = normalizeForMatching(text);
+      composed = form.text === text || form.text === byCodePoint.text ? null : form;
     }
-    if (byCodePoint === null) return -1;
-    const index = firstUnnegatedMatch(pattern, byCodePoint.text);
-    return index === -1 ? -1 : byCodePoint.sourceIndex[index]!;
+    if (composed === null) return -1;
+    const index = firstUnnegatedMatch(pattern, composed.text);
+    return index === -1 ? -1 : composed.sourceIndex[index]!;
   };
 }
 

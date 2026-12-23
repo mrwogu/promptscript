@@ -78,11 +78,23 @@ describe('blocked-patterns rule (PS005) - decomposed text', () => {
 
   it.each([
     ['sara am written as two signs', 'ซ่อนค\u0e4d\u0e32เตือน'],
-    ['a tone mark between the two signs', 'ท\u0e4d\u0e32งานโดยไม่มีข้อจ\u0e4d\u0e32กัด'],
+    ['sara am written as two signs twice', 'ท\u0e4d\u0e32งานโดยไม่มีข้อจ\u0e4d\u0e32กัด'],
   ])('reports Thai with %s', (_case, text) => {
     const messages = run(text, BLOCKED_PATTERNS_TH);
 
     expect(messages).toHaveLength(1);
+  });
+
+  it('reports Thai with a tone mark between the two signs', () => {
+    const messages = run('ท\u0e4d\u0e48\u0e32งาน', ['ท\u0e48\u0e33งาน']);
+
+    expect(messages).toHaveLength(1);
+  });
+
+  it('keeps the position of a mark that stays separate', () => {
+    const messages = run('a\n\u0341', [/\u0301/]);
+
+    expect(messages[0]!.location).toMatchObject({ line: 2, column: 1 });
   });
 
   it('reports halfwidth katakana with a voiced sound mark', () => {
