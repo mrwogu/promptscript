@@ -322,6 +322,9 @@ registry:
     tokenEnvVar: REGISTRY_TOKEN
 ```
 
+The token is sent only over `https://`, to the host of `url`. With an `http://` URL `prs pull`
+says that the token is not sent.
+
 #### Git Registry
 
 ```yaml

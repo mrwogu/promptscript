@@ -20,7 +20,7 @@ describe('HttpRegistry redirect', () => {
   });
 
   it.each(['bearer', 'basic'] as const)(
-    'does not send %s auth to the host a redirect leads to',
+    'sends no %s auth to an http registry or to the host it redirects to',
     async (type) => {
       const seen: IncomingHttpHeaders[] = [];
       const target = createServer((request, response) => {
@@ -41,10 +41,11 @@ describe('HttpRegistry redirect', () => {
       const content = await new HttpRegistry({
         baseUrl,
         auth: { type, token: 'dummy-token' },
+        onWarning: () => undefined,
       }).fetch('a.prs');
 
       expect(content).toBe('content');
-      expect(sent).toBeDefined();
+      expect(sent).toBeUndefined();
       expect(seen.map((headers) => headers.authorization)).toEqual([undefined]);
     }
   );
