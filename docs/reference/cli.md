@@ -1946,6 +1946,10 @@ prs lock --dry-run
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
 
+Earlier versions could miss the hash of a registry skill reference in a project that has its own
+`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
+
 **URLs in the lockfile:** `promptscript.lock` and the vendor manifest store repository URLs
 without the user name, password or token before the host, and with `***` for the value of a query
 parameter whose name ends in `token`, `password`, `secret`, `key` or `auth`. Only the SSH user `git`

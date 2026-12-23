@@ -733,6 +733,13 @@ references:
     lockedAt: 2026-03-23T10:00:00.000Z # ISO timestamp of when `prs lock` recorded this hash
 ```
 
+A path in a `references` key of the lockfile is relative to the root of its repository, while a path
+in a skill's `references` list is relative to the file that defines the skill.
+
+Earlier versions could miss the hash of a registry skill reference in a project that has its own
+`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
+
 `integrity: sha256-pending` is the literal value `prs lock` writes for Git dependencies: the commit pin is the security guarantee, so no content hash is claimed for the repository as a whole. Managed Markdown-sourced skill entries get a computed `sha256-<hex>` instead, aggregated from their child entries.
 
 ### Integrity Hashes
@@ -880,6 +887,7 @@ registry:
 ```
 
 The `tokenEnvVar` field names the environment variable that holds the token - it is never stored in plain text.
+The token is sent only over `https://`, never over plain `http://`.
 
 ### User-Level Token Configuration
 

@@ -1166,10 +1166,8 @@ export class GitRegistry implements Registry {
     const credentials = Buffer.from(`${token}:`).toString('base64');
     const header = `Authorization: Basic ${credentials}`;
     // Git requests the transport URL, which can lack the ".git" of the normalized
-    // one. A plain http URL that normalizes to https keeps getting no header.
-    const written = /^https:\/\//i.test(this.transportUrl)
-      ? [this.url, this.transportUrl]
-      : [this.url];
+    // one. A token is never sent over plain http.
+    const written = [this.url, this.transportUrl].filter((url) => /^https:\/\//i.test(url));
     // And the ".git" form, for the retry after a redirect
     const urls = new Set([...written, ...written.map((url) => dotGitUrl(url) ?? url)]);
     const entries = [...urls].flatMap((url): [string, string][] => [

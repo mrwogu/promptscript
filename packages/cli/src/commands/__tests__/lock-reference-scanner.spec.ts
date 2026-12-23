@@ -76,7 +76,7 @@ describe('collectRegistryReferences', () => {
     const ast = makeAst([
       makeSkillsBlock(
         {
-          mySkill: { references: ['./references/guide.md', '../../../local.md'] },
+          mySkill: { references: ['./references/guide.md'] },
         },
         sourceFile
       ),
@@ -173,6 +173,24 @@ describe('collectRegistryReferences', () => {
     await expect(collectRegistryReferences(ast, roots())).rejects.toThrow(
       'missing or escapes its repository'
     );
+  });
+
+  it.each(['../../outside.prs', '../../../local.md'])(
+    'refuses a registry reference that leaves its repository: %s',
+    async (ref) => {
+      const ast = makeAst([makeSkillsBlock({ mySkill: { references: [ref] } }, sourceFile)]);
+
+      await expect(collectRegistryReferences(ast, roots())).rejects.toThrow(
+        `Reference path escapes its repository: ${ref}`
+      );
+    }
+  );
+
+  it('skips a reference of a local skill that is in no repository', async () => {
+    const local = join(tmpdir(), 'local-project', 'main.prs');
+    const ast = makeAst([makeSkillsBlock({ mySkill: { references: ['./a.md'] } }, local)]);
+
+    await expect(collectRegistryReferences(ast, roots())).resolves.toEqual({});
   });
 
   it('should skip non-skills blocks', async () => {
