@@ -9,19 +9,29 @@ The `prs import` command converts existing AI instruction files into PromptScrip
 
 ## Supported Formats
 
-| Source Format    | File                               |
-| :--------------- | :--------------------------------- |
-| Claude Code      | `CLAUDE.md`                        |
-| GitHub Copilot   | `.github/copilot-instructions.md`  |
-| Cursor           | `.cursorrules`, `.cursor/rules.md` |
-| Generic Markdown | Any `.md` file                     |
+| Source Format    | File                                        |
+| :--------------- | :------------------------------------------ |
+| Claude Code      | `CLAUDE.md`                                 |
+| GitHub Copilot   | `.github/copilot-instructions.md`           |
+| Cursor           | `.cursorrules`, `.cursor/rules.md`, `*.mdc` |
+| Generic Markdown | Any `.md` file                              |
 
-Modern Cursor `.cursor/rules/*.mdc` files are not auto-detected. Import one with
-`--format cursor`, then manually map its frontmatter globs to named `@guards` entries:
+## Cursor Rule Files
 
-```bash
-prs import .cursor/rules/project.mdc --format cursor
-```
+The frontmatter of a `.cursor/rules/*.mdc` file sets its scope and is never imported as text.
+
+| Frontmatter                  | Result                                                 |
+| :--------------------------- | :----------------------------------------------------- |
+| `alwaysApply: true`          | Global text, mapped like any other instruction file    |
+| `globs`                      | A `@guards` entry with these globs and the description |
+| No `globs`, not always apply | A `@guards` entry with `applyTo: ["**"]` and a warning |
+
+Cursor loads a rule with only a `description` when the agent asks for it. PromptScript has no such
+scope, so the rule applies to every file and the warning says so. Keys that the result does not
+show, for example the `description` of a rule that always applies, are named in a warning.
+
+Targets differ in their support for `@guards`. With the default Cursor version, `prs compile`
+writes no file for them, so keep the source `.mdc` file or set the target version to `multifile`.
 
 ## Quick Start
 
@@ -43,9 +53,23 @@ prs import CLAUDE.md --output ./my-project
 
 1. **Detect Format** - Automatically identifies the source format from the filename
 2. **Parse Sections** - Extracts markdown headings and content blocks
-3. **Classify** - Heuristically maps sections to PromptScript blocks (`@identity`, `@standards`, `@restrictions`, `@knowledge`, `@context`)
+3. **Classify** - Heuristically maps sections to PromptScript blocks (`@identity`, `@restrictions`, `@knowledge`, `@context`, `@guards`)
 4. **Score** - Assigns a confidence score (0-100%) to each classification
 5. **Emit** - Generates `.prs` output with `# REVIEW:` comments on low-confidence sections
+
+## Heading Text
+
+A heading can carry the instruction itself, so it is imported. The text blocks `@identity`,
+`@context` and `@knowledge` keep it as a heading line above the section, at its original level.
+A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
+
+A list cannot hold a heading. So only a section headed `Don'ts`, `Restrictions` or `Forbidden`
+becomes `@restrictions`, and the compiled file shows the title of that block. Every other section
+with a list, including `Rules` or `Code Style`, stays in `@context` with its heading. The import
+of markdown files does not create `@standards`.
+
+A text that two files have is written once. It is compared together with its heading, so text
+never moves under another heading.
 
 ## Emitted Shapes
 
