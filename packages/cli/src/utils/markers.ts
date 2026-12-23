@@ -16,6 +16,16 @@ export interface OutputComparison {
   markers?: MarkerMode;
   /** True for a skill resource file, which is copied without a header */
   resource: boolean;
+  /** Whether PromptScript owns the file on disk. Without it, line endings count. */
+  isOwned?: () => boolean;
+}
+
+/** Whether two text files are equal when CRLF line endings count as LF. */
+export function differsInLineEndingsOnly(existing: string, planned: string): boolean {
+  return (
+    !existing.includes('\0') &&
+    existing.replaceAll('\r\n', '\n') === planned.replaceAll('\r\n', '\n')
+  );
 }
 
 /**
@@ -32,9 +42,11 @@ export function isSameOutput(
   output: Pick<FormatterOutput, 'source' | 'target'>,
   existing: string,
   planned: string,
-  { markers = 'timestamp', resource }: OutputComparison
+  { markers = 'timestamp', resource, isOwned }: OutputComparison
 ): boolean {
   if (existing === planned) return true;
+  // A file of the user that differs only in line endings stays as it is, like an equal one.
+  if (isOwned && differsInLineEndingsOnly(existing, planned) && !isOwned()) return true;
   if (resource || markers !== 'timestamp') return false;
   const { source, target } = output;
   const header = source && target ? { source, target } : undefined;

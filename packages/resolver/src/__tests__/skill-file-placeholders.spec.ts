@@ -20,7 +20,10 @@ const CHILD = '@meta { id: "p" syntax: "1.6.0" }\n@inherit ./b(lang: "py")\n';
 const skill = (description: string, body: string): string =>
   `---\nname: review\ndescription: ${description}\nparams:\n  language:\n    type: string\n---\n${body}\n`;
 
-async function resolve(files: Record<string, string>): Promise<ResolvedAST> {
+async function resolve(
+  files: Record<string, string>,
+  skills?: NonNullable<ConstructorParameters<typeof Resolver>[0]>['skills']
+): Promise<ResolvedAST> {
   const root = mkdtempSync(join(tmpdir(), 'promptscript-placeholders-'));
   directories.push(root);
   for (const [name, content] of Object.entries({ 'p.prs': CHILD, ...files })) {
@@ -31,6 +34,7 @@ async function resolve(files: Record<string, string>): Promise<ResolvedAST> {
     registryPath: join(root, 'registry'),
     projectRoot: root,
     localPath: join(root, '.promptscript'),
+    ...(skills && { skills }),
   });
   return resolver.resolve(join(root, 'p.prs'));
 }
@@ -231,12 +235,21 @@ describe('a name which nothing fills in the text of a .prs file', () => {
     [
       'a raw frontmatter',
       DEFAULT,
-      `${USE}@skills { review: { __rawFrontmatter: "x: {{language}}" } }`,
+      '@skills { review: { content: "c" __rawFrontmatter: "x: {{language}}" } }',
     ],
   ])('should be an error in %s', async (_place, extra, text) => {
     const files = { [EXT]: source(extra), 'b.prs': `${META}${text}\n` };
 
     expect(await messages(files)).toContain("Undefined template variable '{{language}}'");
+  });
+
+  it('should ship the raw frontmatter of the file and not one of a .prs file', async () => {
+    const text = `${USE}@skills { review: { __rawFrontmatter: "x: {{language}}" } }`;
+
+    const skill = await reviewSkill({ [EXT]: source(DEFAULT), 'b.prs': `${META}${text}\n` });
+
+    expect(skill['__rawFrontmatter']).toContain('description: Reviews go\n');
+    expect(JSON.stringify(skill)).not.toContain('x: {{language}}');
   });
 
   it('should be an error in an argument of a native skill', async () => {
@@ -612,6 +625,38 @@ describe('an imported skill file', () => {
       expect(textOf(skill)).toBe('REGISTRY');
       expect(JSON.stringify(skill['resources'])).toContain('Registry notes');
     });
+  });
+
+  it('should come before a generated copy, and report a body of the .prs file', async () => {
+    const inline: string[] = [];
+    const sources: string[] = [];
+    const skills = {
+      universalDir: '.agents',
+      isCopyOfSource: () => true,
+      onInlineSkill: (name: string): void => {
+        inline.push(name);
+      },
+      onSkillSource: (path: string): void => {
+        sources.push(path);
+      },
+    };
+    const files = {
+      '.agents/skills/review/SKILL.md': '---\nname: review\n---\nCOPY\n',
+      [NAMED]: file(DEFAULT).replace('BODY {{language}}\n', ''),
+    };
+
+    const empty = await resolve({ ...files, 'p.prs': ENTRY + use(NAMED) }, skills);
+
+    expect(empty.errors).toEqual([]);
+    expect(JSON.stringify(empty.canonicalAst)).toContain('Reviews ts');
+    expect(JSON.stringify(empty.canonicalAst)).not.toContain('COPY');
+    expect(inline).toEqual([]);
+
+    const text = '@skills { review: { content: "Mine" } }\n';
+    await resolve({ ...files, 'p.prs': ENTRY + use(NAMED) + text }, skills);
+
+    expect(inline).toEqual(['review']);
+    expect(sources).toEqual([]);
   });
 });
 

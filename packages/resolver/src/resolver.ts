@@ -92,6 +92,7 @@ import {
 } from './vendor-manifest.js';
 import { reservedKeyErrors, withoutReservedKeys } from './reserved-keys.js';
 import { redactRepoUrl } from './git-url-utils.js';
+import { findLockedDependency, repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -122,7 +123,8 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
  * Record the file that defines each skill, so the layer-boundary policy can
  * measure how far an @extend is from the base definition. Runs before imports
  * are merged, so it only sees this file's own skills, and it overwrites any
- * `__baseSource` written by hand so a file cannot claim another layer.
+ * `__baseSource` written by hand so a file cannot claim another layer. A
+ * hand-written `__referenceSources` is dropped, as only `@extend` sets it.
  */
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
@@ -132,7 +134,13 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
     changed = true;
     const properties: Record<string, Value> = {};
     for (const [name, skill] of Object.entries(block.content.properties)) {
-      properties[name] = isValueRecord(skill) ? { ...skill, __baseSource: source } : skill;
+      if (!isValueRecord(skill)) {
+        properties[name] = skill;
+        continue;
+      }
+      const own: Record<string, Value> = { ...skill, __baseSource: source };
+      delete own['__referenceSources'];
+      properties[name] = own;
     }
     return { ...block, content: { ...block.content, properties } };
   });
@@ -590,6 +598,28 @@ export class Resolver {
         allowPartial: true,
       }
     );
+  }
+
+  /**
+   * The cache folder that holds the file in a checkout of the locked commit.
+   * Every URL of a repository has its own folder, and some can be stale.
+   */
+  private async cacheFolderAt(
+    cachePaths: readonly string[],
+    relativePath: string,
+    commit: string | undefined
+  ): Promise<string | undefined> {
+    if (!commit) return undefined;
+    for (const cachePath of cachePaths) {
+      if (!existsSync(join(cachePath, relativePath))) continue;
+      try {
+        await this.verifyCacheCommit(cachePath, commit);
+        return cachePath;
+      } catch {
+        // A checkout of another commit, or a changed one
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1814,21 +1844,9 @@ export class Resolver {
 
     try {
       // Check lockfile for pinned commit
-      const normalizeLockKey = (value: string): string =>
-        value
-          .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-          .replace(/^git@([^:]+):/, '$1/')
-          .replace(/\.git(?=\/|$)/, '');
-      const normalizedRepoUrl = normalizeLockKey(repoUrl);
-      const lockEntry = Object.entries(this.options.lockfile?.dependencies ?? {}).find(
-        ([key, dependency]) => {
-          const normalizedKey = normalizeLockKey(key);
-          return (
-            normalizedKey === normalizedRepoUrl ||
-            (dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${subPath}`)
-          );
-        }
-      )?.[1];
+      const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {
+        path: subPath,
+      })?.[1];
       const effectiveVersion = lockEntry?.version ?? (version || 'latest');
       const lockfileCommit =
         lockEntry?.commit &&
@@ -2499,18 +2517,18 @@ export class Resolver {
           repositoryPath = vendoredPath;
         } else {
           const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
-            ([configuredRepoUrl]) =>
-              configuredRepoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '') ===
-              repoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '')
+            ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
           )?.[1];
+          const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
+            this.registryCache.getCachePath(url, version)
+          );
           repositoryPath =
             configuredRoots?.find((root) => existsSync(root)) ??
+            (await this.cacheFolderAt(
+              cachePaths,
+              relativePath,
+              lockfile.dependencies[repoUrl]?.commit
+            )) ??
             this.registryCache.getCachePath(repoUrl, version);
         }
         const fullPath = join(repositoryPath, relativePath);
