@@ -34,8 +34,10 @@ function step(stack: string[], line: string, position: number): number {
     if (pattern.source.startsWith('^') && position > 0) continue;
     const source = pattern.source.replace(/^\^/, '').replace('@escapes', escapes);
     const match = new RegExp(`^(?:${source})`).exec(line.slice(position));
-    if (!match?.[0]) continue;
+    if (!match) continue;
     const next = guardedAction(action, match[1], parameter).next ?? shorthand;
+    // Monarch takes an empty match only when it changes the state.
+    if (!match[0] && !next) continue;
     if (next === '@pop') stack.pop();
     else if (next?.startsWith('@')) {
       stack.push(next.slice(1).replace(/\$(\d)/, (_, group: string) => match[Number(group)]!));
@@ -97,5 +99,14 @@ describe('long text fence in the Monaco tokenizer', () => {
       inside,
       'root',
     ]);
+  });
+
+  it.each([
+    ['a plain fence', '```'],
+    ['a fence with a language', '```ts'],
+  ])('ends at the closing quotes inside %s left open', (_name, opener) => {
+    const states = statesAfter([fence, opener, 'x', `  ${fence}`]);
+
+    expect(states.at(-1)).toBe('root');
   });
 });

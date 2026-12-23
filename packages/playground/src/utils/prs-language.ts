@@ -188,9 +188,15 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       [/"/, 'string'],
     ],
 
-    embeddedCode: [[/```/, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }]],
+    // A line of four or more quotes may close the text block around the code, so
+    // leave the code there and let the block decide.
+    embeddedCode: [
+      [/^(?=\s*"{4,}(?!"))/, { token: '', next: '@pop', nextEmbedded: '@pop' }],
+      [/```/, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
+    ],
 
     plainFence: [
+      [/^(?=\s*"{4,}(?!"))/, { token: '', next: '@pop' }],
       [/```/, 'string.fence', '@pop'],
       [/[^`]+/, 'string'],
       [/`/, 'string'],
