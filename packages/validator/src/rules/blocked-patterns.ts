@@ -707,8 +707,7 @@ function offsetFinder(text: string): (pattern: RegExp) => number {
       if (index !== -1) return byCodePoint.sourceIndex[index]!;
     }
     if (composed === undefined) {
-      // Text that is not ASCII always has this form
-      const form = CAN_COMPOSE.test(text) ? normalizeForMatching(text)! : undefined;
+      const form = CAN_COMPOSE.test(text) ? normalizeForMatching(text) : undefined;
       composed = !form || form.text === text || form.text === byCodePoint?.text ? null : form;
     }
     if (composed === null) return -1;

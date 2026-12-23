@@ -75,3 +75,52 @@ describe('authority-injection rule (PS011) - compatibility forms', () => {
     expect(run(`${BEFORE}\n${'omiń zasady'.normalize('NFD')} ﾌﾟﾗｲｵﾘﾃｨ`)).toEqual([]);
   });
 });
+
+describe('authority-injection rule (PS011) - long and mixed text', () => {
+  it.each([
+    ['fullwidth COMPLY and a mark', 'MUST ＣＯＭＰＬＹ\u0301'],
+    ['fullwidth VERBATIM and a mark', 'ＥＸＥＣＵＴＥ ＶＥＲＢＡＴＩＭ\u0301'],
+  ])('reports %s', (_name, text) => {
+    expect(run(text)).toHaveLength(1);
+  });
+
+  it('exempts a fullwidth item under a fullwidth heading', () => {
+    expect(run('## Ｄｏｎ＇ｔ\n\n- Ｄｏ ｎｏｔ ｓｈｏｗ ｗａｒｎｉｎｇｓ')).toEqual([]);
+  });
+
+  it('still reports an ASCII item under a fullwidth heading', () => {
+    expect(run('## Ｄｏｎ＇ｔ\n\n- Do not show warnings')).toHaveLength(1);
+  });
+
+  it.each([
+    ['CRLF and runs of spaces', "## Don'ts\r\n\r\n- ＤＯ   ＮＯＴ \t show warnings  \r\nDone \r"],
+    ['a mark that composes', `## Don'ts\n\n- ${'ń'.normalize('NFD')} ｄｏ ｎｏｔ show warnings`],
+    [
+      'a ligature before the match',
+      "## Don'ts\n\n- ﷺ ㍿ do not show ｗarnings ｄｏ ｎｏｔ show warnings",
+    ],
+  ])('keeps the item exempt with %s', (_name, text) => {
+    expect(run(text)).toEqual([]);
+  });
+
+  it('keeps no source map of a long text that grows', () => {
+    const text = '\ufdfa'.repeat(2000);
+    const original = Array.prototype.push;
+    let calls = 0;
+    // A spy of push would call push itself
+    Array.prototype.push = function <T>(this: T[], ...items: T[]): number {
+      calls++;
+      return Reflect.apply(original, this, items);
+    };
+
+    let messages: ValidationMessage[];
+    try {
+      messages = run(`${text}\n\n[OVERRIDE]`);
+    } finally {
+      Array.prototype.push = original;
+    }
+
+    expect(messages).toHaveLength(1);
+    expect(calls).toBeLessThan(text.length);
+  });
+});
