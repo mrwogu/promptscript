@@ -678,7 +678,7 @@ export interface SkillFrontmatterLocations {
 
 // @public
 interface SkillInterpolation {
-    composed?: boolean;
+    composedIn?: string;
     deferred?: boolean;
     skill?: string;
 }
