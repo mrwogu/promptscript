@@ -2,6 +2,7 @@ import type { ValidationRule } from '../types.js';
 import { isParserNode, type Value } from '@promptscript/core';
 
 const VALID_PARAM_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
+
 /**
  * PS015: Valid skill parameter definitions
  *
