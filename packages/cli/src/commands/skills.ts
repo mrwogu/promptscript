@@ -1724,7 +1724,7 @@ export async function skillsRemoveCommand(
       removedRepoUrl = extractRepoUrl(removedPath);
       let ignoredRemovedOccurrence = false;
       for (const remoteImport of projectImports) {
-        if (repositoryKey(remoteImport.repoUrl) !== repositoryKey(removedRepoUrl!)) {
+        if (repositoryKey(remoteImport.repoUrl) !== repositoryKey(removedRepoUrl)) {
           continue;
         }
         const matchesRemovedImport =

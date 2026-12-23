@@ -1957,7 +1957,8 @@ for versions that fit together.
 
 Earlier versions wrote the URL as it was in the config. `prs` reads such a file and prints a
 warning. When the file has two different pins for what is one repository now, the commands stop
-and ask for `prs lock`, which pins it again. Run `prs lock` (and `prs vendor sync` if you use a
+and ask for `prs lock`, which pins it again. When one of the two entries holds skills of
+`prs skills`, `prs skills update` does that. Run `prs lock` (and `prs vendor sync` if you use a
 vendor directory) to clean the files. If a stored value is a password or token, change it, because
 it can be in your Git history. Earlier versions of `prs` cannot find a pin whose URL was cleaned,
 so update `prs` everywhere together.
