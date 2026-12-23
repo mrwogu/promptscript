@@ -442,6 +442,11 @@ Example — overlay content and add a reference file without replacing the base 
 The overlay's `references` list is appended to the base skill's list. The `content` field replaces
 the base skill's content entirely.
 
+`examples` are merged by name: the examples of both sides stay, and for an equal name the overlay's
+example replaces the whole example of the base skill. A deeper `@extend`, such as
+`@extend skills.code-review.examples`, merges the fields of an equal name and joins its text blocks,
+like `@extend` does for other objects.
+
 #### Reference Negation
 
 Use the `!` prefix to remove entries added by a lower layer:
