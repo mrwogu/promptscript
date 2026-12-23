@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-22T14:20:55.774Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-23T00:44:15.294Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -67,6 +67,25 @@ PromptScript has four canonical content shapes inside blocks:
 Use triple quotes (three double-quote characters) to wrap multiline text.
 Text is automatically dedented - leading whitespace from source indentation is stripped.
 Use for prose, markdown, or freeform content.
+
+Text that holds three quotes needs a long fence (syntax `1.7.0`): open with four
+or more quotes at the end of a line and close with a line that starts with the
+same number of quotes, after optional spaces or tabs. A text line that starts
+with the same number of quotes closes the block, even when indented or followed
+by text, so take a longer fence: use four quotes, if the text holds four use
+five, if it holds five use seven. A run whose
+length is a multiple of three is not a fence. Declare syntax `1.7.0` in `@meta`
+to be sure the fence is read as a fence: without it, a file that is also valid
+with only `"""` blocks keeps that meaning. Older compiler releases cannot read
+this form.
+
+```promptscript
+@context {
+  """"
+  Use `"""` for docstrings.
+  """"
+}
+```
 
 Example: `@identity` with a text block describing an AI persona starting with "You are..."
 
@@ -1104,6 +1123,7 @@ The `syntax` field in `@meta` declares the PromptScript language version (semver
 | `1.4.0` | Adds `@hooks`, `@mcpServers`, and `@plugins`                                                                            |
 | `1.5.0` | Adds `@header` section titles, `@override` replacement, and unquoted `${VAR}` values                                    |
 | `1.6.0` | Adds validated `@prompts` entries with typed inputs and runtime slots; coding agent targets skip them                   |
+| `1.7.0` | Adds long text fences (opt-in; `prs upgrade` stays at `1.6.0`)                                                          |
 
 ### Block Version Requirements
 
@@ -1123,6 +1143,7 @@ Generated section title overrides with `@header` require syntax `1.5.0`.
 Atomic replacement with `@override` requires syntax `1.5.0`.
 Unquoted `${VAR}` references as values require syntax `1.5.0`.
 Entries in `@prompts` require syntax `1.6.0`.
+Long text fences require syntax `1.7.0`.
 
 ### Generated Section Headers
 

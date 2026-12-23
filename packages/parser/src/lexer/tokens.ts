@@ -1,4 +1,5 @@
 import { createToken, Lexer, TokenType } from 'chevrotain';
+import { matchTextBlock } from './text-block.js';
 
 // ============================================================
 // Whitespace & Comments (whitespace skipped, comments collected in a side group)
@@ -30,10 +31,16 @@ export const LineComment = createToken({
 // Text Blocks (greedy - must be before other tokens)
 // ============================================================
 
-/** @internal */
+/**
+ * `"""text"""`, or a long fence: four or more quotes on their own line, closed
+ * by a line that starts with the same number of quotes.
+ *
+ * @internal
+ */
 export const TextBlock = createToken({
   name: 'TextBlock',
-  pattern: /"""[\s\S]*?"""/,
+  pattern: { exec: matchTextBlock },
+  start_chars_hint: ['"'],
   line_breaks: true,
 });
 

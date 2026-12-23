@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { parseCanonical } from '../parse.js';
+import { programKey } from '../program-key.js';
+
+function keyOf(source: string): string {
+  const { ast, errors } = parseCanonical(source, { filename: 'a.prs' });
+  expect(errors).toEqual([]);
+  return programKey(ast);
+}
+const meta = (syntax: string): string => `@meta { id: "a" syntax: "${syntax}" }\n`;
+
+describe('programKey', () => {
+  it('ignores the layout of the source', () => {
+    const compact = '@meta{id:"a" syntax:"1.6.0"}\n@standards{code:{style:"strict"} }\n';
+    const spread =
+      '\n@meta {\n  id: "a"\n  syntax: "1.6.0"\n}\n\n@standards {\n  code: {\n    style: "strict"\n  }\n}\n';
+
+    expect(keyOf(spread)).toBe(keyOf(compact));
+  });
+
+  it('differs when a value differs', () => {
+    const source = `${meta('1.6.0')}@standards { code: { style: "strict" } }\n`;
+
+    expect(keyOf(source.replace('strict', 'loose'))).not.toBe(keyOf(source));
+  });
+
+  it('reads a long fence as the same text in triple quotes', () => {
+    const block = (fence: string): string =>
+      `${meta('1.7.0')}@identity {\n  ${fence}\n  Hello\n  ${fence}\n}\n`;
+
+    expect(keyOf(block('"'.repeat(4)))).toBe(keyOf(block('"'.repeat(3))));
+  });
+
+  it('compares which syntax features occur, not how often or in what order', () => {
+    const using = (...features: string[]): string =>
+      programKey({ syntaxFeatures: features.map((feature) => ({ feature })) });
+
+    expect(using('b', 'a', 'b')).toBe(using('a', 'b'));
+    expect(using('a')).not.toBe(using('a', 'b'));
+  });
+
+  it('keeps a @meta field named syntaxFeatures as it is', () => {
+    const using = (value: string): string => keyOf(`@meta { syntaxFeatures: ${value} }\n`);
+
+    expect(using('[null]')).not.toBe(using('[]'));
+    expect(using('["a", "a"]')).not.toBe(using('["a"]'));
+  });
+
+  it('keeps a field named like a position when it holds no position', () => {
+    expect(programKey({ location: 'Krakow' })).not.toBe(programKey({ location: 'Paris' }));
+    expect(keyOf('@meta { location: { line: 1 } }')).not.toBe(
+      keyOf('@meta { location: { line: 2 } }')
+    );
+    const at = (line: number): string => programKey({ loc: { file: 'a.prs', line, column: 1 } });
+    expect(at(1)).toBe(at(2));
+  });
+});
