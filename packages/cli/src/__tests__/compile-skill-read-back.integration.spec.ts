@@ -308,7 +308,7 @@ describe('a project skill moved over its copy when another source has the name',
     await compile({ force: true });
     expect(await read(UNIVERSAL)).toContain('Other text.');
     expect(await read(RESOURCE)).toBe('Reference.\n');
-    // The kept resource makes the directory a source, which the next run copies.
+    // The kept resource is left over and does not make the copy a source.
     await compile();
     expect(await compile({ check: true })).toBeUndefined();
     expect(await read(RESOURCE)).toBe('Reference.\n');
