@@ -268,6 +268,51 @@ describe('sources that parse both ways', () => {
     });
   });
 
+  it('explains long fences that close where the next block opens one', () => {
+    const block = (name: string, text: string): string =>
+      `@${name} {\n  ${Q4}\n${text}\n  ${Q3}\n}\n`;
+    const source = `@meta { id: "a" syntax: "1.7.0" }\n${block('identity', 'Hello')}${block('context', 'World')}`;
+
+    const result = parse(source);
+
+    const hint = result.errors.at(-1)!;
+    expect(hint.message).toContain(`text block fence ${Q4}`);
+    expect(hint.message).toContain(`starts with exactly ${Q4}`);
+    expect(hint.location).toMatchObject({ line: 3, column: 3 });
+  });
+
+  it.each([
+    ['a comment follows the header', '@identity {', '@context { # c'],
+    ['the quotes follow a field', '@skills {\n a: {\n  content:', ' }\n b: {\n  content:'],
+  ])('explains misplaced closing quotes when %s', (_name, first, second) => {
+    const text = `  ${Q4}\nHello\n  ${Q3}\n`;
+    const source = `@meta { id: "a" syntax: "1.7.0" }\n${first}\n${text}}\n${second}\n${text}}\n`;
+
+    const messages = parse(source).errors.map((error) => error.message);
+
+    expect(messages.at(-1)).toContain(`text block fence ${Q4}`);
+  });
+
+  it.each(['@identity {', '  content:', `${Q4}"\n@identity {`])(
+    'does not blame a correct fence whose text ends with %j',
+    (ending) => {
+      const source = `@meta { id: "a" syntax: "1.7.0" }\n@context {\n  ${Q4}\nExample:\n${ending}\n  ${Q4}\n}\n@broken {{{\n`;
+
+      const messages = parse(source).errors.map((error) => error.message);
+
+      expect(messages.length).toBeGreaterThan(0);
+      expect(messages.join()).not.toContain('text block fence');
+    }
+  );
+
+  it('only guesses about a fence whose text holds a shorter run and a block', () => {
+    const source = `@meta { id: "a" syntax: "1.7.0" }\n@context {\n  ${Q4}\nExample:\n${Q3}\n@identity {\n  ${Q4}\n}\n@broken {{{\n`;
+
+    const messages = parse(source).errors.map((error) => error.message);
+
+    expect(messages.join()).toContain(`${Q4} may only close where the next text opens one.`);
+  });
+
   it('reports the errors of a @meta block that never closes', () => {
     const result = parse(`@meta {\n  syntax: "1.7.0"\n  x: ${Q4}\n  a\n  ${Q4}\n`);
 

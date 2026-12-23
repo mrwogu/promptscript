@@ -239,7 +239,7 @@ prs validate --fix          # Fix syntax versions in .prs files
 prs upgrade                 # Upgrade all .prs files to the latest syntax version
 ```
 
-`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. Run `prs fmt` on that file, then fix it again.
+`prs validate --fix` rewrites the `syntax: "..."` line in each `@meta` block to the minimum version required by resolved blocks and syntax features. It follows inheritance, imports, and skill composition. It skips a file without a `syntax` field. It also leaves a file as it is, with a warning, when the new version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on that file, then fix it again.
 
 `prs upgrade` upgrades all files to the current syntax version, `1.6.0`, regardless of what blocks they use. `1.7.0` is opt-in: declare it yourself in files that use a long text fence. `prs validate --fix` cannot do it for a file without `syntax`, or for a file that is also valid with only `"""` blocks.
 
@@ -2034,6 +2034,7 @@ Rules:
   With an older or no `syntax` it keeps the `"""` meaning, so files written
   before long fences do not change. Declare `1.7.0` to be sure how a fence is
   read: a declared file that does not parse with long fences reports the error.
+  The reading follows `syntax` as written, so `"${V}"` never selects long fences.
 - `prs fmt` writes a long fence only for text that holds `"""`. It reads the
   result back, takes a longer fence if needed, and leaves the file as it is when
   no fence gives the same meaning.
