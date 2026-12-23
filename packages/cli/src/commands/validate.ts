@@ -196,7 +196,11 @@ export function fixSyntaxVersion(
   targetVersion: string,
   metaOffset?: number
 ): string | null {
-  if (compareVersions(targetVersion, currentVersion) <= 0) return null;
+  try {
+    if (compareVersions(targetVersion, currentVersion) <= 0) return null;
+  } catch {
+    return null;
+  }
 
   const metaStart = metaOffset ?? content.indexOf('@meta');
   if (metaStart < 0 || !content.startsWith('@meta', metaStart)) return null;
@@ -492,6 +496,13 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
 
     const declaredVersion = parseResult.ast.meta.fields['syntax'];
     if (typeof declaredVersion !== 'string') continue;
+
+    try {
+      compareVersions(declaredVersion, '1.0.0');
+    } catch {
+      console.log(`Skipping: ${filePath} has an invalid syntax version "${declaredVersion}"`);
+      continue;
+    }
 
     let ast = parseResult.ast;
     try {
