@@ -116,10 +116,18 @@ When several files have an identity, `prs init` and `prs migrate` keep the longe
 `@identity`. Paragraphs that only the other ones have go to `@context`, and a `# REVIEW:` comment
 names the file.
 
-`@identity`, `@context` and `@knowledge` are text blocks, which cannot hold `"""`. A run of three
-or more double quotes is written there as the same number of single quotes. The block gets a
-`# REVIEW:` comment and import, init and migrate print a warning with the file and block.
-`@restrictions`, `@standards` and `@guards` keep such text as it is.
+`@identity`, `@context` and `@knowledge` are text blocks. Text that holds `"""` is written there in
+a [longer fence](../reference/language.md#text-that-holds-triple-quotes), so it stays the same. That
+file and `project.prs` then declare syntax `1.7.0`. A heading that starts the text of such a block
+stays in the text, so the compiled output is the same as without the quotes.
+
+`prs migrate` updates the version of an existing entry from `1.5.0` on. When the entry declares an
+older version or none, or does not parse, it writes nothing and stops: raising
+the version can change the compiled output. Raise it yourself, check the output with
+`prs compile --dry-run` and run `prs migrate` again. It only prints a warning when the entry holds
+four quotes in a row, because they could then be read another way. `prs import` leaves the entry as
+it is and says to run `prs validate --fix` when its version is older. `@restrictions`,
+`@standards` and `@guards` keep such text in a string.
 
 A `*.instructions.md` file, or a file in `.github/instructions/` with `applyTo`, becomes a
 `@guards` entry. `applyTo` can be a string or a list of strings. Commas separate globs in one string.
