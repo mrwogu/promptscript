@@ -48,3 +48,37 @@ export function bulletList(items: readonly string[]): string {
 export function stripListMarker(line: string): string {
   return line.replace(/^-(?:\s+|$)/, '');
 }
+
+/** The lines of a step below its first one, without the indent they share. */
+function outdent(lines: readonly string[]): string[] {
+  const indents = lines.filter((line) => line.trim()).map((line) => line.search(/\S/));
+  const shared = indents.length > 0 ? Math.min(...indents) : 0;
+  return lines.map((line) => line.slice(shared));
+}
+
+/**
+ * The steps written as lines of text. A line that is not indented starts a step,
+ * and loses its own `1. ` or `- ` marker. Indented lines and fenced code stay
+ * with the step above them.
+ */
+export function textSteps(text: string): string[] {
+  const track = createFenceTracker();
+  const steps: Array<{ head: string; rest: string[] }> = [];
+  let blanks: string[] = [];
+  for (const line of text.split('\n')) {
+    const kind = track(line);
+    if (kind === 'text' && !line.trim()) {
+      blanks.push('');
+      continue;
+    }
+    const step = steps.at(-1);
+    if (!step || (kind === 'text' && /^\S/.test(line))) {
+      const head = stripListMarker(line.trim().replace(/^\d+\.(?:\s+|$)/, ''));
+      steps.push({ head, rest: [] });
+    } else {
+      step.rest.push(...blanks, line);
+    }
+    blanks = [];
+  }
+  return steps.map(({ head, rest }) => [head, ...outdent(rest)].join('\n'));
+}
