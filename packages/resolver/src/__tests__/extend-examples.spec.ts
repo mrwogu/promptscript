@@ -164,6 +164,33 @@ describe('examples of a skill in @extend', () => {
   });
 
   it.each([
+    ['{ e: { input: "a" output: "b" } }', '- "one"', 1],
+    ['["one"]', 'e: { input: "a" output: "b" }', 1],
+    ['[]', 'e: { input: "a" output: "b" }', 0],
+    ['["one"]', '- "two"', 0],
+    ['{ e: { input: "a" output: "b" } }', 'f: { input: "a" output: "b" }', 0],
+  ])('warns by path for %s and %s: %d', async (base, body, warnings) => {
+    const project = `${META}@skills { s: { description: "d" examples: ${base} } }
+@extend skills.s.examples {
+  ${body}
+}`;
+
+    const { logger } = await resolveSkill(project);
+
+    expect(logger.warn).toHaveBeenCalledTimes(warnings);
+  });
+
+  it('does not warn about another field called examples', async () => {
+    const project = `${META}@skills { s: { description: "d" metadata: { examples: ["one"] } } }
+@extend skills.s.metadata.examples { a: "1" }
+@extend skills.s.metadata { examples: ["two"] }`;
+
+    const { logger } = await resolveSkill(project);
+
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['list', '[]', '{ e: { input: "a" output: "b" } }'],
     ['object', '{}', '["one"]'],
   ])('does not warn when the base has an empty %s', async (_name, base, extension) => {

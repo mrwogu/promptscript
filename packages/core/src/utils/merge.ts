@@ -10,6 +10,9 @@ import { isSourceLocation, joinedLocation } from './source-location.js';
  */
 const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** The one key which cannot be a name of the author, see `mergeNamedFields`. */
+const PROTOTYPE_KEY: ReadonlySet<string> = new Set(['__proto__']);
+
 /**
  * Options for deep merge behavior.
  * @internal Used by the resolver for inheritance merging.
@@ -63,8 +66,29 @@ export function deepMerge<T extends Record<string, unknown>>(
   return mergeObjects(parent, child, opts, '') as T;
 }
 
-function refuseReservedKeys(value: Record<string, unknown>, path: string): void {
-  const key = Object.keys(value).find((name) => RESERVED_KEYS.has(name));
+/**
+ * Deep merge two maps whose keys are names of the author, such as the fields of a skill
+ * contract. A field may be called `constructor` or `prototype`, since each key is set as an
+ * own key. Below the fields the rules of `deepMerge` hold.
+ *
+ * @throws PSError (`INVALID_VALUE`) when a map has the key `__proto__`
+ * @internal Shared by the resolvers.
+ */
+export function mergeNamedFields<T extends Record<string, unknown>>(
+  parent: T,
+  child: Partial<T>,
+  childLoc: SourceLocation
+): T {
+  const opts = { ...DEFAULT_MERGE_OPTIONS, childLoc };
+  return mergeObjects(parent, child, opts, '', PROTOTYPE_KEY) as T;
+}
+
+function refuseReservedKeys(
+  value: Record<string, unknown>,
+  path: string,
+  reserved: ReadonlySet<string>
+): void {
+  const key = Object.keys(value).find((name) => reserved.has(name));
   if (key === undefined) return;
   const where = path === '' ? 'at the top level' : `under "${path}"`;
   throw new PSError(
@@ -77,10 +101,11 @@ function mergeObjects(
   parent: Record<string, unknown>,
   child: Record<string, unknown>,
   opts: MergeOptions,
-  path: string
+  path: string,
+  reserved: ReadonlySet<string> = RESERVED_KEYS
 ): Record<string, unknown> {
-  refuseReservedKeys(parent, path);
-  refuseReservedKeys(child, path);
+  refuseReservedKeys(parent, path, reserved);
+  refuseReservedKeys(child, path, reserved);
   // Spread copies own properties only; every key that can reach it is checked above.
   const result: Record<string, unknown> = { ...parent };
 
@@ -210,14 +235,24 @@ function mergeArrays(
 }
 
 /**
+ * A copy of both lists in their order, with each value once. The number 1 and the text "1"
+ * are two values.
+ *
+ * @internal Shared by the merges of the resolvers.
+ */
+export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {
+  return deepClone(deduplicateArray([...base, ...incoming]));
+}
+
+/**
  * Deduplicate an array while preserving order.
  */
-function deduplicateArray(arr: unknown[]): unknown[] {
+function deduplicateArray<T>(arr: readonly T[]): T[] {
   const seen = new Set<string>();
-  const result: unknown[] = [];
+  const result: T[] = [];
 
   for (const item of arr) {
-    const key = typeof item === 'object' ? JSON.stringify(item) : String(item);
+    const key = `${typeof item}:${JSON.stringify(item)}`;
     if (!seen.has(key)) {
       seen.add(key);
       result.push(item);
