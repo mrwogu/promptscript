@@ -44,7 +44,10 @@ import type {
 } from './types/index.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone } from './utils/index.js';
+import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
+
+export { isSourceLocation };
 
 /**
  * Content type of a legacy block projection. It is part of the compatibility
@@ -86,16 +89,6 @@ function deepFreeze<T>(value: T): DeepReadonly<T> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isSourceLocation(value: unknown): value is SourceLocation {
-  return (
-    isRecord(value) &&
-    typeof value['file'] === 'string' &&
-    typeof value['line'] === 'number' &&
-    typeof value['column'] === 'number' &&
-    (value['offset'] === undefined || typeof value['offset'] === 'number')
-  );
 }
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
@@ -197,7 +190,20 @@ export function createValueNode(value: Value, fallbackLoc: SourceLocation): Valu
     });
   }
 
-  const fields = Object.entries(value).map<ObjectFieldNode>(([name, item]) => {
+  return createObjectNode(value, fallbackLoc, loc);
+}
+
+function createObjectNode(
+  record: Record<string, Value>,
+  fallbackLoc: SourceLocation,
+  loc: SourceLocation
+): ObjectValueNode {
+  const fields = Object.entries(record).map<ObjectFieldNode>(([name, item]) => {
+    // The keys of mixed content properties are fields, so `loc` there is not a position.
+    if (name === 'properties' && record['type'] === 'MixedContent' && isRecord(item)) {
+      const value = createObjectNode(item, loc, loc);
+      return { type: 'ObjectFieldNode', name, value, loc };
+    }
     const itemLoc = valueLocation(item, fallbackLoc);
     return {
       type: 'ObjectFieldNode',
@@ -438,6 +444,15 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
   return content;
 }
 
+function isMixedContentNode(node: ObjectValueNode): boolean {
+  return node.fields.some(
+    (field) =>
+      field.name === 'type' &&
+      field.value.type === 'ScalarValueNode' &&
+      field.value.value === 'MixedContent'
+  );
+}
+
 /**
  * @internal Form editor helper, not used outside this package.
  */
@@ -470,6 +485,20 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     !isTemplateExpression(value) &&
     !isTypeExpression(value)
   ) {
+    // Text or list items turned an object into mixed content, so its fields are now
+    // under `properties`. Move the node there to keep the position of each field.
+    if (value['type'] === 'MixedContent' && !isMixedContentNode(node)) {
+      const fields: ObjectFieldNode[] = [
+        {
+          type: 'ObjectFieldNode',
+          name: 'type',
+          value: createValueNode('MixedContent', node.loc),
+          loc: node.loc,
+        },
+        { type: 'ObjectFieldNode', name: 'properties', value: node, loc: node.loc },
+      ];
+      return reconcileValueNode({ ...node, fields }, value);
+    }
     const entries = Object.entries(value) as [string, Value][];
     const values = new Map(entries);
     const lastIndexes = new Map<string, number>();
@@ -523,18 +552,22 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
     return deepFreeze<TextValueNode>({
       ...deepClone(node),
       value: value.value,
+      // A merge that writes into the value moves it, and the node moves with it.
+      loc: deepClone(value.loc),
     });
   }
   if (node.type === 'TemplateValueNode' && isTemplateExpression(value)) {
     return deepFreeze<TemplateValueNode>({
       ...deepClone(node),
       name: value.name,
+      loc: deepClone(value.loc),
     });
   }
   if (node.type === 'TypeExpressionValueNode' && isTypeExpression(value)) {
     return deepFreeze<TypeExpressionValueNode>({
       ...deepClone(node),
       expression: deepClone(value),
+      loc: deepClone(value.loc),
     });
   }
   return createValueNode(value, node.loc);
