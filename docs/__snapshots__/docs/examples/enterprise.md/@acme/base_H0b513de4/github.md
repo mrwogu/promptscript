@@ -30,6 +30,12 @@ Follow ACME Engineering Standards v3.0
 - Environments: dev, staging, prod
 - Production requires team-lead and security approval
 
+### git
+
+- Use conventional commits format
+- Branch naming: type/TICKET-description
+- Signed commits required
+
 ## shortcuts
 
 - /standards: Review against ACME standards

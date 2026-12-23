@@ -1,6 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
-import { isAstNode } from './guard-utils.js';
+import { isParserNode, type Value } from '@promptscript/core';
 
 /**
  * PS022: Circular guard requires detection.
@@ -23,7 +22,7 @@ export const circularGuardRequires: ValidationRule = {
 
     for (const [guardName, guardValue] of Object.entries(guardsBlock.content.properties)) {
       if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
-      if (isAstNode(guardValue)) continue;
+      if (isParserNode(guardValue)) continue;
 
       const guardObj = guardValue as Record<string, Value>;
       const requiresVal = guardObj['requires'];

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-<!-- PromptScript 2026-11-01T20:29:22.041Z | source: .promptscript/project.prs | target: factory - do not edit -->
+<!-- PromptScript 2026-12-22T23:32:41.159Z | source: .promptscript/project.prs | target: factory - do not edit -->
 
 ## Project
 
@@ -221,7 +221,7 @@ that file scanning cannot.
 - Don't leave TODO without issue reference
 - Don't create packages manually - use Nx generators (nx g @nx/js:lib)
 - Don't create custom ESLint rules in package configs - extend base config
-- Don't use `import.meta.dirname` in vite/vitest configs - use `\_\_dirname`
+- Don't use `import.meta.dirname` in vite/vitest configs - use `__dirname`
 - Don't reference line numbers in test names or comments
 - Don't make code changes without verifying documentation consistency
 - Don't document features that don't exist or don't work - ideas go to ROADMAP.md

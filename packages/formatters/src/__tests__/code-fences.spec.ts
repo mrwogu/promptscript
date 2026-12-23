@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import type { BlockContent, Program } from '@promptscript/core';
+import { createFenceTracker, trimText } from '../code-fences.js';
+import { createAstBuilders } from './ast-builders.js';
+import { renderTarget, TARGET_CASES } from './render-targets.js';
+
+const { createBlock, createLoc, createProgram } = createAstBuilders('fences.prs');
+const loc = createLoc(1);
+
+const text = (value: string): BlockContent => ({ type: 'TextContent', value, loc });
+const program = (block: string, value: string): Program =>
+  createProgram([createBlock(block, text(value), 1)]);
+
+describe('code in @identity', () => {
+  it.each(TARGET_CASES)('$name $version keeps its indentation', ({ name, version }) => {
+    const ast = program(
+      'identity',
+      'You are a dev.\n\n```python\ndef f():\n    return 1\n\n\n    # done\n```\n\n~~~\n__init__:\n  - key\n~~~'
+    );
+
+    const output = renderTarget(name, ast, { version });
+
+    expect(output).toContain('def f():\n    return 1\n\n\n    # done\n');
+    expect(output).toContain('~~~\n__init__:\n  - key\n~~~');
+  });
+
+  it.each(TARGET_CASES)('$name $version keeps it inside a list item', ({ name, version }) => {
+    const ast = program(
+      'identity',
+      'You are a dev.\n\n- step:\n\n  ```python\n  if ready:\n      go()\n  ```'
+    );
+
+    const output = renderTarget(name, ast, { version });
+
+    expect(output).toMatch(/^( *)if ready:\n\1 {4}go\(\)$/m);
+  });
+});
+
+describe('a tilde line inside a backtick fence', () => {
+  const fenced = 'Intro.\n\n````text\n~~~\n# not a heading\n```\n# nor this\n````';
+
+  describe.each(['identity', 'context', 'knowledge', 'standards'])('in @%s', (block) => {
+    it.each(TARGET_CASES)('$name $version leaves the code alone', ({ name, version }) => {
+      const output = renderTarget(name, program(block, `## Title\n\n${fenced}`), { version });
+
+      if (output.includes('not a heading')) {
+        expect(output).toContain('~~~\n# not a heading\n```\n# nor this\n````');
+      }
+    });
+  });
+
+  it.each(['claude', 'cursor', 'github', 'factory', 'antigravity'])(
+    '%s prints every block',
+    (name) => {
+      for (const block of ['identity', 'context', 'knowledge', 'standards']) {
+        expect(renderTarget(name, program(block, fenced), {}), block).toContain('# not a heading');
+      }
+    }
+  );
+});
+
+describe('a fence that opens on a list marker line', () => {
+  const identity = (value: string): Program =>
+    createProgram([createBlock('identity', { type: 'TextContent', value, loc }, 1)]);
+
+  describe.each(['-', '1.'])('%s', (marker) => {
+    const pad = ' '.repeat(marker.length + 1);
+    const source = [
+      'You are a dev.',
+      '',
+      `${marker} \`\`\`js`,
+      `${pad}if (a) {`,
+      `${pad}  b();`,
+      `${pad}}`,
+      `${pad}\`\`\``,
+      '',
+      '## After',
+      '',
+      '    TRAILING __name__',
+    ].join('\n');
+
+    it.each(TARGET_CASES)('$name $version closes it', ({ name, version }) => {
+      const output = renderTarget(name, identity(source), { version });
+
+      expect(output).toContain(
+        `${marker} \`\`\`js\n${pad}if (a) {\n${pad}  b();\n${pad}}\n${pad}\`\`\``
+      );
+      expect(output).not.toContain('    TRAILING __name__\n```');
+    });
+
+    it.each(['claude', 'github', 'antigravity'])('%s treats the text below as text', (name) => {
+      const output = renderTarget(name, identity(source), {});
+
+      expect(output).toContain('\nTRAILING \\_\\_name\\_\\_');
+    });
+  });
+});
+
+describe('a fence in a list item with tabs', () => {
+  it.each([
+    ['after a space', '- '],
+    ['after a tab', '-\t'],
+  ])('ends at its closer when it opens %s', (_name, marker) => {
+    // Arrange
+    const ast = program(
+      'identity',
+      `Intro.\n\n${marker}\`\`\`js\n\tif (a) {\n\t\tb();\n\t}\n\t\`\`\`\n\nTRAILING __name__`
+    );
+
+    // Act
+    const output = renderTarget('claude', ast, {});
+
+    // Assert
+    expect(output).toMatch(/if \(a\) \{\n\s+b\(\);\n/);
+    expect(output).toContain(String.raw`TRAILING \_\_name\_\_`);
+  });
+
+  it('is code from the opener to the closer', () => {
+    const track = createFenceTracker();
+
+    const kinds = ['- ```js', '\ta', '\t```', '- p'].map((line) => track(line));
+
+    expect(kinds).toEqual(['open', 'code', 'close', 'text']);
+  });
+});
+
+describe('a fence left open in a list item', () => {
+  it('ends with the item when it opens below the marker', () => {
+    const ast = createProgram([
+      createBlock(
+        'standards',
+        {
+          type: 'ObjectContent',
+          properties: { api: { usage: '```js\ncode __x__', next: '__name__' } },
+          loc,
+        },
+        1
+      ),
+    ]);
+
+    const output = renderTarget('claude', ast, {});
+
+    const next = String.raw`- next: \_\_name\_\_`;
+    expect(output).toContain(`- usage:\n  \`\`\`js\n  code __x__\n${next}`);
+  });
+
+  it.each([
+    ['a sibling item', ['- a', '  ```js', '  b', '- c'], ['text', 'open', 'code', 'text']],
+    [
+      'the outer item',
+      ['- a', '  - b', '    ```', '    c', '  d'],
+      ['text', 'text', 'open', 'code', 'text'],
+    ],
+    ['no item', ['- a', 'b', '  ```', 'c', '  ```'], ['text', 'text', 'open', 'code', 'close']],
+    [
+      'the item of the outer of two markers',
+      ['- - a', '  ```js', '  x', '- b'],
+      ['text', 'open', 'code', 'text'],
+    ],
+    [
+      'a blank line',
+      ['- a', '', '  ```', '', '  c', '  ```'],
+      ['text', 'text', 'open', 'code', 'code', 'close'],
+    ],
+  ])('is followed by %s', (_name, lines, expected) => {
+    const track = createFenceTracker();
+
+    expect(lines.map((line) => track(line))).toEqual(expected);
+  });
+
+  it('ends with the item', () => {
+    const ast = program('identity', 'Intro.\n\n- ```js\n  code()\n\nTRAILING __name__');
+
+    const output = renderTarget('claude', ast, {});
+
+    expect(output).toContain(String.raw`TRAILING \_\_name\_\_`);
+  });
+});
+
+describe('a marker which is deeper than the fence', () => {
+  it.each([
+    ['four columns below a fence at the margin', ['```md', '    ```', '# x', '```']],
+    ['eight columns below a fence at four', ['    ```md', '        ```', '# x', '    ```']],
+    ['a pair inside a fence at four', ['    ```md', '        ```', '        ```', '    ```']],
+    ['in a fence of a list item', ['- ```md', '      ```', '  # x', '  ```']],
+  ])('does not close it %s', (_name, lines) => {
+    const track = createFenceTracker();
+
+    const kinds = lines.map((line) => track(line));
+
+    expect(kinds).toEqual(['open', 'code', 'code', 'close']);
+  });
+
+  it('closes a fence three columns deeper', () => {
+    const track = createFenceTracker();
+
+    const kinds = ['```', 'ls', '   ```'].map((line) => track(line));
+
+    expect(kinds).toEqual(['open', 'code', 'close']);
+  });
+});
+
+describe('a fence at the margin on the first line with a deeper closer', () => {
+  it('moves the block to the margin', () => {
+    expect(trimText('```sh\n    ls\n    ```\n\nEnd.')).toBe('```sh\nls\n```\n\nEnd.');
+  });
+
+  it('moves the block when another fence follows', () => {
+    expect(trimText('```sh\n    ls\n    ```\n\n```\nx\n```')).toBe('```sh\nls\n```\n\n```\nx\n```');
+  });
+
+  it.each(['```sh\n    ```\n```\n\nEnd.', 'Text.\n\n```sh\nls\n    ```'])(
+    'keeps %j as CommonMark reads it',
+    (text) => {
+      expect(trimText(text)).toBe(text);
+    }
+  );
+});
+
+describe('the indentation of an indented fence', () => {
+  it('is measured in columns', () => {
+    expect(trimText('\n\n\t\t```sh\n\t\tls\n        ```')).toBe('```sh\nls\n```');
+  });
+});

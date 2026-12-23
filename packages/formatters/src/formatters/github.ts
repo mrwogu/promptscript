@@ -1,4 +1,12 @@
-import type { Block, GithubVersion, Program, Value } from '@promptscript/core';
+import { listItem } from '../list-item.js';
+import { trimText } from '../code-fences.js';
+import {
+  isTextContent,
+  type Block,
+  type GithubVersion,
+  type Program,
+  type Value,
+} from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -21,7 +29,6 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
 
 /**
  * GitHub formatter version information.
@@ -221,7 +228,7 @@ export class GitHubFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.name, options?.targetConfig);
+    const ast = this.targetedAst(input, options);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -797,7 +804,7 @@ export class GitHubFormatter extends BaseFormatter {
         lines.push('## Restrictions');
         lines.push('');
         for (const item of items) {
-          lines.push(`- ${item}`);
+          lines.push(listItem(item));
         }
         // No trailing empty line - we add '\n' at the end
       }
@@ -1081,7 +1088,8 @@ export class GitHubFormatter extends BaseFormatter {
     if (diagrams) sections.push(diagrams);
 
     const knowledge = this.knowledgeContent(ast, renderer);
-    if (knowledge) sections.push(knowledge);
+    const knowledgeSections = this.renderKnowledgeSections(ast, knowledge, renderer);
+    sections.push(...knowledgeSections.map((section) => section.trimEnd()));
 
     const examples = this.examples(ast, renderer);
     if (examples) sections.push(examples);
@@ -1232,7 +1240,7 @@ export class GitHubFormatter extends BaseFormatter {
       );
     }
 
-    const content = archMatch.replace('## Architecture', '').trim();
+    const content = trimText(archMatch.replace('## Architecture', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
@@ -1252,7 +1260,7 @@ export class GitHubFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
@@ -1274,11 +1282,11 @@ export class GitHubFormatter extends BaseFormatter {
     if (!standards) return null;
 
     // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
     const subsections: string[] = [];
 
     // Dynamically iterate over ALL extracted code standards (not just hardcoded keys)
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       if (entry.items.length > 0) {
         subsections.push(
           renderer.renderSection(entry.sectionName, renderer.renderList(entry.items), 2)
@@ -1286,11 +1294,12 @@ export class GitHubFormatter extends BaseFormatter {
       }
     }
 
-    if (subsections.length === 0) return null;
+    const content = [this.standardsText(ast), ...subsections].filter(Boolean).join('\n\n');
+    if (!content) return null;
 
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'code-standards', 'code-standards'),
-      subsections.join('\n\n')
+      content
     );
   }
 
@@ -1307,7 +1316,7 @@ export class GitHubFormatter extends BaseFormatter {
 
     for (const [name, value] of Object.entries(props)) {
       // Skip shortcuts with prompt: true (those generate separate .prompt.md files)
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
         const obj = value as Record<string, Value>;
         if (obj['prompt'] === true || obj['type'] === 'prompt') {
           continue;
@@ -1336,7 +1345,7 @@ export class GitHubFormatter extends BaseFormatter {
     const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = commandsMatch.replace('## Development Commands', '').trim();
+    const content = trimText(commandsMatch.replace('## Development Commands', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'commands', 'commands'),
@@ -1352,37 +1361,7 @@ export class GitHubFormatter extends BaseFormatter {
     const git = props['git'];
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const gitObj = git as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = gitObj['format'];
-    if (format) {
-      items.push(
-        `Use [${this.valueToString(format)}](https://www.conventionalcommits.org/) format`
-      );
-    }
-
-    const maxLen = gitObj['maxSubjectLength'];
-    if (maxLen) {
-      items.push(`Keep commit message subject line max ${this.valueToString(maxLen)} characters`);
-    }
-
-    items.push('Format: `<type>(<scope>): <description>`');
-
-    const types = gitObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    }
-
-    const scope = gitObj['scope'];
-    if (scope) {
-      items.push(`Scope: ${this.valueToString(scope)}`);
-    }
-
-    const example = gitObj['example'];
-    if (example) {
-      items.push(`Example: \`${this.valueToString(example)}\``);
-    }
+    const items = this.linkedGitItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -1403,15 +1382,19 @@ export class GitHubFormatter extends BaseFormatter {
     const configObj = config as Record<string, Value>;
     const subsections: string[] = [];
 
+    const custom: string[] = [];
+    this.appendGenericStandardItems(custom, configObj, new Set(['eslint', 'viteRoot']));
+    if (custom.length > 0) subsections.push(renderer.renderList(custom));
+
     const eslint = configObj['eslint'];
     if (eslint) {
-      const value = this.valueToString(eslint);
+      const value = this.standardsExtractor.stringify(eslint);
       subsections.push(renderer.renderSection('eslint', `ESLint: ${value}`, 2));
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const value = this.valueToString(vite);
+      const value = this.standardsExtractor.stringify(vite);
       subsections.push(renderer.renderSection('vite-vitest', `Vite root: ${value}`, 2));
     }
 
@@ -1431,24 +1414,11 @@ export class GitHubFormatter extends BaseFormatter {
     const docs = props['documentation'];
     if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
 
-    const docsObj = docs as Record<string, Value>;
-    const items: string[] = [];
-
-    const verifyBefore = this.documentationItem(
-      docsObj['verifyBefore'],
-      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior'
-    );
-    if (verifyBefore) items.push(verifyBefore);
-    const verifyAfter = this.documentationItem(
-      docsObj['verifyAfter'],
-      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed'
-    );
-    if (verifyAfter) items.push(verifyAfter);
-    const codeExamples = this.documentationItem(
-      docsObj['codeExamples'],
-      'Ensure code examples in documentation remain accurate after modifications'
-    );
-    if (codeExamples) items.push(codeExamples);
+    const items = this.documentationItems(docs as Record<string, Value>, [
+      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior',
+      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed',
+      'Ensure code examples in documentation remain accurate after modifications',
+    ]);
     items.push('If adding new features, add corresponding documentation in `docs/`');
     items.push('If changing existing behavior, update affected documentation sections');
 
@@ -1470,7 +1440,7 @@ export class GitHubFormatter extends BaseFormatter {
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = postMatch.replace('## Post-Work Verification', '').trim();
+    const content = trimText(postMatch.replace('## Post-Work Verification', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'post-work', 'post-work-verification'),
@@ -1518,25 +1488,7 @@ export class GitHubFormatter extends BaseFormatter {
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const diagObj = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = diagObj['format'];
-    if (format) {
-      items.push(
-        `Always use **${this.valueToString(format)}** syntax for diagrams in documentation`
-      );
-    }
-
-    const types = diagObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
-    }
-
-    items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
-    items.push(
-      'Example:\n  ```mermaid\n  flowchart LR\n    A[Input] --> B[Process] --> C[Output]\n  ```'
-    );
+    const items = this.diagramGuideItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
 
@@ -1551,38 +1503,9 @@ export class GitHubFormatter extends BaseFormatter {
    * commands() (## Development Commands) or postWork() (## Post-Work Verification).
    */
   private knowledgeContent(ast: Program, renderer: ConventionRenderer): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    // Remove sections already consumed by other methods
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title =
       renderer.getConvention().name === 'xml'
         ? undefined

@@ -1,3 +1,6 @@
+import { escapeOutsideCodeSpans } from '../code-spans.js';
+import { trimText } from '../code-fences.js';
+import { bulletList, listItem } from '../list-item.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
@@ -135,8 +138,9 @@ export class AntigravityFormatter extends BaseFormatter {
     return '\n\n## References\n\n' + sections.join('\n\n---\n\n');
   }
 
-  format(ast: Program, options?: FormatOptions): FormatterOutput {
+  format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
+    const ast = this.resolveTextValues(input);
     const version = this.resolveVersion(options?.version);
     const renderer = this.createRenderer(options);
     const sections: string[] = [];
@@ -153,60 +157,36 @@ export class AntigravityFormatter extends BaseFormatter {
         ? (options?.outputPath ?? ANTIGRAVITY_VERSIONS['agents-md'].outputPath)
         : (options?.outputPath ?? this.outputPath);
 
-    // Add header
-    sections.push(this.header(ast));
-
-    // Add identity/project info
-    const identity = this.identity(ast, renderer);
-    if (identity) sections.push(identity);
-
-    // Add tech stack
-    const techStack = this.techStack(ast, renderer);
-    if (techStack) sections.push(techStack);
-
-    // Add architecture guidelines
-    const architecture = this.architecture(ast, renderer);
-    if (architecture) sections.push(architecture);
-
-    // Add context section (remaining @context text after Architecture extraction)
-    const contextSection = this.contextSection(ast, renderer);
-    if (contextSection) sections.push(contextSection);
-
-    // Add code standards
-    const codeStandards = this.codeStandards(ast, renderer);
-    if (codeStandards) sections.push(codeStandards);
-
-    // Add git commits
-    const gitCommits = this.gitCommits(ast, renderer);
-    if (gitCommits) sections.push(gitCommits);
-
-    // Add config files
-    const configFiles = this.configFiles(ast, renderer);
-    if (configFiles) sections.push(configFiles);
-
-    // Add commands/shortcuts
-    const commands = this.commands(ast, renderer);
-    if (commands) sections.push(commands);
-
-    // Add development commands
-    const devCommands = this.devCommands(ast, renderer);
-    if (devCommands) sections.push(devCommands);
-
-    // Add post-work verification
-    const postWork = this.postWork(ast, renderer);
-    if (postWork) sections.push(postWork);
-
-    // Add documentation requirements
-    const documentation = this.documentation(ast, renderer);
-    if (documentation) sections.push(documentation);
-
-    // Add diagrams guidelines
-    const diagrams = this.diagrams(ast, renderer);
-    if (diagrams) sections.push(diagrams);
+    // Every section in output order; an absent one is null
+    const main = [
+      this.header(ast),
+      this.identity(ast, renderer),
+      this.techStack(ast, renderer),
+      this.architecture(ast, renderer),
+      this.contextSection(ast, renderer),
+      this.codeStandards(ast, renderer),
+      this.gitCommits(ast, renderer),
+      this.configFiles(ast, renderer),
+      this.commands(ast, renderer),
+      this.devCommands(ast, renderer),
+      this.postWork(ast, renderer),
+      this.documentation(ast, renderer),
+      this.diagrams(ast, renderer),
+    ];
+    sections.push(...main.filter((section): section is string => Boolean(section)));
 
     // Add remaining @knowledge content
     const knowledge = this.knowledgeContent(ast);
-    if (knowledge) sections.push(knowledge);
+    sections.push(
+      ...this.knowledgeSections(
+        knowledge,
+        this.knowledgeFields(ast, knowledge),
+        ({ title, items }) => {
+          const list = bulletList(items);
+          return title ? `## ${title}\n\n${list}` : list;
+        }
+      )
+    );
 
     // Add restrictions/don'ts
     const restrictions = this.restrictions(ast, renderer);
@@ -735,7 +715,7 @@ ${this.stripAllIndent(content)}`;
       // Look for architecture section in text content
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
       if (archMatch) {
-        const content = archMatch.replace('## Architecture', '').trim();
+        const content = trimText(archMatch.replace('## Architecture', ''));
         // Apply stripAllIndent to normalize content for Prettier compatibility
         return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
@@ -781,7 +761,7 @@ ${this.stripAllIndent(content)}`;
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
@@ -790,7 +770,7 @@ ${this.stripAllIndent(content)}`;
     }
 
     if (propertyItems.length > 0) {
-      const list = propertyItems.map((item) => `- ${item}`).join('\n');
+      const list = bulletList(propertyItems);
       body = body ? `${body}\n\n${list}` : list;
     }
 
@@ -809,19 +789,20 @@ ${body}`;
     if (!standards) return null;
 
     // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = this.standardsExtractor.codeSectionEntries(standards.content);
     const subsections: string[] = [];
 
     // Dynamically iterate over ALL extracted code standards (not just hardcoded keys)
-    for (const entry of extracted.codeStandards.values()) {
+    for (const entry of entries) {
       if (entry.items.length > 0) {
-        subsections.push(`### ${entry.title}\n\n${entry.items.map((i) => '- ' + i).join('\n')}`);
+        subsections.push(`### ${entry.title}\n\n${bulletList(entry.items)}`);
       }
     }
 
-    if (subsections.length === 0) return null;
+    const content = [this.standardsText(ast), ...subsections].filter(Boolean).join('\n\n');
+    if (!content) return null;
 
-    return `## ${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code Standards' })}\n\n${subsections.join('\n\n')}`;
+    return `## ${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code Standards' })}\n\n${content}`;
   }
 
   /**
@@ -835,43 +816,13 @@ ${body}`;
     const git = props['git'];
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const gitObj = git as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = gitObj['format'];
-    if (format) {
-      items.push(
-        `Use [${this.valueToString(format)}](https://www.conventionalcommits.org/) format`
-      );
-    }
-
-    const maxLen = gitObj['maxSubjectLength'];
-    if (maxLen) {
-      items.push(`Keep commit message subject line max ${this.valueToString(maxLen)} characters`);
-    }
-
-    items.push('Format: `<type>(<scope>): <description>`');
-
-    const types = gitObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    }
-
-    const scope = gitObj['scope'];
-    if (scope) {
-      items.push(`Scope: ${this.valueToString(scope)}`);
-    }
-
-    const example = gitObj['example'];
-    if (example) {
-      items.push(`Example: \`${this.valueToString(example)}\``);
-    }
+    const items = this.linkedGitItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**
@@ -888,16 +839,19 @@ ${items.map((i) => '- ' + i).join('\n')}`;
     const configObj = config as Record<string, Value>;
     const subsections: string[] = [];
 
+    const custom: string[] = [];
+    this.appendGenericStandardItems(custom, configObj, new Set(['eslint', 'viteRoot']));
+    if (custom.length > 0) subsections.push(bulletList(custom));
+
     const eslint = configObj['eslint'];
     if (eslint) {
-      const value = this.valueToString(eslint);
+      const value = this.standardsExtractor.stringify(eslint);
       subsections.push(`### ESLint\n\n- ESLint: ${value}`);
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      // Escape markdown special characters for Prettier compatibility
-      const value = this.valueToString(vite).replace(/__/g, '\\_\\_').replace(/\/\*/g, '/\\*');
+      const value = escapeOutsideCodeSpans(this.standardsExtractor.stringify(vite));
       subsections.push(`### Vite/Vitest\n\n- Vite root: ${value}`);
     }
 
@@ -930,7 +884,7 @@ ${subsections.join('\n\n')}`;
           : this.valueToString(value);
       // Avoid trailing space when value is empty
       if (valueStr) {
-        lines.push(`- **${key}**: ${valueStr}`);
+        lines.push(listItem(`**${key}**: ${valueStr}`));
       } else {
         lines.push(`- **${key}**:`);
       }
@@ -955,7 +909,7 @@ ${lines.join('\n')}`;
     const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = commandsMatch.replace('## Development Commands', '').trim();
+    const content = trimText(commandsMatch.replace('## Development Commands', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}
 
@@ -975,7 +929,7 @@ ${this.stripAllIndent(content)}`;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = postMatch.replace('## Post-Work Verification', '').trim();
+    const content = trimText(postMatch.replace('## Post-Work Verification', ''));
     // Apply stripAllIndent to normalize content for Prettier compatibility
     return `## ${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}
 
@@ -994,24 +948,11 @@ ${this.stripAllIndent(content)}`;
     const docs = props['documentation'];
     if (!docs || typeof docs !== 'object' || Array.isArray(docs)) return null;
 
-    const docsObj = docs as Record<string, Value>;
-    const items: string[] = [];
-
-    const verifyBefore = this.documentationItem(
-      docsObj['verifyBefore'],
-      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior'
-    );
-    if (verifyBefore) items.push(verifyBefore);
-    const verifyAfter = this.documentationItem(
-      docsObj['verifyAfter'],
-      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed'
-    );
-    if (verifyAfter) items.push(verifyAfter);
-    const codeExamples = this.documentationItem(
-      docsObj['codeExamples'],
-      'Ensure code examples in documentation remain accurate after modifications'
-    );
-    if (codeExamples) items.push(codeExamples);
+    const items = this.documentationItems(docs as Record<string, Value>, [
+      '**Before** making code changes, review `README.md` and relevant files in `docs/` to understand documented behavior',
+      '**After** making code changes, verify consistency with `README.md` and `docs/` - update documentation if needed',
+      'Ensure code examples in documentation remain accurate after modifications',
+    ]);
     items.push('If adding new features, add corresponding documentation in `docs/`');
     items.push('If changing existing behavior, update affected documentation sections');
 
@@ -1019,7 +960,7 @@ ${this.stripAllIndent(content)}`;
 
     return `## ${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**
@@ -1033,70 +974,22 @@ ${items.map((i) => '- ' + i).join('\n')}`;
     const diag = props['diagrams'];
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const diagObj = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    const format = diagObj['format'];
-    if (format) {
-      // Escape markdown special characters for Prettier compatibility
-      const formatValue = this.valueToString(format)
-        .replace(/__/g, '\\_\\_')
-        .replace(/\/\*/g, '/\\*');
-      items.push(`Always use **${formatValue}** syntax for diagrams in documentation`);
-    }
-
-    const types = diagObj['types'];
-    if (types && Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
-    }
-
-    items.push('Wrap diagrams in markdown code blocks with `mermaid` language identifier');
-    items.push(
-      'Example:\n  ```mermaid\n  flowchart LR\n    A[Input] --> B[Process] --> C[Output]\n  ```'
-    );
+    const items = this.diagramGuideItems(diag as Record<string, Value>, escapeOutsideCodeSpans);
 
     if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**
    * Extract restrictions from @restrictions block (same as GitHub/Cursor).
    */
   private knowledgeContent(ast: Program): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title = resolveSourceSectionTitle(ast, 'knowledge');
     return title ? `## ${title}\n\n${content}` : content;
   }
@@ -1110,7 +1003,7 @@ ${items.map((i) => '- ' + i).join('\n')}`;
 
     return `## ${resolveSectionTitle(ast, 'restrictions', { defaultTitle: "Don'ts" })}
 
-${items.map((i) => '- ' + i).join('\n')}`;
+${bulletList(items)}`;
   }
 
   /**

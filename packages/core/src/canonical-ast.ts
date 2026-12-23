@@ -1270,6 +1270,19 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
   return textEntry ? createValueNode(value, textEntry.loc) : fallback;
 }
 
+/** An extension of a value with a text and fields, in the form of such a value. */
+function mixedContentNode(incoming: ValueNode, text: TextContent | undefined): ValueNode {
+  if (incoming.type === 'ObjectValueNode' && isMixedContentNode(incoming)) return incoming;
+  const isObject = incoming.type === 'ObjectValueNode';
+  const field: ObjectFieldNode = {
+    type: 'ObjectFieldNode',
+    name: isObject ? 'properties' : 'text',
+    value: isObject ? incoming : createValueNode(text as unknown as Value, incoming.loc),
+    loc: deepClone(incoming.loc),
+  };
+  return { type: 'ObjectValueNode', fields: [field], loc: deepClone(incoming.loc) };
+}
+
 function mergeValueNodeAtPath(
   base: ValueNode,
   incoming: ValueNode,
@@ -1283,35 +1296,7 @@ function mergeValueNodeAtPath(
   const steps = isMixedField ? ['properties', ...path] : path;
   const current = steps[0];
   if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
-    const wrapProperties = (node: ObjectValueNode): ObjectValueNode => ({
-      type: 'ObjectValueNode',
-      fields: [
-        {
-          type: 'ObjectFieldNode',
-          name: 'properties',
-          value: node,
-          loc: deepClone(node.loc),
-        },
-      ],
-      loc: deepClone(node.loc),
-    });
-    const incomingNode =
-      incoming.type === 'ObjectValueNode'
-        ? isMixedContentNode(incoming)
-          ? incoming
-          : wrapProperties(incoming)
-        : {
-            type: 'ObjectValueNode' as const,
-            fields: [
-              {
-                type: 'ObjectFieldNode' as const,
-                name: 'text',
-                value: createValueNode((value as Record<string, Value>)['text']!, incoming.loc),
-                loc: deepClone(incoming.loc),
-              },
-            ],
-            loc: deepClone(incoming.loc),
-          };
+    const incomingNode = mixedContentNode(incoming, value.text);
     // The reconciled base has the form of mixed content already
     return mergeValueNodeLocations(base, incomingNode, value, 'incoming', incomingNode);
   }

@@ -123,6 +123,19 @@ describe('StandardsExtractor', () => {
       expect(tsItems).toContain('exports: named only');
     });
 
+    it('should add list and string sections to the code section entries only when not empty', () => {
+      const extractor = new StandardsExtractor();
+      const content: BlockContent = {
+        type: 'ObjectContent',
+        properties: { git: ['Sign commits'], config: '', documentation: [] },
+        loc: createLoc(),
+      };
+
+      const entries = extractor.codeSectionEntries(content);
+
+      expect(entries.map((entry) => entry.key)).toEqual(['git']);
+    });
+
     it('should exclude non-code keys from codeStandards', () => {
       const extractor = new StandardsExtractor();
       const content: BlockContent = {
@@ -731,7 +744,7 @@ describe('StandardsExtractor', () => {
           types: [
             {
               type: 'TypeExpression',
-              kind: 'any',
+              kind: 'string',
               loc: createLoc(),
             },
           ],
@@ -741,7 +754,7 @@ describe('StandardsExtractor', () => {
 
       const result = extractor.extract(content);
 
-      expect(result.codeStandards.get('types')?.items).toEqual(['any']);
+      expect(result.codeStandards.get('types')?.items).toEqual(['string']);
     });
 
     it('should handle plain objects as values', () => {

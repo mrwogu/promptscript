@@ -132,22 +132,23 @@ pnpm run test       # Run all tests
 
 - Use Mermaid for diagrams
 - Types: flowchart, sequence, class, state, ER, gantt, pie
-- Example: \`\`\`mermaid
-flowchart LR
-  A[Input] --> B[Process] --> C[Output]
-\`\`\`
+- Example:
+  \`\`\`mermaid
+  flowchart LR
+    A[Input] --> B[Process] --> C[Output]
+  \`\`\`
 
 ## Configuration Notes
 
 ### ESLint
 
 - All package configs inherit from \`eslint.base.config.cjs\`
-- Use \`createBaseConfig(\\_\\_dirname)\` from base config
+- Use \`createBaseConfig(__dirname)\` from base config
 - Modify base config instead of duplicating rules
 
 ### Vite/Vitest
 
-- Use \`\\_\\_dirname\` for root option
+- Use \`__dirname\` for root option
 - Do NOT use \`import.meta.dirname\` (causes TS errors)
 
 ## Don'ts
@@ -283,22 +284,23 @@ Documentation:
 Diagrams:
 - Use Mermaid
 - Types: flowchart, sequence, class, state, ER, gantt, pie
-- example: \`\`\`mermaid
-flowchart LR
-  A[Input] --> B[Process] --> C[Output]
-\`\`\`
+- example:
+  \`\`\`mermaid
+  flowchart LR
+    A[Input] --> B[Process] --> C[Output]
+  \`\`\`
 
 ## Configuration Notes
 
 ### ESLint
 
 - All package configs inherit from \`eslint.base.config.cjs\`
-- Use \`createBaseConfig(\\_\\_dirname)\` from base config
+- Use \`createBaseConfig(__dirname)\` from base config
 - Modify base config instead of duplicating rules
 
 ### Vite/Vitest
 
-- Use \`\\_\\_dirname\` for root option
+- Use \`__dirname\` for root option
 - Do NOT use \`import.meta.dirname\` (causes TS errors)
 
 Never:
@@ -491,12 +493,12 @@ pnpm run test       # Run all tests
 ### ESLint
 
 - All package configs inherit from \`eslint.base.config.cjs\`
-- Use \`createBaseConfig(\\_\\_dirname)\` from base config
+- Use \`createBaseConfig(__dirname)\` from base config
 - Modify base config instead of duplicating rules
 
 ### Vite/Vitest
 
-- Use \`\\_\\_dirname\` for root option
+- Use \`__dirname\` for root option
 - Do NOT use \`import.meta.dirname\` (causes TS errors)
 "
 `;

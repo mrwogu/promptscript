@@ -1,7 +1,6 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { isParserNode, type Value } from '@promptscript/core';
 import { walkBlocks, getBlockName } from '../walker.js';
-import { isAstNode } from './guard-utils.js';
 
 /**
  * PS023: Valid examples validation.
@@ -33,7 +32,7 @@ export const validExamples: ValidationRule = {
 
     for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
       if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isAstNode(skillValue)) continue;
+      if (isParserNode(skillValue)) continue;
 
       const skillObj = skillValue as Record<string, Value>;
       const examplesVal = skillObj['examples'];
@@ -41,7 +40,7 @@ export const validExamples: ValidationRule = {
         !examplesVal ||
         typeof examplesVal !== 'object' ||
         Array.isArray(examplesVal) ||
-        isAstNode(examplesVal)
+        isParserNode(examplesVal)
       )
         continue;
 
@@ -67,7 +66,7 @@ function validateExamplesObject(
 ): void {
   for (const [exampleName, exampleValue] of Object.entries(properties)) {
     if (!exampleValue || typeof exampleValue !== 'object' || Array.isArray(exampleValue)) continue;
-    if (isAstNode(exampleValue)) continue;
+    if (isParserNode(exampleValue)) continue;
 
     const exampleObj = exampleValue as Record<string, Value>;
     const prefix = skillName
