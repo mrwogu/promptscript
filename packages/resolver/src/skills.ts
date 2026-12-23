@@ -2161,6 +2161,7 @@ function rawFrontmatterWithPrsValues(
   otherSkillMd: ParsedSkillMd | undefined,
   skillName: string,
   skillMdPath: string,
+  prsFile: (key: string) => string | undefined,
   logger: Logger
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
@@ -2189,7 +2190,7 @@ function rawFrontmatterWithPrsValues(
   const update = setFrontmatterValues(rawFrontmatter, values);
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
-  warnReplacedKeys(replacedKeys, update.text, skill, skillName, skillMdPath, logger);
+  warnReplacedKeys(replacedKeys, update.text, skill, skillName, skillMdPath, prsFile, logger);
   return update;
 }
 
@@ -2216,21 +2217,34 @@ function warnReplacedKeys(
   skill: Record<string, Value>,
   skillName: string,
   skillMdPath: string,
+  prsFile: (key: string) => string | undefined,
   logger: Logger
 ): void {
   // The entry file resolves imported skills again; warn once per change.
   const previous = frontmatterValues(skill['__rawFrontmatter']);
   const current = frontmatterValues(updated);
-  const prsFile =
-    typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : 'the .prs file';
   for (const key of keys) {
     if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
     const verb = key === 'description' ? 'differs' : 'differ';
     logger.warn(
-      `Skill '${skillName}': ${key} in ${prsFile} ${verb} from ${skillMdPath}. ` +
+      `Skill '${skillName}': ${key} in ${prsFile(key) ?? 'the .prs file'} ${verb} from ${skillMdPath}. ` +
         `Using the .prs ${key}.`
     );
   }
+}
+
+/** The file in which each value of the skills of a block is written. */
+function valueFiles(block: Block | undefined): (skill: string, key: string) => string | undefined {
+  if (!block) return () => undefined;
+  const { entries } = reconcileBlockBody(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    block.content
+  );
+  return (skill, key) => {
+    const entry = entries.find((item) => item.type === 'FieldEntry' && item.name === skill);
+    if (entry?.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return undefined;
+    return entry.value.fields.find((field) => field.name === key)?.value.loc.file;
+  };
 }
 
 function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
@@ -2623,6 +2637,7 @@ export async function resolveNativeSkills(
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
   const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
+  const fileOf = valueFiles(skillsBlock);
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
   // Resolve each skill's SKILL.md content and resources
@@ -2749,6 +2764,7 @@ export async function resolveNativeSkills(
             await readOtherSkillMd(skillObj, skillMdPath),
             skillName,
             skillMdPath,
+            (key) => fileOf(skillName, key),
             logger
           );
           frontmatterUpdates.set(skillName, update);

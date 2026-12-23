@@ -340,6 +340,60 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect(rawFrontmatter(skills)).toBe(NATIVE);
     });
 
+    describe('the .prs file in the warning', () => {
+      const CONTRACT = 'inputs: { log: { description: "from prs" } }';
+      const USE = '@use ./ext/imported/SKILL.md\n';
+
+      it.each([
+        [
+          'an @extend of an imported skill',
+          {
+            'project.prs': `${META('project')}${USE}@extend skills.imported { ${CONTRACT} description: "Mine" }\n`,
+          },
+          { inputs: 'project.prs', description: 'project.prs' },
+        ],
+        [
+          'an @extend in a parent',
+          {
+            'base.prs': `${META('base')}${USE}@extend skills.imported { ${CONTRACT} }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n`,
+          },
+          { inputs: 'base.prs' },
+        ],
+        [
+          'an @extend of the skill of a parent',
+          {
+            'base.prs': `${META('base')}@skills { x: {} }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x { ${CONTRACT} }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+        [
+          'two files which set one value each',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@skills { x: { description: "Mine" } }\n`,
+          },
+          { inputs: 'base.prs', description: 'project.prs' },
+        ],
+      ])('should be the one with the value for %s', async (_name, files, expected) => {
+        await mkdir(join(local, 'ext', 'imported'), { recursive: true });
+        await writeFile(
+          join(local, 'ext', 'imported', 'SKILL.md'),
+          `---\n${NATIVE.replace('name: x', 'name: imported')}\n---\nBody.`
+        );
+        await writeSkill('x', NATIVE);
+
+        const { errors } = await resolveProject(files);
+
+        expect(errors).toEqual([]);
+        expect(warnings).toHaveLength(Object.keys(expected).length);
+        for (const [key, file] of Object.entries(expected)) {
+          expect(warnings.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
+        }
+      });
+    });
+
     it('should write a type expression and a template as plain text', async () => {
       await writeSkill('x', NATIVE);
       const loc = { file: join(local, 'project.prs'), line: 1, column: 1 };
