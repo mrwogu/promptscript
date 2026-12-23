@@ -2,7 +2,7 @@ import { PSError } from '@promptscript/core';
 import { describe, it, expect } from 'vitest';
 import type { CanonicalProgram, TextContent } from '@promptscript/core';
 import { tokenize } from '../lexer/index.js';
-import { maskLongFences, parse, parseCanonical } from '../parse.js';
+import { maskLongFences, parse, parseCanonical, readTokens } from '../parse.js';
 import { printProgram } from '../printer.js';
 
 const Q3 = '"""';
@@ -459,5 +459,28 @@ describe('reading printed long fences back', () => {
 
     expect(() => printProgram(program)).toThrow(PSError);
     expect(() => printProgram(program)).toThrow('does not read back');
+  });
+});
+
+describe('readTokens', () => {
+  it.each([
+    ['1.6.0', 2],
+    ['1.7.0', 1],
+  ])('reads a source of syntax %s as parse does', (syntax, blocks) => {
+    const source = [
+      `@meta { id: "a" syntax: "${syntax}" }`,
+      '@identity {',
+      `  ${Q4}`,
+      `  text ${Q3}`,
+      '}',
+      '@context {',
+      `  ${Q4}`,
+      `  text ${Q3}`,
+      '}',
+    ].join('\n');
+
+    const tokens = readTokens(source);
+
+    expect(tokens.filter((token) => token.tokenType.name === 'TextBlock')).toHaveLength(blocks);
   });
 });

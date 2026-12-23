@@ -579,6 +579,9 @@ export const RBrace: TokenType;
 // @internal (undocumented)
 export const RBracket: TokenType;
 
+// @internal
+export function readTokens(source: string): IToken[];
+
 // @internal (undocumented)
 export const RelativePath: TokenType;
 
