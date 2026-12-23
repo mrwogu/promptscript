@@ -960,3 +960,75 @@ describe('Skill composition with @use params (issue #290)', () => {
     expect(text).not.toContain('{{severity}}');
   });
 });
+
+describe('@extend with a path into a skill, as in the CLI resolver', () => {
+  const BASE = `@meta { id: "t" syntax: "1.6.0" }
+@skills {
+  s: {
+    description: "d"
+    references: ["./a.md", "./b.md"]
+    examples: ["one"]
+    requires: ["lint"]
+    scripts: ["a.sh"]
+    allowedTools: ["Read"]
+    inputs: { log: { description: "Log" options: ["a"] } }
+  }
+  named: { description: "d" examples: { one: { input: "i" output: "o" } } }
+}
+`;
+
+  async function skill(extend: string, name = 's'): Promise<Record<string, Value>> {
+    const fs = new VirtualFileSystem({ 'project.prs': `${BASE}${extend}\n` });
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+    expect(result.errors).toEqual([]);
+    const content = result.ast?.blocks.find((block) => block.name === 'skills')?.content;
+    if (content?.type !== 'ObjectContent') throw new Error('expected ObjectContent for skills');
+    return content.properties[name] as Record<string, Value>;
+  }
+
+  it.each([
+    ['references', '"./c.md"', ['./a.md', './b.md', './c.md']],
+    ['references', '"!./a.md"\n  - "./c.md"', ['./b.md', './c.md']],
+    ['examples', '"two"', ['one', 'two']],
+    ['requires', '"test"', ['lint', 'test']],
+    ['scripts', '"b.sh"', ['a.sh', 'b.sh']],
+    ['allowedTools', '"Bash"', ['Bash']],
+  ])('should merge a list into %s: %s', async (property, items, expected) => {
+    const byPath = await skill(`@extend skills.s.${property} {\n  - ${items}\n}`);
+    const list = items.replace('\n  - ', ', ');
+    const byName = await skill(`@extend skills.s { ${property}: [${list}] }`);
+
+    expect(byPath[property]).toEqual(expected);
+    expect(byPath).toEqual(byName);
+  });
+
+  it('should replace named examples with a list, as without a path', async () => {
+    const { examples } = await skill('@extend skills.named.examples {\n  - "two"\n}', 'named');
+
+    expect(examples).toEqual(['two']);
+  });
+
+  it('should keep a list when the body is empty, and add to one below a property', async () => {
+    const { references, inputs } = await skill(
+      '@extend skills.s.references { }\n@extend skills.s.inputs.log.options {\n  - "b"\n}'
+    );
+
+    expect(references).toEqual(['./a.md', './b.md']);
+    expect(inputs).toEqual({ log: { description: 'Log', options: ['a', 'b'] } });
+  });
+
+  it.each(['sealed', 'composedFrom', 'references', 'content'])(
+    'should keep a contract field with the name %s',
+    async (name) => {
+      const { inputs } = await skill(
+        `@extend skills.s.inputs { ${name}: { description: "first" type: string } }
+@extend skills.s.inputs { ${name}: { description: "second" } }`
+      );
+
+      expect(inputs).toMatchObject({
+        log: { description: 'Log' },
+        [name]: { description: 'second', type: expect.anything() },
+      });
+    }
+  );
+});

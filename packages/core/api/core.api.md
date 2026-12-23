@@ -2982,6 +2982,9 @@ export function levenshteinDistance(a: string, b: string): number;
 // @public
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
 
+// @internal
+export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
+
 // @public
 export interface ListEntry extends CanonicalNode {
     // (undocumented)

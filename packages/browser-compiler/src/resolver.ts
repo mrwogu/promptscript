@@ -47,6 +47,7 @@ import {
   composeBlockBodies,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  listContentAtPath,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -330,16 +331,6 @@ function extractSkillElements(val: unknown): string[] | null {
     return val.filter((el): el is string => typeof el === 'string');
   }
   return null;
-}
-
-/** True for plain `{}` objects, false for arrays, primitives, and AST nodes. */
-function isPlainSkillObject(v: unknown): v is Record<string, Value> {
-  return (
-    v !== null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    (v as Record<string, unknown>)['type'] !== 'TextContent'
-  );
 }
 
 /**
@@ -1379,10 +1370,25 @@ export class BrowserResolver {
       };
     }
 
+    const list =
+      skillContext && path.length > 1
+        ? listContentAtPath(
+            ext.canonicalBody,
+            block.content,
+            path,
+            ext.content.loc,
+            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
+          )
+        : undefined;
+    // A list for a property of a skill has the rules of the property
+    const isSkillList = list !== undefined && path.length === 2;
+    const extContent: BlockContent = isSkillList
+      ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
+      : (list ?? ext.content);
     const content = this.mergeAtPath(
       block.content,
-      path,
-      ext.content,
+      isSkillList ? path.slice(0, 1) : path,
+      extContent,
       replacementKeys,
       skillContext
     );
@@ -1393,7 +1399,7 @@ export class BrowserResolver {
         block.canonicalBody,
         ext.canonicalBody,
         block.content,
-        ext.content,
+        list ?? ext.content,
         content,
         path
       ),
@@ -1577,7 +1583,10 @@ export class BrowserResolver {
     const existing = obj[currentKey];
 
     if (rest.length === 0) {
-      const merged = this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
+      const merged =
+        skillContext && extContent.type === 'ObjectContent' && isSkillRecordCandidate(existing)
+          ? this.mergeSkillMap(existing, extContent)
+          : this.mergeExtendValue(existing, extContent, replacementKeys, skillContext);
       return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
     }
 
@@ -1766,49 +1775,53 @@ export class BrowserResolver {
    */
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
-
+    const sealedKeys = resolveSealedKeys(base['sealed']);
     for (const [key, extVal] of Object.entries(ext.properties)) {
-      if (SKILL_PRESERVE_PROPERTIES.has(key)) {
-        continue;
-      }
-
-      // Check sealed properties — block overrides of sealed replace-strategy properties
-      const sealedKeys = resolveSealedKeys(base['sealed']);
+      if (SKILL_PRESERVE_PROPERTIES.has(key)) continue;
+      // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
           `Cannot override sealed property '${key}' on skill (sealed by base definition)`
         );
       }
-
-      if (SKILL_REPLACE_PROPERTIES.has(key)) {
-        base[key] = this.deepCloneValue(extVal as Value);
-        continue;
-      }
-
-      if (SKILL_APPEND_PROPERTIES.has(key)) {
-        base[key] = this.mergeAppended(key, base[key], extVal);
-        continue;
-      }
-
-      if (SKILL_MERGE_PROPERTIES.has(key)) {
-        base[key] = this.mergeFields(base[key], extVal);
-        continue;
-      }
-
-      // Unknown property — deep-merge nested objects, otherwise overlay wins.
-      const baseVal = base[key];
-      if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
-        base[key] = deepMerge(
-          baseVal as Record<string, unknown>,
-          extVal as Record<string, unknown>,
-          { childLoc: ext.loc }
-        ) as unknown as Value;
-      } else {
-        base[key] = this.deepCloneValue(extVal as Value);
-      }
+      base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
     }
+    return base;
+  }
 
-    return base as unknown as Value;
+  /**
+   * Merge into a map below a skill, such as `inputs`. Its keys are names of the
+   * author, so no name has a rule of its own. Mirrors `mergeSkillMap` in `@promptscript/resolver`.
+   */
+  private mergeSkillMap(existing: Record<string, Value>, ext: ObjectContent): Value {
+    const base: Record<string, Value> = { ...existing };
+    for (const [key, extVal] of Object.entries(ext.properties)) {
+      base[key] = this.mergeMapValue(base[key], extVal, ext.loc);
+    }
+    return base;
+  }
+
+  /** Merge one value with the strategy of its name. */
+  private mergeSkillProperty(
+    key: string,
+    base: Value | undefined,
+    ext: Value,
+    loc: SourceLocation
+  ): Value {
+    if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext);
+    if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
+    if (SKILL_REPLACE_PROPERTIES.has(key)) return this.deepCloneValue(ext);
+    return this.mergeMapValue(base, ext, loc);
+  }
+
+  /** Deep-merge two objects, otherwise the overlay wins. */
+  private mergeMapValue(base: Value | undefined, ext: Value, loc: SourceLocation): Value {
+    if (isSkillRecordCandidate(base) && isSkillRecordCandidate(ext)) {
+      return deepMerge(base as Record<string, unknown>, ext as Record<string, unknown>, {
+        childLoc: loc,
+      }) as unknown as Value;
+    }
+    return this.deepCloneValue(ext);
   }
 
   /**
