@@ -1,5 +1,5 @@
+import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
-import { trimBlankLines } from '../code-fences.js';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -944,11 +944,11 @@ ${fullText}`;
     if (!this.contextTextConsumedByProject(ast)) {
       const text = this.extractText(context.content);
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = downgradedText.trim();
+        body = trimText(downgradedText);
       }
     }
 
@@ -1108,7 +1108,7 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Development Commands');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${trimBlankLines(match.replace('## Development Commands', ''))}`;
+    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${trimText(match.replace('## Development Commands', ''))}`;
   }
 
   private postWork(ast: Program): string | null {
@@ -1119,7 +1119,7 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${trimBlankLines(match.replace('## Post-Work Verification', ''))}`;
+    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${trimText(match.replace('## Post-Work Verification', ''))}`;
   }
 
   private documentation(ast: Program): string | null {

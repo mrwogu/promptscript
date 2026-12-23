@@ -1,5 +1,6 @@
 import { bulletList } from '../list-item.js';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
+import { trimText } from '../code-fences.js';
 import { splitToolList } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
@@ -1301,11 +1302,11 @@ export class ClaudeFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = this.normalizeMarkdownForPrettier(downgradedText).trim();
+        body = trimText(this.normalizeMarkdownForPrettier(downgradedText));
       }
     }
 
