@@ -1,7 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { SourceLocation, TextContent } from '../types/index.js';
-import { isSourceLocation } from './source-location.js';
+import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
  * Keys a merge refuses. Assigning `__proto__` sets the prototype of the merged object
@@ -246,11 +246,13 @@ function mergeTextContent(
       return {
         ...child,
         value: `${parent.value}${opts.textSeparator}${child.value}`,
+        loc: joinedLocation(child.loc, parent, child),
       };
     case 'prepend':
       return {
         ...child,
         value: `${child.value}${opts.textSeparator}${parent.value}`,
+        loc: joinedLocation(child.loc, child, parent),
       };
   }
 }

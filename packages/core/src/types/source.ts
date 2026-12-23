@@ -10,6 +10,16 @@ export interface SourceLocation {
   column: number;
   /** Byte offset from start of file */
   offset?: number;
+  /** The texts a joined text was made of, so that each keeps its own position. */
+  parts?: readonly TextPart[];
+}
+
+/**
+ * One source of a joined text.
+ */
+export interface TextPart {
+  readonly text: string;
+  readonly loc: SourceLocation;
 }
 
 /**

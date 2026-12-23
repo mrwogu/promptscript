@@ -46,3 +46,39 @@ describe('fields written into a text which also has fields', () => {
     expect(messages).toContain('The value of a text can only be replaced with text');
   });
 });
+
+describe('text appended to a text', () => {
+  const body = (text: string): string[] => ['  """', '  one', `  ${text}`, '  """'];
+
+  it.each([
+    ['first', PHRASE, 'two', 5],
+    ['appended', 'two', PHRASE, 11],
+  ])('should report the line in the %s part', async (_part, first, second, line) => {
+    const { hits } = await compile({
+      'project.prs': file(
+        '@identity {',
+        ...body(first),
+        '}',
+        '@extend identity {',
+        ...body(second),
+        '}'
+      ),
+    });
+
+    expect(hits).toEqual([['project.prs', line]]);
+  });
+
+  it.each(['@use', '@inherit'])('should report a part in the file of %s', async (how) => {
+    const inProject = await compile({
+      'base.prs': file('@identity {', ...body('two'), '}'),
+      'project.prs': file(`${how} ./base`, '@identity {', ...body(PHRASE), '}'),
+    });
+    const inBase = await compile({
+      'base.prs': file('@identity {', ...body(PHRASE), '}'),
+      'project.prs': file(`${how} ./base`, '@identity {', ...body('two'), '}'),
+    });
+
+    expect(inProject.hits).toEqual([['project.prs', 6]]);
+    expect(inBase.hits).toEqual([['base.prs', 5]]);
+  });
+});

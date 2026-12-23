@@ -3008,7 +3008,13 @@ plain
         text: {
           type: 'TextContent',
           value: 'Base\n\nExtension',
-          loc,
+          loc: {
+            ...loc,
+            parts: [
+              { text: 'Base', loc },
+              { text: 'Extension', loc },
+            ],
+          },
         },
         properties: {
           existing: 'value',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INHERITANCE_MERGE_POLICY, mergeBlockContent } from '../block-merge.js';
 import type { BlockContent, SourceLocation, Value } from '../types/index.js';
+import { findTextPart, joinedLocation } from '../utils/index.js';
 
 const at = (file: string, line = 1): SourceLocation => ({ file, line, column: 1 });
 
@@ -41,5 +42,50 @@ describe('block merge into a text which also has fields', () => {
     expect(merged).toMatchObject({
       properties: { a: { value: 'new', loc: at('project.prs'), k: 'x' } },
     });
+  });
+});
+
+describe('the parts of a joined text', () => {
+  const content = (
+    value: string,
+    file: string
+  ): Extract<BlockContent, { type: 'TextContent' }> => ({
+    type: 'TextContent',
+    value,
+    loc: at(file),
+  });
+  const first = content('  one\n', 'a.prs');
+  const second = content('two', 'b.prs');
+  const third = content('three', 'c.prs');
+
+  it('should keep every part when a joined text is joined again', () => {
+    const joined = {
+      ...content('one\n\ntwo', 'b.prs'),
+      loc: joinedLocation(at('b.prs'), first, second),
+    };
+
+    const { parts } = joinedLocation(at('c.prs'), joined, third);
+
+    expect(parts?.map((part) => part.loc.file)).toEqual(['a.prs', 'b.prs', 'c.prs']);
+  });
+
+  it('should find the part and the index in it without the outer white space', () => {
+    const { parts } = joinedLocation(at('b.prs'), first, second);
+
+    expect(findTextPart(parts!, 'one\n\ntwo', 0)).toMatchObject({ index: 2 });
+    expect(findTextPart(parts!, 'one\n\ntwo', 5)).toMatchObject({
+      part: { text: 'two' },
+      index: 0,
+    });
+    expect(findTextPart(parts!, 'one\n\ntwo', 3)).toBeUndefined();
+  });
+
+  it('should skip an empty part and a part which is not in the value', () => {
+    const { parts } = joinedLocation(at('b.prs'), content(' ', 'a.prs'), second);
+
+    expect(findTextPart([...parts!, { text: 'gone', loc: at('d.prs') }], 'two', 1)).toMatchObject({
+      index: 1,
+    });
+    expect(findTextPart([{ text: 'gone', loc: at('d.prs') }], 'two', 1)).toBeUndefined();
   });
 });

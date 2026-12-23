@@ -16,6 +16,7 @@ import {
   deepClone,
   isTextContent,
   isFixedNodeField,
+  joinedLocation,
   repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
@@ -636,6 +637,7 @@ function mergeValue(
         ? {
             ...extContent,
             value: `${existingMixed.text.value}\n\n${extContent.value}`,
+            loc: joinedLocation(extContent.loc, existingMixed.text, extContent),
           }
         : deepClone(extContent),
     } as unknown as Value;
@@ -684,6 +686,7 @@ function mergeValue(
         ? {
             ...extContent.text,
             value: `${existingMixed.text.value}\n\n${extContent.text.value}`,
+            loc: joinedLocation(extContent.text.loc, existingMixed.text, extContent.text),
           }
         : (extContent.text ?? existingMixed?.text);
     return {
@@ -706,6 +709,7 @@ function mergeValue(
     return {
       ...extContent,
       value: `${existing.value}\n\n${extContent.value}`,
+      loc: joinedLocation(extContent.loc, existing, extContent),
     };
   }
 
@@ -870,6 +874,7 @@ function mergeSameTypeContent(
       return {
         ...ext,
         value: `${(target as TextContent).value}\n\n${ext.value}`,
+        loc: joinedLocation(ext.loc, target as TextContent, ext),
       };
     case 'ObjectContent':
       return {
@@ -905,6 +910,7 @@ function mergeMixedContent(
       ? {
           ...ext.text,
           value: `${target.text.value}\n\n${ext.text.value}`,
+          loc: joinedLocation(ext.text.loc, target.text, ext.text),
         }
       : (ext.text ?? target.text);
 
@@ -992,7 +998,13 @@ function mergeContent(
     const mixed = target as MixedContent;
     return {
       ...mixed,
-      text: mixed.text ? { ...ext, value: `${mixed.text.value}\n\n${ext.value}` } : ext,
+      text: mixed.text
+        ? {
+            ...ext,
+            value: `${mixed.text.value}\n\n${ext.value}`,
+            loc: joinedLocation(ext.loc, mixed.text, ext),
+          }
+        : ext,
     };
   }
 

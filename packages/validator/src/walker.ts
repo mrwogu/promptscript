@@ -14,7 +14,12 @@ import type {
   SourceLocation,
   UseDeclaration,
 } from '@promptscript/core';
-import { blockBodyToContent, isSourceLocation, valueNodeToValue } from '@promptscript/core';
+import {
+  blockBodyToContent,
+  findTextPart,
+  isSourceLocation,
+  valueNodeToValue,
+} from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -405,6 +410,9 @@ export function offsetLocation(
   text: string,
   charIndex: number
 ): SourceLocation {
+  const found = baseLoc.parts && findTextPart(baseLoc.parts, text, charIndex);
+  if (found) return offsetLocation(found.part.loc, found.part.text, found.index);
+
   let line = baseLoc.line;
   let column = baseLoc.column;
 

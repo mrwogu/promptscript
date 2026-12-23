@@ -12,6 +12,7 @@ import type {
 } from './types/index.js';
 import { deepClone, isPlainObject } from './utils/index.js';
 import { isFixedNodeField, repositionNode } from './utils/merge.js';
+import { joinedLocation } from './utils/source-location.js';
 import {
   blockBodyToContent,
   blockContentToBody,
@@ -55,11 +56,12 @@ function mergeTextContent(base: TextContent, incoming: TextContent): TextContent
     return { ...deepClone(incoming), value: incomingValue };
   }
   if (baseValue.includes(incomingValue)) {
-    return { ...deepClone(incoming), value: baseValue };
+    return { ...deepClone(base), value: baseValue };
   }
   return {
     ...deepClone(incoming),
     value: `${baseValue}\n\n${incomingValue}`,
+    loc: joinedLocation(deepClone(incoming.loc), base, incoming),
   };
 }
 

@@ -25,6 +25,7 @@ import {
   getInlineUses,
   isTextContent,
   isFixedNodeField,
+  joinedLocation,
   repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
@@ -1684,6 +1685,7 @@ export class BrowserResolver {
           ? {
               ...extContent,
               value: `${existingMixed.text.value}\n\n${extContent.value}`,
+              loc: joinedLocation(extContent.loc, existingMixed.text, extContent),
             }
           : deepClone(extContent),
       } as unknown as Value;
@@ -1730,6 +1732,7 @@ export class BrowserResolver {
           ? {
               ...extContent.text,
               value: `${existingMixed.text.value}\n\n${extContent.text.value}`,
+              loc: joinedLocation(extContent.text.loc, existingMixed.text, extContent.text),
             }
           : (extContent.text ?? existingMixed?.text);
       return {
@@ -1751,6 +1754,7 @@ export class BrowserResolver {
       return {
         ...extContent,
         value: `${existing.value}\n\n${extContent.value}`,
+        loc: joinedLocation(extContent.loc, existing, extContent),
       };
     }
 
@@ -1910,6 +1914,7 @@ export class BrowserResolver {
           return {
             ...ext,
             value: `${(target as TextContent).value}\n\n${ext.value}`,
+            loc: joinedLocation(ext.loc, target as TextContent, ext),
           };
         case 'ObjectContent':
           return {
@@ -1934,6 +1939,7 @@ export class BrowserResolver {
               ? {
                   ...ext.text,
                   value: `${targetMixed.text.value}\n\n${ext.text.value}`,
+                  loc: joinedLocation(ext.text.loc, targetMixed.text, ext.text),
                 }
               : (ext.text ?? targetMixed.text);
           return {
@@ -1986,7 +1992,13 @@ export class BrowserResolver {
       const mixed = target as MixedContent;
       return {
         ...mixed,
-        text: mixed.text ? { ...ext, value: `${mixed.text.value}\n\n${ext.value}` } : ext,
+        text: mixed.text
+          ? {
+              ...ext,
+              value: `${mixed.text.value}\n\n${ext.value}`,
+              loc: joinedLocation(ext.loc, mixed.text, ext),
+            }
+          : ext,
       };
     }
 

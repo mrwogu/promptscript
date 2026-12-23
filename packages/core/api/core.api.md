@@ -1285,6 +1285,12 @@ export function findPositionKey(value: unknown): string | undefined;
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
+// @internal
+export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
+    part: TextPart;
+    index: number;
+} | undefined;
+
 // @public
 export const FLOATING_MODEL_ALIASES: Readonly<Record<string, string>>;
 
@@ -2935,6 +2941,9 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 // @internal
 export function isValidVersion(version: string): boolean;
 
+// @internal
+export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
+
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
 
@@ -4441,6 +4450,7 @@ export interface SourceLocation {
     file: string;
     line: number;
     offset?: number;
+    parts?: readonly TextPart[];
 }
 
 // @public
@@ -4752,6 +4762,14 @@ export interface TextEntry extends CanonicalNode {
     readonly text: string;
     // (undocumented)
     readonly type: 'TextEntry';
+}
+
+// @public
+export interface TextPart {
+    // (undocumented)
+    readonly loc: SourceLocation;
+    // (undocumented)
+    readonly text: string;
 }
 
 // @public
