@@ -1,4 +1,4 @@
-/** Remove one byte order mark at the start of a text. Blank lines may stand before it. */
+/** Remove the leading byte order marks of a text. Blank lines may stand before them. */
 export function withoutByteOrderMark(text: string): string {
-  return text.replace(/^([ \t\r\n]*)\uFEFF/, '$1');
+  return text.replace(/^([ \t\r\n]*)\uFEFF+/, '$1');
 }

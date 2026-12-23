@@ -41,6 +41,7 @@ describe('heading text', () => {
     it.each([
       ['CLAUDE.md', 'CLAUDE.md', `\uFEFF${TEXT}`],
       ['.cursorrules', '.cursorrules', `\uFEFF${TEXT}`],
+      ['a file with four marks', 'CLAUDE.md', `${'\uFEFF'.repeat(4)}${TEXT}`],
       ['AGENTS.md', 'AGENTS.md', `\uFEFF${TEXT}`],
       ['the Copilot file', '.github/copilot-instructions.md', `\uFEFF${TEXT}`],
       ['a file with Windows line endings', 'CLAUDE.md', `\uFEFF${TEXT.replaceAll('\n', '\r\n')}`],
