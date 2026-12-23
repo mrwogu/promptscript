@@ -1,6 +1,16 @@
 import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
-import { isAlias, isCollection, isMap, isNode, isPair, isScalar, isSeq, parseDocument } from 'yaml';
+import {
+  isAlias,
+  isCollection,
+  isMap,
+  isNode,
+  isPair,
+  isScalar,
+  isSeq,
+  parseDocument,
+  stringify,
+} from 'yaml';
 import {
   TEXT_PARTS,
   blockContentToBody,
@@ -2331,71 +2341,142 @@ async function discoverSkillDirs(
   return result;
 }
 
+const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
+
 /**
- * The .prs description wins over the SKILL.md one. Formatters copy the raw
- * SKILL.md frontmatter, so the description in it is replaced too, and a
- * warning names both files when the two texts differ.
+ * The .prs description, inputs and outputs win over the SKILL.md ones.
+ * Formatters copy the raw SKILL.md frontmatter, so the values in it are
+ * replaced too, and a warning names both files when they differ. A contract
+ * that only the .prs file has is added.
  */
-function rawFrontmatterWithPrsDescription(
-  rawFrontmatter: string,
-  nativeDescription: string | undefined,
+function rawFrontmatterWithPrsValues(
+  parsed: ParsedSkillMd,
+  rawFrontmatter: TextPart,
   skill: Record<string, Value>,
   skillName: string,
   skillMdPath: string,
   logger: Logger
-): string {
+): FrontmatterUpdate {
+  const values: Record<string, unknown> = {};
+
   const prsDescription = skill['description'];
-  if (typeof prsDescription !== 'string' || prsDescription.trim() === '') return rawFrontmatter;
-  if (isFileValue(skill, 'description')) return rawFrontmatter;
-  if (nativeDescription === undefined || nativeDescription.trim() === prsDescription.trim()) {
-    return rawFrontmatter;
+  if (
+    typeof prsDescription === 'string' &&
+    prsDescription.trim() !== '' &&
+    !isFileValue(skill, 'description') &&
+    parsed.description !== undefined &&
+    parsed.description.trim() !== prsDescription.trim()
+  ) {
+    values['description'] = prsDescription;
   }
 
-  const updated = replaceFrontmatterDescription(rawFrontmatter, prsDescription);
-  // The entry file resolves imported skills again; warn once per change.
-  if (skill['__rawFrontmatter'] !== updated) {
-    const prsFile =
-      typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : 'the .prs file';
-    logger.warn(
-      `Skill '${skillName}': description in ${prsFile} differs from ${skillMdPath}. ` +
-        'Using the .prs description.'
-    );
+  const written = frontmatterValues(rawFrontmatter.text);
+  // The values of another skill file, for example from a registry, are no values of this one
+  const recorded = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  const known = recorded?.[FILE_PATH_KEY] === skillMdPath ? recorded : undefined;
+  for (const key of CONTRACT_KEYS) {
+    if (isFileValue(skill, key)) continue;
+    // A field of the file can be unfilled, or filled with other arguments
+    const native = [parsed[key] ?? {}, (known?.[key] ?? {}) as Record<string, unknown>];
+    const contract = contractToWrite(skill[key], native, written[key]);
+    if (contract !== undefined) values[key] = contract;
   }
-  return updated;
+
+  const update = setFrontmatterValues(rawFrontmatter, values);
+  // A contract that SKILL.md does not have replaces nothing.
+  const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
+  warnReplacedKeys(replacedKeys, update.text, skill, skillName, skillMdPath, logger);
+  return update;
 }
 
-/** Where the top-level `description` value of raw YAML frontmatter is written. */
-function frontmatterDescriptionRange(rawFrontmatter: string): [number, number] | undefined {
-  const document = parseDocument(rawFrontmatter);
-  const items = isMap(document.contents) ? document.contents.items : [];
-  const value = items.find((item) => isScalar(item.key) && item.key.value === 'description')?.value;
-  return isNode(value) && value.range ? [value.range[0], value.range[1]] : undefined;
+/** The contract to put in the frontmatter, or undefined when it stays as it is. */
+function contractToWrite(
+  prsValue: Value | undefined,
+  nativeContracts: readonly Record<string, unknown>[],
+  writtenValue: unknown
+): Record<string, unknown> | undefined {
+  const prsContract = contractFields(prsValue);
+  if (prsContract === undefined) return undefined;
+  const written = isRecord(writtenValue) ? writtenValue : {};
+  const contract = mergeContract(prsContract, [...nativeContracts, written], written);
+  return hasSameEntries(contract, written) ? undefined : contract;
+}
+
+function warnReplacedKeys(
+  keys: readonly string[],
+  updated: string,
+  skill: Record<string, Value>,
+  skillName: string,
+  skillMdPath: string,
+  logger: Logger
+): void {
+  // The entry file resolves imported skills again; warn once per change.
+  const previous = frontmatterValues(skill['__rawFrontmatter']);
+  const current = frontmatterValues(updated);
+  const prsFile =
+    typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : 'the .prs file';
+  for (const key of keys) {
+    if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
+    const verb = key === 'description' ? 'differs' : 'differ';
+    logger.warn(
+      `Skill '${skillName}': ${key} in ${prsFile} ${verb} from ${skillMdPath}. ` +
+        `Using the .prs ${key}.`
+    );
+  }
+}
+
+function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
+  if (typeof rawFrontmatter !== 'string') return {};
+  const values: unknown = parseDocument(rawFrontmatter).toJS();
+  return isRecord(values) ? values : {};
+}
+
+/** A replaced range of raw frontmatter. The offsets are the ones of the original text. */
+interface FrontmatterEdit {
+  key: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** Raw frontmatter of a SKILL.md with the .prs values in it. */
+interface FrontmatterUpdate {
+  /** The text of SKILL.md with its parameters filled. */
+  original: TextPart;
+  text: string;
+  /** Not set when the whole frontmatter was printed again. */
+  edits?: readonly FrontmatterEdit[];
 }
 
 /**
- * The parts of raw frontmatter in which the .prs description replaced the one of
- * SKILL.md. The new description is placed in the .prs file, and the text around
- * it where SKILL.md writes it.
+ * The parts of raw frontmatter in which .prs values replaced the ones of
+ * SKILL.md. The new values are placed in the .prs file, and the text around
+ * them where SKILL.md writes it.
  */
 function rawFrontmatterParts(
-  original: TextPart,
-  updated: string,
-  description: TextPart | undefined
+  update: FrontmatterUpdate,
+  source: (key: string) => TextPart | undefined
 ): TextPart[] | undefined {
-  if (original.text === updated || !description) return original.from && [original];
-  // Only a description with a known range is ever replaced
-  const [start, end] = frontmatterDescriptionRange(original.text)!;
-  const rest = original.text.length - end;
-  return [
-    { ...original, text: updated.slice(0, start) },
-    quotedPart(description, updated.slice(start, updated.length - rest)),
-    textBehind(original, end),
-  ];
+  const { original, text, edits } = update;
+  if (edits === undefined) return [{ text, loc: original.loc, reshaped: true }];
+  if (edits.length === 0) return original.from && [original];
+
+  const parts: TextPart[] = [];
+  let position = 0;
+  for (const edit of edits) {
+    parts.push(slicePart(original, position, edit.start));
+    const from = source(edit.key);
+    if (from && edit.key === 'description') parts.push(quotedPart(from, edit.text));
+    else parts.push({ text: edit.text, loc: from?.loc ?? original.loc, reshaped: true });
+    position = edit.end;
+  }
+  parts.push(slicePart(original, position));
+  return parts;
 }
 
-/** The part of a text from `start` on. */
-function textBehind(part: TextPart, start: number): TextPart {
-  const text = part.text.slice(start);
+/** The part of a text from `start` to `end`. */
+function slicePart(part: TextPart, start: number, end = part.text.length): TextPart {
+  const text = part.text.slice(start, end);
   if (part.from) {
     // The lines of a filled text are found through the text it was made of
     const edits = [{ at: 0, length: 0, sourceLength: start }];
@@ -2424,24 +2505,193 @@ function quotedPart(description: TextPart, quoted: string): TextPart {
   return { text: quoted, loc: description.loc, from: { part: description, edits } };
 }
 
-/**
- * Replace the top-level `description` value of raw YAML frontmatter, keeping
- * the rest of the text as it is.
- */
-function replaceFrontmatterDescription(rawFrontmatter: string, description: string): string {
-  // The raw text was already parsed as a valid SKILL.md frontmatter mapping.
-  const range = frontmatterDescriptionRange(rawFrontmatter);
-  if (!range) return rawFrontmatter;
-
-  const [start, end] = range;
-  const original = rawFrontmatter.slice(start, end);
-  const trailing = original.endsWith('\n') ? '\n' : '';
+/** Whether a record is a text, type or template node and not a plain object. */
+function isValueNode(value: Record<string, unknown>): boolean {
   return (
-    rawFrontmatter.slice(0, start) +
-    JSON.stringify(description) +
-    trailing +
-    rawFrontmatter.slice(end)
+    value['type'] === 'TextContent' ||
+    value['type'] === 'TypeExpression' ||
+    value['type'] === 'TemplateExpression'
   );
+}
+
+/** Convert a .prs value to plain data that can be written as YAML. */
+function toFrontmatterValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(toFrontmatterValue);
+  if (!isRecord(value)) return value;
+  if (value['type'] === 'TextContent') return value['value'];
+  if (value['type'] === 'TemplateExpression') return `{{${String(value['name'])}}}`;
+  // A SKILL.md contract has no range type.
+  if (value['type'] === 'TypeExpression') {
+    return value['kind'] === 'range' ? 'number' : value['kind'];
+  }
+
+  const result = createSafeRecord<unknown>();
+  for (const [key, item] of Object.entries(value)) {
+    result[key] = toFrontmatterValue(item);
+  }
+  return result;
+}
+
+/**
+ * The fields of a .prs contract as plain data, or undefined when the value is
+ * not a contract. Then the SKILL.md one stays in the frontmatter.
+ */
+function contractFields(contract: unknown): Record<string, Record<string, unknown>> | undefined {
+  if (!isRecord(contract) || isValueNode(contract)) return undefined;
+  const fields = createSafeRecord<Record<string, unknown>>();
+  for (const [name, field] of Object.entries(contract)) {
+    if (!isRecord(field) || isValueNode(field)) return undefined;
+    const plain = toFrontmatterValue(field) as Record<string, unknown>;
+    const type = field['type'];
+    if (isRecord(type) && isRecord(type['constraints']) && plain['options'] === undefined) {
+      const options = type['constraints']['options'];
+      if (options !== undefined) plain['options'] = toFrontmatterValue(options);
+    }
+    fields[name] = plain;
+  }
+  return fields;
+}
+
+const CONTRACT_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'description',
+  'type',
+  'options',
+  'default',
+]);
+
+/** Compare two fields by the keys PromptScript reads, with their defaults. */
+function isSameField(first: unknown, second: unknown): boolean {
+  const comparable = (field: unknown): string => {
+    if (!isRecord(field)) return '';
+    const description = field['description'] ?? '';
+    return JSON.stringify([
+      typeof description === 'string' ? description.trim() : description,
+      field['type'] ?? 'string',
+      field['options'],
+      Object.hasOwn(field, 'default') ? [field['default']] : [],
+    ]);
+  };
+  return comparable(first) === comparable(second);
+}
+
+/** Compare the entries of two records. The order of the entries does not matter. */
+function hasSameEntries(first: Record<string, unknown>, second: Record<string, unknown>): boolean {
+  const names = Object.keys(first);
+  return (
+    names.length === Object.keys(second).length &&
+    names.every(
+      (name) =>
+        Object.hasOwn(second, name) && JSON.stringify(first[name]) === JSON.stringify(second[name])
+    )
+  );
+}
+
+/**
+ * Build the contract to write. A field that did not change keeps its SKILL.md
+ * text values, with the keys PromptScript does not read.
+ */
+function mergeContract(
+  prsContract: Record<string, Record<string, unknown>>,
+  nativeContracts: readonly Record<string, unknown>[],
+  written: Record<string, unknown>
+): Record<string, unknown> {
+  const contract = createSafeRecord<unknown>();
+  for (const [name, field] of Object.entries(prsContract)) {
+    const original = Object.hasOwn(written, name) ? written[name] : undefined;
+    if (
+      !isRecord(original) ||
+      !nativeContracts.some((native) => isSameField(field, native[name]))
+    ) {
+      contract[name] = field;
+      continue;
+    }
+    const otherKeys = Object.entries(field).filter(([key]) => !CONTRACT_FIELD_KEYS.has(key));
+    contract[name] = { ...original, ...Object.fromEntries(otherKeys) };
+  }
+  return contract;
+}
+
+/**
+ * Set top-level keys of raw YAML frontmatter, keeping the rest of the text as
+ * it is. When the text has a form where that is not possible, for example a
+ * flow mapping, the whole frontmatter is printed again.
+ */
+function setFrontmatterValues(
+  filled: TextPart,
+  values: Record<string, unknown>
+): FrontmatterUpdate {
+  const original = filled.text;
+  // The raw text was already parsed as a valid SKILL.md frontmatter mapping.
+  const document = parseDocument(original);
+  const items = isMap(document.contents) ? document.contents.items : [];
+  const edits: FrontmatterEdit[] = [];
+  for (const [key, value] of Object.entries(values)) {
+    const pair = items.find((item) => isScalar(item.key) && item.key.value === key);
+    const isFirstAddition = edits.every((edit) => edit.start < original.length);
+    edits.push(frontmatterEdit(original, key, value, pair, isFirstAddition));
+  }
+  edits.sort((first, second) => first.start - second.start);
+
+  let text = '';
+  let position = 0;
+  for (const edit of edits) {
+    text += original.slice(position, edit.start) + edit.text;
+    position = edit.end;
+  }
+  text += original.slice(position);
+
+  const result = parseDocument(text);
+  if (result.errors.length === 0) {
+    const written: unknown = result.toJS();
+    const expected = { ...frontmatterValues(original), ...values };
+    if (isRecord(written) && hasSameEntries(expected, written))
+      return { original: filled, text, edits };
+  }
+
+  for (const [key, value] of Object.entries(values)) {
+    document.set(key, document.createNode(value, { aliasDuplicateObjects: false }));
+  }
+  return { original: filled, text: document.toString({ lineWidth: 0 }).trimEnd() };
+}
+
+function frontmatterEdit(
+  original: string,
+  key: string,
+  value: unknown,
+  pair: { key: unknown; value: unknown } | undefined,
+  isFirstAddition: boolean
+): FrontmatterEdit {
+  const valueRange = isNode(pair?.value) ? pair.value.range : undefined;
+  if (typeof value === 'string' && valueRange) {
+    const [start, end] = valueRange;
+    const trailing = original.slice(start, end).endsWith('\n') ? '\n' : '';
+    return { key, start, end, text: JSON.stringify(value) + trailing };
+  }
+
+  const block = stringify(
+    { [key]: value },
+    {
+      aliasDuplicateObjects: false,
+      defaultKeyType: 'PLAIN',
+      defaultStringType: 'QUOTE_DOUBLE',
+      doubleQuotedAsJSON: true,
+      lineWidth: 0,
+    }
+  ).trimEnd();
+  const keyRange = isNode(pair?.key) ? pair.key.range : undefined;
+  if (!keyRange) {
+    const isOnNewLine = isFirstAddition && (original === '' || original.endsWith('\n'));
+    const start = original.length;
+    return { key, start, end: start, text: isOnNewLine ? block : `\n${block}` };
+  }
+
+  const start = keyRange[0];
+  const end = valueRange?.[1] ?? keyRange[1];
+  let trailing = '';
+  if (original.slice(start, end).endsWith('\n')) trailing = '\n';
+  // An empty value ends right before its comment.
+  else if (original.startsWith('#', end)) trailing = ' ';
+  return { key, start, end, text: block + trailing };
 }
 
 /** The SKILL.md a skill's content was already read from, if any. */
@@ -2457,8 +2707,8 @@ interface LoadedSkill {
   skill: Record<string, Value>;
   /** Positions in the file of the values which the skill took from its frontmatter. */
   locations: Map<string, SourceLocation>;
-  /** The filled raw frontmatter, before a .prs description replaced the one in it. */
-  rawFrontmatter: TextPart;
+  /** The filled raw frontmatter with the .prs values in it. */
+  rawFrontmatter: FrontmatterUpdate | undefined;
   /** The strings of the frontmatter as the parameters fill them. */
   strings: SkillFrontmatterLocations['strings'];
 }
@@ -2575,19 +2825,12 @@ function fillFromFile(
   }
   fillFrontmatterValues(filled, skill, parsed, fill, waits);
   // The raw frontmatter starts on the line after the opening delimiter
-  const rawFrontmatter = fillFrontmatter(
-    { text: parsed.rawFrontmatter ?? '', loc: { file: path, line: place.line + 1, column: 1 } },
-    fill
-  );
+  let rawFrontmatter: FrontmatterUpdate | undefined;
   if (parsed.rawFrontmatter !== undefined) {
-    filled['__rawFrontmatter'] = rawFrontmatterWithPrsDescription(
-      rawFrontmatter.text,
-      parsed.description,
-      skill,
-      skillName,
-      path,
-      logger
-    );
+    const start = { file: path, line: place.line + 1, column: 1 };
+    const original = fillFrontmatter({ text: parsed.rawFrontmatter, loc: start }, fill);
+    rawFrontmatter = rawFrontmatterWithPrsValues(parsed, original, skill, skillName, path, logger);
+    filled['__rawFrontmatter'] = rawFrontmatter.text;
   }
   recordFileValues(filled, path, skill);
   const locations = frontmatterValueLocations(skill, filled, written, path);
@@ -2834,7 +3077,7 @@ export async function resolveNativeSkills(
 
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
-  const nativeRawFrontmatter = new Map<string, TextPart>();
+  const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
   // Resolve each skill's SKILL.md content and resources
@@ -2895,7 +3138,7 @@ export async function resolveNativeSkills(
     if (loaded) {
       updatedProperties[skillName] = loaded.skill;
       nativeLocations.set(skillName, loaded.locations);
-      nativeRawFrontmatter.set(skillName, loaded.rawFrontmatter);
+      if (loaded.rawFrontmatter) frontmatterUpdates.set(skillName, loaded.rawFrontmatter);
       nativeStrings.set(skillName, loaded.strings);
       hasUpdates = true;
     }
@@ -2921,7 +3164,7 @@ export async function resolveNativeSkills(
   updatedSkillsBlock.canonicalBody = withNativeLocations(
     updatedSkillsBlock,
     nativeLocations,
-    nativeRawFrontmatter,
+    frontmatterUpdates,
     nativeStrings
   );
 
@@ -3040,7 +3283,7 @@ function heldByOwnFile(node: ValueNode): ValueNode {
 function withNativeLocations(
   block: Block,
   locations: ReadonlyMap<string, ReadonlyMap<string, SourceLocation>>,
-  rawFrontmatter: ReadonlyMap<string, TextPart>,
+  frontmatterUpdates: ReadonlyMap<string, FrontmatterUpdate>,
   frontmatterStrings: ReadonlyMap<string, SkillFrontmatterLocations['strings']>,
   finish: (skill: ValueNode) => ValueNode = (skill) => skill
 ): BlockBody {
@@ -3065,13 +3308,13 @@ function withNativeLocations(
         const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
         const placed = placeInSkillFile(value, written, yamlKey ? strings?.get(yamlKey) : []);
         if (field.name !== '__rawFrontmatter') return { ...field, value: placed };
-        const original = rawFrontmatter.get(name);
-        if (original === undefined) return { ...field, value: placed };
-        const parts = rawFrontmatterParts(
-          original,
-          valueNodeToValue(field.value) as string,
-          description
-        );
+        const update = frontmatterUpdates.get(name);
+        if (update === undefined) return { ...field, value: placed };
+        const parts = rawFrontmatterParts(update, (key) => {
+          if (key === 'description') return description;
+          const value = node.fields.find((candidate) => candidate.name === key)?.value;
+          return value && { text: '', loc: value.loc };
+        });
         if (!parts) return { ...field, value: placed };
         return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
       }),

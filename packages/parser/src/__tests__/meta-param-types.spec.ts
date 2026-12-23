@@ -76,3 +76,32 @@ describe('meta params field with a mark or a default', () => {
     expect(result.errors.map((error) => error.message)).toEqual([MESSAGE]);
   });
 });
+
+describe('other meta fields with a mark or a default', () => {
+  const message = (name: string): string =>
+    `The "${name}" field of @meta takes no "?", no "!" and no default. Write only its value.`;
+
+  it.each([
+    ['?', 'owner?: "a"', 'owner', 17],
+    ['a default', 'owner: "a" = "b"', 'owner', 17],
+    ['both', '"owner"?: ["a"] = ["b"]', 'owner', 17],
+    ['? in an object', 'owner: { a?: "x" }', 'a', 26],
+    ['a default in a list of objects', 'tags: [{ a: "x" = "y" }, { b?: 1 }]', 'a', 26],
+  ])('reports %s: %s', (_name, field, name, column) => {
+    const result = parse(`@meta { id: "t" ${field} }`);
+
+    expect(result.errors.map((error) => error.message)).toEqual([message(name)]);
+    expect(result.errors[0]?.location).toMatchObject({ line: 1, column });
+  });
+
+  it('reports only the ! modifier for a field which has it', () => {
+    const result = parse('@meta { id: "t" owner!: "a" }');
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.message).toContain("'!' replace modifier");
+  });
+
+  it('accepts the fields of an object without marks', () => {
+    expect(parse('@meta { id: "t" owner: { a: "x", b: [{ c: 1 }] } }').errors).toEqual([]);
+  });
+});

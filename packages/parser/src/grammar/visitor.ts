@@ -512,14 +512,16 @@ class PromptScriptVisitor extends BaseVisitor {
     if (ctx.field) {
       for (const fieldNode of ctx.field) {
         const reported = this.diagnostics.length;
-        const { name, value, loc, isParamsDef, paramsDefs } = this.visit(fieldNode);
+        const field = this.visit(fieldNode) as ParsedField;
+        const { name, value, loc, isParamsDef, paramsDefs } = field;
         // The first position decides the order, like the key order of `fields`.
         if (!Object.hasOwn(fieldLocs, name)) fieldLocs[name] = loc;
-        if (name === 'params') this.rejectParamsMarks(fieldNode, loc, reported);
+        this.rejectMetaMarks(fieldNode, loc, name, reported);
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
           this.rejectUnreadParams({ name, value, loc }, reported);
+          this.rejectNestedMetaMarks(field.valueNode, reported);
           fields[name] = value;
         }
       }
@@ -539,14 +541,39 @@ class PromptScriptVisitor extends BaseVisitor {
     return meta;
   }
 
-  /** The parameter list has no place for a mark or a default, so they would get lost. */
-  private rejectParamsMarks(field: CstNode, loc: SourceLocation, reported: number): void {
+  /** The syntax tree of @meta has no place for a mark or a default, so they would get lost. */
+  private rejectMetaMarks(
+    field: CstNode,
+    loc: SourceLocation,
+    name: string,
+    reported: number
+  ): void {
     const { Question, Bang, value } = field.children as unknown as FieldCstCtx;
     if (this.diagnostics.length > reported || !(Question || Bang || value.length > 1)) return;
+    this.reportMetaMark(name, loc);
+  }
+
+  /** The same for the fields of an object in a @meta field. */
+  private rejectNestedMetaMarks(node: ValueNode, reported: number): void {
+    if (this.diagnostics.length > reported) return;
+    if (node.type === 'ArrayValueNode') {
+      for (const element of node.elements) this.rejectNestedMetaMarks(element.value, reported);
+    }
+    if (node.type !== 'ObjectValueNode') return;
+    for (const field of node.fields) {
+      if (this.diagnostics.length > reported) return;
+      if (field.optional || field.defaultValue) this.reportMetaMark(field.name, field.loc);
+      else this.rejectNestedMetaMarks(field.value, reported);
+    }
+  }
+
+  private reportMetaMark(name: string, loc: SourceLocation): void {
+    const hint =
+      name === 'params'
+        ? 'Write them on a parameter, such as { name?: string } or { name: string = "x" }.'
+        : 'Write only its value.';
     this.diagnostics.push({
-      message:
-        'The "params" field of @meta takes no "?", no "!" and no default. ' +
-        'Write them on a parameter, such as { name?: string } or { name: string = "x" }.',
+      message: `The "${name}" field of @meta takes no "?", no "!" and no default. ${hint}`,
       loc,
     });
   }

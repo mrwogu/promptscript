@@ -254,6 +254,28 @@ describe('text rule locations through the parser and resolver', () => {
       expect(found.every(([file, line]) => file === NATIVE && line === 6)).toBe(true);
     });
 
+    it.each(ways)(
+      'should be exact around a contract of the project in %s',
+      async (_way, path, text) => {
+        const source = lined(
+          'description: "{{language}}"',
+          `compatibility: ${PHRASE}`,
+          'inputs:',
+          '  log: { description: "{{language}}" }',
+          `license: ${PHRASE}`
+        );
+        const use = text.startsWith('@use') ? `${text}\n` : '';
+        const prs = `@meta { id: "p" syntax: "1.6.0" }\n${use}@skills {\n  review: {\n    inputs: { log: { description: "${PHRASE}" } }\n  }\n}\n`;
+
+        const found = await hits({ 'project.prs': prs, [path]: source }, 'PS005');
+
+        const places = new Set(found.map(([file, line]) => `${file}:${line}`));
+        expect([...places].sort()).toEqual(
+          [`${path}:4`, `${path}:7`, `project.prs:${use ? 5 : 4}`].sort()
+        );
+      }
+    );
+
     it('should name the exact line after a filled block text', async () => {
       const source = skill('|\n  Reviews\n  {{language}}', PHRASE);
 
