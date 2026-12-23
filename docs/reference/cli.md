@@ -868,8 +868,8 @@ direct automation. `success: false` with `errors` means compilation or report ge
 for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
-by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
-resource of a generated skill.
+by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
+project without a manifest, a resource next to a generated `SKILL.md` is managed too.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by

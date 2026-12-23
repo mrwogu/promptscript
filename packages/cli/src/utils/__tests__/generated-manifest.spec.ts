@@ -253,10 +253,10 @@ describe('manifest copies of a skill file', () => {
     });
   });
 
-  it('records a copy next to an unlisted file as a source', async () => {
+  it('keeps a copy next to an unlisted file a copy', async () => {
     expect(await build({ origin: 'copy' }, [], true)).toEqual({
       sha256: hashContent('text'),
-      origin: 'file',
+      origin: 'copy',
     });
   });
 });
