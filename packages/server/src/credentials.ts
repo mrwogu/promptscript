@@ -4,6 +4,8 @@ import { parse as parseYaml } from 'yaml';
 const PLACEHOLDER_START = /\$\{[A-Za-z_]\w*(\}|:-)/g;
 /** Stands for a value of the environment, which is not in the file. */
 const FROM_ENV = '\uE000';
+/** Stands for a default which is in the file, however YAML would read its text. */
+const SOME_DEFAULT = 'literal-default';
 /** The userinfo of a URL and, read ahead, the first segment of its path. */
 const URL_USERINFO = /:\/\/([^/?#\s]*)@(?=[^/?#\s]*(?:\/([^/?#\s"'`]*))?)/g;
 /** A URL without a scheme: `user:password@host/` or `token@host/org/repo`. */
@@ -19,7 +21,7 @@ export const CREDENTIAL_ERROR =
 
 // The CLI expands an expression within one line. The closing brace is searched once, as a
 // regular expression for the whole expression takes quadratic time on `${A:-${A:-`.
-function expandLine(line: string): string {
+function expandLine(line: string, fallback?: string): string {
   const start = new RegExp(PLACEHOLDER_START);
   let result = '';
   let cursor = 0;
@@ -27,7 +29,8 @@ function expandLine(line: string): string {
     const hasDefault = match[1] === ':-';
     const end = hasDefault ? line.indexOf('}', start.lastIndex) + 1 : start.lastIndex;
     if (end === 0) break;
-    const value = hasDefault ? line.slice(start.lastIndex, end - 1) : FROM_ENV;
+    const written = hasDefault ? line.slice(start.lastIndex, end - 1) : '';
+    const value = written ? (fallback ?? written) : FROM_ENV;
     result += line.slice(cursor, match.index) + value;
     cursor = end;
     start.lastIndex = end;
@@ -35,8 +38,12 @@ function expandLine(line: string): string {
   return result + line.slice(cursor);
 }
 
-function expandPlaceholders(text: string): string {
-  return text.split('\n').map(expandLine).join('\n');
+/** Puts `fallback`, or else the default itself, in place of an expression with a default. */
+function expandPlaceholders(text: string, fallback?: string): string {
+  return text
+    .split('\n')
+    .map((line) => expandLine(line, fallback))
+    .join('\n');
 }
 
 function isLiteral(secret: string): boolean {
@@ -53,7 +60,7 @@ function schemeUrlHoldsCredential(text: string): boolean {
     const isSsh = text.slice(Math.max(match.index - 3, 0), match.index).toLowerCase() === 'ssh';
     // Azure DevOps puts the organization in front of the host: `https://org@dev.azure.com/org/`.
     // Such a user name is in the path too, so it is no secret.
-    const isInPath = rest.length === 0 && user === firstSegment;
+    const isInPath = user === firstSegment;
     return !isSsh && !isInPath && isLiteral(user);
   });
 }
@@ -78,6 +85,11 @@ function textHoldsUrlCredential(text: string): boolean {
 
 function isLiteralToken(token: unknown): boolean {
   if (typeof token === 'string') return isLiteral(expandPlaceholders(token));
+  if (Array.isArray(token)) {
+    return token.some((item) => typeof item === 'string' && isLiteral(expandPlaceholders(item)));
+  }
+  // `!!binary`
+  if (token instanceof Uint8Array) return true;
   return typeof token === 'number' || typeof token === 'boolean';
 }
 
@@ -114,8 +126,10 @@ function commentHoldsToken(comment: string): boolean {
 }
 
 function commentHoldsCredential(comment: string): boolean {
-  const expanded = expandPlaceholders(comment);
-  return commentHoldsToken(expanded) || textHoldsUrlCredential(expanded.replaceAll(/["'`]/g, ' '));
+  return (
+    commentHoldsToken(expandPlaceholders(comment, SOME_DEFAULT)) ||
+    textHoldsUrlCredential(comment.replaceAll(/["'`]/g, ' '))
+  );
 }
 
 /**
@@ -126,7 +140,11 @@ export function configTextHoldsCredential(text: string): boolean {
   const comments = Array.from(text.matchAll(COMMENT), ([, comment = '']) => comment);
   if (comments.some(commentHoldsCredential)) return true;
   try {
-    return holdsCredential(parseYaml(expandPlaceholders(text), { logLevel: 'error' }));
+    // YAML can read a default as a comment, a tag or null, so it is parsed with a word in its
+    // place too. The parse with the default itself finds a URL or a map which it holds.
+    return [SOME_DEFAULT, undefined].some((fallback) =>
+      holdsCredential(parseYaml(expandPlaceholders(text, fallback), { logLevel: 'error' }))
+    );
   } catch {
     return TOKEN_KEY.test(text) || textHoldsUrlCredential(text.replaceAll(/["']/g, ' '));
   }

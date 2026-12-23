@@ -39,6 +39,16 @@ describe('configTextHoldsCredential', () => {
       'a token in a list :: a: [{ b: { token: dummy } }]',
       'a token at Azure DevOps :: a: https://dummy@dev.azure.com/org/p/_git/r',
       'a password at Azure DevOps :: a: https://org:dummy@dev.azure.com/org/p/_git/r',
+      'a default which YAML reads as a comment :: a: { b: 1 }\ntoken: ${TOKEN:-#dummy}',
+      'a default which YAML reads as a tag :: token: ${TOKEN:-!dummy}',
+      'a default which YAML reads as an anchor :: token: ${TOKEN:-&dummy}',
+      'a default which YAML reads as null :: token: ${TOKEN:-null}',
+      'a commented default with a number sign :: # token: ${TOKEN:-#dummy}',
+      'a URL as a default :: url: ${URL:-https://u:dummy@h.example/r}',
+      'a userinfo as a default :: url: https://${LOGIN:-u:dummy@}h.example/r',
+      'a map as a default :: registry: { auth: ${AUTH:-{ token: dummy }} }',
+      'a binary token :: token: !!binary ZHVtbXk=',
+      'a list of tokens :: token: [dummy]',
     ])
   )('finds %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(true);
@@ -69,6 +79,9 @@ describe('configTextHoldsCredential', () => {
       'an Azure DevOps URL in a comment :: # url: https://org@dev.azure.com/org/p/_git/r',
       'an Azure DevOps URL without a scheme :: a: org@dev.azure.com/org/p/_git/r',
       'a map under a token key :: token: { env: VAR }',
+      'an empty default :: token: ${TOKEN:-}',
+      'an Azure DevOps URL with an empty password :: a: https://org:@dev.azure.com/org/p',
+      'a list of variables under a token key :: token: ["${A}", "${B}"]',
     ])
   )('accepts %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(false);
@@ -89,6 +102,7 @@ describe('configTextHoldsCredential on hostile input', () => {
     ['a long userinfo', `https://${fill('a@')}`],
     ['a long host after a userinfo', `https://u@${fill('a')}`],
     ['open placeholders', fill('${A:-')],
+    ['many defaults', fill('${A:-b} ')],
     ['a long placeholder name', `\${${fill('a')}`],
     ['many at signs', fill('a@')],
     ['a long bare host', `a@${fill('a')}`],
