@@ -23,8 +23,10 @@ import {
   findStaleManifestFiles,
   readGeneratedManifest,
   universalSkillsKeys,
+  withRecordedHashes,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
+import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
@@ -38,6 +40,7 @@ import {
   collectSkillBaseDirs,
   filterOutputsByResources,
   parseResourceSelection,
+  unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
@@ -338,7 +341,14 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     }
 
     // A resource-only run plans a part of the outputs, so it removes nothing.
-    const resourceKinds = new Set(parseResourceSelection(config.output?.resources).kinds);
+    const resourceSelection = parseResourceSelection(config.output?.resources);
+    if (resourceSelection.invalid.length > 0) {
+      spinner.fail('Invalid resource selection');
+      ConsoleOutput.error(unknownResourceKindsMessage(resourceSelection.invalid));
+      process.exitCode = 1;
+      return;
+    }
+    const resourceKinds = new Set(resourceSelection.kinds);
     const partial = resourceKinds.size > 0;
     const hasFactoryTarget = targets.some((target) => target.name === 'factory');
     if (hasFactoryTarget && !partial) {
@@ -387,12 +397,20 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       }
     );
 
+    // Compile keeps some of them, for example below a symlinked directory.
+    const { removed } = await removeStaleGeneratedFiles(
+      withRecordedHashes(manifest, stale.unchanged),
+      { outputRoot, dryRun: true }
+    );
+    const removable = new Set(removed);
+    const staleFiles = stale.unchanged.filter((path) => removable.has(resolve(outputRoot, path)));
+
     const check = options.check === true;
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
-        staleFiles: stale.unchanged,
+        staleFiles,
         partial,
         keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
         projectRoot,
@@ -444,7 +462,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       }
     }
 
-    for (const path of stale.unchanged) {
+    for (const path of staleFiles) {
       pager.write(chalk.red(`- ${resolve(outputRoot, path)} (removed)`));
       hasDiff = true;
     }

@@ -276,6 +276,14 @@ export async function withoutReplacedSources(
   return { version: 1, files: Object.fromEntries(files) };
 }
 
+/** Each path with the hash that the manifest records for it. */
+export function withRecordedHashes(
+  manifest: GeneratedManifest | undefined,
+  paths: readonly string[]
+): Array<{ path: string; sha256: string }> {
+  return paths.map((path) => ({ path, sha256: manifest?.files[path]?.sha256 ?? '' }));
+}
+
 /**
  * The manifest directories of universal skills, for {@link SkillSources}. The
  * default one always counts: a manifest can list files of a user there from

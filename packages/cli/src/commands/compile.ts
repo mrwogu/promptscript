@@ -51,6 +51,7 @@ import {
   withoutReplacedSources,
   unmarkSkillSources,
   universalSkillsKeys,
+  withRecordedHashes,
   type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
@@ -73,6 +74,7 @@ import {
   collectSkillBaseDirs,
   filterOutputsByResources,
   parseResourceSelection,
+  unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
@@ -396,10 +398,10 @@ async function syncGeneratedManifest(
     covered,
     options.sources
   );
-  const removal = await removeStaleGeneratedFiles(
-    stale.unchanged.map((path) => ({ path, sha256: previous?.files[path]?.sha256 ?? '' })),
-    { outputRoot, dryRun }
-  );
+  const removal = await removeStaleGeneratedFiles(withRecordedHashes(previous, stale.unchanged), {
+    outputRoot,
+    dryRun,
+  });
   for (const removedPath of removal.removed) {
     drift.push(removedPath);
     if (dryRun) {
@@ -411,7 +413,8 @@ async function syncGeneratedManifest(
   for (const removedDirectory of removal.removedDirectories) {
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
-  warnFilesLeftOfSkills(removal.removed);
+  // A dry run removes nothing, so the files are still there.
+  if (!dryRun) warnFilesLeftOfSkills(removal.removed);
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
     drift.push(absolutePath);
@@ -1018,10 +1021,7 @@ async function compileCommandWithResult(
     const resourceSelection = parseResourceSelection(cliResources ?? config.output?.resources);
     if (resourceSelection.invalid.length > 0) {
       spinner.fail('Invalid resource selection');
-      ConsoleOutput.error(
-        `Unknown resource kind(s): ${resourceSelection.invalid.join(', ')}. ` +
-          'Valid kinds: agents, skills, commands, mcp, hooks, plugins, main.'
-      );
+      ConsoleOutput.error(unknownResourceKindsMessage(resourceSelection.invalid));
       process.exitCode = 1;
       return false;
     }

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rename, rm, symlink } from 'node:fs/promises';
+import { diffCommand } from '../commands/diff.js';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 import {
   compile,
@@ -121,5 +122,65 @@ describe('a resource that no run wrote since the manifest was lost, markers none
     expect(await compile()).toBe(1);
     expect(await compile({ force: true })).toBeUndefined();
     expect(await compile()).toBeUndefined();
+  });
+});
+
+/** What the run wrote to the console, as one text. */
+function output(): string {
+  return [console.log, console.warn, console.error]
+    .flatMap((method) => vi.mocked(method).mock.calls)
+    .map((call) => call.join(' '))
+    .join('\n');
+}
+
+async function removedSkill(): Promise<void> {
+  await createProject('none');
+  await writeSkill(LOCAL);
+  expect(await compile()).toBeUndefined();
+  await rm(LOCAL, { recursive: true });
+  await rm(UNIVERSAL, { recursive: true });
+  vi.mocked(console.log).mockClear();
+}
+
+describe('compile --check of a removed skill', () => {
+  it('does not call the files it would remove unlisted', async () => {
+    await removedSkill();
+
+    expect(await compile({ check: true })).toBe(1);
+
+    expect(output()).not.toContain('does not list them');
+  });
+});
+
+describe('a stale file below a symlinked directory', () => {
+  it.skipIf(process.platform === 'win32')('is not reported as removed', async () => {
+    await removedSkill();
+    await rename('.claude/skills', 'elsewhere');
+    await symlink('../elsewhere', '.claude/skills', 'dir');
+
+    await diffCommand({ format: 'json' });
+    const report = output();
+    expect(await compile()).toBeUndefined();
+
+    expect(report).not.toContain('"kind": "removed"');
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
+  });
+});
+
+describe('an unknown resource kind in the config', () => {
+  it.each(['bogus', 'skills, bogus'])('is rejected by diff like by compile: %s', async (kinds) => {
+    await enterDirectory();
+    await configure('none', `  resources: [${kinds}]\n`);
+    await project();
+    expect(await compile()).toBe(1);
+    const message = 'Unknown resource kind(s): bogus.';
+    expect(output()).toContain(message);
+    vi.mocked(console.error).mockClear();
+
+    process.exitCode = undefined;
+    await diffCommand({ pager: false });
+
+    expect(process.exitCode).toBe(1);
+    expect(vi.mocked(console.error).mock.calls.join('\n')).toContain(message);
   });
 });

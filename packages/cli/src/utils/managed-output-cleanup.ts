@@ -699,8 +699,8 @@ async function removeStaleFile(
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return undefined;
   const content = await readFile(absolutePath);
   if (createHash('sha256').update(content).digest('hex') !== file.sha256) return undefined;
-  if (dryRun) return absolutePath;
 
+  // A file below a symlinked directory stays, so a dry run must not list it.
   const guards = await openAncestorDirectories(outputRoot, absolutePath);
   if (!guards) return undefined;
   try {
@@ -708,6 +708,7 @@ async function removeStaleFile(
     const directory = dirname(absolutePath);
     const directoryStat = await safeLstat(directory);
     if (!directoryStat?.isDirectory() || directoryStat.isSymbolicLink()) return undefined;
+    if (dryRun) return absolutePath;
     const unlinked = await guardedUnlink(
       directory,
       basename(absolutePath),
