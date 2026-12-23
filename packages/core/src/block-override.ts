@@ -21,6 +21,7 @@ import {
   valueNodeToValue,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
+import { isFixedNodeField, repositionNode } from './utils/merge.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 
@@ -353,11 +354,18 @@ function replaceNestedValue(
       location
     );
   }
+  if (isFixedNodeField(record, segment)) {
+    throw new ResolveError(
+      `@override target "${targetPath}" cannot be changed at segment "${segment}". ` +
+        'The type and the location of this value are fixed.',
+      location
+    );
+  }
   if (!Object.hasOwn(record, segment)) {
     throw missingPathError(targetPath, segment, location);
   }
 
-  return {
+  const next = {
     ...deepClone(record),
     [segment]: replaceNestedValue(
       record[segment]!,
@@ -367,6 +375,7 @@ function replaceNestedValue(
       location
     ),
   };
+  return repositionNode(record, next, location);
 }
 
 function assertSealedSkillReplacement(

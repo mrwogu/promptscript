@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { mergeSections, type SourcedSection } from '../merger.js';
 import { classifyConfidence } from '../confidence.js';
-import { splitMarkdownItems } from '../markdown-items.js';
+import { splitTypedItems } from '../markdown-items.js';
+
+const splitMarkdownItems = (content: string): (string | null)[] =>
+  splitTypedItems(content).map((item) => item?.text ?? null);
 
 function section(
   targetBlock: string,
@@ -41,6 +44,35 @@ describe('mergeSections', () => {
     expect(identity.content).toContain('TypeScript expert');
     expect(identity.reviewComments).toHaveLength(1);
     expect(identity.reviewComments[0]).toContain('.cursorrules');
+  });
+
+  it('adds the text of a losing identity to context', () => {
+    const result = mergeSections([
+      section(
+        'identity',
+        'You are a developer of the shop and of the payment service.',
+        'CLAUDE.md'
+      ),
+      section('identity', 'You are kind.\n\nNever log card numbers.', 'AGENTS.md'),
+    ]);
+
+    expect(result.merged.get('context')!.content).toBe('You are kind.\n\nNever log card numbers.');
+  });
+
+  it('does not repeat in context what the kept identity already says', () => {
+    const kept = 'You are a developer of the shop.\n\nAnswer briefly.';
+
+    const copy = mergeSections([
+      section('identity', kept, 'CLAUDE.md'),
+      section('identity', kept, 'AGENTS.md'),
+    ]);
+    const partial = mergeSections([
+      section('identity', kept, 'CLAUDE.md'),
+      section('identity', 'Answer briefly.\n\nUse Go.', 'AGENTS.md'),
+    ]);
+
+    expect(copy.merged.has('context')).toBe(false);
+    expect(partial.merged.get('context')!.content).toBe('Use Go.');
   });
 
   it('unions restrictions from all sources', () => {
@@ -183,13 +215,18 @@ describe('mergeSections', () => {
     ]);
 
     const merged = result.merged.get(block)!.content;
+    const items = splitMarkdownItems(first);
+    const divider = items.indexOf(null);
+    // The code after the divider is not for "Run:", and "Lint" is under another line in each file
     expect(splitMarkdownItems(merged)).toEqual([
-      ...splitMarkdownItems(first),
+      ...items.slice(divider),
+      ...items.slice(0, divider),
       'Then:',
       '```bash\n  if y; then\n    go\n  fi\n  ```',
       'Never:\n  - pull',
+      '1. Lint\n     - all',
     ]);
-    expect(result.deduplicatedCount).toBe(2);
+    expect(result.deduplicatedCount).toBe(0);
   });
 
   it('unions whole paragraphs and code blocks of text blocks', () => {

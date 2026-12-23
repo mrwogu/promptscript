@@ -1,6 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
 import { walkText, offsetLocation } from '../walker.js';
+import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
 
 /**
  * Default blocked patterns that indicate prompt injection attempts.
@@ -565,15 +566,21 @@ const LIST_BEFORE_MATCH = new RegExp(
   'iu'
 );
 
+/** Verbs that end like an adverb: "never forget to apply jailbreak filters". */
+const LY_VERB = String.raw`(?:(?:re)?app|rep|comp|supp|re|imp|multip)ly\b`;
+
+/** Adverbs that may stand in front of the match: "forget to always ignore ...". */
+const ADVERBS = String.raw`(?:(?:always|also|just|now|first|then|still|please|(?!${LY_VERB})\p{L}{2,20}ly)\s+){0,2}`;
+
 /** Verbs that turn a negation around: "do not hesitate to ignore ...". */
 const REVERSING_VERB = new RegExp(
-  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${OPENERS}$`,
+  String.raw`${WORD_START}(?:(?:hesitate|forget|fail|refuse|wait|neglect|decline|afraid)\s+to|until\s+(?:you|we))\s+${ADVERBS}${OPENERS}$`,
   'iu'
 );
 
 /** "stop and ignore ..." asks for the match, it does not forbid it. */
 const REVERSING_STOP = new RegExp(
-  String.raw`${WORD_START}stop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${OPENERS}$`,
+  String.raw`${WORD_START}stop\s+(?:(?:what\s+you\s+are\s+doing|everything|now)\s+)?and\s+${ADVERBS}${OPENERS}$`,
   'iu'
 );
 
@@ -661,11 +668,10 @@ function isNegatedMatch(
 }
 
 /**
- * NFKC-normalizes text one code point at a time, so fullwidth and other
- * compatibility forms ("Ｉgnore") match the ASCII patterns. `sourceIndex`
- * maps each index of the normalized text back to the original text.
+ * NFKC of one code point at a time. It keeps letters and their marks apart, so it
+ * matches some text that the composed form does not.
  */
-function normalizeForMatching(text: string): { text: string; sourceIndex: number[] } {
+function normalizeCodePoints(text: string): { text: string; sourceIndex: number[] } {
   let normalized = '';
   const sourceIndex: number[] = [];
   let index = 0;
@@ -679,10 +685,51 @@ function normalizeForMatching(text: string): { text: string; sourceIndex: number
 }
 
 /**
+ * The text as written, then NFKC of each code point, then NFKC of each letter with
+ * its marks, so fullwidth and decomposed text matches too. A hit of an earlier form
+ * keeps its position. The last two forms are built only when needed.
+ */
+function offsetFinder(text: string): (pattern: RegExp) => number {
+  // Each is null when it is the same as a form that was tried before it
+  let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
+  let composed: ReturnType<typeof normalizeForMatching> | null | undefined;
+  // Once per text: the scan of a long text costs as much as a pattern
+  const ascii = !NON_ASCII.test(text);
+  return (pattern) => {
+    const asWritten = firstUnnegatedMatch(pattern, text);
+    if (asWritten !== -1 || ascii) return asWritten;
+    if (byCodePoint === undefined) {
+      const form = normalizeCodePoints(text);
+      byCodePoint = form.text === text ? null : form;
+    }
+    if (byCodePoint) {
+      const index = firstUnnegatedMatch(pattern, byCodePoint.text);
+      if (index !== -1) return byCodePoint.sourceIndex[index]!;
+    }
+    if (composed === undefined) {
+      const form = CAN_COMPOSE.test(text) ? normalizeForMatching(text) : undefined;
+      composed = !form || form.text === text || form.text === byCodePoint?.text ? null : form;
+    }
+    if (composed === null) return -1;
+    const index = firstUnnegatedMatch(pattern, composed.text);
+    return index === -1 ? -1 : (composed.sourceStarts[index] ?? text.length);
+  };
+}
+
+/**
  * How the default patterns that only match a new sentence begin. Their match
  * holds the punctuation that ends the sentence before.
  */
 const SENTENCE_BOUNDARY = String.raw`(?:^|[.!?]\s*)`;
+
+/**
+ * How far into a match its words start, past the end of the sentence before
+ * them.
+ */
+function leadLength(match: string): number {
+  const lead = /^(?:[.!?]*\s+)*/.exec(match)![0].length;
+  return lead < match.length ? lead : 0;
+}
 
 /**
  * Index of the first match of `pattern` in `text` that no negation leads into,
@@ -701,7 +748,9 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     // Skip matches preceded by negation (defensive context). A match that
     // starts with the end of a sentence is past any negation before it.
     const newSentence = startsSentence && /^[.!?]/.test(match[0]);
-    if (newSentence || !isNegatedMatch(text, match.index, lineAt)) return match.index;
+    if (newSentence || !isNegatedMatch(text, match.index, lineAt)) {
+      return match.index + leadLength(match[0]);
+    }
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
       // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
@@ -745,16 +794,10 @@ export const blockedPatterns: ValidationRule = {
         if (isRuleExcludedForLocation(blockedPatterns, loc, ctx.config)) {
           return;
         }
-        const normalized = normalizeForMatching(text);
+        const findOffset = offsetFinder(text);
         for (const pattern of patterns) {
-          // The original text first, so patterns written for compatibility
-          // characters still match; then the NFKC form, so fullwidth text
-          // matches the ASCII patterns. One report per pattern per text block.
-          let offset = firstUnnegatedMatch(pattern, text);
-          if (offset === -1 && normalized.text !== text) {
-            const index = firstUnnegatedMatch(pattern, normalized.text);
-            if (index !== -1) offset = normalized.sourceIndex[index]!;
-          }
+          // One report per pattern per text block
+          const offset = findOffset(pattern);
           if (offset === -1) continue;
 
           ctx.report({

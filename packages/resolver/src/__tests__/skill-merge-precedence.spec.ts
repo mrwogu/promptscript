@@ -243,6 +243,23 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect(warnings).toHaveLength(1);
     });
 
+    it('should write the description and both contracts at once', async () => {
+      await writeSkill('x', 'inputs: { log: { description: old } }\nname: x\ndescription: old');
+      const { skills } = await resolveProject(
+        project(`description: "new"
+          inputs: { log: { description: "in", type: "string" } }
+          outputs: { report: { description: "out", type: "string" } }`)
+      );
+
+      expect(parse(rawFrontmatter(skills))).toEqual({
+        name: 'x',
+        description: 'new',
+        inputs: { log: { description: 'in', type: 'string' } },
+        outputs: { report: { description: 'out', type: 'string' } },
+      });
+      expect(warnings).toHaveLength(2);
+    });
+
     it('should write a contract changed by @extend', async () => {
       await writeSkill('x', NATIVE);
       const { errors, skills } = await resolveProject({

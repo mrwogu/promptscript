@@ -297,6 +297,29 @@ describe('block override', () => {
     });
   });
 
+  it.each(['type', 'loc'])('says that the %s of a text value cannot be changed', (field) => {
+    const ast = program([
+      block('standards', { a: { type: 'TextContent', value: 'old', loc: LOC } }),
+    ]);
+
+    expect(() => applyOverride(ast, valueOverride(`standards.a.${field}`, 'x'))).toThrow(
+      `cannot be changed at segment "${field}"`
+    );
+  });
+
+  it('moves a text node to the override that writes new text', () => {
+    const at = { ...LOC, line: 9 };
+    const ast = program([
+      block('standards', { a: { type: 'TextContent', value: 'old', loc: LOC } }),
+    ]);
+
+    const result = applyOverride(ast, { ...valueOverride('standards.a.value', 'new'), loc: at });
+
+    expect(result.blocks[0]?.content).toMatchObject({
+      properties: { a: { value: 'new', loc: at } },
+    });
+  });
+
   it('treats domain type fields as ordinary object data', () => {
     const typeExpressionResult = applyOverride(
       program([block('standards', { old: true })]),

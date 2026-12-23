@@ -14,6 +14,7 @@ import {
   GitCacheManager,
   loadVendorManifest,
   normalizeGitUrl,
+  findLockedDependency,
   getCacheKey,
   isSemverRange,
   isRealPathInside,
@@ -85,10 +86,11 @@ export async function resolveRegistryPath(
     const gitConfig = config.registry.git;
     const ref = gitConfig.ref ?? 'main';
     const normalizedUrl = normalizeGitUrl(gitConfig.url);
-    const lockedRepository = Object.entries(options.lockfile?.dependencies ?? {}).find(
-      ([repoUrl, dependency]) =>
-        normalizeGitUrl(repoUrl) === normalizedUrl ||
-        (dependency.gitUrl !== undefined && normalizeGitUrl(dependency.gitUrl) === normalizedUrl)
+    const lockedRepository = findLockedDependency(
+      options.lockfile?.dependencies ?? {},
+      gitConfig.url,
+      // Lock generation resolves such a repository again, and reports it there
+      { gitUrl: true, ...(options.allowMissingLockEntry ? { onConflict: () => undefined } : {}) }
     );
     if (
       lockedRepository &&
