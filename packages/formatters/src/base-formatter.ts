@@ -25,7 +25,12 @@ import {
   stripFenceIndent,
   trimOutsideCodeFences,
 } from './code-fences.js';
-import { escapeOutsideCode, escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
+import {
+  escapeOutsideCode,
+  escapeOutsideCodeSpans,
+  escapePairsOutsideCodeSpans,
+  mapParagraphs,
+} from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList } from './list-item.js';
@@ -843,9 +848,10 @@ export abstract class BaseFormatter implements Formatter {
    * indentation is removed and the text stays as written.
    */
   protected normalizeMarkdownForPrettier(content: string): string {
-    const lines = content.split('\n');
-    const minIndent = this.commonIndent(lines);
-    if (this.verbatimMarkdown) return this.stripIndent(lines, minIndent);
+    const sourceLines = content.split('\n');
+    const minIndent = this.commonIndent(sourceLines);
+    if (this.verbatimMarkdown) return this.stripIndent(sourceLines, minIndent);
+    const lines = mapParagraphs(sourceLines, escapePairsOutsideCodeSpans);
 
     // Process lines
     const result: string[] = [];
@@ -888,39 +894,29 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
 
-      let processedLine = unindentedLine;
-
-      // Escape markdown special characters in path-like content, outside code spans
-      processedLine = mapOutsideCodeSpans(processedLine, (part) =>
-        // __name__ -> \_\_name\_\_ (prevents bold)
-        part.replace(/__([^_]+)__/g, String.raw`\_\_$1\_\_`)
-      );
-      // Escape * in glob patterns (like packages/* or .cursor/rules/*.md) outside backticks
-      processedLine = this.escapeGlobAsteriskOutsideBackticks(processedLine);
-
       // Check for blank line after headers BEFORE table detection
       const prevLine = result.length > 0 ? result[result.length - 1] : '';
       const isHeader = prevLine?.trimStart().startsWith('#');
 
       // Add blank line after header if content follows
-      if (isHeader && processedLine.trim()) {
+      if (isHeader && unindentedLine.trim()) {
         result.push('');
       }
 
       // Detect table rows (lines starting with |)
-      if (processedLine.trimStart().startsWith('|') && processedLine.trimEnd().endsWith('|')) {
-        tableLines.push(processedLine);
+      if (unindentedLine.trimStart().startsWith('|') && unindentedLine.trimEnd().endsWith('|')) {
+        tableLines.push(unindentedLine);
         continue;
       }
       flushTable();
 
-      const trimmedStart = processedLine.trimStart();
+      const trimmedStart = unindentedLine.trimStart();
       const isListItem = /^[-*+]\s/.test(trimmedStart) || /^\d+[.)]\s/.test(trimmedStart);
-      const isIndented = processedLine.length > trimmedStart.length;
+      const isIndented = unindentedLine.length > trimmedStart.length;
       const prevIsBlank = !prevLine?.trim();
 
       if (!trimmedStart) {
-        result.push(processedLine);
+        result.push(unindentedLine);
         continue;
       }
 
@@ -938,22 +934,13 @@ export abstract class BaseFormatter implements Formatter {
       }
       if (isListItem) inList = true;
 
-      result.push(processedLine);
+      result.push(unindentedLine);
     }
 
     // Handle table at end of content
     flushTable();
 
     return result.join('\n');
-  }
-
-  /**
-   * Escape glob asterisks (like packages/* or .cursor/rules/*.md) outside of backticks.
-   * Prettier escapes these to prevent them from being interpreted as emphasis markers.
-   */
-  private escapeGlobAsteriskOutsideBackticks(line: string): string {
-    // Escape * when preceded by / (glob patterns like packages/* or .cursor/rules/*.md)
-    return mapOutsideCodeSpans(line, (part) => part.replaceAll('/*', String.raw`/\*`));
   }
 
   /**
@@ -964,8 +951,11 @@ export abstract class BaseFormatter implements Formatter {
    * With `verbatimMarkdown` only the common indentation is removed.
    */
   protected stripAllIndent(content: string): string {
-    const lines = content.split('\n');
-    if (this.verbatimMarkdown) return this.stripIndent(lines, this.commonIndent(lines));
+    const sourceLines = content.split('\n');
+    if (this.verbatimMarkdown) {
+      return this.stripIndent(sourceLines, this.commonIndent(sourceLines));
+    }
+    const lines = mapParagraphs(sourceLines, escapeOutsideCodeSpans);
     const result: string[] = [];
     const track = createFenceTracker();
     let fenceIndent = 0;
@@ -990,7 +980,7 @@ export abstract class BaseFormatter implements Formatter {
       }
 
       // Outside code blocks, strip all leading whitespace
-      const stripped = escapeOutsideCodeSpans(trimmedEnd.trimStart());
+      const stripped = trimmedEnd.trimStart();
 
       // Add blank line before list item if previous line was non-empty and not a list
       const prevLine = result.length > 0 ? (result[result.length - 1] ?? '') : '';
