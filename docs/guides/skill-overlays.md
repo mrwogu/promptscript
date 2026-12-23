@@ -333,6 +333,8 @@ prs inspect code-review --format json
 
 The property view shows each property's current value, merge strategy, and which file contributed it. The layer view shows what each `@extend` changed, using symbols: `+` added, `~` replaced, `-` negated.
 
+An `@extend` with a path into a property, such as `@extend skills.code-review.inputs`, counts as a change of that property (`inputs`). Skill policies check it in the same way as `@extend skills.code-review { inputs: ... }`.
+
 ## Governance: Managing Multi-Layer Skills
 
 When skills span multiple registry layers, structural changes in a base skill can break overlays

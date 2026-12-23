@@ -302,8 +302,12 @@ function mergeExtension(
     };
   }
 
+  const property = skillContext ? path[1] : undefined;
+  // Never overwrite resolver-generated metadata
+  if (property && SKILL_PRESERVE_PROPERTIES.has(property)) return block;
+
   // Deep path merge - navigate into ObjectContent or MixedContent
-  const content = mergeAtPath(
+  const merged = mergeAtPath(
     block.content,
     path,
     ext.content,
@@ -311,6 +315,9 @@ function mergeExtension(
     skillContext,
     logger
   );
+  const content = property
+    ? traceSkillProperty(block.content, merged, path[0]!, property, ext)
+    : merged;
   return {
     ...block,
     content,
@@ -520,7 +527,11 @@ function mergeAtPathValue(
   const existing = obj[currentKey];
 
   if (rest.length === 0) {
-    const merged = mergeValue(existing, extContent, replacementKeys, skillContext, logger);
+    // The value of a skill property has no trace of its own, the skill has it
+    const merged =
+      skillContext && extContent.type === 'ObjectContent' && isSkillRecordCandidate(existing)
+        ? mergeSkillFields(existing, extContent, logger).fields
+        : mergeValue(existing, extContent, replacementKeys, skillContext, logger);
     return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
   }
 
@@ -817,6 +828,61 @@ function recordReferenceSources(
   };
 }
 
+interface LayerTraceEntry {
+  property: string;
+  source: string;
+  strategy: string;
+  action: string;
+}
+
+/** The skill with the entries added to its trace of the `@extend` blocks. */
+function withLayerTrace(
+  skill: Record<string, Value>,
+  trace: readonly LayerTraceEntry[]
+): Record<string, Value> {
+  if (trace.length === 0) return skill;
+  const existing = Array.isArray(skill['__layerTrace']) ? (skill['__layerTrace'] as unknown[]) : [];
+  return { ...skill, __layerTrace: [...existing, ...trace] as unknown as Value };
+}
+
+/** The value of a skill in the content of `@skills`. */
+function skillIn(content: BlockContent, name: string): Value | undefined {
+  return content.type === 'ObjectContent' || content.type === 'MixedContent'
+    ? content.properties[name]
+    : undefined;
+}
+
+/**
+ * Record an `@extend` with a path into a property of a skill. A skill which the
+ * `@extend` creates has no layer below, so it gets no trace.
+ */
+function traceSkillProperty(
+  before: BlockContent,
+  merged: BlockContent,
+  skillName: string,
+  property: string,
+  ext: ExtendBlock
+): BlockContent {
+  if (merged.type !== 'ObjectContent' && merged.type !== 'MixedContent') return merged;
+  const skill = merged.properties[skillName];
+  if (!isSkillRecordCandidate(skill) || !isSkillRecordCandidate(skillIn(before, skillName))) {
+    return merged;
+  }
+  const entry = { property, source: ext.loc.file, ...skillStrategy(property) };
+  const traced = isObjectContent(skill)
+    ? { ...skill, properties: withLayerTrace(skill.properties, [entry]) }
+    : withLayerTrace(skill, [entry]);
+  return { ...merged, properties: { ...merged.properties, [skillName]: traced } };
+}
+
+/** How an `@extend` changes a property of a skill. */
+function skillStrategy(property: string): Pick<LayerTraceEntry, 'strategy' | 'action'> {
+  if (SKILL_REPLACE_PROPERTIES.has(property)) return { strategy: 'replace', action: 'replaced' };
+  if (SKILL_APPEND_PROPERTIES.has(property)) return { strategy: 'append', action: 'appended' };
+  if (SKILL_MERGE_PROPERTIES.has(property)) return { strategy: 'merge', action: 'merged' };
+  return { strategy: 'unknown', action: 'merged' };
+}
+
 /**
  * Skill-aware merge: applies replace/append/shallow-merge strategies
  * based on the property name within a skill definition.
@@ -832,12 +898,21 @@ function mergeSkillValue(
   ext: ObjectContent,
   logger?: Logger
 ): Value {
+  const { fields, trace } = mergeSkillFields(existing, ext, logger);
+  return withLayerTrace(fields, trace);
+}
+
+function mergeSkillFields(
+  existing: ObjectContentNode | Record<string, Value>,
+  ext: ObjectContent,
+  logger?: Logger
+): { fields: Record<string, Value>; trace: LayerTraceEntry[] } {
   // Normalize to a plain property bag regardless of input shape.
   const base: Record<string, Value> = isObjectContent(existing as unknown)
     ? { ...(existing as ObjectContentNode).properties }
     : { ...(existing as Record<string, Value>) };
 
-  const trace: Array<{ property: string; source: string; strategy: string; action: string }> = [];
+  const trace: LayerTraceEntry[] = [];
   const sourceFile = ext.loc?.file ?? '<unknown>';
 
   for (const [key, extVal] of Object.entries(ext.properties)) {
@@ -859,7 +934,6 @@ function mergeSkillValue(
     if (SKILL_REPLACE_PROPERTIES.has(key)) {
       // Extension value wins outright
       base[key] = deepClone(extVal as Record<string, unknown>) as Value;
-      trace.push({ property: key, source: sourceFile, strategy: 'replace', action: 'replaced' });
     } else if (SKILL_APPEND_PROPERTIES.has(key)) {
       const appended =
         key === 'examples'
@@ -874,12 +948,10 @@ function mergeSkillValue(
           ext.loc.file
         );
       }
-      trace.push({ property: key, source: sourceFile, strategy: 'append', action: 'appended' });
     } else if (SKILL_MERGE_PROPERTIES.has(key)) {
       // A value that is not an object cannot be merged - extension wins
       base[key] =
         mergeFields(baseVal, extVal) ?? (deepClone(extVal as Record<string, unknown>) as Value);
-      trace.push({ property: key, source: sourceFile, strategy: 'merge', action: 'merged' });
     } else {
       // Unknown property — fallback to deepMerge
       if (
@@ -899,18 +971,11 @@ function mergeSkillValue(
       } else {
         base[key] = deepClone(extVal as Record<string, unknown>) as Value;
       }
-      trace.push({ property: key, source: sourceFile, strategy: 'unknown', action: 'merged' });
     }
+    trace.push({ property: key, source: sourceFile, ...skillStrategy(key) });
   }
 
-  if (trace.length > 0) {
-    const existingTrace = Array.isArray(base['__layerTrace'])
-      ? (base['__layerTrace'] as unknown[])
-      : [];
-    base['__layerTrace'] = [...existingTrace, ...trace] as unknown as Value;
-  }
-
-  return base as unknown as Value;
+  return { fields: base, trace };
 }
 
 /**

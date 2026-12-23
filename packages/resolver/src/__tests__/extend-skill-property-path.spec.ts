@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { CanonicalProgram, Value } from '@promptscript/core';
+import { Resolver } from '../resolver.js';
+
+const META = '@meta { id: "extend-path" syntax: "1.6.0" }\n';
+const BASE = `${META}@agents { a: { description: "d" content: "C" metadata: { q: "1" } } }
+@skills {
+  s: {
+    description: "d"
+    inputs: { log: { description: "Log" } }
+    outputs: { file: { description: "File" } }
+    params: { language: "go" }
+    metadata: { owner: "docs" nested: { k: 1 } }
+    examples: { one: { input: "i" output: "o" } }
+  }
+}
+`;
+const SKILL_MD =
+  '---\nname: s\ndescription: d\ninputs:\n  log:\n    description: File\n---\nBODY\n';
+
+/** The paths of all resolver keys below a value. */
+function internalKeys(value: unknown, path: string): string[] {
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    key.startsWith('__') ? [`${path}.${key}`] : internalKeys(child, `${path}.${key}`)
+  );
+}
+
+describe('@extend with a path into a property of a skill', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'prs-extend-path-'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function resolve(
+    extend: string,
+    files: Record<string, string> = {}
+  ): Promise<CanonicalProgram> {
+    const project = `${META}@inherit ./base\n${extend}\n`;
+    const all = { 'base.prs': BASE, ...files, 'project.prs': project };
+    for (const [name, text] of Object.entries(all)) {
+      await mkdir(dirname(join(dir, name)), { recursive: true });
+      await writeFile(join(dir, name), text);
+    }
+    const resolver = new Resolver({
+      registryPath: dir,
+      projectRoot: dir,
+      localPath: join(dir, '.promptscript'),
+      cache: false,
+    });
+    const { canonicalAst, errors } = await resolver.resolve(join(dir, 'project.prs'));
+    expect(errors).toEqual([]);
+    if (!canonicalAst) throw new Error('No program');
+    return canonicalAst;
+  }
+
+  function entry(ast: CanonicalProgram, block: string, name: string): Record<string, Value> {
+    const content = ast.blocks.find((candidate) => candidate.name === block)?.content;
+    if (content?.type !== 'ObjectContent') throw new Error(`No @${block} block`);
+    return content.properties[name] as Record<string, Value>;
+  }
+
+  const layer = (property: string, strategy: string, action: string): Record<string, string> => ({
+    property,
+    source: join(dir, 'project.prs'),
+    strategy,
+    action,
+  });
+
+  it.each([
+    ['inputs', '{ added: { description: "New" } }', 'inputs', 'merge', 'merged'],
+    ['inputs.log', '{ required: true }', 'inputs', 'merge', 'merged'],
+    ['outputs', '{ added: { description: "New" } }', 'outputs', 'merge', 'merged'],
+    ['params', '{ language: "rust" }', 'params', 'merge', 'merged'],
+    ['metadata', '{ team: "core" }', 'metadata', 'unknown', 'merged'],
+    ['metadata.nested', '{ j: 2 }', 'metadata', 'unknown', 'merged'],
+    ['examples', '{ two: { input: "i" output: "o" } }', 'examples', 'append', 'appended'],
+  ])('records %s on the skill only', async (path, body, property, strategy, action) => {
+    const skill = entry(await resolve(`@extend skills.s.${path} ${body}`), 'skills', 's');
+
+    expect(skill['__layerTrace']).toEqual([layer(property, strategy, action)]);
+    expect(internalKeys(skill[property], property)).toEqual([]);
+  });
+
+  it('adds the field to the contract and keeps the ones of the base', async () => {
+    const extend = '@extend skills.s.inputs { added: { description: "New" } }';
+
+    const skill = entry(await resolve(extend), 'skills', 's');
+
+    expect(skill['inputs']).toEqual({
+      log: { description: 'Log' },
+      added: { description: 'New' },
+    });
+  });
+
+  it('writes the contract into the frontmatter of SKILL.md', async () => {
+    const extend = `@extend skills.s.inputs { added: { description: "New" } }
+@extend skills.s.inputs.log { required: true }`;
+
+    const ast = await resolve(extend, { '.promptscript/skills/s/SKILL.md': SKILL_MD });
+
+    const raw = entry(ast, 'skills', 's')['__rawFrontmatter'];
+    expect(raw).toContain('description: "Log"');
+    expect(raw).toContain('required: true');
+    expect(raw).toContain('added:');
+    expect(raw).not.toContain('__');
+  });
+
+  it('keeps the entries of all layers in their order', async () => {
+    const extend = `@extend skills.s { description: "New" }
+@extend skills.s.inputs { added: { description: "New" } }`;
+
+    const skill = entry(await resolve(extend), 'skills', 's');
+
+    expect(skill['__layerTrace']).toEqual([
+      layer('description', 'replace', 'replaced'),
+      layer('inputs', 'merge', 'merged'),
+    ]);
+  });
+
+  it('records nothing on a skill which the path creates', async () => {
+    const ast = await resolve('@extend skills.other.inputs { a: { description: "A" } }');
+
+    expect(entry(ast, 'skills', 'other')).toEqual({ inputs: { a: { description: 'A' } } });
+  });
+
+  it('does not let a path overwrite the data of the resolver', async () => {
+    const ast = await resolve(`@extend skills.s { description: "New" }
+@extend skills.s.__layerTrace { a: 1 }`);
+
+    expect(entry(ast, 'skills', 's')['__layerTrace']).toEqual([
+      layer('description', 'replace', 'replaced'),
+    ]);
+  });
+
+  it('records nothing on an agent', async () => {
+    const ast = await resolve(
+      '@extend agents.a.metadata { z: "1" }\n@extend agents.a { model: "m" }'
+    );
+
+    const agent = entry(ast, 'agents', 'a');
+    expect(agent['metadata']).toEqual({ q: '1', z: '1' });
+    expect(internalKeys(agent, 'a')).toEqual([]);
+  });
+});
