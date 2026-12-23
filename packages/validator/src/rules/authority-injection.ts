@@ -459,13 +459,12 @@ function render(text: string, form: TextForm): string {
   return collapse(form === AS_WRITTEN ? text : text.replace(form.cluster, form.piece));
 }
 
-/** The code units of a reading of `text`, each with where it comes from. */
+/** The characters of a reading of `text`, each with where it comes from. */
 function* readUnits(text: string, form: TextForm): Generator<[string, number]> {
   let end = 0;
   for (const match of text.matchAll(form.cluster)) {
     for (; end < match.index; end++) yield [text[end]!, end];
-    const piece = form.piece(match[0]);
-    for (let at = 0; at < piece.length; at++) yield [piece[at]!, match.index];
+    for (const character of form.piece(match[0])) yield [character, match.index];
     end = match.index + match[0].length;
   }
   for (; end < text.length; end++) yield [text[end]!, end];
@@ -483,7 +482,8 @@ function sourceOfRendered(text: string, form: TextForm, index: number): number {
       (isHorizontalWhitespace(unit) && isHorizontalWhitespace(previous)) ||
       (unit === '\n' && previous === '\r');
     previous = unit;
-    if (!dropped && length++ === index) return source;
+    if (!dropped) length += unit.length;
+    if (length > index) return source;
   }
   return text.length;
 }
