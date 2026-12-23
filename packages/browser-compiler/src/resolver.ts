@@ -275,7 +275,7 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated). */
+/** Properties where array elements are appended (deduplicated), and examples by name. */
 const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
 
 /** Properties where objects are shallow-merged (extension wins per key). */
@@ -338,6 +338,15 @@ function isPlainSkillObject(v: unknown): v is Record<string, Value> {
     !Array.isArray(v) &&
     (v as Record<string, unknown>)['type'] !== 'TextContent'
   );
+}
+
+/**
+ * The named examples of a skill, undefined for a list, a text or any other value.
+ * Mirrors `namedExamples` in `@promptscript/resolver/extensions`.
+ */
+function namedExamples(value: Value | undefined): Record<string, Value> | undefined {
+  if (!isValueRecord(value) || typeof value['type'] === 'string') return undefined;
+  return value;
 }
 
 /**
@@ -1786,11 +1795,7 @@ export class BrowserResolver {
       }
 
       if (SKILL_APPEND_PROPERTIES.has(key)) {
-        // The validator rejects non-array values for references/examples/
-        // requires, so we trust the overlay is an array here.
-        const extElems = extractSkillElements(extVal) ?? [];
-        const baseElems = extractSkillElements(base[key]) ?? [];
-        base[key] = this.processSkillAppend(baseElems, extElems) as unknown as Value;
+        base[key] = this.mergeAppended(key, base[key], extVal);
         continue;
       }
 
@@ -1821,6 +1826,33 @@ export class BrowserResolver {
     }
 
     return base as unknown as Value;
+  }
+
+  /**
+   * Put the examples of the overlay after the ones of the base. For an equal
+   * name the overlay replaces the whole example, in its place.
+   */
+  private mergeNamedExamples(base: Value | undefined, ext: Value): Value {
+    const examples = this.deepCloneValue(ext);
+    const baseExamples = namedExamples(base);
+    const extExamples = namedExamples(examples);
+    return baseExamples && extExamples ? { ...baseExamples, ...extExamples } : examples;
+  }
+
+  /** Merge an append-strategy property: lists are joined, examples are merged by name. */
+  private mergeAppended(key: string, base: Value | undefined, ext: Value): Value {
+    return key === 'examples' && !Array.isArray(ext)
+      ? this.mergeNamedExamples(base, ext)
+      : this.appendList(base, ext);
+  }
+
+  /** Append the list of the overlay to the list of the base. */
+  private appendList(base: Value | undefined, ext: Value): string[] {
+    // The validator rejects non-array values for references and requires,
+    // so we trust the overlay is an array here.
+    const extElems = extractSkillElements(ext) ?? [];
+    const baseElems = extractSkillElements(base) ?? [];
+    return this.processSkillAppend(baseElems, extElems);
   }
 
   /**

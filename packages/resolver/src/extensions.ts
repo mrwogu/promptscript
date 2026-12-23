@@ -32,7 +32,7 @@ import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated). */
+/** Properties where array elements are appended (deduplicated), and examples by name. */
 const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
 
 /** Properties where objects are shallow-merged (extension wins per key). */
@@ -735,6 +735,63 @@ function isSkillRecordCandidate(v: unknown): v is ObjectContentNode | Record<str
   );
 }
 
+/** The named examples of a skill, undefined for a list, a text or any other value. */
+function namedExamples(value: Value | undefined): Record<string, Value> | undefined {
+  if (!isSkillRecordCandidate(value)) return undefined;
+  if (isObjectContent(value)) return value.properties;
+  return typeof value['type'] === 'string' ? undefined : value;
+}
+
+/**
+ * Put the examples of the extension after the ones of the base. For an equal
+ * name the example of the extension replaces the one of the base, in its place.
+ */
+function mergeNamedExamples(base: Value | undefined, ext: Value): Value | undefined {
+  const baseExamples = namedExamples(base);
+  const extExamples = namedExamples(ext);
+  if (!baseExamples || !extExamples) return undefined;
+  return { ...baseExamples, ...deepClone(extExamples) };
+}
+
+/** A list and an object cannot be merged, so the examples of the base are lost. */
+function warnAboutLostExamples(
+  base: Value | undefined,
+  ext: Value,
+  loc: SourceLocation,
+  logger?: Logger
+): void {
+  const isMixed =
+    (extractElements(base) !== null && namedExamples(ext) !== undefined) ||
+    (namedExamples(base) !== undefined && extractElements(ext) !== null);
+  if (!isMixed) return;
+  logger?.warn(
+    `@extend at ${loc.file}:${loc.line} replaces the "examples" of the base skill, ` +
+      `because one side is a list and the other an object. Write both as named examples to keep them.`
+  );
+}
+
+/** Append the list of the extension, undefined when the extension has no list. */
+function appendList(base: Value | undefined, ext: Value, logger?: Logger): string[] | undefined {
+  // Elements come from either plain arrays or ArrayContent nodes.
+  const extElems = extractElements(ext);
+  if (extElems === null) return undefined;
+  const baseElems = extractElements(base);
+  if (baseElems !== null) return processAppendWithNegations(baseElems, extElems, logger);
+  // Base is not an array - extension array wins (strip negations)
+  return extElems.filter((item) => !item.startsWith('!'));
+}
+
+/** Merge the examples of a skill: by name, or as lists when both sides are lists. */
+function mergeExamples(
+  base: Value | undefined,
+  ext: Value,
+  loc: SourceLocation,
+  logger?: Logger
+): Value | undefined {
+  warnAboutLostExamples(base, ext, loc, logger);
+  return mergeNamedExamples(base, ext) ?? appendList(base, ext, logger);
+}
+
 /**
  * Skill-aware merge: applies replace/append/shallow-merge strategies
  * based on the property name within a skill definition.
@@ -779,19 +836,11 @@ function mergeSkillValue(
       base[key] = deepClone(extVal as Record<string, unknown>) as Value;
       trace.push({ property: key, source: sourceFile, strategy: 'replace', action: 'replaced' });
     } else if (SKILL_APPEND_PROPERTIES.has(key)) {
-      // Append array elements with negation support.
-      // Extract elements from either plain arrays or ArrayContent nodes.
-      const baseElems = extractElements(baseVal);
-      const extElems = extractElements(extVal);
-      if (baseElems !== null && extElems !== null) {
-        base[key] = processAppendWithNegations(baseElems, extElems, logger) as unknown as Value;
-      } else if (extElems !== null) {
-        // Base is not an array — extension array wins (strip negations)
-        const additions = extElems.filter((s) => !s.startsWith('!'));
-        base[key] = additions as unknown as Value;
-      } else {
-        base[key] = deepClone(extVal as Record<string, unknown>) as Value;
-      }
+      const appended =
+        key === 'examples'
+          ? mergeExamples(baseVal, extVal, ext.loc, logger)
+          : appendList(baseVal, extVal, logger);
+      base[key] = appended ?? (deepClone(extVal as Record<string, unknown>) as Value);
       trace.push({ property: key, source: sourceFile, strategy: 'append', action: 'appended' });
     } else if (SKILL_MERGE_PROPERTIES.has(key)) {
       // Shallow merge of object properties

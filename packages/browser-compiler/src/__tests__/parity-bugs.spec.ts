@@ -435,6 +435,56 @@ describe('Issue 3: sealed property enforcement in @extend', () => {
   });
 });
 
+describe('Issue #958: examples in @extend of a skill', () => {
+  const example = (text: string): string => `{ input: "${text}" output: "${text}" }`;
+
+  async function resolveExamples(base: string, extend: string): Promise<unknown> {
+    const fs = new VirtualFileSystem({
+      'project.prs': `@meta { id: "examples" syntax: "1.2.0" }
+@skills { expert: { description: "Base" ${base} } }
+${extend}`,
+    });
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+    expect(result.errors).toEqual([]);
+    const content = result.canonicalAst?.blocks.find(({ name }) => name === 'skills')?.content;
+    if (content?.type !== 'ObjectContent') throw new Error('expected ObjectContent');
+    return (content.properties['expert'] as Record<string, Value>)['examples'];
+  }
+
+  const base = `examples: { same: { description: "old" input: "a" output: "a" } kept: ${example('k')} }`;
+  const extension = `{ examples: { same: ${example('x')} added: ${example('n')} } }`;
+  const same = { input: 'x', output: 'x' };
+  const added = { input: 'n', output: 'n' };
+
+  it.each([
+    ['skills', `@extend skills { expert: ${extension} }`],
+    ['a skill', `@extend skills.expert ${extension}`],
+  ])('keeps the examples of both sides when it extends %s', async (_name, extend) => {
+    expect(await resolveExamples(base, extend)).toEqual({
+      same,
+      kept: { input: 'k', output: 'k' },
+      added,
+    });
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['a list', 'examples: ["one"]'],
+  ])('takes the named examples over %s', async (_name, other) => {
+    expect(await resolveExamples(other, `@extend skills.expert ${extension}`)).toEqual({
+      same,
+      added,
+    });
+  });
+
+  it('takes a list over named examples and appends a list to a list', async () => {
+    const extend = '@extend skills.expert { examples: ["two"] }';
+
+    expect(await resolveExamples(base, extend)).toEqual(['two']);
+    expect(await resolveExamples('examples: ["one"]', extend)).toEqual(['one', 'two']);
+  });
+});
+
 // ============================================================
 // Issue 4: Colliding formatter output paths silently overwrite.
 // ============================================================
