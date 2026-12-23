@@ -10,6 +10,8 @@ const SOME_DEFAULT = 'literal-default';
 const URL_USERINFO = /:\/\/([^/?#\s]*)@(?=[^/?#\s]*(?:\/([^/?#\s"'`]*))?)/g;
 /** A URL without a scheme: `user:password@host/` or `token@host/org/repo`. */
 const BARE_USERINFO = /(?:^|\s)([^\s/?#]*)@([^\s/?#@]+)\/(\S*)/g;
+/** `user:${VAR:-password}@`, where YAML or the URL rules can hide the default, as in `#secret`. */
+const DEFAULT_PASSWORD = /:\/\/[^/?#\s:@]*:\$\{[A-Za-z_]\w*:-[^}/\s]+\}@/;
 const TOKEN_KEY = /(?<![\w-])token["']?\s*:/;
 const COMMENT = /(?:^|\s)#(.*)$/gm;
 const COMMENTED_TOKEN = /(?<![\w-])token["']?[ \t]*:[ \t]*["']?([^\s"',{}[\]<>|#]+)/g;
@@ -94,20 +96,38 @@ function isLiteralToken(token: unknown): boolean {
 }
 
 /**
- * Whether a parsed config value holds a literal under a `token` key or a credential
- * in a URL. Every key is walked, so a new config key is covered too.
+ * Whether a parsed config value holds a literal under a `token` key or, by
+ * default, a credential in a URL. Every key is walked, so a new config key is
+ * covered too.
  */
-export function holdsCredential(value: unknown, seen = new Set<object>()): boolean {
-  if (typeof value === 'string') return textHoldsUrlCredential(value);
+export function holdsCredential(
+  value: unknown,
+  isSecretText: (text: string) => boolean = textHoldsUrlCredential,
+  seen = new Set<object>()
+): boolean {
+  if (typeof value === 'string') return isSecretText(value);
   // A YAML alias can make a value hold itself.
   if (typeof value !== 'object' || value === null || seen.has(value)) return false;
   seen.add(value);
   return Object.entries(value).some(
     ([key, entry]) =>
       (key === 'token' && isLiteralToken(entry)) ||
-      textHoldsUrlCredential(key) ||
-      holdsCredential(entry, seen)
+      isSecretText(key) ||
+      holdsCredential(entry, isSecretText, seen)
   );
+}
+
+// YAML can read a default as a comment, a tag or null, so the text is parsed once more with a
+// word in place of each default. The word changes URLs and keys, so only tokens count here.
+function defaultHoldsToken(text: string): boolean {
+  if (!text.includes(':-')) return false;
+  try {
+    const options = { logLevel: 'error', uniqueKeys: false } as const;
+    const value: unknown = parseYaml(expandPlaceholders(text, SOME_DEFAULT), options);
+    return holdsCredential(value, () => false);
+  } catch {
+    return false;
+  }
 }
 
 // The value ends the comment or an item of a flow map, so that "Token: see the docs" does not count.
@@ -127,6 +147,7 @@ function commentHoldsToken(comment: string): boolean {
 
 function commentHoldsCredential(comment: string): boolean {
   return (
+    commentHoldsToken(expandPlaceholders(comment)) ||
     commentHoldsToken(expandPlaceholders(comment, SOME_DEFAULT)) ||
     textHoldsUrlCredential(comment.replaceAll(/["'`]/g, ' '))
   );
@@ -139,12 +160,10 @@ function commentHoldsCredential(comment: string): boolean {
 export function configTextHoldsCredential(text: string): boolean {
   const comments = Array.from(text.matchAll(COMMENT), ([, comment = '']) => comment);
   if (comments.some(commentHoldsCredential)) return true;
+  if (DEFAULT_PASSWORD.test(text)) return true;
   try {
-    // YAML can read a default as a comment, a tag or null, so it is parsed with a word in its
-    // place too. The parse with the default itself finds a URL or a map which it holds.
-    return [SOME_DEFAULT, undefined].some((fallback) =>
-      holdsCredential(parseYaml(expandPlaceholders(text, fallback), { logLevel: 'error' }))
-    );
+    const value: unknown = parseYaml(expandPlaceholders(text), { logLevel: 'error' });
+    return holdsCredential(value) || defaultHoldsToken(text);
   } catch {
     return TOKEN_KEY.test(text) || textHoldsUrlCredential(text.replaceAll(/["']/g, ' '));
   }

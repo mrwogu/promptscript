@@ -49,6 +49,9 @@ describe('configTextHoldsCredential', () => {
       'a map as a default :: registry: { auth: ${AUTH:-{ token: dummy }} }',
       'a binary token :: token: !!binary ZHVtbXk=',
       'a list of tokens :: token: [dummy]',
+      'a commented map as a default :: # auth: ${AUTH:-{ token: dummy }}',
+      'a password default with a number sign :: url: https://u:${P:-#d}@h.example/r',
+      'a token default beside a duplicate key :: x: { ${A:-a}: 1, ${B:-a2}: 2 }\ntoken: ${T:-#d}',
     ])
   )('finds %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(true);
@@ -82,6 +85,12 @@ describe('configTextHoldsCredential', () => {
       'an empty default :: token: ${TOKEN:-}',
       'an Azure DevOps URL with an empty password :: a: https://org:@dev.azure.com/org/p',
       'a list of variables under a token key :: token: ["${A}", "${B}"]',
+      'a scheme as a default :: url: "${PROTO:-ssh}://git@h.example/o/r"',
+      'a git user as a default :: url: "${GIT_USER:-git}@h.example/o/r"',
+      'an Azure path as a default :: url: "https://acme@dev.azure.com/${ORG:-acme}/p/_git/r"',
+      'an Azure user as a default :: url: "https://${ORG:-acme}@dev.azure.com/acme/p/_git/r"',
+      'keys as defaults beside a token variable :: x: { ${A:-a}: 1, ${B:-b}: 2 }\ntoken: ${T}',
+      'a default which closes a quote :: a: "x${A:-"}',
     ])
   )('accepts %s', (_name, text) => {
     expect(configTextHoldsCredential(text)).toBe(false);
@@ -103,6 +112,7 @@ describe('configTextHoldsCredential on hostile input', () => {
     ['a long host after a userinfo', `https://u@${fill('a')}`],
     ['open placeholders', fill('${A:-')],
     ['many defaults', fill('${A:-b} ')],
+    ['open password defaults', fill('://a:${a:-')],
     ['a long placeholder name', `\${${fill('a')}`],
     ['many at signs', fill('a@')],
     ['a long bare host', `a@${fill('a')}`],
