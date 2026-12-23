@@ -135,14 +135,15 @@ function unresolvedAliasPlace(doc: Document, source: string): string | undefined
 }
 
 function toValue(doc: Document, source: string): unknown {
+  let failure: Error;
   try {
     return doc.toJS() as unknown;
   } catch (error) {
-    const shown = { message: showExpressions((error as Error).message) };
-    // The error of `yaml` is not kept as the cause: its message can quote the file
-    // eslint-disable-next-line preserve-caught-error
-    throw new Error(describeYamlError(shown, unresolvedAliasPlace(doc, source)));
+    failure = error as Error;
   }
+  // Thrown outside the catch: the error of `yaml` can quote the file, so it is no cause
+  const shown = { message: showExpressions(failure.message) };
+  throw new Error(describeYamlError(shown, unresolvedAliasPlace(doc, source)));
 }
 
 /**

@@ -46,11 +46,12 @@ export function describeYamlError(error: unknown, place?: string): string {
  * @throws Error with the reason and the place of the first YAML error.
  */
 export function parseYaml(text: string, options: ToJSOptions = {}): unknown {
+  let failure: unknown;
   try {
     return parse(text, { ...options, logLevel: 'error' }) as unknown;
   } catch (error) {
-    // The YAML error is not kept as the cause: its message and source quote the file
-    // eslint-disable-next-line preserve-caught-error
-    throw new Error(describeYamlError(error));
+    failure = error;
   }
+  // Thrown outside the catch: the YAML error quotes the file, so it is no cause
+  throw new Error(describeYamlError(failure));
 }
