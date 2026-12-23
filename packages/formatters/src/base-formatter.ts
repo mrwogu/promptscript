@@ -15,6 +15,7 @@ import {
   toNativeAgentName,
   toLegacyProgram,
   valueNodeToValue,
+  trimText,
 } from '@promptscript/core';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
@@ -104,9 +105,9 @@ export abstract class BaseFormatter implements Formatter {
   protected extractText(content: BlockContent): string {
     switch (content.type) {
       case 'TextContent':
-        return content.value.trim();
+        return trimText(content.value);
       case 'MixedContent':
-        return content.text?.value.trim() ?? '';
+        return trimText(content.text?.value ?? '');
       default:
         return '';
     }
@@ -237,7 +238,7 @@ export abstract class BaseFormatter implements Formatter {
     }
     if (typeof value === 'object' && 'type' in value) {
       if (value.type === 'TextContent' && typeof value.value === 'string') {
-        return value.value.trim();
+        return trimText(value.value);
       }
     }
     return '';
@@ -875,7 +876,7 @@ export abstract class BaseFormatter implements Formatter {
       }, Infinity);
 
     if (minIndent === 0 || minIndent === Infinity) {
-      return text.trim();
+      return trimText(text);
     }
 
     const firstLine = lines[0] ?? '';

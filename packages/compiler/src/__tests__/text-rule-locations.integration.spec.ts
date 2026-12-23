@@ -37,6 +37,12 @@ describe('text rule locations through the parser and resolver', () => {
       ['on the line after the quotes', ['  """', `  ${PHRASE}`, '  """'], 4, 3],
       ['on the line of the quotes', [`  """${PHRASE}"""`], 3, 6],
       ['after blank lines', ['  """', '', '', `  ${PHRASE}`, '  """'], 6, 3],
+      [
+        'on a first line with an extra indent',
+        ['  """', `      ${PHRASE}`, '', '  End', '  """'],
+        4,
+        7,
+      ],
       ['on the third line', ['  """', 'First', 'Second', PHRASE, '  """'], 6, 1],
       ['after a promoted heading', ['  """', '## Title', '', PHRASE, '  """'], 6, 1],
     ])('should point at a hit %s', async (_name, block, line, column) => {

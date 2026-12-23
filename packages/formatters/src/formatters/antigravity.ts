@@ -1,4 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
+import { trimText } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -614,7 +615,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        content = this.extractText(context.content).trim();
+        content = this.extractText(context.content);
       }
     }
 
@@ -781,7 +782,7 @@ ${this.stripAllIndent(content)}`;
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = trimText(archMatch ? text.replace(archMatch, '') : text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);

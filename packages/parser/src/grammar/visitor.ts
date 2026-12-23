@@ -31,6 +31,7 @@ import type {
   ValueNode,
 } from '@promptscript/core';
 import { longFenceLength } from '../lexer/text-block.js';
+import { readTextBlockValue } from './text-block-value.js';
 import {
   createBlockBody,
   createCanonicalBlock,
@@ -1319,13 +1320,13 @@ class PromptScriptVisitor extends BaseVisitor {
     return nested ? this.loc(firstToken(nested)) : fallbackLoc;
   }
 
-  /** Location of the first text character after the opening quotes, or of the quotes when empty. */
+  /** Location of the first character of the text, or of the quotes when it is empty. */
   private textBlockLoc(token: IToken): SourceLocation {
     const loc = this.loc(token);
     const quotes = longFenceLength(token.image) ?? 3;
     const body = token.image.slice(quotes, -quotes);
     if (body.trim() === '') return loc;
-    const before = token.image.slice(0, quotes + body.length - body.trimStart().length);
+    const before = token.image.slice(0, quotes + readTextBlockValue(body).offset);
     const breaks = before.split('\n');
     const last = breaks.at(-1)!;
     return {
@@ -1345,39 +1346,11 @@ class PromptScriptVisitor extends BaseVisitor {
       });
     }
     const quotes = fence ?? 3;
-    let value = this.normalizeTextBlockIndent(token.image.slice(quotes, -quotes));
+    let { value } = readTextBlockValue(token.image.slice(quotes, -quotes));
     if (this.interpolateEnv) {
       value = this.interpolateEnvVars(value);
     }
     return value;
-  }
-
-  /**
-   * Strip the common leading whitespace shared by the non-empty lines of a
-   * text block, then trim. A plain trim() would leave the first line at
-   * column 0 while every following line keeps its source indentation, so
-   * markdown consumers read the block body indent as list nesting. Stripping
-   * the common indent keeps relative (nested) indentation intact.
-   */
-  private normalizeTextBlockIndent(raw: string): string {
-    let minIndent = Infinity;
-    for (const line of raw.split('\n')) {
-      if (line.trim().length === 0) continue;
-      const match = /^([ \t]*)/.exec(line);
-      const indent = match?.[1]?.length ?? 0;
-      if (indent < minIndent) {
-        minIndent = indent;
-        if (minIndent === 0) break;
-      }
-    }
-    if (minIndent === Infinity || minIndent === 0) {
-      return raw.trim();
-    }
-    return raw
-      .split('\n')
-      .map((line) => line.slice(minIndent))
-      .join('\n')
-      .trim();
   }
 
   /**

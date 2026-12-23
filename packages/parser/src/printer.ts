@@ -116,7 +116,7 @@ function textFence(text: string): string {
   return '"'.repeat(length);
 }
 
-/** Text block; the parser strips the common indent and trims, so any indent is safe. */
+/** Text block; the parser strips the common indent and the blank edges, so any indent is safe. */
 function printText(text: string, closeIndent: string): string {
   // Only exactly empty lines stay empty; whitespace-only lines are content and must survive.
   const body = text

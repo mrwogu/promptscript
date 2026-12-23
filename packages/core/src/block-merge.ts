@@ -9,7 +9,7 @@ import type {
   TextContent,
   Value,
 } from './types/index.js';
-import { deepClone, isPlainObject } from './utils/index.js';
+import { deepClone, isPlainObject, trimText } from './utils/index.js';
 import {
   blockBodyToContent,
   blockContentToBody,
@@ -46,8 +46,8 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy = {
 };
 
 function mergeTextContent(base: TextContent, incoming: TextContent): TextContent {
-  const baseValue = base.value.trim();
-  const incomingValue = incoming.value.trim();
+  const baseValue = trimText(base.value);
+  const incomingValue = trimText(incoming.value);
 
   if (baseValue === incomingValue || incomingValue.includes(baseValue)) {
     return { ...deepClone(incoming), value: incomingValue };
@@ -59,6 +59,10 @@ function mergeTextContent(base: TextContent, incoming: TextContent): TextContent
     ...deepClone(incoming),
     value: `${baseValue}\n\n${incomingValue}`,
   };
+}
+
+function trimmedText(text: TextContent | undefined): string | undefined {
+  return text && trimText(text.value);
 }
 
 function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {
@@ -405,9 +409,9 @@ function mergeCanonicalBodies(
       ? (content.inlineUses ?? [])
       : [];
   const text = contentText(content);
-  const mergedTextValue = text?.value.trim();
-  const baseTextValue = contentText(baseContent)?.value.trim();
-  const incomingTextValue = contentText(incomingContent)?.value.trim();
+  const mergedTextValue = trimmedText(text);
+  const baseTextValue = trimmedText(contentText(baseContent));
+  const incomingTextValue = trimmedText(contentText(incomingContent));
   const selectedTextLayer =
     mergedTextValue !== undefined && mergedTextValue === incomingTextValue
       ? 'incoming'

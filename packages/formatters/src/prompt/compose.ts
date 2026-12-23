@@ -7,6 +7,7 @@ import {
   type PromptDefinition,
   type TextContent,
   type Value,
+  trimText,
 } from '@promptscript/core';
 
 /*
@@ -53,7 +54,7 @@ function trimTrailingBlanks(line: string): string {
 }
 
 function trimLines(text: string): string {
-  return text.split('\n').map(trimTrailingBlanks).join('\n').trim();
+  return trimText(text.split('\n').map(trimTrailingBlanks).join('\n'));
 }
 
 /** Join the non-empty lines of a text with one space each. */
@@ -74,7 +75,7 @@ function dedent(text: string): string {
     .map((line) => line.length - line.trimStart().length);
   // Infinity when every continuation line is blank
   const margin = Math.min(...indents);
-  if (margin === 0 || margin === Infinity) return text.trim();
+  if (margin === 0 || margin === Infinity) return trimText(text);
   return [
     ...lines.slice(0, 1).map((line) => line.trim()),
     ...lines.slice(1).map((line) => line.slice(margin)),

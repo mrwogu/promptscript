@@ -4772,6 +4772,9 @@ export function toLegacyProgram(program: CanonicalProgram, options?: LegacyProje
 // @internal
 export function toNativeAgentName(name: string): string;
 
+// @internal
+export function trimText(text: string): string;
+
 // @public
 export interface TypeExpression extends BaseNode {
     constraints?: {

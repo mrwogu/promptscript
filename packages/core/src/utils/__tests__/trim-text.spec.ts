@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { trimText } from '../trim-text.js';
+
+describe('trimText', () => {
+  it.each([
+    ['code before text', '    a\n    b\n\nc', '    a\n    b\n\nc'],
+    ['blank lines before the code', '\n  \n    a\n\nc\n  ', '    a\n\nc'],
+    ['tabs', '\ta\nb', '\ta\nb'],
+    ['CRLF endings', '\r\n    a\r\n\r\nb\r\n', '    a\r\n\r\nb'],
+  ])('keeps the indent of the first line for %s', (_name, text, expected) => {
+    expect(trimText(text)).toBe(expected);
+  });
+
+  it.each([
+    ['one line', '  a  ', 'a'],
+    ['one line with blank lines', '\n  a\n  \n', 'a'],
+    ['an indent that all lines have', '  a\n  b', 'a\n  b'],
+    ['a deeper second line', 'a\n  b\n', 'a\n  b'],
+    ['empty text', '', ''],
+    ['blank text', ' \n\t\n', ''],
+    ['a blank line at the start', '\na\nb', 'a\nb'],
+  ])('trims %s', (_name, text, expected) => {
+    expect(trimText(text)).toBe(expected);
+  });
+});

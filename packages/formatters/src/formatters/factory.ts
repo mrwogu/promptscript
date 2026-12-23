@@ -1,4 +1,5 @@
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
+import { trimText } from '@promptscript/core';
 import { posix } from 'node:path';
 import { isMap, isNode, isScalar, parseDocument } from 'yaml';
 import type { ConventionRenderer } from '../convention-renderer.js';
@@ -244,7 +245,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   private normalizeFreeformStandardsText(text: string): string {
     const dedentedText = this.dedent(text);
     const shiftedText = this.shiftHeadingsToMinLevel(dedentedText, 3);
-    return this.normalizeMarkdownForPrettier(shiftedText).trim();
+    return trimText(this.normalizeMarkdownForPrettier(shiftedText));
   }
 
   /**
@@ -255,7 +256,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   private normalizeFreeformStandardsTextForSplit(text: string): string {
     const dedentedText = this.dedent(text);
     const shiftedText = this.shiftHeadingsToMinLevel(dedentedText, 2);
-    return this.normalizeMarkdownForPrettier(shiftedText).trim();
+    return trimText(this.normalizeMarkdownForPrettier(shiftedText));
   }
 
   override format(input: Program, options?: FormatOptions): FormatterOutput {

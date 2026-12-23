@@ -448,7 +448,8 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented to remove source indentation.
+Multiline strings are automatically dedented: the indentation that all lines share is removed. A line
+that is deeper keeps the rest, also the first one, so four more spaces make an indented code block.
 :::
 
 ### @context

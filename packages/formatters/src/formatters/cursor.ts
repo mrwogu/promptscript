@@ -1,4 +1,5 @@
 import type { Block, Program, Value } from '@promptscript/core';
+import { trimText } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -674,7 +675,7 @@ export class CursorFormatter extends BaseFormatter {
         if (!this.isSafeName(fileName)) continue;
         commands.push({
           path: `.cursor/commands/${fileName}.md`,
-          content: content.trim(),
+          content: trimText(content),
         });
       }
     }
@@ -754,7 +755,7 @@ ${fullText}`;
       const context = this.findBlock(ast, 'context');
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        const text = this.dedent(this.extractText(context.content).trim());
+        const text = this.dedent(this.extractText(context.content));
         if (text) {
           return projectTitle ? `${resolveSectionTitle(ast, 'project')}:\n${text}` : text;
         }
@@ -821,7 +822,7 @@ ${fullText}`;
     if (context) {
       const projectText = this.getProp(context.content, 'project');
       if (projectText && typeof projectText === 'string') {
-        return { text: projectText.trim(), org };
+        return { text: trimText(projectText), org };
       }
     }
 
@@ -904,7 +905,7 @@ ${fullText}`;
     if (arch) {
       const text = typeof arch === 'string' ? arch : this.valueToString(arch);
       if (text.trim()) {
-        return `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:\n${text.trim()}`;
+        return `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:\n${trimText(text)}`;
       }
     }
 
@@ -919,7 +920,7 @@ ${fullText}`;
     const content = archMatch.replace('## Architecture', '');
     const normalizedContent = this.normalizeMarkdownForPrettier(content);
     const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
-    return `## ${title}\n\n${normalizedContent.trim()}`;
+    return `## ${title}\n\n${trimText(normalizedContent)}`;
   }
 
   private contextSection(ast: Program): string | null {
@@ -940,11 +941,11 @@ ${fullText}`;
     if (!this.contextTextConsumedByProject(ast)) {
       const text = this.extractText(context.content);
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = trimText(archMatch ? text.replace(archMatch, '') : text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = downgradedText.trim();
+        body = trimText(downgradedText);
       }
     }
 
