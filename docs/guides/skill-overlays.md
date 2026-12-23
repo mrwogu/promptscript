@@ -130,7 +130,7 @@ An `@extend` with a path to the list does the same, also with [negation](#refere
 
 Below a property, such as `@extend base.skills.architecture-review.metadata { ... }` or
 `@extend base.skills.architecture-review.inputs.log { ... }`, the names have no strategy of their own.
-Lists and text blocks append, whatever their name, and other values are replaced.
+Lists and text blocks append, whatever their name, objects merge, and other values are replaced.
 
 ### Shallow Merge Example
 

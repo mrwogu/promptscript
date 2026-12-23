@@ -1047,6 +1047,18 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     expect(byPath).toEqual(byName);
   });
 
+  it('should keep contract fields called constructor and prototype', async () => {
+    const added = '{ constructor: { description: "c" } prototype: { description: "p" } }';
+    const names = ['log', 'constructor', 'prototype', 'b'];
+
+    for (const extend of [`skills.s.inputs ${added}`, `skills.s { inputs: ${added} }`]) {
+      const next = '@extend skills.s.inputs { b: { description: "b" } }';
+      const { inputs } = await skill(`@extend ${extend}\n${next}`);
+      expect(Object.keys(inputs as Record<string, Value>)).toEqual(names);
+      expect(inputs).toMatchObject({ constructor: { description: 'c' }, b: { description: 'b' } });
+    }
+  });
+
   it('should not write the data of the resolver by path', async () => {
     const extended = await skill('@extend skills.s.__layerTrace { a: "b" }');
 

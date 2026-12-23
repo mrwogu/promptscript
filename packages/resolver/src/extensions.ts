@@ -13,6 +13,7 @@ import type {
 } from '@promptscript/core';
 import {
   deepMerge,
+  mergeNamedFields,
   deepClone,
   isTextContent,
   isFixedNodeField,
@@ -955,7 +956,7 @@ function mergeSkillMap(
   existing: ObjectContentNode | Record<string, Value>,
   ext: ObjectContent
 ): Value {
-  return deepMerge(propertyBag(existing), deepClone(ext.properties), { childLoc: ext.loc });
+  return mergeNamedFields(propertyBag(existing), deepClone(ext.properties), ext.loc);
 }
 
 /** A copy of the fields, regardless of the input shape. */

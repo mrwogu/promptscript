@@ -200,6 +200,33 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     }
   );
 
+  it.each(['constructor', 'prototype'])('keeps a contract field called %s', async (name) => {
+    const field = `{ ${name}: { description: "c" } }`;
+    const both = {
+      log: { description: 'Log', options: ['a'] },
+      [name]: { description: 'c' },
+      b: { description: 'b' },
+    };
+
+    const byPath = await skill(
+      `@extend skills.s.inputs ${field}\n@extend skills.s.inputs { b: { description: "b" } }`
+    );
+    const byName = await skill(
+      `@extend skills.s { inputs: ${field} }\n@extend skills.s.inputs { b: { description: "b" } }`
+    );
+
+    expect(byPath['inputs']).toEqual(both);
+    expect(byName).toMatchObject({ inputs: both });
+  });
+
+  it('refuses a contract field called __proto__', async () => {
+    const extend = '@extend skills.s.inputs { __proto__: { description: "p" } }';
+
+    const { errors } = await run(`@inherit ./base\n${extend}`);
+
+    expect(errors.join()).toContain('"__proto__" is reserved');
+  });
+
   it('does not read a contract field called sealed as the seal of a skill', async () => {
     const { inputs } = await skill(
       `@extend skills.s.inputs { sealed: ["content"] }

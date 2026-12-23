@@ -3087,6 +3087,9 @@ export function mergeBlockCollections(base: readonly Block[], incoming: readonly
 export function mergeBlockContent(base: BlockContent, incoming: BlockContent, policy: BlockMergePolicy): BlockContent;
 
 // @internal
+export function mergeNamedFields<T extends Record<string, unknown>>(parent: T, child: Partial<T>, childLoc: SourceLocation): T;
+
+// @internal
 export interface MergeOptions {
     arrayStrategy: 'replace' | 'concat' | 'unique';
     childLoc?: SourceLocation;

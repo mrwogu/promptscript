@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   deepMerge,
+  mergeNamedFields,
   isTextContent,
   isPlainObject,
   deepClone,
@@ -162,6 +163,26 @@ describe('deepMerge reserved keys', () => {
     expect(() => deepMerge(parent, child)).toThrow(
       'The key "prototype" under "block" is reserved, so it cannot be merged. Rename or remove it.'
     );
+  });
+
+  it('merges fields of an author called "constructor" and "prototype"', () => {
+    const loc = { file: 'x.prs', line: 1, column: 1 };
+    const parent = { constructor: { a: 1 } } as Record<string, unknown>;
+    const child = { constructor: { b: 2 }, prototype: { c: 3 } } as Record<string, unknown>;
+
+    const merged = mergeNamedFields(parent, child, loc);
+
+    expect(Object.entries(merged)).toEqual([
+      ['constructor', { a: 1, b: 2 }],
+      ['prototype', { c: 3 }],
+    ]);
+    expect(Object.getPrototypeOf(merged)).toBe(Object.prototype);
+    expect(() => mergeNamedFields({}, parsed('{"__proto__":{"a":1}}'), loc)).toThrow(
+      'The key "__proto__" at the top level is reserved'
+    );
+    expect(() =>
+      mergeNamedFields(parsed('{"a":{"b":1}}'), { a: { constructor: {} } }, loc)
+    ).toThrow('The key "constructor" under "a" is reserved');
   });
 
   it('reads only own properties of the parent', () => {

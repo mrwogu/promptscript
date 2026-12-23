@@ -15,6 +15,7 @@ import {
   ResolveError,
   CircularDependencyError,
   deepMerge,
+  mergeNamedFields,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -1798,7 +1799,7 @@ export class BrowserResolver {
    * the skill. Mirrors `mergeSkillMap` in `@promptscript/resolver`.
    */
   private mergeSkillMap(existing: Record<string, Value>, ext: ObjectContent): Value {
-    return deepMerge(existing, deepClone(ext.properties), { childLoc: ext.loc });
+    return mergeNamedFields(existing, deepClone(ext.properties), ext.loc);
   }
 
   /** Merge one value with the strategy of its name. */
