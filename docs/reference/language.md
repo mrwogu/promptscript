@@ -1845,7 +1845,7 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | Strategy          | Properties                                                                                                                    |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
-| **Append**        | `references`, `requires`                                                                                                      |
+| **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
 ### Reference Negation

@@ -26,6 +26,7 @@ import {
   isTextContent,
   isFixedNodeField,
   appendText,
+  isSourceLocation,
   repositionNode,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
@@ -276,7 +277,7 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated). */
+/** Properties where array elements are appended (deduplicated), and examples by name. */
 const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
 
 /** Properties where objects are shallow-merged (extension wins per key). */
@@ -339,6 +340,16 @@ function isPlainSkillObject(v: unknown): v is Record<string, Value> {
     !Array.isArray(v) &&
     (v as Record<string, unknown>)['type'] !== 'TextContent'
   );
+}
+
+/**
+ * The fields of an object, undefined for a list, a text or any other parsed node.
+ * Mirrors `objectFields` in `@promptscript/resolver/extensions`.
+ */
+function objectFields(value: Value | undefined): Record<string, Value> | undefined {
+  if (!isValueRecord(value)) return undefined;
+  const isNode = typeof value['type'] === 'string' && isSourceLocation(value['loc']);
+  return isNode ? undefined : value;
 }
 
 /**
@@ -1775,24 +1786,12 @@ export class BrowserResolver {
       }
 
       if (SKILL_APPEND_PROPERTIES.has(key)) {
-        // The validator rejects non-array values for references/examples/
-        // requires, so we trust the overlay is an array here.
-        const extElems = extractSkillElements(extVal) ?? [];
-        const baseElems = extractSkillElements(base[key]) ?? [];
-        base[key] = this.processSkillAppend(baseElems, extElems) as unknown as Value;
+        base[key] = this.mergeAppended(key, base[key], extVal);
         continue;
       }
 
       if (SKILL_MERGE_PROPERTIES.has(key)) {
-        // Shallow merge of object properties. The validator rejects non-object
-        // values for these keys, so the deepClone fallback only fires when
-        // overlay is the first to introduce the property.
-        const baseVal = base[key];
-        if (isPlainSkillObject(baseVal) && isPlainSkillObject(extVal)) {
-          base[key] = { ...baseVal, ...extVal };
-        } else {
-          base[key] = this.deepCloneValue(extVal as Value);
-        }
+        base[key] = this.mergeFields(base[key], extVal);
         continue;
       }
 
@@ -1810,6 +1809,34 @@ export class BrowserResolver {
     }
 
     return base as unknown as Value;
+  }
+
+  /**
+   * Put the fields of the overlay after the ones of the base. For an equal name
+   * the overlay replaces the whole field, in its place. The overlay wins when
+   * one side is not an object.
+   */
+  private mergeFields(base: Value | undefined, ext: Value): Value {
+    const overlay = this.deepCloneValue(ext);
+    const baseFields = objectFields(base);
+    const extFields = objectFields(overlay);
+    return baseFields && extFields ? { ...baseFields, ...extFields } : overlay;
+  }
+
+  /** Merge an append-strategy property: lists are joined, examples are merged by name. */
+  private mergeAppended(key: string, base: Value | undefined, ext: Value): Value {
+    return key === 'examples' && !Array.isArray(ext)
+      ? this.mergeFields(base, ext)
+      : this.appendList(base, ext);
+  }
+
+  /** Append the list of the overlay to the list of the base. */
+  private appendList(base: Value | undefined, ext: Value): string[] {
+    // The validator rejects non-array values for references and requires,
+    // so we trust the overlay is an array here.
+    const extElems = extractSkillElements(ext) ?? [];
+    const baseElems = extractSkillElements(base) ?? [];
+    return this.processSkillAppend(baseElems, extElems);
   }
 
   /**
