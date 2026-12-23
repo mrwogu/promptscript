@@ -1290,7 +1290,6 @@ function mergeValueNodeAtPath(
       ],
       loc: deepClone(node.loc),
     });
-    const baseNode = isMixedContentNode(base) ? base : wrapProperties(base);
     const incomingNode =
       incoming.type === 'ObjectValueNode'
         ? isMixedContentNode(incoming)
@@ -1308,7 +1307,8 @@ function mergeValueNodeAtPath(
             ],
             loc: deepClone(incoming.loc),
           };
-    return mergeValueNodeLocations(baseNode, incomingNode, value, 'incoming', incomingNode);
+    // The reconciled base has the form of mixed content already
+    return mergeValueNodeLocations(base, incomingNode, value, 'incoming', incomingNode);
   }
   if (!current || base.type !== 'ObjectValueNode' || typeof value !== 'object' || value === null) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);

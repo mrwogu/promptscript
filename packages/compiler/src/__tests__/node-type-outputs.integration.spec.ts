@@ -64,17 +64,17 @@ async function outputs(type: string): Promise<Record<string, string>> {
   const entry = join(root, 'project.prs');
   const compiled = await createProjectCompiler(root, [{ name: 'claude' }]).compile(entry);
   expect(compiled.errors).toEqual([]);
-  const { canonicalAst } = await new Resolver({
+  const { ast } = await new Resolver({
     registryPath: root,
     projectRoot: root,
     localPath: join(root, '.promptscript'),
   }).resolve(entry);
-  if (!canonicalAst) throw new Error('No program');
+  if (!ast) throw new Error('No program');
 
   const written: Record<string, string> = {};
   for (const name of FormatterRegistry.list()) {
     for (const version of ['simple', 'multifile', 'full']) {
-      const main = FormatterRegistry.get(name)?.format(canonicalAst, { version });
+      const main = FormatterRegistry.get(name)?.format(ast, { version });
       for (const output of main ? [main, ...(main.additionalFiles ?? [])] : []) {
         written[`${name} ${version} ${output.path}`] = output.content
           .replaceAll(type, 'TYPE')

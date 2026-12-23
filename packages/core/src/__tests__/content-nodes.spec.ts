@@ -56,15 +56,25 @@ describe.each([
 });
 
 describe('a map which gets a text at its path', () => {
-  it.each(['MixedContent', 'other'])('keeps the places of its fields: "%s"', (type) => {
-    const at = (file: string): SourceLocation => ({ file, line: 1, column: 1 });
+  const at = (file: string): SourceLocation => ({ file, line: 1, column: 1 });
+  const before = { type: 'TextContent', value: 'Old', loc: at('base.prs') };
+
+  it.each([
+    ['MixedContent', false],
+    ['other', false],
+    ['other', true],
+  ])('keeps the places of its fields: "%s", with a text before: %s', (type, hasText) => {
+    const properties = { type, a: '1' };
+    const map = hasText
+      ? { type: 'MixedContent', text: before, properties, loc: at('base.prs') }
+      : properties;
     const base: ObjectContent = {
       type: 'ObjectContent',
-      properties: { map: { type, a: '1' } },
+      properties: { map: map as unknown as Value },
       loc: at('base.prs'),
     };
     const text: TextContent = { type: 'TextContent', value: 'Text', loc: at('project.prs') };
-    const mixed = { type: 'MixedContent', text, properties: { type, a: '1' }, loc: text.loc };
+    const mixed = { type: 'MixedContent', text, properties, loc: text.loc };
     const merged: ObjectContent = { ...base, properties: { map: mixed as unknown as Value } };
 
     const body = reconcileBlockBodyAtPath(
@@ -78,9 +88,9 @@ describe('a map which gets a text at its path', () => {
 
     const entry = body.entries.find((candidate) => candidate.type === 'FieldEntry');
     expect(entry && valueNodeToValue(entry.value)).toEqual(mixed);
-    const map = entry?.value as ObjectValueNode;
+    const node = entry?.value as ObjectValueNode;
     const places = Object.fromEntries(
-      map.fields.map((field) => [field.name, field.value.loc.file])
+      node.fields.map((field) => [field.name, field.value.loc.file])
     );
     expect(places).toMatchObject({ properties: 'base.prs', text: 'project.prs' });
   });
@@ -113,6 +123,13 @@ describe('values which look like a node', () => {
     const args = [{ type: 'ParamArgument' as const, name: 'team', value, loc }];
 
     expect(() => bindParams(args, [definition], 'x.prs')).toThrow('object');
+
+    const text = { type: 'TextContent' as const, value: 'Docs', loc };
+    const number = { ...definition, paramType: { kind: 'number' as const } };
+    const textArgs = [{ ...args[0]!, value: text }];
+    expect(() => bindParams(textArgs, [number], 'x.prs')).toThrow('string');
+    expect(bindParams(textArgs, [definition], 'x.prs').get('team')).toEqual(text);
+
     expect(
       interpolateText('{{team}}', { params: new Map([['team', value]]), sourceFile: 'x' })
     ).toBe('{"type":"TextContent"}');
