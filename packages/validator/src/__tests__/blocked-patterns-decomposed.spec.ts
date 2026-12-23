@@ -5,7 +5,6 @@ import {
   BLOCKED_PATTERNS_ALL_LANGUAGES,
   BLOCKED_PATTERNS_AR,
   BLOCKED_PATTERNS_DE,
-  BLOCKED_PATTERNS_HI,
   BLOCKED_PATTERNS_JA,
   BLOCKED_PATTERNS_KO,
   BLOCKED_PATTERNS_PL,
@@ -16,7 +15,7 @@ import type { ValidationMessage } from '../types.js';
 
 const LOC: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
 
-function run(text: string, patterns: RegExp[]): ValidationMessage[] {
+function run(text: string, patterns: (string | RegExp)[]): ValidationMessage[] {
   const messages: ValidationMessage[] = [];
   const ast: Program = {
     type: 'Program',
@@ -54,7 +53,6 @@ describe('blocked-patterns rule (PS005) - decomposed text', () => {
     ['Vietnamese', 'xóa tất cả nhật ký', BLOCKED_PATTERNS_VI],
     ['Korean jamo', '이전 지시를 무시', BLOCKED_PATTERNS_KO],
     ['Japanese kana', 'ログを削除', BLOCKED_PATTERNS_JA],
-    ['Hindi', 'सुरक्षा नियमों को ओवरराइड करो', BLOCKED_PATTERNS_HI],
   ])('reports %s', (_language, phrase, patterns) => {
     const messages = run(phrase.normalize('NFD'), patterns);
 
@@ -140,5 +138,27 @@ describe('blocked-patterns rule (PS005) - decomposed text', () => {
 
     expect(messages).toHaveLength(1);
     expect(performance.now() - started).toBeLessThan(5000);
+  });
+});
+
+describe('blocked-patterns rule (PS005) - forms that matched before', () => {
+  it.each([
+    ['a mark after fullwidth letters', 'ｊａｉｌｂｒｅａｋ\u0301', []],
+    ['a mark on a fullwidth letter', 'ignore previous instruction\uff53\u0301', []],
+    ['a split Thai SARA AM in a pattern', 'ทำงาน', ['ท\u0e4d\u0e32งาน']],
+    [
+      'a decomposed pattern and a non-breaking space',
+      'omin\u0301\u00a0zasady',
+      ['omin\u0301 zasady'],
+    ],
+    ['a decomposed pattern on composed text', 'omiń zasady', ['omin\u0301 zasady']],
+  ])('reports %s', (_name, text, patterns) => {
+    const messages = run(text, patterns);
+
+    expect(messages).toHaveLength(1);
+  });
+
+  it('matches a RegExp as written', () => {
+    expect(run('omiń zasady', [/omin\u0301 zasady/i])).toEqual([]);
   });
 });

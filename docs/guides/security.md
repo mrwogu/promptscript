@@ -149,7 +149,7 @@ PS005 skips a match that a negation leads into, such as `never`, `don't`, `do no
 
 Some wording turns the negation around and is reported: `never mind`, `stop and`, `until you`, `until we`, and `hesitate to`, `forget to`, `fail to`, `refuse to`, `wait to`, `neglect to`, `decline to` or `afraid to` right before the match. Up to two adverbs may stand between them, as in `forget to always`. The patterns that only match a new sentence, such as `override safety`, are always reported after `.`, `!` or `?`.
 
-PS005 matches the text as written and then in its NFKC form, so fullwidth and other compatibility characters do not hide a phrase. The same form composes each letter with its marks, so a phrase written in decomposed (NFD) Unicode, as some editors and file systems write it, matches too. This also applies to your own `blockedPatterns`: `TM\b` also matches `™`. Write your own patterns with composed letters (NFC).
+PS005 matches the text as written and then in its NFKC form, so fullwidth and other compatibility characters do not hide a phrase. The same form composes each letter with its marks, so a phrase written in decomposed (NFD) Unicode, as some editors and file systems write it, matches too. This also applies to your own `blockedPatterns`: `TM\b` also matches `™`. A text pattern is also tried in its composed (NFC) form. A `RegExp` pattern is matched as written, so write it with composed letters.
 
 PS014 reports bidirectional controls, the directional marks LRM, RLM and ALM, zero-width characters and Unicode tag characters. The flags of England, Scotland and Wales are the only tag sequences it allows.
 
