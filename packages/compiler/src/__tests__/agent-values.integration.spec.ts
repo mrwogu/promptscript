@@ -58,3 +58,28 @@ describe('agent values written as a text block', () => {
     expect(errors.join()).toContain('tools must name its tools');
   });
 });
+
+describe('an empty tool list added by @extend', () => {
+  it('does not compile for claude', async () => {
+    const root = createTempProject({
+      '.promptscript/project.prs': `@meta { id: "a" syntax: "1.2.0" }
+@agents {
+  helper: {
+    description: "d"
+    content: "c"
+  }
+}
+@extend agents.helper {
+  targets: { claude: { tools: [] } }
+}
+`,
+    });
+    const compiler = createProjectCompiler(root, [{ name: 'claude' }]);
+
+    const result = await compiler.compile(`${root}/.promptscript/project.prs`);
+
+    expect(result.errors.map(({ message }) => message).join()).toContain(
+      'targets.claude.tools can not be empty'
+    );
+  });
+});

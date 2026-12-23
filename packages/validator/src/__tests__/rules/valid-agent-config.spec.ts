@@ -332,14 +332,49 @@ describe('PS033: values written as a text block or a parameter', () => {
 });
 
 describe('PS033: empty tool lists', () => {
-  it('accepts them, the formatters report the targets that can not write them', () => {
+  const messagesFor = (fields: Record<string, Value>): string[] =>
+    validate({ reviewer: fields }).map(({ message }) => message);
+
+  it('accepts a shared and a github list, and an empty deny list', () => {
     const fields: Record<string, Value> = {
       tools: [],
       disallowedTools: [],
-      targets: { claude: { tools: [] } },
+      targets: { github: { tools: [] }, claude: { disallowedTools: [] } },
     };
 
-    expect(validate({ reviewer: fields })).toEqual([]);
+    expect(messagesFor(fields)).toEqual([]);
+  });
+
+  it.each(['claude', 'grok', 'factory'])('rejects an empty list for %s', (target) => {
+    expect(messagesFor({ targets: { [target]: { tools: [] } } })).toEqual([
+      `Agent "reviewer": targets.${target}.tools can not be empty, ${target} would give the agent every tool`,
+    ]);
+  });
+});
+
+describe('PS033: reasoningEffort of an override', () => {
+  const messagesFor = (target: string, reasoningEffort: string): string[] =>
+    validate({ reviewer: { targets: { [target]: { reasoningEffort } } } }).map(
+      ({ message }) => message
+    );
+
+  it.each(['ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'])(
+    'accepts the codex level %s',
+    (level) => {
+      expect(messagesFor('codex', level)).toEqual([]);
+    }
+  );
+
+  it.each(['codex', 'factory'])('rejects an unknown level for %s', (target) => {
+    expect(messagesFor(target, 'huge')).toHaveLength(1);
+  });
+
+  it('keeps the factory levels', () => {
+    expect(messagesFor('factory', 'xhigh')).toHaveLength(1);
+  });
+
+  it('does not check a target that does not write the field', () => {
+    expect(messagesFor('claude', 'xhigh')).toEqual([]);
   });
 });
 

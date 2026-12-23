@@ -1169,7 +1169,9 @@ one tool.
 
 GitHub Copilot reads `tools: []` as no tools. Claude, grok and factory have no
 documented way to write it: the key is left out, the agent gets every tool, and
-the compile warns (PS4003).
+the compile warns (PS4003). The warning does not fail the build, so name the
+tools instead. `tools: []` in `targets.claude`, `targets.grok` or
+`targets.factory` is an error (PS033).
 
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /

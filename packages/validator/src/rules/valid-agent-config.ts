@@ -13,6 +13,21 @@ function isPlainObject(value: Value): value is Record<string, Value> {
 /** Valid reasoningEffort values (union of Factory and Codex accepted values). */
 const VALID_REASONING_EFFORT = new Set(['low', 'medium', 'high']);
 
+/** Levels of a `targets.codex` override, from the Codex agent contract. */
+const CODEX_REASONING_EFFORT = new Set([
+  'ultra',
+  'max',
+  'xhigh',
+  'high',
+  'medium',
+  'low',
+  'minimal',
+  'none',
+]);
+
+/** Targets that leave an empty `tools` list out and have no documented way to write it. */
+const NO_EMPTY_TOOLS = new Set(['claude', 'grok', 'factory']);
+
 /** Valid sandboxMode values (fixture-confirmed from Codex agent TOML). */
 const VALID_SANDBOX_MODE = new Set(['read-only', 'workspace-write', 'danger-full-access']);
 
@@ -34,7 +49,7 @@ function isListItem(item: Value): boolean {
 
 /**
  * Whether every item of a list, or a string, names a tool. An empty list is
- * accepted, the formatters report the targets that can not write it.
+ * accepted here, {@link checkScopedFields} rejects it in some target overrides.
  */
 function namesTools(value: Value): boolean {
   if (Array.isArray(value)) return value.every(isListItem);
@@ -42,13 +57,15 @@ function namesTools(value: Value): boolean {
   return names.length > 0 && names.every(isName);
 }
 
-/** The agent itself and its target overrides, each with a prefix for messages. */
-function agentScopes(agent: Record<string, Value>): Array<[string, Record<string, Value>]> {
-  const scopes: Array<[string, Record<string, Value>]> = [['', agent]];
+/** The agent itself, without a target, and its target overrides. */
+function agentScopes(
+  agent: Record<string, Value>
+): Array<[string | undefined, Record<string, Value>]> {
+  const scopes: Array<[string | undefined, Record<string, Value>]> = [[undefined, agent]];
   const overrides = agent['targets'];
   if (overrides === undefined || !isPlainObject(overrides)) return scopes;
   for (const [target, fields] of Object.entries(overrides)) {
-    if (isPlainObject(fields)) scopes.push([`targets.${target}.`, fields]);
+    if (isPlainObject(fields)) scopes.push([target, fields]);
   }
   return scopes;
 }
@@ -69,6 +86,12 @@ function checkChoice(
   }
 }
 
+/** The levels for a scope. Undefined when its target does not write the field. */
+function reasoningLevels(target: string | undefined): ReadonlySet<string> | undefined {
+  if (target === 'codex') return CODEX_REASONING_EFFORT;
+  return target === undefined || target === 'factory' ? VALID_REASONING_EFFORT : undefined;
+}
+
 /**
  * Check the fields that an override may also set. A tool list that names nothing
  * is left out by most targets, which leaves every tool open, so it is reported.
@@ -77,14 +100,15 @@ function checkScopedFields(
   agent: Record<string, Value>,
   report: (message: string, suggestion?: string) => void
 ): void {
-  for (const [prefix, fields] of agentScopes(agent)) {
-    checkChoice(
-      `${prefix}reasoningEffort`,
-      fields['reasoningEffort'],
-      VALID_REASONING_EFFORT,
-      report
-    );
-    checkChoice(`${prefix}sandboxMode`, fields['sandboxMode'], VALID_SANDBOX_MODE, report);
+  for (const [target, fields] of agentScopes(agent)) {
+    const prefix = target === undefined ? '' : `targets.${target}.`;
+    const levels = reasoningLevels(target);
+    if (levels) {
+      checkChoice(`${prefix}reasoningEffort`, fields['reasoningEffort'], levels, report);
+    }
+    if (target === undefined || target === 'codex') {
+      checkChoice(`${prefix}sandboxMode`, fields['sandboxMode'], VALID_SANDBOX_MODE, report);
+    }
     for (const field of TOOL_FIELDS) {
       const value = fields[field];
       if (value !== undefined && !namesTools(value)) {
@@ -93,6 +117,13 @@ function checkScopedFields(
           'Write a list such as ["Read", "Grep"], or leave the field out.'
         );
       }
+    }
+    const tools = fields['tools'];
+    if (target && NO_EMPTY_TOOLS.has(target) && Array.isArray(tools) && tools.length === 0) {
+      report(
+        `${prefix}tools can not be empty, ${target} would give the agent every tool`,
+        `Name the tools, or leave the agent out with excludeAgents for ${target}.`
+      );
     }
   }
 }

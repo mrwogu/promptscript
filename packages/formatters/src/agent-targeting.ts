@@ -69,18 +69,24 @@ export function mapAgentToolNames(tools: readonly string[], target: string): str
   return [...new Set(mapped)];
 }
 
+/** A list item written over several lines is one line when it names one tool. */
+function toolItem(item: Value): Value {
+  const name = textField(item);
+  if (name === undefined) return item;
+  if (!/[\r\n]/.test(name)) return name;
+  const tools = splitToolList(name);
+  return tools.length === 1 ? tools[0]! : name;
+}
+
 function mapToolValue(value: Value, target: string): Value {
   const map = toolMapFor(target);
-  if (!map) return value;
   if (Array.isArray(value)) {
-    const names = value.map((item) => {
-      const name = textField(item);
-      return name === undefined ? item : (map[name] ?? name);
-    });
-    return [...new Set(names)];
+    const items = value.map(toolItem);
+    if (!map) return items;
+    return [...new Set(items.map((item) => (typeof item === 'string' && map[item]) || item))];
   }
   const text = textField(value);
-  if (text === undefined) return value;
+  if (!map || text === undefined) return value;
   const tools = splitToolList(text);
   // A string stays as written unless a tool in it is renamed.
   return tools.some((tool) => map[tool]) ? mapAgentToolNames(tools, target) : value;

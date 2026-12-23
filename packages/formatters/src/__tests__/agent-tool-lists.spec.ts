@@ -294,3 +294,30 @@ describe('factory tools written as one line', () => {
     );
   });
 });
+
+describe('a list item over two lines inside parentheses', () => {
+  const pattern = 'Bash(a:*,\n b:*)';
+
+  it.each([...claude, ['factory', () => new FactoryFormatter()] as const])(
+    'is one line for %s',
+    (_, formatter) => {
+      for (const item of [pattern, block(pattern)]) {
+        const read = frontmatter(formatter(), { tools: [item] }) as { tools: string[] };
+
+        expect(read.tools).toEqual(['Bash(a:*, b:*)']);
+      }
+    }
+  );
+
+  it.each(claude)('is one line in the deny list of %s', (_, formatter) => {
+    expect(frontmatter(formatter(), { disallowedTools: [block(pattern)] })).toMatchObject({
+      disallowedTools: ['Bash(a:*, b:*)'],
+    });
+  });
+
+  it('is one line for github', () => {
+    expect(frontmatter(new GitHubFormatter(), { tools: [pattern] })).toMatchObject({
+      tools: ['bash(a:*, b:*)'],
+    });
+  });
+});
