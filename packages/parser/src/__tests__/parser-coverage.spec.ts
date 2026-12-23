@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { parse, parseOrThrow, parseFile, parseFileOrThrow } from '../parse.js';
+import { parse, parseCanonical, parseOrThrow, parseFile, parseFileOrThrow } from '../parse.js';
+import { printProgram } from '../printer.js';
 import { ParseError } from '@promptscript/core';
 import { visitor } from '../grammar/visitor.js';
 
@@ -230,6 +231,38 @@ describe('visitor coverage - edge cases', () => {
       if (context?.content.type === 'TextContent') {
         expect(context.content.value).toBe('- Parent\n  - Child');
       }
+    });
+
+    it.each([
+      ['strips the indent of the lines below', 'a\n    b\n      c\n    d', 'a\nb\n  c\nd'],
+      ['ignores blank lines', 'a\n\n  \n    b\n      c', 'a\n\n\nb\n  c'],
+      ['strips tabs', 'a\n\t\tb\n\t\t\tc', 'a\nb\n\tc'],
+      ['reads CRLF', 'a\r\n    b\r\n      c', 'a\r\nb\r\n  c'],
+      ['keeps lines at column 0', 'a\nb\n    c', 'a\nb\n    c'],
+      ['drops the spaces after the quotes', '  a\n    b', 'a\nb'],
+      ['keeps a single line', 'a', 'a'],
+    ])('should start on the line of the opening quotes: %s', (_name, text, expected) => {
+      // Arrange
+      const source = `@meta { id: "test" }\n@context {\n  """${text}\n  """\n}\n`;
+
+      // Act
+      const result = parse(source);
+
+      // Assert
+      expect(result.errors).toHaveLength(0);
+      expect(result.ast?.blocks[0]?.content).toMatchObject({ value: expected });
+    });
+
+    it('should print text from the line of the opening quotes without a change', () => {
+      const source = '@meta { id: "test" }\n@context {\n  """## Title\n    a\n      b\n  """\n}\n';
+      const first = parse(source);
+
+      const printed = printProgram(parseCanonical(source).ast!);
+      const second = parse(printed);
+
+      expect(second.ast?.blocks[0]?.content).toMatchObject({ value: '## Title\na\n  b' });
+      expect(first.ast?.blocks[0]?.content).toMatchObject({ value: '## Title\na\n  b' });
+      expect(printProgram(parseCanonical(printed).ast!)).toBe(printed);
     });
 
     it('should handle empty text block', () => {
