@@ -47,24 +47,20 @@ export async function collectRegistryReferences(
 
         const sources = skillReferenceSources(skillValue, block.loc.file, ref);
         const candidates = sources.map((source) => resolve(dirname(source), ref));
-        const referencePath = isAbsolute(ref)
-          ? resolve(ref)
-          : (candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]!);
+        // The first source whose file exists, else the best one
+        const found = Math.max(
+          0,
+          candidates.findIndex((path) => existsSync(path))
+        );
+        const referencePath = isAbsolute(ref) ? resolve(ref) : candidates[found]!;
         const root = sortedRoots.find((candidate) =>
           isInsideCachePath(referencePath, candidate.cachePath)
         );
         // As `prs compile` does: a registry file cannot name a file outside its repository
-        const source =
-          sources[
-            Math.max(
-              0,
-              candidates.findIndex((path) => existsSync(path))
-            )
-          ];
-        const sourceRoot =
-          source === undefined
-            ? undefined
-            : sortedRoots.find((candidate) => isInsideCachePath(source, candidate.cachePath));
+        const source = sources[found]!;
+        const sourceRoot = sortedRoots.find((candidate) =>
+          isInsideCachePath(source, candidate.cachePath)
+        );
         if (sourceRoot && !isInsideCachePath(referencePath, sourceRoot.cachePath)) {
           throw new Error(`Reference path escapes its repository: ${ref}`);
         }
