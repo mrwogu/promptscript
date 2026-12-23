@@ -284,6 +284,24 @@ For an initialized project:
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
+Static import does not copy the same rules twice. A line that holds only an `@path` reference to
+another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
+imported on its own. A file that holds only such references and headings is skipped. Heading text
+is not imported, so a warning names each heading of a skipped file, except one that only repeats the file name.
+
+The reference stays in these cases:
+
+- The file is not part of the import.
+- The reference is inside a sentence, a code block or an HTML comment.
+- The target holds only headings.
+- The target is an instructions file that becomes `@guards`, because guards load only for
+  matching paths.
+
+Files that only reference each other are an error. `prs init` uses the same rules.
+
+`@identity` holds the longest identity. Paragraphs that only another identity has go to
+`@context`, so no text is lost.
+
 No detected candidates means success with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
@@ -850,9 +868,8 @@ direct automation. `success: false` with `errors` means compilation or report ge
 for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
-by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
-resource of a generated skill. A project that writes the manifest needs it to list a resource
-unchanged; an unlisted resource is managed only next to a marked `SKILL.md`.
+by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
+project without a manifest, a resource next to a generated `SKILL.md` is managed too.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by

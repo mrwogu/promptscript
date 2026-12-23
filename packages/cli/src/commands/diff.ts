@@ -378,7 +378,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       buildCompilationDiff({
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles: stale.unchanged,
-        keepsManifest: config.output?.manifest === true || config.output?.markers === 'none',
         projectRoot,
         outputRoot,
         entryPath,

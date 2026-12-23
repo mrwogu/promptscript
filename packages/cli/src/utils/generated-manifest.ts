@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
-import { dirname, isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { isAbsolute, posix, relative, resolve, win32 } from 'node:path';
 import type { FormatterOutput } from '@promptscript/compiler';
 import {
   collectSkillResourcePaths,
@@ -29,11 +29,6 @@ export interface GeneratedManifestEntry {
   origin?: SkillOrigin;
   /** The SKILL.md a `copy` was generated from, when it lies in the output directory */
   source?: string;
-  /**
-   * Files that a forced overwrite of this skill file left in its directory, with
-   * their hashes. While unchanged they do not turn the copy into a source.
-   */
-  leftover?: Record<string, string>;
 }
 
 /** Where the content of a skill file in the universal directory came from. */
@@ -55,8 +50,6 @@ export interface SkillSources extends ReadSources {
   directory?: string;
   /** Absolute paths of the files this run wrote */
   written: ReadonlySet<string>;
-  /** Absolute paths this run wrote over a file it did not own */
-  forced?: ReadonlySet<string>;
 }
 
 /** Manifest of the files PromptScript generated in one output directory. */
@@ -120,14 +113,12 @@ export async function readGeneratedManifest(
 function readEntry(value: unknown): GeneratedManifestEntry | undefined {
   if (!isRecord(value) || typeof value['sha256'] !== 'string') return undefined;
   const source = value['source'];
-  const leftover = readLeftover(value['leftover']);
   return {
     sha256: value['sha256'],
     ...(typeof value['target'] === 'string' ? { target: value['target'] } : {}),
     ...(typeof value['build'] === 'string' ? { build: value['build'] } : {}),
     ...(isSkillOrigin(value['origin']) ? { origin: value['origin'] } : {}),
     ...(typeof source === 'string' && isInside(source) ? { source } : {}),
-    ...(leftover === undefined ? {} : { leftover }),
   };
 }
 
@@ -139,18 +130,11 @@ function isInside(path: string): boolean {
   const normalized = posix.normalize(path.replaceAll('\\', '/'));
   return (
     !posix.isAbsolute(normalized) &&
-    !win32.isAbsolute(path) &&
+    // A root or a drive, also without a separator as in `C:file`.
+    win32.parse(path).root === '' &&
     normalized !== '..' &&
     !normalized.startsWith('../')
   );
-}
-
-function readLeftover(value: unknown): Record<string, string> | undefined {
-  if (!isRecord(value)) return undefined;
-  const files = Object.entries(value).filter(
-    (file): file is [string, string] => isInside(file[0]) && typeof file[1] === 'string'
-  );
-  return files.length > 0 ? Object.fromEntries(files) : undefined;
 }
 
 /** Render a manifest with sorted paths, so equal content gives equal bytes. */
@@ -164,7 +148,6 @@ export function renderGeneratedManifest(files: Record<string, GeneratedManifestE
       ...(entry.build !== undefined ? { build: entry.build } : {}),
       ...(entry.origin === undefined ? {} : { origin: entry.origin }),
       ...(entry.source === undefined ? {} : { source: entry.source }),
-      ...(entry.leftover === undefined ? {} : { leftover: entry.leftover }),
     };
   }
   return `${JSON.stringify({ version: 1, files: sorted }, null, 2)}\n`;
@@ -208,9 +191,9 @@ export interface GeneratedSkillCopies {
 /**
  * Recognize the skill files that an earlier compile generated. Without a marker
  * such a copy looks like a skill of the user when a target writes into the
- * universal directory, so the manifest decides. A skill directory with an edited
- * or added file stays a source, and so does a file of a manifest that records no
- * origin, except for the bundled skill.
+ * universal directory, so the manifest decides. An edited skill file is a source,
+ * and so is a file of a manifest that records no origin, except for the bundled
+ * skill. Other files of the directory do not count.
  *
  * @param outputRoot - Output directory that holds the manifest
  * @returns Tests for a skill file, or none without a manifest
@@ -222,21 +205,9 @@ export async function findGeneratedSkillCopies(
   if (!manifest) return {};
   // Discovery reports resolved paths, so the root must be resolved too.
   const root = await realpath(outputRoot);
-  const edited = new Set<string>();
-  await Promise.all(
-    Object.entries(manifest.files)
-      .filter(([, entry]) => entry.origin === 'inline' || entry.origin === 'copy')
-      .map(async ([key]) => {
-        if (!(await isUntouchedDirectory(manifest, root, dirname(resolve(root, key))))) {
-          edited.add(key);
-        }
-      })
-  );
   const unchanged = (path: string, content: string): GeneratedManifestEntry | undefined => {
     const key = manifestKey(root, path);
-    return !edited.has(key) && isOwnedByManifest(manifest, key, content)
-      ? manifest.files[key]
-      : undefined;
+    return isOwnedByManifest(manifest, key, content) ? manifest.files[key] : undefined;
   };
   return {
     isGeneratedCopy: (path, content) => {
@@ -313,31 +284,6 @@ export async function withoutReplacedSources(
   return { version: 1, files: Object.fromEntries(files) };
 }
 
-/** Whether every file in a directory is one the manifest lists unchanged. */
-async function isUntouchedDirectory(
-  manifest: GeneratedManifest,
-  root: string,
-  directory: string
-): Promise<boolean> {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch(
-    () => []
-  );
-  const untouched = await Promise.all(
-    entries
-      // Dot files come from the OS or an editor and are never skill resources.
-      .filter((entry) => !entry.isDirectory() && !entry.name.startsWith('.'))
-      .map(async (entry) => {
-        const path = join(entry.parentPath, entry.name);
-        const key = manifestKey(root, path);
-        const known =
-          manifest.files[key]?.sha256 ??
-          Object.values(manifest.files).find((file) => file.leftover?.[key])?.leftover?.[key];
-        return known !== undefined && known === (await hashFileOnDisk(path));
-      })
-  );
-  return untouched.every(Boolean);
-}
-
 /**
  * The manifest directory of universal skills, for {@link SkillSources}.
  *
@@ -348,15 +294,13 @@ export function universalSkillsKey(universalDir: string): string {
 }
 
 /**
- * Skill files whose current content on disk belongs to PromptScript: marked,
- * listed unchanged in the manifest, or already equal to the planned content.
+ * Skill files whose current content on disk belongs to PromptScript: marked, or
+ * already equal to the planned content.
  */
 async function findOwnedSkillFiles(
   skillFiles: ReadonlySet<string>,
   outputs: Map<string, FormatterOutput>,
-  outputRoot: string,
-  manifest: GeneratedManifest | undefined,
-  markedOnly: boolean
+  outputRoot: string
 ): Promise<Set<string>> {
   const owned = await Promise.all(
     [...skillFiles].map(async (skillFile) => {
@@ -364,10 +308,8 @@ async function findOwnedSkillFiles(
       const content = await readFile(path, 'utf-8').catch(() => undefined);
       if (content === undefined) return undefined;
       const isOwned =
-        isPromptScriptOwnedOutput(skillFile, content) ||
-        (!markedOnly &&
-          (content === outputs.get(skillFile)?.content ||
-            isOwnedByManifest(manifest, skillFile, content)));
+        content === outputs.get(skillFile)?.content ||
+        isPromptScriptOwnedOutput(skillFile, content);
       return isOwned ? skillFile : undefined;
     })
   );
@@ -376,37 +318,30 @@ async function findOwnedSkillFiles(
 
 /**
  * The rule that says whether compile may overwrite an existing file. `compile`
- * and `diff` share it. A file belongs to PromptScript when it has a marker, the
- * manifest lists it unchanged, or it is a resource of an owned skill. Resource
- * files carry no marker, so without a manifest entry the skill file next to them
- * decides. A project that keeps a manifest needs proof for each resource.
+ * and `diff` share it. A file belongs to PromptScript when it has a marker or the
+ * manifest lists it unchanged. Resource files carry no marker: with a manifest
+ * they need to be listed, without one the skill file next to them decides.
  *
  * @param outputs - Planned outputs by path
  * @param outputRoot - Output directory
  * @param manifest - Generated files manifest of the previous run
- * @param keepsManifest - Whether this project writes the manifest. A listed
- * resource is then owned only while unchanged, and an unlisted one only next to
- * a marked skill file
  */
 export async function createOwnershipCheck(
   outputs: Map<string, FormatterOutput>,
   outputRoot: string,
-  manifest: GeneratedManifest | undefined,
-  keepsManifest = false
+  manifest: GeneratedManifest | undefined
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
     isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
+  if (manifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(
     new Set(skillResources.values()),
     outputs,
-    outputRoot,
-    manifest,
-    keepsManifest
+    outputRoot
   );
   return (path, content) => {
     if (isOwnFile(path, content)) return true;
-    if (keepsManifest && manifest?.files[path] !== undefined) return false;
     const skillFile = skillResources.get(path);
     return skillFile !== undefined && ownedSkillFiles.has(skillFile);
   };
@@ -575,9 +510,6 @@ export async function buildGeneratedManifest(
     tracked.map((output) => hashFileOnDisk(resolve(outputRoot, output.path)))
   );
   const originOf = await skillOriginRule(previous, sources, outputRoot);
-  const forcedKeys = new Set(
-    [...(sources?.forced ?? [])].map((path) => manifestKey(resolve(outputRoot), path))
-  );
   // Discovery reports resolved paths.
   const root = sources ? await realpath(outputRoot).catch(() => outputRoot) : outputRoot;
   const skillResources = collectSkillResourcePaths(generated.map((output) => output.path));
@@ -614,66 +546,7 @@ export async function buildGeneratedManifest(
       ...(origin === 'copy' ? copySource(sources!, output.path, root, last) : {}),
     };
   });
-  await keepFilledDirectories(files, previous, root, forcedKeys);
   return files;
-}
-
-/**
- * A copy in a directory with a file the manifest does not list is read as a
- * source, so record it as one and the next run changes nothing. A forced
- * overwrite replaced the skill, so what it left there is recorded as left over
- * and the copy stays one.
- */
-async function keepFilledDirectories(
-  files: Record<string, GeneratedManifestEntry>,
-  previous: GeneratedManifest | undefined,
-  root: string,
-  forced: ReadonlySet<string>
-): Promise<void> {
-  const manifest: GeneratedManifest = { version: 1, files };
-  const copies = Object.entries(files).filter(
-    ([, entry]) => entry.origin === 'inline' || entry.origin === 'copy'
-  );
-  for (const [path, entry] of copies) {
-    const directory = dirname(resolve(root, path));
-    const leftover = forced.has(path)
-      ? await unlistedFiles(files, root, directory)
-      : previous?.files[path]?.leftover;
-    if (leftover) entry.leftover = leftover;
-    if (await isUntouchedDirectory(manifest, root, directory)) continue;
-    const { sha256, target, build } = entry;
-    files[path] = {
-      sha256,
-      ...(target === undefined ? {} : { target }),
-      ...(build === undefined ? {} : { build }),
-      origin: 'file',
-    };
-  }
-}
-
-/** Files of a directory that the manifest does not list, with their hashes. */
-async function unlistedFiles(
-  files: Record<string, GeneratedManifestEntry>,
-  root: string,
-  directory: string
-): Promise<Record<string, string> | undefined> {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true }).catch(
-    () => []
-  );
-  const found = await Promise.all(
-    entries
-      .filter((entry) => !entry.isDirectory() && !entry.name.startsWith('.'))
-      .map(async (entry) => {
-        const path = join(entry.parentPath, entry.name);
-        const key = manifestKey(root, path);
-        const hash = files[key] === undefined ? await hashFileOnDisk(path) : undefined;
-        return hash === undefined ? undefined : ([key, hash] as const);
-      })
-  );
-  const unlisted = found
-    .filter((file) => file !== undefined)
-    .sort(([a], [b]) => compareCodeUnits(a, b));
-  return unlisted.length > 0 ? Object.fromEntries(unlisted) : undefined;
 }
 
 /** The source field of a copy: the file of this run, or the one recorded before. */

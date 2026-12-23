@@ -206,7 +206,7 @@ describe('a sequence of compiles', () => {
   });
 });
 
-describe('left-over files of a forced overwrite', () => {
+describe('files left by a forced overwrite', () => {
   it.each(['inline', 'registry'] as const)(
     'do not turn the %s copy into a source',
     async (origin) => {
@@ -233,6 +233,65 @@ describe('left-over files of a forced overwrite', () => {
       expect(await read(`${UNIVERSAL}/references/r.md`)).toBe('Reference.\n');
     }
   );
+});
+
+const bare = (text: string): string =>
+  `---\nname: alpha\ndescription: Alpha skill\n---\n\n${text}\n`;
+
+describe('a resource of the user', () => {
+  it('is not overwritten after a forced overwrite of its skill', async () => {
+    const path = `${UNIVERSAL}/references/r.md`;
+    await createProject(MARKERS.none);
+    await skill(UNIVERSAL, 'Hand.', 'Mine.');
+    await expectSettled();
+    await write(`${LOCAL}/SKILL.md`, bare('Local.'));
+    expect(await compile({ force: true })).toBeUndefined();
+    await expectSettled();
+
+    await skill(LOCAL, 'Local.', 'Project.');
+
+    expect(await compile()).toBe(1);
+    expect(await read(path)).toBe('Mine.\n');
+    await rm(`${LOCAL}/references`, { recursive: true });
+    await write(`${LOCAL}/SKILL.md`, bare('Local.'));
+    await expectSettled();
+    expect(await read(path)).toBe('Mine.\n');
+  });
+
+  it.each([
+    ['claude and codex', ['claude', 'codex'], UNIVERSAL],
+    ['claude', ['claude'], CLAUDE],
+  ])('is not overwritten when it was edited: %s', async (_, targets, directory) => {
+    await createProject(MARKERS.none, targets);
+    await skill(LOCAL, 'First.');
+    await expectSettled();
+    const path = `${directory}/references/r.md`;
+    await write(path, 'Mine.\n');
+
+    expect(await compile({ check: true })).toBe(1);
+    expect(await compile()).toBe(1);
+    expect(await read(path)).toBe('Mine.\n');
+    expect(await compile({ force: true })).toBeUndefined();
+    await expectSettled();
+  });
+});
+
+describe('a file added to a generated skill directory', () => {
+  it('stays there and does not turn the copy into a source', async () => {
+    await createProject(MARKERS.none);
+    await project(inline('First.'));
+    await expectSettled();
+    await write(`${UNIVERSAL}/notes.md`, 'Mine.\n');
+
+    await project(inline('Second.'));
+    await expectSettled();
+
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Second.');
+    expect(existsSync(`${CLAUDE}/notes.md`)).toBe(false);
+    await project();
+    await expectSettled();
+    expect(await read(`${UNIVERSAL}/notes.md`)).toBe('Mine.\n');
+  });
 });
 
 describe('a deleted manifest', () => {
@@ -267,6 +326,7 @@ describe('a manifest with paths outside the output directory', () => {
     String.raw`..\..\..\..\SKILL.md`,
     'a/../../SKILL.md',
     '/SKILL.md',
+    'C:SKILL.md',
     String.raw`C:\SKILL.md`,
   ])('ignores %s', async (path) => {
     await createProject(MARKERS.none);

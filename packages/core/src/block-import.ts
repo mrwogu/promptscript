@@ -144,6 +144,14 @@ function qualifyImportedAgents(
       ? {
           ...block,
           content: qualified.content,
+          canonicalBody: block.canonicalBody && {
+            ...block.canonicalBody,
+            entries: block.canonicalBody.entries.map((entry) =>
+              entry.type === 'FieldEntry'
+                ? { ...entry, name: `${declaration.alias}.${entry.name}` }
+                : entry
+            ),
+          },
         }
       : block
   );
