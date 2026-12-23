@@ -1,8 +1,9 @@
-import { scanLines } from './markdown-fence.js';
+import { scanLines, type LineState } from './markdown-fence.js';
 
 const BULLET = /^([-*+]|\d{1,9}[.)])(?:([ \t]+)([^ \t].*)?)?$/;
 /** Lines that start a block of their own, so they are never joined to the line before. */
 const BLOCK_START = /^(?:#{1,6}(?:\s|$)|>|<|\||```|~~~|=+$|\[[^\]]*\]:\s)/;
+const FENCE = /^(?:`{3}|~{3})/;
 const THEMATIC_BREAK = /^(?:-{3,}|\*{3,}|_{3,})$/;
 const TABLE_DELIMITER = /^[|: -]+$/;
 const HARD_BREAK = /(?: {2}|\\)$/;
@@ -18,6 +19,8 @@ interface SourceLine {
   /** Inside a code fence, including the closing line. */
   verbatim: boolean;
   table: boolean;
+  /** Opens a code fence, or is a comment with only comments between it and such a line. */
+  startsFence: boolean;
 }
 
 interface OpenItem {
@@ -52,6 +55,18 @@ function isDelimiterRow(text: string): boolean {
   return text.includes('|') && text.includes('-') && TABLE_DELIMITER.test(text);
 }
 
+function markFenceStarts(lines: SourceLine[], states: LineState[]): void {
+  let startsFence = false;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index]!;
+    if (line.verbatim || line.text === '') continue;
+    const { open } = states[index]!;
+    const isComment = line.text.startsWith('<!--') && (open || line.text.endsWith('-->'));
+    if (!isComment) startsFence = open && FENCE.test(line.text);
+    line.startsFence = startsFence;
+  }
+}
+
 function readLines(content: string): SourceLine[] {
   const sourceLines = content.split(/\r?\n/);
   const states = scanLines(sourceLines);
@@ -65,8 +80,10 @@ function readLines(content: string): SourceLine[] {
       text,
       verbatim: states[index]!.inside,
       table: false,
+      startsFence: false,
     };
   });
+  markFenceStarts(lines, states);
   lines.forEach((line, index) => {
     if (line.verbatim) return;
     const hasPipe = line.text.includes('|');
@@ -175,6 +192,8 @@ function belongsTo(state: SplitState, item: OpenItem, line: SourceLine): boolean
     const startsList = BULLET.test(line.text) && !isCode;
     return !startsList && (state.blanks === 0 || isCode);
   }
+  // Code below an item is often written without the indent that it needs.
+  if (line.startsFence) return true;
   // A deeper line is nested. A bullet needs two columns more, one space is a slip.
   const needed = BULLET.test(line.text) ? 2 : 1;
   if (line.indent >= item.bullet + needed) return true;

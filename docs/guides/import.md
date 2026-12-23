@@ -67,6 +67,8 @@ prs import CLAUDE.md --output ./my-project
 A heading can carry the instruction itself, so it is imported. The text blocks `@identity`,
 `@context` and `@knowledge` keep it as a heading line above the section, at its original level.
 A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
+Up to three spaces before the `#` are allowed. With four spaces the line is code, and an indented
+heading inside a list item stays in that item.
 
 A section goes to one block together with its subsections, so no subsection leaves its parent. The
 import classifies it by its own heading. First and second level headings start a section, and

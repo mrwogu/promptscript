@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
-import { parseMarkdownSections, trimBlankLines } from './markdown.js';
+import { parseMarkdownSections, readHeadings, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
@@ -220,8 +220,8 @@ function deriveEntryName(filename: string): string {
 }
 
 export function extractDescription(body: string, entryName: string): string {
-  const headingMatch = /^#\s+(.+)$/m.exec(body);
-  return headingMatch ? headingMatch[1]!.trim() : `${entryName} rules`;
+  const title = readHeadings(body.split(/\r?\n/)).find((heading) => heading?.level === 1);
+  return title?.text || `${entryName} rules`;
 }
 
 export const githubParser: FormatParser = {

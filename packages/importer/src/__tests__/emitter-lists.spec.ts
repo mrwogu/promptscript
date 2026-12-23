@@ -248,7 +248,7 @@ describe('list items of @restrictions and @standards', () => {
     });
 
     it('splits each section on its own', () => {
-      expect(itemsOf(block, '- a\n```\nopen', '- b')).toEqual(['a', '```\n  open', 'b']);
+      expect(itemsOf(block, '- a\n```\nopen', '- b')).toEqual(['a\n  ```\n  open', 'b']);
     });
   });
 
