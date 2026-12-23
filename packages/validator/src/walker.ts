@@ -13,6 +13,8 @@ import type {
   ValueNode,
   SourceLocation,
   UseDeclaration,
+  TextEdit,
+  TextPart,
 } from '@promptscript/core';
 import {
   TEXT_PARTS,
@@ -418,9 +420,7 @@ export function offsetLocation(
 ): SourceLocation {
   const parts = baseLoc[TEXT_PARTS];
   const found = parts && findTextPart(parts, text, charIndex);
-  // A part whose lines changed since it was written can only name its start
-  if (found?.part.reshaped) return found.part.loc;
-  if (found) return offsetLocation(found.part.loc, found.part.text, found.index);
+  if (found) return partOffset(found.part, found.index);
 
   let line = baseLoc.line;
   let column = baseLoc.column;
@@ -440,6 +440,28 @@ export function offsetLocation(
     column,
     offset: baseLoc.offset !== undefined ? baseLoc.offset + charIndex : undefined,
   };
+}
+
+/** Where the character at `index` of a part is written. */
+function partOffset(part: TextPart, index: number): SourceLocation {
+  // A part whose lines are not those of the file can only name its start
+  if (part.reshaped) return part.loc;
+  if (part.from) return partOffset(part.from.part, sourceIndex(part.from.edits, index));
+  return offsetLocation(part.loc, part.text, index);
+}
+
+/**
+ * The index in the source text of the character at `index` of the new one. A
+ * position inside a replacement is the start of what was replaced.
+ */
+function sourceIndex(edits: readonly TextEdit[], index: number): number {
+  let grown = 0;
+  for (const edit of edits) {
+    if (index < edit.at) break;
+    if (index < edit.at + edit.length) return edit.at - grown;
+    grown += edit.length - edit.sourceLength;
+  }
+  return index - grown;
 }
 
 /**

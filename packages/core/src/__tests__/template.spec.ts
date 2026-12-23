@@ -57,6 +57,8 @@ function makeArg(name: string, value: unknown): ParamArgument {
   };
 }
 
+import { TEXT_PARTS } from '../types/source.js';
+
 describe('template', () => {
   describe('isTemplateExpression', () => {
     it('should return true for TemplateExpression', () => {
@@ -1166,7 +1168,20 @@ describe('template', () => {
       expect(result).toEqual({
         type: 'TextContent',
         value: 'Hello World!',
-        loc,
+        // The position remembers what was filled, for the column of a finding
+        loc: {
+          ...loc,
+          [TEXT_PARTS]: [
+            {
+              text: 'Hello World!',
+              loc,
+              from: {
+                part: { text: 'Hello {{name}}!', loc },
+                edits: [{ at: 6, length: 5, sourceLength: 8 }],
+              },
+            },
+          ],
+        },
       });
     });
 

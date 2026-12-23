@@ -205,7 +205,16 @@ describe('the parts of a text with template variables', () => {
       sourceFile: 'a.prs',
     });
 
-    expect((filled as TextContent).loc[TEXT_PARTS]).toEqual([{ text: 'A x', loc: at('b.prs') }]);
+    expect((filled as TextContent).loc[TEXT_PARTS]).toEqual([
+      {
+        text: 'A x',
+        loc: at('b.prs'),
+        from: {
+          part: { text: '{{a}} x', loc: at('b.prs') },
+          edits: [{ at: 0, length: 1, sourceLength: 5 }],
+        },
+      },
+    ]);
   });
 });
 
@@ -289,37 +298,27 @@ describe('the values of a SKILL.md after a block-form @extend skills', () => {
   });
 });
 
-describe('a part whose lines parameters change', () => {
-  it.each([
-    ['many lines', 'a\n\nb', true],
-    ['one line', 'c', undefined],
-  ])('should be marked when a value has %s', (_form, value, reshaped) => {
-    const content: TextContent = {
-      type: 'TextContent',
-      value: '{{p}} x',
-      loc: { ...at('a.prs'), [TEXT_PARTS]: [{ text: '{{p}} x', loc: at('b.prs', 3) }] },
-    };
-
-    const filled = interpolateContent(content, {
-      params: new Map([['p', value]]),
-      sourceFile: 'a.prs',
-    }) as TextContent;
-
-    expect(filled.loc[TEXT_PARTS]![0]!.reshaped).toBe(reshaped);
-  });
-});
-
-describe('a text with one source whose lines parameters change', () => {
-  const content: TextContent = { type: 'TextContent', value: '{{p}} x', loc: at('b.prs', 3) };
+describe('a text with one source which parameters fill', () => {
+  const content: TextContent = { type: 'TextContent', value: '{{p}} {{p}}', loc: at('b.prs', 3) };
   const fill = (value: string): TextContent =>
     interpolateContent(content, {
       params: new Map([['p', value]]),
       sourceFile: 'a.prs',
     }) as TextContent;
 
-  it('should keep its start as a part for a later join', () => {
-    expect(fill('a\n\nb').loc[TEXT_PARTS]).toEqual([
-      { text: 'a\n\nb x', loc: at('b.prs', 3), reshaped: true },
+  it('should remember each place it filled', () => {
+    expect(fill('a\nb').loc[TEXT_PARTS]).toEqual([
+      {
+        text: 'a\nb a\nb',
+        loc: at('b.prs', 3),
+        from: {
+          part: { text: '{{p}} {{p}}', loc: at('b.prs', 3) },
+          edits: [
+            { at: 0, length: 3, sourceLength: 5 },
+            { at: 4, length: 3, sourceLength: 5 },
+          ],
+        },
+      },
     ]);
   });
 
@@ -331,11 +330,15 @@ describe('a text with one source whose lines parameters change', () => {
       sourceFile: 'a.prs',
     }) as TextContent;
 
-    expect(filled).toEqual({ type: 'TextContent', value: 'a\nb x', loc: {} });
+    expect(filled).toEqual({ type: 'TextContent', value: 'a\nb a\nb', loc: {} });
   });
 
-  it('should keep its position when the lines stay', () => {
-    expect(fill('c').loc).toEqual(at('b.prs', 3));
+  it('should keep its position when nothing is filled', () => {
+    const plain: TextContent = { ...content, value: '{{input.name}}' };
+
+    const filled = interpolateContent(plain, { params: new Map(), sourceFile: 'a.prs' });
+
+    expect((filled as TextContent).loc).toEqual(at('b.prs', 3));
   });
 });
 
@@ -386,6 +389,50 @@ describe('the parts of the placed values of a canonical body', () => {
     for (const node of [description!.value, item]) {
       expect(node.loc[TEXT_PARTS]![0]!.text).toBe('v x');
     }
+  });
+});
+
+describe('a canonical string whose lines parameters change', () => {
+  const entry = (value: ValueNode): ValueNode => {
+    const block = {
+      type: 'Block' as const,
+      name: 'standards',
+      content: object('a.prs', 'x'),
+      canonicalBody: createBlockBody(
+        [{ type: 'FieldEntry', name: 'a', value, loc: at('a.prs') }],
+        at('a.prs')
+      ),
+      loc: at('a.prs'),
+    };
+    const filled = interpolateAST(
+      { type: 'Program', blocks: [block], uses: [], extends: [], loc: at('a.prs') },
+      { params: new Map([['p', 'v\nw']]), sourceFile: 'a.prs' }
+    );
+    return (filled.blocks[0]!.canonicalBody!.entries[0] as { value: ValueNode }).value;
+  };
+
+  it.each([
+    ['a string', { type: 'ScalarValueNode', value: '{{p}} x', loc: at('a.prs') }, true],
+    ['a bare variable', { type: 'TemplateValueNode', name: 'p', loc: at('a.prs') }, true],
+    [
+      'a string without variables',
+      { type: 'ScalarValueNode', value: 'x', loc: at('a.prs') },
+      false,
+    ],
+    ['a number', { type: 'ScalarValueNode', value: 1, loc: at('a.prs') }, false],
+    [
+      'a type',
+      {
+        type: 'TypeExpressionValueNode',
+        expression: { type: 'TypeExpression', kind: 'string', loc: at('a.prs') },
+        loc: at('a.prs'),
+      },
+      false,
+    ],
+  ] as [string, ValueNode, boolean][])('should be noted for %s', (_form, value, noted) => {
+    const filled = entry(value);
+
+    expect(filled.loc[TEXT_PARTS] !== undefined).toBe(noted);
   });
 });
 

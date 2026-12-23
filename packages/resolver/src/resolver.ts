@@ -66,6 +66,8 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
+  placeImportedSkills,
+  rememberSkillSource,
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
@@ -1421,6 +1423,7 @@ export class Resolver {
       skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
+    rememberSkillSource(skillProps, parsed, absPath);
 
     // Discover resource files alongside the SKILL.md and explicit reference
     // entries. This mirrors the behaviour of resolveNativeSkills() so a skill
@@ -1436,7 +1439,9 @@ export class Resolver {
     const program: Program = {
       type: 'Program',
       blocks: [
-        makeBlock('skills', makeObjectContent({ [skillName]: skillProps }, absPath), absPath),
+        placeImportedSkills(
+          makeBlock('skills', makeObjectContent({ [skillName]: skillProps }, absPath), absPath)
+        ),
       ],
       uses: [],
       extends: [],
@@ -2209,7 +2214,9 @@ export class Resolver {
 
     const program: Program = {
       type: 'Program',
-      blocks: [makeBlock('skills', makeObjectContent(properties, dirPath), dirPath)],
+      blocks: [
+        placeImportedSkills(makeBlock('skills', makeObjectContent(properties, dirPath), dirPath)),
+      ],
       uses: [],
       extends: [],
       loc: fileLoc(dirPath),
@@ -2395,6 +2402,7 @@ export class Resolver {
       skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
+    rememberSkillSource(skillProps, parsed, skillMdPath);
     skillProps['__baseSource'] = skillMdPath;
 
     const collected = await collectSkillResources(skillMdPath, parsed, this.logger);
