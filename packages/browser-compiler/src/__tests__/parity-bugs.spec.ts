@@ -981,7 +981,7 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     const fs = new VirtualFileSystem({ 'project.prs': `${BASE}${extend}\n` });
     const result = await new BrowserResolver({ fs }).resolve('project.prs');
     expect(result.errors).toEqual([]);
-    const content = result.ast?.blocks.find((block) => block.name === 'skills')?.content;
+    const content = result.canonicalAst?.blocks.find((block) => block.name === 'skills')?.content;
     if (content?.type !== 'ObjectContent') throw new Error('expected ObjectContent for skills');
     return content.properties[name] as Record<string, Value>;
   }
