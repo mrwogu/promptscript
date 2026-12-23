@@ -70,16 +70,7 @@ export async function importMultipleFiles(
   }
 
   const mergeResult = mergeSections(allSections);
-  const files = emitModularFiles(mergeResult.merged, {
-    ...options,
-    onReplacedQuotes: (block, file) => {
-      const sources = [...new Set(mergeResult.merged.get(block)!.sources)].join(', ');
-      warnings.push(
-        `@${block} in ${file} held three or more double quotes in a row. ` +
-          `They were written as single quotes, check that block. Sources: ${sources}`
-      );
-    },
-  });
+  const files = emitModularFiles(mergeResult.merged, options);
 
   return {
     files,
