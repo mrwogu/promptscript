@@ -101,7 +101,6 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     // Show warnings
     printWarnings([
       ...result.warnings,
-      ...result.emitWarnings,
       ...scopedRuleWarning(scopedRulesOf(result.sections, filepath), process.cwd()),
     ]);
 

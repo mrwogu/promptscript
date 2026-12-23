@@ -173,50 +173,10 @@ describe('emitPrs', () => {
         name,
         expect.objectContaining({
           type: 'TextContent',
-          value: content.replaceAll(/"{3,}/g, (run) => "'".repeat(run.length)),
+          value: content,
         }),
       ])
     );
-  });
-
-  it('marks and reports each block with replaced quotes', () => {
-    const reported: string[] = [];
-    const sections = ['identity', 'context', 'knowledge'].map((targetBlock) =>
-      scored({ targetBlock, content: 'Write """ docstrings.' })
-    );
-
-    const source = emitPrs(sections, {
-      projectName: 'test',
-      onReplacedQuotes: (block) => reported.push(block),
-    });
-
-    expect(reported).toEqual(['identity', 'context', 'knowledge']);
-    expect(source.match(/^# REVIEW: runs of three or more double quotes/gm)).toHaveLength(3);
-    expect(source).not.toContain('""""');
-  });
-
-  it('marks and reports the file and block of a modular project', () => {
-    const reported: [string, string][] = [];
-    const block = (targetBlock: string): MergedBlock => ({
-      targetBlock,
-      content: 'You write """ docstrings.',
-      sources: ['CLAUDE.md'],
-      confidence: 0.9,
-      reviewComments: [],
-    });
-
-    const files = emitModularFiles(
-      new Map(['identity', 'context', 'standards'].map((name) => [name, block(name)])),
-      { projectName: 'test', onReplacedQuotes: (name, file) => reported.push([name, file!]) }
-    );
-
-    expect(reported).toEqual([
-      ['context', 'context.prs'],
-      ['identity', 'project.prs'],
-    ]);
-    expect(files.get('context.prs')).toContain('# REVIEW: runs of three');
-    expect(files.get('project.prs')).toContain('# REVIEW: runs of three');
-    expect(files.get('standards.prs')).not.toContain('REVIEW');
   });
 
   it('escapes the project id', () => {

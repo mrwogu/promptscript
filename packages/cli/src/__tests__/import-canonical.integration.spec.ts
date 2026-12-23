@@ -46,7 +46,7 @@ const CASES: [string, string, string[]][] = [
   [
     'quotes, templates and triple quotes in lists',
     '## Don\'ts\n\n- Never use `{{x}}` or \\d+ "quotes"\n\n## Style\n\n- Use """ docstrings or zażółć 🚀',
-    ['- Don\'t use `{{x}}` or \\d+ "quotes"', "- Use ''' docstrings or zażółć 🚀"],
+    ['- Don\'t use `{{x}}` or \\d+ "quotes"', '- Use """ docstrings or zażółć 🚀'],
   ],
   ['an empty section', "## Don'ts\n\n## Style\n\n- Use tabs", ['- Use tabs']],
 ];
@@ -101,7 +101,7 @@ describe('fresh import', () => {
     ['init', () => initCommand({ yes: true, autoImport: true, targets: ['claude'], hooks: false })],
     ['prs import', () => importCommand('CLAUDE.md', {})],
     ['migrate', () => migrateCommand({ static: true })],
-  ])('%s warns about replaced quotes and writes a valid project', async (name, run) => {
+  ])('%s keeps triple quotes and writes a valid project', async (name, run) => {
     await writeFile('CLAUDE.md', 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
     if (name === 'migrate') {
       await mkdir('.promptscript', { recursive: true });
@@ -114,7 +114,7 @@ describe('fresh import', () => {
     const printed = [console.log, console.error]
       .flatMap((write) => vi.mocked(write).mock.calls.flat())
       .join('\n');
-    expect(printed).toMatch(/@context.*three or more double quotes/);
+    expect(printed).not.toContain('double quotes');
     expect(process.exitCode ?? 0).toBe(0);
     if (name === 'prs import') {
       const imported = await readFile('.promptscript/imported.prs', 'utf-8');
@@ -123,6 +123,43 @@ describe('fresh import', () => {
     }
     await validateCommand({ strict: true });
     expect(process.exitCode ?? 0).toBe(0);
+    await compileCommand({ force: true });
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(await readFile('CLAUDE.md', 'utf-8')).toContain('Write `"""` docstrings.');
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.7.0"');
+  });
+
+  it('migrate leaves an entry with four quotes and says what to set', async () => {
+    await writeFile('CLAUDE.md', 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
+    await mkdir('.promptscript', { recursive: true });
+    await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
+    const entry = '# """"\n@meta { id: "t" syntax: "1.4.0" }\n';
+    await writeFile('.promptscript/project.prs', entry);
+
+    await migrateCommand({ static: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.4.0"');
+    const printed = [console.log, console.error]
+      .flatMap((write) => vi.mocked(write).mock.calls.flat())
+      .join('\n');
+    expect(printed).toContain('Set syntax "1.7.0" in');
+  });
+
+  it.each([
+    ['writes a new entry with syntax 1.7.0', undefined, '  syntax: "1.7.0"'],
+    ['keeps an entry without a syntax version', '@meta { id: "t" }\n', '@meta { id: "t" }\n'],
+  ])('migrate %s for triple quotes, also when run again', async (_name, entry, expected) => {
+    await writeFile('CLAUDE.md', 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
+    await mkdir('.promptscript', { recursive: true });
+    await writeFile('promptscript.yaml', 'id: t\nsyntax: "1.4.0"\ntargets:\n  - claude\n');
+    if (entry) await writeFile('.promptscript/project.prs', entry);
+
+    await migrateCommand({ static: true });
+    const first = await readFile('.promptscript/project.prs', 'utf-8');
+    await migrateCommand({ static: true, force: true });
+
+    expect(first).toContain(expected);
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toBe(first);
   });
 
   it('keeps instruction files through init', async () => {

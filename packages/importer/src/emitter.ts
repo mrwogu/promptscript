@@ -5,13 +5,29 @@ import { oneLine } from './one-line.js';
 
 export interface EmitOptions {
   projectName: string;
-  /** Called for a text block where runs of double quotes were replaced. */
-  onReplacedQuotes?: (block: string, file?: string) => void;
 }
 
-/** A text block has no escape, so three double quotes would close it early. */
-const QUOTE_RUN = /"{3,}/g;
-const QUOTE_COMMENT = '# REVIEW: runs of three or more double quotes were written as single quotes';
+/** The syntax version that reads a long fence. */
+const LONG_FENCE_SYNTAX = '1.7.0';
+
+/**
+ * The quotes around a text block. Text that holds three quotes needs a long fence: four or more
+ * quotes that no line of the text starts with. A multiple of three would be empty blocks.
+ */
+function textFence(content: string): string {
+  if (!content.includes('"""')) return '"""';
+  const starts = new Set(
+    content.split('\n').map((line) => /^"*/.exec(line.trimStart())![0].length)
+  );
+  let length = 4;
+  while (length % 3 === 0 || starts.has(length)) length++;
+  return '"'.repeat(length);
+}
+
+/** Only a long fence line starts with four quotes. */
+function hasLongFence(lines: string[]): boolean {
+  return lines.some((line) => line.trimStart().startsWith('""""'));
+}
 
 const STRING_ESCAPES: Record<string, string> = {
   '\\': String.raw`\\`,
@@ -26,12 +42,12 @@ function quoteStringLiteral(value: string): string {
 }
 
 function appendTextBlockLines(lines: string[], content: string, indent = '  '): void {
-  const safe = content.replaceAll(QUOTE_RUN, (run) => "'".repeat(run.length));
-  lines.push(`${indent}"""`);
-  for (const contentLine of safe.split('\n')) {
+  const fence = textFence(content);
+  lines.push(`${indent}${fence}`);
+  for (const contentLine of content.split('\n')) {
     lines.push(`    ${contentLine}`);
   }
-  lines.push(`${indent}"""`);
+  lines.push(`${indent}${fence}`);
 }
 
 /** A guard body is a property, so a string can hold what a text block cannot. */
@@ -70,11 +86,6 @@ function blockBody(blockName: string, contents: string[]): string[] {
   const lines: string[] = [];
   if (text) appendTextBlockLines(lines, text);
   return lines;
-}
-
-function replacesQuotes(blockName: string, contents: string[]): boolean {
-  const isText = !['restrictions', 'standards', 'guards'].includes(blockName);
-  return isText && contents.some((content) => content.includes('"""'));
 }
 
 /** Keys of `@guards` that the formatters read as settings, not as a named entry. */
@@ -129,13 +140,12 @@ function renderBlock(blockName: string, contents: string[]): string[] {
   return body.length > 0 ? [`@${blockName} {`, ...body, '}'] : [];
 }
 
+function metaLines(projectName: string, syntax: string): string[] {
+  return ['@meta {', `  id: ${quoteStringLiteral(projectName)}`, `  syntax: "${syntax}"`, '}'];
+}
+
 export function emitPrs(sections: ScoredSection[], options: EmitOptions): string {
-  const lines: string[] = [
-    '@meta {',
-    `  id: ${quoteStringLiteral(options.projectName)}`,
-    '  syntax: "1.0.0"',
-    '}',
-  ];
+  const lines: string[] = [];
 
   // Group sections by target block, preserving order of first occurrence
   const grouped = groupByBlock(sections);
@@ -162,15 +172,11 @@ export function emitPrs(sections: ScoredSection[], options: EmitOptions): string
       continue;
     }
 
-    if (replacesQuotes(block, contents)) {
-      lines.push(QUOTE_COMMENT);
-      options.onReplacedQuotes?.(block);
-    }
     lines.push(...rendered);
   }
 
-  lines.push('');
-  return lines.join('\n');
+  const syntax = hasLongFence(lines) ? LONG_FENCE_SYNTAX : '1.0.0';
+  return [...metaLines(options.projectName, syntax), ...lines, ''].join('\n');
 }
 
 function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
@@ -187,19 +193,14 @@ function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
 }
 
 /** The lines of one block of a modular file, with its comments. */
-function mergedBlockLines(block: MergedBlock, filename: string, options: EmitOptions): string[] {
+function mergedBlockLines(block: MergedBlock): string[] {
   const rendered =
     block.targetBlock === 'guards'
       ? guardsLines(block.entries ?? [])
       : renderBlock(block.targetBlock, [block.content]);
   if (rendered.length === 0) return [];
 
-  const lines: string[] = [];
-  if (replacesQuotes(block.targetBlock, [block.content])) {
-    lines.push(QUOTE_COMMENT);
-    options.onReplacedQuotes?.(block.targetBlock, filename);
-  }
-  lines.push(...block.reviewComments);
+  const lines = [...block.reviewComments];
   if (block.confidence < 0.5) {
     lines.push('# REVIEW: low confidence -- verify this mapping');
   }
@@ -218,6 +219,7 @@ export function emitModularFiles(
   const files = new Map<string, string>();
   const syntaxVersion = options.syntaxVersion ?? '1.0.0';
   const useDirectives: string[] = [];
+  let needsLongFence = false;
 
   const fileBlockMapping: Record<string, string[]> = {
     'context.prs': ['context'],
@@ -233,37 +235,36 @@ export function emitModularFiles(
       .filter((b): b is MergedBlock => b !== undefined);
     if (relevantBlocks.length === 0) continue;
 
-    const lines = relevantBlocks.flatMap((block) => mergedBlockLines(block, filename, options));
+    const lines = relevantBlocks.flatMap(mergedBlockLines);
     if (lines.length === 0) continue;
+    // A file with a long fence declares the version that reads it
+    if (hasLongFence(lines)) {
+      needsLongFence = true;
+      lines.unshift(...metaLines(options.projectName, LONG_FENCE_SYNTAX), '');
+    }
 
     const useName = filename.replace('.prs', '');
     useDirectives.push(`@use ./${useName}`);
     files.set(filename, lines.join('\n'));
   }
 
-  const projectLines: string[] = [
-    '@meta {',
-    `  id: ${quoteStringLiteral(options.projectName)}`,
-    `  syntax: "${syntaxVersion}"`,
-    '}',
-    '',
-    ...useDirectives,
-  ];
-
+  const identityLines: string[] = [];
   const identity = blocks.get('identity');
   if (identity?.content.trim()) {
-    projectLines.push('');
-    for (const comment of identity.reviewComments) {
-      projectLines.push(comment);
-    }
-    if (replacesQuotes('identity', [identity.content])) {
-      projectLines.push(QUOTE_COMMENT);
-      options.onReplacedQuotes?.('identity', 'project.prs');
-    }
-    projectLines.push('@identity {');
-    appendTextBlockLines(projectLines, identity.content);
-    projectLines.push('}');
+    identityLines.push('', ...identity.reviewComments, '@identity {');
+    appendTextBlockLines(identityLines, identity.content);
+    identityLines.push('}');
   }
+
+  // The validator takes the version of the whole program from the project file
+  needsLongFence ||= hasLongFence(identityLines);
+  const older = syntaxVersion.localeCompare(LONG_FENCE_SYNTAX, 'en', { numeric: true }) < 0;
+  const projectLines = [
+    ...metaLines(options.projectName, needsLongFence && older ? LONG_FENCE_SYNTAX : syntaxVersion),
+    '',
+    ...useDirectives,
+    ...identityLines,
+  ];
 
   projectLines.push('');
   files.set('project.prs', projectLines.join('\n'));

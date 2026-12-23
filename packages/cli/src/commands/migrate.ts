@@ -1,10 +1,15 @@
 import { dirname, relative, resolve } from 'node:path';
 import {
+  compareVersions,
   getLatestSyntaxVersion,
+  getMinimumVersionForFeature,
+  SYNTAX_FEATURES,
   type PromptScriptConfig,
   type TargetEntry,
 } from '@promptscript/core';
 import { importMultipleFiles } from '@promptscript/importer';
+import { parse } from '@promptscript/parser';
+import { fixSyntaxVersion } from './validate.js';
 import type { MigrateOptions } from '../types.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { ConsoleOutput, createSpinner, getContext, setContext } from '../output/console.js';
@@ -393,6 +398,8 @@ async function createStaticMigrationWrites(
   if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
     throw new Error('Project entries cannot be inside the reserved migration output directory');
   }
+  // A long fence needs a newer syntax, and the validator reads the version of the entry
+  const needsLongFence = [...result.files.values()].some((content) => /^[ \t]*""""/m.test(content));
   const writes: PlannedWrite[] = [];
   let importedProject: string | undefined;
 
@@ -419,34 +426,62 @@ async function createStaticMigrationWrites(
 
   for (const entryPath of entryPaths) {
     const useLine = `@use ${toUsePath(entryPath, migratedProjectPath)}`;
-    if (services.fs.existsSync(entryPath)) {
-      const existing = await services.fs.readFile(entryPath, 'utf-8');
-      const hasUseLine = existing.split(/\r?\n/).some((line) => line.trim() === useLine);
-      if (hasUseLine) {
-        continue;
-      }
-      writes.push({
-        path: entryPath,
-        content: `${existing.trimEnd()}\n\n${useLine}\n`,
-      });
-    } else {
-      writes.push({
-        path: entryPath,
-        content: [
-          '# promptscript-generated: migration',
-          '@meta {',
-          `  id: ${JSON.stringify(config.id)}`,
-          `  syntax: ${JSON.stringify(config.syntax)}`,
-          '}',
-          '',
-          useLine,
-          '',
-        ].join('\n'),
-      });
-    }
+    const content = await migratedEntry(entryPath, useLine, config, needsLongFence, services);
+    if (content !== undefined) writes.push({ path: entryPath, content });
   }
 
   return deduplicateWrites(writes);
+}
+
+/** The new text of an entry that imports the migrated project, or undefined to leave it. */
+async function migratedEntry(
+  entryPath: string,
+  useLine: string,
+  config: PromptScriptConfig,
+  needsLongFence: boolean,
+  services: CliServices
+): Promise<string | undefined> {
+  if (!services.fs.existsSync(entryPath)) {
+    const syntax = needsLongFence ? longFenceSyntax(config.syntax) : config.syntax;
+    return [
+      '# promptscript-generated: migration',
+      '@meta {',
+      `  id: ${JSON.stringify(config.id)}`,
+      `  syntax: ${JSON.stringify(syntax)}`,
+      '}',
+      '',
+      useLine,
+      '',
+    ].join('\n');
+  }
+
+  const existing = await services.fs.readFile(entryPath, 'utf-8');
+  const upgraded = needsLongFence ? withLongFenceSyntax(existing, entryPath) : existing;
+  if (!existing.split(/\r?\n/).some((line) => line.trim() === useLine)) {
+    return `${upgraded.trimEnd()}\n\n${useLine}\n`;
+  }
+  return upgraded === existing ? undefined : upgraded;
+}
+
+function longFenceSyntax(declared: string | undefined): string {
+  const minimum = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  return declared && compareVersions(declared, minimum) > 0 ? declared : minimum;
+}
+
+/** The entry with a syntax version that allows the long fences of the migrated files. */
+function withLongFenceSyntax(content: string, entryPath: string): string {
+  const declared = parse(content, { filename: entryPath }).ast?.meta?.fields['syntax'];
+  if (typeof declared !== 'string') return content;
+  const target = longFenceSyntax(declared);
+  if (target === declared) return content;
+  // Four quotes in the entry may read another way under the new version
+  const fixed = content.includes('""""') ? null : fixSyntaxVersion(content, declared, target);
+  if (!fixed) {
+    ConsoleOutput.warn(`Set syntax "${target}" in ${entryPath}: the migrated text needs it.`);
+    return content;
+  }
+  ConsoleOutput.info(`Syntax ${declared} -> ${target} in ${entryPath}, for the migrated text`);
+  return fixed;
 }
 
 function createLlmMigrationWrites(

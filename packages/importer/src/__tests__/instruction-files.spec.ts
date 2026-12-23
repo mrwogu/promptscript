@@ -280,18 +280,6 @@ describe('instruction files and line endings', () => {
     expect(result.warnings).toEqual([expect.stringContaining('applies to every file')]);
   });
 
-  it('warns about replaced quotes in a single and in a multi-file import', async () => {
-    const file = join(dir, 'CLAUDE.md');
-    await writeFile(file, 'You are a dev.\n\n## Project\n\nWrite `"""` docstrings.\n');
-
-    const single = await importFile(file);
-    const multi = await importMultipleFiles([file], { projectName: 'test' });
-
-    for (const warnings of [single.emitWarnings, multi.warnings]) {
-      expect(warnings.join('\n')).toMatch(/held three or more double quotes in a row/);
-    }
-  });
-
   it('reads headings of a file with CRLF line endings', async () => {
     await writeFile(
       join(dir, 'CLAUDE.md'),
