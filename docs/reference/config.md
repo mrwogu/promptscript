@@ -1253,9 +1253,9 @@ empty go too. A stale file that was edited after it was generated is kept with a
 warning. `--target` and `--build` runs only touch entries of their own target
 and build. Commit the manifest when CI runs `prs compile --check`, so the check
 also finds stale files. Hook files that PromptScript merges with your own
-entries are not listed; managed cleanup handles them. The first compile after
-the manifest is turned on or lost can ask for one `--force`, for a skill
-resource that differs from the new output.
+entries are not listed; managed cleanup handles them. After the manifest is
+turned on or lost, `prs compile` can ask for `--force` for a skill resource that
+differs from the new output.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
@@ -1290,12 +1290,15 @@ With `markers: none`, a source that you move into a skill directory of a target,
 such as `.claude/skills`, looks like its generated copy and can be deleted.
 Commit the moved source before the next compile, or use markers.
 
-A skill that you wrote there by hand stays a source while no other source has the
-skill, with any marker mode: it gets no marker, and it is not removed when you
-remove the target that writes into the universal directory. So does a generated
-`SKILL.md` that you edited. When a skill of the same name in
+A skill that you wrote there by hand stays a source while no other source has
+the skill, with any marker mode: it gets no marker, and it is not removed when
+you remove the target that writes into the universal directory. So does a
+generated `SKILL.md` that you edited. When a skill of the same name in
 `.promptscript/skills` replaces your own skill, `prs compile` does not overwrite
-its files without `--force`.
+its files without `--force`. `universalDir: false` stops discovery only: the
+cleanup still keeps files that an earlier release listed without an origin in
+`.agents/skills`. It does not know a custom directory that you turn off, so keep
+that setting until one compile has written the origins.
 
 While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
 its directory. A file that you add there is not copied to other targets, and
@@ -1303,22 +1306,28 @@ its directory. A file that you add there is not copied to other targets, and
 
 In a project that keeps a manifest (`manifest: true` or `markers: none`), a
 resource file next to a `SKILL.md` is overwritten without `--force` only when
-the manifest lists it unchanged. So the first compile after the manifest is
-turned on or lost can ask for one `--force`: a resource that differs from the
-new output has no record, and it can be your edit or an older output. Save your
-edits first. A manifest left over from earlier settings does not count. In a
-project that keeps no manifest, an edited resource next to an unchanged
-`SKILL.md` is overwritten. A difference in CRLF line endings does not make a
-file yours, but a stale file with CRLF line endings is kept with a warning.
+the manifest lists it unchanged. So after the manifest is turned on or lost, a
+resource that differs from the new output is refused: it has no record, and it
+can be your edit or an older output. Save your edits first. One `--force` covers
+every file of that run. A later run can ask again, for example after a
+`--target` run, or with `markers: none` for a resource that no run has written
+since. A manifest left over from earlier settings does not count. In a project
+that keeps no manifest, an edited resource next to an unchanged `SKILL.md` is
+overwritten. A difference in CRLF line endings does not make a file yours, but a
+stale file with CRLF line endings is kept with a warning.
 
 The kept copy with a warning applies to `markers: none` only. With `static` or
 `timestamp` markers the copy carries a marker: the marked copy goes with its
 source. A file that an earlier release already marked counts as generated, so
 remove the marker to make it your own again. In a skill directory, a file that
 equals the output is listed in the manifest only when `prs compile` wrote it, or
-when it was listed before. A build with its own output directory has its own
-manifest and copies. It does not read a generated
-copy from the universal directory of the project back.
+when it was listed before. There is one exception, with markers: when the
+manifest has no record of the skill, a marked `SKILL.md` that was there already
+also lists the files beside it. A file that is not listed stays when you remove
+the skill. `prs compile` names its directory in a warning, so you can delete it.
+A build with its own output directory has its own manifest and copies. While the source exists, it
+does not read a generated copy from the universal directory of the project back.
+When the source is gone, the build reads that copy and warns.
 
 When you turn `universalDir` off and the source of a copy is gone, `prs compile`
 keeps the copy in the universal directory and warns.

@@ -1,4 +1,4 @@
-import { posix, basename, resolve, isAbsolute, relative } from 'node:path';
+import { posix, dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync } from 'node:fs';
@@ -50,12 +50,11 @@ import {
   createOwnershipCheck,
   withoutReplacedSources,
   unmarkSkillSources,
-  universalSkillsKey,
+  universalSkillsKeys,
   type SkillSources,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   readGeneratedManifest,
-  isOwnedByManifest,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
@@ -251,8 +250,8 @@ interface WriteResult {
   unchanged: string[];
   /** Dry run only: files in the way that compile would not overwrite */
   conflicts: string[];
-  /** Resources overwritten only because of the skill file next to them */
-  borrowed: string[];
+  /** Skill files that had a marker before this run */
+  markedBefore: string[];
 }
 
 function describeLegacyFactoryMigration(plan: LegacyFactoryMigrationPlan): string {
@@ -351,8 +350,8 @@ interface ManifestSyncOptions {
   outputs: Map<string, FormatterOutput>;
   /** Absolute paths this run wrote */
   written: ReadonlySet<string>;
-  /** Resources this run wrote over content that only their skill file vouched for */
-  borrowed: ReadonlySet<string>;
+  /** Absolute paths of the skill files that had a marker before this run */
+  markedBefore: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
@@ -374,6 +373,18 @@ function warnOrphanedFiles(paths: readonly string[], outputRoot: string): void {
       `Kept ${resolve(outputRoot, path)}: the file it was generated from is gone. ` +
         `Delete ${unwanted} if you do not need it.`
     );
+  }
+}
+
+/** Name the directories of removed skills that still have files, which nothing lists. */
+function warnFilesLeftOfSkills(removed: readonly string[]): void {
+  for (const path of removed) {
+    if (basename(path) === 'SKILL.md' && existsSync(dirname(path))) {
+      ConsoleOutput.warning(
+        `Kept files in ${dirname(path)}: the manifest does not list them. ` +
+          'Delete them if you do not need them.'
+      );
+    }
   }
 }
 
@@ -412,6 +423,7 @@ async function syncGeneratedManifest(
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
   warnOrphanedFiles(stale.orphaned ?? [], outputRoot);
+  warnFilesLeftOfSkills(removal.removed);
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
     drift.push(absolutePath);
@@ -467,6 +479,8 @@ interface WriteOwnership {
   keepsManifest?: boolean;
   /** Generated files manifest from the previous run */
   manifest?: GeneratedManifest;
+  /** The same manifest with all its entries, before replaced sources are dropped */
+  recorded?: GeneratedManifest;
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -502,7 +516,7 @@ async function writeOutputs(
     skipped: [],
     unchanged: [],
     conflicts: [],
-    borrowed: [],
+    markedBefore: [],
   };
   let overwriteAll = false;
   const conflicts: string[] = [];
@@ -519,7 +533,7 @@ async function writeOutputs(
   // A run that keeps the manifest takes a resource for its own only when listed.
   const unrecorded = new Set<string>();
   const noteRecord = (output: FormatterOutput, outputPath: string): string => {
-    const listed = ownership.manifest?.files[output.path] !== undefined;
+    const listed = ownership.recorded?.files[output.path] !== undefined;
     if (!ownership.keepsManifest || listed || !skillResources.has(output.path)) return '';
     unrecorded.add(outputPath);
     return NO_RECORD_NOTE;
@@ -676,6 +690,11 @@ async function writeOutputs(
           migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
+    if (output.path.endsWith('/SKILL.md') && existingContent !== undefined) {
+      if (isPromptScriptOwnedOutput(output.path, existingContent)) {
+        result.markedBefore.push(outputPath);
+      }
+    }
 
     // A file is up to date when it differs from the new output only by the
     // marker time. Rewriting such a file would change nothing else, so it is
@@ -759,10 +778,6 @@ async function writeOutputs(
       if (await safeOverwrite(output, outputPath, existingContent, desiredContent)) {
         ConsoleOutput.success(outputPath);
         result.written.push(outputPath);
-        const proven =
-          isPromptScriptOwnedOutput(output.path, existingContent) ||
-          isOwnedByManifest(ownership.manifest, output.path, existingContent);
-        if (skillResources.has(output.path) && !proven) result.borrowed.push(outputPath);
       }
       continue;
     }
@@ -1236,6 +1251,7 @@ async function compileCommandWithResult(
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
       keepsManifest: useManifest,
+      ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {
             manifest: await withoutReplacedSources(
@@ -1322,7 +1338,7 @@ async function compileCommandWithResult(
         outputs: effectiveOutputs,
         skipped: new Set(writeResult.skipped),
         written: new Set(writeResult.written),
-        borrowed: new Set(writeResult.borrowed),
+        markedBefore: new Set(writeResult.markedBefore),
         displacedSkills: new Set(
           result.outputPlan?.collisions
             .filter((collision) => collision.incomingRole === 'injected')
@@ -1336,9 +1352,7 @@ async function compileCommandWithResult(
         dryRun: effectiveOptions.dryRun,
         partial: resourceKinds.size > 0,
         sources: {
-          directory: universal?.universalDir
-            ? universalSkillsKey(universal.universalDir)
-            : undefined,
+          directories: universalSkillsKeys(config.universalDir),
           read: skills.read,
           inline: skills.inline(),
           from: skills.from,
