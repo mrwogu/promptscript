@@ -90,7 +90,7 @@ function removeColumns(line: string, count: number): string {
 }
 
 /** Remove columns from the indentation of a code line. The tabs behind them stay. */
-function removeCodeColumns(line: string, count: number): string {
+export function removeCodeColumns(line: string, count: number): string {
   const limit = indentOf(line);
   let index = 0;
   while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
@@ -192,6 +192,40 @@ export function trimOutsideCodeFences(text: string): string {
 }
 
 /**
+ * Where the closer of a fence is, when the fence opens at the margin on the
+ * first line and only a closer more than three columns deeper can end it. The
+ * parser trims a text, so an indented block which starts it loses the
+ * indentation of its opener and of no other line. A bare fence at the margin
+ * closes the block as CommonMark reads it, unless a fence then stays open.
+ */
+function deeperCloser(lines: readonly string[]): number | undefined {
+  const opener = MARKER.exec(lines[0] ?? '')?.[1];
+  if (!opener || createFenceTracker()(lines[0] ?? '') !== 'open') return undefined;
+  let closer: number | undefined;
+  for (let index = 1; index < lines.length; index++) {
+    const line = lines[index] ?? '';
+    const trimmed = line.trim();
+    const marker = MARKER.exec(trimmed)?.[1];
+    if (!marker?.startsWith(opener)) continue;
+    const column = indentWidth(line);
+    if (column <= 3) {
+      if (marker === trimmed && !endsInFence(lines)) return undefined;
+      break;
+    }
+    if (marker !== trimmed) continue;
+    if (closer === undefined || column < indentWidth(lines[closer] ?? '')) closer = index;
+  }
+  return closer;
+}
+
+function endsInFence(lines: readonly string[]): boolean {
+  const track = createFenceTracker();
+  let kind: FenceLine = 'text';
+  for (const line of lines) kind = track(line);
+  return kind === 'open' || kind === 'code';
+}
+
+/**
  * Trim a text without breaking a fenced code block which it starts with. The
  * first heading of a block can be lifted as its title, so the rest of the text
  * starts with the blank line and the indentation in front of the fence. A plain
@@ -200,10 +234,18 @@ export function trimOutsideCodeFences(text: string): string {
  */
 export function trimText(text: string): string {
   const lines = text.replace(/^(?:[ \t\r]*\n)+/, '').split('\n');
-  const indent = indentOf(lines[0] ?? '');
-  const track = createFenceTracker();
-  if (indent === 0 || track(lines[0] ?? '') !== 'open') return text.trim();
-  const close = lines.findIndex((line, index) => index > 0 && track(line) === 'close');
+  const first = lines[0] ?? '';
+  let indent = indentWidth(first);
+  let close: number | undefined;
+  if (indent === 0) {
+    close = deeperCloser(lines);
+    if (close === undefined) return text.trim();
+    indent = indentWidth(lines[close] ?? '');
+  } else {
+    const track = createFenceTracker();
+    if (track(first) !== 'open') return text.trim();
+    close = lines.findIndex((line, index) => index > 0 && track(line) === 'close');
+  }
   const block = lines.slice(0, close + 1).map((line) => removeCodeColumns(line, indent));
   return [...block, ...lines.slice(close + 1)].join('\n').trim();
 }
