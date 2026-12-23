@@ -12,4 +12,11 @@ describe('skillReferenceSources', () => {
     expect(skillReferenceSources({ __baseSource: '/r/p.prs' }, '/r/p.prs')).toEqual(['/r/p.prs']);
     expect(skillReferenceSources({ __baseSource: 1 }, '')).toEqual([]);
   });
+
+  it('takes the file of @extend for a path that it added', () => {
+    const skill = { __baseSource: '/r/a/SKILL.md', __referenceSources: { 'l.md': '/p/x.prs' } };
+
+    expect(skillReferenceSources(skill, '/r/a', 'l.md')).toEqual(['/p/x.prs']);
+    expect(skillReferenceSources(skill, '/r/a', 'r.md')).toEqual(['/r/a/SKILL.md', '/r/a']);
+  });
 });

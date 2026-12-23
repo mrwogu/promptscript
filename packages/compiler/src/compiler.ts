@@ -704,7 +704,7 @@ export class Compiler {
           for (const ref of refs) {
             if (typeof ref !== 'string') continue;
             registryReferences.add(ref);
-            const sources = skillReferenceSources(skillValue, block.loc.file);
+            const sources = skillReferenceSources(skillValue, block.loc.file, ref);
             const sourceFile =
               sources.find((source) => existsSync(resolve(dirname(source), ref))) ?? sources[0];
             const referenceRoot = sourceFile

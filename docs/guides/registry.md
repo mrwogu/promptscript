@@ -734,7 +734,8 @@ references:
 ```
 
 A path in a `references` key of the lockfile is relative to the root of its repository, while a path
-in a skill's `references` list is relative to the file that defines the skill.
+in a skill's `references` list is relative to the file that defines the skill, or, for a path added
+by `@extend`, to the file with the `@extend`.
 
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
 `@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with

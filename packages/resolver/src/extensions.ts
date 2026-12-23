@@ -45,6 +45,7 @@ const SKILL_PRESERVE_PROPERTIES = new Set([
   'sealed',
   '__layerTrace',
   '__baseSource',
+  '__referenceSources',
 ]);
 
 // ── AST-node type guards ─────────────────────────────────────────────
@@ -745,6 +746,21 @@ function isSkillRecordCandidate(v: unknown): v is ObjectContentNode | Record<str
  * `loc`) with the skill properties at top level — convenient for synthetic
  * tests but inconsistent with real parser output and hard to consume.
  */
+/** Keep which file added each new reference path: the path is relative to it. */
+function recordReferenceSources(
+  skill: Record<string, Value>,
+  before: string[],
+  added: string[],
+  file: string
+): void {
+  const paths = added.filter((path) => !path.startsWith('!') && !before.includes(path));
+  if (paths.length === 0) return;
+  skill['__referenceSources'] = {
+    ...(skill['__referenceSources'] as Record<string, Value> | undefined),
+    ...Object.fromEntries(paths.map((path) => [path, file])),
+  };
+}
+
 function mergeSkillValue(
   existing: ObjectContentNode | Record<string, Value>,
   ext: ObjectContent,
@@ -791,6 +807,9 @@ function mergeSkillValue(
         base[key] = additions as unknown as Value;
       } else {
         base[key] = deepClone(extVal as Record<string, unknown>) as Value;
+      }
+      if (key === 'references' && ext.loc?.file) {
+        recordReferenceSources(base, baseElems ?? [], extElems ?? [], ext.loc.file);
       }
       trace.push({ property: key, source: sourceFile, strategy: 'append', action: 'appended' });
     } else if (SKILL_MERGE_PROPERTIES.has(key)) {

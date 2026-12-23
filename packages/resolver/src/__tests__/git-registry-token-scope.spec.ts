@@ -19,6 +19,7 @@ import {
   GitRegistry,
   validateRemoteAccess,
 } from '../git-registry.js';
+import { makeTestCertificate } from './tls-certificate.js';
 
 const TOKEN = 'dummy-token';
 const HEADER = `Authorization: Basic ${Buffer.from(`${TOKEN}:`).toString('base64')}`;
@@ -105,18 +106,8 @@ describe('GitRegistry token scope', () => {
     git('-C', 'work', 'tag', 'v1.0.0');
     git('clone', '--bare', 'work', 'repo.git');
     git('clone', '--bare', 'work', 'group/sub/repo.git');
-    certificate = join(root, 'cert.pem');
-    const key = join(root, 'key.pem');
-    execFileSync(
-      'openssl',
-      [
-        ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=test'],
-        ...['-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost'],
-        ...['-keyout', key, '-out', certificate],
-      ],
-      { stdio: 'pipe' }
-    );
-    const tls = { key: await fs.readFile(key), cert: await fs.readFile(certificate) };
+    const tls = makeTestCertificate(root);
+    certificate = tls.path;
 
     primary = createHttpsServer(tls, (request, response) => {
       primarySeen.push({

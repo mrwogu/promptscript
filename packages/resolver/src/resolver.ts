@@ -121,7 +121,8 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
  * Record the file that defines each skill, so the layer-boundary policy can
  * measure how far an @extend is from the base definition. Runs before imports
  * are merged, so it only sees this file's own skills, and it overwrites any
- * `__baseSource` written by hand so a file cannot claim another layer.
+ * `__baseSource` written by hand so a file cannot claim another layer. A
+ * hand-written `__referenceSources` is dropped, as only `@extend` sets it.
  */
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
@@ -131,7 +132,13 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
     changed = true;
     const properties: Record<string, Value> = {};
     for (const [name, skill] of Object.entries(block.content.properties)) {
-      properties[name] = isValueRecord(skill) ? { ...skill, __baseSource: source } : skill;
+      if (!isValueRecord(skill)) {
+        properties[name] = skill;
+        continue;
+      }
+      const own: Record<string, Value> = { ...skill, __baseSource: source };
+      delete own['__referenceSources'];
+      properties[name] = own;
     }
     return { ...block, content: { ...block.content, properties } };
   });

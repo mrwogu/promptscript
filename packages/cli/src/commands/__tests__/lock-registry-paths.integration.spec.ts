@@ -81,6 +81,10 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
       await file(`skills/${name}/SKILL.md`, skill(name));
       await file(`skills/${name}/references/r.md`, `reference ${name}\n`);
     }
+    await file(
+      'std/helper.prs',
+      '@meta { id: "helper" syntax: "1.0.0" }\n@skills { helper: { description: "d" content: "c" } }\n'
+    );
     // A file of the same name beside the skill folders is not the reference
     await file('skills/references/r.md', 'decoy\n');
     git('-C', 'work', 'add', '.');
@@ -177,6 +181,19 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
       'skills/a/references/r.md',
       'skills/b/references/r.md',
     ]);
+    await compile();
+  });
+
+  it('takes a reference that @extend adds from the folder of that file', async () => {
+    await writeFile('.promptscript/loc.md', 'local\n');
+    await imports(
+      '@use @x/std/helper as z',
+      '@extend z.skills.helper { references: ["./loc.md"] }'
+    );
+
+    await lock();
+
+    expect(await referencePaths()).toEqual([]);
     await compile();
   });
 

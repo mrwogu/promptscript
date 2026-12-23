@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildGitEnvironment } from '../git-environment.js';
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
+import { makeTestCertificate } from './tls-certificate.js';
 
 const SSH_URL = 'ssh://git@host.example:2222/group/repo.git';
 
@@ -354,7 +355,10 @@ describe.skipIf(process.platform === 'win32')('git environment with real git', (
 
   it('sends the registry token as the only Authorization header', async () => {
     const headers: string[][] = [];
-    const server = createServer((request, response) => {
+    const tls = makeTestCertificate(root);
+    vi.stubEnv('GIT_SSL_CAINFO', tls.path);
+    vi.stubEnv('no_proxy', '127.0.0.1');
+    const server = createServer(tls, (request, response) => {
       headers.push(
         request.rawHeaders.filter((_, i, all) => all[i - 1]?.toLowerCase() === 'authorization')
       );
@@ -362,8 +366,8 @@ describe.skipIf(process.platform === 'win32')('git environment with real git', (
       response.end();
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    // One path segment: an owner and repo URL over http is keyed as https.
+    const origin = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // One path segment, so the URL is used as written
     const url = `${origin}/repo.git`;
     await writeFile(
       join(home, '.gitconfig'),

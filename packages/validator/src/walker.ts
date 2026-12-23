@@ -93,7 +93,12 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
  * `__composedFrom` each composed phase. A path there is not prompt text, and a
  * random path segment would read as Base64 to the obfuscation scan.
  */
-const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom'];
+const RESOLVER_SKILL_METADATA = [
+  '__baseSource',
+  '__referenceSources',
+  '__layerTrace',
+  '__composedFrom',
+];
 
 /**
  * Drop the resolver metadata from each skill. Only these keys on skill records

@@ -45,7 +45,7 @@ export async function collectRegistryReferences(
       for (const ref of refs) {
         if (typeof ref !== 'string') continue;
 
-        const sources = skillReferenceSources(skillValue, block.loc.file);
+        const sources = skillReferenceSources(skillValue, block.loc.file, ref);
         const candidates = sources.map((source) => resolve(dirname(source), ref));
         const referencePath = isAbsolute(ref)
           ? resolve(ref)

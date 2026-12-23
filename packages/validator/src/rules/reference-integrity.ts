@@ -43,7 +43,7 @@ export const referenceIntegrity: ValidationRule = {
         for (const ref of refs) {
           if (typeof ref !== 'string') continue;
 
-          const canonicalKey = skillReferenceSources(skillValue, block.loc.file)
+          const canonicalKey = skillReferenceSources(skillValue, block.loc.file, ref)
             .map((source) => registryReferencePaths?.get(source)?.get(ref))
             .find((key) => key !== undefined);
           if (registryReferencePaths ? !canonicalKey : !registryReferences?.has(ref)) {
