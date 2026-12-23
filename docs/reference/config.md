@@ -1341,8 +1341,8 @@ A build with its own output directory has its own manifest and copies. While the
 does not read a generated copy from the universal directory of the project back.
 When the source is gone, the build reads that copy and warns.
 
-When you turn `universalDir` off and the source of a copy is gone, `prs compile`
-keeps the copy in the universal directory and warns.
+When you turn `universalDir` off and the source of a copy without a marker is
+gone, `prs compile` keeps the copy in the universal directory and warns.
 
 A manifest of an earlier release records no origin, so PromptScript keeps those
 files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
