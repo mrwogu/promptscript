@@ -424,7 +424,7 @@ function redactOwnCredentials(url: string): string {
   }
   // `token@host/path` is a URL with a token. `git@` is a plain SSH user.
   // One path segment only, as in `user@host/r`, is taken for an address.
-  const hasRepositoryPath = end >= 0 && rest.indexOf('/', end + 1) >= 0;
+  const hasRepositoryPath = end >= 0 && rest.includes('/', end + 1);
   if (
     !scheme &&
     hasRepositoryPath &&

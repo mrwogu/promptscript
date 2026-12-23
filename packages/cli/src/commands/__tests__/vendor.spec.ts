@@ -126,19 +126,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
-  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
-  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
-  repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
-  findLockedDependency: (await importOriginal<typeof import('@promptscript/resolver')>())
-    .findLockedDependency,
-  lockRepositoryUrl: (await importOriginal<typeof import('@promptscript/resolver')>())
-    .lockRepositoryUrl,
-  stripLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
-    .stripLockfileCredentials,
-  hasLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
-    .hasLockfileCredentials,
-  restoreLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
-    .restoreLockfileCredentials,
+  ...(await import('./lock-resolver-exports.js')).lockExports(await importOriginal()),
   GitRegistry: class {
     constructor(options: unknown) {
       mockRegistryOptions(options);

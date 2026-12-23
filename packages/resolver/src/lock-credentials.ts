@@ -152,6 +152,29 @@ function mergeSamePin(first: LockfileDependency, second: LockfileDependency): Lo
 }
 
 /**
+ * The one entry that stands for all that got one name. With different pins, only
+ * the ones `prs skills` manages can, when they agree.
+ */
+function mergeEntries(
+  name: string,
+  entries: LockfileDependency[],
+  onConflict: LockConflictHandler | undefined
+): LockfileDependency | undefined {
+  const managed = entries.filter((entry) => entry.skills !== undefined);
+  const candidates = managed.length > 0 ? managed : entries;
+  const [first] = candidates as [LockfileDependency, ...LockfileDependency[]];
+  const agrees = (entry: LockfileDependency): boolean =>
+    entry.version === first.version && entry.commit === first.commit;
+  if (!entries.every(agrees)) {
+    const conflict = conflictOf(name, entries);
+    if (!onConflict) refuse(`${conflict} ${repairOf(entries)}`);
+    onConflict(conflict);
+    if (managed.length === 0 || !managed.every(agrees)) return undefined;
+  }
+  return candidates.reduce((merged, entry) => mergeSamePin(merged, entry), first);
+}
+
+/**
  * The entries under their new names. Entries that get one name and have one pin
  * are merged. With different pins neither can be trusted, except that the one
  * `prs skills` manages stays when the other one has no skills.
@@ -176,18 +199,8 @@ function renameDependencies(
 
   const renamed: Array<[string, LockfileDependency]> = [];
   for (const [name, entries] of groups) {
-    const managed = entries.filter((entry) => entry.skills !== undefined);
-    const candidates = managed.length > 0 ? managed : entries;
-    const [first] = candidates as [LockfileDependency, ...LockfileDependency[]];
-    const agrees = (entry: LockfileDependency): boolean =>
-      entry.version === first.version && entry.commit === first.commit;
-    if (!entries.every(agrees)) {
-      const conflict = conflictOf(name, entries);
-      if (!onConflict) refuse(`${conflict} ${repairOf(entries)}`);
-      onConflict(conflict);
-      if (managed.length === 0 || !managed.every(agrees)) continue;
-    }
-    renamed.push([name, candidates.reduce(mergeSamePin, first)]);
+    const merged = mergeEntries(name, entries, onConflict);
+    if (merged) renamed.push([name, merged]);
   }
   return Object.fromEntries(renamed);
 }

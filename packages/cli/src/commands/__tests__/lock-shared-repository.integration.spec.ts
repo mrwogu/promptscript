@@ -1,82 +1,45 @@
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Lockfile, LockfileDependency } from '@promptscript/core';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { type Server } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { LockfileDependency } from '@promptscript/core';
+import { stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { skillsAddCommand, skillsUpdateCommand } from '../skills.js';
-import { serveGit } from './git-http-backend.js';
+import {
+  createRepository,
+  publish,
+  listen,
+  enterProject,
+  leaveProject,
+  redirectToHost,
+  configure,
+  writeEntry,
+  printed,
+  clearOutput,
+  succeeds,
+  lock,
+  compile,
+  readLockfile,
+} from './lock-test-project.js';
 
 const REPO = 'https://git.test/org/repo';
 const SKILL = 'git.test/org/repo/sk/demo/SKILL.md';
 const withPassword = (password: string): string => `https://bot:${password}@git.test/org/repo`;
 
 describe.skipIf(process.platform === 'win32')('one repository used in several ways', () => {
-  const originalCwd = process.cwd();
-  const originalHome = process.env['HOME'];
   let served: string;
   let server: Server;
   let project: string;
-  let output: string[];
   let first: string;
 
-  const git = (...args: string[]): string =>
-    execFileSync('git', args, { cwd: served, stdio: 'pipe' }).toString().trim();
-  /** Commit the files to the served repository and return the commit. */
-  const publish = async (files: Record<string, string>, tag?: string): Promise<string> => {
-    for (const [path, content] of Object.entries(files)) {
-      await mkdir(dirname(join(served, 'work', path)), { recursive: true });
-      await writeFile(join(served, 'work', path), content);
-    }
-    git('-C', 'work', 'add', '.');
-    git('-C', 'work', '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-m', 'c');
-    if (tag) git('-C', 'work', 'tag', tag);
-    git('-C', 'work', 'push', '--quiet', '--tags', join(served, 'org/repo.git'), 'main');
-    return git('-C', 'work', 'rev-parse', 'HEAD');
-  };
-  const configure = (...aliases: string[]): Promise<void> =>
-    writeFile(
-      'promptscript.yaml',
-      [
-        'id: t',
-        "syntax: '1.0.0'",
-        'includePromptScriptSkill: false',
-        'registries:',
-        ...aliases,
-        'targets:',
-        '  - claude',
-        '',
-      ].join('\n')
-    );
-  const imports = (line: string): Promise<void> =>
-    writeFile('.promptscript/project.prs', `@meta { id: "p" syntax: "1.0.0" }\n${line}\n`);
-  const succeeds = async (command: () => Promise<unknown>): Promise<string> => {
-    output = [];
-    process.exitCode = undefined;
-    await command();
-    const printed = output.join('\n');
-    expect(process.exitCode ?? 0, printed).toBe(0);
-    return printed;
-  };
-  const lock = (update?: boolean): Promise<string> =>
-    succeeds(() => lockCommand(update ? { update } : {}));
-  const compile = (): Promise<string> => succeeds(() => compileCommand({ force: true }));
-  const lockfile = async (): Promise<Lockfile> =>
-    parseYaml(await readFile('promptscript.lock', 'utf-8')) as Lockfile;
-  const sharedPin = async (): Promise<LockfileDependency> => (await lockfile()).dependencies[REPO]!;
+  const sharedPin = async (): Promise<LockfileDependency> =>
+    (await readLockfile()).dependencies[REPO]!;
 
   beforeEach(async () => {
-    served = await mkdtemp(join(tmpdir(), 'prs-shared-served-'));
-    git('init', '--quiet', '--initial-branch=main', 'work');
-    git('init', '--quiet', '--bare', '--initial-branch=main', 'org/repo.git');
-    // Served with and without ".git", as hosting services do
-    await symlink('repo.git', join(served, 'org/repo'));
+    served = await createRepository('prs-shared-served-');
     first = await publish(
+      served,
       {
         'co/base.prs': '@meta { id: "base" syntax: "1.0.0" }\n@standards { a: ["one"] }\n',
         'sk/demo/SKILL.md': '---\nname: demo\ndescription: d\n---\nBody\n',
@@ -87,48 +50,26 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
       },
       '1.0.0'
     );
-    server = createServer((request, response) => serveGit(served, request, response));
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-
-    project = await mkdtemp(join(tmpdir(), 'prs-shared-project-'));
-    process.env['HOME'] = join(project, 'home');
-    process.chdir(project);
-    await mkdir('.promptscript');
-    await mkdir('home');
-    await writeFile(
-      'home/.gitconfig',
-      [
-        `[url "${local}"]`,
-        '  insteadOf = https://git.test/',
-        '  insteadOf = https://bot:PW1@git.test/',
-        '  insteadOf = https://bot:PW2@git.test/',
-        '',
-      ].join('\n')
-    );
-    output = [];
-    const capture = (...values: unknown[]): void => {
-      output.push(values.map(String).join(' '));
-    };
-    vi.spyOn(console, 'log').mockImplementation(capture);
-    vi.spyOn(console, 'warn').mockImplementation(capture);
-    vi.spyOn(console, 'error').mockImplementation(capture);
+    const listening = await listen(served);
+    server = listening.server;
+    project = await enterProject('prs-shared-project-');
+    await redirectToHost(listening.host, [
+      'https://git.test/',
+      'https://bot:PW1@git.test/',
+      'https://bot:PW2@git.test/',
+    ]);
   });
 
   afterEach(async () => {
-    vi.restoreAllMocks();
-    process.chdir(originalCwd);
-    process.env['HOME'] = originalHome;
-    process.exitCode = undefined;
+    await leaveProject(project);
     server.close();
     await rm(served, { recursive: true, force: true });
-    await rm(project, { recursive: true, force: true });
   });
 
   it('keeps the version of a registry import when a skill is added and updated', async () => {
     await configure(`  '@x': '${withPassword('PW1')}'`);
-    await imports('@inherit @x/co/base@1.0.0');
-    await publish({ 'later.txt': 'later\n' });
+    await writeEntry('@inherit @x/co/base@1.0.0');
+    await publish(served, { 'later.txt': 'later\n' });
     await lock();
 
     await succeeds(() => skillsAddCommand(SKILL, {}));
@@ -136,20 +77,20 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     await succeeds(() => skillsUpdateCommand(undefined, {}));
 
     expect(await sharedPin()).toMatchObject({ version: '1.0.0', commit: first });
-    expect(Object.keys((await lockfile()).dependencies)).toHaveLength(2);
-    expect((await lockfile()).dependencies).toHaveProperty([SKILL]);
+    expect(Object.keys((await readLockfile()).dependencies)).toHaveLength(2);
+    expect((await readLockfile()).dependencies).toHaveProperty([SKILL]);
     await compile();
   });
 
   it('repairs a lockfile with two pins of one repository with prs skills update', async () => {
     await configure(`  '@x': '${withPassword('PW1')}'`);
-    await imports('@inherit @x/co/base@1.0.0');
-    const latest = await publish({ 'later.txt': 'later\n' });
+    await writeEntry('@inherit @x/co/base@1.0.0');
+    const latest = await publish(served, { 'later.txt': 'later\n' });
     await lock();
     await succeeds(() => skillsAddCommand(SKILL, {}));
     // What an earlier version wrote: the import under its URL with the
     // password, and the skills of the same repository at the latest commit
-    const old = await lockfile();
+    const old = await readLockfile();
     const pinned = old.dependencies[REPO]!;
     const moved = { version: 'latest', commit: latest };
     old.dependencies = {
@@ -162,8 +103,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
       [SKILL]: { ...old.dependencies[SKILL]!, ...moved },
     };
     await writeFile('promptscript.lock', stringifyYaml(old));
-    output = [];
-    process.exitCode = undefined;
+    clearOutput();
     await compileCommand({ force: true });
     expect(process.exitCode).toBe(1);
 
@@ -177,11 +117,11 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   it('checks references in the cache folder that is at the locked commit', async () => {
     const aliases = [`  '@x': '${withPassword('PW1')}'`, `  '@y': '${withPassword('PW2')}'`];
     await configure(...aliases);
-    await imports('@use @x/skills/a');
+    await writeEntry('@use @x/skills/a');
     await lock();
     await compile();
-    await publish({ 'skills/references/r.md': 'two\n' });
-    await imports('@use @y/skills/a');
+    await publish(served, { 'skills/references/r.md': 'two\n' });
+    await writeEntry('@use @y/skills/a');
 
     await lock(true);
 
@@ -191,35 +131,34 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   it('does not accept a reference from a folder because its hash matches', async () => {
     const aliases = [`  '@x': '${withPassword('PW1')}'`, `  '@y': '${withPassword('PW2')}'`];
     await configure(...aliases);
-    await imports('@use @x/skills/a');
+    await writeEntry('@use @x/skills/a');
     await lock();
     await compile();
-    const stale = (await lockfile()).references!;
-    await publish({ 'skills/references/r.md': 'two\n' });
-    await imports('@use @y/skills/a');
+    const stale = (await readLockfile()).references!;
+    await publish(served, { 'skills/references/r.md': 'two\n' });
+    await writeEntry('@use @y/skills/a');
     await lock(true);
     await compile();
-    const updated = await lockfile();
+    const updated = await readLockfile();
     updated.references = stale;
     await writeFile('promptscript.lock', stringifyYaml(updated));
-    process.exitCode = undefined;
-    output = [];
+    clearOutput();
 
     await compileCommand({ force: true });
 
-    expect(process.exitCode, output.join('\n')).toBe(1);
-    expect(output.join('\n')).toContain('hash mismatch');
+    expect(process.exitCode, printed()).toBe(1);
+    expect(printed()).toContain('hash mismatch');
   });
 
   it('does not print a query token in a Git error', async () => {
     await configure(`  '@x': 'https://localhost:1/org/repo.git?access_token=tok3nvalue'`);
-    await imports('@inherit @x/co/base@^1.0.0');
+    await writeEntry('@inherit @x/co/base@^1.0.0');
     process.exitCode = undefined;
 
     await lockCommand({});
 
     expect(process.exitCode).toBe(1);
-    expect(output.join('\n')).toContain('unable to access');
-    expect(output.join('\n')).not.toContain('tok3nvalue');
+    expect(printed()).toContain('unable to access');
+    expect(printed()).not.toContain('tok3nvalue');
   });
 });
