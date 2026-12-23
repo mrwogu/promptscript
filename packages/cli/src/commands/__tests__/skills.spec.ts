@@ -4513,6 +4513,56 @@ describe('skillsAddCommand local sources', () => {
     expect(findPrsWrite('project.prs')).toContain(`${header}@use ../vendor/my-skill`);
   });
 
+  const BLOCK = '  role: "x"\n}\n';
+  const NEW = '@use ../vendor/my-skill';
+
+  it.each([
+    ['@use ./u0()', '@use ./u0()'],
+    ['@inherit ./base', '@inherit ./base'],
+    ['@use ./a @use ./b', '@use ./a @use ./b'],
+    ['a list of several lines', '@use ./u0(\n  x: "1"\n)'],
+  ])('puts the import before a block that opens after %s', async (_name, header) => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    arrangeLocalSkillSource(skillDir, entryFile, `${header} @identity {\n${BLOCK}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`${header}\n${NEW}\n@identity {\n${BLOCK}`);
+  });
+
+  it('leaves the imports that follow a block where they are', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const rest = '@identity {\n  role: "x"\n}\n@use ./late';
+    arrangeLocalSkillSource(skillDir, entryFile, `@use ./u0\n${rest}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`@use ./u0\n${NEW}\n${rest}`);
+  });
+
+  it('adds after an import that ends the file', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    arrangeLocalSkillSource(skillDir, entryFile, '@use ./u0');
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`@use ./u0\n${NEW}`);
+  });
+
+  it('keeps the line ends and inline imports when it splits a line', async () => {
+    const skillDir = resolve('vendor/my-skill');
+    const entryFile = resolve('.promptscript/project.prs');
+    const block = '  @use ./inline\r\n}\r\n';
+    arrangeLocalSkillSource(skillDir, entryFile, `@use ./u0 @skills {\r\n${block}`);
+
+    await skillsAddCommand('./vendor/my-skill', {});
+
+    expect(findPrsWrite('project.prs')).toBe(`@use ./u0\r\n${NEW}\r\n@skills {\r\n${block}`);
+  });
+
   it('uses a ../ path when the entry lives in .promptscript/', async () => {
     const skillDir = resolve('vendor/my-skill');
     const entryFile = resolve('.promptscript/project.prs');

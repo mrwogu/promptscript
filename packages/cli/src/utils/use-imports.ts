@@ -75,6 +75,8 @@ function pairsUp(image: string): boolean {
   if (longFence && !image.endsWith(fence)) return false;
   const quotes = longFence ? fence.length : 3;
   const body = image.slice(quotes, -quotes).trimEnd();
+  // A block that closes or opens inside the text means that it ran on.
+  if (/^(?:\}|@\w[^\n]*\{)/m.test(body)) return false;
   const lastLine = body.slice(body.lastIndexOf('\n') + 1);
   const code = lastLine.split('#')[0]!.trimEnd();
   return !code.endsWith('{') && !code.endsWith(':');

@@ -696,22 +696,40 @@ function findInsertionPoint(entryLines: string[]): number {
 
   // Insert after the last directive line.
   // If no directives found, insert at line 0.
-  return afterImports(entryLines.join('\n'), lastDirectiveLine + 1);
+  return lastDirectiveLine + 1;
 }
 
-/** Move a line index that falls inside a header import after its last line. */
-function afterImports(content: string, lineIndex: number): number {
-  const { uses, inherit } = readImports(content, 'entry.prs');
+/** What may follow an import on its line: nothing, a comment or an import. */
+const NO_BLOCK_AFTER = /^(?:$|#|@use\s|@inherit\s)/;
+
+/**
+ * Add an import line after the header imports. It does not split an import of
+ * several lines, and it goes before a block that opens where an import ends.
+ */
+function insertImport(lines: string[], newLine: string): void {
+  const content = lines.join('\n');
+  const { uses, inherit, valid } = readImports(content, 'entry.prs');
   const spans: ImportSpan[] = uses.filter((use) => use.topLevel);
   if (inherit) spans.push(inherit);
   spans.sort((a, b) => a.start - b.start);
-  let index = lineIndex;
+
+  let index = findInsertionPoint(lines);
   for (const span of spans) {
-    if (lineOf(content, span.start) < index) {
-      index = Math.max(index, lineOf(content, span.end) + 1);
+    if (lineOf(content, span.start) >= index) continue;
+    const last = lineOf(content, span.end);
+    const newline = content.indexOf('\n', span.end);
+    const rest = content.slice(span.end, newline < 0 ? content.length : newline).trim();
+    if (valid && !NO_BLOCK_AFTER.test(rest)) {
+      const line = lines[last]!;
+      const column = span.end - content.lastIndexOf('\n', span.end - 1) - 1;
+      const eol = line.endsWith('\r') ? '\r' : '';
+      const head = line.slice(0, column).trimEnd();
+      lines.splice(last, 1, head + eol, newLine + eol, line.slice(column).trimStart());
+      return;
     }
+    index = Math.max(index, last + 1);
   }
-  return index;
+  lines.splice(index, 0, newLine);
 }
 
 /** Index of the line that holds `offset`. */
@@ -1354,9 +1372,8 @@ async function addLocalSkill(
       return;
     }
 
-    const insertionPoint = findInsertionPoint(lines);
     const newLine = `@use ${ctx.usePath}`;
-    lines.splice(insertionPoint, 0, newLine);
+    insertImport(lines, newLine);
 
     if (options.dryRun) {
       printLocalSkillDryRun(ctx, newLine, spinner);
@@ -1549,9 +1566,8 @@ export async function skillsAddCommand(
     const fetched = fetchedSkills.get(source)!;
 
     // Find insertion point and insert
-    const insertionPoint = findInsertionPoint(lines);
     const newLine = `@use ${source}`;
-    lines.splice(insertionPoint, 0, newLine);
+    insertImport(lines, newLine);
     const updatedContent = lines.join('\n');
 
     // Build lock entry

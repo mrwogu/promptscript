@@ -148,6 +148,30 @@ describe('readImports', () => {
     expect(read(lines).paths).toContain('./real');
   });
 
+  const UNCLOSED = ['@identity {', `  ${Q3}`, '  You help.', '}'];
+
+  it.each([
+    ['quotes after a field', ['@context {', '  a: "b"', `  ${Q3}`, '  T', `  ${Q3}`, '}']],
+    ['a comment before the next text', ['@context {', '  # c', `  ${Q3}`, '  T', `  ${Q3}`, '}']],
+    [
+      'a list of texts',
+      ['@context {', '  a: [', '  "b",', `  ${Q3}`, '  T', `  ${Q3}`, '  ]', '}'],
+    ],
+    ['a block without its opening quotes', ['@context {', '  T', `  ${Q3}`, '}', '}']],
+  ])('keeps a @use line after an unclosed fence, before %s', (_name, next) => {
+    for (const eol of ['\n', '\r\n']) {
+      const result = read([META, ...UNCLOSED, '@use ../v/real', ...next], eol);
+
+      expect(result).toMatchObject({ paths: ['../v/real'], valid: false });
+    }
+  });
+
+  it('keeps a @use line between an unclosed fence and a block header', () => {
+    const lines = ['@identity {', `  ${Q3}`, '@use ./real', '@context {', '  # c', `  ${Q3}`];
+
+    expect(read(lines).paths).toEqual(['./real']);
+  });
+
   it('keeps the @use lines after an unclosed long fence', () => {
     const lines = ['@identity {', `  ${Q4}`, '}', '@use ./real', `x ${Q3}`];
 
