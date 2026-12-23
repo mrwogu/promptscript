@@ -8,44 +8,13 @@ import {
   statSync,
 } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
-import { parseCanonical, printProgram } from '@promptscript/parser';
+import { parseCanonical, printProgram, programKey } from '@promptscript/parser';
 import type { FmtOptions } from '../types.js';
 import { ConsoleOutput } from '../output/console.js';
 import { writeFileAtomic } from '../utils/write-file-atomic.js';
 
 /** Directories holding third-party sources that must never be rewritten. */
 const SKIPPED_DIRS = new Set(['node_modules', 'vendor', '.cache']);
-
-/** Keys that hold a source position; they legitimately change when the layout does. */
-const POSITION_KEYS = new Set(['loc', 'titleLoc', 'sectionLoc', 'location']);
-
-/** The parser keeps the position of each `@meta` field under its name, so match the whole map. */
-function isMetaWithFieldLocs(value: unknown): value is { fieldLocs: unknown } {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'type' in value &&
-    value.type === 'MetaBlock' &&
-    'fieldLocs' in value &&
-    value.fieldLocs !== undefined
-  );
-}
-
-/**
- * The program as JSON without source positions. Syntax feature usages are reduced to the
- * set of feature names: a rewrite may change how often a feature occurs, but not which ones.
- */
-function programKey(program: unknown): string {
-  return JSON.stringify(program, (key, value: unknown) => {
-    if (key === 'syntaxFeatures' && Array.isArray(value)) {
-      const names = value.map((usage: { feature?: unknown }) => usage.feature);
-      return [...new Set(names)].sort((a, b) => String(a).localeCompare(String(b)));
-    }
-    if (isMetaWithFieldLocs(value)) return { ...value, fieldLocs: undefined };
-    const isPosition = typeof value === 'object' && value !== null && 'line' in value;
-    return POSITION_KEYS.has(key) && isPosition ? undefined : value;
-  });
-}
 
 /** Path relative to the working directory, as reported in messages. */
 function displayName(file: string): string {
