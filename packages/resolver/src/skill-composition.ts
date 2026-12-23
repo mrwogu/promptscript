@@ -23,6 +23,7 @@ import {
   isTextContent,
   reconcileBlockBody,
   ResolveError,
+  valueToText,
 } from '@promptscript/core';
 import { composedSkillName, findTemplate } from './skills.js';
 
@@ -303,7 +304,11 @@ function bindSubSkillParams(
 function rejectUnfilledTemplates(ast: Program, absPath: string): void {
   const values: Value[] = ast.blocks
     .filter((block) => COMPOSABLE_CONTEXT_BLOCKS.has(block.name))
-    .map((block) => block.content as unknown as Value);
+    .map(({ content }) => {
+      // A block which mixes text and fields gives its text alone.
+      const printed = content.type === 'MixedContent' ? content.text : content;
+      return printed as unknown as Value;
+    });
 
   const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
   if (skills?.type === 'ObjectContent') {
@@ -553,10 +558,8 @@ function extractBlockText(block: Block): string | null {
           parts.push(`- ${key}: ${val}`);
         } else if (isTextContent(val)) {
           parts.push(`- ${key}: ${(val as TextContent).value}`);
-        } else if (typeof val === 'object' && val !== null) {
-          parts.push(`- ${key}: ${JSON.stringify(val)}`);
         } else {
-          parts.push(`- ${key}: ${String(val)}`);
+          parts.push(`- ${key}: ${valueToText(val)}`);
         }
       }
       return parts.length > 0 ? parts.join('\n') : null;
@@ -564,9 +567,7 @@ function extractBlockText(block: Block): string | null {
     case 'ArrayContent': {
       // For restrictions arrays
       const items = content.elements.map((el) => {
-        if (typeof el === 'string') return `- ${el}`;
-        if (isTextContent(el)) return `- ${(el as TextContent).value}`;
-        return `- ${String(el)}`;
+        return `- ${valueToText(el)}`;
       });
       return items.length > 0 ? items.join('\n') : null;
     }

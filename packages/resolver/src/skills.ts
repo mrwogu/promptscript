@@ -1107,7 +1107,7 @@ export function interpolateSkillContent(
   content: string,
   params: ParamDefinition[] | undefined,
   args: Record<string, Value>,
-  { skill, deferred = false, composed = false }: SkillInterpolation = {}
+  { skill, deferred = false, composedIn }: SkillInterpolation = {}
 ): string {
   if (!params || params.length === 0) {
     return content;
@@ -1124,7 +1124,7 @@ export function interpolateSkillContent(
     } else if (!param.optional) {
       const owner = skill ? ` of skill '${skill}'` : '';
       const extension = `@extend skills.${skill ?? '<name>'} { ${param.name}: "..." }`;
-      const where = composed ? ' in the composed file' : '';
+      const where = composedIn ? ` in ${composedIn}` : '';
       throw new ResolveError(
         `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills ` +
           `or with ${extension}${where}, or add a default in SKILL.md.`,
@@ -1158,8 +1158,8 @@ export interface SkillInterpolation {
   skill?: string;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferred?: boolean;
-  /** The skill of a file composed with an inline `@use`. */
-  composed?: boolean;
+  /** Where to write an `@extend` for the skill of a composed file. */
+  composedIn?: string;
 }
 
 /**
@@ -1195,10 +1195,9 @@ function recordTemplateParams(
 
 /** Parameters which put a `{{template}}` into the text of a SKILL.md. */
 function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
-  const text = [parsed.content, parsed.description].join('\n');
   return (parsed.params ?? [])
     .map((param) => param.name)
-    .filter((name) => text.includes(`{{${name}}}`) && findTemplate(args[name]!));
+    .filter((name) => parsed.content.includes(`{{${name}}}`) && findTemplate(args[name]!));
 }
 
 /**
@@ -2242,6 +2241,11 @@ export async function resolveNativeSkills(
   // A composed file gives away one skill, and nothing reads that file again.
   const picked = pickedSkill(options, updatedProperties, sourceFile);
 
+  // Nothing can be written after the skill of a composed SKILL.md or directory.
+  const extendIn = sourceFile.endsWith('.prs')
+    ? 'the composed file'
+    : 'a .prs file which you compose instead';
+
   // Resolve each skill's SKILL.md content and resources
   for (const [skillName, skillValue] of Object.entries(updatedProperties)) {
     if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue)) {
@@ -2314,7 +2318,7 @@ export async function resolveNativeSkills(
         const fill = (text: string): string => {
           if (waits) return '';
           if (!parsed.params) return text;
-          const how = { skill: skillName, deferred, composed };
+          const how = { skill: skillName, deferred, composedIn: composed ? extendIn : undefined };
           return interpolateSkillContent(text, parsed.params, skillArgs, how);
         };
 
