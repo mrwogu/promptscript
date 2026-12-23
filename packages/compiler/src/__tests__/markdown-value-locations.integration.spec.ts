@@ -3,6 +3,8 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { promisify } from 'node:util';
+import { discoverNativeContent } from '@promptscript/resolver';
+import { createValidator } from '@promptscript/validator';
 import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
 
 const execFileAsync = promisify(execFile);
@@ -133,34 +135,28 @@ describe('the position of a finding in agent and command frontmatter', () => {
   });
 });
 
-describe('excludes for an agent which a directory import loads', () => {
-  const commit = 'a'.repeat(40);
-  const source = 'https://github.com/o/r';
+describe('excludes for an agent or command which discovery loads', () => {
+  it.each([
+    ['agents/a.md', 'github.com/o/r/agents'],
+    ['commands/c.md', 'github.com/o/r/commands/c.md'],
+  ])('should cover the frontmatter of %s for %s', async (name, excluded) => {
+    const root = createTempProject({
+      [name]: markdown(
+        `description: ${PHRASE}`,
+        ...(name.startsWith('agents') ? ['model: opus'] : [])
+      ),
+    });
+    const ast = await discoverNativeContent(root);
+    const report = (excludes: string[]): string[] =>
+      createValidator({
+        importRoots: [{ import: 'github.com/o/r', commit: 'c', path: root }],
+        excludes: excludes.map((entry) => ({ import: entry, commit: 'c', rules: ['PS005'] })),
+      })
+        .validate(ast!)
+        .all.filter((message) => message.ruleId === 'PS005')
+        .map((message) => relative(root, message.location!.file));
 
-  it.each(['github.com/o/r', 'github.com/o/r/pack/a.md'])(
-    'should cover its frontmatter for %s',
-    async (excluded) => {
-      const root = createTempProject({
-        'imp/pack/a.md': markdown(`description: ${PHRASE}`),
-        'project.prs': project('@use ./imp/pack'),
-      });
-      const compiler = createProjectCompiler(root, [], {
-        ignoreHashes: true,
-        resolver: {
-          registryPath: root,
-          cacheDir: join(root, 'cache'),
-          referenceRoots: { [source]: [join(root, 'imp')] },
-          lockfile: {
-            version: 1,
-            dependencies: { [source]: { version: 'v1', commit, integrity: 'sha256-x' } },
-          },
-        },
-        validator: { excludes: [{ import: excluded, commit, rules: ['PS005'] }] },
-      });
-
-      const result = await compiler.compile(join(root, 'project.prs'));
-
-      expect(located(result)).toEqual([]);
-    }
-  );
+    expect(new Set(report([]))).toEqual(new Set([name]));
+    expect(report([excluded])).toEqual([]);
+  });
 });
