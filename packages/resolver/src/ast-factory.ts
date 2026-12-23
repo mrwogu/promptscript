@@ -1,4 +1,12 @@
-import type { Block, ObjectContent, TextContent, Value, SourceLocation } from '@promptscript/core';
+import { TEXT_PARTS } from '@promptscript/core';
+import type {
+  Block,
+  ObjectContent,
+  SourceLocation,
+  TextContent,
+  TextEdit,
+  Value,
+} from '@promptscript/core';
 
 /**
  * Virtual source location used in synthesized AST nodes.
@@ -33,13 +41,47 @@ export function bodyLoc(source: string, body: string, file: string): SourceLocat
   const end = source.trimEnd();
   const lineBreaks = (text: string): number => text.split('\n').length - 1;
   const line = lineBreaks(end) - lineBreaks(body) + 1;
-  // The line parser for invalid YAML normalizes CRLF, so the body is not always verbatim.
-  if (!end.endsWith(body)) return { file, line, column: 1 };
+  // The line parser for invalid YAML normalizes CRLF, and a body that is indented as a whole
+  // loses that indentation, so the body is not always verbatim.
+  if (!end.endsWith(body)) return dedentedBodyLoc(end, body, { file, line, column: 1 });
   const offset = end.length - body.length;
   const lineStart = source.lastIndexOf('\n', offset - 1) + 1;
   // Editors do not count a byte order mark as a column.
   const column = source.slice(lineStart, offset).replaceAll('\uFEFF', '').length + 1;
   return { file, line, column };
+}
+
+/**
+ * `start`, with the written text of a body whose lines lost their indentation, so that a finding
+ * gets the column of the file. It is `start` alone when the lines of the body are not those of
+ * `source`.
+ */
+function dedentedBodyLoc(source: string, body: string, start: SourceLocation): SourceLocation {
+  const written = source
+    .replace(/^\uFEFF/, '')
+    .split('\n')
+    .slice(start.line - 1);
+  const lines = body.split('\n');
+  const edits: TextEdit[] = [];
+  let at = 0;
+  let indented = false;
+  for (const [index, line] of lines.entries()) {
+    const own = line.replace(/\r$/, '');
+    const raw = written[index]?.replace(/\r$/, '') ?? '';
+    const indent = raw.length - own.length;
+    if (!raw.endsWith(own) || raw.slice(0, indent).trim() !== '') return start;
+    if (indent > 0) edits.push({ at, length: 0, sourceLength: indent });
+    indented ||= indent > 0;
+    // A body which was read with other line ends lacks the carriage return
+    const lost = (written[index]?.length ?? 0) - indent - line.length;
+    if (lost > 0) edits.push({ at: at + line.length, length: 0, sourceLength: lost });
+    at += line.length + 1;
+  }
+  const first = edits[0];
+  if (!first || !indented) return start;
+  const loc = { ...start, column: first.at === 0 ? first.sourceLength + 1 : 1 };
+  const part = { text: body, loc, from: { part: { text: written.join('\n'), loc: start }, edits } };
+  return { ...loc, [TEXT_PARTS]: [part] };
 }
 
 /**

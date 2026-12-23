@@ -8,6 +8,7 @@ import type {
   Value,
 } from '@promptscript/core';
 import {
+  dedentText,
   createNativeAgentNameMap,
   DEFAULT_PRETTIER_OPTIONS,
   isPortablePathSegment,
@@ -26,9 +27,10 @@ import {
   trimOutsideCodeFences,
   trimText,
 } from './code-fences.js';
-import { escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
+import { escapeOutsideCode, escapeOutsideCodeSpans, mapOutsideCodeSpans } from './code-spans.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
+import { bulletList } from './list-item.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
 
@@ -352,6 +354,43 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * Entries of `@restrictions`, then its named fields as `Label: value`.
+   * `transform` rewords an entry for the target. Fields keep their wording.
+   */
+  protected restrictionItems(
+    block: Block,
+    transform: (text: string) => string = (text) => text
+  ): string[] {
+    const { content } = block;
+    const listed =
+      content.type === 'TextContent' && !block.canonicalBody
+        ? this.getArrayElements({
+            type: 'MixedContent',
+            text: content,
+            properties: {},
+            loc: content.loc,
+          })
+        : this.getBlockArrayElements(block);
+    const items = listed
+      .map((entry) => transform(this.standardsExtractor.stringify(entry)))
+      .filter((entry) => entry.length > 0);
+    const props = this.getProps(content);
+    // The parser keeps dash list entries under `items`, they are printed above.
+    this.appendGenericStandardItems(
+      items,
+      props,
+      new Set(Array.isArray(props['items']) ? ['items'] : [])
+    );
+    return items;
+  }
+
+  /** A dash list with its Markdown escaped, unless the text is kept as written. */
+  protected markdownList(items: readonly string[]): string {
+    const list = bulletList(items);
+    return this.verbatimMarkdown ? list : escapeOutsideCode(list);
+  }
+
+  /**
    * Convert value to string representation.
    */
   protected valueToString(value: Value): string {
@@ -615,17 +654,14 @@ export abstract class BaseFormatter implements Formatter {
 
   /**
    * @standards.diagrams as guidelines with an example (GitHub, Antigravity).
-   * `escape` is applied to the format name.
    */
-  protected diagramGuideItems(
-    diagrams: Record<string, Value>,
-    escape: (text: string) => string = (text) => text
-  ): string[] {
+  protected diagramGuideItems(diagrams: Record<string, Value>): string[] {
     const items: string[] = [];
     const { format, types, example } = diagrams;
     if (format) {
-      const name = escape(this.valueToString(format));
-      items.push(`Always use **${name}** syntax for diagrams in documentation`);
+      items.push(
+        `Always use **${this.valueToString(format)}** syntax for diagrams in documentation`
+      );
     }
     if (Array.isArray(types)) {
       items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
@@ -1093,36 +1129,11 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Remove common leading whitespace from all lines (dedent).
-   * Handles the case where trim() was already called, causing the first line
-   * to lose its indentation while subsequent lines retain theirs.
-   * Calculates minimum indent from lines 2+ only.
+   * Remove the common indentation of all lines and trim the text. The first
+   * line counts too, so the indentation below it is kept.
    */
   protected dedent(text: string): string {
-    const lines = text.split('\n');
-    if (lines.length <= 1) return text.trim();
-
-    // Calculate minimum indent from lines 2+ only
-    const minIndent = lines
-      .slice(1)
-      .filter((line) => line.trim().length > 0)
-      .reduce((min, line) => {
-        const match = line.match(/^(\s*)/);
-        const indent = match?.[1]?.length ?? 0;
-        return Math.min(min, indent);
-      }, Infinity);
-
-    if (minIndent === 0 || minIndent === Infinity) {
-      return text.trim();
-    }
-
-    const firstLine = lines[0] ?? '';
-    return [
-      firstLine.trim(),
-      ...lines.slice(1).map((line) => (line.trim().length > 0 ? line.slice(minIndent) : '')),
-    ]
-      .join('\n')
-      .trim();
+    return dedentText(text);
   }
 
   /**
