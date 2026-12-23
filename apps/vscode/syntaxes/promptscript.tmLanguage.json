@@ -323,7 +323,7 @@
       "name": "variable.other.env.prs"
     },
     "template-expression": {
-      "begin": "\\{\\{(?=\\s*[A-Za-z_]\\w*\\s*\\}\\})",
+      "begin": "\\{\\{(?=\\s*[A-Za-z_][\\w-]*\\s*\\}\\})",
       "end": "\\}\\}",
       "beginCaptures": {
         "0": { "name": "punctuation.definition.template.begin.prs" }
@@ -333,7 +333,7 @@
       },
       "patterns": [
         {
-          "match": "[a-zA-Z_][a-zA-Z0-9_]*",
+          "match": "[a-zA-Z_][\\w-]*",
           "name": "variable.other.template.prs"
         }
       ]
@@ -355,7 +355,7 @@
           "name": "variable.language.slot.prs"
         },
         {
-          "match": "[a-zA-Z_][a-zA-Z0-9_]*",
+          "match": "[a-zA-Z_][\\w-]*",
           "name": "variable.other.template.prs"
         },
         {

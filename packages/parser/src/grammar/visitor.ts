@@ -298,6 +298,18 @@ function isParamTypeValue(value: unknown): boolean {
   );
 }
 
+/** Why the entries of `params` are not a parameter list. Nothing is wrong with an empty one. */
+function unreadParamsMessage(entries: ReadonlyArray<[string, unknown]>): string | undefined {
+  if (entries.length === 0) return undefined;
+  const wrong = entries.find(([, entry]) => !isParamTypeValue(entry));
+  if (wrong) {
+    return `Parameter "${wrong[0]}" needs one of the types string, number, boolean or enum("a", "b").`;
+  }
+  const special = entries.find(([name]) => !/^[A-Za-z_][\w-]*$/.test(name));
+  if (special) return `Parameter name "${special[0]}" is not an identifier.`;
+  return 'Parameters could not be read. Write each one once, as a name without quotes which is not a reserved word, followed by its type.';
+}
+
 /**
  * CST Visitor that transforms Concrete Syntax Tree to AST.
  */
@@ -479,13 +491,14 @@ class PromptScriptVisitor extends BaseVisitor {
 
     if (ctx.field) {
       for (const fieldNode of ctx.field) {
+        const reported = this.diagnostics.length;
         const { name, value, loc, isParamsDef, paramsDefs } = this.visit(fieldNode);
         // The first position decides the order, like the key order of `fields`.
         if (!Object.hasOwn(fieldLocs, name)) fieldLocs[name] = loc;
         if (isParamsDef && paramsDefs) {
           params = paramsDefs;
         } else {
-          this.rejectUnreadParams(name, value, loc);
+          this.rejectUnreadParams({ name, value, loc }, reported);
           fields[name] = value;
         }
       }
@@ -507,17 +520,15 @@ class PromptScriptVisitor extends BaseVisitor {
 
   /**
    * An object in `params` which was not read as a parameter list declares nothing.
-   * Say which entry stopped it.
+   * Say which entry stopped it, unless the field already has an error.
    */
-  private rejectUnreadParams(name: string, value: Value, loc: SourceLocation): void {
-    if (name !== 'params') return;
+  private rejectUnreadParams(
+    { name, value, loc }: Pick<ParsedField, 'name' | 'value' | 'loc'>,
+    reported: number
+  ): void {
+    if (name !== 'params' || this.diagnostics.length > reported) return;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
-    const entries = Object.entries(value);
-    const wrong = entries.find(([, entry]) => !isParamTypeValue(entry));
-    const message = wrong
-      ? `Parameter "${wrong[0]}" needs one of the types string, number, boolean or enum("a", "b").`
-      : entries[0] &&
-        `Parameter name "${entries[0][0]}" must be an identifier. Remove the quotes and special characters.`;
+    const message = unreadParamsMessage(Object.entries(value));
     if (message) this.diagnostics.push({ message, loc });
   }
 

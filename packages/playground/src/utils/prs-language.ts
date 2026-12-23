@@ -92,7 +92,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       { include: '@whitespace' },
 
       // Template expressions {{variable}}
-      [/\{\{(?=\s*[A-Za-z_]\w*\s*\}\})/, 'variable.template', '@templateExpression'],
+      [/\{\{(?=\s*[A-Za-z_][\w-]*\s*\}\})/, 'variable.template', '@templateExpression'],
 
       // Environment variables ${VAR} or ${VAR:-default}
       [/\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/, 'variable.env'],
@@ -116,7 +116,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     ],
 
     templateExpression: [
-      [/[a-zA-Z_][a-zA-Z0-9_]*/, 'variable.name'],
+      [/[a-zA-Z_][\w-]*/, 'variable.name'],
       [/\}\}/, 'variable.template', '@pop'],
     ],
 
@@ -186,12 +186,12 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     templateExpressionInString: [
       // Runtime slot namespace, only right after the opening braces: {{input.name}}
       [/input\.(?=[a-zA-Z_])/, { token: 'variable.slot', switchTo: '@templateExpressionRest' }],
-      [/[a-zA-Z_]\w*/, { token: 'variable.name', switchTo: '@templateExpressionRest' }],
+      [/[a-zA-Z_][\w-]*/, { token: 'variable.name', switchTo: '@templateExpressionRest' }],
       [/\}\}/, 'variable.template', '@pop'],
     ],
 
     templateExpressionRest: [
-      [/[a-zA-Z_]\w*/, 'variable.name'],
+      [/[a-zA-Z_][\w-]*/, 'variable.name'],
       [/\./, 'delimiter'],
       [/\}\}/, 'variable.template', '@pop'],
     ],

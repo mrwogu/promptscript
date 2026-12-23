@@ -158,7 +158,9 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
-Any other type in `params`, such as `range` or an object, is an error.
+Any other type in `params`, such as `range` or an object, is an error. A plain
+value such as `x: "s"` is an error too. Write each name once, without quotes, and
+do not use a reserved word such as `string` as a name.
 
 **Parameter Modifiers:**
 
@@ -170,6 +172,10 @@ Any other type in `params`, such as `range` or an object, is an error.
 
 Only the `params` field of `@meta` declares parameters. In any other place
 `{ name: string }` is an ordinary object whose values are type names, at any depth.
+
+A type name is not an argument. In the `params` of a skill in `@skills`,
+`language: string` and `language: string = "go"` pass no value, so the default in
+`SKILL.md` applies. Write `language: "go"` to pass a value.
 
 ## Syntax Versions
 

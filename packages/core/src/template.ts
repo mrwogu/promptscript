@@ -19,6 +19,7 @@ import {
   UnknownParamError,
   ParamTypeMismatchError,
   UndefinedVariableError,
+  ResolveError,
 } from './errors/index.js';
 import {
   blockBodyToContent,
@@ -193,22 +194,40 @@ export function bindParams(
   return result;
 }
 
-/**
- * Convert a Value to a string for interpolation into text.
- */
-function valueToString(value: Value): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return String(value);
-  if (typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return JSON.stringify(value);
-  if (typeof value === 'object' && 'type' in value) {
-    const typed = value as { type: string };
-    if (typed.type === 'TextContent') {
-      return (value as TextContent).value;
-    }
+/** A node the parser built for something which has no text of its own. */
+function isUnprintableNode(value: unknown): value is { loc: SourceLocation } {
+  if (typeof value !== 'object' || value === null || !('type' in value) || !('loc' in value)) {
+    return false;
   }
-  return JSON.stringify(value);
+  return value.type === 'TypeExpression' || value.type === 'TemplateExpression';
+}
+
+/** A text block stands for its text. A type name or a template has no text. */
+function textOfNode(_key: string, value: unknown): unknown {
+  if (isUnprintableNode(value)) {
+    throw new ResolveError(
+      'A type name or a {{template}} cannot be inserted into a text. Give a value.',
+      value.loc
+    );
+  }
+  if (typeof value === 'object' && value !== null && 'type' in value && 'loc' in value) {
+    const node = value as { type: unknown; value?: unknown };
+    if (node.type === 'TextContent') return node.value;
+  }
+  return value;
+}
+
+/**
+ * Convert a Value to a string for interpolation into text. The syntax tree of a
+ * value, which holds file paths, is never printed.
+ *
+ * @throws ResolveError when the value holds a type name or a template
+ * @internal Used by the resolver.
+ */
+export function valueToText(value: Value): string {
+  const plain = textOfNode('', value);
+  if (typeof plain === 'string') return plain;
+  return JSON.stringify(plain, textOfNode);
 }
 
 /**
@@ -234,7 +253,7 @@ export function interpolateText(text: string, ctx: TemplateContext): string {
     if (value === undefined) {
       throw new UndefinedVariableError(varName, ctx.sourceFile);
     }
-    return valueToString(value);
+    return valueToText(value);
   });
 }
 

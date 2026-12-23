@@ -6,6 +6,7 @@ import {
   ResolveError,
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
+  valueToText,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -1120,10 +1121,19 @@ export function interpolateSkillContent(
     if (value === undefined) {
       return match;
     }
-    if (typeof value === 'string') return value;
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-    return JSON.stringify(value);
+    return valueToText(value);
   });
+}
+
+/** A type name says what an argument looks like. It is not an argument. */
+function isTypeName(value: Value): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'loc' in value &&
+    'type' in value &&
+    value.type === 'TypeExpression'
+  );
 }
 
 /**
@@ -1159,7 +1169,7 @@ function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value
   if (paramsVal && typeof paramsVal === 'object' && !Array.isArray(paramsVal)) {
     const paramsObj = paramsVal as Record<string, Value>;
     for (const [key, value] of Object.entries(paramsObj)) {
-      if (key !== 'type' && key !== 'loc') {
+      if (key !== 'type' && key !== 'loc' && !isTypeName(value)) {
         args[key] = value;
       }
     }
@@ -1167,7 +1177,7 @@ function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value
 
   // Also extract top-level non-reserved properties as potential args
   for (const [key, value] of Object.entries(skillObj)) {
-    if (!SKILL_RESERVED_KEYS.has(key) && !(key in args)) {
+    if (!SKILL_RESERVED_KEYS.has(key) && !(key in args) && !isTypeName(value)) {
       args[key] = value;
     }
   }

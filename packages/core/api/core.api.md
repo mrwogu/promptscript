@@ -4974,6 +4974,9 @@ export interface ValueReplacement extends BaseNode {
     value: ValueNode;
 }
 
+// @internal
+export function valueToText(value: Value): string;
+
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
 

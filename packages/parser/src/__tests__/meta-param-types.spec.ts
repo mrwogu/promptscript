@@ -19,7 +19,7 @@ describe('meta params with a type which parameters do not have', () => {
     const result = parse('@meta { id: "t" params: { "x y": string } }');
 
     expect(result.errors.map((error) => error.message)).toEqual([
-      'Parameter name "x y" must be an identifier. Remove the quotes and special characters.',
+      'Parameter name "x y" is not an identifier.',
     ]);
   });
 
@@ -29,5 +29,25 @@ describe('meta params with a type which parameters do not have', () => {
 
   it('accepts an empty parameter list', () => {
     expect(parse('@meta { id: "t" params: {} }').errors).toEqual([]);
+  });
+});
+
+describe('meta params which are not a parameter list', () => {
+  it.each(['{ string: string }', '{ x: 1, x: string }', '{ "x": string }'])(
+    'explains how a parameter is written: %s',
+    (params) => {
+      const result = parse(`@meta { id: "t" params: ${params} }`);
+
+      expect(result.errors.map((error) => error.message)).toEqual([
+        'Parameters could not be read. Write each one once, as a name without quotes which is not a reserved word, followed by its type.',
+      ]);
+    }
+  );
+
+  it('reports only the ! modifier for a parameter which has it', () => {
+    const result = parse('@meta { id: "t" params: { x!: string } }');
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.message).toContain("'!' replace modifier");
   });
 });

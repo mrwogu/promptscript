@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { BLOCK_TYPES } from '@promptscript/core';
 import {
   PRS_LANGUAGE_ID,
@@ -55,7 +57,52 @@ function resolveRootToken(source: string): RootToken {
   throw new Error(`No root token matched ${source}`);
 }
 
+interface TextMateRule {
+  begin: string;
+  patterns: { match: string }[];
+}
+
+const textMate = JSON.parse(
+  readFileSync(
+    resolve(__dirname, '../../../../apps/vscode/syntaxes/promptscript.tmLanguage.json'),
+    'utf-8'
+  )
+) as { repository: Record<'template-expression' | 'template-in-string', TextMateRule> };
+
 describe('prs-language', () => {
+  describe('template names with a hyphen', () => {
+    it('should open a template in both highlighters', () => {
+      expect(resolveRootToken('{{my-name}}')).toEqual({
+        image: '{{',
+        token: 'variable.template',
+      });
+      expect(new RegExp(textMate.repository['template-expression'].begin).test('{{my-name}}')).toBe(
+        true
+      );
+    });
+
+    it.each(['templateExpression', 'templateExpressionInString', 'templateExpressionRest'])(
+      'should read the whole name in the Monaco state %s',
+      (state) => {
+        const rules = prsLanguageDefinition.tokenizer[state] as [RegExp, unknown][];
+        const names = rules.filter(([pattern]) => pattern.exec('my-name')?.[0] === 'my-name');
+
+        expect(names).toHaveLength(1);
+      }
+    );
+
+    it.each(['template-expression', 'template-in-string'] as const)(
+      'should read the whole name in the TextMate rule %s',
+      (rule) => {
+        const names = textMate.repository[rule].patterns.filter(
+          ({ match }) => new RegExp(match).exec('my-name')?.[0] === 'my-name'
+        );
+
+        expect(names).toHaveLength(1);
+      }
+    );
+  });
+
   describe('braces of two objects', () => {
     it.each(['{{ x: "a" }}', '{{ "x": 1 }}', '{{}}'])(
       'should not read %s as a template',
