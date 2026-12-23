@@ -32,9 +32,11 @@ show, for example the `description` of a rule that always applies, are named in 
 
 Not every target writes `@guards`, so keep the source files. `prs import`, `prs init` and
 `prs migrate` print a warning that names each imported rule and lists the configured targets that do
-not write it. Cursor and Grok write them only with `version: multifile`. When `prs init` imports
-such rules, it sets this version in the new config. `prs migrate` and `prs import` do not change a
-config.
+not write it. `claude`, `github` and `factory` do not write them with `version: simple`. `factory`
+writes them as skills. Cursor and Grok write them only with `version: multifile`. When `prs init`
+imports such rules, it sets this version for Cursor in the new config. It does not set it for Grok,
+because Grok then also writes `CLAUDE.md` and `.claude/rules/`, which can collide with your own
+files or with the `claude` target. `prs migrate` and `prs import` do not change a config.
 
 ## Quick Start
 
@@ -66,13 +68,23 @@ A heading can carry the instruction itself, so it is imported. The text blocks `
 `@context` and `@knowledge` keep it as a heading line above the section, at its original level.
 A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
 
-A list cannot hold a heading. So only a section headed `Don'ts`, `Restrictions` or `Forbidden`
-becomes `@restrictions`, and the compiled file shows the title of that block. Every other section
-with a list, including `Rules` or `Code Style`, stays in `@context` with its heading. The import
-of markdown files does not create `@standards`.
+A section goes to one block together with its subsections, so no subsection leaves its parent. The
+import classifies it by its own heading. First and second level headings start a section, and
+deeper headings belong to the section above. A single `#` heading at the top is the title of the
+file, so its `##` sections are classified on their own. In a file without `##` headings, the
+shallowest level starts a section. In a file with several `#` headings, each `#` section keeps its
+`##` headings.
 
-A text that two files have is written once. It is compared together with its heading, so text
-never moves under another heading.
+A list cannot hold a heading. So only a section headed `Don'ts`, `Restrictions` or `Forbidden`
+that has no subsections becomes `@restrictions`, and the compiled file shows the title of that
+block. Every other section with a list, including `Rules` or `Code Style`, stays in `@context` with
+its heading. The import of markdown files does not create `@standards`.
+
+A text that two files have is written once. It is compared together with all the headings above
+it, so text never moves under another heading.
+
+A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
+named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.
 
 ## Emitted Shapes
 
@@ -109,7 +121,7 @@ that is not valid YAML.
 
 YAML reads a leading `*` as an alias and a leading `!` as a tag. The importer also reads such a
 glob without quotes, as in `applyTo: **/*.ts` or `- !src/legacy/**`, under `applyTo`, `globs` and
-`paths`. Quote it inside an inline `[...]` list.
+`paths`. Quote it inside an inline `[...]` list. A `description` with a colon followed by a space is read without quotes too.
 
 `prs import <directory>` writes all `*.instructions.md` files of the directory into one `@guards`
 block.

@@ -515,6 +515,10 @@ async function handleStaticMigration(
       ConsoleOutput.muted(`  ${basename(report.file)} -> only references ${targets}, skipped`);
       continue;
     }
+    if (report.empty) {
+      ConsoleOutput.muted(`  ${basename(report.file)} -> no text, skipped`);
+      continue;
+    }
     const pct = Math.round(report.confidence * 100);
     ConsoleOutput.muted(`  ${basename(report.file)} -> ${report.sectionCount} sections (${pct}%)`);
   }

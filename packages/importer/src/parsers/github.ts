@@ -40,6 +40,11 @@ function quoteValue(start: string, value: string, isGlob: boolean): string {
   return start + (plain ? JSON.stringify(glob) + value.slice(end) : value);
 }
 
+/** A colon followed by a space makes a plain value a mapping, which is not valid there. */
+function quoteColon(start: string, value: string): string {
+  return /^["'[{|>&!]/.test(value) ? start + value : start + JSON.stringify(value.trimEnd());
+}
+
 /** Quote the values of the glob keys and `description`. Other keys stay as they are. */
 function quoteGlobs(yaml: string): string {
   let key = '';
@@ -53,7 +58,10 @@ function quoteGlobs(yaml: string): string {
         const value = top[2]!.trim();
         inList = value === '' || value.startsWith('#');
         const pair = GLOB_KEYS.has(key) || key === 'description' ? KEY_VALUE.exec(line) : null;
-        return pair ? quoteValue(pair[1]!, pair[2]!, GLOB_KEYS.has(key)) : line;
+        if (!pair) return line;
+        return key === 'description' && pair[2]!.includes(': ')
+          ? quoteColon(pair[1]!, pair[2]!)
+          : quoteValue(pair[1]!, pair[2]!, GLOB_KEYS.has(key));
       }
       const item = LIST_ITEM.exec(line);
       if (item) {

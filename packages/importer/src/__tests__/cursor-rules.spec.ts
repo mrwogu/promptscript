@@ -104,4 +104,22 @@ describe('Cursor rule files', () => {
     expect(broken.warnings.join('\n')).toContain('frontmatter is not valid YAML');
     expect(broken.prsContent).not.toContain('globs: [a');
   });
+
+  it('reads globs and alwaysApply when the description holds a colon', () => {
+    const result = importRule(rule('description: React: components\nglobs: src/**'));
+
+    expect(result.sections[0]!.metadata).toMatchObject({
+      applyTo: ['src/**'],
+      description: 'React: components',
+      warnings: [],
+    });
+  });
+
+  it('warns about a space inside a glob', () => {
+    const result = importRule(rule('globs: a/** b/**'));
+
+    expect(result.warnings).toContain(
+      '/repo/.cursor/rules/react.mdc: a "globs" value has a space in it, check that it is one glob'
+    );
+  });
 });

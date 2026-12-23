@@ -52,6 +52,9 @@ function guardSection(frontmatter: Frontmatter, filename: string): MarkdownSecti
   else if (applyTo.length === 0) {
     warnings.push('"globs" is missing or gives no glob, so the rule applies to every file');
   }
+  if (applyTo.some((glob) => /\s/.test(glob))) {
+    warnings.push('a "globs" value has a space in it, check that it is one glob');
+  }
   warnings.push(...droppedKeys(data ?? {}, used));
 
   return {

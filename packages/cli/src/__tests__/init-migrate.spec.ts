@@ -333,6 +333,24 @@ describe('init migration flow', () => {
       );
     });
 
+    it('should report a file that has no text', async () => {
+      setupPointerCandidates();
+      pointerResult(2);
+      const result = await mockImportMultipleFiles();
+      result.perFileReports[0] = {
+        file: '/mock/project/CLAUDE.md',
+        sectionCount: 0,
+        confidence: 1,
+        empty: true,
+      };
+      mockImportMultipleFiles.mockResolvedValue(result);
+
+      await initCommand({ yes: true, autoImport: true }, mockServices);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(consoleErrorSpy.mock.calls.join('\n')).toContain('CLAUDE.md -> no text, skipped');
+    });
+
     it('should reject an import where no file has sections', async () => {
       setupPointerCandidates();
       pointerResult(0);

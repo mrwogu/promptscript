@@ -16,6 +16,8 @@ export interface FileReport {
    * has no sections of its own. Holds the paths of those files.
    */
   pointsTo?: string[];
+  /** Set when the file has frontmatter and no text, so there is nothing to import. */
+  empty?: boolean;
 }
 
 export interface MultiImportResult {
@@ -45,30 +47,10 @@ export async function importMultipleFiles(
     try {
       const read = sources[index]!;
       if (read.status === 'rejected') throw read.reason;
-      const stripped = stripImportedReferences(read.value, filePath, importedPaths);
-      if (stripped.isPointer) {
-        perFileReports.push({
-          file: filePath,
-          sectionCount: 0,
-          confidence: 1,
-          pointsTo: stripped.references,
-        });
-        warnings.push(...lostHeadingWarnings(filePath, stripped.lostHeadings));
-        continue;
-      }
-      const result = importContent(stripped.content, filePath);
-      const source = basename(filePath);
-      const { sections, emptied } = dropEmptied(result.sections, stripped.references);
-      warnings.push(...lostHeadingWarnings(filePath, emptied));
-      for (const section of sections) {
-        allSections.push({ ...section, source, path: filePath });
-      }
-      perFileReports.push({
-        file: filePath,
-        sectionCount: sections.length,
-        confidence: result.totalConfidence,
-      });
-      warnings.push(...result.warnings);
+      const file = importSource(read.value, filePath, importedPaths);
+      allSections.push(...file.sections);
+      perFileReports.push(file.report);
+      warnings.push(...file.warnings);
     } catch (error) {
       warnings.push(
         `Could not import ${filePath}: ${error instanceof Error ? error.message : String(error)}`
@@ -114,6 +96,40 @@ export async function importMultipleFiles(
   };
 }
 
+/** The sections of one file, without its references to other imported files. */
+function importSource(
+  content: string,
+  filePath: string,
+  importedPaths: ReadonlySet<string>
+): { sections: SourcedSection[]; report: FileReport; warnings: string[] } {
+  const stripped = stripImportedReferences(content, filePath, importedPaths);
+  const before = stripped.references.length > 0 ? importContent(content, filePath).sections : [];
+  // A scoped rule is imported also without text of its own, because it has a scope
+  if (stripped.isPointer && !before.some((section) => section.targetBlock === 'guards')) {
+    return {
+      sections: [],
+      report: { file: filePath, sectionCount: 0, confidence: 1, pointsTo: stripped.references },
+      warnings: lostHeadingWarnings(filePath, stripped.lostHeadings),
+    };
+  }
+  const result = importContent(stripped.content, filePath);
+  const { sections, emptied } =
+    stripped.references.length > 0
+      ? dropEmptied(result.sections, before)
+      : { sections: result.sections, emptied: [] };
+  const source = basename(filePath);
+  return {
+    sections: sections.map((section) => ({ ...section, source, path: filePath })),
+    report: {
+      file: filePath,
+      sectionCount: sections.length,
+      confidence: result.totalConfidence,
+      ...(result.sections.length === 0 && { empty: true }),
+    },
+    warnings: [...lostHeadingWarnings(filePath, emptied), ...result.warnings],
+  };
+}
+
 /**
  * A reference may only be removed when the text of its target is always loaded in the output.
  * Headings are never written and guards load only for matching paths.
@@ -139,19 +155,30 @@ function lostHeadingWarnings(filePath: string, headings: string[]): string[] {
   return headings.length > 0 ? [`${filePath}: heading text was not imported: ${texts}`] : [];
 }
 
-/** A section that held only a reference has nothing to write and must not count. */
+/**
+ * A section that held only a reference has nothing to write and must not count. Its heading is
+ * reported. `before` holds the sections of the same file with its references.
+ */
 function dropEmptied(
   sections: ScoredSection[],
-  references: string[]
+  before: ScoredSection[]
 ): { sections: ScoredSection[]; emptied: string[] } {
-  if (references.length === 0) return { sections, emptied: [] };
-  const isEmpty = (section: ScoredSection): boolean =>
-    section.targetBlock !== 'guards' && section.content.trim() === '';
+  // A reference line is never a heading, so both lists have the same headings in order
+  const headed = before.filter((section) => section.heading !== '');
+  let index = 0;
+  const emptiedByReference = new Set(
+    sections.filter((section) => {
+      const original = section.heading === '' ? undefined : headed[index++];
+      return (
+        section.targetBlock !== 'guards' &&
+        section.content.trim() === '' &&
+        original?.content.trim() !== ''
+      );
+    })
+  );
   return {
-    sections: sections.filter((section) => !isEmpty(section)),
-    emptied: sections
-      .filter((section) => isEmpty(section) && section.headingLine)
-      .map((s) => s.heading),
+    sections: sections.filter((section) => !emptiedByReference.has(section)),
+    emptied: [...emptiedByReference].filter((s) => s.headingLine).map((s) => s.heading),
   };
 }
 

@@ -2,6 +2,7 @@ import { sectionText, type ScoredSection } from './confidence.js';
 import { scanLines } from './markdown-fence.js';
 import { splitMarkdownItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
+import { headingLevel } from './parsers/markdown.js';
 
 export interface SourcedSection extends ScoredSection {
   /** File name for comments and warnings. */
@@ -78,7 +79,9 @@ function losingIdentityText(sections: SourcedSection[]): SourcedSection[] {
   return identities
     .filter((s) => s !== winner)
     .flatMap((s) => {
-      const own = splitParagraphs(s.content).filter((p) => !kept.has(keyOf(s, p)));
+      // Subsections stay with their section, so such a text is not split up
+      const paragraphs = headingSegments(s).length > 1 ? [s.content] : splitParagraphs(s.content);
+      const own = paragraphs.filter((p) => !kept.has(keyOf(s, p)));
       return own.length > 0 ? [{ ...s, targetBlock: 'context', content: own.join('\n\n') }] : [];
     });
 }
@@ -176,37 +179,82 @@ function itemUnits(sections: SourcedSection[]): Unit<string | null>[] {
     }));
 }
 
-interface Paragraph {
+interface Heading {
+  line: string;
+  level: number;
+}
+
+/** A part of a section: the headings it is under, then its text. */
+interface Segment {
   section: SourcedSection;
+  path: Heading[];
   text: string;
 }
 
+interface Paragraph {
+  path: Heading[];
+  text: string;
+}
+
+/** Split a section at the headings of its subsections. */
+function headingSegments(section: SourcedSection): Segment[] {
+  const root = section.headingLine;
+  let path = root ? [{ line: root, level: root.indexOf(' ') }] : [];
+  const segments: Segment[] = [];
+  let text: string[] = [];
+  const close = (): void => {
+    segments.push({ section, path, text: text.join('\n') });
+    text = [];
+  };
+
+  const lines = section.content.split('\n');
+  const states = scanLines(lines);
+  for (const [index, line] of lines.entries()) {
+    const { inside, open } = states[index]!;
+    const level = inside || open ? undefined : headingLevel(line);
+    if (level === undefined) {
+      text.push(line);
+      continue;
+    }
+    close();
+    path = [...path.filter((heading) => heading.level < level), { line, level }];
+  }
+  close();
+  return segments;
+}
+
 /**
- * Paragraphs are compared together with their heading. A heading without text is compared
- * with the heading that follows it, so a subsection does not lose its parent.
+ * Paragraphs are compared together with the headings above them. A heading without text is
+ * compared with the heading that follows it, so a subsection does not lose its parent.
  */
 function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
-  return sections.flatMap((section, index) => {
-    const paragraphs = splitParagraphs(section.content);
-    if (paragraphs.length === 0 && section.headingLine) {
-      const next = sections[index + 1]?.headingLine ?? '';
-      const key = `${section.headingLine}\n\n${next}`;
-      return [{ value: { section, text: '' }, key, lines: 1 }];
+  const segments = sections.flatMap(headingSegments);
+  return segments.flatMap(({ section, path, text }, index) => {
+    const under = path.map((heading) => heading.line).join('\n');
+    const paragraphs = splitParagraphs(text);
+    if (paragraphs.length === 0) {
+      const next = segments[index + 1];
+      // A subsection writes this heading above itself
+      const isParent = next?.section === section && next.path.length > path.length;
+      if (path.length === 0 || isParent) return [];
+      const key = `${under}\n\n${next?.path.at(-1)?.line ?? ''}`;
+      return [{ value: { path, text: '' }, key, lines: 1 }];
     }
-    return paragraphs.map((text) => ({
-      value: { section, text },
-      key: `${section.headingLine ?? ''}\n${textKey(text)}`,
-      lines: text.split('\n').length,
+    return paragraphs.map((paragraph) => ({
+      value: { path, text: paragraph },
+      key: `${under}\n${textKey(paragraph)}`,
+      lines: paragraph.split('\n').length,
     }));
   });
 }
 
-/** Each heading comes once, above the first paragraph that is left of its section. */
+/** Each heading comes once, above the first paragraph that is left under it. */
 function joinParagraphs(paragraphs: Paragraph[]): string {
   return paragraphs
-    .flatMap(({ section, text }, index) => {
-      const starts = paragraphs[index - 1]?.section !== section;
-      return [starts ? section.headingLine : undefined, text].filter(Boolean);
+    .flatMap(({ path, text }, index) => {
+      const above = paragraphs[index - 1]?.path ?? [];
+      const headings = path.filter((heading, depth) => above[depth] !== heading);
+      return [...headings.map((heading) => heading.line), text].filter(Boolean);
     })
     .join('\n\n');
 }

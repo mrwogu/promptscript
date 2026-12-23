@@ -79,7 +79,8 @@ export function stripImportedReferences(
     references.push(path);
     return false;
   });
-  const rest = kept.filter((line) => line.trim() !== '');
+  // The frontmatter is kept as it is, and it is not text of the file
+  const rest = kept.slice(bodyStart).filter((line) => line.trim() !== '');
   const isPointer = references.length > 0 && rest.every((line) => HEADING_LINE.test(line));
   const lostHeadings = isPointer ? findLostHeadings(rest, filePath) : [];
   return { content: kept.join('\n'), references, isPointer, lostHeadings };

@@ -153,4 +153,208 @@ describe('heading text', () => {
       `${join(dir, 'CLAUDE.md')}: heading text was not imported: "Shared rules"`
     );
   });
+
+  describe('subsections', () => {
+    const block = (result: MultiImportResult, file: string): string =>
+      lines(result.files.get(file) ?? '')
+        .filter((line) => line !== '' && !line.startsWith('#!'))
+        .join('\n');
+
+    it('keeps a restriction section with subsections as text', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md':
+          "## Don'ts\n\n### Git\n\n- Force push to main\n- Rewrite tags\n\n## Style\n\n- Use tabs\n",
+      });
+
+      expect(result.files.has('restrictions.prs')).toBe(false);
+      expect(block(result, 'context.prs')).toContain("## Don'ts\n### Git\n- Force push to main");
+    });
+
+    it('keeps a restriction title with sections below it as one text unit', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': "# Don'ts\n\n## Git\n\n- Force push to main\n",
+      });
+
+      expect(block(result, 'context.prs')).toContain("# Don'ts\n## Git\n- Force push to main");
+    });
+
+    it('keeps a subsection in the block of its section', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md':
+          '## Style\n\n- Use tabs\n\n## Testing\n\nRun vitest.\n\n### On production\n\n- Delete no rows\n',
+      });
+
+      expect(block(result, 'commands.prs')).toContain(
+        '## Testing\nRun vitest.\n### On production\n- Delete no rows'
+      );
+      expect(block(result, 'context.prs')).not.toContain('Delete no rows');
+    });
+
+    it('does not move a subsection when its parent text is a copy', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '## API\n\nShared intro.\n\n## Style\n\n- Use tabs\n',
+        'AGENTS.md': '## API\n\nShared intro.\n\n### Auth\n\n- Rotate keys\n',
+      });
+
+      expect(block(result, 'context.prs')).toContain('## API\n### Auth\n- Rotate keys');
+    });
+
+    it('keeps the same subsection under two parents', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '## Frontend\n\nReact app.\n\n### Tests\n\n- Use vitest\n',
+        'AGENTS.md': '## Backend\n\nGo app.\n\n### Tests\n\n- Use vitest\n',
+      });
+
+      expect(block(result, 'context.prs')).toContain(
+        '## Backend\nGo app.\n### Tests\n- Use vitest'
+      );
+      expect(result.deduplicatedCount).toBe(0);
+    });
+
+    it('drops a subsection that another file has under the same parents', async () => {
+      const source = '## API\n\n### Auth\n\n#### Keys\n\n### Empty\n';
+      const { output } = await importSources({ 'CLAUDE.md': source, 'AGENTS.md': source });
+
+      for (const heading of ['## API', '### Auth', '#### Keys', '### Empty']) {
+        expect(lines(output).filter((line) => line === heading)).toHaveLength(1);
+      }
+    });
+
+    it('keeps two subsections with the same name in one file', async () => {
+      const { output } = await importSources({
+        'CLAUDE.md': '## API\n\n### Notes\n\nFirst.\n\n### Notes\n\nSecond.\n',
+      });
+
+      expect(lines(output).filter((line) => line === '### Notes')).toHaveLength(2);
+    });
+
+    it('reads a heading in a code fence as text', async () => {
+      const { output } = await importSources({
+        'CLAUDE.md': '## API\n\n```sh\n### not a heading\n```\n',
+      });
+
+      expect(output).toContain('```sh\n    ### not a heading\n    ```');
+    });
+
+    it('keeps an identity with subsections', async () => {
+      const content = '## Role\n\nYou are a developer.\n\n### Tone\n\nBe short.\n';
+      const { output } = await importSources({ 'CLAUDE.md': content });
+
+      expect(output).toContain('@identity');
+      expect(lines(output).join('\n')).toContain('### Tone\n\nBe short.');
+    });
+
+    it('moves a losing identity with subsections to context as a whole', async () => {
+      const { result } = await importSources({
+        'CLAUDE.md': '## Role\n\nYou are a developer of the whole large shop.\n',
+        'AGENTS.md': '## Bot\n\nYou are a bot.\n\n### Tone\n\nBe short.\n',
+      });
+
+      expect(block(result, 'context.prs')).toContain('## Bot\nYou are a bot.\n### Tone\nBe short.');
+    });
+
+    function random(seed: number): (bound: number) => number {
+      let state = seed;
+      return (bound) => {
+        state = (state * 48271) % 2147483647;
+        return state % bound;
+      };
+    }
+
+    /** Each line of text with the headings above it. */
+    function chains(markdown: string): string[] {
+      const found: string[] = [];
+      let stack: string[] = [];
+      for (const line of lines(markdown)) {
+        const level = /^(#{1,6}) /.exec(line)?.[1]?.length;
+        if (line.startsWith('# Source: ')) continue;
+        if (line.startsWith('@')) stack = [];
+        else if (level) {
+          stack = [...stack.filter((h) => h.indexOf(' ') < level), line];
+          found.push(stack.join(' > '));
+        } else if (line.startsWith('- ') || line.endsWith('.')) {
+          found.push([...stack, line].join(' > '));
+        }
+      }
+      return found;
+    }
+
+    function isRestriction(chain: string, restricted: string): boolean {
+      const [root, below, ...deeper] = chain.split(' > ');
+      const text = below?.replace(/^- /, '') ?? '';
+      return root === "## Don'ts" && deeper.length === 0 && restricted.includes(text);
+    }
+
+    function tree(next: (bound: number) => number): string {
+      const names = ['API', 'Testing', "Don'ts", 'Style', 'Notes'];
+      const parts: string[] = [];
+      let level = 2;
+      for (let index = 0; index < 8; index++) {
+        parts.push(`${'#'.repeat(level)} ${names[next(names.length)]}`);
+        if (next(3) > 0) parts.push(`Text ${next(4)}.`);
+        if (next(2) > 0) parts.push(`- Item ${next(4)}`);
+        level = 2 + next(Math.min(level, 3));
+      }
+      return `${parts.join('\n\n')}\n`;
+    }
+
+    it('keeps every heading and line under the same headings', async () => {
+      for (let seed = 1; seed <= 150; seed++) {
+        const next = random(seed);
+        const sources = { 'CLAUDE.md': tree(next), 'AGENTS.md': tree(next) };
+
+        const { result } = await importSources(sources);
+
+        const text = [...result.files.values()].join('\n@end\n');
+        const written = new Set(chains(text));
+        const restricted = result.files.get('restrictions.prs') ?? '';
+        const missing = Object.values(sources)
+          .flatMap(chains)
+          .filter((chain) => !written.has(chain))
+          // A plain restriction section becomes the list of @restrictions, without its heading
+          .filter((chain) => !isRestriction(chain, restricted));
+        expect(missing, `seed ${seed}: ${JSON.stringify(sources)}`).toEqual([]);
+      }
+    }, 60_000);
+  });
+
+  describe('references', () => {
+    const agents = '# Acme\n\n## Rules\n\n- Use strict mode\n';
+    const frontmatter = '---\nalwaysApply: true\n---\n';
+
+    it.each([
+      ['a reference', `${frontmatter}\n@../../AGENTS.md\n`],
+      ['a heading and a reference', `${frontmatter}# Base\n\n@../../AGENTS.md\n`],
+    ])('reads a Cursor rule with only %s as a pointer', async (_name, content) => {
+      const { result } = await importSources({
+        '.cursor/rules/base.mdc': content,
+        'AGENTS.md': agents,
+      });
+
+      expect(result.perFileReports[0]!.pointsTo).toEqual([join(dir, 'AGENTS.md')]);
+      expect(result.perFileReports[1]!.sectionCount).toBeGreaterThan(0);
+    });
+
+    it('marks a Cursor rule that always applies and has no text as empty', async () => {
+      const { result } = await importSources({
+        '.cursor/rules/base.mdc': frontmatter,
+        'AGENTS.md': agents,
+      });
+
+      expect(result.perFileReports[0]).toMatchObject({ sectionCount: 0, empty: true });
+    });
+
+    it('keeps the headings that did not hold the reference', async () => {
+      const { result, output } = await importSources({
+        'CLAUDE.md':
+          '@AGENTS.md\n\n## Backend\n\n### Errors\n\n- Return codes\n\n## Never do this\n\n## Last\n\n### Errors\n\n- Swallow exceptions\n',
+        'AGENTS.md': agents,
+      });
+
+      for (const heading of ['## Backend', '## Never do this', '## Last']) {
+        expect(lines(output)).toContain(heading);
+      }
+      expect(result.warnings.join()).not.toContain('heading text was not imported');
+    });
+  });
 });

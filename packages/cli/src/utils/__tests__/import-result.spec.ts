@@ -43,6 +43,12 @@ describe('assertCompleteImport', () => {
     );
   });
 
+  it('accepts an empty file next to a file with sections', () => {
+    const empty = { ...report('base.mdc', 0), empty: true };
+
+    expect(() => assertCompleteImport(result([empty, report('AGENTS.md', 2)]), 2)).not.toThrow();
+  });
+
   it('rejects a file without sections that points nowhere', () => {
     const imported = result([report('CLAUDE.md', 0), report('AGENTS.md', 2)]);
 
