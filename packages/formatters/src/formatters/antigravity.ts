@@ -555,7 +555,7 @@ export class AntigravityFormatter extends BaseFormatter {
         .map((line) => line.trim())
         .filter((line) => line.length > 0);
       stepLines.forEach((step, index) => {
-        const cleanStep = stripListMarker(step.replace(/^\d+\.\s*/, ''));
+        const cleanStep = stripListMarker(step.replace(/^\d+\.(?:\s+|$)/, ''));
         lines.push(`${index + 1}. ${cleanStep}`);
       });
     }

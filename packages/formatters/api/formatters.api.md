@@ -205,9 +205,9 @@ export abstract class BaseFormatter implements Formatter {
     formatCanonical(ast: CanonicalProgram, options?: FormatOptions): FormatterOutput;
     protected formatStandardsList(items: Value): string[];
     protected generateSkillFile(config: SkillFileConfig, options?: FormatOptions): FormatterOutput | null;
-    protected getArrayElements(content: BlockContent): Value[];
+    protected getArrayElements(content: BlockContent, textEntry?: (line: string) => string): Value[];
     // (undocumented)
-    protected getBlockArrayElements(block: Block): Value[];
+    protected getBlockArrayElements(block: Block, textEntry?: (line: string) => string): Value[];
     getDotDir(): string | null;
     protected getMetaField(ast: Program, key: string): string | undefined;
     protected getNativeAgentName(ast: Program, name: string): string;

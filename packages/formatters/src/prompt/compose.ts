@@ -159,7 +159,7 @@ function textLines(text: string, asBullets: boolean): string[] {
   return body
     .split('\n')
     .map((line) => stripListMarker(line.trim()))
-    .filter((line) => line.length > 0)
+    .filter((line) => line.length > 0 && line !== '---')
     .map((line) => `- ${line}`);
 }
 
