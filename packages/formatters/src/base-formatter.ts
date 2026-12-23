@@ -803,27 +803,29 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Safe extraction of a section that contains a header + content + code block + content
-   * Avoids ReDoS by using string search instead of backtracking regex.
-   * Matches pattern: Header ... ``` ... ```
+   * The text from a header to the end of the first backtick code block behind
+   * it. A header or a fence inside a code block is code.
    */
   protected extractSectionWithCodeBlock(text: string, header: string): string | null {
-    const headerIndex = text.indexOf(header);
-    if (headerIndex === -1) return null;
+    const track = createFenceTracker();
+    let start: number | undefined;
+    let inBlock = false;
+    let offset = 0;
 
-    // Start searching after the header
-    const offset = headerIndex + header.length;
+    for (const line of text.split('\n')) {
+      const kind = track(line);
+      if (start === undefined) {
+        const column = kind === 'text' ? line.indexOf(header) : -1;
+        if (column !== -1) start = offset + column;
+      } else if (kind === 'open') {
+        inBlock = line.includes('```');
+      } else if (kind === 'close' && inBlock) {
+        return text.substring(start, offset + line.trimEnd().length);
+      }
+      offset += line.length + 1;
+    }
 
-    const startCodeBlock = text.indexOf('```', offset);
-    if (startCodeBlock === -1) return null;
-
-    const endCodeBlock = text.indexOf('```', startCodeBlock + 3);
-    if (endCodeBlock === -1) return null;
-
-    // Include the closing backticks (length 3)
-    const endPos = endCodeBlock + 3;
-
-    return text.substring(headerIndex, endPos);
+    return null;
   }
 
   /**
