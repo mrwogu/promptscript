@@ -49,6 +49,9 @@ one canonical body shape.
 </a>
 <!-- playground-link-end -->
 
+Text that holds `"""` needs a
+[long text fence](../language.md#text-that-holds-triple-quotes).
+
 An array used as a property value does not make its parent block an array body.
 `@standards` above remains an object body.
 
