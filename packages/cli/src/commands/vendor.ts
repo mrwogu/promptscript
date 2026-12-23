@@ -11,7 +11,7 @@ import {
 } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import type { VendorSyncOptions, VendorCheckOptions } from '../types.js';
 import { loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';

@@ -5,6 +5,9 @@ import { parse as parseYaml } from 'yaml';
 const DEFAULT_SOURCE_DIR = '.promptscript';
 const CONFIG_FILENAMES = new Set(['promptscript.yaml', 'promptscript.yml']);
 
+/** A YAML warning quotes the line of the file, which can hold a token. */
+const YAML_OPTIONS = { logLevel: 'error' } as const;
+
 interface TargetEntry {
   [key: string]: { enabled?: boolean; version?: string; convention?: string } | undefined;
 }
@@ -29,7 +32,7 @@ export async function readProjectConfig(workspace: string): Promise<PartialConfi
   for (const filename of CONFIG_FILENAMES) {
     try {
       const raw = await readFile(join(workspace, filename), 'utf-8');
-      const config = parseYaml(raw) as PartialConfig | null;
+      const config = parseYaml(raw, YAML_OPTIONS) as PartialConfig | null;
       if (config) return config;
     } catch {
       // File doesn't exist or is invalid — try next
@@ -46,7 +49,7 @@ export async function resolveSourceDir(workspace: string): Promise<string> {
   for (const filename of CONFIG_FILENAMES) {
     try {
       const raw = await readFile(join(workspace, filename), 'utf-8');
-      const config = parseYaml(raw) as PartialConfig | null;
+      const config = parseYaml(raw, YAML_OPTIONS) as PartialConfig | null;
       if (config?.input?.entry) {
         return dirname(config.input.entry);
       }

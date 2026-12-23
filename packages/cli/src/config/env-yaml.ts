@@ -1,4 +1,5 @@
 import {
+  isAlias,
   isPair,
   isScalar,
   isSeq,
@@ -10,6 +11,7 @@ import {
   type visitorFn,
 } from 'yaml';
 import { interpolateEnvVars } from '@promptscript/core';
+import { describeYamlError, positionAt } from '../utils/yaml.js';
 
 type EnvironmentProvider = (name: string) => string | undefined;
 
@@ -33,7 +35,6 @@ function hideExpression(expression: string): string {
   );
 }
 
-/** Also restores part of an expression: an error message can cut a long source line. */
 function showExpressions(text: string): string {
   return text.replace(SHIFTED, (char) => String.fromCodePoint(Number(char.codePointAt(0)) - SHIFT));
 }
@@ -104,23 +105,43 @@ function replaceScalar(
 }
 
 /** Two keys can become equal only after the replacement, so the parser cannot see it. */
-const assertUniqueKeys: visitorFn<unknown> = (_key, node) => {
-  const names = new Set<unknown>();
-  const items = (node as { items: unknown[] }).items;
-  for (const { key } of items.filter(isPair)) {
-    if (!isScalar(key)) continue;
-    if (names.has(key.value)) {
-      throw new Error(`Map keys must be unique: "${String(key.value)}" is defined twice`);
+function assertUniqueKeys(source: string): visitorFn<unknown> {
+  return (_key, node) => {
+    const names = new Set<unknown>();
+    const items = (node as { items: unknown[] }).items;
+    for (const { key } of items.filter(isPair)) {
+      if (!isScalar(key)) continue;
+      if (names.has(key.value)) {
+        // The name can be a value of the environment, so only the place is reported
+        const place = positionAt(source, key.range?.[0] ?? 0);
+        throw new Error(`Map keys must be unique: a key is defined twice ${place}`);
+      }
+      names.add(key.value);
     }
-    names.add(key.value);
-  }
-};
+  };
+}
 
-function toValue(doc: Document): unknown {
+/** The place of the first alias without an anchor; the error of `toJS` does not have it. */
+function unresolvedAliasPlace(doc: Document, source: string): string | undefined {
+  let place: string | undefined;
+  visit(doc, {
+    Alias: (_key, node) => {
+      if (!isAlias(node) || node.resolve(doc)) return undefined;
+      place = positionAt(source, node.range?.[0] ?? 0);
+      return visit.BREAK;
+    },
+  });
+  return place;
+}
+
+function toValue(doc: Document, source: string): unknown {
   try {
     return doc.toJS() as unknown;
   } catch (error) {
-    throw new Error(showExpressions((error as Error).message), { cause: error });
+    const shown = { message: showExpressions((error as Error).message) };
+    // The error of `yaml` is not kept as the cause: its message can quote the file
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error(describeYamlError(shown, unresolvedAliasPlace(doc, source)));
   }
 }
 
@@ -129,7 +150,8 @@ function toValue(doc: Document): unknown {
  * An unquoted value keeps its YAML type after the replacement (`${PORT}` can be a number),
  * a quoted one stays a string. A value from the environment can never add keys, lists or
  * comments. A default is read as YAML.
- * @throws Error when the YAML is invalid or two keys of a mapping become equal.
+ * @throws Error when the YAML is invalid or two keys of a mapping become equal. It gives the
+ * reason and the place, and no text of the file.
  */
 export function parseConfigYaml(
   text: string,
@@ -141,12 +163,12 @@ export function parseConfigYaml(
     .join('\n');
   const doc = parseDocument(source);
   const error = doc.errors[0];
-  if (error) throw new Error(showExpressions(error.message), { cause: error });
-  for (const warning of doc.warnings) process.emitWarning(showExpressions(warning.message));
+  if (error) throw new Error(describeYamlError(error));
+  for (const warning of doc.warnings) process.emitWarning(describeYamlError(warning));
 
   visit(doc, {
     Scalar: (_key, node, path) => replaceScalar(doc, node, path.at(-1), environmentProvider),
   });
-  visit(doc, { Map: assertUniqueKeys });
-  return toValue(doc);
+  visit(doc, { Map: assertUniqueKeys(source) });
+  return toValue(doc, source);
 }

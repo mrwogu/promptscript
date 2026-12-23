@@ -20,7 +20,7 @@ import {
 } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 
 const PS_CODE = /^PS\d{3,4}$/;
 

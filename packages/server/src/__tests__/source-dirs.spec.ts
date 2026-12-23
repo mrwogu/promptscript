@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,17 @@ describe('readProjectConfig', () => {
     );
     const config = await readProjectConfig(workspace);
     expect(config).toEqual({ targets: ['claude'], formatting: { tabWidth: 4 } });
+  });
+
+  it('does not print the line of a YAML warning', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    await writeFile(join(workspace, 'promptscript.yaml'), 'token: !s3cretvalue a\n');
+
+    await readProjectConfig(workspace);
+    await resolveSourceDir(workspace);
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('returns null when no config file exists', async () => {

@@ -15,7 +15,8 @@ import { resolve, join, basename, dirname, relative, isAbsolute, sep } from 'nod
 import { existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import type { Ora } from 'ora';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { stringify as stringifyYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import { parse } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
 import { loadConfig, findConfigFile } from '../config/loader.js';
