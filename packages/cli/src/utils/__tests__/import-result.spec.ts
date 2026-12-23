@@ -7,6 +7,7 @@ function result(perFileReports: FileReport[], warnings: string[] = []): MultiImp
     files: new Map(),
     perFileReports,
     deduplicatedCount: 0,
+    scopedRules: [],
     overallConfidence: 1,
     warnings,
   };
@@ -40,6 +41,12 @@ describe('assertCompleteImport', () => {
     expect(() => assertCompleteImport(imported, 1)).toThrow(
       'Not all selected instruction files could be imported. Could not import CLAUDE.md: unreadable'
     );
+  });
+
+  it('accepts an empty file next to a file with sections', () => {
+    const empty = { ...report('base.mdc', 0), empty: true };
+
+    expect(() => assertCompleteImport(result([empty, report('AGENTS.md', 2)]), 2)).not.toThrow();
   });
 
   it('rejects a file without sections that points nowhere', () => {
