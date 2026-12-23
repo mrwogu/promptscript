@@ -16,6 +16,9 @@ import {
   CircularDependencyError,
   deepMerge,
   mergeNamedFields,
+  uniqueConcat,
+  normalizePath,
+  isResolverSkillKey,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -286,14 +289,6 @@ const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', '
 
 /** Properties where objects are shallow-merged (extension wins per key). */
 const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
-
-/** Properties that are never overwritten by @extend (resolver-generated). */
-const SKILL_PRESERVE_PROPERTIES = new Set([
-  'composedFrom',
-  '__composedFrom',
-  'sealed',
-  '__layerTrace',
-]);
 
 /**
  * Resolve the `sealed` property value into a set of enforceable property names.
@@ -1364,7 +1359,7 @@ export class BrowserResolver {
     }
 
     // Never overwrite resolver-generated metadata
-    if (skillContext && SKILL_PRESERVE_PROPERTIES.has(path[1] ?? '')) return block;
+    if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
     const list =
       skillContext && path.length > 1
@@ -1688,7 +1683,7 @@ export class BrowserResolver {
     }
 
     if (Array.isArray(existing) && extContent.type === 'ArrayContent') {
-      return this.uniqueConcat(existing, extContent.elements);
+      return uniqueConcat(existing, extContent.elements);
     }
 
     if (
@@ -1759,7 +1754,7 @@ export class BrowserResolver {
     const base: Record<string, Value> = { ...existing };
     const sealedKeys = resolveSealedKeys(base['sealed']);
     for (const [key, extVal] of Object.entries(ext.properties)) {
-      if (SKILL_PRESERVE_PROPERTIES.has(key)) continue;
+      if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
@@ -1840,14 +1835,16 @@ export class BrowserResolver {
     const additions: string[] = [];
     for (const item of extItems) {
       if (item.startsWith('!')) {
-        negations.add(item.slice(1));
+        negations.add(normalizePath(item.slice(1)));
       } else {
         additions.push(item);
       }
     }
 
     const filtered =
-      negations.size === 0 ? baseItems : baseItems.filter((item) => !negations.has(item));
+      negations.size === 0
+        ? baseItems
+        : baseItems.filter((item) => !negations.has(normalizePath(item)));
 
     const seen = new Set<string>();
     const result: string[] = [];
@@ -1895,11 +1892,11 @@ export class BrowserResolver {
   ): Pick<ObjectContent, 'listItems' | 'inlineUses'> {
     const listItems =
       target.listItems || ext.listItems
-        ? this.uniqueConcat(target.listItems ?? [], ext.listItems ?? [])
+        ? uniqueConcat(target.listItems ?? [], ext.listItems ?? [])
         : undefined;
     const inlineUses =
       target.inlineUses || ext.inlineUses
-        ? this.uniqueConcat(target.inlineUses ?? [], ext.inlineUses ?? [])
+        ? uniqueConcat(target.inlineUses ?? [], ext.inlineUses ?? [])
         : undefined;
     return {
       ...(listItems ? { listItems } : {}),
@@ -1930,7 +1927,7 @@ export class BrowserResolver {
         case 'ArrayContent':
           return {
             ...ext,
-            elements: this.uniqueConcat((target as ArrayContent).elements, ext.elements),
+            elements: uniqueConcat((target as ArrayContent).elements, ext.elements),
           };
         case 'MixedContent': {
           const targetMixed = target as MixedContent;
@@ -2022,24 +2019,6 @@ export class BrowserResolver {
   // ============================================================
   // Utility Methods
   // ============================================================
-
-  /**
-   * Unique concatenation of arrays, preserving order.
-   */
-  private uniqueConcat<T>(parent: readonly T[], child: readonly T[]): T[] {
-    const seen = new Set<string>();
-    const result: T[] = [];
-
-    for (const item of [...parent, ...child]) {
-      const key = typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item);
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push(deepClone(item));
-      }
-    }
-
-    return result;
-  }
 
   /**
    * Deep clone a value.

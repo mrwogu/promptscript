@@ -2939,6 +2939,9 @@ export function isRelativePath(path: string): boolean;
 export function isReservedWord(word: string): word is ReservedWord;
 
 // @internal
+export function isResolverSkillKey(name: string): boolean;
+
+// @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public
@@ -3311,6 +3314,9 @@ export function normalizeOutputCollisionKey(path: string): string;
 
 // @public
 export function normalizeOutputPath(path: string): string;
+
+// @internal
+export function normalizePath(path: string): string;
 
 // @public (undocumented)
 export function normalizeProgram(input: ProgramInput): CanonicalProgram;
@@ -4880,6 +4886,9 @@ export class UnexpectedTokenError extends ParseError {
     readonly expected?: string[];
     readonly token: string;
 }
+
+// @internal
+export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[];
 
 // @public
 export class UnknownAliasError extends ResolveError {

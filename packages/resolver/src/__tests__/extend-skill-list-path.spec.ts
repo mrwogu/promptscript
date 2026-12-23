@@ -176,6 +176,22 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     });
   });
 
+  it('keeps a number and a text with the same digits, and each only once', async () => {
+    const base = BASE.replace('tags: ["x"]', 'tags: [1, true]');
+    const items = '1, "1", "true", "1"';
+    const statements = [
+      `@extend skills.s { metadata: { tags: [${items}] } }`,
+      `@extend skills.s.metadata { tags: [${items}] }`,
+      '@extend skills.s.metadata.tags {\n  - "1"\n  - "true"\n  - "1"\n}',
+    ];
+
+    for (const statement of statements) {
+      const { ast, errors } = await run(`@inherit ./base\n${statement}`, { 'base.prs': base });
+      expect(errors).toEqual([]);
+      expect(blockEntry(ast, 'skills', 's')['metadata']).toEqual({ tags: [1, true, '1', 'true'] });
+    }
+  });
+
   it('does not change a sealed list', async () => {
     const { errors } = await run(
       '@inherit ./base\n@extend skills.locked.allowedTools {\n  - "Bash"\n}'

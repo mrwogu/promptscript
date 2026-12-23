@@ -145,6 +145,30 @@ describe('@extend with a path into a property of a skill', () => {
     ]);
   });
 
+  it.each([
+    '__rawFrontmatter',
+    '__outputDir',
+    '__baseSource',
+    '__referenceSources',
+    '__composedFrom',
+    '__other',
+    'composedFrom',
+  ])('does not let an @extend write %s', async (key) => {
+    const files = { '.promptscript/skills/s/SKILL.md': SKILL_MD };
+    const contract = '@extend skills.s.inputs { added: { description: "New" } }';
+    const plain = blockEntry(await resolve(contract, files), 'skills', 's');
+
+    const byPath = await resolve(`${contract}\n@extend skills.s.${key} { a: "x" }`, files);
+    const text = await resolve(`${contract}\n@extend skills.s.${key} { """x""" }`, files);
+    const byName = await resolve(`${contract}\n@extend skills.s { ${key}: "x" }`, files);
+
+    // The contract of the @extend is still filled into the frontmatter
+    expect(plain['__rawFrontmatter']).toContain('added:');
+    for (const ast of [byPath, text, byName]) {
+      expect(blockEntry(ast, 'skills', 's')).toEqual(plain);
+    }
+  });
+
   it('records nothing on an agent', async () => {
     const ast = await resolve(
       '@extend agents.a.metadata { z: "1" }\n@extend agents.a { model: "m" }'

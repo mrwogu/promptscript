@@ -11,7 +11,7 @@ import type {
   Value,
 } from './types/index.js';
 import { deepClone, isPlainObject } from './utils/index.js';
-import { isFixedNodeField, repositionNode } from './utils/merge.js';
+import { isFixedNodeField, repositionNode, uniqueConcat } from './utils/merge.js';
 import { heldLocation, joinedLocation } from './utils/source-location.js';
 import {
   blockBodyToContent,
@@ -65,19 +65,6 @@ function mergeTextContent(base: TextContent, incoming: TextContent): TextContent
     joined.loc = joinedLocation(deepClone(incoming.loc), base, incoming);
   }
   return joined;
-}
-
-function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-  for (const item of [...base, ...incoming]) {
-    const key = `${typeof item}:${JSON.stringify(item)}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(deepClone(item));
-    }
-  }
-  return result;
 }
 
 function hasSourceLocation(value: Record<string, unknown>): boolean {

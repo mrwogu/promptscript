@@ -1059,11 +1059,30 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
     }
   });
 
-  it('should not write the data of the resolver by path', async () => {
-    const extended = await skill('@extend skills.s.__layerTrace { a: "b" }');
+  it('should not write the data of the resolver', async () => {
+    const plain = await skill('');
 
-    expect(extended).toEqual(await skill(''));
-    expect(extended).not.toHaveProperty('__layerTrace');
+    for (const key of ['__layerTrace', '__baseSource', '__referenceSources', '__rawFrontmatter']) {
+      expect(await skill(`@extend skills.s.${key} { a: "b" }`)).toEqual(plain);
+      expect(await skill(`@extend skills.s { ${key}: "b" }`)).toEqual(plain);
+    }
+  });
+
+  it('should keep values of another type in a list', async () => {
+    const numbers = '@extend skills.s.inputs.log { options: [1, 1] }';
+    const list = await skill(`${numbers}\n@extend skills.s.inputs.log.options {\n  - "1"\n}`);
+    const map = await skill(`${numbers}\n@extend skills.s.inputs.log { options: ["1", "a"] }`);
+
+    expect(list['inputs']).toEqual({ log: { description: 'Log', options: ['a', 1, '1'] } });
+    expect(map).toEqual(list);
+  });
+
+  it('should compare the paths of a negation without their notation', async () => {
+    const { references } = await skill(
+      '@extend skills.s { references: ["!a.md", "!./docs//../b.md", "c.md"] }'
+    );
+
+    expect(references).toEqual(['c.md']);
   });
 
   it.each(['sealed', 'composedFrom', 'references', 'content'])(
