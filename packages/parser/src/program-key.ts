@@ -18,7 +18,8 @@ const AUTHOR_KEYS: Record<string, readonly string[]> = {
 };
 
 function typeOf(value: unknown): string {
-  return typeof value === 'object' && value !== null && 'type' in value ? String(value.type) : '';
+  if (typeof value !== 'object' || value === null || !('type' in value)) return '';
+  return typeof value.type === 'string' ? value.type : '';
 }
 
 function isPosition(value: unknown): boolean {
@@ -55,7 +56,8 @@ export function programKey(program: unknown): string {
     const isAuthored = authored.has(this) || (AUTHOR_KEYS[typeOf(this)]?.includes(key) ?? false);
     if (isAuthored) {
       if (typeof value === 'object' && value !== null) authored.add(value);
-      return key === 'loc' && VALUE_NODES.has(typeOf(this)) ? undefined : value;
+      const isNodeLoc = key === 'loc' && VALUE_NODES.has(typeOf(this)) && isPosition(value);
+      return isNodeLoc ? undefined : value;
     }
     // Only the list of the program itself, a @meta field may have the same name.
     if (this === program && key === 'syntaxFeatures' && Array.isArray(value)) {

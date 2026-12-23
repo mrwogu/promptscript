@@ -543,8 +543,8 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     if (fixed && startsReadingLongFences(content, fixed)) {
       ConsoleOutput.warning(
         `Skipped: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}" would change ` +
-          'how its quote fences are read. Run `prs fmt` on the file, then fix it again. ' +
-          'If you meant a long fence, declare syntax "1.7.0" by hand.'
+          'how its quote fences are read. If you meant a long fence, declare syntax "1.7.0" by ' +
+          'hand. Otherwise run `prs fmt` on the file, then fix it again.'
       );
       skippedCount++;
     } else if (fixed) {

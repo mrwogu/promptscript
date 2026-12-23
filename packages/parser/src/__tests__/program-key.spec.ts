@@ -60,6 +60,23 @@ describe('programKey', () => {
     expect(keyOf(inBlock(2))).not.toBe(keyOf(inBlock(1)));
   });
 
+  it.each(['TextContent', 'TypeExpression', 'TemplateExpression'])(
+    'keeps a user text named loc in an object with type %s',
+    (type) => {
+      const using = (loc: string): string =>
+        keyOf(`@meta { x: { type: "${type}" value: "hello" loc: "${loc}" } }\n`);
+
+      expect(using('London')).not.toBe(using('Paris'));
+    }
+  );
+
+  it('reads a user field named type that is not a text', () => {
+    const using = (loc: string): string =>
+      keyOf(`@meta { type: { toString: "x" } loc: "${loc}" }\n`);
+
+    expect(using('a')).not.toBe(using('b'));
+  });
+
   it('keeps a user value that looks like a position in arguments and params', () => {
     const using = (line: number): string =>
       `@use ./a(x: { location: { file: "a" line: ${line} column: 1 } })\n`;

@@ -143,7 +143,7 @@ function misplacedCloser(source: string, token: IToken): QuoteHint {
   return {
     message:
       `The text block fence ${fence} only closes where the next text opens one. ` +
-      `Close it with a line that starts with exactly ${fence}.`,
+      `If its text should end earlier, close it there with a line that starts with exactly ${fence}.`,
     token,
     certain: false,
   };
