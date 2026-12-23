@@ -11,6 +11,7 @@ export const SYNTAX_FEATURES = {
   EXPLICIT_OVERRIDE: 'explicit-override',
   ENV_VAR_VALUE: 'env-var-value',
   PROMPT_DEFINITIONS: 'prompt-definitions',
+  LONG_TEXT_FENCE: 'long-text-fence',
 } as const;
 
 export type SyntaxFeature = (typeof SYNTAX_FEATURES)[keyof typeof SYNTAX_FEATURES];
@@ -33,6 +34,37 @@ export interface SyntaxVersionDef {
   /** All non-block syntax features valid for this version (cumulative, not delta) */
   readonly features: readonly SyntaxFeature[];
 }
+
+const SYNTAX_1_6_0: SyntaxVersionDef = {
+  blocks: [
+    'identity',
+    'context',
+    'standards',
+    'restrictions',
+    'knowledge',
+    'shortcuts',
+    'commands',
+    'guards',
+    'params',
+    'skills',
+    'local',
+    'agents',
+    'workflows',
+    'hooks',
+    'mcpServers',
+    'plugins',
+    'prompts',
+    'examples',
+  ],
+  features: [
+    SYNTAX_FEATURES.REGULAR_BLOCK_REPLACE,
+    SYNTAX_FEATURES.ORDERED_OPERATIONS,
+    SYNTAX_FEATURES.SECTION_HEADER_OVERRIDE,
+    SYNTAX_FEATURES.EXPLICIT_OVERRIDE,
+    SYNTAX_FEATURES.ENV_VAR_VALUE,
+    SYNTAX_FEATURES.PROMPT_DEFINITIONS,
+  ],
+};
 
 /**
  * Registry of known PromptScript syntax versions and their supported blocks.
@@ -165,39 +197,14 @@ export const SYNTAX_VERSIONS: Readonly<Record<string, SyntaxVersionDef>> = {
       SYNTAX_FEATURES.ENV_VAR_VALUE,
     ],
   },
-  '1.6.0': {
-    blocks: [
-      'identity',
-      'context',
-      'standards',
-      'restrictions',
-      'knowledge',
-      'shortcuts',
-      'commands',
-      'guards',
-      'params',
-      'skills',
-      'local',
-      'agents',
-      'workflows',
-      'hooks',
-      'mcpServers',
-      'plugins',
-      'prompts',
-      'examples',
-    ],
-    features: [
-      SYNTAX_FEATURES.REGULAR_BLOCK_REPLACE,
-      SYNTAX_FEATURES.ORDERED_OPERATIONS,
-      SYNTAX_FEATURES.SECTION_HEADER_OVERRIDE,
-      SYNTAX_FEATURES.EXPLICIT_OVERRIDE,
-      SYNTAX_FEATURES.ENV_VAR_VALUE,
-      SYNTAX_FEATURES.PROMPT_DEFINITIONS,
-    ],
+  '1.6.0': SYNTAX_1_6_0,
+  '1.7.0': {
+    blocks: SYNTAX_1_6_0.blocks,
+    features: [...SYNTAX_1_6_0.features, SYNTAX_FEATURES.LONG_TEXT_FENCE],
   },
 };
 
-/** Latest known syntax version. */
+/** Syntax version that new files declare and `prs upgrade` writes. */
 export const LATEST_SYNTAX_VERSION = '1.6.0';
 
 /**

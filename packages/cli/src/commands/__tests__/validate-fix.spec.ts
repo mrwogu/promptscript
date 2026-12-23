@@ -133,6 +133,22 @@ describe('fixSyntaxVersion', () => {
   ])('should reject malformed or mismatched syntax fields: %s', (content) => {
     expect(fixSyntaxVersion(content, '1.0.0', '1.1.0')).toBeNull();
   });
+
+  it('should not read triple quotes inside a long fence as a delimiter', () => {
+    const fence = '""""';
+    const content = `@meta {
+  id: "t"
+  note: ${fence}
+  one ${'"'.repeat(3)} } syntax: "1.0.0"
+  ${fence}
+  syntax: "1.0.0"
+}
+`;
+
+    const result = fixSyntaxVersion(content, '1.0.0', '1.7.0');
+
+    expect(result).toBe(content.replace('  syntax: "1.0.0"\n}', '  syntax: "1.7.0"\n}'));
+  });
 });
 
 describe('discoverPrsFiles', () => {
@@ -524,5 +540,27 @@ describe('validateCommand --fix', () => {
     await validateCommand({ fix: true });
 
     expect(console.log).toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
+  it.each([
+    ['reads another way', '@identity {\n""""\nt\n"""\n}\n@context {\n""""} # """ }\n'],
+    ['stops parsing', '@identity {\n""""\nHello\n"""\n}\n@context {\n""""\nWorld\n"""\n}\n'],
+  ])('should not raise the version of a file that then %s', async (_name, body) => {
+    const dir = join(tmpDir, '.promptscript');
+    mkdirSync(dir, { recursive: true });
+    const source = `@meta {\n  id: "main"\n  syntax: "1.6.0"\n}\n@use ./fenced\n${body}`;
+    writeFileSync(join(dir, 'main.prs'), source);
+    writeFileSync(
+      join(dir, 'fenced.prs'),
+      '@meta { id: "fenced" syntax: "1.7.0" }\n@standards {\n  a: """"\n  x """\n  """"\n}\n'
+    );
+
+    await validateCommand({ fix: true, files: [join(dir, 'main.prs')] });
+
+    expect(readFileSync(join(dir, 'main.prs'), 'utf-8')).toBe(source);
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toContain('main.prs');
+    expect(output).toContain('quote fences');
+    expect(output).not.toContain('No syntax version fixes needed.');
   });
 });
