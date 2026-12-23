@@ -58,22 +58,33 @@ describe('a type name in the params of a skill', () => {
     });
   });
 
-  it('should leave a required parameter which only has a type unbound', async () => {
-    const result = await resolveSkill('@skills { review: { params: { language: string } } }', '');
-
-    // A missing required parameter skips the SKILL.md file, as before.
-    expect(JSON.stringify(result)).not.toContain('code reviewer');
-  });
-
   it.each([
-    'params: { language: {{lang}} }',
-    'params: { language: { name: string } }',
-    'params: { language: [string] }',
-  ])('should refuse an argument which is not a value: %s', async (params) => {
-    await expect(resolveSkill(`@skills { review: { ${params} } }`)).rejects.toThrow(
-      'cannot be inserted into a text'
-    );
+    '@skills { review: { params: { language: string } } }',
+    '@skills { review: { params: { language: string = "go" } } }',
+    '@skills { review: { params: { a: 1, language: string } } }',
+    '@skills { review: { params: { language: range(1..5) } } }',
+    '@skills { review: { language: string } }',
+    '@skills { review: {} }\n@extend skills.review { params: { language: string } }',
+    '@skills { review: {} }\n@extend skills.review { language: string }',
+    '@skills { review: {} }',
+  ])('should report a required parameter which got no value: %s', async (prs) => {
+    await expect(resolveSkill(prs, '')).rejects.toMatchObject({
+      name: 'ResolveError',
+      message: expect.stringContaining(
+        "Missing required skill parameter: language of skill 'review'"
+      ),
+      location: { file: expect.stringContaining('SKILL.md') },
+    });
   });
+
+  it.each(['params: { language: { name: string } }', 'params: { language: [string] }'])(
+    'should refuse an argument which is not a value: %s',
+    async (params) => {
+      await expect(resolveSkill(`@skills { review: { ${params} } }`)).rejects.toThrow(
+        'cannot be inserted into a text'
+      );
+    }
+  );
 
   it('should insert the text of a text block argument', () => {
     const loc = { file: '/project/a.prs', line: 1, column: 1 };
@@ -114,5 +125,78 @@ describe('a type name as the default of a template parameter', () => {
       );
 
     expect(outcome).toContain('cannot be inserted into a text');
+  });
+});
+
+describe('a skill argument which a parent takes from its parameters', () => {
+  async function resolveChild(
+    args: string,
+    meta: string,
+    child: string,
+    param: string,
+    entry = 'p.prs'
+  ): Promise<ResolvedAST> {
+    const root = mkdtempSync(join(tmpdir(), 'promptscript-template-arg-'));
+    directories.push(root);
+    const skill = join(root, '.promptscript', 'skills', 'review');
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(
+      join(skill, 'SKILL.md'),
+      `---\nname: review\ndescription: d\nparams:\n  language:\n    type: string\n${param}---\nBODY {{language}} end.\n`
+    );
+    writeFileSync(
+      join(root, 'b.prs'),
+      `@meta { id: "b" syntax: "1.6.0" params: { ${meta} } }\n@skills { review: { ${args} } }\n`
+    );
+    writeFileSync(join(root, 'p.prs'), `@meta { id: "p" syntax: "1.6.0" }\n${child}\n`);
+    const resolver = new Resolver({
+      registryPath: root,
+      projectRoot: root,
+      localPath: join(root, '.promptscript'),
+    });
+    return resolver.resolve(join(root, entry));
+  }
+
+  const required = '';
+  const defaulted = '    default: ts\n';
+
+  it.each([
+    ['params: { language: {{lang}} }', 'lang: string', '@inherit ./b(lang: "py")', 'py'],
+    ['params: { language: {{lang}} }', 'lang: string', '@use ./b(lang: "py")', 'py'],
+    ['language: {{lang}}', 'lang: string', '@inherit ./b(lang: "py")', 'py'],
+    ['params: { language: {{lang}} }', 'lang: string = "rs"', '@inherit ./b', 'rs'],
+    ['params: { language: { n: {{lang}} } }', 'lang: string', '@use ./b(lang: "py")', '{"n":"py"}'],
+    ['', 'lang: string = "rs"', '@inherit ./b\n@skills { review: { language: "go" } }', 'go'],
+  ])('should insert the value: %s, %s, %s', async (args, meta, child, value) => {
+    for (const param of [required, defaulted]) {
+      const result = await resolveChild(args, meta, child, param);
+
+      expect(result.errors).toEqual([]);
+      const inJson = JSON.stringify(value).slice(1, -1);
+      expect(JSON.stringify(result)).toContain(`BODY ${inJson} end.`);
+    }
+  });
+
+  it('should report a template which nothing fills', async () => {
+    await expect(resolveChild('language: {{nope}}', '', '@inherit ./b', required)).rejects.toThrow(
+      'Nothing fills {{nope}}'
+    );
+  });
+
+  it('should keep the error of a parent which could not be filled', async () => {
+    const result = await resolveChild(
+      'language: {{nope}}',
+      'lang: string = "rs"',
+      '@inherit ./b',
+      required
+    );
+
+    expect(result.errors.map((error) => error.message).join()).toContain('{{nope}}');
+  });
+
+  it('should report a required parameter which the child does not give either', async () => {
+    await expect(resolveChild('', 'lang: string = "rs"', '@inherit ./b', required)).rejects.toThrow(
+      "Missing required skill parameter: language of skill 'review'"
+    );
   });
 });

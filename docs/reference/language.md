@@ -177,6 +177,10 @@ A type name is not an argument. In the `params` of a skill in `@skills`,
 `language: string` and `language: string = "go"` pass no value, so the default in
 `SKILL.md` applies. Write `language: "go"` to pass a value.
 
+A required skill parameter which gets no value is an error which names the skill
+and the parameter. A `{{name}}` in the `params` of a skill takes the value of the
+parameter `name` of a parameterized file.
+
 ## Syntax Versions
 
 The `syntax` field in `@meta` declares which version of the PromptScript language the file uses. Versions follow semver.

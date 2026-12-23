@@ -194,25 +194,19 @@ export function bindParams(
   return result;
 }
 
-/** A node the parser built for something which has no text of its own. */
-function isUnprintableNode(value: unknown): value is { loc: SourceLocation } {
-  if (typeof value !== 'object' || value === null || !('type' in value) || !('loc' in value)) {
-    return false;
-  }
-  return value.type === 'TypeExpression' || value.type === 'TemplateExpression';
-}
-
-/** A text block stands for its text. A type name or a template has no text. */
+/**
+ * The text of a node inside a value. A text block stands for its text and a
+ * template for its `{{name}}`. A type name has no text.
+ */
 function textOfNode(_key: string, value: unknown): unknown {
-  if (isUnprintableNode(value)) {
-    throw new ResolveError(
-      'A type name or a {{template}} cannot be inserted into a text. Give a value.',
-      value.loc
-    );
+  if (typeof value !== 'object' || value === null || !('type' in value) || !('loc' in value)) {
+    return value;
   }
-  if (typeof value === 'object' && value !== null && 'type' in value && 'loc' in value) {
-    const node = value as { type: unknown; value?: unknown };
-    if (node.type === 'TextContent') return node.value;
+  const node = value as { type: unknown; loc: SourceLocation; name?: unknown; value?: unknown };
+  if (node.type === 'TextContent') return node.value;
+  if (node.type === 'TemplateExpression') return `{{${String(node.name)}}}`;
+  if (node.type === 'TypeExpression') {
+    throw new ResolveError('A type name cannot be inserted into a text. Give a value.', node.loc);
   }
   return value;
 }
@@ -221,7 +215,7 @@ function textOfNode(_key: string, value: unknown): unknown {
  * Convert a Value to a string for interpolation into text. The syntax tree of a
  * value, which holds file paths, is never printed.
  *
- * @throws ResolveError when the value holds a type name or a template
+ * @throws ResolveError when the value holds a type name
  * @internal Used by the resolver.
  */
 export function valueToText(value: Value): string {

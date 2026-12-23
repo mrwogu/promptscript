@@ -802,12 +802,16 @@ export class Resolver {
         ? discoveryOptions
         : { ...discoveryOptions, discoverUndeclared: false };
 
+    // Only the entry file has every skill argument. A parent or an import can
+    // take one from its parameters, or get it from the file which uses it.
+    // After an error the arguments may be incomplete, so report that error only.
+    const deferParams = !isEntry || compositionContext !== undefined || errors.length > 0;
     ast = await resolveNativeSkills(
       ast,
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      { ...skillDiscoveryOptions, deferParams }
     );
 
     // Auto-discover command files from local and universal directories

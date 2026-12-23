@@ -21,6 +21,7 @@ import type {
   ParamType,
   SkillContractField,
   SourceLocation,
+  TemplateExpression,
 } from '@promptscript/core';
 import { bodyLoc } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -1105,7 +1106,8 @@ function isSafeRelativePath(relPath: string): boolean {
 export function interpolateSkillContent(
   content: string,
   params: ParamDefinition[] | undefined,
-  args: Record<string, Value>
+  args: Record<string, Value>,
+  { skill, deferred = false }: SkillInterpolation = {}
 ): string {
   if (!params || params.length === 0) {
     return content;
@@ -1120,7 +1122,11 @@ export function interpolateSkillContent(
     } else if (param.defaultValue !== undefined) {
       bound.set(param.name, param.defaultValue);
     } else if (!param.optional) {
-      throw new Error(`Missing required skill parameter: ${param.name}`);
+      const owner = skill ? ` of skill '${skill}'` : '';
+      throw new ResolveError(
+        `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills.`,
+        param.loc
+      );
     }
   }
 
@@ -1132,8 +1138,46 @@ export function interpolateSkillContent(
     if (value === undefined) {
       return match;
     }
+    const template = deferred ? undefined : findTemplate(value);
+    if (template) {
+      throw new ResolveError(
+        `Nothing fills {{${template.name}}}, the value of skill parameter '${varName}'.`,
+        template.loc
+      );
+    }
     return valueToText(value);
   });
+}
+
+/** How the SKILL.md parameters of one skill are being filled. */
+export interface SkillInterpolation {
+  /** Skill name, for error messages. */
+  skill?: string;
+  /** A file which uses this one can still fill a `{{template}}`. */
+  deferred?: boolean;
+}
+
+/** The first `{{template}}` in a value which nothing has filled. */
+function findTemplate(value: Value): TemplateExpression | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  if ('loc' in value && 'type' in value && value.type === 'TemplateExpression') {
+    return value as unknown as TemplateExpression;
+  }
+  for (const nested of Object.values(value)) {
+    const found = findTemplate(nested as Value);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Whether a required parameter has no value, so far. */
+function lacksArgument(
+  params: ParamDefinition[] | undefined,
+  args: Record<string, Value>
+): boolean {
+  return (params ?? []).some(
+    (param) => !param.optional && param.defaultValue === undefined && args[param.name] === undefined
+  );
 }
 
 /** A type name says what an argument looks like. It is not an argument. */
@@ -1850,6 +1894,8 @@ export interface NativeSkillOptions {
    * one a generated files manifest lists. Such a file is never a source.
    */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+  /** A file which uses this one can still give skill arguments. */
+  deferParams?: boolean;
 }
 
 /**
@@ -2180,9 +2226,16 @@ export async function resolveNativeSkills(
         })();
 
     if (skillMdPath && (await fileExists(skillMdPath))) {
+      let rawContent: string;
       try {
-        const rawContent = await readFile(skillMdPath, 'utf-8');
+        rawContent = await readFile(skillMdPath, 'utf-8');
+      } catch {
+        // Failed to read skill file, keep original
+        logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+        continue;
+      }
 
+      try {
         if (isGeneratedSkill(skillMdPath, rawContent, options?.isGeneratedCopy)) {
           logger.verbose(`Ignoring generated SKILL.md for skill '${skillName}': ${skillMdPath}`);
           continue;
@@ -2197,11 +2250,20 @@ export async function resolveNativeSkills(
         // Extract skill arguments from .prs for interpolation
         const skillArgs = extractSkillArgs(skillObj);
 
+        // A file which uses this one can still give a missing value, so keep
+        // only the place of the body. The final file reads SKILL.md again.
+        const deferred = options?.deferParams === true;
+        const waits = deferred && lacksArgument(parsed.params, skillArgs);
+        const fill = (text: string): string => {
+          if (waits) return '';
+          if (!parsed.params) return text;
+          const how = { skill: skillName, deferred };
+          return interpolateSkillContent(text, parsed.params, skillArgs, how);
+        };
+
         // Use native content (with interpolation if params defined)
         if (parsed.content) {
-          const interpolated = parsed.params
-            ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
-            : parsed.content;
+          const interpolated = fill(parsed.content);
           updatedSkill['content'] = {
             type: 'TextContent',
             value: interpolated,
@@ -2211,10 +2273,8 @@ export async function resolveNativeSkills(
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        if (parsed.description && !skillObj['description']) {
-          updatedSkill['description'] = parsed.params
-            ? interpolateSkillContent(parsed.description, parsed.params, skillArgs)
-            : parsed.description;
+        if (parsed.description && !skillObj['description'] && !waits) {
+          updatedSkill['description'] = fill(parsed.description);
         }
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
@@ -2344,8 +2404,12 @@ export async function resolveNativeSkills(
         if (error instanceof ResolveError) {
           throw error;
         }
-        // Failed to read skill file, keep original
-        logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+          file: skillMdPath,
+          line: 1,
+          column: 1,
+        });
       }
     }
   }
