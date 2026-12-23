@@ -9,11 +9,12 @@ import { scopedRuleWarning, withRuleVersions, writesScopedRules } from '../scope
 const RULES = [{ name: 'react', file: '/repo/.cursor/rules/react.mdc' }];
 
 describe('withRuleVersions', () => {
-  it('asks Cursor and Grok for the version that writes scoped rules', () => {
+  it('asks only Cursor for the version that writes scoped rules', () => {
+    // Grok with that version also writes CLAUDE.md, so init does not choose it
     expect(withRuleVersions(['claude', 'cursor', 'grok'])).toEqual([
       'claude',
       { cursor: { version: 'multifile' } },
-      { grok: { version: 'multifile' } },
+      'grok',
     ]);
   });
 });
@@ -44,6 +45,14 @@ describe('scopedRuleWarning', () => {
     expect(warning).toContain('cursor writes them with version: multifile.');
   });
 
+  it('names the files that Grok also writes with that version', () => {
+    const [warning] = scopedRuleWarning(RULES, '/repo', [{ name: 'grok' }]);
+
+    expect(warning).toContain(
+      'grok writes them with version: multifile, which also writes CLAUDE.md and .claude/rules/.'
+    );
+  });
+
   it('lists no target when all of them write the rules', () => {
     const [warning] = scopedRuleWarning(RULES, '/repo', [
       { name: 'claude' },
@@ -64,18 +73,26 @@ describe('writesScopedRules', () => {
         '    content: """\n    - MARKER rule.\n    """\n  }\n}\n'
     );
 
-    for (const entry of withRuleVersions(FormatterRegistry.listDefault())) {
-      const [name, config] =
-        typeof entry === 'string' ? [entry, undefined] : Object.entries(entry)[0]!;
-      if (!writesScopedRules({ name, config })) continue;
+    const targets = FormatterRegistry.listDefault().flatMap((name) => {
+      const versions = Object.keys(
+        (
+          FormatterRegistry.get(name)!.constructor as { getSupportedVersions?: () => object }
+        ).getSupportedVersions?.() ?? {}
+      );
+      return [undefined, ...versions].map((version) => ({ name, version }));
+    });
+    for (const { name, version } of targets) {
+      const config = version === undefined ? undefined : { version };
       const result = await new Compiler({
         resolver: { registryPath: join(dir, 'registry'), localPath: dir },
         formatters: [config ? { name, config } : name],
       }).compile(join(dir, 'project.prs'));
 
       const output = [...result.outputs.values()].map((file) => file.content).join('\n');
-      expect(output, name).toContain('MARKER rule');
+      expect(writesScopedRules({ name, config }), `${name} ${version}`).toBe(
+        output.includes('MARKER rule')
+      );
     }
     await rm(dir, { recursive: true, force: true });
-  }, 60_000);
+  }, 120_000);
 });
