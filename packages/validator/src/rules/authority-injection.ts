@@ -120,11 +120,25 @@ interface Candidate {
 }
 
 const AS_WRITTEN: TextForm = { cluster: /[^]/g, piece: (source) => source };
+const PRINTABLE_ASCII = /[!-~]/;
+
+/**
+ * The patterns are ASCII, so a part that only grows into other characters stays
+ * as written. That keeps text such as U+FDFA from growing many times over.
+ */
+function capped(piece: (source: string) => string): (source: string) => string {
+  return (source) => {
+    const read = piece(source);
+    const grows = read.length > source.length;
+    return grows && !PRINTABLE_ASCII.test(source) && !PRINTABLE_ASCII.test(read) ? source : read;
+  };
+}
+
 const BY_CODE_POINT: TextForm = {
   cluster: /[^]/gu,
-  piece: (source) => source.normalize('NFKC'),
+  piece: capped((source) => source.normalize('NFKC')),
 };
-const COMPOSED: TextForm = { cluster: LETTER_WITH_MARKS, piece: composeCluster };
+const COMPOSED: TextForm = { cluster: LETTER_WITH_MARKS, piece: capped(composeCluster) };
 
 interface MarkdownListItem {
   indentation: number;
@@ -454,7 +468,8 @@ function renderedRanges(text: string, items: readonly TextRange[], form: TextFor
  */
 function readHeadings(text: string): string {
   return text.replaceAll(/^ {0,3}#[^\n]*/gm, (line) => {
-    const read = line.normalize('NFKC');
+    // A cluster at a time, as normalizing a long run of marks at once is quadratic
+    const read = line.replaceAll(LETTER_WITH_MARKS, composeCluster);
     return read.length === line.length ? read : line;
   });
 }

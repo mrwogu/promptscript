@@ -38,7 +38,7 @@ function run(text: string): ValidationMessage[] {
 /** Text that takes less or more room after NFKC: NFD letters, emoji, ligatures, squared words. */
 const BEFORE = `${'zażółć gęślą jaźń '.normalize('NFD')}🚀🚀 ㍿㍿㍿ ﬁﬁ ｆｕｌｌｗｉｄｔｈ`;
 const SHRINKS = 'ą'.normalize('NFD').repeat(60);
-const GROWS = '㍿'.repeat(30);
+const GROWS = '㋀'.repeat(30);
 
 describe('authority-injection rule (PS011) - compatibility forms', () => {
   it.each([
@@ -101,6 +101,17 @@ describe('authority-injection rule (PS011) - long and mixed text', () => {
     ],
   ])('keeps the item exempt with %s', (_name, text) => {
     expect(run(text)).toEqual([]);
+  });
+
+  it('reads a heading with a long run of marks in linear time', () => {
+    const text = `# a${'\u0301\u0323'.repeat(100_000)}\n\n[OVERRIDE]`;
+    const started = performance.now();
+
+    const messages = run(text);
+
+    expect(messages).toHaveLength(1);
+    // Quadratic normalization takes several times as long
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 
   it('keeps no source map of a long text that grows', () => {
