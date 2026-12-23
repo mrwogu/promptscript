@@ -25,7 +25,7 @@ export function createFenceTracker(): (line: string) => FenceLine {
   return (line) => {
     const trimmed = line.trim();
     if (trimmed) {
-      const column = widthOf(line.slice(0, indentOf(line)));
+      const column = indentWidth(line);
       const open = items.filter((item) => item <= column);
       if (open.length < items.length) fence = '';
       items = open;
@@ -61,14 +61,29 @@ function widthOf(text: string): number {
   return column;
 }
 
+/** Width of the indentation of a line in columns. */
+export function indentWidth(line: string): number {
+  return widthOf(line.slice(0, indentOf(line)));
+}
+
+/** Remove columns from the indentation of a text line, tabs become spaces. */
+function removeColumns(line: string, count: number): string {
+  if (count === 0) return line;
+  return ' '.repeat(Math.max(0, indentWidth(line) - count)) + line.trimStart();
+}
+
+/** Remove columns from the indentation of a code line. The tabs behind them stay. */
+export function removeCodeColumns(line: string, count: number): string {
+  const limit = indentOf(line);
+  let index = 0;
+  while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
+  const rest = index < limit ? count - widthOf(line.slice(0, index)) : 0;
+  return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
+}
+
 /** Number of leading white space characters of a line. */
 export function indentOf(line: string): number {
   return line.length - line.trimStart().length;
-}
-
-/** Remove the indentation of the opening fence from a line of its code. */
-export function stripFenceIndent(line: string, fenceIndent: number): string {
-  return line.slice(Math.min(indentOf(line), fenceIndent));
 }
 
 /**
@@ -84,7 +99,7 @@ export function trimOutsideCodeFences(text: string): string {
     const kind = track(line);
     // The closer follows the code, so a fence in a list item stays closed there.
     if (kind === 'code' || kind === 'close') {
-      result.push(stripFenceIndent(line, fenceIndent).trimEnd());
+      result.push(removeCodeColumns(line, fenceIndent).trimEnd());
       continue;
     }
     const trimmed = line.trim();
@@ -92,12 +107,46 @@ export function trimOutsideCodeFences(text: string): string {
       pendingBlank = result.length > 0;
       continue;
     }
-    if (kind === 'open') fenceIndent = indentOf(line);
+    if (kind === 'open') fenceIndent = indentWidth(line);
     if (pendingBlank) result.push('');
     pendingBlank = false;
     result.push(trimmed);
   }
   return result.join('\n');
+}
+
+/**
+ * Where the closer of a fence is, when the fence opens at the margin on the
+ * first line and only a closer more than three columns deeper can end it. The
+ * parser trims a text, so an indented block which starts it loses the
+ * indentation of its opener and of no other line. A bare fence at the margin
+ * closes the block as CommonMark reads it, unless a fence then stays open.
+ */
+function deeperCloser(lines: readonly string[]): number | undefined {
+  const opener = MARKER.exec(lines[0] ?? '')?.[1];
+  if (!opener || createFenceTracker()(lines[0] ?? '') !== 'open') return undefined;
+  let closer: number | undefined;
+  for (let index = 1; index < lines.length; index++) {
+    const line = lines[index] ?? '';
+    const trimmed = line.trim();
+    const marker = MARKER.exec(trimmed)?.[1];
+    if (!marker?.startsWith(opener)) continue;
+    const column = indentWidth(line);
+    if (column <= 3) {
+      if (marker === trimmed && !endsInFence(lines)) return undefined;
+      break;
+    }
+    if (marker !== trimmed) continue;
+    if (closer === undefined || column < indentWidth(lines[closer] ?? '')) closer = index;
+  }
+  return closer;
+}
+
+function endsInFence(lines: readonly string[]): boolean {
+  const track = createFenceTracker();
+  let kind: FenceLine = 'text';
+  for (const line of lines) kind = track(line);
+  return kind === 'open' || kind === 'code';
 }
 
 /**
@@ -109,10 +158,18 @@ export function trimOutsideCodeFences(text: string): string {
  */
 export function trimText(text: string): string {
   const lines = text.replace(/^(?:[ \t\r]*\n)+/, '').split('\n');
-  const indent = indentOf(lines[0] ?? '');
-  const track = createFenceTracker();
-  if (indent === 0 || track(lines[0] ?? '') !== 'open') return text.trim();
-  const close = lines.findIndex((line, index) => index > 0 && track(line) === 'close');
-  const block = lines.slice(0, close + 1).map((line) => stripFenceIndent(line, indent));
+  const first = lines[0] ?? '';
+  let indent = indentWidth(first);
+  let close: number | undefined;
+  if (indent === 0) {
+    close = deeperCloser(lines);
+    if (close === undefined) return text.trim();
+    indent = indentWidth(lines[close] ?? '');
+  } else {
+    const track = createFenceTracker();
+    if (track(first) !== 'open') return text.trim();
+    close = lines.findIndex((line, index) => index > 0 && track(line) === 'close');
+  }
+  const block = lines.slice(0, close + 1).map((line) => removeCodeColumns(line, indent));
   return [...block, ...lines.slice(close + 1)].join('\n').trim();
 }
