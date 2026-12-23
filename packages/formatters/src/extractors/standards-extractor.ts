@@ -148,7 +148,7 @@ export class StandardsExtractor {
    * Extracts ALL key-value pairs as items for complete representation.
    */
   private extractFromObject(obj: Record<string, Value>, items: string[]): void {
-    for (const [objKey, objValue] of Object.entries(obj)) {
+    for (const [objKey, objValue] of this.printedEntries(obj)) {
       // Skip null/undefined
       if (objValue === null || objValue === undefined) continue;
       // Skip boolean false values
@@ -165,6 +165,18 @@ export class StandardsExtractor {
         items.push(`${objKey}: ${str}`);
       }
     }
+  }
+
+  /**
+   * The entries of an object. A text node is printed field by field with its
+   * position, and the parts of a joined text would print the text a second time.
+   */
+  private printedEntries(obj: Record<string, Value>): Array<[string, Value]> {
+    const loc: unknown = obj['loc'];
+    if (obj['type'] !== 'TextContent' || !isSourceLocation(loc)) return Object.entries(obj);
+    const position = { ...loc };
+    delete position.parts;
+    return Object.entries({ ...obj, loc: position as unknown as Value });
   }
 
   /**
@@ -197,7 +209,7 @@ export class StandardsExtractor {
     const c = config as Record<string, Value>;
     const result: Record<string, string> = {};
 
-    for (const [key, value] of Object.entries(c)) {
+    for (const [key, value] of this.printedEntries(c)) {
       const str = this.valueToString(value);
       if (str) result[key] = str;
     }
@@ -331,11 +343,7 @@ export class StandardsExtractor {
     }
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {
-      // A text node printed field by field has its position. The parts of a
-      // joined text would print the text a second time.
-      const entries = Object.entries(value as Record<string, Value>).filter(
-        ([key]) => key !== 'parts' || !isSourceLocation(value)
-      );
+      const entries = Object.entries(value as Record<string, Value>);
       if (entries.length > 0) {
         return entries.map(([k, v]) => `${k}: ${this.valueToString(v)}`).join(', ');
       }

@@ -959,11 +959,25 @@ describe('StandardsExtractor', () => {
 
 describe('StandardsExtractor and the parts of a position', () => {
   const loc = { file: 'a.prs', line: 1, column: 1, parts: [{ text: 'twice' }] };
+  const items = (value: unknown): string[] =>
+    new StandardsExtractor()
+      .extract({
+        type: 'ObjectContent',
+        properties: { a: value, config: value },
+        loc,
+      } as never)
+      .codeStandards.get('a')!.items;
 
-  it('should leave the parts of a position out and keep other keys named parts', () => {
-    const extractor = new StandardsExtractor();
+  it('should leave them out of the position of a text node', () => {
+    const node = { type: 'TextContent', value: 'one', loc };
 
-    expect(extractor.stringify(loc)).toBe('file: a.prs, line: 1, column: 1');
-    expect(extractor.stringify({ parts: 'wheels' })).toBe('parts: wheels');
+    expect(items(node)).toContain('loc: file: a.prs, line: 1, column: 1');
+  });
+
+  it.each([
+    ['another object', { pos: loc }, 'parts: text: twice'],
+    ['a text node with a written loc', { type: 'TextContent', loc: { parts: 'x' } }, 'parts: x'],
+  ])('should keep the key named parts of %s', (_name, value, kept) => {
+    expect(items(value).join()).toContain(kept);
   });
 });
