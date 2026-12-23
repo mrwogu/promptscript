@@ -2,6 +2,7 @@ import type { Logger } from './logger.js';
 import { normalizePath } from './skill-references.js';
 import type { BlockContent, SourceLocation, Value } from './types/index.js';
 import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
+import { deepClone, mergeNamedFields } from './utils/merge.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -13,11 +14,57 @@ function listElements(value: unknown): unknown[] | undefined {
   return isNodeOfType(value, 'ArrayContent') ? value.elements : undefined;
 }
 
-/** The names of the fields of an object, undefined for a list, a text or another node. */
-function fieldNames(value: unknown): string[] | undefined {
+/** The fields of an object, undefined for a list, a text or another node. */
+function objectFields(value: unknown): Record<string, unknown> | undefined {
   if (!isRecord(value) || listElements(value)) return undefined;
-  if (isNodeOfType(value, 'ObjectContent')) return Object.keys(value.properties);
-  return isParserNode(value) ? undefined : Object.keys(value);
+  if (isNodeOfType(value, 'ObjectContent')) return value.properties;
+  return isParserNode(value) ? undefined : value;
+}
+
+/**
+ * Merge an object into a field of a skill. An object gets the fields, and a value with a text and
+ * fields gets them next to its own. Nothing else has fields.
+ *
+ * @returns undefined when the value of the extension replaces the one of the base
+ * @internal Shared by the resolvers.
+ */
+export function mergeSkillField(
+  base: Value | undefined,
+  ext: Value,
+  loc: SourceLocation
+): Value | undefined {
+  const fields = objectFields(ext) as Record<string, Value> | undefined;
+  if (!isRecord(base) || !fields) return undefined;
+  if (!isParserNode(base)) return mergeSkillFields(base, fields, loc);
+  if (!isNodeOfType(base, 'MixedContent') && !isNodeOfType(base, 'ObjectContent')) return undefined;
+  const properties = mergeSkillFields(base.properties, fields, loc);
+  return { ...deepClone(base), properties } as unknown as Value;
+}
+
+/**
+ * Merge the fields of an object in a skill, such as `metadata` or a field of `inputs`. An object
+ * replaces a text, since a text has no fields.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function mergeSkillFields(
+  base: Record<string, Value>,
+  ext: Record<string, Value>,
+  loc: SourceLocation
+): Record<string, Value> {
+  const isOverNode = (name: string): boolean => {
+    const field = Object.hasOwn(base, name) ? base[name] : undefined;
+    return isRecord(field) && isParserNode(field) && objectFields(ext[name]) !== undefined;
+  };
+  const overNodes = Object.keys(ext).filter(isOverNode);
+  // The merge takes a null in the base for no value, so the place of the field stays
+  const kept = { ...base, ...Object.fromEntries(overNodes.map((name) => [name, null])) };
+  const merged = mergeNamedFields(kept, deepClone(ext), loc);
+  for (const name of overNodes) {
+    const value = mergeSkillField(base[name], ext[name]!, loc);
+    if (value !== undefined) merged[name] = value;
+  }
+  return merged;
 }
 
 /**
@@ -46,7 +93,7 @@ export function appendSkillList(
   if (!items) return undefined;
   const added = items.filter((item) => !item.startsWith('!'));
   const baseItems = skillListItems(base);
-  if (!baseItems) return added;
+  if (!baseItems) return [...new Set(added)];
 
   const removed = new Set(
     items.filter((item) => item.startsWith('!')).map((item) => normalizePath(item.slice(1)))
@@ -73,9 +120,9 @@ export function warnAboutLostExamples(
   logger?: Pick<Logger, 'warn'>
 ): void {
   const list = listElements(base);
-  const names = fieldNames(base);
-  const isLost = list ? fieldNames(ext) !== undefined : listElements(ext) !== undefined;
-  if (!isLost || (list ?? names ?? []).length === 0) return;
+  const names = Object.keys(objectFields(base) ?? {});
+  const isLost = list ? objectFields(ext) !== undefined : listElements(ext) !== undefined;
+  if (!isLost || (list ?? names).length === 0) return;
   logger?.warn(
     `@extend at ${loc.file}:${loc.line} replaces the "examples" of the base skill, ` +
       `because one side is a list and the other an object. Write both as named examples to keep them.`

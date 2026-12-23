@@ -3,6 +3,8 @@ import {
   appendSkillList,
   deepMerge,
   isResolverSkillKey,
+  mergeSkillField,
+  mergeSkillFields,
   normalizePath,
   skillListItems,
   uniqueConcat,
@@ -106,6 +108,26 @@ describe('the lists of a skill', () => {
 
     warnAboutLostExamplesAtPath(skills, ['s', 'examples'], ext, { warn });
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges an object into the fields of a value, and replaces a text', () => {
+    const mixed = { type: 'MixedContent', text, properties: { a: '1' }, loc } as unknown as Value;
+    const ext = { b: '2' };
+
+    expect(mergeSkillField({ type: 'a', a: '1' }, ext, loc)).toEqual({ type: 'a', a: '1', b: '2' });
+    expect(mergeSkillField(mixed, ext, loc)).toMatchObject({
+      text,
+      properties: { a: '1', b: '2' },
+    });
+    for (const base of [text, 'a', ['a'], undefined]) {
+      expect(mergeSkillField(base, ext, loc)).toBeUndefined();
+    }
+    expect(mergeSkillField({ a: '1' }, text, loc)).toBeUndefined();
+    expect(mergeSkillFields({ x: text, y: mixed, z: text }, { x: ext, y: ext }, loc)).toEqual({
+      x: ext,
+      y: mergeSkillField(mixed, ext, loc),
+      z: text,
+    });
   });
 
   it('removes only the keys of the resolver from an extension', () => {

@@ -188,6 +188,75 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     expect(more).toEqual({ a: '1' });
   });
 
+  it('keeps a map of the author with the type of a node', async () => {
+    const fields = 'type: "TextContent" owner: "docs"';
+    const files = {
+      'base.prs': `${META}@skills { s: { description: "d" metadata: { ${fields} } } }`,
+    };
+
+    for (const extend of [
+      '@extend skills.s { metadata: { team: "core" } }',
+      '@extend skills.s.metadata { team: "core" }',
+    ]) {
+      const { ast, errors } = await run(`@inherit ./base\n${extend}`, files);
+      expect(errors).toEqual([]);
+      const { metadata } = blockEntry(ast, 'skills', 's');
+      expect(metadata).toEqual({ type: 'TextContent', owner: 'docs', team: 'core' });
+    }
+  });
+
+  it('adds fields to a value with a text and fields', async () => {
+    const files = {
+      'base.prs': `${META}@skills { s: { description: "d" custom: { a: "1" l: [1] } } }
+@extend skills.s.custom {\n  """T"""\n  b: "2"\n}`,
+    };
+    const statements = [
+      '@extend skills.s { custom: { c: "3" l: ["1"] } }',
+      '@extend skills.s.custom { c: "3" l: ["1"] }',
+    ];
+
+    for (const statement of statements) {
+      const { ast, errors } = await run(`@inherit ./base\n${statement}`, files);
+      expect(errors).toEqual([]);
+      const custom = blockEntry(ast, 'skills', 's')['custom'] as Record<string, Value>;
+      expect(custom).toMatchObject({ type: 'MixedContent', text: { value: 'T' } });
+      expect(custom['properties']).toEqual({ a: '1', b: '2', c: '3', l: [1, '1'] });
+      expect(custom).not.toHaveProperty('c');
+    }
+  });
+
+  it('replaces a text in a map with an object', async () => {
+    const files = {
+      'base.prs': `${META}@skills { s: {
+  description: "d"
+  inputs: { log: { description: """T""" kept: "1" } }
+  metadata: { description: """T""" kept: "1" }
+} }`,
+    };
+    const field = '{ description: { a: "b" } }';
+
+    for (const [property, extend] of [
+      ['inputs', `@extend skills.s.inputs.log ${field}`],
+      ['metadata', `@extend skills.s.metadata ${field}`],
+      ['metadata', `@extend skills.s { metadata: ${field} }`],
+    ] as const) {
+      const { ast, errors } = await run(`@inherit ./base\n${extend}`, files);
+      expect(errors).toEqual([]);
+      const map = blockEntry(ast, 'skills', 's')[property] as Record<string, Value>;
+      const expected = { description: { a: 'b' }, kept: '1' };
+      expect(map).toEqual(property === 'inputs' ? { log: expected } : expected);
+    }
+  });
+
+  it('writes each item of a new list once', async () => {
+    const { requires, scripts } = await skill(
+      '@extend skills.named { requires: ["a", "a", "!b"] }\n@extend skills.named.scripts {\n  - "x"\n  - "x"\n}',
+      'named'
+    );
+
+    expect([requires, scripts]).toEqual([['a'], ['x']]);
+  });
+
   it('does not take a file in a parent folder for one in the folder', async () => {
     const { references } = await skill(
       '@extend skills.s.references {\n  - "!../a.md"\n  - "../b.md"\n  - "!./b.md"\n}'

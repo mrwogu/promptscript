@@ -3113,6 +3113,12 @@ export interface MergeOptions {
 }
 
 // @internal
+export function mergeSkillField(base: Value | undefined, ext: Value, loc: SourceLocation): Value | undefined;
+
+// @internal
+export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
+
+// @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
 
 // @public
