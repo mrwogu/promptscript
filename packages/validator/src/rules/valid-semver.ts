@@ -1,3 +1,4 @@
+import { isValidVersion } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 
 /**
@@ -6,11 +7,8 @@ import type { ValidationRule } from '../types.js';
  *
  * @internal
  */
-const SEMVER_PATTERN =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
-
 export function isValidSemver(version: string): boolean {
-  return SEMVER_PATTERN.test(version);
+  return isValidVersion(version);
 }
 
 /**
