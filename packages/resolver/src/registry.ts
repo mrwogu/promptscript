@@ -95,7 +95,7 @@ export class FileSystemRegistry implements Registry {
 export interface HttpRegistryOptions {
   /** Base URL of the registry */
   baseUrl: string;
-  /** Authentication options */
+  /** Authentication options. Sent only over `https://`, to the host of `baseUrl`. */
   auth?: {
     /** Auth type: 'bearer' or 'basic' */
     type: 'bearer' | 'basic';
@@ -118,6 +118,15 @@ export interface HttpRegistryOptions {
   };
   /** Request timeout in ms */
   timeout?: number;
+  /** Told why the token is not sent. Default: a Node warning. */
+  onWarning?: (message: string) => void;
+}
+
+/** As many redirects as `fetch` follows */
+const MAX_REDIRECTS = 20;
+
+function isHttps(url: string): boolean {
+  return URL.canParse(url) && new URL(url).protocol === 'https:';
 }
 
 interface CacheEntry {
@@ -146,6 +155,14 @@ export class HttpRegistry implements Registry {
     this.maxRetries = options.retry?.maxRetries ?? 3;
     this.initialDelay = options.retry?.initialDelay ?? 1000;
     this.timeout = options.timeout ?? 30000;
+
+    if (this.auth && !isHttps(this.baseUrl)) {
+      const warn = options.onWarning ?? ((message: string) => process.emitWarning(message));
+      warn(
+        `Registry token not sent to ${redactRepoUrl(this.baseUrl)}: a token is sent only ` +
+          'over https://. Use an https:// URL in registry.url.'
+      );
+    }
   }
 
   /**
@@ -157,21 +174,37 @@ export class HttpRegistry implements Registry {
   }
 
   /**
-   * Build headers for request.
+   * The headers for a URL. The token goes only over https to the registry itself.
    */
-  private buildHeaders(): Record<string, string> {
-    const headers: Record<string, string> = {};
-
-    if (this.auth) {
-      if (this.auth.type === 'bearer') {
-        headers['Authorization'] = `Bearer ${this.auth.token}`;
-      } else if (this.auth.type === 'basic') {
-        const encoded = Buffer.from(this.auth.token).toString('base64');
-        headers['Authorization'] = `Basic ${encoded}`;
-      }
+  private buildHeaders(url: string): Record<string, string> {
+    if (!this.auth || !isHttps(url) || new URL(url).origin !== new URL(this.baseUrl).origin) {
+      return {};
     }
+    const { type, token } = this.auth;
+    if (type === 'bearer') return { Authorization: `Bearer ${token}` };
+    return { Authorization: `Basic ${Buffer.from(token).toString('base64')}` };
+  }
 
-    return headers;
+  /**
+   * `fetch` that checks every redirect before it sends the token there.
+   */
+  private async request(url: string, options: RequestInit): Promise<Response> {
+    if (!this.auth || !isHttps(this.baseUrl)) {
+      return fetch(url, { ...options, headers: {} });
+    }
+    let target = url;
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      const response = await fetch(target, {
+        ...options,
+        headers: this.buildHeaders(target),
+        redirect: 'manual',
+      });
+      const redirected = response.status >= 300 && response.status < 400;
+      const location = redirected ? response.headers.get('location') : null;
+      if (!location) return response;
+      target = new URL(location, target).href;
+    }
+    throw new Error('Too many redirects');
   }
 
   /**
@@ -189,7 +222,7 @@ export class HttpRegistry implements Registry {
     const timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
     try {
-      return await fetch(url, {
+      return await this.request(url, {
         ...options,
         signal: controller.signal,
       });
@@ -235,7 +268,6 @@ export class HttpRegistry implements Registry {
       try {
         const response = await this.fetchWithTimeout(url, {
           method: 'GET',
-          headers: this.buildHeaders(),
         });
 
         return this.handleResponse(response);
@@ -310,7 +342,6 @@ export class HttpRegistry implements Registry {
       const url = this.buildUrl(path);
       const response = await this.fetchWithTimeout(url, {
         method: 'HEAD',
-        headers: this.buildHeaders(),
       });
       return response.ok;
     } catch {
@@ -326,7 +357,6 @@ export class HttpRegistry implements Registry {
     try {
       const response = await this.fetchWithTimeout(url, {
         method: 'GET',
-        headers: this.buildHeaders(),
       });
 
       if (!response.ok) {

@@ -888,7 +888,10 @@ registry:
 ```
 
 The `tokenEnvVar` field names the environment variable that holds the token - it is never stored in plain text.
-The token is sent only over `https://`, never over plain `http://`.
+No registry token is sent over plain `http://`, only over `https://`. This holds for both kinds of a registry:
+
+- a Git registry (`registry.git`, `registries`),
+- an HTTP registry (`registry.url` with `registry.auth`). The token goes only to the host of `registry.url`, also after a redirect. With an `http://` URL `prs pull` says that the token is not sent.
 
 ### User-Level Token Configuration
 
