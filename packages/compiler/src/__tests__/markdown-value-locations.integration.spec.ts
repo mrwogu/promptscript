@@ -182,6 +182,57 @@ describe('the position of a finding in a body which is indented as a whole', () 
   });
 });
 
+describe('the position of a finding in an indented body with CRLF line ends', () => {
+  const paths = {
+    skill: '.promptscript/skills/a/SKILL.md',
+    agent: '.promptscript/agents/a.md',
+    command: '.promptscript/commands/c.md',
+  };
+  const frontmatter = (description: string): string[] => [
+    '---',
+    'name: a',
+    `description: ${description}`,
+    '---',
+    '',
+  ];
+  const sources: [string, string[]][] = [
+    ['blank lines', [...frontmatter('d'), '  one', '', '  two', '', `  ${PHRASE}`]],
+    ['YAML which only the line parser reads', [...frontmatter('a: b: c'), '  one', `  ${PHRASE}`]],
+    ['no frontmatter', ['  # A', '', '  one', '', `  ${PHRASE}`]],
+  ];
+  // A skill with such YAML does not compile
+  const cases = Object.entries(paths)
+    .flatMap(([kind, path]) =>
+      sources.map(([form, lines]) => [kind, form, path, [...lines, ''].join('\r\n')] as const)
+    )
+    .filter(([kind, form]) => kind !== 'skill' || !form.startsWith('YAML'));
+
+  it.each(cases)('should be exact for a %s with %s', async (kind, form, path, source) => {
+    const root = createTempProject({ 'project.prs': project(), [path]: source });
+    const compiler = createProjectCompiler(root, [], {
+      resolver: {
+        registryPath: root,
+        projectRoot: root,
+        localPath: join(root, '.promptscript'),
+        skills: { universalDir: '.agents' },
+      },
+    });
+
+    const result = await compiler.compile(join(root, 'project.prs'));
+
+    const places = [...result.errors, ...result.warnings]
+      .filter((message) => ('code' in message ? message.code : message.ruleId) === 'PS005')
+      .map((message) => (message as { location: { line: number; column: number } }).location);
+    const written = source.split('\n');
+    const line = written.findIndex((text) => text.includes(PHRASE));
+    // A file without frontmatter is not an agent or a command
+    if (form !== 'no frontmatter' || kind === 'skill') expect(places.length).toBeGreaterThan(0);
+    for (const place of places) {
+      expect(place).toMatchObject({ line: line + 1, column: written[line]!.indexOf(PHRASE) + 1 });
+    }
+  });
+});
+
 describe('excludes for an agent or command which discovery loads', () => {
   it.each([
     ['agents/a.md', 'github.com/o/r/agents'],

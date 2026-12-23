@@ -64,16 +64,21 @@ function dedentedBodyLoc(source: string, body: string, start: SourceLocation): S
   const lines = body.split('\n');
   const edits: TextEdit[] = [];
   let at = 0;
+  let indented = false;
   for (const [index, line] of lines.entries()) {
     const own = line.replace(/\r$/, '');
     const raw = written[index]?.replace(/\r$/, '') ?? '';
     const indent = raw.length - own.length;
     if (!raw.endsWith(own) || raw.slice(0, indent).trim() !== '') return start;
     if (indent > 0) edits.push({ at, length: 0, sourceLength: indent });
+    indented ||= indent > 0;
+    // A body which was read with other line ends lacks the carriage return
+    const lost = (written[index]?.length ?? 0) - indent - line.length;
+    if (lost > 0) edits.push({ at: at + line.length, length: 0, sourceLength: lost });
     at += line.length + 1;
   }
   const first = edits[0];
-  if (!first) return start;
+  if (!first || !indented) return start;
   const loc = { ...start, column: first.at === 0 ? first.sourceLength + 1 : 1 };
   const part = { text: body, loc, from: { part: { text: written.join('\n'), loc: start }, edits } };
   return { ...loc, [TEXT_PARTS]: [part] };
