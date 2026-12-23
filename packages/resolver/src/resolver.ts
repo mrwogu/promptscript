@@ -90,7 +90,7 @@ import {
   verifyGitRepositoryCheckout,
 } from './vendor-manifest.js';
 import { redactRepoUrl } from './git-url-utils.js';
-import { lockRepositoryUrl, sameRepositoryUrls } from './lock-credentials.js';
+import { repositoryKey, sameRepositoryUrls } from './lock-credentials.js';
 
 /**
  * Wrap a parse error as PS2000 and keep the parser error as its cause,
@@ -570,6 +570,28 @@ export class Resolver {
         allowPartial: true,
       }
     );
+  }
+
+  /**
+   * The cache folder that holds the file in a checkout of the locked commit.
+   * Every URL of a repository has its own folder, and some can be stale.
+   */
+  private async cacheFolderAt(
+    cachePaths: readonly string[],
+    relativePath: string,
+    commit: string | undefined
+  ): Promise<string | undefined> {
+    if (!commit) return undefined;
+    for (const cachePath of cachePaths) {
+      if (!existsSync(join(cachePath, relativePath))) continue;
+      try {
+        await this.verifyCacheCommit(cachePath, commit);
+        return cachePath;
+      } catch {
+        // A checkout of another commit, or a changed one
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1372,7 +1394,7 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, absPath);
+      skillProps['content'] = makeTextContent(parsed.content, absPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
 
@@ -1777,18 +1799,14 @@ export class Resolver {
     }
 
     context.resolving.add(marker);
+    const firstDiagnostic = errors.length;
 
     try {
       // Check lockfile for pinned commit
-      const normalizeLockKey = (value: string): string =>
-        lockRepositoryUrl(value)
-          .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-          .replace(/^git@([^:]+):/, '$1/')
-          .replace(/\.git(?=\/|$)/, '');
-      const normalizedRepoUrl = normalizeLockKey(repoUrl);
+      const normalizedRepoUrl = repositoryKey(repoUrl);
       const lockEntry = Object.entries(this.options.lockfile?.dependencies ?? {}).find(
         ([key, dependency]) => {
-          const normalizedKey = normalizeLockKey(key);
+          const normalizedKey = repositoryKey(key);
           return (
             normalizedKey === normalizedRepoUrl ||
             (dependency.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${subPath}`)
@@ -2028,12 +2046,9 @@ export class Resolver {
         const source = await this.loader.load(resolvedFullPath);
         const parseResult = parse(source, { filename: resolvedFullPath });
 
+        errors.push(...parseResult.errors.map((e) => fromParseError(e)));
         if (parseResult.ast) {
           resolvedAST = stampSkillBaseSource(parseResult.ast, resolvedFullPath);
-        } else {
-          for (const e of parseResult.errors) {
-            errors.push(fromParseError(e));
-          }
         }
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
@@ -2125,8 +2140,9 @@ export class Resolver {
         result.dependencies = [...dependencies];
       }
 
+      // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled) {
-        this.cache.set(marker, result);
+        this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
       return result;
@@ -2359,7 +2375,7 @@ export class Resolver {
       skillProps['description'] = parsed.description;
     }
     if (parsed.content) {
-      skillProps['content'] = makeTextContent(parsed.content, skillMdPath);
+      skillProps['content'] = makeTextContent(parsed.content, skillMdPath, source);
     }
     addParsedSkillMetadata(skillProps, parsed);
     skillProps['__baseSource'] = skillMdPath;
@@ -2466,22 +2482,18 @@ export class Resolver {
           repositoryPath = vendoredPath;
         } else {
           const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
-            ([configuredRepoUrl]) =>
-              configuredRepoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '') ===
-              repoUrl
-                .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-                .replace(/^git@([^:]+):/, '$1/')
-                .replace(/\.git(?=\/|$)/, '')
+            ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
           )?.[1];
           const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
             this.registryCache.getCachePath(url, version)
           );
           repositoryPath =
             configuredRoots?.find((root) => existsSync(root)) ??
-            cachePaths.find((path) => existsSync(join(path, relativePath))) ??
+            (await this.cacheFolderAt(
+              cachePaths,
+              relativePath,
+              lockfile.dependencies[repoUrl]?.commit
+            )) ??
             this.registryCache.getCachePath(repoUrl, version);
         }
         const fullPath = join(repositoryPath, relativePath);

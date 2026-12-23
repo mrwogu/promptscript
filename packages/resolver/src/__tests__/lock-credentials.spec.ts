@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   hasLockfileCredentials,
   lockRepositoryUrl,
+  repositoryKey,
   restoreLockfileCredentials,
   sameRepositoryUrls,
   stripLockfileCredentials,
@@ -34,9 +35,32 @@ describe('lockRepositoryUrl', () => {
     ['https://host.example/r?private_token=abc123', 'https://host.example/r?private_token=***'],
     ['deploy@host.example:org/repo.git', 'ssh://host.example/org/repo.git'],
     ['deploy@host.example:/srv/repo.git', 'ssh://host.example/srv/repo.git'],
+    ['ssh://git@host.example/r?private_token=abc123', 'ssh://git@host.example/r?private_token=***'],
+    ['git@host.example:r?private_token=abc123', 'git@host.example:r?private_token=***'],
   ])('stores %s as %s', (url, stored) => {
     expect(lockRepositoryUrl(url)).toBe(stored);
     expect(lockRepositoryUrl(stored)).toBe(stored);
+  });
+});
+
+describe('repositoryKey', () => {
+  it.each([
+    'host.example/org/repo',
+    'host.example/org/repo/',
+    'https://host.example/org/repo.git',
+    'http://bot:pwsecret@host.example/org/repo',
+    'git://host.example/org/repo.git',
+    'git@host.example:org/repo.git',
+    'deploy@host.example:org/repo.git',
+    'ssh://git@host.example/org/repo',
+  ])('is the same for %s', (url) => {
+    expect(repositoryKey(url)).toBe('host.example/org/repo');
+  });
+
+  it('tells repositories apart', () => {
+    expect(repositoryKey('https://host.example/org/other')).not.toBe(
+      repositoryKey('https://host.example/org/repo')
+    );
   });
 });
 

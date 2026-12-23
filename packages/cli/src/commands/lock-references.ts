@@ -1,17 +1,10 @@
 import { homedir } from 'node:os';
 import { resolve, join } from 'node:path';
 import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
-import { RegistryCache, Resolver, redactRepoUrl, lockRepositoryUrl } from '@promptscript/resolver';
+import { RegistryCache, Resolver, redactRepoUrl, repositoryKey } from '@promptscript/resolver';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import type { RemoteImport } from './lock-scanner.js';
 import { collectRegistryReferences, type RegistryReferenceRoot } from './lock-reference-scanner.js';
-
-function normalizeRepository(value: string): string {
-  return lockRepositoryUrl(value)
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
-}
 
 /** The map key of the cache folder of an import, one folder for each URL. */
 function importRootKey(
@@ -64,7 +57,7 @@ export async function generateLockfileReferences(
   if (registry.repositoryUrl && registry.repositoryPath) {
     const repositoryUrl = registry.repositoryUrl;
     const dependency = Object.entries(lockfile.dependencies).find(
-      ([repoUrl]) => normalizeRepository(repoUrl) === normalizeRepository(repositoryUrl)
+      ([repoUrl]) => repositoryKey(repoUrl) === repositoryKey(repositoryUrl)
     );
     if (!dependency) {
       throw new Error(
@@ -78,9 +71,9 @@ export async function generateLockfileReferences(
     });
   }
   for (const remoteImport of imports) {
-    const normalizedRepoUrl = normalizeRepository(remoteImport.repoUrl);
+    const normalizedRepoUrl = repositoryKey(remoteImport.repoUrl);
     const dependency = Object.entries(lockfile.dependencies).find(([repoUrl, entry]) => {
-      const normalizedKey = normalizeRepository(repoUrl);
+      const normalizedKey = repositoryKey(repoUrl);
       return (
         normalizedKey === normalizedRepoUrl ||
         (entry.source === 'md' && normalizedKey === `${normalizedRepoUrl}/${remoteImport.path}`)

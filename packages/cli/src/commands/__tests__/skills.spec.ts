@@ -160,8 +160,11 @@ vi.mock('../../output/console.js', () => ({
 
 vi.mock('../../config/loader.js', () => ({
   loadConfig: mockLoadConfig,
+  // The project config, unless a test adds a user config
+  loadEffectiveConfig: (): unknown => mockUserConfig() ?? mockLoadConfig(),
   findConfigFile: mockFindConfigFile,
 }));
+const mockUserConfig = vi.hoisted(() => vi.fn());
 
 vi.mock('../lock.js', () => ({
   LOCKFILE_PATH: 'promptscript.lock',
@@ -202,6 +205,7 @@ vi.mock('yaml', () => ({
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
   lockRepositoryUrl: (await importOriginal<typeof import('@promptscript/resolver')>())
     .lockRepositoryUrl,
   stripLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())
@@ -4831,6 +4835,26 @@ describe('skills with a lockfile and registry credentials', () => {
     expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(mirror);
     expect(mockCreateGitRegistry).toHaveBeenCalledWith({ url: mirror });
     expect(written().dependencies[repository]?.gitUrl).toBe('https://mirror.example/org/repo');
+  });
+
+  it('takes a fallback URL that only the user config has', async () => {
+    mockLoadConfig.mockResolvedValue({ targets: [] });
+    mockUserConfig.mockReturnValueOnce(
+      Promise.resolve({ targets: [], registry: { git: { url: repository, fallbackUrl: mirror } } })
+    );
+    project({
+      [skill]: { ...pin, source: 'md' },
+      [repository]: {
+        ...pin,
+        source: 'md',
+        skills: [skill],
+        gitUrl: 'https://mirror.example/org/repo',
+      },
+    });
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect((mockResolveRemoteDependency.mock.calls[0] as unknown[])[4]).toBe(mirror);
   });
 
   it('keeps the stored fallback URL in a project without a config', async () => {

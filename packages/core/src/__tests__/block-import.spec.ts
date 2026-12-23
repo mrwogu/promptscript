@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   AgentConflictError,
+  createBlockBody,
   createNativeAgentNameMap,
+  createValueNode,
   resolveUseImport,
   type Block,
   type Program,
@@ -203,6 +205,29 @@ describe('block import', () => {
         namespace: 'team',
         action: 'qualified',
       }),
+    ]);
+  });
+
+  it('renames the canonical entries of an aliased agent too', () => {
+    const agents = block('agents', { reviewer: { description: 'Review code' } });
+    agents.canonicalBody = createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 'reviewer',
+          value: createValueNode({ description: 'Review code' }, LOC),
+          loc: LOC,
+        },
+        { type: 'TextEntry', text: 'intro', loc: LOC },
+      ],
+      LOC
+    );
+
+    const result = resolveUseImport(program([]), use({ alias: 'team' }), program([agents]));
+
+    expect(result.blocks.find((entry) => entry.name === 'agents')?.canonicalBody?.entries).toEqual([
+      expect.objectContaining({ name: 'team.reviewer' }),
+      expect.objectContaining({ type: 'TextEntry' }),
     ]);
   });
 

@@ -26,6 +26,7 @@ import {
   Resolver,
   type ResolvedAST,
   sameRepositoryUrls,
+  repositoryKey,
 } from '@promptscript/resolver';
 import {
   Validator,
@@ -155,13 +156,6 @@ function entryWatchPath(entryPath: string): string {
   const fileName =
     entryPath.endsWith('.prs') || entryPath.endsWith('.md') ? entryPath : `${entryPath}.prs`;
   return absoluteWatchPath(fileName);
-}
-
-function normalizeRepositoryKey(value: string): string {
-  return value
-    .replace(/^(?:https?:\/\/|git:\/\/)/i, '')
-    .replace(/^git@([^:]+):/, '$1/')
-    .replace(/\.git(?=\/|$)/, '');
 }
 
 /** Return whether a lock entry owns a repository checkout. */
@@ -610,7 +604,7 @@ export class Compiler {
         this.options.resolver.lockfile.dependencies
       )) {
         if (!ownsImportRoots(dependency)) continue;
-        const importKey = normalizeRepositoryKey(repoUrl);
+        const importKey = repositoryKey(repoUrl);
         try {
           for (const url of sameRepositoryUrls(repoUrl, this.options.resolver.registries)) {
             importRoots.push({
@@ -637,8 +631,7 @@ export class Compiler {
           }
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
-          ([configuredRepoUrl]) =>
-            normalizeRepositoryKey(configuredRepoUrl) === normalizeRepositoryKey(repoUrl)
+          ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
         )?.[1];
         for (const path of configuredRoots ?? []) {
           importRoots.push({ import: importKey, commit: dependency.commit, path: resolve(path) });
@@ -687,8 +680,7 @@ export class Compiler {
           }
         }
         const configuredRoots = Object.entries(this.options.resolver.referenceRoots ?? {}).find(
-          ([configuredRepoUrl]) =>
-            normalizeRepositoryKey(configuredRepoUrl) === normalizeRepositoryKey(repoUrl)
+          ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
         )?.[1];
         for (const path of configuredRoots ?? []) {
           referenceRoots.push({ repoUrl, version: dependency.version, path });

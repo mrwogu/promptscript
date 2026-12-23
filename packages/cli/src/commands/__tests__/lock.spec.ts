@@ -101,6 +101,7 @@ vi.mock('../../utils/registry-resolver.js', () => ({
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
   lockRepositoryUrl: (await importOriginal<typeof import('@promptscript/resolver')>())
     .lockRepositoryUrl,
   stripLockfileCredentials: (await importOriginal<typeof import('@promptscript/resolver')>())

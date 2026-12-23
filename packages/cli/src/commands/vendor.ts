@@ -23,7 +23,7 @@ import {
   hashVendorRepository,
   isInsideCachePath,
   loadVendorManifest,
-  normalizeGitUrl,
+  repositoryKey,
   resolveVendoredRepository,
   VENDOR_GIT_DIR,
   VENDOR_MANIFEST_FILE,
@@ -83,7 +83,7 @@ export async function vendorSyncCommand(options: VendorSyncOptions): Promise<voi
         let integrity = clonedPaths.get(vendorPath);
         if (!integrity) {
           const matchesRepository = (candidate: string): boolean =>
-            normalizeGitUrl(toCloneUrl(candidate)) === normalizeGitUrl(toCloneUrl(repoUrl));
+            repositoryKey(candidate) === repositoryKey(repoUrl);
           const defaultRegistryMatches =
             defaultGitRegistry !== undefined &&
             [defaultGitRegistry.url, defaultGitRegistry.fallbackUrl]

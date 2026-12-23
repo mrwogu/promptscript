@@ -135,10 +135,26 @@ export function normalizeLegacyHeadingEntries(
     titleLoc: textEntry.loc,
   };
   const remainder = textEntry.text.slice(heading.end);
+  // A remainder starts on the line after the heading.
+  const { offset } = textEntry.loc;
+  const remainderLoc = {
+    ...textEntry.loc,
+    line: textEntry.loc.line + 1,
+    column: 1,
+    ...(offset === undefined ? {} : { offset: offset + heading.end }),
+  };
   return [
     ...entries.slice(0, textIndex),
     presentation,
-    ...(remainder ? [{ ...textEntry, text: remainder }] : []),
+    ...(remainder
+      ? [
+          {
+            ...textEntry,
+            text: remainder,
+            loc: remainderLoc,
+          },
+        ]
+      : []),
     ...entries.slice(textIndex + 1),
   ];
 }

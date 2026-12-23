@@ -25,6 +25,7 @@ import {
 import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
+import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig } from '../utils/target-config.js';
 
@@ -380,13 +381,7 @@ async function createStaticMigrationWrites(
     }
   );
 
-  if (
-    result.perFileReports.length !== candidates.length ||
-    result.perFileReports.some((report) => report.sectionCount === 0)
-  ) {
-    const details = result.warnings.length > 0 ? ` ${result.warnings.join(' ')}` : '';
-    throw new Error(`Not all selected instruction files could be imported.${details}`);
-  }
+  assertCompleteImport(result, candidates.length);
 
   printWarnings(result.warnings);
 

@@ -284,6 +284,24 @@ For an initialized project:
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
+Static import does not copy the same rules twice. A line that holds only an `@path` reference to
+another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
+imported on its own. A file that holds only such references and headings is skipped. Heading text
+is not imported, so a warning names each heading of a skipped file, except one that only repeats the file name.
+
+The reference stays in these cases:
+
+- The file is not part of the import.
+- The reference is inside a sentence, a code block or an HTML comment.
+- The target holds only headings.
+- The target is an instructions file that becomes `@guards`, because guards load only for
+  matching paths.
+
+Files that only reference each other are an error. `prs init` uses the same rules.
+
+`@identity` holds the longest identity. Paragraphs that only another identity has go to
+`@context`, so no text is lost.
+
 No detected candidates means success with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
@@ -1939,7 +1957,8 @@ for versions that fit together.
 
 Earlier versions wrote the URL as it was in the config. `prs` reads such a file and prints a
 warning. When the file has two different pins for what is one repository now, the commands stop
-and ask for `prs lock`, which pins it again. Run `prs lock` (and `prs vendor sync` if you use a
+and ask for `prs lock`, which pins it again. When one of the two entries holds skills of
+`prs skills`, `prs skills update` does that. Run `prs lock` (and `prs vendor sync` if you use a
 vendor directory) to clean the files. If a stored value is a password or token, change it, because
 it can be in your Git history. Earlier versions of `prs` cannot find a pin whose URL was cleaned,
 so update `prs` everywhere together.

@@ -12,6 +12,8 @@ import {
   createGitRegistry,
   isSemverRange,
   normalizeGitUrl,
+  redactUrl,
+  repositoryKey,
   validateRemoteAccess,
   warnFallbackUsed,
   versionSatisfiesRange,
@@ -252,7 +254,8 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
   } catch (error) {
     spinner.fail(isUpdateCommand ? 'Failed to update lockfile' : 'Failed to generate lockfile');
-    ConsoleOutput.error(error instanceof Error ? error.message : String(error));
+    // A Git error can name a URL with a token in its query
+    ConsoleOutput.error(redactUrl(error instanceof Error ? error.message : String(error)));
     process.exitCode = 1;
   }
 }
@@ -263,7 +266,10 @@ function findPin(
   repoUrl: string
 ): LockfileDependency | undefined {
   const clean = lockRepositoryUrl(repoUrl);
-  return Object.entries(dependencies).find(([key]) => lockRepositoryUrl(key) === clean)?.[1];
+  const name = repositoryKey(repoUrl);
+  const entries = Object.entries(dependencies);
+  return (entries.find(([key]) => lockRepositoryUrl(key) === clean) ??
+    entries.find(([key]) => repositoryKey(key) === name))?.[1];
 }
 
 function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {
