@@ -1,3 +1,4 @@
+import { splitToolList } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
 import { isMap, isNode, isScalar, parseDocument } from 'yaml';
@@ -10,6 +11,7 @@ import {
   type SectionNameKey,
 } from '../markdown-instruction-formatter.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from '../types.js';
+import { nameList, textField } from '../text-field.js';
 import {
   applyHookTargetOverrides,
   extractHooks,
@@ -25,7 +27,7 @@ import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plu
 import { pickTargetSettings } from '../settings-helpers.js';
 import { resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { toTargetModel } from '../model-mapping.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
+import { applyAgentTargeting, appendEmptyToolListWarnings } from '../agent-targeting.js';
 
 const FACTORY_MANAGED_FILES: Record<FactoryHooksFile, string[]> = {
   'hooks.json': ['.factory/hooks.json'],
@@ -315,12 +317,13 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         : [];
     const warnings = [...hookWarnings, ...this.settingsWarnings(version, options)];
 
-    return {
+    const result: FormatterOutput = {
       ...output,
       ...(warnings.length > 0 ? { warnings: [...(output.warnings ?? []), ...warnings] } : {}),
       managedOutputDirectories: ['.factory/rules'],
       managedOutputFiles: FACTORY_MANAGED_FILES[hooksFile],
     };
+    return version === 'full' ? appendEmptyToolListWarnings(result, ast, this.name) : result;
   }
 
   private settingsWarnings(version: string, options?: FormatOptions): FormatterWarning[] {
@@ -513,7 +516,9 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       }
 
       if (factoryConfig.allowedTools && factoryConfig.allowedTools.length > 0) {
-        const toolsArray = factoryConfig.allowedTools.map((t) => `"${t}"`).join(', ');
+        const toolsArray = factoryConfig.allowedTools
+          .map((t) => this.yamlDoubleQuoted(t))
+          .join(', ');
         lines.push(`allowed-tools: [${toolsArray}]`);
       }
     }
@@ -639,13 +644,13 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (typeof droidConfig.tools === 'string') {
         lines.push(`tools: ${droidConfig.tools}`);
       } else if (Array.isArray(droidConfig.tools) && droidConfig.tools.length > 0) {
-        const toolsArray = droidConfig.tools.map((t) => `"${t}"`).join(', ');
+        const toolsArray = droidConfig.tools.map((t) => this.yamlDoubleQuoted(t)).join(', ');
         lines.push(`tools: [${toolsArray}]`);
       }
     }
 
     if (droidConfig.mcpServers && droidConfig.mcpServers.length > 0) {
-      const mcpArray = droidConfig.mcpServers.map((s) => `"${s}"`).join(', ');
+      const mcpArray = droidConfig.mcpServers.map((s) => this.yamlDoubleQuoted(s)).join(', ');
       lines.push(`mcpServers: [${mcpArray}]`);
     }
 
@@ -1164,7 +1169,10 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
   private parseDroidTools(value: Value | undefined): string | string[] | undefined {
     if (!value) return undefined;
-    if (typeof value === 'string') return value;
+    const text = textField(value);
+    // A list written on several lines is not one YAML value.
+    if (text !== undefined)
+      return /(?:^-)|[\r\n]/.test(text) ? splitToolList(text) : this.yamlString(text);
     if (Array.isArray(value)) {
       const arr = value.map((v) => this.valueToString(v)).filter((s) => s.length > 0);
       return arr.length > 0 ? arr : undefined;
@@ -1177,16 +1185,9 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
    * Accepts array of strings or object with server names as keys.
    */
   private parseMcpServerNames(value: Value | undefined): string[] | undefined {
-    if (!value) return undefined;
-    if (Array.isArray(value)) {
-      const names = value.filter((v): v is string => typeof v === 'string');
-      return names.length > 0 ? names : undefined;
-    }
-    if (typeof value === 'object' && !Array.isArray(value)) {
-      const names = Object.keys(value as Record<string, Value>);
-      return names.length > 0 ? names : undefined;
-    }
-    return undefined;
+    // A plain string is not a list of servers here. A text block is.
+    const names = typeof value === 'string' ? [] : nameList(value);
+    return names.length > 0 ? names : undefined;
   }
 
   // ============================================================
