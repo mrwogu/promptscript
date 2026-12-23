@@ -1042,7 +1042,8 @@ The server has no authentication. Anyone who can connect to it can read your sou
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
-The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files. The source files include `promptscript.yaml`, so set a token with `tokenEnvVar` and do not put a password in a registry URL.
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a `token` in an `auth` map, a password in a URL, or a user name alone in a URL (an SSH user name such as `git@host` is fine). This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` leaves out every top-level key with such a value. Comments are not checked, so do not keep old tokens in them.
 :::
 
 ---
