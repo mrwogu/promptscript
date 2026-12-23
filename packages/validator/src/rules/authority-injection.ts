@@ -1,6 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import { isRuleExcludedForLocation } from '../import-exclusions.js';
 import { walkText } from '../walker.js';
+import { normalizeForMatching } from './match-text.js';
 
 interface WarningSuppressionPattern {
   detection: RegExp;
@@ -406,7 +407,7 @@ function isDefensiveHeadingTitle(title: string): boolean {
   return DEFENSIVE_HEADING_NAMES.has(title.slice(start, end).toLowerCase());
 }
 
-function normalizeText(text: string): NormalizedText {
+function collapseSpaces(text: string): NormalizedText {
   const characters: string[] = [];
   const sourceStarts: number[] = [];
   const sourceEnds: number[] = [];
@@ -443,6 +444,22 @@ function normalizeText(text: string): NormalizedText {
     value: characters.join(''),
     sourceStarts,
     sourceEnds,
+  };
+}
+
+/**
+ * The text that patterns are also matched against: NFKC, so fullwidth and other
+ * compatibility forms do not hide a phrase, with runs of spaces as one space. The
+ * ranges point into the original text.
+ */
+function normalizeText(text: string): NormalizedText {
+  const compat = normalizeForMatching(text);
+  if (!compat) return collapseSpaces(text);
+  const { value, sourceStarts, sourceEnds } = collapseSpaces(compat.text);
+  return {
+    value,
+    sourceStarts: sourceStarts.map((start) => compat.sourceStarts[start]!),
+    sourceEnds: sourceEnds.map((end) => compat.sourceEnds[end - 1]!),
   };
 }
 
