@@ -158,16 +158,12 @@ function getPropertySource(
   return { source: baseSource, strategy: 'base' };
 }
 
-const INTERNAL_KEYS = new Set([
-  'type',
-  'loc',
-  'properties',
-  '__layerTrace',
-  '__composedFrom',
-  '__baseSource',
-  '__referenceSources',
-  'composedFrom',
-]);
+const INTERNAL_KEYS = new Set(['type', 'loc', 'properties', 'composedFrom']);
+
+/** Whether a key is resolver data and not a property which an author wrote. */
+function isInternalKey(key: string): boolean {
+  return key.startsWith('__') || INTERNAL_KEYS.has(key);
+}
 
 function outputProperties(
   skillName: string,
@@ -181,7 +177,7 @@ function outputProperties(
   const sealedSet = new Set(sealed);
 
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
 
     const { source, strategy } = getPropertySource(key, trace, baseSource);
     const isSealed = sealedSet.has(key) || (skill['sealed'] === true && strategy === 'base');
@@ -216,7 +212,7 @@ function outputLayers(
   // Layer 1: base
   console.log(`Layer 1 -- ${shortPath(baseSource)} (base)`);
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
     const hasTraceEntry = trace.some((t) => t.property === key);
     if (!hasTraceEntry) {
       console.log(`  + ${key}: ${summarizeValue(val)}`);
@@ -257,7 +253,7 @@ function outputJson(
 
   const properties: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
     const { source, strategy } = getPropertySource(key, trace, baseSource);
     properties[key] = {
       value: summarizeValue(val),

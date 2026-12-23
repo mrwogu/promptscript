@@ -135,6 +135,38 @@ describe('the position of a finding in agent and command frontmatter', () => {
   });
 });
 
+interface Place {
+  line: number;
+  column: number;
+}
+
+async function placesOfPhrase(
+  path: string,
+  source: string
+): Promise<{ places: Place[]; expected: Place }> {
+  const root = createTempProject({ 'project.prs': project(), [path]: source });
+  const compiler = createProjectCompiler(root, [], {
+    resolver: {
+      registryPath: root,
+      projectRoot: root,
+      localPath: join(root, '.promptscript'),
+      skills: { universalDir: '.agents' },
+    },
+  });
+
+  const result = await compiler.compile(join(root, 'project.prs'));
+
+  const places = [...result.errors, ...result.warnings]
+    .filter((message) => ('code' in message ? message.code : message.ruleId) === 'PS005')
+    .map((message) => (message as { location: Place }).location);
+  const written = source.split('\n');
+  const line = written.findIndex((text) => text.includes(PHRASE));
+  return {
+    places,
+    expected: { line: line + 1, column: written[line]!.indexOf(PHRASE) + 1 },
+  };
+}
+
 describe('the position of a finding in a body which is indented as a whole', () => {
   const files = {
     skill: '.promptscript/skills/a/SKILL.md',
@@ -158,27 +190,10 @@ describe('the position of a finding in a body which is indented as a whole', () 
 
   it.each(cases)('should be exact for a %s indented %s, ends %s', async (...row) => {
     const [, , , path, source] = row;
-    const root = createTempProject({ 'project.prs': project(), [path]: source });
-    const compiler = createProjectCompiler(root, [], {
-      resolver: {
-        registryPath: root,
-        projectRoot: root,
-        localPath: join(root, '.promptscript'),
-        skills: { universalDir: '.agents' },
-      },
-    });
+    const { places, expected } = await placesOfPhrase(path, source);
 
-    const result = await compiler.compile(join(root, 'project.prs'));
-
-    const places = [...result.errors, ...result.warnings]
-      .filter((message) => ('code' in message ? message.code : message.ruleId) === 'PS005')
-      .map((message) => (message as { location: { line: number; column: number } }).location);
-    const written = source.split('\n');
-    const line = written.findIndex((text) => text.includes(PHRASE));
     expect(places.length).toBeGreaterThan(0);
-    for (const place of places) {
-      expect(place).toMatchObject({ line: line + 1, column: written[line]!.indexOf(PHRASE) + 1 });
-    }
+    for (const place of places) expect(place).toMatchObject(expected);
   });
 });
 
@@ -208,28 +223,11 @@ describe('the position of a finding in an indented body with CRLF line ends', ()
     .filter(([kind, form]) => kind !== 'skill' || !form.startsWith('YAML'));
 
   it.each(cases)('should be exact for a %s with %s', async (kind, form, path, source) => {
-    const root = createTempProject({ 'project.prs': project(), [path]: source });
-    const compiler = createProjectCompiler(root, [], {
-      resolver: {
-        registryPath: root,
-        projectRoot: root,
-        localPath: join(root, '.promptscript'),
-        skills: { universalDir: '.agents' },
-      },
-    });
+    const { places, expected } = await placesOfPhrase(path, source);
 
-    const result = await compiler.compile(join(root, 'project.prs'));
-
-    const places = [...result.errors, ...result.warnings]
-      .filter((message) => ('code' in message ? message.code : message.ruleId) === 'PS005')
-      .map((message) => (message as { location: { line: number; column: number } }).location);
-    const written = source.split('\n');
-    const line = written.findIndex((text) => text.includes(PHRASE));
     // A file without frontmatter is not an agent or a command
     if (form !== 'no frontmatter' || kind === 'skill') expect(places.length).toBeGreaterThan(0);
-    for (const place of places) {
-      expect(place).toMatchObject({ line: line + 1, column: written[line]!.indexOf(PHRASE) + 1 });
-    }
+    for (const place of places) expect(place).toMatchObject(expected);
   });
 });
 
