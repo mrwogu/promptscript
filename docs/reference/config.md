@@ -1286,6 +1286,10 @@ has the skill, `prs compile` reports a conflict instead and keeps the directory.
 They stay in the universal directory: `prs compile` names each of them once and
 no longer lists them, so delete them if you do not need them.
 
+With `markers: none`, a source that you move into a skill directory of a target,
+such as `.claude/skills`, looks like its generated copy and can be deleted.
+Commit the moved source before the next compile, or use markers.
+
 A skill that you wrote there by hand stays a source while no other source has the
 skill, with any marker mode: it gets no marker, and it is not removed when you
 remove the target that writes into the universal directory. So does a generated
