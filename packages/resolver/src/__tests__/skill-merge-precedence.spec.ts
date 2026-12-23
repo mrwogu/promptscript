@@ -340,23 +340,43 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect(rawFrontmatter(skills)).toBe(NATIVE);
     });
 
-    it('should write a .prs contract that is the same as the registry one', async () => {
-      await mkdir(join(root, '@skills', 'x'), { recursive: true });
-      await writeFile(
-        join(root, '@skills', 'x', 'SKILL.md'),
-        '---\nname: x\ndescription: X from md\ninputs:\n  log: { description: shared, type: string }\n---\nRegistry body.'
-      );
-      await writeSkill('x', NATIVE);
-      const { errors, skills } = await resolveProject({
-        'project.prs': `${META('project')}@use @skills/x/SKILL.md\n@skills {\n  x: { inputs: { log: { description: "shared", type: "string" } } }\n}\n`,
-      });
+    it.each([
+      [
+        'a described field',
+        'log: { description: shared, type: string }',
+        'log: { description: "shared", type: "string" }',
+        { log: { description: 'shared', type: 'string' } },
+      ],
+      [
+        'a list of options',
+        'log: { type: enum, options: [low, high] }',
+        'log: { type: "enum", options: ["low", "high"] }',
+        { log: { type: 'enum', options: ['low', 'high'] } },
+      ],
+      [
+        'a field with only a list',
+        'log: { options: [low, high] }',
+        'log: { options: ["low", "high"] }',
+        { log: { options: ['low', 'high'] } },
+      ],
+    ])(
+      'should write a .prs contract that is the same as the registry one, %s',
+      async (_form, native, prs, expected) => {
+        await mkdir(join(root, '@skills', 'x'), { recursive: true });
+        await writeFile(
+          join(root, '@skills', 'x', 'SKILL.md'),
+          `---\nname: x\ndescription: X from md\ninputs:\n  ${native}\n---\nRegistry body.`
+        );
+        await writeSkill('x', NATIVE);
+        const { errors, skills } = await resolveProject({
+          'project.prs': `${META('project')}@use @skills/x/SKILL.md\n@skills {\n  x: { inputs: { ${prs} } }\n}\n`,
+        });
 
-      expect(errors).toEqual([]);
-      expect(parse(rawFrontmatter(skills))).toMatchObject({
-        inputs: { log: { description: 'shared', type: 'string' } },
-      });
-      expect(warnings.filter((w) => w.includes(': inputs in'))).toHaveLength(1);
-    });
+        expect(errors).toEqual([]);
+        expect(parse(rawFrontmatter(skills))).toMatchObject({ inputs: expected });
+        expect(warnings.filter((w) => w.includes(': inputs in'))).toHaveLength(1);
+      }
+    );
 
     it('should write a type expression and a template as plain text', async () => {
       await writeSkill('x', NATIVE);
