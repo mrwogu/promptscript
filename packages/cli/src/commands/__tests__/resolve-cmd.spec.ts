@@ -59,8 +59,7 @@ vi.mock('../../config/loader.js', () => ({
 }));
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
-  redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
-  redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
+  ...(await import('./lock-resolver-exports.js')).lockExports(await importOriginal()),
   FileLoader: class {
     resolveRef(reference: { raw: string; version?: string }): string {
       if (reference.raw.startsWith('@')) {

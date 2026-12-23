@@ -23,7 +23,11 @@ const mockValidatorConstructor = vi.fn();
 const mockInvalidate = vi.fn();
 const mockClearCache = vi.fn();
 
-vi.mock('@promptscript/resolver', () => ({
+vi.mock('@promptscript/resolver', async (importOriginal) => ({
+  repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
+  findLockedDependency: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .findLockedDependency,
+  sameRepositoryUrls: (url: string) => [url],
   Resolver: class MockResolver {
     constructor(options: unknown) {
       mockResolverConstructor(options);

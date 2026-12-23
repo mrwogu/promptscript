@@ -16,15 +16,16 @@ import { existsSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import type { Ora } from 'ora';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { maskLongFences, parse } from '@promptscript/parser';
+import { maskLongFences } from '@promptscript/parser';
 import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from '../types.js';
-import { loadConfig, findConfigFile } from '../config/loader.js';
+import { loadConfig, findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import type { Lockfile, LockfileDependency } from '@promptscript/core';
 import { LOCKFILE_VERSION, isValidLockfile } from '@promptscript/core';
 import { LOCKFILE_PATH, resolveRemoteDependency } from './lock.js';
 import { acquireProjectLock, type ProjectLock } from '../utils/project-lock.js';
 import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
+import { openLockfile, restoreGitUrls } from '../utils/lock-credentials.js';
 import {
   PENDING_INTEGRITY,
   refreshManagedSkillOwnerIntegrity,
@@ -34,11 +35,16 @@ import {
   formatSkillValidationIssues,
   hashContent,
   createGitRegistry,
-  normalizeGitUrl,
+  repositoryKey,
+  lockRepositoryUrl,
+  findLockedDependency,
+  type LockConflictHandler,
   type SkillValidationIssue,
   redactRepoUrl,
   redactUrl,
+  stripLockfileCredentials,
 } from '@promptscript/resolver';
+import { readImports, type ImportSpan } from '../utils/use-imports.js';
 
 /**
  * Pattern to match remote source strings.
@@ -163,31 +169,41 @@ function isSkillMetadataEntry(key: string, dependency: LockfileDependency): bool
   return dependency.source === 'md' && !key.includes('://');
 }
 
-function canonicalRepoUrl(repoUrl: string): string {
-  const withProtocol =
-    /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) || repoUrl.startsWith('git@')
-      ? repoUrl
-      : `https://${repoUrl}`;
-  return normalizeGitUrl(withProtocol).replace(/\.git$/i, '');
-}
-
 function findSkillOwnerEntry(
   lockfile: Lockfile,
-  repoUrl: string
+  repoUrl: string,
+  onConflict: LockConflictHandler
 ): [string, LockfileDependency] | undefined {
-  return Object.entries(lockfile.dependencies).find(
-    ([key, dependency]) =>
-      dependency.skills !== undefined && canonicalRepoUrl(key) === canonicalRepoUrl(repoUrl)
+  const owners = Object.entries(lockfile.dependencies).filter(
+    ([, dependency]) => dependency.skills !== undefined
   );
+  return findLockedDependency(Object.fromEntries(owners), repoUrl, { onConflict });
 }
 
-function findRepoEntry(
+/**
+ * The entries of the repository that a skill is pinned with. When other ways to
+ * write the URL have different pins, none of them is taken: each keeps its own,
+ * and only what asks for this very URL has to fit the skill.
+ */
+function findSkillRepository(
   lockfile: Lockfile,
   repoUrl: string
-): [string, LockfileDependency] | undefined {
-  return Object.entries(lockfile.dependencies).find(
-    ([key]) => canonicalRepoUrl(key) === canonicalRepoUrl(repoUrl)
-  );
+): {
+  ownerEntry: [string, LockfileDependency] | undefined;
+  existingRepoEntry: [string, LockfileDependency] | undefined;
+  sharesPin: (url: string) => boolean;
+} {
+  // The lookups find nothing then, instead of stopping the command
+  const onConflict = (): void => undefined;
+  const pins = Object.entries(lockfile.dependencies)
+    .filter(([key]) => repositoryKey(key) === repositoryKey(repoUrl))
+    .map(([, { version, commit }]) => `${version} ${commit}`);
+  const nameOf = new Set(pins).size > 1 ? lockRepositoryUrl : repositoryKey;
+  return {
+    ownerEntry: findSkillOwnerEntry(lockfile, repoUrl, onConflict),
+    existingRepoEntry: findLockedDependency(lockfile.dependencies, repoUrl, { onConflict }),
+    sharesPin: (url) => nameOf(url) === nameOf(repoUrl),
+  };
 }
 
 async function collectProjectRemoteImports(entryFile?: string): Promise<RemoteImport[]> {
@@ -628,13 +644,16 @@ async function resolveEntryFile(fileFlag?: string): Promise<string> {
 /**
  * Find the insertion point for a new `@use` directive.
  * Returns the line index (0-based) where the new line should be inserted.
+ * An import of several lines that starts above that line is not split.
  *
  * Strategy: Find the last line that starts with a header directive
  * (`@use`, `@inherit`, `@meta {`, or the closing `}` of a `@meta` block),
  * and insert after it.
  */
 function findInsertionPoint(entryLines: string[]): number {
-  const lines = maskLongFences(entryLines.join('\n')).split('\n');
+  // Pairs of backslashes are blanked, so that only a lone one escapes a quote.
+  const code = maskLongFences(entryLines.join('\n')).replaceAll('\\\\', '  ');
+  const lines = code.split('\n');
   let lastDirectiveLine = -1;
   let metaBraceDepth = 0;
   let inString = false;
@@ -672,7 +691,7 @@ function findInsertionPoint(entryLines: string[]): number {
       continue;
     }
 
-    if (trimmed.startsWith('@meta ') || trimmed === '@meta{' || trimmed === '@meta {') {
+    if (/^@meta(?:\s|\{|$)/.test(trimmed)) {
       lastDirectiveLine = i;
       metaBraceDepth = braceDelta(trimmed);
       continue;
@@ -698,50 +717,77 @@ function findInsertionPoint(entryLines: string[]): number {
 }
 
 /**
- * Extract the skill name from a `@use` line.
- * `@use github.com/foo/bar/SKILL.md` -> `github.com/foo/bar/SKILL.md`
- * `@use github.com/foo/bar/SKILL.md as myskill` -> `github.com/foo/bar/SKILL.md`
+ * Add an import line after the header of the entry file, with the line ends of
+ * the file. A block that opens where the header ends moves to its own line.
  */
-function extractUsePath(line: string): string | undefined {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith('@use ')) return undefined;
-  const rest = trimmed.slice(5).trim();
-  // Strip alias: `path as alias` -> `path`
-  const parts = rest.split(/\s+as\s+/);
-  return parts[0]?.trim();
+function insertImport(lines: string[], newLine: string): void {
+  // A byte order mark stays first, also when the import goes above the first line.
+  const bom = lines[0]!.startsWith('\uFEFF') ? '\uFEFF' : '';
+  lines[0] = lines[0]!.slice(bom.length);
+  spliceImport(lines, newLine);
+  lines[0] = bom + lines[0];
 }
 
-function findUseEndLine(lines: string[], startLine: number): number {
-  let depth = 0;
-  let foundParams = false;
-  let inString = false;
-
-  for (let lineIndex = startLine; lineIndex < lines.length; lineIndex++) {
-    const line = lines[lineIndex]!;
-    for (let index = 0; index < line.length; index++) {
-      if (line[index] === '"' && line[index - 1] !== '\\') {
-        inString = !inString;
-        continue;
-      }
-      if (inString) {
-        continue;
-      }
-      if (line[index] === '#' || line.slice(index, index + 2) === '//') {
-        break;
-      }
-      if (line[index] === '(') {
-        foundParams = true;
-        depth++;
-      } else if (line[index] === ')') {
-        depth--;
-      }
-    }
-    if (!foundParams || depth === 0) {
-      return lineIndex;
-    }
+function spliceImport(lines: string[], newLine: string): void {
+  const content = lines.join('\n');
+  const { uses, header } = readImports(content, 'entry.prs');
+  const eol = content.includes('\r\n') ? '\r' : '';
+  if (!header) {
+    // A file that does not parse is read line by line.
+    const index = header === undefined ? afterImports(content, findInsertionPoint(lines), uses) : 0;
+    insertLine(lines, index, newLine, eol);
+    return;
   }
 
-  return startLine;
+  const last = lineOf(content, header);
+  const line = lines[last]!;
+  const column = header - content.lastIndexOf('\n', header - 1) - 1;
+  const rest = line.slice(column).trimStart();
+  if (rest === '' || rest.startsWith('#')) {
+    insertLine(lines, last + 1, newLine, eol);
+    return;
+  }
+  lines.splice(last, 1, line.slice(0, column).trimEnd() + eol, newLine + eol, rest);
+}
+
+function insertLine(lines: string[], index: number, newLine: string, eol: string): void {
+  // The last line has no line end of its own until another one follows it.
+  if (eol && index === lines.length) lines[index - 1] += eol;
+  lines.splice(index, 0, index < lines.length ? newLine + eol : newLine);
+}
+
+/** Move a line index that falls inside an import after its last line. */
+function afterImports(content: string, lineIndex: number, spans: readonly ImportSpan[]): number {
+  let index = lineIndex;
+  for (const span of spans) {
+    if (lineOf(content, span.start) < index) {
+      index = Math.max(index, lineOf(content, span.end) + 1);
+    }
+  }
+  return index;
+}
+
+/** Index of the line that holds `offset`. */
+function lineOf(content: string, offset: number): number {
+  return content.slice(0, offset).split('\n').length - 1;
+}
+
+/**
+ * Cut an import out of the entry file, with its whole lines when nothing but a
+ * comment shares them.
+ */
+function removeImport(content: string, { start, end }: ImportSpan): string {
+  const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+  const newline = content.indexOf('\n', end);
+  const rest = content.slice(end, newline < 0 ? content.length : newline).trim();
+  const alone = content.slice(lineStart, start).trim() === '' && /^(#|$)/.test(rest);
+  if (!alone) return content.slice(0, start) + content.slice(end);
+  const lines = content.split('\n');
+  const first = lineOf(content, start);
+  lines.splice(first, lineOf(content, end) - first + 1);
+  const kept = lines.join('\n');
+  // The first line may have held the byte order mark.
+  return content.startsWith('\uFEFF') && first === 0 ? `\uFEFF${kept}` : kept;
 }
 
 /**
@@ -751,7 +797,10 @@ async function readLockfileContent(): Promise<string> {
   return readFile(LOCKFILE_PATH, 'utf-8');
 }
 
-async function loadLockfile(rawContent?: string): Promise<Lockfile> {
+async function loadLockfile(
+  rawContent?: string,
+  onConflict?: LockConflictHandler
+): Promise<Lockfile> {
   const defaultLockfile: Lockfile = { version: LOCKFILE_VERSION, dependencies: {} };
   if (rawContent === undefined && !existsSync(LOCKFILE_PATH)) {
     return defaultLockfile;
@@ -769,14 +818,26 @@ async function loadLockfile(rawContent?: string): Promise<Lockfile> {
   if (!isValidLockfile(parsed)) {
     throw new Error(`Invalid ${LOCKFILE_PATH}. Run "prs lock" to regenerate it.`);
   }
-  return parsed;
+  const lockfile = openLockfile(parsed, undefined, onConflict);
+  // A fallback URL is a clone URL, so it needs the credentials of the config.
+  if (Object.values(lockfile.dependencies).some((dependency) => dependency.gitUrl)) {
+    // With the user config, which can name the fallback URL too
+    const config = findConfigFile() ? await loadEffectiveConfig() : undefined;
+    if (config) restoreGitUrls(lockfile, config);
+  }
+  return lockfile;
+}
+
+/** The lockfile as it goes to disk, without URL credentials. */
+function lockfileText(lockfile: Lockfile): string {
+  return stringifyYaml(stripLockfileCredentials(lockfile));
 }
 
 /**
  * Save the lockfile to disk.
  */
 async function saveLockfile(lockfile: Lockfile): Promise<void> {
-  await writeFile(LOCKFILE_PATH, stringifyYaml(lockfile), 'utf-8');
+  await writeFile(LOCKFILE_PATH, lockfileText(lockfile), 'utf-8');
 }
 
 async function writeFileAtomically(filePath: string, content: string): Promise<void> {
@@ -956,14 +1017,13 @@ async function scanManagedSkillNames(managedRoot: string, skillDir: string): Pro
  * paths that resolve to the directory being added.
  */
 function collectLocalUseNames(
-  lines: readonly string[],
+  usePaths: readonly string[],
   skillDir: string,
   entryDir: string
 ): string[] {
   const names: string[] = [];
-  for (const line of lines) {
-    const usePath = extractUsePath(line);
-    if (!usePath || !(usePath.startsWith('./') || usePath.startsWith('../'))) continue;
+  for (const usePath of usePaths) {
+    if (!(usePath.startsWith('./') || usePath.startsWith('../'))) continue;
     const absUsePath = resolve(entryDir, usePath);
     const dir = usePath.endsWith('.md') ? dirname(absUsePath) : absUsePath;
     if (dir === resolve(skillDir)) continue;
@@ -979,7 +1039,7 @@ function collectLocalUseNames(
  */
 async function collectLocalExistingNames(
   lockfile: Lockfile,
-  lines: readonly string[],
+  usePaths: readonly string[],
   skillDir: string,
   entryDir: string
 ): Promise<Set<string>> {
@@ -988,7 +1048,7 @@ async function collectLocalExistingNames(
   for (const name of await scanManagedSkillNames(managedRoot, skillDir)) {
     names.add(name);
   }
-  for (const name of collectLocalUseNames(lines, skillDir, entryDir)) {
+  for (const name of collectLocalUseNames(usePaths, skillDir, entryDir)) {
     names.add(name);
   }
   return names;
@@ -1321,7 +1381,9 @@ async function addLocalSkill(
     const ctx = prepared.value;
 
     const lines = ctx.originalEntryContent.split('\n');
-    const alreadyImported = lines.some((line) => extractUsePath(line) === ctx.usePath);
+    const { uses } = readImports(ctx.originalEntryContent, ctx.entryFile);
+    const usePaths = uses.map((use) => use.path);
+    const alreadyImported = usePaths.includes(ctx.usePath);
     if (alreadyImported) {
       spinner.warn(`Skill already imported: ${ctx.usePath}`);
       return;
@@ -1330,7 +1392,7 @@ async function addLocalSkill(
     const lockfile = await loadLockfile();
     const existingNames = await collectLocalExistingNames(
       lockfile,
-      lines,
+      usePaths,
       ctx.skillDir,
       ctx.entryDir
     );
@@ -1362,9 +1424,8 @@ async function addLocalSkill(
       return;
     }
 
-    const insertionPoint = findInsertionPoint(lines);
     const newLine = `@use ${ctx.usePath}`;
-    lines.splice(insertionPoint, 0, newLine);
+    insertImport(lines, newLine);
 
     if (options.dryRun) {
       printLocalSkillDryRun(ctx, newLine, spinner);
@@ -1458,10 +1519,7 @@ export async function skillsAddCommand(
     const lines = content.split('\n');
 
     // Check if the skill is already imported
-    const alreadyImported = lines.some((line) => {
-      const usePath = extractUsePath(line);
-      return usePath === source;
-    });
+    const alreadyImported = readImports(content, entryFile).uses.some((use) => use.path === source);
 
     if (alreadyImported) {
       spinner.warn(`Skill already imported: ${redactRepoUrl(source)}`);
@@ -1482,8 +1540,7 @@ export async function skillsAddCommand(
     const lockfile = await loadLockfile(originalLockfileContent);
     const parsedSource = parseSkillSource(source);
     const repoUrl = extractRepoUrl(source);
-    const ownerEntry = findSkillOwnerEntry(lockfile, repoUrl);
-    const existingRepoEntry = findRepoEntry(lockfile, repoUrl);
+    const { ownerEntry, existingRepoEntry, sharesPin } = findSkillRepository(lockfile, repoUrl);
     const gitUrl = sshCloneUrl ?? ownerEntry?.[1].gitUrl ?? existingRepoEntry?.[1].gitUrl;
     const requestedVersions = [parsedSource.version];
     const repoSkills: string[] = [];
@@ -1491,7 +1548,7 @@ export async function skillsAddCommand(
       if (
         isSkillMetadataEntry(key, dependency) &&
         key !== source &&
-        canonicalRepoUrl(extractRepoUrl(key)) === canonicalRepoUrl(repoUrl)
+        sharesPin(extractRepoUrl(key))
       ) {
         repoSkills.push(key);
         requestedVersions.push(parseSkillSource(key).version);
@@ -1499,7 +1556,7 @@ export async function skillsAddCommand(
     }
     const projectImports = await collectProjectRemoteImports(entryFile);
     for (const remoteImport of projectImports) {
-      if (canonicalRepoUrl(remoteImport.repoUrl) === canonicalRepoUrl(repoUrl)) {
+      if (sharesPin(remoteImport.repoUrl)) {
         requestedVersions.push(remoteImport.version || 'latest');
       }
     }
@@ -1560,9 +1617,8 @@ export async function skillsAddCommand(
     const fetched = fetchedSkills.get(source)!;
 
     // Find insertion point and insert
-    const insertionPoint = findInsertionPoint(lines);
     const newLine = `@use ${source}`;
-    lines.splice(insertionPoint, 0, newLine);
+    insertImport(lines, newLine);
     const updatedContent = lines.join('\n');
 
     // Build lock entry
@@ -1601,7 +1657,7 @@ export async function skillsAddCommand(
       return;
     }
 
-    const updatedLockfileContent = stringifyYaml(lockfile);
+    const updatedLockfileContent = lockfileText(lockfile);
     rollbackState = {
       entryFile,
       originalEntryContent: content,
@@ -1663,18 +1719,13 @@ export async function skillsRemoveCommand(
 
     // Read the file
     const content = await readFile(entryFile, 'utf-8');
-    const lines = content.split('\n');
-    const maskedLines = maskLongFences(content).split('\n');
-    const parsed = parse(content, { filename: entryFile, tolerant: true });
-    if (!parsed.ast || parsed.errors.length > 0) {
+    const imports = readImports(content, entryFile);
+    if (!imports.valid) {
       throw new Error(`Cannot remove a skill from invalid PromptScript: ${entryFile}`);
     }
-    const matches = parsed.ast.uses
-      .map((use) => ({
-        index: use.path.loc.line - 1,
-        endIndex: findUseEndLine(maskedLines, use.path.loc.line - 1),
-        path: normalizeSkillSource(use.path.raw),
-      }))
+    const matches = imports.uses
+      .filter((use) => use.topLevel)
+      .map((use) => ({ ...use, path: normalizeSkillSource(use.path) }))
       .filter((candidate) => candidate.path.includes(name));
     const exactMatches = matches.filter((candidate) => candidate.path === name);
     const uniquePartialMatches = [
@@ -1698,11 +1749,7 @@ export async function skillsRemoveCommand(
     }
 
     const candidate = candidates[0]!;
-    const lineIndex = candidate.index;
-    const removedLine = lines
-      .slice(lineIndex, candidate.endIndex + 1)
-      .join('\n')
-      .trim();
+    const removedLine = content.slice(candidate.start, candidate.end).trim();
     const removedPath = candidate.path;
     const lockfile = await loadLockfile();
     const projectImports = await collectProjectRemoteImports(entryFile);
@@ -1716,7 +1763,7 @@ export async function skillsRemoveCommand(
       removedRepoUrl = extractRepoUrl(removedPath);
       let ignoredRemovedOccurrence = false;
       for (const remoteImport of projectImports) {
-        if (canonicalRepoUrl(remoteImport.repoUrl) !== canonicalRepoUrl(removedRepoUrl!)) {
+        if (repositoryKey(remoteImport.repoUrl) !== repositoryKey(removedRepoUrl)) {
           continue;
         }
         const matchesRemovedImport =
@@ -1731,7 +1778,8 @@ export async function skillsRemoveCommand(
         }
         hasOtherRepoImports = true;
       }
-      ownerEntry = findSkillOwnerEntry(lockfile, removedRepoUrl);
+      // Owners with different pins stay as they are
+      ownerEntry = findSkillOwnerEntry(lockfile, removedRepoUrl, () => undefined);
       const repoDependency = ownerEntry?.[1];
       remainingRepoSkills = hasSameImportRemaining
         ? repoDependency?.skills
@@ -1760,8 +1808,7 @@ export async function skillsRemoveCommand(
       return;
     }
 
-    lines.splice(lineIndex, candidate.endIndex - lineIndex + 1);
-    await writeFile(entryFile, lines.join('\n'), 'utf-8');
+    await writeFile(entryFile, removeImport(content, candidate), 'utf-8');
 
     // Update lockfile - remove the matching entry
     if (removedPath in lockfile.dependencies && !hasSameImportRemaining) {
@@ -1810,15 +1857,7 @@ export async function skillsListCommand(): Promise<void> {
   try {
     const entryFile = await resolveEntryFile();
     const content = await readFile(entryFile, 'utf-8');
-    const lines = content.split('\n');
-
-    const skills: string[] = [];
-    for (const line of lines) {
-      const usePath = extractUsePath(line);
-      if (usePath) {
-        skills.push(usePath);
-      }
-    }
+    const skills = readImports(content, entryFile).uses.map((use) => use.path);
 
     spinner.succeed(`Found ${skills.length} skill(s)`);
 
@@ -1851,7 +1890,11 @@ export async function skillsUpdateCommand(
   const spinner = createSpinner('Updating skills...').start();
 
   try {
-    const lockfile = await loadLockfile();
+    // Two pins of one repository, as an earlier version could write them, are
+    // what this command resolves again
+    const lockfile = await loadLockfile(undefined, (message) =>
+      ConsoleOutput.warn(`${message} Pinning it again.`)
+    );
 
     // Filter to md-sourced entries
     const mdEntries = Object.entries(lockfile.dependencies).filter(([key, dep]) =>
@@ -1892,12 +1935,11 @@ export async function skillsUpdateCommand(
     for (const repoUrl of repoUrls) {
       const repoEntries = mdEntries.filter(([key]) => extractRepoUrl(key) === repoUrl);
       try {
-        const ownerEntry = findSkillOwnerEntry(lockfile, repoUrl);
-        const existingRepoEntry = findRepoEntry(lockfile, repoUrl);
+        const { ownerEntry, existingRepoEntry, sharesPin } = findSkillRepository(lockfile, repoUrl);
         const gitUrl = ownerEntry?.[1].gitUrl ?? existingRepoEntry?.[1].gitUrl;
         const requestedVersions = repoEntries.map(([key]) => parseSkillSource(key).version);
         for (const remoteImport of projectImports) {
-          if (canonicalRepoUrl(remoteImport.repoUrl) === canonicalRepoUrl(repoUrl)) {
+          if (sharesPin(remoteImport.repoUrl)) {
             requestedVersions.push(remoteImport.version || 'latest');
           }
         }
