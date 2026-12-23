@@ -561,6 +561,7 @@ describe('validateCommand --fix', () => {
     const output = vi.mocked(console.log).mock.calls.join('\n');
     expect(output).toContain('main.prs');
     expect(output).toContain('quote fences');
+    expect(output).toContain('declare syntax "1.7.0"');
     expect(output).not.toContain('No syntax version fixes needed.');
   });
 });
