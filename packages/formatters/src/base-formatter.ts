@@ -351,6 +351,37 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * Entries of `@restrictions`, then its named fields as `Label: value`.
+   * `transform` rewords an entry for the target. Fields keep their wording.
+   */
+  protected restrictionItems(
+    block: Block,
+    transform: (text: string) => string = (text) => text
+  ): string[] {
+    const { content } = block;
+    const listed =
+      content.type === 'TextContent' && !block.canonicalBody
+        ? this.getArrayElements({
+            type: 'MixedContent',
+            text: content,
+            properties: {},
+            loc: content.loc,
+          })
+        : this.getBlockArrayElements(block);
+    const items = listed
+      .map((entry) => transform(this.standardsExtractor.stringify(entry)))
+      .filter((entry) => entry.length > 0);
+    const props = this.getProps(content);
+    // The parser keeps dash list entries under `items`, they are printed above.
+    this.appendGenericStandardItems(
+      items,
+      props,
+      new Set(Array.isArray(props['items']) ? ['items'] : [])
+    );
+    return items;
+  }
+
+  /**
    * Convert value to string representation.
    */
   protected valueToString(value: Value): string {

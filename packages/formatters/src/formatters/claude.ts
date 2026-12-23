@@ -1,5 +1,5 @@
 import { bulletList } from '../list-item.js';
-import type { Block, BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
+import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { splitToolList } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
@@ -1479,7 +1479,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.extractDontsItems(block);
+    const items = this.restrictionItems(block, (text) => text.replace(/^Never\s+/i, "Don't "));
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
     return (
@@ -1490,33 +1490,5 @@ export class ClaudeFormatter extends BaseFormatter {
 
   private examples(ast: Program, renderer: ConventionRenderer): string | null {
     return this.renderExamplesSection(ast, renderer, this.sectionTitle(ast, renderer, 'examples'));
-  }
-
-  private extractDontsItems(block: Block): string[] {
-    const { content } = block;
-    const transform = (s: string): string => s.replace(/^Never\s+/i, "Don't ");
-
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item: Value) => transform(this.valueToString(item)));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line: string) => line.trim().replace(/^-\s*/, ''))
-        .filter((line: string) => line.length > 0)
-        .map(transform);
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) => transform(this.valueToString(item as Value)));
-      }
-    }
-
-    return [];
   }
 }

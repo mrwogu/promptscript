@@ -1250,35 +1250,10 @@ ${body}`;
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.extractNeverItems(block);
+    const items = this.restrictionItems(block);
     if (items.length === 0) return null;
 
     return `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:\n${bulletList(items)}`;
-  }
-
-  private extractNeverItems(block: Block): string[] {
-    const { content } = block;
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item: Value) => this.valueToString(item));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line: string) => line.trim().replace(/^-\s*/, ''))
-        .filter((line: string) => line.length > 0);
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) => this.valueToString(item as Value));
-      }
-    }
-
-    return [];
   }
 
   private extractListItems(value: Value): string[] {

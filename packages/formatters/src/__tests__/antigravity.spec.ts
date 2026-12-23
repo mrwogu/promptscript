@@ -1600,7 +1600,7 @@ flowchart TB
   });
 
   describe('restrictions edge cases', () => {
-    it('should return empty list when restrictions has ObjectContent without items', () => {
+    it('should print the fields when restrictions has ObjectContent without items', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1621,8 +1621,7 @@ flowchart TB
       };
 
       const result = formatter.format(ast);
-      // Should not crash and restrictions section should not appear
-      expect(result.content).not.toContain("## Don'ts");
+      expect(result.content).toContain("## Don'ts\n\n- Severity: high\n- Category: security");
     });
   });
 

@@ -1,6 +1,6 @@
 import { escapeOutsideCodeSpans } from '../code-spans.js';
 import { bulletList, listItem } from '../list-item.js';
-import type { Block, Program, Value } from '@promptscript/core';
+import type { Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -1000,42 +1000,12 @@ ${bulletList(items)}`;
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.extractRestrictionsItems(block);
+    const items = this.restrictionItems(block, (text) => this.formatRestriction(text));
     if (items.length === 0) return null;
 
     return `## ${resolveSectionTitle(ast, 'restrictions', { defaultTitle: "Don'ts" })}
 
 ${bulletList(items)}`;
-  }
-
-  /**
-   * Extract restriction items from block content.
-   */
-  private extractRestrictionsItems(block: Block): string[] {
-    const { content } = block;
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item) => this.formatRestriction(this.valueToString(item)));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => this.formatRestriction(line.trim()));
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) =>
-          this.formatRestriction(this.valueToString(item as Value))
-        );
-      }
-    }
-
-    return [];
   }
 
   /**

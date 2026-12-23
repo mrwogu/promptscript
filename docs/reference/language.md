@@ -601,6 +601,9 @@ Things the AI should never do:
 
 Restrictions are concatenated during inheritance.
 
+A named field in this block is printed as one more list item, after the list and with its name as a
+label. For example `network: "no uploads"` gives `- Network: no uploads`.
+
 ### @shortcuts
 
 Custom commands for quick actions:

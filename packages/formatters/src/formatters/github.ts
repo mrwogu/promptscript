@@ -1,5 +1,5 @@
-import { listItem } from '../list-item.js';
-import type { Block, GithubVersion, Program, Value } from '@promptscript/core';
+import { bulletList } from '../list-item.js';
+import type { GithubVersion, Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -787,14 +787,10 @@ export class GitHubFormatter extends BaseFormatter {
     // Add restrictions if available
     const restrictions = this.findBlock(ast, 'restrictions');
     if (restrictions) {
-      const items = this.extractRestrictionItems(restrictions);
+      const items = this.restrictionItems(restrictions);
       if (items.length > 0) {
-        lines.push('## Restrictions');
-        lines.push('');
-        for (const item of items) {
-          lines.push(listItem(item));
-        }
         // No trailing empty line - we add '\n' at the end
+        lines.push('## Restrictions', '', bulletList(items));
       }
     }
 
@@ -802,34 +798,6 @@ export class GitHubFormatter extends BaseFormatter {
       path: 'AGENTS.md',
       content: lines.join('\n') + '\n',
     };
-  }
-
-  /**
-   * Extract restriction items from block content.
-   */
-  private extractRestrictionItems(block: Block): string[] {
-    const { content } = block;
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item) => this.valueToString(item));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line) => line.trim().replace(/^-\s*/, ''))
-        .filter((line) => line.length > 0);
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) => this.valueToString(item as Value));
-      }
-    }
-
-    return [];
   }
 
   // ============================================================
@@ -1451,26 +1419,7 @@ export class GitHubFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    let items: string[] = [];
-
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      items = listItems.map((item) => this.formatRestriction(this.valueToString(item)));
-    } else if (block.content.type === 'TextContent') {
-      items = block.content.value
-        .trim()
-        .split('\n')
-        .filter((line) => line.trim())
-        .map((line) => this.formatRestriction(line.trim()));
-    } else if (block.content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(block.content, 'items');
-      if (Array.isArray(itemsArray)) {
-        items = itemsArray.map((item: unknown) =>
-          this.formatRestriction(this.valueToString(item as Value))
-        );
-      }
-    }
-
+    const items = this.restrictionItems(block, (text) => this.formatRestriction(text));
     if (items.length === 0) return null;
 
     return renderer.renderSection(

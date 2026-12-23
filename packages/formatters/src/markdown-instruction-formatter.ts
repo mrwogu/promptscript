@@ -1005,32 +1005,6 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
   }
 
   protected extractRestrictionsItems(block: Block): string[] {
-    const { content } = block;
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item: Value) =>
-        this.transformRestrictionItem(this.valueToString(item))
-      );
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line: string) => line.trim().replace(/^-\s*/, ''))
-        .filter((line: string) => line.length > 0)
-        .map((s: string) => this.transformRestrictionItem(s));
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) =>
-          this.transformRestrictionItem(this.valueToString(item as Value))
-        );
-      }
-    }
-
-    return [];
+    return this.restrictionItems(block, (text) => this.transformRestrictionItem(text));
   }
 }
