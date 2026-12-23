@@ -1282,6 +1282,9 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
     distance: number;
 } | undefined;
 
+// @internal
+export function findPositionKey(value: unknown): string | undefined;
+
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
@@ -2870,6 +2873,9 @@ export function isCanonicalBlock(block: BlockInput): block is CanonicalBlock;
 export function isCanonicalProgram(program: ProgramInput): program is CanonicalProgram;
 
 // @internal
+export function isFixedNodeField(target: unknown, key: string): boolean;
+
+// @internal
 export function isGeneratedByPromptScript(content: string): boolean;
 
 // @internal
@@ -2902,6 +2908,9 @@ export function isPortableHookScriptPath(value: string): boolean;
 // @internal
 export function isPortablePathSegment(segment: string): boolean;
 
+// @internal
+export function isPositionKey(key: string): boolean;
+
 // @public
 export function isPromptId(value: string): boolean;
 
@@ -2913,6 +2922,9 @@ export function isRelativePath(path: string): boolean;
 
 // @public
 export function isReservedWord(word: string): word is ReservedWord;
+
+// @internal
+export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public
 export function isTemplateExpression(value: unknown): value is TemplateExpression;
@@ -3065,6 +3077,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 // @internal
 export interface MergeOptions {
     arrayStrategy: 'replace' | 'concat' | 'unique';
+    childLoc?: SourceLocation;
     textSeparator: string;
     textStrategy: 'replace' | 'concat' | 'prepend';
 }
@@ -4192,6 +4205,9 @@ export function replacePathTokens(text: string, values: PathTokenValues): {
     text: string;
     unresolved: PathTokenName[];
 };
+
+// @internal
+export function repositionNode<T extends object>(before: unknown, after: T, source: SourceLocation | undefined): T;
 
 // @public
 export interface RequiredApproval {

@@ -12,3 +12,4 @@ export * from './runtime-slots.js';
 export * from './path-tokens.js';
 export * from './tool-list.js';
 export * from './dedent-text.js';
+export { findPositionKey, isPositionKey } from './source-location.js';

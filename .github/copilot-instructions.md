@@ -1,6 +1,6 @@
 # GitHub Copilot Instructions
 
-<!-- PromptScript 2026-12-22T18:34:18.521Z | source: .promptscript/project.prs | target: github - do not edit -->
+<!-- PromptScript 2026-12-22T23:32:41.159Z | source: .promptscript/project.prs | target: github - do not edit -->
 
 ## project
 
@@ -186,7 +186,7 @@ pnpm api:check            # 9. Verify API reports are current
 - Don't leave TODO without issue reference
 - Don't create packages manually - use Nx generators (nx g @nx/js:lib)
 - Don't create custom ESLint rules in package configs - extend base config
-- Don't use `import.meta.dirname` in vite/vitest configs - use `\_\_dirname`
+- Don't use `import.meta.dirname` in vite/vitest configs - use `__dirname`
 - Don't reference line numbers in test names or comments
 - Don't make code changes without verifying documentation consistency
 - Don't document features that don't exist or don't work - ideas go to ROADMAP.md

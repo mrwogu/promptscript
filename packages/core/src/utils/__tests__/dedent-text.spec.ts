@@ -8,6 +8,7 @@ describe('dedentText', () => {
     ['only what every line has', '      a\n  b', 'a\nb'],
     ['tabs', '\ta\n\t\tb', 'a\n\tb'],
     ['the spaces of one line', '  a  ', 'a'],
+    ['a byte order mark, which is not indentation', '\uFEFFa\n  b', 'a\n  b'],
     ['blank text', ' \n  \n', ''],
     ['empty text', '', ''],
   ])('removes %s', (_name, text, expected) => {

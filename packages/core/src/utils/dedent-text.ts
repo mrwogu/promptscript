@@ -12,7 +12,7 @@ export function dedentText(text: string): string {
   const lines = text.split('\n');
   const indents = lines
     .filter((line) => line.trim().length > 0)
-    .map((line) => line.length - line.trimStart().length);
+    .map((line) => line.search(/[^ \t]/));
   const margin = Math.min(...indents);
   return Number.isFinite(margin)
     ? lines

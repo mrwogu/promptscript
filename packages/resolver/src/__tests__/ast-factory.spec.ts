@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { ObjectContent, TextContent } from '@promptscript/core';
-import { makeBlock, makeObjectContent, makeTextContent, VIRTUAL_LOC } from '../ast-factory.js';
+import {
+  bodyLoc,
+  makeBlock,
+  makeObjectContent,
+  makeTextContent,
+  VIRTUAL_LOC,
+} from '../ast-factory.js';
 
 describe('VIRTUAL_LOC', () => {
   it('has line: 1 and column: 1', () => {
@@ -142,5 +148,35 @@ describe('makeBlock', () => {
     expect(result.loc).toBeDefined();
     expect(result.loc.line).toBe(1);
     expect(result.loc.column).toBe(1);
+  });
+});
+
+describe('bodyLoc', () => {
+  const frontmatter = ['---', 'name: a', '---', '', 'Body.', ''];
+
+  it.each([
+    ['after frontmatter', frontmatter.join('\n'), { line: 5, column: 1 }],
+    ['after CRLF frontmatter', frontmatter.join('\r\n'), { line: 5, column: 1 }],
+    ['without frontmatter', 'Body.\n', { line: 1, column: 1 }],
+    ['after a byte order mark', '\uFEFFBody.', { line: 1, column: 1 }],
+    ['after a marker line', '<!-- x -->\nBody.', { line: 2, column: 1 }],
+  ])('locates the body %s', (_name, source, expected) => {
+    expect(bodyLoc(source, 'Body.', 'a.md')).toEqual({ file: 'a.md', ...expected });
+  });
+
+  it('keeps the line when the body is not verbatim', () => {
+    const source = '---\r\nname: a\r\n---\r\nOne.\r\nTwo.\r\n';
+
+    expect(bodyLoc(source, 'One.\nTwo.', 'a.md')).toEqual({ file: 'a.md', line: 4, column: 1 });
+  });
+
+  it('keeps the line when the body lost its common indentation', () => {
+    const source = '---\nname: a\n---\n\n    One.\n        Two.\n';
+
+    expect(bodyLoc(source, 'One.\n    Two.', 'a.md')).toEqual({ file: 'a.md', line: 5, column: 1 });
+  });
+
+  it('is used by makeTextContent when the source is given', () => {
+    expect(makeTextContent('Body.', 'a.md', frontmatter.join('\n')).loc.line).toBe(5);
   });
 });
