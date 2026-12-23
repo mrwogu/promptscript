@@ -8,6 +8,8 @@ export function textField(value: Value | undefined): string | undefined {
   if (typeof value === 'string') return value;
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   if (value.type === 'TextContent' && typeof value.value === 'string') return value.value.trim();
-  if (value.type === 'TemplateExpression' && 'name' in value) return `{{${String(value.name)}}}`;
+  if (value.type === 'TemplateExpression' && typeof value['name'] === 'string') {
+    return `{{${value['name']}}}`;
+  }
   return undefined;
 }

@@ -4,6 +4,7 @@ import { ClaudeFormatter } from '../formatters/claude.js';
 import { CodexFormatter } from '../formatters/codex.js';
 import { CursorFormatter } from '../formatters/cursor.js';
 import { GrokFormatter } from '../formatters/grok.js';
+import { textField } from '../text-field.js';
 import type { Formatter, FormatterOutput } from '../types.js';
 import { createAstBuilders } from './ast-builders.js';
 
@@ -86,5 +87,17 @@ describe('codex agent TOML', () => {
         String.raw`\"\"\"x\"\"\" '''y'''\u0001` +
         '\n"end""""\n'
     );
+  });
+});
+
+describe('textField', () => {
+  it.each<[string, Value | undefined]>([
+    ['nothing', undefined],
+    ['a number', 1],
+    ['a list', ['a']],
+    ['an object', { name: 'a' }],
+    ['a parameter without a name', { type: 'TemplateExpression', name: 1 }],
+  ])('has no text for %s', (_, value) => {
+    expect(textField(value)).toBeUndefined();
   });
 });
