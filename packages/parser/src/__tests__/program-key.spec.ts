@@ -46,6 +46,39 @@ describe('programKey', () => {
     expect(using('["a", "a"]')).not.toBe(using('["a"]'));
   });
 
+  it.each([
+    ['under location', (line: number) => `{ location: { file: "a" line: ${line} column: 1 } }`],
+    [
+      'as fieldLocs of an object with type MetaBlock',
+      (line: number) => `{ x: { type: "MetaBlock" fieldLocs: { line: ${line} } } }`,
+    ],
+  ])('keeps a user value that looks like a position %s', (_name, body) => {
+    const inMeta = (line: number): string => `@meta ${body(line)}\n`;
+    const inBlock = (line: number): string => `@standards ${body(line)}\n`;
+
+    expect(keyOf(inMeta(2))).not.toBe(keyOf(inMeta(1)));
+    expect(keyOf(inBlock(2))).not.toBe(keyOf(inBlock(1)));
+  });
+
+  it('keeps a user value that looks like a position in arguments and params', () => {
+    const using = (line: number): string =>
+      `@use ./a(x: { location: { file: "a" line: ${line} column: 1 } })\n`;
+    const defaulting = (line: number): string =>
+      `@meta { params: { x?: string = { location: { file: "a" line: ${line} column: 1 } } } }\n`;
+
+    expect(keyOf(using(2))).not.toBe(keyOf(using(1)));
+    expect(keyOf(defaulting(2))).not.toBe(keyOf(defaulting(1)));
+  });
+
+  it('ignores where the values of the parser stood inside user values', () => {
+    const q = '"'.repeat(3);
+    const source = (gap: string): string =>
+      `@meta {${gap}note: ${q}x${q}${gap}kind: range(1..5)${gap}}\n` +
+      `@use ./a(x:${gap}${q}y${q})\n@standards {${gap}a: [${q}z${q}, { b: range(1..2) }]\n  - "w"\n}\n`;
+
+    expect(keyOf(source('\n\n  '))).toBe(keyOf(source(' ')));
+  });
+
   it('keeps a field named like a position when it holds no position', () => {
     expect(programKey({ location: 'Krakow' })).not.toBe(programKey({ location: 'Paris' }));
     expect(keyOf('@meta { location: { line: 1 } }')).not.toBe(
