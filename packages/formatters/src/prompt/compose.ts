@@ -8,6 +8,7 @@ import {
   type TextContent,
   type Value,
 } from '@promptscript/core';
+import { nodeText } from '../node-text.js';
 
 /*
  * Composition of a system message for the prompt targets.
@@ -15,6 +16,9 @@ import {
  * Every renderer in this file is a copy of the idea behind the coding formatters, not a shared
  * helper. A change that improves the output of a coding target must never move the bytes of a
  * bundle, because bundles are hashed.
+ *
+ * `nodeText` is the one exception. It gives back the source text of a type name, which is not a
+ * matter of style. A change to it moves the hash of every bundle with such a value.
  */
 
 /** One block rendered into the system message. */
@@ -101,7 +105,7 @@ function scalarText(value: Value): string | undefined {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (isTextContent(value)) return dedent(value.value);
-  return undefined;
+  return nodeText(value);
 }
 
 function isPlainObject(value: Value): value is Record<string, Value> {

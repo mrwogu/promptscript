@@ -664,12 +664,59 @@ describe('bundle target', () => {
           '    - leaf: v',
           '- note: first',
           '    second',
+          '- expr: range',
           '- items: not a list',
         ].join('\n')
       );
     });
 
-    it('skips empty text, unreadable items, internal names and incomplete examples', () => {
+    describe('type names and placeholders', () => {
+      const range: Value = {
+        type: 'TypeExpression',
+        kind: 'range',
+        constraints: { min: 1, max: 5 },
+        loc: createLoc(2),
+      };
+      const slot: Value = { type: 'TemplateExpression', name: 'team', loc: createLoc(2) };
+      const every = (value: Value, extra: Record<string, Value> = {}): Program =>
+        program({
+          blocks: [
+            createBlock('context', objectContent({ flat: value, list: [value] }), 2),
+            createBlock('standards', objectContent({ a: { b: { c: value } } }), 3),
+            createBlock('restrictions', objectContent({ items: [value], ...extra }), 4),
+            createBlock('examples', objectContent({ one: { input: value, output: 'out' } }), 5),
+          ],
+          prompts: reply({ compose: ['context', 'standards', 'restrictions', 'examples'] }),
+        });
+      const message = (value: string): string =>
+        [
+          `## Context\n\n- flat: ${value}\n- list:\n  - ${value}`,
+          `## Standards\n\n- a:\n  - b:\n    - c: ${value}`,
+          `## Restrictions\n\n- ${value}`,
+          `## Examples\n\n### Example: one\n\n**Input:**\n\n\`\`\`\n${value}\n\`\`\`\n\n**Output:**\n\n\`\`\`\nout\n\`\`\``,
+        ].join('\n\n');
+
+      it('prints a type name as its source text at every level', () => {
+        expect(system(bundleOf(every(range)))).toBe(message('range(1..5)'));
+      });
+
+      it('prints an unresolved placeholder as text, never as a live slot', () => {
+        expect(system(bundleOf(every(slot)))).toBe(message(String.raw`\{{team}}`));
+      });
+
+      it('moves only the hash of a bundle that has such a value', () => {
+        const without = bundleOf(every('text'));
+        const withType = bundleOf(every('text', { limit: range }));
+
+        // Released bundles are pinned by this hash, so it must never change.
+        expect(without.contentHash).toBe(
+          'sha256-386607f0880b8987810f56041638f09b0a4c0a820044c6148115372ca467c399'
+        );
+        expect(withType.contentHash).not.toBe(without.contentHash);
+      });
+    });
+
+    it('skips empty text, null items, internal names and incomplete examples', () => {
       const ast = program({
         blocks: [
           createBlock(
@@ -704,7 +751,7 @@ describe('bundle target', () => {
 
       expect(system(bundleOf(ast))).toBe(
         [
-          '## Context\n\n- list:\n  - kept',
+          '## Context\n\n- list:\n  - kept\n  - range',
           '## Knowledge\n\n- first',
           '## Examples\n\n### Example: ok\n\nMulti line  description\n\n**Input:**\n\n```\nin\n```\n\n**Output:**\n\n```\nout\n```',
         ].join('\n\n')

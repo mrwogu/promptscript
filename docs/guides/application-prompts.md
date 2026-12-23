@@ -211,6 +211,8 @@ Without `compose`, the system message is the prompt's own text.
 - `identity` is plain text. The other blocks sit under a heading such as `## Restrictions`.
 - Properties of `context` and `standards` become `- key: value` bullets, and lists are indented
   one level.
+- A type name as a value, such as `string` or `range(1..5)`, is printed as it is in the source.
+- `null` values and empty objects are left out.
 - `restrictions` become `- ` bullets, and `examples` become an input and an output in fenced code.
 - Inside a block, its text, its list items and its properties are separate groups, in that order,
   divided by one blank line.
