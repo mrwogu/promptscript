@@ -67,6 +67,8 @@ prs import CLAUDE.md --output ./my-project
 A heading can carry the instruction itself, so it is imported. The text blocks `@identity`,
 `@context` and `@knowledge` keep it as a heading line above the section, at its original level.
 A first level heading that only repeats the file name, such as `# CLAUDE.md`, is left out.
+Up to three spaces before the `#` are allowed. With four spaces the line is code, and an indented
+heading inside a list item stays in that item.
 
 A section goes to one block together with its subsections, so no subsection leaves its parent. The
 import classifies it by its own heading. First and second level headings start a section, and
@@ -83,12 +85,17 @@ its heading. The import of markdown files does not create `@standards`.
 A title above a section is not repeated when the section goes to `@knowledge` or `@restrictions`.
 
 A text that two files have is written once. It is compared together with all the headings above it,
-so text never moves under another heading. A list item and the indented text below it, such as a
-code block, are compared as one text, so when they differ the item is written again. In `@context`,
-text without a heading comes first. A section that starts deeper than the section before it goes up
-to that level, together with its subsections, so the other section does not take it in. A title
-stands only above the sections of its own file, or of a file with the same title. Other sections
-after it go up to the first level.
+so text never moves under another heading. The same goes for a lead line, the paragraph directly
+above a list, a code block, a table or a quote, such as `Do not:`. When only a part of a list is
+new, its lead line is written again above that part. An item that is under `Do:` in one file and
+under `Do not:` in another one is kept in both places. A list item and the indented text below it
+are compared as one text, so when they differ the item is written again. A code block directly after
+an item belongs to it too, even without an indent. In `@restrictions`, items without a lead line
+come first, also the items after a divider (`---`), because a list has no divider. In `@context`,
+text without a heading comes first, and there the lists without a lead line come before the others.
+A section that starts deeper than the section before it goes up to that level, together with its
+subsections, so the other section does not take it in. A title stands only above the sections of its
+own file, or of a file with the same title. Other sections after it go up to the first level.
 
 A file that only references other imported files (`@AGENTS.md`) is skipped, and its headings are
 named in a warning. A Cursor rule with `alwaysApply: true` and no text is skipped too.
