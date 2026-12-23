@@ -1,4 +1,5 @@
 import { bulletList } from '../list-item.js';
+import { trimText } from '../code-fences.js';
 import type { Block, BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { splitToolList } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
@@ -1286,7 +1287,7 @@ export class ClaudeFormatter extends BaseFormatter {
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'architecture'),
-        normalizedContent.trim()
+        trimText(normalizedContent)
       ) + '\n'
     );
   }
@@ -1303,11 +1304,11 @@ export class ClaudeFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = this.normalizeMarkdownForPrettier(downgradedText).trim();
+        body = trimText(this.normalizeMarkdownForPrettier(downgradedText));
       }
     }
 
@@ -1395,7 +1396,7 @@ export class ClaudeFormatter extends BaseFormatter {
         const devCmds = match.replace('## Development Commands', '');
         // Normalize for Prettier compatibility
         const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        content += '\n\n' + normalizedDevCmds.trim();
+        content += '\n\n' + trimText(normalizedDevCmds);
       }
     }
 
@@ -1417,7 +1418,7 @@ export class ClaudeFormatter extends BaseFormatter {
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'post-work'),
-        normalizedContent.trim()
+        trimText(normalizedContent)
       ) + '\n'
     );
   }

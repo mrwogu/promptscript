@@ -1,5 +1,5 @@
 import { listItem } from './list-item.js';
-import { createFenceTracker } from './code-fences.js';
+import { createFenceTracker, trimText } from './code-fences.js';
 import { escapeOutsideCodeSpans } from './code-spans.js';
 import type {
   OutputConvention,
@@ -114,7 +114,7 @@ export class ConventionRenderer {
       ? this.applyTemplate(renderer.end, { name: transformedName, level })
       : '';
 
-    let trimmedContent = content.trim();
+    let trimmedContent = trimText(content);
     if (!trimmedContent) {
       // Empty section - just opening and closing tags on same line or header only
       return end ? `${start}\n${end}` : start;

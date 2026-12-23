@@ -1,4 +1,5 @@
 import { bulletList } from '../list-item.js';
+import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -921,7 +922,7 @@ ${fullText}`;
     const content = archMatch.replace('## Architecture', '');
     const normalizedContent = this.normalizeMarkdownForPrettier(content);
     const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
-    return `## ${title}\n\n${normalizedContent.trim()}`;
+    return `## ${title}\n\n${trimText(normalizedContent)}`;
   }
 
   private contextSection(ast: Program): string | null {
@@ -942,11 +943,11 @@ ${fullText}`;
     if (!this.contextTextConsumedByProject(ast)) {
       const text = this.extractText(context.content);
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = downgradedText.trim();
+        body = trimText(downgradedText);
       }
     }
 
@@ -1106,7 +1107,7 @@ ${body}`;
     const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
     if (!match) return null;
 
-    const content = match.replace('## Development Commands', '').trim();
+    const content = trimText(match.replace('## Development Commands', ''));
     return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${content}`;
   }
 
@@ -1118,7 +1119,7 @@ ${body}`;
     const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
     if (!match) return null;
 
-    const content = match.replace('## Post-Work Verification', '').trim();
+    const content = trimText(match.replace('## Post-Work Verification', ''));
     return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${content}`;
   }
 
