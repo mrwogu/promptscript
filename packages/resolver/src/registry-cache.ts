@@ -1,5 +1,6 @@
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
+import { cacheIdentity } from './git-url-utils.js';
 
 interface CacheMeta {
   commit: string;
@@ -20,6 +21,16 @@ function validatePathComponent(component: string, label: string): void {
 }
 
 /**
+ * A repository URL as a cache path. Credentials in the URL are left out, and a
+ * short key for them keeps one account's entries from any other URL.
+ */
+function cacheName(repoUrl: string): string {
+  const { url, accountKey } = cacheIdentity(repoUrl);
+  const name = url.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+  return accountKey ? `_${accountKey}/${name}` : name;
+}
+
+/**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/registries/<host>/<owner>/<repo>/<version>/
  * Separate from the existing GitCacheManager flat hash cache.
@@ -28,7 +39,7 @@ export class RegistryCache {
   constructor(private readonly baseDir: string) {}
 
   getCachePath(repoUrl: string, version: string): string {
-    const normalized = repoUrl.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+    const normalized = cacheName(repoUrl);
     validatePathComponent(version, 'version');
     const result = join(this.baseDir, 'registries', normalized, version);
     // Verify the resolved path stays within baseDir
@@ -103,7 +114,7 @@ export class RegistryCache {
   /** Get cached tag list for a repo (for semver range resolution) */
   async getTagsMeta(repoUrl: string): Promise<{ tags: string[]; fetchedAt: number } | null> {
     try {
-      const normalized = repoUrl.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+      const normalized = cacheName(repoUrl);
       const metaPath = join(this.baseDir, 'meta', `${normalized.replace(/\//g, '-')}.json`);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
@@ -115,7 +126,7 @@ export class RegistryCache {
 
   /** Cache tag list for a repo */
   async setTagsMeta(repoUrl: string, tags: string[]): Promise<void> {
-    const normalized = repoUrl.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+    const normalized = cacheName(repoUrl);
     const metaDir = join(this.baseDir, 'meta');
     await mkdir(metaDir, { recursive: true });
     const metaPath = join(metaDir, `${normalized.replace(/\//g, '-')}.json`);

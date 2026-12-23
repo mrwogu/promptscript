@@ -284,6 +284,24 @@ For an initialized project:
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
+Static import does not copy the same rules twice. A line that holds only an `@path` reference to
+another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left out, because that file is
+imported on its own. A file that holds only such references and headings is skipped. Heading text
+is not imported, so a warning names each heading of a skipped file, except one that only repeats the file name.
+
+The reference stays in these cases:
+
+- The file is not part of the import.
+- The reference is inside a sentence, a code block or an HTML comment.
+- The target holds only headings.
+- The target is an instructions file that becomes `@guards`, because guards load only for
+  matching paths.
+
+Files that only reference each other are an error. `prs init` uses the same rules.
+
+`@identity` holds the longest identity. Paragraphs that only another identity has go to
+`@context`, so no text is lost.
+
 No detected candidates means success with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
@@ -996,13 +1014,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                               |
-| -------------- | ------------------- | --------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                              |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml |
-| `/api/files`   | GET                 | List `.prs` and config files                              |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files      |
-| `/ws`          | WebSocket           | Real-time file change events                              |
+| Endpoint       | Method              | Description                                                                                    |
+| -------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                                                   |
+| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml, without `registry` and `registries` |
+| `/api/files`   | GET                 | List `.prs` and config files                                                                   |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                                           |
+| `/ws`          | WebSocket           | Real-time file change events                                                                   |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -1015,7 +1033,7 @@ The server has no authentication. Anyone who can connect to it can read your sou
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
-The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files. The source files include `promptscript.yaml`, so set a token with `tokenEnvVar` and do not put a password in a registry URL.
 :::
 
 ---

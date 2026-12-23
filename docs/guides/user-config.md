@@ -105,6 +105,10 @@ Configuration is merged from multiple sources with this priority (highest wins):
 4. **User config** (`~/.promptscript/config.yaml`)
 5. **System config** (`/etc/promptscript/config.yaml`)
 
+Your `registry.git.auth` stays with your host. A project, variable or flag that sets a URL with
+another protocol, host or port does not get it, and `prs` prints a warning. See
+[where credentials are used](../reference/config.md#registry).
+
 ## Environment Variables
 
 Override any config value with environment variables:
