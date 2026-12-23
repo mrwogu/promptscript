@@ -77,6 +77,37 @@ describe('walker', () => {
       expect(texts).not.toContain(position.file);
     });
 
+    it.each([
+      ['ObjectContent', { properties: { n: 'opt' } }],
+      ['ArrayContent', { elements: ['opt'] }],
+      ['MixedContent', { properties: { n: 'opt' } }],
+      ['InlineUseDeclaration', { alias: 'opt' }],
+      ['PathReference', { raw: 'opt' }],
+      ['ParamArgument', { name: 'opt' }],
+      ['TextContent', { value: 'opt' }],
+    ])('should read a %s without its position keys', (type, rest) => {
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'standards',
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: { a: { type, ...rest, loc: { ...position, note: 'written' } } },
+              loc: defaultLoc,
+            },
+          },
+        ],
+      });
+
+      walkText(ast, (text) => texts.push(text));
+
+      expect(texts).toEqual(expect.arrayContaining(['opt', 'written']));
+      expect(texts).not.toContain(position.file);
+    });
+
     it('should walk the other keys of a position', () => {
       const texts: string[] = [];
       const ast = createTestProgram({
