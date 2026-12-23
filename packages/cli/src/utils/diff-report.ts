@@ -516,6 +516,7 @@ export async function buildCompilationDiff(
         isSameOutput(output, existingContent, planned.content, {
           markers: options.markers,
           resource: skillResources.has(output.path),
+          isOwned: () => isOwned(output.path, existingContent),
         });
       if (
         existingContent !== undefined &&

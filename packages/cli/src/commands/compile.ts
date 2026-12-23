@@ -1,7 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { existsSync, lstatSync } from 'node:fs';
+import { readdirSync, existsSync, lstatSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -14,7 +14,7 @@ import type {
   MarkerMode,
 } from '@promptscript/core';
 import { collectSkillResourcePaths, ErrorCode, isValidLockfile, PSError } from '@promptscript/core';
-import { isSameOutput } from '../utils/markers.js';
+import { differsInLineEndingsOnly, isSameOutput } from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
@@ -254,6 +254,8 @@ interface WriteResult {
   conflicts: string[];
   /** Skill files that had a marker before this run */
   markedBefore: string[];
+  /** Files that differ from the output only in line endings, and stay so */
+  ownLineEndings: string[];
 }
 
 function describeLegacyFactoryMigration(plan: LegacyFactoryMigrationPlan): string {
@@ -354,6 +356,8 @@ interface ManifestSyncOptions {
   written: ReadonlySet<string>;
   /** Absolute paths of the skill files that had a marker before this run */
   markedBefore: ReadonlySet<string>;
+  /** Absolute paths of the files that keep their own line endings */
+  ownLineEndings: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
@@ -367,10 +371,22 @@ interface ManifestSyncOptions {
   partial?: boolean;
 }
 
-/** Name the directories of removed skills that still have files, which nothing lists. */
-function warnFilesLeftOfSkills(removed: readonly string[]): void {
+function hasOtherFiles(directory: string, named: ReadonlySet<string>): boolean {
+  if (!existsSync(directory)) return false;
+  return readdirSync(directory, { recursive: true, withFileTypes: true }).some(
+    (entry) => !entry.isDirectory() && !named.has(resolve(entry.parentPath, entry.name))
+  );
+}
+
+/**
+ * Name the directories of removed skills that still have files, which nothing lists.
+ *
+ * @param removed - Removed files
+ * @param named - Kept files that have their own warning
+ */
+function warnFilesLeftOfSkills(removed: readonly string[], named: ReadonlySet<string>): void {
   for (const path of removed) {
-    if (basename(path) === 'SKILL.md' && existsSync(dirname(path))) {
+    if (basename(path) === 'SKILL.md' && hasOtherFiles(dirname(path), named)) {
       ConsoleOutput.warning(
         `Kept files in ${dirname(path)}: the manifest does not list them. ` +
           'Delete them if you do not need them.'
@@ -414,7 +430,10 @@ async function syncGeneratedManifest(
     ConsoleOutput.muted(`Removed empty directory: ${removedDirectory}`);
   }
   // A dry run removes nothing, so the files are still there.
-  if (!dryRun) warnFilesLeftOfSkills(removal.removed);
+  if (!dryRun) {
+    const named = new Set(stale.edited.map((path) => resolve(outputRoot, path)));
+    warnFilesLeftOfSkills(removal.removed, named);
+  }
   for (const path of stale.edited) {
     const absolutePath = resolve(outputRoot, path);
     drift.push(absolutePath);
@@ -508,6 +527,7 @@ async function writeOutputs(
     unchanged: [],
     conflicts: [],
     markedBefore: [],
+    ownLineEndings: [],
   };
   let overwriteAll = false;
   const conflicts: string[] = [];
@@ -520,6 +540,7 @@ async function writeOutputs(
     isSameOutput(output, existing, desired, {
       markers: ownership.markers,
       resource: skillResources.has(output.path),
+      isOwned: () => isOwned(output.path, existing),
     });
   // A run that keeps the manifest takes a resource for its own only when listed.
   const unrecorded = new Set<string>();
@@ -693,6 +714,11 @@ async function writeOutputs(
     const contentMatches =
       existingContent !== undefined && sameContent(output, existingContent, desiredContent);
     const modeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
+    const keepsLineEndings =
+      contentMatches &&
+      existingContent !== desiredContent &&
+      differsInLineEndingsOnly(existingContent, desiredContent);
+    if (keepsLineEndings) result.ownLineEndings.push(outputPath);
 
     if (options.dryRun) {
       // In dry-run mode, show what would happen
@@ -1327,6 +1353,7 @@ async function compileCommandWithResult(
         skipped: new Set(writeResult.skipped),
         written: new Set(writeResult.written),
         markedBefore: new Set(writeResult.markedBefore),
+        ownLineEndings: new Set(writeResult.ownLineEndings),
         displacedSkills: new Set(
           result.outputPlan?.collisions
             .filter((collision) => collision.incomingRole === 'injected')

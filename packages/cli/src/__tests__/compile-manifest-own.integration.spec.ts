@@ -184,3 +184,66 @@ describe('an unknown resource kind in the config', () => {
     expect(vi.mocked(console.error).mock.calls.join('\n')).toContain(message);
   });
 });
+
+/** Line ends must not decide who owns a file, so each LF row has its CRLF twin. */
+const OWNERSHIP = ['none', 'static'].flatMap((mode) =>
+  ['SKILL.md', 'references/r.md'].flatMap((file) =>
+    // `not listed`: there before any run. `lost manifest`: generated, without a record.
+    ['not listed', 'listed', 'lost manifest'].flatMap((state) =>
+      ['LF', 'CRLF'].map((ends) => [mode, file, state, ends] as const)
+    )
+  )
+);
+
+describe('a file that equals the output', () => {
+  it.each(OWNERSHIP)('markers %s, %s, %s, %s', async (mode, file, state, ends) => {
+    // With static markers SKILL.md carries one, so it is generated, and it shows
+    // that the files beside it were generated when there is no record of the skill.
+    const marked = mode === 'static' && file === 'SKILL.md';
+    // A file with CRLF that was not listed stays unlisted.
+    const stays =
+      state !== 'listed' &&
+      (mode === 'none' || (file !== 'SKILL.md' && (state === 'not listed' || ends === 'CRLF')));
+    await enterDirectory();
+    await configure(mode, '', ['claude']);
+    await project();
+    await writeSkill(LOCAL);
+    expect(await compile()).toBeUndefined();
+    const path = `${CLAUDE}/${file}`;
+    const planned = await read(path);
+    const content = ends === 'CRLF' ? planned.replaceAll('\n', '\r\n') : planned;
+    if (state === 'not listed') {
+      await rm(CLAUDE, { recursive: true });
+      await rm(GENERATED_MANIFEST_FILE);
+    }
+    if (state === 'lost manifest') await rm(GENERATED_MANIFEST_FILE);
+    await write(path, content);
+
+    expect(await compile()).toBeUndefined();
+    if (state !== 'listed' && !marked) expect(await read(path)).toBe(content);
+    expect(await compile({ check: true })).toBeUndefined();
+    await diffCommand({ check: true, pager: false });
+    expect(process.exitCode).toBeUndefined();
+
+    await rm(LOCAL, { recursive: true });
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(path)).toBe(stays);
+  });
+});
+
+describe('a listed resource that was edited, when its skill is removed', () => {
+  it('is named once, as a kept stale file', async () => {
+    await createProject('none');
+    await writeSkill(LOCAL);
+    expect(await compile()).toBeUndefined();
+    await write(`${CLAUDE}/references/r.md`, 'Mine.\n');
+    await rm(LOCAL, { recursive: true });
+    await rm(UNIVERSAL, { recursive: true });
+
+    expect(await compile()).toBeUndefined();
+
+    expect(output()).toContain('Kept stale generated file');
+    expect(output()).not.toContain('does not list them');
+  });
+});

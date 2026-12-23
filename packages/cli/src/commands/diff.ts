@@ -23,6 +23,7 @@ import {
   findStaleManifestFiles,
   readGeneratedManifest,
   universalSkillsKeys,
+  createOwnershipCheck,
   withRecordedHashes,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
@@ -116,7 +117,10 @@ async function compareOutput(
   outputRoot: string,
   showFull: boolean,
   pager: Pager,
-  comparison: OutputComparison
+  {
+    isOwnedContent,
+    ...comparison
+  }: OutputComparison & { isOwnedContent: (content: string) => boolean }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
   const newContent = output.content;
@@ -133,7 +137,8 @@ async function compareOutput(
   const existingContent = await readFile(outputPath, 'utf-8');
   const plannedContent = getPlannedContent(output, existingContent).content;
 
-  if (isSameOutput(output, existingContent, plannedContent, comparison)) {
+  const isOwned = (): boolean => isOwnedContent(existingContent);
+  if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
     if (isExecutableBitDrift(output.mode, outputPath)) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
       pager.write('');
@@ -452,10 +457,17 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     // Compare outputs with existing files
     const skillResources = collectSkillResourcePaths(outputs.keys());
+    const isOwned = await createOwnershipCheck(
+      outputs,
+      outputRoot,
+      await readGeneratedManifest(outputRoot),
+      config.output?.manifest === true || config.output?.markers === 'none'
+    );
     for (const output of outputs.values()) {
       const hasChanges = await compareOutput(output, outputRoot, showFull, pager, {
         markers: config.output?.markers,
         resource: skillResources.has(output.path),
+        isOwnedContent: (content) => isOwned(output.path, content),
       });
       if (hasChanges) {
         hasDiff = true;
