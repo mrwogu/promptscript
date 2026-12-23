@@ -280,6 +280,15 @@ export function fixSyntaxVersion(
 }
 
 /**
+ * True when `after` reads its quotes with long fences and `before` does not, so
+ * the same quotes would mean something else. Masking only changes a source that
+ * is read with long fences.
+ */
+function startsReadingLongFences(before: string, after: string): boolean {
+  return maskLongFences(before) === before && maskLongFences(after) !== after;
+}
+
+/**
  * Recursively discover all .prs files in a directory.
  */
 export function discoverPrsFiles(
@@ -471,6 +480,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       ? requestedFiles.map((file) => resolve(file))
       : discoverPrsFiles('.promptscript');
   let fixedCount = 0;
+  let skippedCount = 0;
   const configPath = findConfigFile();
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
   const lockfile = loadValidationLockfile();
@@ -530,7 +540,13 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
       minRequired,
       parseResult.ast.meta.loc.offset
     );
-    if (fixed) {
+    if (fixed && startsReadingLongFences(content, fixed)) {
+      ConsoleOutput.warning(
+        `Skipped: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}" would change ` +
+          'how its quote fences are read. Run `prs fmt` on the file, then fix it again.'
+      );
+      skippedCount++;
+    } else if (fixed) {
       writeFileSync(filePath, fixed, 'utf-8');
       console.log(`Fixed: ${filePath} syntax "${declaredVersion}" \u2192 "${minRequired}"`);
       fixedCount++;
@@ -538,7 +554,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   }
 
   if (fixedCount === 0) {
-    console.log('No syntax version fixes needed.');
+    if (skippedCount === 0) console.log('No syntax version fixes needed.');
   } else {
     console.log(`\n${fixedCount} file(s) fixed.`);
   }
