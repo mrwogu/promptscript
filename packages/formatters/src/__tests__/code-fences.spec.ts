@@ -176,3 +176,26 @@ describe('a fence left open in a list item', () => {
     expect(output).toContain(String.raw`TRAILING \_\_name\_\_`);
   });
 });
+
+describe('a marker which is deeper than the fence', () => {
+  it.each([
+    ['four columns below a fence at the margin', ['```md', '    ```', '# x', '```']],
+    ['eight columns below a fence at four', ['    ```md', '        ```', '# x', '    ```']],
+    ['a pair inside a fence at four', ['    ```md', '        ```', '        ```', '    ```']],
+    ['in a fence of a list item', ['- ```md', '      ```', '  # x', '  ```']],
+  ])('does not close it %s', (_name, lines) => {
+    const track = createFenceTracker();
+
+    const kinds = lines.map((line) => track(line));
+
+    expect(kinds).toEqual(['open', 'code', 'code', 'close']);
+  });
+
+  it('closes a fence three columns deeper', () => {
+    const track = createFenceTracker();
+
+    const kinds = ['```', 'ls', '   ```'].map((line) => track(line));
+
+    expect(kinds).toEqual(['open', 'code', 'close']);
+  });
+});
