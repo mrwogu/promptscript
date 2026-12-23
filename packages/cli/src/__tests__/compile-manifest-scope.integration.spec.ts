@@ -14,12 +14,14 @@ import {
 
 const LOCAL = '.promptscript/skills/alpha';
 
-const configure = (targets: string[], output: string): Promise<void> =>
-  write(
+function configure(targets: string[], output: string): Promise<void> {
+  const list = targets.map((name) => `  - ${name}\n`).join('');
+  return write(
     'promptscript.yaml',
-    `id: t\nsyntax: '1.0.0'\ntargets:\n${targets.map((name) => `  - ${name}\n`).join('')}` +
-      `includePromptScriptSkill: false\noutput:\n  markers: none\n${output}`
+    `id: t\nsyntax: '1.0.0'\ntargets:\n${list}includePromptScriptSkill: false\n` +
+      `output:\n  markers: none\n${output}`
   );
+}
 
 const project = (path: string, id: string, blocks: string): Promise<void> =>
   write(path, `@meta { id: "${id}" syntax: "1.0.0" }\n${blocks}`);
@@ -73,7 +75,9 @@ describe('a removal in the diff report', () => {
       chunks.push(String(chunk));
       return true;
     });
-    vi.mocked(console.log).mockImplementation((...parts) => void chunks.push(parts.join(' ')));
+    vi.mocked(console.log).mockImplementation((...parts) => {
+      chunks.push(parts.join(' '));
+    });
 
     await diffCommand({ format: 'json', includeContent: true });
 
