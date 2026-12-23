@@ -651,7 +651,7 @@ describe('bundle target', () => {
         [
           '## Context',
           '',
-          'Intro\nindented line',
+          'Intro\n    indented line',
           '',
           '- matrix:',
           '    - a',
@@ -663,7 +663,7 @@ describe('bundle target', () => {
           '  - deep:',
           '    - leaf: v',
           '- note: first',
-          '  second',
+          '    second',
           '- items: not a list',
         ].join('\n')
       );
@@ -759,16 +759,18 @@ describe('bundle target', () => {
       );
     });
 
-    it('dedents continuation lines and ignores blank ones', () => {
+    it('keeps the indentation below the first line and ignores blank lines', () => {
       const ast = program({
         blocks: [
           createBlock('knowledge', textContent('Title\n    indented\n      deeper\n\n'), 3),
-          createBlock('identity', textContent('One\n\n'), 4),
+          createBlock('identity', textContent('  One\n\n    two\n'), 4),
         ],
         prompts: reply({ compose: ['knowledge', 'identity'] }),
       });
 
-      expect(system(bundleOf(ast))).toBe('One\n\n## Knowledge\n\nTitle\nindented\n  deeper');
+      expect(system(bundleOf(ast))).toBe(
+        'One\n\n  two\n\n## Knowledge\n\nTitle\n    indented\n      deeper'
+      );
     });
 
     it('fences an example with more backticks than its content holds', () => {

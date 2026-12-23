@@ -403,7 +403,7 @@ describe('ClaudeFormatter', () => {
       expect(result.content).toContain('TypeScript, React');
     });
 
-    it('should skip donts section when content is ObjectContent', () => {
+    it('should print the fields in the donts section when content is ObjectContent', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -423,7 +423,7 @@ describe('ClaudeFormatter', () => {
       };
 
       const result = formatter.format(ast);
-      expect(result.content).not.toContain("## Don'ts");
+      expect(result.content).toContain("## Don'ts\n\n- Key: value");
     });
 
     it('should extract donts items from ObjectContent with items array', () => {

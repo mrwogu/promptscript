@@ -65,20 +65,17 @@ export function singleLine(text: string): string {
     .join(' ');
 }
 
+/** Remove the common indentation of all lines, so the indentation below the first line is kept. */
 function dedent(text: string): string {
   const lines = text.split('\n');
-  if (lines.length <= 1) return text.trim();
   const indents = lines
-    .slice(1)
     .filter((line) => line.trim().length > 0)
     .map((line) => line.length - line.trimStart().length);
-  // Infinity when every continuation line is blank
+  // Infinity when every line is blank
   const margin = Math.min(...indents);
   if (margin === 0 || margin === Infinity) return text.trim();
-  return [
-    ...lines.slice(0, 1).map((line) => line.trim()),
-    ...lines.slice(1).map((line) => line.slice(margin)),
-  ]
+  return lines
+    .map((line) => line.slice(margin))
     .join('\n')
     .trim();
 }

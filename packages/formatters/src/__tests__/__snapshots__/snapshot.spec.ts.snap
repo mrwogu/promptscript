@@ -248,7 +248,7 @@ Git Commits:
 
 Config:
 - eslint: inherit from eslint.base.config.cjs
-- viteRoot: __dirname (not import.meta.dirname)
+- viteRoot: \\_\\_dirname (not import.meta.dirname)
 
 Commands:
 /review - Review code for quality, type safety, and best practices
