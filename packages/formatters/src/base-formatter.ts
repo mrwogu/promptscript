@@ -20,8 +20,9 @@ import { applyAgentTargeting } from './agent-targeting.js';
 import {
   createFenceTracker,
   indentOf,
+  indentWidth,
   isListLine,
-  stripFenceIndent,
+  removeCodeColumns,
   trimOutsideCodeFences,
   trimText,
 } from './code-fences.js';
@@ -942,12 +943,12 @@ export abstract class BaseFormatter implements Formatter {
         if (prevLine.trim() && !(isListLine(line) && isListLine(prevLine))) {
           result.push('');
         }
-        fenceIndent = indentOf(line);
+        fenceIndent = indentWidth(line);
       }
 
       // Markers lose their indent, code keeps its indent relative to the fence
       if (kind !== 'text') {
-        result.push(stripFenceIndent(trimmedEnd, fenceIndent));
+        result.push(removeCodeColumns(trimmedEnd, fenceIndent));
         continue;
       }
 
