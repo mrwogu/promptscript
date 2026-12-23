@@ -64,7 +64,7 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
   const referencePaths = async (): Promise<string[]> =>
     Object.keys((await lockfile()).references ?? {})
       .map((key) => key.split('\0')[1]!)
-      .sort();
+      .sort((left, right) => left.localeCompare(right));
 
   beforeAll(async () => {
     served = await mkdtemp(join(tmpdir(), 'prs-paths-served-'));
