@@ -80,7 +80,7 @@ describe('a {{name}} in an imported SKILL.md which a parent has a value for', ()
   async function review(files: Record<string, string>): Promise<Record<string, unknown>> {
     const result = await resolve(files);
     expect(result.errors).toEqual([]);
-    const skills = result.ast!.blocks.find((block) => block.name === 'skills')!;
+    const skills = result.canonicalAst!.blocks.find((block) => block.name === 'skills')!;
     return (skills.content as ObjectContent).properties['review'] as Record<string, unknown>;
   }
 

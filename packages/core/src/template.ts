@@ -334,12 +334,16 @@ function interpolateObject(
 
 /** Fill the known names in every string of a value. */
 function fillKnown(value: Value, ctx: TemplateContext): Value {
-  if (typeof value === 'string') return replaceVariables(value, ctx, true);
-  if (Array.isArray(value)) return value.map((item) => fillKnown(item, ctx));
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(
-    Object.entries(value as Record<string, Value>).map(([key, item]) => [key, fillKnown(item, ctx)])
-  );
+  let filled: Value = value;
+  if (typeof value === 'string') {
+    filled = replaceVariables(value, ctx, true);
+  } else if (Array.isArray(value)) {
+    filled = value.map((item) => fillKnown(item, ctx));
+  } else if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value as Record<string, Value>);
+    filled = Object.fromEntries(entries.map(([key, item]) => [key, fillKnown(item, ctx)]));
+  }
+  return filled;
 }
 
 /** The body of a skill, when it was read from a SKILL.md. */
