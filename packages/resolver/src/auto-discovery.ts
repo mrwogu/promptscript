@@ -2,7 +2,15 @@ import { readFile, readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
 import { dedentText, ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
-import { commandValueFromFile, parseMarkdownFrontmatter, parseSkillMd } from './skills.js';
+import {
+  commandValueFromFile,
+  parseMarkdownFrontmatter,
+  parseSkillMd,
+  placeImportedSkills,
+  placeMarkdownValues,
+  rememberMarkdownSource,
+  rememberSkillSource,
+} from './skills.js';
 import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
@@ -69,6 +77,7 @@ async function buildDiscoveredSkill(
     skillProps['content'] = makeTextContent(parsed.content, skillMdPath, raw);
   }
   addParsedSkillMetadata(skillProps, parsed);
+  rememberSkillSource(skillProps, parsed, skillMdPath);
   skillProps['__baseSource'] = skillMdPath;
 
   const collected = await collectSkillResources(skillMdPath, parsed, logger);
@@ -207,6 +216,7 @@ async function discoverAgents(dir: string, logger?: Logger): Promise<Record<stri
     if (file.parsed.body) {
       agentProps['content'] = makeTextContent(file.parsed.body, file.path, file.raw);
     }
+    rememberMarkdownSource(agentProps, file.parsed, file.path);
     properties[file.name] = agentProps;
   }
 
@@ -347,7 +357,9 @@ export async function discoverNativeContent(dir: string, logger?: Logger): Promi
     }
   }
   if (Object.keys(mergedSkills).length > 0) {
-    blocks.push(makeBlock('skills', makeObjectContent(mergedSkills, dir), dir));
+    blocks.push(
+      placeImportedSkills(makeBlock('skills', makeObjectContent(mergedSkills, dir), dir))
+    );
   }
 
   // Discover agents (root + agents/ wrapper)
@@ -355,7 +367,9 @@ export async function discoverNativeContent(dir: string, logger?: Logger): Promi
   const wrappedAgents = await discoverInWrappers(dir, AGENT_WRAPPER_DIRS, discoverAgents, logger);
   const mergedAgents = { ...wrappedAgents, ...rootAgents };
   if (Object.keys(mergedAgents).length > 0) {
-    blocks.push(makeBlock('agents', makeObjectContent(mergedAgents, dir), dir));
+    blocks.push(
+      placeMarkdownValues(makeBlock('agents', makeObjectContent(mergedAgents, dir), dir))
+    );
   }
 
   // Discover commands -> @shortcuts (root + commands/ wrapper)
@@ -368,7 +382,9 @@ export async function discoverNativeContent(dir: string, logger?: Logger): Promi
   );
   const mergedCommands = { ...wrappedCommands, ...rootCommands };
   if (Object.keys(mergedCommands).length > 0) {
-    blocks.push(makeBlock('shortcuts', makeObjectContent(mergedCommands, dir), dir));
+    blocks.push(
+      placeMarkdownValues(makeBlock('shortcuts', makeObjectContent(mergedCommands, dir), dir))
+    );
   }
 
   // Discover context

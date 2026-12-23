@@ -110,6 +110,7 @@ describe('init migration flow', () => {
       files: new Map([['project.prs', '@meta { id: "test" }']]),
       perFileReports: [{ file: '/mock/project/CLAUDE.md', sectionCount: 3, confidence: 0.85 }],
       deduplicatedCount: 0,
+      scopedRules: [],
       overallConfidence: 0.85,
       warnings: [],
     });
@@ -273,6 +274,7 @@ describe('init migration flow', () => {
         files: new Map([['project.prs', '@meta { id: "test" }']]),
         perFileReports: [],
         deduplicatedCount: 0,
+        scopedRules: [],
         overallConfidence: 0,
         warnings: ['Could not import CLAUDE.md: unreadable'],
       });
@@ -296,6 +298,7 @@ describe('init migration flow', () => {
           { file: '/mock/project/AGENTS.md', sectionCount: rulesSections, confidence: 0.85 },
         ],
         deduplicatedCount: 0,
+        scopedRules: [],
         overallConfidence: 0.85,
         warnings: [],
       });
@@ -330,6 +333,24 @@ describe('init migration flow', () => {
       );
     });
 
+    it('should report a file that has no text', async () => {
+      setupPointerCandidates();
+      pointerResult(2);
+      const result = await mockImportMultipleFiles();
+      result.perFileReports[0] = {
+        file: '/mock/project/CLAUDE.md',
+        sectionCount: 0,
+        confidence: 1,
+        empty: true,
+      };
+      mockImportMultipleFiles.mockResolvedValue(result);
+
+      await initCommand({ yes: true, autoImport: true }, mockServices);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(consoleErrorSpy.mock.calls.join('\n')).toContain('CLAUDE.md -> no text, skipped');
+    });
+
     it('should reject an import where no file has sections', async () => {
       setupPointerCandidates();
       pointerResult(0);
@@ -349,6 +370,7 @@ describe('init migration flow', () => {
         ]),
         perFileReports: [{ file: '/mock/project/CLAUDE.md', sectionCount: 3, confidence: 0.85 }],
         deduplicatedCount: 0,
+        scopedRules: [],
         overallConfidence: 0.85,
         warnings: [],
       });
@@ -449,6 +471,7 @@ describe('init migration flow', () => {
         files: new Map([['project.prs', '@meta { id: "test" }']]),
         perFileReports: [{ file: '/mock/project/CLAUDE.md', sectionCount: 3, confidence: 0.85 }],
         deduplicatedCount: 5,
+        scopedRules: [],
         overallConfidence: 0.85,
         warnings: [],
       });
@@ -535,6 +558,7 @@ describe('init migration flow', () => {
         files: new Map([['project.prs', '@meta { id: "test" }']]),
         perFileReports: [{ file: 'CLAUDE.md', sectionCount: 2, confidence: 0.9 }],
         deduplicatedCount: 0,
+        scopedRules: [],
         overallConfidence: 0.9,
         warnings: [],
       });
