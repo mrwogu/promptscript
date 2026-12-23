@@ -2,6 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { compileCommand } from '../commands/compile.js';
+import { diffCommand } from '../commands/diff.js';
+import { hooksCommand } from '../commands/hooks.js';
+import { LogLevel, setContext } from '../output/console.js';
+import { planLegacyFactoryHooksMigration } from '../utils/legacy-factory-hooks.js';
 import { registryValidateCommand } from '../commands/registry/validate.js';
 import { loadPrettierConfig } from '../prettier/loader.js';
 import { createDefaultServices } from '../services.js';
@@ -56,6 +61,7 @@ describe('YAML errors of the registry manifest and of .prettierrc', () => {
     vi.unstubAllGlobals();
     process.chdir(originalCwd);
     process.exitCode = undefined;
+    setContext({ logLevel: LogLevel.Normal });
     await rm(project, { recursive: true, force: true });
   });
 
@@ -108,6 +114,64 @@ describe('YAML errors of the registry manifest and of .prettierrc', () => {
       await loadPrettierConfig(join(project, file));
 
       expect(printed.join('\n')).not.toContain(SECRET);
+    });
+  });
+
+  describe('a .prettierrc that Prettier cannot read', () => {
+    beforeEach(async () => {
+      await writeFile(
+        'promptscript.yaml',
+        "id: t\nsyntax: '1.0.0'\nincludePromptScriptSkill: false\ntargets:\n  - claude\n"
+      );
+      await writeFile('.promptscript/project.prs', '@meta { id: "p" syntax: "1.0.0" }\n');
+      await writeFile('.prettierrc', `token: "${SECRET}\n`);
+    });
+
+    it.each([
+      ['diff --format json', () => diffCommand({ format: 'json' })],
+      ['diff --format json --verbose', () => diffCommand({ format: 'json' })],
+      ['diff --verbose', () => diffCommand({})],
+      ['compile --verbose', () => compileCommand({})],
+    ])('keeps its text out of prs %s', async (name, command) => {
+      if (name.includes('--verbose')) setContext({ logLevel: LogLevel.Debug });
+      vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => (capture(chunk), true));
+      vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => (capture(chunk), true));
+
+      await command();
+
+      const output = printed.join('\n');
+      if (name !== 'diff --format json') {
+        expect(output).toContain('Check the syntax of the Prettier config file');
+      }
+      expect(output).not.toContain(SECRET);
+    });
+  });
+
+  describe('a settings file that is not JSON', () => {
+    const BAD_JSON = `{"env": {"TOKEN": ${SECRET}}`;
+
+    it.each([
+      ['install', '.claude/settings.json'],
+      ['uninstall', '.claude/settings.json'],
+    ])('keeps its text out of prs hooks %s', async (action, file) => {
+      await mkdir('.claude');
+      await writeFile(file, BAD_JSON);
+
+      await hooksCommand(action, 'claude');
+
+      expect(process.exitCode).toBe(1);
+      expect(printed.join('\n')).toContain('settings.json: it is not valid JSON');
+      expect(printed.join('\n')).not.toContain(SECRET);
+    });
+
+    it('keeps its text out of the error of the Factory hooks migration', async () => {
+      await mkdir('.factory');
+      await writeFile('.factory/settings.json', BAD_JSON);
+
+      const message = await messagesOf(planLegacyFactoryHooksMigration(project));
+
+      expect(message).toContain('it is not valid JSON');
+      expect(message).not.toContain(SECRET);
     });
   });
 });
