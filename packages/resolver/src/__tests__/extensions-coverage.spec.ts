@@ -628,6 +628,26 @@ describe('applyExtends additional coverage', () => {
       expect(content.properties['newProp']).toBe('newVal');
     });
 
+    it.each(['identity', 'config.mixed'])(
+      'should keep the text when the extension of %s has none',
+      (path) => {
+        const original = createMixedContent(createTextContent('original'), {});
+        const ast = createProgram({
+          blocks: [
+            path === 'identity'
+              ? createBlock('identity', original)
+              : createBlock('config', createObjectContent({ mixed: original as unknown as Value })),
+          ],
+          extends: [createExtendBlock(path, createMixedContent(undefined, { added: 'yes' }))],
+        });
+
+        const result = applyExtends(ast);
+
+        expect(JSON.stringify(result)).toContain('"value":"original"');
+        expect(JSON.stringify(result)).toContain('"added":"yes"');
+      }
+    );
+
     it('should handle uniqueConcat with objects', () => {
       const ast = createProgram({
         blocks: [
