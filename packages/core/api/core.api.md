@@ -4522,6 +4522,7 @@ export const SYNTAX_FEATURES: {
     readonly EXPLICIT_OVERRIDE: "explicit-override";
     readonly ENV_VAR_VALUE: "env-var-value";
     readonly PROMPT_DEFINITIONS: "prompt-definitions";
+    readonly LONG_TEXT_FENCE: "long-text-fence";
 };
 
 // @public
