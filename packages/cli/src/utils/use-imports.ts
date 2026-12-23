@@ -20,6 +20,11 @@ export interface SourceImports {
   valid: boolean;
   uses: UseImport[];
   inherit?: ImportSpan;
+  /**
+   * Offset after the leading `@meta`, `@inherit` and `@use` declarations, 0
+   * without any. Missing when the source does not parse.
+   */
+  header?: number;
 }
 
 const PATH_TOKENS = new Set(['PathReference', 'RelativePath', 'UrlPath', 'SshPath']);
@@ -65,6 +70,31 @@ function readImport(
   return { path: path.image, end: token.endOffset! + 1 };
 }
 
+/** Index of the `}` of the `@meta` block that starts the tokens, or -1. */
+function metaEnd(tokens: readonly Token[]): number {
+  if (tokens[0]?.image !== '@' || tokens[1]?.image !== 'meta') return -1;
+  let depth = 0;
+  return tokens.findIndex(({ image }) => {
+    if (image === '{') depth++;
+    return image === '}' && --depth === 0;
+  });
+}
+
+/** Offset after the declarations that come before the first block. */
+function headerEnd(tokens: readonly Token[], imports: readonly ImportSpan[]): number {
+  const ends = new Map(imports.map((span) => [span.start, span.end]));
+  const meta = tokens[metaEnd(tokens)];
+  let end = meta ? meta.endOffset! + 1 : 0;
+  for (const token of tokens) {
+    if (token.startOffset >= end) {
+      const next = ends.get(token.startOffset);
+      if (next === undefined) break;
+      end = next;
+    }
+  }
+  return end;
+}
+
 /**
  * False when the quotes that close a text block are likely the ones that open
  * the next text, because its own closing quotes are missing.
@@ -76,7 +106,7 @@ function pairsUp(image: string): boolean {
   const quotes = longFence ? fence.length : 3;
   const body = image.slice(quotes, -quotes).trimEnd();
   // A block that closes or opens inside the text means that it ran on.
-  if (/^(?:\}|@\w[^\n]*\{)/m.test(body)) return false;
+  if (/^(?:\}|[ \t]*@\w[^\n]*\{)/m.test(body)) return false;
   const lastLine = body.slice(body.lastIndexOf('\n') + 1);
   const code = lastLine.split('#')[0]!.trimEnd();
   return !code.endsWith('{') && !code.endsWith(':');
@@ -148,5 +178,6 @@ export function readImports(source: string, filename: string): SourceImports {
     topLevel,
   }));
   const inherit = ast.inherit && span(ast.inherit.path.raw, ast.inherit.loc.offset!);
-  return { valid: true, uses, ...(inherit ? { inherit } : {}) };
+  const header = headerEnd(tokens, inherit ? [...uses, inherit] : uses);
+  return { valid: true, uses, header, ...(inherit ? { inherit } : {}) };
 }

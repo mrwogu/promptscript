@@ -1795,15 +1795,26 @@ describe('skillsRemoveCommand', () => {
     expect(mockWriteFile.mock.calls[0]?.[1]).toBe('@use ./keep\n@use ./last\n');
   });
 
-  it('should keep an import that shares the line with the removed one', async () => {
+  it.each([
+    [
+      'keep the byte order mark when it removes the first line',
+      '\uFEFF@use github.com/org/repo/skills/foo\n@use ./keep\n',
+      '\uFEFF@use ./keep\n',
+    ],
+    [
+      'keep an import that shares the line with the removed one',
+      '@use github.com/org/repo/skills/foo @use ./keep\n',
+      ' @use ./keep\n',
+    ],
+  ])('should %s', async (_name, content, expected) => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({ targets: [], input: { entry: 'project.prs' } });
     mockExistsSync.mockImplementation((p: string) => p.includes('project.prs'));
-    mockReadFile.mockResolvedValue('@use github.com/org/repo/skills/foo @use ./keep\n');
+    mockReadFile.mockResolvedValue(content);
 
     await skillsRemoveCommand('foo', {});
 
-    expect(mockWriteFile.mock.calls[0]?.[1]).toBe(' @use ./keep\n');
+    expect(mockWriteFile.mock.calls[0]?.[1]).toBe(expected);
   });
 
   it('should ignore use-like text inside triple-quoted content', async () => {
@@ -4563,6 +4574,59 @@ describe('skillsAddCommand local sources', () => {
     await skillsAddCommand('./vendor/my-skill', {});
 
     expect(findPrsWrite('project.prs')).toBe(`@use ./u0\r\n${NEW}\r\n@skills {\r\n${block}`);
+  });
+
+  it.each([
+    ['blocks only', '@identity {\n}\n', `${NEW}\n@identity {\n}\n`],
+    ['an import', '@use ./u0\n', `@use ./u0\n${NEW}\n`],
+  ])('keeps a byte order mark first in a file with %s', async (_name, content, expected) => {
+    await expect(addTo(`\uFEFF${content}`)).resolves.toBe(`\uFEFF${expected}`);
+  });
+
+  async function addTo(content: string): Promise<string | undefined> {
+    const skillDir = resolve('vendor/my-skill');
+    arrangeLocalSkillSource(skillDir, resolve('.promptscript/project.prs'), content);
+    await skillsAddCommand('./vendor/my-skill', {});
+    return findPrsWrite('project.prs');
+  }
+
+  const META = '@meta { id: "a" syntax: "1.6.0" }';
+
+  it('adds no import inside a block after a string that ends with a backslash', async () => {
+    const block = '@identity {\n  a: "\\\\"\n  b: "}"\n}\n';
+
+    await expect(addTo(`${META} ${block}`)).resolves.toBe(`${META}\n${NEW}\n${block}`);
+  });
+
+  it.each(['@meta\t{', '@meta\n{'])('adds after a meta block that starts with %j', async (open) => {
+    const meta = `${open} id: "a" syntax: "1.6.0" }`;
+
+    await expect(addTo(`${meta}\n`)).resolves.toBe(`${meta}\n${NEW}\n`);
+  });
+
+  it('skips a string that ends with a backslash in a file that does not parse', async () => {
+    const meta = '@meta\t{\n  a: "\\\\"\n}';
+
+    await expect(addTo(`${meta}\n@identity {\n`)).resolves.toBe(`${meta}\n${NEW}\n@identity {\n`);
+  });
+
+  it('leaves a later import of a broken file where it is', async () => {
+    const rest = '@identity {\n@use ./late\n';
+
+    await expect(addTo(`@use ./u0\n${rest}`)).resolves.toBe(`@use ./u0\n${NEW}\n${rest}`);
+  });
+
+  it.each([
+    [
+      'before a block',
+      `@use ./u0\r\n@identity {\r\n}\r\n`,
+      `@use ./u0\r\n${NEW}\r\n@identity {\r\n}\r\n`,
+    ],
+    ['at the start', '@identity {\r\n}\r\n', `${NEW}\r\n@identity {\r\n}\r\n`],
+    ['at the end', '@use ./a\r\n@use ./u0', `@use ./a\r\n@use ./u0\r\n${NEW}`],
+    ['in a broken file', '@use ./u0\r\n@identity {\r\n', `@use ./u0\r\n${NEW}\r\n@identity {\r\n`],
+  ])('keeps CRLF line ends when it adds %s', async (_name, content, expected) => {
+    await expect(addTo(content)).resolves.toBe(expected);
   });
 
   it('uses a ../ path when the entry lives in .promptscript/', async () => {
