@@ -1318,8 +1318,8 @@ equals the output is listed in the manifest only when `prs compile` wrote it, or
 when it was listed before. There is one exception, with markers: when the
 manifest has no record of the skill, a marked `SKILL.md` that was there already
 also lists the files beside it. A file that is not listed stays when you remove
-the skill, without a warning, so delete it by hand. A build with its own output
-directory has its own manifest and copies.
+the skill. `prs compile` names its directory in a warning, so you can delete it.
+A build with its own output directory has its own manifest and copies.
 
 A manifest of an earlier release records no origin, so PromptScript keeps those
 files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
