@@ -149,27 +149,32 @@ export function useLocalFiles(
 
   useEffect(() => {
     onFileEvent(async (event: FileWatchEvent) => {
-      if (recentSavesRef.current.has(event.path)) {
+      // Only `.prs` files are sources, as on load. The server reports the project config too.
+      if (!event.path.endsWith('.prs') || recentSavesRef.current.has(event.path)) {
         return;
       }
 
       const provider = providerRef.current;
       if (!provider) return;
 
-      switch (event.type) {
-        case 'file:changed': {
-          const content = await provider.readFile(event.path);
-          updateFile(event.path, content);
-          break;
+      try {
+        switch (event.type) {
+          case 'file:changed': {
+            const content = await provider.readFile(event.path);
+            updateFile(event.path, content);
+            break;
+          }
+          case 'file:created': {
+            const content = await provider.readFile(event.path);
+            addFile(event.path, content);
+            break;
+          }
+          case 'file:deleted':
+            deleteFile(event.path);
+            break;
         }
-        case 'file:created': {
-          const content = await provider.readFile(event.path);
-          addFile(event.path, content);
-          break;
-        }
-        case 'file:deleted':
-          deleteFile(event.path);
-          break;
+      } catch (err) {
+        console.error('Failed to load files from server:', err);
       }
     });
   }, [onFileEvent, updateFile, addFile, deleteFile]);
