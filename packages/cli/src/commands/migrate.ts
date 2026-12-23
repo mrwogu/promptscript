@@ -1,4 +1,4 @@
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import {
   compareVersions,
   getLatestSyntaxVersion,
@@ -469,58 +469,37 @@ async function migratedEntry(
 }
 
 /**
- * One file of syntax 1.7.0 makes the whole program use declaration order, which
- * came in 1.5.0. Stop when an entry, or a file it uses, is older than that.
+ * An entry of syntax 1.7.0 uses declaration order, which came in 1.5.0. Stop when
+ * an entry is older than that.
  */
 async function assertRaiseKeepsMeaning(entryPaths: string[], services: CliServices): Promise<void> {
   const ordered = getMinimumVersionForFeature(SYNTAX_FEATURES.ORDERED_OPERATIONS)!;
-  const entries = new Set(entryPaths);
-  const files = new Set(entryPaths);
-  // The set grows while it is read, so this follows the imports of imports
-  for (const path of files) {
+  for (const path of entryPaths) {
     if (!services.fs.existsSync(path)) continue;
-    const content = await services.fs.readFile(path, 'utf-8');
-    const reason = tooOld(readDeclaredSyntax(content, path), ordered, entries.has(path));
+    const declared = readDeclaredSyntax(await services.fs.readFile(path, 'utf-8'), path);
+    const reason = tooOld(declared, ordered);
     if (reason) {
       const needed = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
-      throw new Error(
-        `Nothing was written. The migrated text needs syntax ${needed}, and ${path} ${reason}. ` +
-          `From syntax ${ordered} a program is read in another way, so raising the version can ` +
+      const advice = declared
+        ? `From syntax ${ordered} a program is read in another way, so raising the version can ` +
           `change the output. Raise the version in ${path}, check the compiled output ` +
           '(prs compile --dry-run), then run prs migrate again.'
+        : `Fix the errors in ${path}, then run prs migrate again.`;
+      throw new Error(
+        `Nothing was written. The migrated text needs syntax ${needed}, and ${path} ${reason}. ` +
+          advice
       );
     }
-    for (const file of usedFiles(content, path)) files.add(file);
   }
 }
 
-/** Why a file cannot take part in a program of a newer syntax, if it cannot. */
-function tooOld(
-  declared: DeclaredSyntax | undefined,
-  ordered: string,
-  isEntry: boolean
-): string | undefined {
-  const syntax = declared?.syntax;
-  if (syntax !== undefined) {
-    const older = isValidVersion(syntax) && compareVersions(syntax, ordered) < 0;
-    return older ? `declares syntax "${syntax}"` : undefined;
-  }
-  // A used file without a version takes the one of its entry
-  if (!isEntry) return undefined;
-  return declared ? 'declares no syntax version' : 'does not parse';
-}
-
-/** The files that the relative imports of a source name, without the migrated ones. */
-function usedFiles(content: string, from: string): string[] {
-  const { uses, inherit } = readImports(content, from);
-  return (
-    [...uses, ...(inherit ? [inherit] : [])]
-      .filter((used) => used.path.startsWith('.'))
-      .map((used) => join(dirname(from), used.path))
-      .map((path) => (path.endsWith('.prs') ? path : `${path}.prs`))
-      // The migrated files are written again
-      .filter((path) => !path.startsWith('.promptscript/migrated/'))
-  );
+/** Why an entry cannot take a newer syntax, if it cannot. */
+function tooOld(declared: DeclaredSyntax | undefined, ordered: string): string | undefined {
+  if (!declared) return 'does not parse';
+  const { syntax } = declared;
+  if (syntax === undefined) return 'declares no syntax version';
+  const older = isValidVersion(syntax) && compareVersions(syntax, ordered) < 0;
+  return older ? `declares syntax "${syntax}"` : undefined;
 }
 
 function longFenceSyntax(declared: string | undefined): string {

@@ -164,23 +164,19 @@ describe('fresh import', () => {
   });
 
   it.each([
-    ['an entry below 1.5.0', '@meta { id: "t" syntax: "1.4.0" }\n', 'project.prs'],
-    ['an entry without a syntax version', '@meta { id: "t" }\n', 'project.prs'],
-    ['an entry that does not parse', '@meta { id: "t"\n', 'project.prs'],
-    ['a used file below 1.5.0', '@meta { id: "t" syntax: "1.6.0" }\n@use ./old\n', 'old.prs'],
-  ])('migrate writes nothing for %s', async (_name, entry, named) => {
+    ['an entry below 1.5.0', '@meta { id: "t" syntax: "1.4.0" }\n', 'Raise the version in'],
+    ['an entry without a syntax version', '@meta { id: "t" }\n', 'Raise the version in'],
+    ['an entry that does not parse', '@meta { id: "t"\n', 'Fix the errors in'],
+  ])('migrate writes nothing for %s', async (_name, entry, advice) => {
     await setUpMigration(entry);
-    const old = '@meta { id: "old" syntax: "1.4.0" }\n';
-    await writeFile('.promptscript/old.prs', old);
 
     await migrateCommand({ static: true });
 
     expect(process.exitCode).toBe(1);
-    expect(output()).toContain(`.promptscript/${named}`);
+    expect(output()).toContain(`${advice} .promptscript/project.prs`);
     expect(output()).toContain('Nothing was written');
     expect(existsSync('.promptscript/migrated')).toBe(false);
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toBe(entry);
-    expect(await readFile('.promptscript/old.prs', 'utf-8')).toBe(old);
   });
 
   it('migrate raises the version of @meta, not of a comment', async () => {

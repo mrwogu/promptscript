@@ -167,7 +167,12 @@ function keepHeadings(lines: string[]): string[] {
     const block = /^@(\w+) \{$/.exec(line)?.[1] ?? '';
     const first = lines.slice(index + 2).find((text) => text.trim() !== '');
     return TITLED_BLOCKS.has(block) && /^##[ \t]/.test(first?.trimStart() ?? '')
-      ? [line, '  # Keeps the first heading in the text', '  """', '  """']
+      ? [
+          line,
+          '  # Empty on purpose: without it, the heading below becomes the section title',
+          '  """',
+          '  """',
+        ]
       : [line];
   });
 }

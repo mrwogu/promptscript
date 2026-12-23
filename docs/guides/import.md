@@ -112,8 +112,8 @@ a [longer fence](../reference/language.md#text-that-holds-triple-quotes), so it 
 file and `project.prs` then declare syntax `1.7.0`. A heading that starts the text of such a block
 stays in the text, so the compiled output is the same as without the quotes.
 
-`prs migrate` updates the version of an existing entry from `1.5.0` on. When the entry, or a file it
-uses, declares an older version, or the entry declares none, it writes nothing and stops: raising
+`prs migrate` updates the version of an existing entry from `1.5.0` on. When the entry declares an
+older version or none, or does not parse, it writes nothing and stops: raising
 the version can change the compiled output. Raise it yourself, check the output with
 `prs compile --dry-run` and run `prs migrate` again. It only prints a warning when the entry holds
 four quotes in a row, because they could then be read another way. `prs import` leaves the entry as
