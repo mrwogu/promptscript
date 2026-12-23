@@ -58,15 +58,16 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
   return sections;
 }
 
+/** Keeps the indent of the first line, or an indented list would become nested. */
+export function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t\r]*\n)+/, '').trimEnd();
+}
+
 function buildSection(heading: string, level: number, rawLines: string[]): MarkdownSection {
   return {
     heading,
     level,
-    // Keep the indent of the first line, or an indented list would become nested.
-    content: rawLines
-      .join('\n')
-      .replace(/^(?:[ \t\r]*\n)+/, '')
-      .trimEnd(),
+    content: trimBlankLines(rawLines.join('\n')),
     rawLines,
   };
 }

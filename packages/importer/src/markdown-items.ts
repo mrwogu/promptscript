@@ -36,8 +36,14 @@ interface OpenItem {
   fenceColumn: number;
 }
 
+/** A list item, or a paragraph that stands between lists. */
+export interface MarkdownItem {
+  text: string;
+  isBullet: boolean;
+}
+
 interface SplitState {
-  items: (string | null)[];
+  items: (MarkdownItem | null)[];
   current: OpenItem | null;
   blanks: number;
 }
@@ -105,7 +111,8 @@ function flush(state: SplitState): void {
   if (start < 0) return;
   const [first, ...rest] = item.lines.slice(start);
   const padded = rest.map((line) => (line === '' ? '' : item.pad + line));
-  state.items.push([first, ...padded].join('\n').trimEnd());
+  const text = [first, ...padded].join('\n').trimEnd();
+  state.items.push({ text, isBullet: item.bullet !== null });
 }
 
 /** Two trailing spaces are a hard line break, so they stay on the line. */
@@ -238,10 +245,15 @@ function addLine(state: SplitState, line: SourceLine): void {
 /**
  * Split Markdown into list items. Bullets and prose paragraphs start items. Everything nested stays in its item. A thematic break is returned as null.
  */
-export function splitMarkdownItems(content: string): (string | null)[] {
+export function splitTypedItems(content: string): (MarkdownItem | null)[] {
   const lines = readLines(content);
   const state: SplitState = { items: [], current: null, blanks: 0 };
   for (const line of lines) addLine(state, line);
   flush(state);
   return state.items;
+}
+
+/** Like `splitTypedItems`, but only the texts. */
+export function splitMarkdownItems(content: string): (string | null)[] {
+  return splitTypedItems(content).map((item) => item?.text ?? null);
 }

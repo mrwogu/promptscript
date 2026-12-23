@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
-import { parseMarkdownSections } from './markdown.js';
+import { parseMarkdownSections, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
@@ -195,7 +195,7 @@ function instructionSection(
   const { data, body } = frontmatter;
   const entryName = deriveEntryName(filename);
   const description = textOf(data?.['description']) || extractDescription(body, entryName);
-  const content = body.trim();
+  const content = trimBlankLines(body);
   const warnings = instructionWarnings(frontmatter, applyTo);
 
   return {

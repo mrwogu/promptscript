@@ -2,6 +2,7 @@ import { ConfidenceLevel, sectionText, type ScoredSection } from './confidence.j
 import { splitMarkdownItems } from './markdown-items.js';
 import type { MergedBlock } from './merger.js';
 import { oneLine } from './one-line.js';
+import { trimBlankLines } from './parsers/markdown.js';
 
 export interface EmitOptions {
   projectName: string;
@@ -37,7 +38,7 @@ function appendTextBlockLines(lines: string[], content: string, indent = '  '): 
 /** A guard body is a property, so a string can hold what a text block cannot. */
 function guardContentLines(content: string): string[] {
   if (content.includes('"""')) {
-    return [`    content: ${quoteStringLiteral(content.trim())}`];
+    return [`    content: ${quoteStringLiteral(trimBlankLines(content))}`];
   }
   const lines: string[] = [];
   appendTextBlockLines(lines, content, '    ');
