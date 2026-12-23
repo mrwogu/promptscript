@@ -120,12 +120,31 @@ describe('agent tool lists, from the text to the agent file', { timeout: 60_000 
     }
   });
 
+  const quoted = ["Bash(echo ':)', x)", 'Bash(grep ")" , a:*, b)', "Bash(x ')', 'y, z')"];
+
+  it.each(quoted)('reads %s behind a marker, and not joined with another tool', (item) => {
+    for (const source of [item, `- ${item}`, `  - - ${item}`]) {
+      expect(toolListItem(source), source).toBe(item);
+      expect(toolListItem(toolListItem(source)!), source).toBe(item);
+      expect(isAccepted(program([source])), source).toBe(true);
+      for (const { formatter, expected } of targets) {
+        expect(written(formatter(), program([source])), source).toEqual(expected([item]));
+      }
+    }
+    for (const joined of [`Read, ${item}`, `${item}, Read`, `${item}, Bash(b)`]) {
+      expect(toolListItem(joined), joined).toBeUndefined();
+      expect(isAccepted(program([joined])), joined).toBe(false);
+    }
+  });
+
   it('agrees with itself on generated text', () => {
     const pick = random(7);
     const parts = ['a', 'B', ' ', '(', ')', ',', '-', '- ', '\n', '\r\n', "'", '"', ':', '#'];
     for (let run = 0; run < 1500; run++) {
       const text = Array.from({ length: pick([1, 2, 4, 8, 12]) }, () => pick(parts)).join('');
       const names = splitToolList(text);
+      const item = toolListItem(text);
+      if (item !== undefined) expect(toolListItem(item), JSON.stringify(text)).toBe(item);
       for (const name of names) expect(splitToolList(name), JSON.stringify(text)).toEqual([name]);
       // Repeated names are dropped by some targets and kept by others.
       if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) continue;

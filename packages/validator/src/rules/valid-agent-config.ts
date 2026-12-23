@@ -201,7 +201,7 @@ export const validAgentConfig: ValidationRule = {
           });
         } else if (
           nicknameCandidates.length === 0 ||
-          nicknameCandidates.some((item) => textField(item) === '')
+          nicknameCandidates.some((item) => textField(item)?.trim() === '')
         ) {
           ctx.report({
             message: `Agent "${agentName}": nicknameCandidates must not be empty`,

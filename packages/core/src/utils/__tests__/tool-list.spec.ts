@@ -71,15 +71,25 @@ describe('toolListItem', () => {
     ['Bash(a:*,\n b:*)', 'Bash(a:*, b:*)'],
     ["Bash(echo ':)', x)", "Bash(echo ':)', x)"],
     [" Bash(echo ':)', x)\n", "Bash(echo ':)', x)"],
-    ['a), b', 'a), b'],
+    ["Bash(echo ':)', x, y)", "Bash(echo ':)', x, y)"],
+    ["- Bash(echo ':)', x)", "Bash(echo ':)', x)"],
+    [" - - Bash(echo ':)', x)", "Bash(echo ':)', x)"],
+    ["-, Bash(echo ':)', x)", "Bash(echo ':)', x)"],
   ])('reads %j as one tool', (item, name) => {
     expect(toolListItem(item)).toBe(name);
   });
 
-  it.each(['Read, Write', 'Bash(a:*), Bash(b:*)', 'Bash((a), b), Read', "Bash(':)',\nx)", ',', ''])(
-    'reads no single tool in %j',
-    (item) => {
-      expect(toolListItem(item)).toBeUndefined();
-    }
-  );
+  it.each([
+    'Read, Write',
+    'Bash(a:*), Bash(b:*)',
+    'Bash((a), b), Read',
+    "Read, Bash(echo ':)', x)",
+    "Bash(echo ':)', x), Bash(b)",
+    'a), b',
+    "Bash(':)',\nx)",
+    ',',
+    '',
+  ])('reads no single tool in %j', (item) => {
+    expect(toolListItem(item)).toBeUndefined();
+  });
 });

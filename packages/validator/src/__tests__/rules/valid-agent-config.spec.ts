@@ -394,6 +394,7 @@ describe('PS033: small values', () => {
       'targets.factory.reasoningEffort must be a string',
     ],
     ['an empty nickname', { nicknameCandidates: [''] }, 'nicknameCandidates must not be empty'],
+    ['a blank nickname', { nicknameCandidates: [' \t'] }, 'nicknameCandidates must not be empty'],
     [
       'two tools in one item',
       { tools: ['Read\nWrite'] },

@@ -68,18 +68,22 @@ function closedParentheses(text: string): ReadonlySet<number> {
   return closed;
 }
 
+/** The `- ` markers and commas in front of an item, as `splitToolList` reads them. */
+const LEADING_MARKERS = /^(?:(?:-(?=[\s,])|,)\s*)+/;
+
 /**
  * The tool that one item of a list names, undefined when it names none or
- * several. A one line item whose split leaves a part that is no name by itself,
- * such as `Bash(echo ':)', x)`, is one tool as written.
+ * several. A one line item whose first and last part are no names by themselves,
+ * such as `Bash(echo ':)', x)`, is one tool as written, without its markers.
  *
  * @internal
  */
 export function toolListItem(item: string): string | undefined {
   const names = splitToolList(item);
   if (names.length <= 1) return names[0];
-  const written = item.trim();
-  return /[\r\n]/.test(written) || names.every(isCompleteName) ? undefined : written;
+  const written = item.trim().replace(LEADING_MARKERS, '');
+  const isOne = !isCompleteName(names[0]!) && !isCompleteName(names.at(-1)!);
+  return isOne && !/[\r\n]/.test(written) ? written : undefined;
 }
 
 /** A name, with nothing after the parenthesis that closes the first one. */
