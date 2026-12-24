@@ -192,6 +192,13 @@ describe('BrowserResolver: @extend into a text', () => {
     ]);
   });
 
+  it('should add list items to an object next to a text', async () => {
+    const { custom } = await resolve(
+      '@extend skills.s.custom { o: { k: "1" } }\n@extend skills.s.custom.o { - "new" }'
+    );
+    expect(parts(custom)).toEqual(['T', { a: '1', b: '2', o: { k: '1', items: ['new'] } }]);
+  });
+
   it('should merge below a skill the same by path and by name', async () => {
     const pairs = [
       ['skills.s.note { a: "b" }', 'skills.s { note: { a: "b" } }'],

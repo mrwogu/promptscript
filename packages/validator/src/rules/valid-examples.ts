@@ -1,5 +1,6 @@
 import type { ValidationRule, RuleContext } from '../types.js';
 import {
+  isNodeOfType,
   isParserNode,
   isTextContent,
   type Block,
@@ -45,8 +46,14 @@ export const validExamples: ValidationRule = {
       if (examples === undefined) continue;
 
       const path = [skillName, 'examples'];
-      if (isRecord(examples)) {
-        validateExamplesObject(examples, skillsBlock, path, ctx.report);
+      const fields = fieldsBesideText(
+        examples,
+        `Skill "${skillName}" has a text beside its fields in "examples"`,
+        locationOf(skillsBlock, path),
+        ctx.report
+      );
+      if (isRecord(fields)) {
+        validateExamplesObject(fields, skillsBlock, path, ctx.report);
         continue;
       }
       ctx.report({
@@ -63,6 +70,30 @@ function isRecord(value: Value | undefined): value is Record<string, Value> {
   return (
     typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
   );
+}
+
+/**
+ * The fields of a value which also has a free text, which is reported as not
+ * printed. Any other value is returned as it is.
+ */
+function fieldsBesideText(
+  value: Value,
+  problem: string,
+  location: SourceLocation,
+  report: RuleContext['report']
+): Value {
+  let fields: Value = value;
+  if (isNodeOfType(value, 'MixedContent')) {
+    fields = value.properties;
+    if (value.text) {
+      report({
+        message: `${problem}, and the text is not printed.`,
+        location,
+        suggestion: 'Remove the text, or write it in a field which is printed.',
+      });
+    }
+  }
+  return fields;
 }
 
 /** Name of the kind of a value, for messages. */
@@ -154,7 +185,13 @@ function validateExamplesObject(
         ? `Example "${exampleName}"`
         : `Skill "${skillName}", example "${exampleName}"`;
 
-    if (!isRecord(example)) {
+    const fields = fieldsBesideText(
+      example,
+      `${prefix} has a text beside its fields`,
+      locationOf(block, [...path, exampleName]),
+      report
+    );
+    if (!isRecord(fields)) {
       report({
         message: `${prefix} is ${kindOf(example)}, but it must be an object with "input" and "output".`,
         location: locationOf(block, [...path, exampleName]),
@@ -164,7 +201,7 @@ function validateExamplesObject(
     }
 
     for (const field of REQUIRED_FIELDS) {
-      const found = fieldProblem(field, example[field]);
+      const found = fieldProblem(field, fields[field]);
       if (!found) continue;
       report({
         message: `${prefix} ${found.problem}`,
