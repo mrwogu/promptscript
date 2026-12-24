@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
+import { describeYamlError } from '@promptscript/core';
 import { withoutByteOrderMark } from '../byte-order-mark.js';
 import { parseMarkdownSections, readHeadings, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
@@ -93,7 +94,7 @@ function loneTagNotes(document: Document): string[] {
 function loadYaml(yaml: string): Yaml {
   const document = parseDocument(yaml);
   if (document.errors.length > 0) throw document.errors[0];
-  const notes = document.warnings.map((warning) => warning.message.split('\n')[0]!);
+  const notes = document.warnings.map((warning) => describeYamlError(warning));
   return { data: document.toJS() as unknown, notes: [...notes, ...loneTagNotes(document)] };
 }
 

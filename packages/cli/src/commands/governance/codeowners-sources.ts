@@ -10,6 +10,7 @@ import {
   type PromptScriptConfig,
   type ProvenanceTrace,
   type Value,
+  type Logger,
 } from '@promptscript/core';
 import { Resolver } from '@promptscript/resolver';
 import { isGitHostIdentity } from '@promptscript/validator';
@@ -53,7 +54,8 @@ interface GovernedPrompt {
 async function resolveProject(
   repo: Repository,
   config: PromptScriptConfig,
-  configPath: string
+  configPath: string,
+  logger?: Logger
 ): Promise<ResolvedProject> {
   const { root } = repo;
   const entry = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
@@ -77,6 +79,7 @@ async function resolveProject(
     lockfile,
     registries: config.registries,
     skills: resolveUniversalDir(config.universalDir),
+    logger,
   });
   const resolved = await resolver.resolve(entry);
   if (resolved.errors.length > 0 || !resolved.canonicalAst) {
@@ -249,9 +252,10 @@ export async function sourceLines(
   config: PromptScriptConfig,
   configPath: string,
   admins: string[],
-  findings: Findings
+  findings: Findings,
+  logger?: Logger
 ): Promise<{ prompts: OwnerLine[]; sources: OwnerLine[] }> {
-  const project = await resolveProject(repo, config, configPath);
+  const project = await resolveProject(repo, config, configPath, logger);
   const prompts = governedPrompts(project, repo);
   const owners = fileOwners(prompts, admins, findings);
   demote(owners, prompts, admins, findings);

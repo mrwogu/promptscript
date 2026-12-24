@@ -85,6 +85,11 @@ export interface ValidateReportV1 {
   errors: ValidateErrorV1[];
   /** Warnings of all validated files, in file order */
   warnings: ValidateWarningV1[];
+  /**
+   * Warnings of the resolver, each one once. They have no rule and no location, are not in the
+   * counts, and do not change `success`. Absent when there are none.
+   */
+  resolverWarnings?: string[];
   /** Counts of errors and warnings */
   summary: ValidateSummaryV1;
 }
