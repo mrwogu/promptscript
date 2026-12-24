@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { Resolver } from '@promptscript/resolver';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkCommand } from '../commands/check.js';
 import { compileCommand } from '../commands/compile.js';
@@ -116,6 +117,21 @@ describe('skills of the universal directory', () => {
       '.promptscript/project.prs',
       `${PROJECT}@use ./gone\n@agents { helper: { description: "Helps" } }\n`
     );
+
+    await validateCommand({ fix: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+  });
+
+  it('leave --fix the parsed file when the resolver gives no program', async () => {
+    await add('.promptscript/project.prs', `${PROJECT}@agents { helper: { description: "H" } }\n`);
+    vi.spyOn(Resolver.prototype, 'resolve').mockResolvedValue({
+      ast: null,
+      canonicalAst: null,
+      sources: [],
+      dependencies: [],
+      errors: [],
+    });
 
     await validateCommand({ fix: true });
 
