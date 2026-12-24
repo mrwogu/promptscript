@@ -4,6 +4,9 @@
 
 ```ts
 
+// @internal
+export function addFieldsToText(text: TextContent, fields: Record<string, unknown>, source: SourceLocation | undefined): MixedContent;
+
 // @public
 export interface AgentConflict {
     name: string;
@@ -119,10 +122,16 @@ export interface ArrayValueNode extends CanonicalNode {
 }
 
 // @internal
+export function assertEntryTexts(blockName: string, before: BlockContent, after: BlockContent, source: SourceLocation): void;
+
+// @internal
 export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<KnownTarget, TargetDefinition>>): void;
 
 // @internal
 export function assertValidTargetCapabilities(capabilities: Readonly<Partial<Record<KnownTarget, TargetCapability>>>): void;
+
+// @internal
+export function authoredFields(value: unknown): Record<string, Value> | undefined;
 
 // @public
 export interface BaseNode {
@@ -1281,6 +1290,9 @@ export interface FieldEntry extends CanonicalNode {
 }
 
 // @public
+export type FieldsOnText = 'keep-text' | 'replace-text';
+
+// @public
 export class FileNotFoundError extends ResolveError {
     constructor(path: string, location?: SourceLocation);
     readonly path: string;
@@ -1500,6 +1512,11 @@ export type GovernanceRoleName = string & {
 
 // @public
 export type GovernanceRoleOwners = GovernanceOwner[];
+
+// @internal
+export interface GuardRequiresOptions {
+    maxDepth: number;
+}
 
 // @public
 export function hashPromptBundle(bundle: object): string;
@@ -2913,6 +2930,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
+export function isMixedContentNode(node: ObjectValueNode): boolean;
+
+// @internal
 export function isNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): value is ValueNodes[T];
 
 // @internal
@@ -2948,6 +2968,9 @@ export function isPromptTarget(name: string): boolean;
 // @internal
 export function isRelativePath(path: string): boolean;
 
+// @internal
+export function isReplacedByFields(value: unknown, names: readonly string[]): boolean;
+
 // @public
 export function isReservedWord(word: string): word is ReservedWord;
 
@@ -2971,6 +2994,9 @@ export function isValidVersion(version: string): boolean;
 
 // @internal
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
+
+// @internal
+export function keepsText(existing: unknown, written: unknown): boolean;
 
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
@@ -3112,6 +3138,12 @@ export function mergeBlockCollections(base: readonly Block[], incoming: readonly
 export function mergeBlockContent(base: BlockContent, incoming: BlockContent, policy: BlockMergePolicy): BlockContent;
 
 // @internal
+export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
+
+// @internal
+export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
+
+// @internal
 export function mergeNamedFields<T extends Record<string, unknown>>(parent: T, child: Partial<T>, childLoc: SourceLocation): T;
 
 // @internal
@@ -3130,6 +3162,9 @@ export function mergeSkillFields(base: Record<string, Value>, ext: Record<string
 
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
+
+// @internal
+export function mergeWithEntries<T extends Value | undefined>(target: Value | undefined, ext: ObjectContent, merge: (fields: Record<string, Value>) => T): T;
 
 // @public
 export interface MetaBlock extends BaseNode {
@@ -3605,6 +3640,9 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 
 // @public
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
+
+// @internal
+export function plainFields(input: ObjectContent): Record<string, Value>;
 
 // @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
@@ -4312,6 +4350,9 @@ export class ResolveError extends PSError {
     constructor(message: string, location?: SourceLocation, code?: ErrorCode, cause?: Error);
 }
 
+// @internal
+export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program;
+
 // @public
 export function resolveModelSet(entries: readonly string[], catalog: ModelCatalog): ModelSet;
 
@@ -4520,7 +4561,16 @@ export interface SourceRange {
 }
 
 // @internal
+export function splitTextFields<T>(written: Record<string, T>): {
+    own: Record<string, T>;
+    fields: Record<string, T>;
+};
+
+// @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stepIntoValue(target: Value, key: string, source: SourceLocation, onText?: FieldsOnText): ValueStep;
 
 // @internal
 export function stripFrontmatterMarkerLines(frontmatter: string): string;
@@ -5107,6 +5157,12 @@ export interface ValueReplacement extends BaseNode {
     readonly type: 'ValueReplacement';
     // (undocumented)
     value: ValueNode;
+}
+
+// @internal
+export interface ValueStep {
+    readonly existing: Value | undefined;
+    readonly write: (next: Value) => Value;
 }
 
 // @public (undocumented)

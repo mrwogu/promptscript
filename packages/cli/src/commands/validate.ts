@@ -1,5 +1,5 @@
-import { resolve, join } from 'node:path';
-import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { resolve, join, relative } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import type { ValidateOptions } from '../types.js';
 import type { CompileResult } from '@promptscript/compiler';
 import { findConfigFile, loadEffectiveConfig } from '../config/loader.js';
@@ -15,6 +15,7 @@ import {
   isValidLockfile,
   PSError,
   type Lockfile,
+  type Logger,
   type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
@@ -27,6 +28,7 @@ import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
 import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
+import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 
 const PS_CODE = /^PS\d{3,4}$/;
 
@@ -490,31 +492,60 @@ function outputJsonResult(result: ValidateReportV1): void {
   console.log(JSON.stringify(result, null, 2));
 }
 
+/** The files `prs validate` and the builds of the project start from, as absolute paths. */
+function entryFiles(config: PromptScriptConfig | undefined): Set<string> {
+  const entries = config ? getEffectiveEntryPaths(config) : [];
+  entries.push(config?.input?.entry ?? './.promptscript/project.prs');
+  return new Set(entries.map(realPath));
+}
+
+/** The file a path leads to through symlinks, or the absolute path when there is none. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 /**
- * The resolvers to try on each file of `--fix`, in order. Only the entry file reads the
- * universal directory. When that fails, the entry is resolved without it.
+ * The resolvers to try on each file of `--fix`, in order. Only entry files read the
+ * universal directory. When that fails, an entry is resolved without it.
  */
-function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver[] {
+function fileResolvers(
+  options: ResolverOptions,
+  entries: ReadonlySet<string>
+): (path: string) => Resolver[] {
   const entryResolver = new Resolver(options);
   const fileResolver = new Resolver({ ...options, skills: undefined });
-  return (path) => (path === entry ? [entryResolver, fileResolver] : [fileResolver]);
+  return (path) => (entries.has(realPath(path)) ? [entryResolver, fileResolver] : [fileResolver]);
 }
 
 /** The resolved program of a file, or the parsed one when no resolver gives one. */
 async function resolveForFix(
   path: string,
   resolvers: Resolver[],
-  parsed: Program
+  parsed: Program,
+  logger: Logger
 ): Promise<Program> {
   let ast = parsed;
+  let failure: Error | undefined;
   for (const resolver of resolvers) {
     if (ast !== parsed) break;
     try {
       const resolved = await resolver.resolve(path);
       ast = resolved.ast ?? ast;
-    } catch {
+    } catch (error) {
       // Preserve direct fixes when unrelated imports cannot be resolved.
+      failure ??= error as Error;
     }
+  }
+  // Only the entry has a second resolver, so a program after a failure lacks that directory
+  if (failure !== undefined && ast !== parsed) {
+    // Entries which share the broken file give the same warning, so it is printed once
+    const file = failure instanceof PSError ? failure.location?.file : undefined;
+    const where = file ? ` (${relative(process.cwd(), file)})` : '';
+    logger.warn?.(`The universal directory was not read: ${failure.message}${where}`);
   }
   return ast;
 }
@@ -550,10 +581,9 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     logger: collected.logger,
     cache: false,
   };
-  // The universal directory belongs to the entry file. Added to any other file,
-  // its blocks would raise the version that file needs.
-  const entry = resolve(config?.input?.entry ?? './.promptscript/project.prs');
-  const resolverFor = fileResolvers(resolverOptions, entry);
+  // The universal directory belongs to the entry files, of the project and of its build
+  // profiles. Added to any other file, its blocks would raise the version that file needs.
+  const resolverFor = fileResolvers(resolverOptions, entryFiles(config));
 
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
@@ -564,7 +594,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     if (typeof declaredVersion !== 'string') continue;
 
     const path = resolve(filePath);
-    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast);
+    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast, collected.logger);
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {

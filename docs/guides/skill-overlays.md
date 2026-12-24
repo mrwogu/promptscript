@@ -38,6 +38,16 @@ Import a base skill and extend it:
 </a>
 <!-- playground-link-end -->
 
+## Skills Found on Disk
+
+An `@extend` in the entry file can also target a skill which no file declares, one that is only found in
+`.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
+it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
+block. It applies as it does to a declared skill: the body of `SKILL.md` still gives the `content`.
+A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there is no
+`skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which is
+nowhere is ignored with a "not found" warning.
+
 ## Resolution Order
 
 When multiple `@use` and `@extend` declarations target the same skill, priority is determined by **declaration order** in the `.prs` file:
@@ -131,6 +141,8 @@ An `@extend` with a path to the list does the same, also with [negation](#refere
 Below a property, such as `@extend base.skills.architecture-review.metadata { ... }` or
 `@extend base.skills.architecture-review.inputs.log { ... }`, the names have no strategy of their own.
 Lists and text blocks append, whatever their name, objects merge, and other values are replaced.
+An object also replaces a text, unless the object is empty. A text which has fields already keeps its
+text and gets the new fields.
 
 ### Shallow Merge Example
 

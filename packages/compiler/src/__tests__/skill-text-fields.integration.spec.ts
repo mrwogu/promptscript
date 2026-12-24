@@ -19,7 +19,7 @@ describe('the fields of a skill with a text', () => {
   });
 
   it.each([
-    ['merged into a text', `@skills { a: """body""" }\n@extend skills.a ${FIELDS}`],
+    ['merged next to a text', `@skills { a: { content: """body""" } }\n@extend skills.a ${FIELDS}`],
     ['in a block with a text', `@skills {\n  """\n  Text\n  """\n  a: ${FIELDS}\n}`],
   ])('are checked when they are %s', async (_form, source) => {
     const root = mkdtempSync(join(tmpdir(), 'skill-fields-'));
@@ -33,5 +33,18 @@ describe('the fields of a skill with a text', () => {
       .all.map((message) => message.ruleId);
 
     expect(found).toEqual(expect.arrayContaining(['PS016', 'PS015', 'PS017']));
+  });
+
+  it('are refused when they are merged into a text', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'skill-fields-'));
+    directories.push(root);
+    const source = `${META}\n@skills { a: """body""" }\n@extend skills.a ${FIELDS}\n`;
+    writeFileSync(join(root, 'project.prs'), source);
+
+    const result = new Resolver({ registryPath: root, localPath: root }).resolve(
+      join(root, 'project.prs')
+    );
+
+    await expect(result).rejects.toThrow('The entry "a" in @skills can only be text');
   });
 });
