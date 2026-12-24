@@ -662,6 +662,7 @@ export interface ResolverOptions extends LoaderOptions {
     cacheDir?: string;
     guardRequiresDepth?: number;
     logger?: Logger;
+    onRegistryImport?: (repoUrl: string, version: string) => Promise<void>;
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
     skills?: NativeSkillOptions;

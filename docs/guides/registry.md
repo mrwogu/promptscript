@@ -295,6 +295,24 @@ around the imported directory. A 73 MB monorepo where a full clone times out
 usually resolves in about a second. If the server does not support partial
 clones, PromptScript falls back to a plain shallow clone automatically.
 
+## Imports inside a Registry File
+
+A `.prs` file that is imported from a Git repository resolves its own `@use`, `@inherit`, `@extend` and `@override`, like a local file. Errors in these statements stop the compilation.
+
+```promptscript
+# standards/security.prs in the repository
+@meta { id: "security" syntax: "1.5.0" }
+
+@use ./base            # a file in the same folder of the repository
+@use ../shared/logging # a file elsewhere in the repository
+@use @company/quality  # a registry alias from the config of your project
+```
+
+- A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
+- Another repository is imported with its URL or with an alias from `promptscript.yaml` of your project. A config file in the registry repository is not read.
+- A namespace that is not an alias, like `@core/base`, is an error here. Use a relative path for a file of the same repository.
+- `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
+
 ## Version Pinning
 
 Pin to a specific version for stability:

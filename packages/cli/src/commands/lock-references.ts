@@ -26,7 +26,8 @@ export async function generateLockfileReferences(
   entryPath: string,
   localPath: string,
   lockfile: Lockfile,
-  imports: RemoteImport[]
+  imports: RemoteImport[],
+  onRegistryImport?: (repoUrl: string, version: string) => Promise<void>
 ): Promise<NonNullable<Lockfile['references']>> {
   const registry = await resolveRegistryPath(config, { lockfile });
   const cacheDir = join(homedir(), '.promptscript', 'cache');
@@ -36,6 +37,7 @@ export async function generateLockfileReferences(
     lockfile,
     registries: config.registries,
     cacheDir,
+    onRegistryImport,
     referenceRoots:
       registry.repositoryUrl && registry.repositoryPath
         ? { [registry.repositoryUrl]: [registry.repositoryPath] }

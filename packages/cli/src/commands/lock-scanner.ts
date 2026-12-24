@@ -50,7 +50,8 @@ export interface ScanOptions {
  * imports (e.g. `@company/guards` when a registries config is provided).
  *
  * The scanner does NOT recurse into remote imports — only local files are
- * followed.
+ * followed. `prs lock` pins the imports of registry files while it resolves
+ * the references.
  *
  * @param entryPath - Absolute path to the entry `.prs` file
  * @param options - Scan options (localPath, registries)

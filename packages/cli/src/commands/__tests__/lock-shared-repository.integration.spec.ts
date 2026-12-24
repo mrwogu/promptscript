@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { type Server } from 'node:http';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { LockfileDependency } from '@promptscript/core';
 import { stringify as stringifyYaml } from 'yaml';
@@ -148,6 +150,26 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
 
     expect(process.exitCode, printed()).toBe(1);
     expect(printed()).toContain('hash mismatch');
+  });
+
+  it('pins the import of a registry file from another repository', async () => {
+    const commit = await publish(served, {
+      'co/uses.prs': '@meta { id: "uses" syntax: "1.0.0" }\n@use git.test/org/other/co/extra\n',
+      'co/extra.prs': '@meta { id: "extra" syntax: "1.0.0" }\n@standards { b: ["two"] }\n',
+    });
+    execFileSync('git', ['clone', '--quiet', '--bare', 'repo.git', 'other.git'], {
+      cwd: join(served, 'org'),
+    });
+    await configure(`  '@x': '${withPassword('PW1')}'`);
+    await writeEntry('@use @x/co/uses');
+
+    await lock();
+
+    expect(await sharedPin()).toMatchObject({ commit });
+    expect((await readLockfile()).dependencies['https://git.test/org/other']).toMatchObject({
+      commit,
+    });
+    await compile();
   });
 
   it('does not print a query token in a Git error', async () => {

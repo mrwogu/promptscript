@@ -172,15 +172,16 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     const updatePackage = options.updatePackage;
-    const matchingRepos = updatePackage
-      ? [...requestedDependencies.keys()].filter((repoUrl) => repoUrl.includes(updatePackage))
-      : [...requestedDependencies.keys()];
-    if (updatePackage && matchingRepos.length === 0) {
-      throw new Error(`No dependency matched: ${updatePackage}`);
-    }
+    const isUpdated = (repoUrl: string): boolean =>
+      options.update === true && (!updatePackage || repoUrl.includes(updatePackage));
+    const assertUpdateMatches = (): void => {
+      if (updatePackage && ![...requestedDependencies.keys()].some(isUpdated)) {
+        throw new Error(`No dependency matched: ${updatePackage}`);
+      }
+    };
 
     const dependencies: Record<string, LockfileDependency> = {};
-    for (const [repoUrl, requested] of requestedDependencies) {
+    const pin = async (repoUrl: string, requested: RequestedDependency): Promise<void> => {
       const previous = findLockedDependency(existing.dependencies, repoUrl, {
         onConflict: (message) => ConsoleOutput.warning(`${message} It is resolved again.`),
       })?.[1];
@@ -188,7 +189,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         repoUrl,
         [...requested.versions],
         previous,
-        options.update === true && matchingRepos.includes(repoUrl),
+        isUpdated(repoUrl),
         requested.fallbackUrl,
         requested.auth,
         { timeout: requested.timeout }
@@ -199,7 +200,24 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         );
       }
       dependencies[repoUrl] = resolved;
+    };
+    for (const [repoUrl, requested] of requestedDependencies) {
+      await pin(repoUrl, requested);
     }
+
+    // The scan reads local files only. The imports of registry files get their pins
+    // while the references are resolved.
+    const pinImport = async (importUrl: string, version: string): Promise<void> => {
+      const repoUrl = requestKey(importUrl);
+      // An entry of `prs skills add` which no file here imports keeps its pin.
+      if (dependencies[repoUrl] && !requestedDependencies.has(repoUrl)) return;
+      const requested = requestedDependencies.get(repoUrl) ?? { versions: new Set<string>() };
+      const requestedVersion = version || 'latest';
+      if (requested.versions.has(requestedVersion)) return;
+      requested.versions.add(requestedVersion);
+      requestedDependencies.set(repoUrl, requested);
+      await pin(repoUrl, requested);
+    };
 
     // Preserve .md-sourced entries from previous lock (managed by `prs skills add`)
     if (existing.dependencies) {
@@ -229,8 +247,10 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         dependencies,
         ...(existing.references ? { references: existing.references } : {}),
       },
-      scannedImports
+      scannedImports,
+      pinImport
     );
+    assertUpdateMatches();
 
     const lockfile: Lockfile = {
       version: LOCKFILE_VERSION,

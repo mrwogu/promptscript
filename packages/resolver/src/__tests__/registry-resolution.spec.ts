@@ -587,12 +587,18 @@ describe('Resolver — registry marker handling', () => {
         '  syntax: "1.0.0"',
         '}',
         '',
+        '@use ./extra',
+        '',
         '@context {',
         '  """',
         '  Vendored standards',
         '  """',
         '}',
       ].join('\n')
+    );
+    await fs.writeFile(
+      join(repositoryDir, 'extra.prs'),
+      '@meta { id: "extra" syntax: "1.0.0" }\n@standards { extra: "Vendored extra" }'
     );
     const commit = await initializeVendoredGitRepository(repositoryDir);
     const integrity = await hashVendorRepository(repositoryDir);
@@ -638,7 +644,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolver.resolve(entryPath);
 
     expect(result.errors).toHaveLength(0);
-    expect(result.ast).not.toBeNull();
+    expect(JSON.stringify(result.ast)).toContain('Vendored extra');
     expect(mockGit.clone).not.toHaveBeenCalled();
   });
 

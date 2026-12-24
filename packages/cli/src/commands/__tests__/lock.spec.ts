@@ -181,7 +181,8 @@ describe('lockCommand', () => {
           'github.com/company/base': expect.any(Object),
         }),
       }),
-      []
+      [],
+      expect.any(Function)
     );
     expect(mockSucceed).toHaveBeenCalledWith('Lockfile generated');
     const written = (mockWriteFile.mock.calls[0] as unknown[])[1] as string;
@@ -730,6 +731,98 @@ describe('lockCommand', () => {
     expect(mockValidateRemoteAccess).toHaveBeenCalledTimes(1);
   });
 
+  describe('imports of registry files', () => {
+    type PinImport = (repoUrl: string, version: string) => Promise<void>;
+
+    /** The references step reports these imports, as the resolver does for registry files. */
+    function reportImports(...imports: [string, string][]): void {
+      mockGenerateLockfileReferences.mockImplementationOnce(
+        async (...args: unknown[]): Promise<Record<string, never>> => {
+          const pinImport = args[5] as PinImport;
+          for (const [repoUrl, version] of imports) {
+            await pinImport(repoUrl, version);
+          }
+          return {};
+        }
+      );
+    }
+
+    const written = (): Record<string, { version: string; commit: string }> =>
+      (
+        JSON.parse((mockWriteFile.mock.calls[0] as unknown[])[1] as string) as {
+          dependencies: Record<string, { version: string; commit: string }>;
+        }
+      ).dependencies;
+
+    beforeEach(() => {
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({
+        targets: [],
+        registries: { '@company': 'github.com/company/base' },
+      });
+      mockExistsSync.mockReturnValue(false);
+    });
+
+    it('should pin each of them once', async () => {
+      reportImports(
+        ['github.com/other/rules', ''],
+        ['github.com/other/rules', ''],
+        ['github.com/company/base', '']
+      );
+
+      await lockCommand({});
+
+      expect(Object.keys(written())).toEqual(['github.com/company/base', 'github.com/other/rules']);
+      expect(mockValidateRemoteAccess).toHaveBeenCalledTimes(2);
+    });
+
+    it('should fail when two files ask for different versions', async () => {
+      reportImports(['github.com/other/rules', 'main'], ['github.com/other/rules', 'next']);
+
+      await lockCommand({});
+
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('should update the pin of the named one only', async () => {
+      const old = { version: 'latest', commit: 'a'.repeat(40), integrity: 'sha256-a' };
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue(
+        JSON.stringify({
+          version: 1,
+          dependencies: { 'github.com/company/base': old, 'github.com/other/rules': old },
+        })
+      );
+      reportImports(['github.com/other/rules', '']);
+
+      await lockCommand({ update: true, updatePackage: 'other' });
+
+      expect(written()['github.com/company/base']!.commit).toBe(old.commit);
+      expect(written()['github.com/other/rules']!.commit).toBe(
+        '1234567890abcdef1234567890abcdef12345678'
+      );
+    });
+
+    it('should keep the entry of a skill which no file imports here', async () => {
+      const skill = {
+        version: 'latest',
+        commit: 'b'.repeat(40),
+        integrity: 'sha256-b',
+        source: 'md',
+      };
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue(
+        JSON.stringify({ version: 1, dependencies: { 'github.com/org/skills': skill } })
+      );
+      reportImports(['github.com/org/skills', '']);
+
+      await lockCommand({});
+
+      expect(written()['github.com/org/skills']).toEqual(skill);
+    });
+  });
+
   it('should fail when updatePackage matches no dependency', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
@@ -1183,7 +1276,8 @@ describe('lockCommand', () => {
       expect.any(String),
       expect.any(String),
       expect.objectContaining({ references }),
-      []
+      [],
+      expect.any(Function)
     );
   });
 

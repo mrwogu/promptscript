@@ -1930,7 +1930,7 @@ prs audit log --since 2026-10-01 --format cef
 
 ### prs lock
 
-Generate or update the `promptscript.lock` lockfile. The lockfile records the exact resolved commit for every remote import, enabling reproducible builds.
+Generate or update the `promptscript.lock` lockfile. The lockfile records the exact resolved commit for every remote import, enabling reproducible builds. This includes the imports of the files that come from a remote repository.
 
 ```bash
 prs lock [options]
