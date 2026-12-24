@@ -2,17 +2,16 @@ import { existsSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import {
   isTextContent,
-  type Block,
+  type CanonicalBlock,
+  type CanonicalProgram,
   type ObjectContent,
-  type Program,
   type ProvenanceTrace,
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
 import type { InspectOptions } from '../types.js';
-import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
-import { createProjectResolver } from '../utils/project-resolver.js';
+import { openProject } from '../utils/open-project.js';
 import {
   collectResolverWarnings,
   printableWarning,
@@ -36,7 +35,7 @@ interface LayerTraceEntry {
 function declaringFile(
   name: string,
   skill: Value,
-  block: Block,
+  block: CanonicalBlock,
   provenance: ProvenanceTrace
 ): string {
   if (isTextContent(skill)) {
@@ -63,7 +62,7 @@ function printErrors(errors: readonly Diagnostic[]): void {
 function showSkill(
   skillName: string,
   options: InspectOptions,
-  ast: Program,
+  ast: CanonicalProgram,
   provenance: ProvenanceTrace,
   diagnostics: readonly Diagnostic[]
 ): boolean {
@@ -125,18 +124,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
 
   try {
     const projectRoot = options.cwd ? resolve(options.cwd) : process.cwd();
-    const configPath = options.config
-      ? resolve(projectRoot, options.config)
-      : options.cwd
-        ? CONFIG_FILES.map((file) => resolve(projectRoot, file)).find((file) => existsSync(file))
-        : undefined;
-    if (options.cwd && !configPath) {
-      throw new Error(`No PromptScript configuration found in ${projectRoot}. Run: prs init`);
-    }
-
-    const config = await loadEffectiveConfig(configPath);
-    const resolver = await createProjectResolver(config, projectRoot, collected.logger);
-    const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
+    const { resolver, entryPath } = await openProject(projectRoot, options, collected.logger);
     if (!existsSync(entryPath)) {
       spinner.stop();
       ConsoleOutput.error(`Entry file not found: ${entryPath}`);
@@ -146,7 +134,8 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
 
     const result = await resolver.resolve(entryPath);
 
-    if (!result.ast) {
+    const { canonicalAst, provenance } = result;
+    if (!canonicalAst) {
       spinner.stop();
       ConsoleOutput.error('Resolution failed');
       printErrors(result.errors);
@@ -162,7 +151,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
         ? { location: { ...location, file: relative(projectRoot, location.file) } }
         : {}),
     }));
-    const isShown = showSkill(skillName, options, result.ast, result.provenance, diagnostics);
+    const isShown = showSkill(skillName, options, canonicalAst, provenance, diagnostics);
     // JSON output has the errors in a field
     if (!isShown || !isJson) printErrors(result.errors);
   } catch (error) {

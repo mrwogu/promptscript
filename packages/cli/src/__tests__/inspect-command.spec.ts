@@ -65,7 +65,7 @@ const LOC = { file: '/project/test.prs', line: 1, column: 1 };
 
 function makeResolvedAst(skillsProperties: Record<string, unknown>) {
   return {
-    ast: {
+    canonicalAst: {
       type: 'Program',
       loc: LOC,
       uses: [],
@@ -267,7 +267,7 @@ describe('commands/inspect', () => {
 
   it('should error when no @skills block exists', async () => {
     mockResolve.mockResolvedValue({
-      ast: {
+      canonicalAst: {
         type: 'Program',
         loc: LOC,
         uses: [],
@@ -359,7 +359,7 @@ describe('commands/inspect', () => {
 
   it('should error when resolution fails', async () => {
     mockResolve.mockResolvedValue({
-      ast: null,
+      canonicalAst: null,
       sources: [],
       errors: [{ message: 'Parse error' }],
     });

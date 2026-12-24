@@ -10,10 +10,9 @@ import {
   type SourceLocation,
 } from '@promptscript/core';
 import type { ExplainOptions } from '../types.js';
-import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
-import { createProjectResolver } from '../utils/project-resolver.js';
+import { openProject } from '../utils/open-project.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -294,18 +293,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
 
   try {
     const projectRoot = outputOptions.projectRoot;
-    const configPath = options.config
-      ? resolve(projectRoot, options.config)
-      : options.cwd
-        ? CONFIG_FILES.map((file) => resolve(projectRoot, file)).find((file) => existsSync(file))
-        : undefined;
-    if (options.cwd && !configPath) {
-      throw new Error(`No PromptScript configuration found in ${projectRoot}. Run: prs init`);
-    }
-
-    const config = await loadEffectiveConfig(configPath);
-    const resolver = await createProjectResolver(config, projectRoot, collected.logger);
-    const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
+    const { resolver, entryPath } = await openProject(projectRoot, options, collected.logger);
 
     if (!existsSync(entryPath)) {
       spinner.stop();
