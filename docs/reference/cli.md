@@ -999,13 +999,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                               |
-| -------------- | ------------------- | --------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                              |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml |
-| `/api/files`   | GET                 | List `.prs` and config files                              |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files      |
-| `/ws`          | WebSocket           | Real-time file change events                              |
+| Endpoint       | Method              | Description                                                          |
+| -------------- | ------------------- | -------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                         |
+| `/api/config`  | GET                 | Server config, and `targets` and `formatting` from promptscript.yaml |
+| `/api/files`   | GET                 | List `.prs` and config files                                         |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
+| `/ws`          | WebSocket           | Real-time file change events                                         |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -1013,6 +1013,8 @@ All compilation happens locally in your browser - no data is sent to any externa
 
 :::note[Security]
 The server only accepts requests from `https://getpromptscript.dev` by default (CORS). Use `--cors-origin` to allow other origins. Use `--read-only` to prevent file modifications. The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+
+**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a literal value under a `token` key, a password in a URL, or a user name alone in a URL. An SSH user name such as `git@host` is fine, and so is a user name which is also the first path segment, as in the Azure DevOps clone URL `https://org@dev.azure.com/org/project/_git/repo`. This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` sends only `targets` and `formatting` of the project config, and leaves out one of them when it holds such a value. Comments are checked too: a commented-out `token:` with a one-word value, or a URL with a credential, locks the file the same way.
 :::
 
 ---
