@@ -15,6 +15,10 @@ function text(value: string): Value {
   return { type: 'TextContent', value, loc };
 }
 
+function textWithFields(properties: Record<string, Value>): Value {
+  return { type: 'MixedContent', text: text('T'), properties, loc } as unknown as Value;
+}
+
 function program(properties: Record<string, Value>, extraBlocks: string[] = []): Program {
   const blocks: Block[] = [
     { type: 'Block', name: 'prompts', content: { type: 'ObjectContent', properties, loc }, loc },
@@ -66,6 +70,34 @@ function issuesFor(entry: Record<string, Value>, blocks = ['identity', 'restrict
 }
 
 describe('extractPromptDefinitions', () => {
+  it.each<[string, Record<string, Value>, string]>([
+    [
+      'an input',
+      { inputs: { message: textWithFields({ type: 'string', description: 'D' }) } },
+      'input "message" is a text with fields, but must be an object with a type and a description',
+    ],
+    [
+      'an output',
+      { output: { answer: textWithFields({ type: 'string' }) } },
+      'output "answer" is a text with fields, but must be an object with a type',
+    ],
+    [
+      'the inputs',
+      { inputs: textWithFields({ message: { type: 'string', description: 'D' } }) },
+      'inputs is a text with fields, but must be an object that maps names to definitions',
+    ],
+    [
+      'the model',
+      { model: textWithFields({ ref: 'claude-sonnet-5-5' }) },
+      'model is a text with fields, but must be an object',
+    ],
+  ])('says that %s is a text with fields', (_name, entry, message) => {
+    const issues = issuesFor(entry);
+
+    expect(issues).toContain(`Prompt "review": ${message}`);
+    expect(issues.join()).not.toContain('MixedContent');
+  });
+
   it('reads a complete entry from both AST shapes', () => {
     const { prompts, issues } = extractBoth({ 'refund-reply': valid }, [
       'identity',

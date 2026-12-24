@@ -27,6 +27,8 @@ import {
   valueNodeToValue,
   isTextContent,
   isNodeOfType,
+  textField,
+  valueText,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -1254,9 +1256,7 @@ function skillReplacer(
     if (value === undefined) {
       return match;
     }
-    if (typeof value === 'string') return value;
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-    return JSON.stringify(value);
+    return valueText(value);
   };
 }
 
@@ -2179,10 +2179,9 @@ function rawFrontmatterWithPrsValues(
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
 
-  const prsDescription = skill['description'];
+  const prsDescription = textField(skill['description']);
   if (
-    typeof prsDescription === 'string' &&
-    prsDescription.trim() !== '' &&
+    prsDescription?.trim() &&
     parsed.description !== undefined &&
     parsed.description.trim() !== prsDescription.trim()
   ) {
@@ -2860,7 +2859,8 @@ export async function resolveNativeSkills(
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        if (parsed.description && !skillObj['description']) {
+        const written = skillObj['description'];
+        if (parsed.description && !(textField(written) ?? written)) {
           updatedSkill['description'] = parsed.params
             ? interpolateSkillContent(parsed.description, parsed.params, skillArgs)
             : parsed.description;
@@ -3121,7 +3121,17 @@ function placeInSkillFile(
 }
 
 function textOf(value: Value): string {
-  return typeof value === 'string' ? value : '';
+  return textField(value) ?? '';
+}
+
+/** The text of a description as the frontmatter gets it, with its place. */
+function descriptionPart(node: ValueNode): TextPart {
+  const text = textOf(valueNodeToValue(node));
+  const part = node.loc[TEXT_PARTS]?.[0];
+  if (!part) return { text, loc: node.loc };
+  return node.type === 'TextValueNode' && part.text !== text
+    ? { text, loc: part.loc, reshaped: true }
+    : part;
 }
 
 /**
@@ -3160,8 +3170,7 @@ function withNativeLocations(
     if (!found || node.type !== 'ObjectValueNode') return node;
     const own = node.fields.find((field) => field.name === 'description')?.value;
     // A description which parameters filled is still the one of SKILL.md
-    const description =
-      own && (own.loc[TEXT_PARTS]?.[0] ?? { text: textOf(valueNodeToValue(own)), loc: own.loc });
+    const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
     return {
       ...node,
