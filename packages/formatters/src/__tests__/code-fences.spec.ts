@@ -406,6 +406,34 @@ describe('indented openers with closers at the margin', () => {
     expect(kindsOf(lines)).toBe('....OcC');
   });
 
+  const item = ['10. item', ''];
+
+  it.each([
+    ['a block', ['## H', '', LONE, '    x', LONE, '', 'End.']],
+    ['a block in a list item', ['## H', '', ...item, LONE, '    code', LONE, '', '## H2']],
+    [
+      'a nested block in a list item',
+      [
+        'Text.',
+        '',
+        '10. Item',
+        '',
+        '    ````md',
+        '    ```js',
+        '    z',
+        LONE,
+        '    ````',
+        '',
+        '## H',
+      ],
+    ],
+    ['text and a fence on a list marker line', ['Text.', '', '10. ```sh', '    x', LONE]],
+  ])('keeps a stray marker alone in front of %s', (_name, rest) => {
+    const lines = ['T.', '', LONE, '', ...rest];
+
+    expect(kindsOf(lines)[2]).toBe('.');
+  });
+
   it('leave a marker alone which has none', () => {
     expect(kindsOf([LONE, '', ...margin('sh')])).toBe('..OcC.');
   });

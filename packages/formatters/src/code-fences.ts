@@ -195,7 +195,15 @@ function createCloserSearch(lines: readonly string[]): (from: number, floor: num
       const hasCode = (texts[from + 1] as number) < closer && endOf(from, column) > closer;
       if (holdsCode || hasCode) return true;
       // A heading and then a labelled fence: the closer belongs to that fence
-      return label < closer && (headings[from] as number) < label ? false : undefined;
+      if (label < closer) return false;
+      // The closer opens a block with its own code, so it is not the end of this one
+      const end = closers[closer];
+      const opensOwn =
+        end !== undefined &&
+        end > closer + 1 &&
+        (breaks[closer + 1] as number) >= end &&
+        endOf(closer, depth) >= end;
+      return opensOwn ? false : undefined;
     }
     if (holdsCode) return true;
     // Indented code further down is no closer, nor is the closer of a labelled block
