@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
 import { serveGit } from './git-http-backend.js';
@@ -20,6 +20,17 @@ import {
   compile,
   readLockfile,
 } from './lock-test-project.js';
+
+// The Git cache takes the home folder when its module is loaded
+const home = await vi.hoisted(async () => {
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const real = process.env['HOME'];
+  const temporary = await mkdtemp(join(tmpdir(), 'prs-paths-home-'));
+  process.env['HOME'] = temporary;
+  return { real, temporary };
+});
 
 const skill = (name: string): string =>
   [
@@ -78,6 +89,8 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
   afterAll(async () => {
     server.close();
     await rm(served, { recursive: true, force: true });
+    await rm(home.temporary, { recursive: true, force: true });
+    process.env['HOME'] = home.real;
   });
 
   beforeEach(async () => {
