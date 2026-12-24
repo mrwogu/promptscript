@@ -30,7 +30,12 @@ describe('a frontmatter key which is a map or a list', () => {
       file('? { a: 1 }\n: x\n~: empty\n1: one\ndescription: Rules')
     );
 
-    expect(Object.keys(data ?? {}).sort()).toEqual(['', '1', 'applyTo', 'description']);
+    expect(Object.keys(data ?? {}).sort((first, second) => first.localeCompare(second))).toEqual([
+      '',
+      '1',
+      'applyTo',
+      'description',
+    ]);
     expect(data?.['description']).toBe('Rules');
     expect(notes).toEqual([expect.stringMatching(NOTE)]);
   });
