@@ -665,8 +665,6 @@ function selectObjectNode(
   return precedence === 'incoming' && !isUnchanged ? incoming : base;
 }
 
-const MIXED_CONTENT_KEYS: ReadonlySet<string> = new Set(['type', 'text', 'loc', 'properties']);
-
 /**
  * What an object or a text writes into a text which also has fields is moved to
  * the place which it has there: the fields of an object are fields of `properties`.
@@ -679,13 +677,23 @@ function alignWithMixedContent(
   if (base?.type !== 'ObjectValueNode' || !incoming || !isNodeOfType(value, 'MixedContent')) {
     return incoming;
   }
-  const aligned = mixedContentNode(incoming, value.text);
-  if (aligned === incoming || incoming.type !== 'ObjectValueNode') return aligned;
-  // A merge can also leave a written field next to `properties`
-  const beside = incoming.fields.filter((field) => !MIXED_CONTENT_KEYS.has(field.name));
+  if (incoming.type !== 'ObjectValueNode' || isMixedContentNode(incoming)) {
+    return mixedContentNode(incoming, value.text);
+  }
+  // A merge writes a field next to `properties` or below it. The value shows which.
+  const merged = value as unknown as Record<string, unknown>;
+  const beside = incoming.fields.filter((field) => Object.hasOwn(merged, field.name));
+  // Fields written into a field named `properties` next to it are fields of `properties`
+  const nested = beside.flatMap((field) =>
+    field.name === 'properties' && field.value.type === 'ObjectValueNode' ? field.value.fields : []
+  );
+  const aligned = mixedContentNode(
+    { ...incoming, fields: [...incoming.fields, ...nested] },
+    value.text
+  ) as ObjectValueNode;
   return {
-    ...(aligned as ObjectValueNode),
-    fields: [...(aligned as ObjectValueNode).fields, ...beside],
+    ...aligned,
+    fields: [...aligned.fields, ...beside.filter((field) => field.name !== 'properties')],
   };
 }
 

@@ -234,6 +234,95 @@ describe('the type of an input which is a text with fields', () => {
   });
 });
 
+describe('a field of a text with fields', () => {
+  const owners = [
+    ['a standard', '@standards { c: { n: %s } }', 'standards.c'],
+    [
+      'an agent',
+      '@agents { y: { description: "d" content: "c" cust: { n: %s } } }',
+      'agents.y.cust',
+    ],
+  ] as const;
+  const forms = [
+    ['by name', (owner: string, field: string) => `@extend ${owner} { n: { ${field} } }`],
+    ['in a block', (owner: string, field: string) => `@extend ${owner}.n { ${field} }`],
+  ] as const;
+  const names = ['type', 'text', 'loc', 'properties', 'note'];
+  const values = [`"${PHRASE}"`, `{ a: "${PHRASE}" }`];
+
+  const line = async (
+    definition: string,
+    owner: string,
+    body: string,
+    how: string,
+    last: (owner: string) => string
+  ): Promise<Set<string>> => {
+    const { hits } = await compile({
+      'ext/a.prs': file(definition.replace('%s', body), `@extend ${owner}.n { """T1""" k: "x" }`),
+      'project.prs': file(`${how} ./ext/a`, last(owner)),
+    });
+    return new Set(hits.map(String));
+  };
+
+  describe.each(owners)('in %s', (_owner, definition, owner) => {
+    describe.each(forms)('written %s', (_form, write) => {
+      it.each(names)('called %s keeps its own line', async (name) => {
+        for (const value of values) {
+          const last = (path: string): string => write(path, `${name}: ${value}`);
+
+          expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
+            new Set(['project.prs,3'])
+          );
+        }
+      });
+    });
+  });
+
+  it.each(['text', 'properties', 'loc'])(
+    'called %s which the text already has keeps its own line',
+    async (name) => {
+      const [, definition, owner] = owners[0];
+      const body = '{ text: "old" properties: { k: "o" } loc: { a: "o" } }';
+      const [, write] = forms[0];
+      const last = (path: string): string => write(path, `${name}: { a: "${PHRASE}" }`);
+
+      expect(await line(definition, owner, body, '@use', last)).toEqual(new Set(['project.prs,3']));
+    }
+  );
+
+  it.each([
+    ['text', 'text: { type: "x" b: "%s" }'],
+    ['text', 'text: { loc: "x" b: "%s" }'],
+    ['properties', 'properties: { type: "x" b: "%s" }'],
+    ['properties', 'properties: { note: { a: {{y}} b: "%s" } }'],
+    ['note', 'note: { a: {{y}} b: "%s" }'],
+    ['list', 'list: ["!o", "%s"]'],
+    ['str', 'str: """%s"""'],
+  ])('called %s written in part keeps its own line: %s', async (_name, field) => {
+    const body = '{ note: { a: {{x}} } list: ["o"] str: """o""" }';
+
+    for (const [, definition, owner] of owners) {
+      for (const [, write] of forms) {
+        const last = (path: string): string => write(path, field.replace('%s', PHRASE));
+
+        expect(await line(definition, owner, body, '@inherit', last)).toEqual(
+          new Set(['project.prs,3'])
+        );
+      }
+    }
+  });
+
+  it('called value next to a type keeps its own line', async () => {
+    const [, definition, owner] = owners[0];
+    const [, write] = forms[0];
+    const last = (path: string): string => write(path, `type: "TextContent" value: "${PHRASE}"`);
+
+    expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
+      new Set(['project.prs,3'])
+    );
+  });
+});
+
 describe('a text block written as the value of a text', () => {
   const extend = (...lines: string[]): string[] => ['@extend standards.c {', ...lines, '}'];
   const block = (text: string, after = ''): string[] => [

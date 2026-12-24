@@ -1589,6 +1589,47 @@ describe('canonical AST compatibility', () => {
     expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
   });
 
+  it('places a field next to the properties when the merge took only a part of it', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (text: Value): Value => ({
+      type: 'MixedContent',
+      text,
+      properties: {},
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed('old'), baseLoc);
+    const incoming = createValueNode({ text: { type: 'x', b: 'new' } }, incomingLoc);
+
+    const merged = mergeValueNodeLocations(
+      base,
+      incoming,
+      mixed({ b: 'new' }),
+      'incoming',
+      incoming
+    );
+
+    expect(merged.type === 'ObjectValueNode' && merged.fields[1]?.value.loc.file).toBe(
+      'incoming.prs'
+    );
+  });
+
+  it('places fields written into a field called properties', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (k: string): Value => ({
+      type: 'MixedContent',
+      properties: { k },
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed('old'), baseLoc);
+    const incoming = createValueNode({ properties: { k: 'new' } }, incomingLoc);
+
+    const merged = mergeValueNodeLocations(base, incoming, mixed('new'), 'incoming', incoming);
+
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
+  });
+
   it('merges array and scalar locations by precedence and value match', () => {
     const baseLoc = { ...LOC, file: 'base.prs', offset: 2 };
     const incomingLoc = { ...LOC, file: 'incoming.prs', offset: 12 };

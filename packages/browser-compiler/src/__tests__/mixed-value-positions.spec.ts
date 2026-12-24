@@ -57,3 +57,42 @@ describe('a field written into a text with fields', () => {
     expect(new Set(lines)).toEqual(new Set([5]));
   });
 });
+
+describe('a field of an imported text with fields', () => {
+  const forms = [
+    ['by name', (field: string) => `@extend standards.c { n: { ${field} } }`],
+    ['in a block', (field: string) => `@extend standards.c.n { ${field} }`],
+  ] as const;
+  const fields = ['type', 'text', 'loc', 'properties', 'note'].flatMap((name) => [
+    `${name}: "${PHRASE}"`,
+    `${name}: { a: "${PHRASE}" }`,
+  ]);
+
+  it.each(forms)('keeps its own line when written %s', async (_form, write) => {
+    const parts = [
+      `text: { type: "x" b: "${PHRASE}" }`,
+      `text: { loc: "x" b: "${PHRASE}" }`,
+      `properties: { type: "x" b: "${PHRASE}" }`,
+      `note: { a: {{y}} b: "${PHRASE}" }`,
+      `type: "TextContent" value: "${PHRASE}"`,
+    ];
+    for (const field of [...fields, ...parts]) {
+      const meta = '@meta { id: "t" syntax: "1.4.0" }';
+      const files = {
+        'a.prs': [
+          meta,
+          '@standards { c: { n: { z: "1" } } }',
+          '@extend standards.c.n { """T1""" k: "x" }',
+        ].join('\n'),
+        'project.prs': [meta, '@inherit ./a', write(field)].join('\n'),
+      };
+
+      const result = await compile(files, 'project.prs', { formatters: ['claude'] });
+      const places = [...result.errors, ...result.warnings]
+        .filter((message) => ('ruleId' in message ? message.ruleId : message.code) === 'PS005')
+        .map((message) => `${message.location?.file},${message.location?.line}`);
+
+      expect(new Set(places), field).toEqual(new Set(['project.prs,3']));
+    }
+  });
+});
