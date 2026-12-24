@@ -13,6 +13,7 @@ import {
 } from '@promptscript/core';
 import { nodeContent, nodeText, opensWithFence } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
+import { textEntries } from '../text-entries.js';
 
 /*
  * Composition of a system message for the prompt targets.
@@ -152,11 +153,11 @@ function textLines(text: string, asBullets: boolean): string[] {
   const body = dedent(text);
   if (body.length === 0) return [];
   if (!asBullets) return [body];
-  return body
-    .split('\n')
-    .map((line) => stripListMarker(line.trim()))
-    .filter((line) => line.length > 0 && line !== '---')
-    .map((line) => `- ${line}`);
+  const entries = textEntries(body, (line) => {
+    const entry = stripListMarker(line);
+    return entry === '---' ? '' : entry;
+  });
+  return entries.flatMap((entry) => indented('', entry, ''));
 }
 
 function bodyLines(content: BlockContent, asBullets: boolean): string[] {

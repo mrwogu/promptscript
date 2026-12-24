@@ -46,6 +46,7 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
+import { textEntries } from './text-entries.js';
 import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -362,11 +363,7 @@ export abstract class BaseFormatter implements Formatter {
       const fieldItems = content.properties['items'];
       const textItems =
         content.type === 'MixedContent' && content.text
-          ? content.text.value
-              .trim()
-              .split('\n')
-              .map((line) => textEntry(line.trim()))
-              .filter((line) => line.length > 0)
+          ? textEntries(content.text.value, textEntry)
           : [];
       return [
         ...textItems,
@@ -387,13 +384,7 @@ export abstract class BaseFormatter implements Formatter {
     const result: Value[] = [];
     for (const entry of body.entries) {
       if (entry.type === 'TextEntry') {
-        result.push(
-          ...entry.text
-            .trim()
-            .split('\n')
-            .map((line) => textEntry(line.trim()))
-            .filter((line) => line.length > 0)
-        );
+        result.push(...textEntries(entry.text, textEntry));
       } else if (entry.type === 'ListEntry') {
         result.push(valueNodeToValue(entry.value));
       } else if (entry.type === 'FieldEntry' && entry.name === 'items') {
