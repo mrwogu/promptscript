@@ -310,7 +310,8 @@ function createTracker(lines: readonly string[] | undefined): {
     opens: (line, index) => {
       const marker = fenceMarker(line);
       const column = indentWidth(line);
-      const floor = items.filter((item) => item <= column).at(-1) ?? 0;
+      let floor = 0;
+      for (const item of items) if (item <= column) floor = item;
       return marker !== undefined && isFence(marker, column, floor, index);
     },
   };
