@@ -823,6 +823,9 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 warnings only. It exits nonzero for a missing path, configuration failure,
 resolution failure, or any fatal partial-resolution diagnostic.
 
+The warnings of the resolver are printed on stderr, each one once. They do not change the exit
+status.
+
 ---
 
 ### prs diff
@@ -1885,6 +1888,9 @@ The command runs in a Git checkout and keeps every line above its marker line. E
 written or current, 1 an error or an outdated file with `--check`, 2 a file that prs does not manage
 (`PS5106`). With `--check`, `PS5106` exits with code 1 like every other failure. Other errors are `PS5101` (governance config), `PS5107` (owner or path refused) and
 `PS5108` (Git).
+
+The warnings of the resolver, such as an `@extend` whose target does not exist, are printed on
+stderr, each one once. They do not change the exit code, and they are not in the JSON report.
 
 ```bash
 prs governance codeowners
