@@ -466,6 +466,14 @@ describe('many indented fences', () => {
   });
 });
 
+describe('a long fence behind a list marker below an indented marker', () => {
+  it.each(['- ~~~~~~', '- ``````', '    1. ~~~~~~', '- - ~~~~~~sh'])('is read for %s', (line) => {
+    const text = ['Text.', '', '    ```', '', line].join('\n');
+
+    expect(trimOutsideCodeFences(text).split('\n').at(-1)?.trim()).toBe(line.trim());
+  });
+});
+
 describe('the fences of every short text', () => {
   const ALPHABET = ['text', '', '## H', '- a'].concat(
     [0, 2, 4, 6].flatMap((indent) => [' '.repeat(indent) + '```', ' '.repeat(indent) + '```sh'])

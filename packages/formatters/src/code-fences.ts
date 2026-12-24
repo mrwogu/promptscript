@@ -115,10 +115,12 @@ function nextWhere(
 function indexFences(lines: readonly string[]): FenceIndex {
   const indents = lines.map(indentWidth);
   const runs = lines.map((line) => MARKER.exec(line.trim())?.[1]);
-  const size = runs.reduce(
-    (most, run, index) => (run ? Math.max(most, run.length, (indents[index] as number) + 1) : most),
-    1
-  );
+  const openers = lines.map((line) => fenceMarker(line.trim().replace(LIST_MARKERS, '')));
+  // Each marker needs its place in the index, also one behind a list marker
+  const size = lines.reduce((most, _line, index) => {
+    const run = runs[index] ?? openers[index];
+    return run ? Math.max(most, run.length, (indents[index] as number) + 1) : most;
+  }, 1);
   const createKinds = (): Record<string, ReturnType<typeof createMarkIndex>> => ({
     '`': createMarkIndex(size),
     '~': createMarkIndex(size),
@@ -134,7 +136,7 @@ function indexFences(lines: readonly string[]): FenceIndex {
     const trimmed = String(lines[index]).trim();
     const indent = indents[index] as number;
     closed[index] = closed[index + 1] as boolean;
-    const opener = fenceMarker(trimmed.replace(LIST_MARKERS, ''));
+    const opener = openers[index];
     if (opener) {
       const kind = opener.charAt(0);
       // As in the tracker, a fence behind a list marker is measured from the item
