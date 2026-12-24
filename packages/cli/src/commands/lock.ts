@@ -11,6 +11,7 @@ import { LOCKFILE_VERSION, isGitTimeoutError, isValidLockfile } from '@promptscr
 import { collectRemoteImports } from './lock-scanner.js';
 import {
   createGitRegistry,
+  GitRefNotFoundError,
   isSemverRange,
   normalizeGitUrl,
   redactUrl,
@@ -22,6 +23,7 @@ import {
   redactRepoUrl,
   stripLockfileCredentials,
   lockRepositoryUrl,
+  repositoryAddress,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
 import { openLockfile } from '../utils/lock-credentials.js';
@@ -129,8 +131,9 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     // URLs that differ only in credentials are one repository with one pin.
     const requestedUrls = new Map<string, string>();
     const requestKey = (url: string): string => {
-      const clean = lockRepositoryUrl(url);
-      const key = requestedUrls.get(clean) ?? url;
+      const address = repositoryAddress(url);
+      const clean = lockRepositoryUrl(address);
+      const key = requestedUrls.get(clean) ?? address;
       requestedUrls.set(clean, key);
       return key;
     };
@@ -402,6 +405,9 @@ async function resolveRequestedVersion(
       ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
     });
     const matchedVersion = await registry.resolveVersion(remoteUrl, explicitVersions);
+    if (!matchedVersion && explicitVersions.length === 1) {
+      throw new GitRefNotFoundError(explicitVersions[0]!, remoteUrl);
+    }
     if (!matchedVersion) {
       throw new Error(
         `No remote version of ${redactRepoUrl(repoUrl)} matches ${explicitVersions.join(', ')}`

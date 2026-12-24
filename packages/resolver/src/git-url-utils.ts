@@ -107,6 +107,20 @@ export function isGitUrl(url: string): boolean {
 }
 
 /**
+ * A repository address with its scheme: `host.tld/path` means `https://host.tld/path`.
+ * Every other form, such as `git@host:path` or `file://`, is returned as written.
+ */
+export function repositoryAddress(url: string): string {
+  const slash = url.indexOf('/');
+  if (slash < 0 || url.includes('://')) return url;
+  const host = url
+    .slice(0, slash)
+    .slice(url.lastIndexOf('@', slash) + 1)
+    .replace(/:\d+$/, '');
+  return /^[^.:\\][^:\\]*\.[^:\\]+$/.test(host) ? `https://${url}` : url;
+}
+
+/**
  * Parse a Git URL into its components.
  *
  * @param url - Git URL to parse
@@ -251,9 +265,10 @@ export function assertSafeRepoUrl(repoUrl: string): void {
  * ```
  */
 export function normalizeGitUrl(url: string): string {
-  const parsed = parseGitUrl(url);
+  const address = repositoryAddress(url);
+  const parsed = parseGitUrl(address);
   if (!parsed) {
-    return url;
+    return address;
   }
 
   // Build normalized HTTPS URL
@@ -524,15 +539,16 @@ export function redactRepoUrl(url: string): string {
  * password must not be easy to guess from it.
  */
 export function cacheIdentity(url: string): { url: string; accountKey?: string } {
-  const clean = redactRepoUrl(url);
+  const address = repositoryAddress(url);
+  const clean = redactRepoUrl(address);
   // The user name of an SSH URL without a password is not a secret.
-  if (clean === url || /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(url)) {
-    return { url };
+  if (clean === address || /^ssh:\/\/[^/?#:@]*@[^/?#@]*(?:[/?#]|$)/i.test(address)) {
+    return { url: address };
   }
-  let accountKey = accountKeys.get(url);
+  let accountKey = accountKeys.get(address);
   if (accountKey === undefined) {
-    accountKey = `auth-${scryptSync(url, 'promptscript-cache', 6).toString('hex')}`;
-    accountKeys.set(url, accountKey);
+    accountKey = `auth-${scryptSync(address, 'promptscript-cache', 6).toString('hex')}`;
+    accountKeys.set(address, accountKey);
   }
   return { url: clean, accountKey };
 }

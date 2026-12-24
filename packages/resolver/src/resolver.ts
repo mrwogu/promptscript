@@ -86,7 +86,7 @@ import {
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
-import { GitRegistry } from './git-registry.js';
+import { GitRefNotFoundError, GitRegistry, isSemverRange } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
@@ -614,8 +614,33 @@ export class Resolver {
     const fallbackRepoUrl =
       lockEntry?.gitUrl ??
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
-    await gitRegistry.cloneAtTag(repoUrl, tag, cachePath, fallbackRepoUrl, sparseCone);
+    // A lockfile holds the name which was found, so only an import without one is a range
+    const ref =
+      !lockEntry && tag && isSemverRange(tag)
+        ? await this.findVersion(gitRegistry, repoUrl, tag, fallbackRepoUrl)
+        : tag;
+    await gitRegistry.cloneAtTag(repoUrl, ref, cachePath, fallbackRepoUrl, sparseCone);
     return gitRegistry;
+  }
+
+  /** The branch or tag which `prs lock` would take for this version. */
+  private async findVersion(
+    gitRegistry: GitRegistry,
+    repoUrl: string,
+    version: string,
+    fallbackRepoUrl: string | undefined
+  ): Promise<string> {
+    let found: string | null;
+    try {
+      found = await gitRegistry.resolveVersion(repoUrl, version);
+    } catch (error) {
+      if (!fallbackRepoUrl) throw error;
+      found = await gitRegistry.resolveVersion(fallbackRepoUrl, version);
+    }
+    if (found === null) {
+      throw new GitRefNotFoundError(version, repoUrl);
+    }
+    return found;
   }
 
   /**

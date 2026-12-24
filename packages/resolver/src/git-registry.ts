@@ -703,19 +703,7 @@ export class GitRegistry implements Registry {
       }
     }
 
-    const git = this.createGit();
-    let raw: string;
-    try {
-      raw = await this.atRemote(this.auth ? this.transportUrl : repoUrl, (url) =>
-        git.listRemote(['--tags', url])
-      );
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(repoUrl, this.timeout, error);
-      }
-      throw this.redacted(err, repoUrl);
-    }
+    const raw = await this.listRemote(repoUrl, ['--tags']);
 
     // Parse "abc123\trefs/tags/v1.0.0" lines; strip peeled tag suffixes (^{})
     const tags = [
@@ -736,13 +724,36 @@ export class GitRegistry implements Registry {
     return tags;
   }
 
+  private async listRemote(repoUrl: string, flags: string[], refs: string[] = []): Promise<string> {
+    const git = this.createGit();
+    try {
+      return await this.atRemote(this.auth ? this.transportUrl : repoUrl, (url) =>
+        git.listRemote([...flags, url, ...refs])
+      );
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      if (isGitTimeoutError(error)) {
+        throw createGitTimeoutError(repoUrl, this.timeout, error);
+      }
+      throw this.redacted(err, repoUrl);
+    }
+  }
+
+  /** Whether the repository has a branch or a tag with exactly this name. */
+  private async hasRef(repoUrl: string, name: string): Promise<boolean> {
+    const refs = [`refs/heads/${name}`, `refs/tags/${name}`];
+    const raw = await this.listRemote(repoUrl, ['--heads', '--tags'], refs);
+    return raw.split('\n').some((line) => refs.includes(line.split('\t')[1]?.trim() ?? ''));
+  }
+
   /**
    * Resolve a semver range against available tags from a remote repo.
+   * A branch or a tag with the literal name of the range wins.
    *
    * @param repoUrl - Repository URL
    * @param range - One or more semver ranges that the resolved tag must satisfy
    * @param cache - Optional RegistryCache passed through to listTags
-   * @returns Best-matching tag string, or null if no tag satisfies the range
+   * @returns Name of the branch or tag to use, or null if there is none
    */
   async resolveVersion(
     repoUrl: string,
@@ -750,7 +761,12 @@ export class GitRegistry implements Registry {
     cache?: RegistryCache
   ): Promise<string | null> {
     const tags = await this.listTags(repoUrl, cache);
-    return maxSatisfying(tags, range);
+    const best = maxSatisfying(tags, range);
+    const [name, ...others] = new Set([range].flat());
+    // `^1.0.0` cannot name a ref, and a tag with the asked name is already found
+    const literal =
+      name !== undefined && others.length === 0 && name !== best && !/[\^~*<>=\s]/.test(name);
+    return literal && (await this.hasRef(repoUrl, name)) ? name : best;
   }
 
   /**
@@ -1334,7 +1350,23 @@ function compareSemver(a: SemverParts, b: SemverParts): number {
   // Pre-release versions sort lower than release versions
   if (a.pre && !b.pre) return -1;
   if (!a.pre && b.pre) return 1;
-  return a.pre.localeCompare(b.pre);
+  // Semver compares the numbers of `beta.2` and `beta.10` as numbers
+  return a.pre.localeCompare(b.pre, 'en', { numeric: true });
+}
+
+/** As in semver, a range takes a pre-release only when it names one of the same version. */
+function allowsPrerelease(v: SemverParts, range: string): boolean {
+  if (!v.pre) return true;
+  return range.split(/\s+/).some((part) => {
+    const base = parseSemver(part.replace(/^[\^~<>=]+/, ''));
+    return (
+      !!base?.pre && base.major === v.major && base.minor === v.minor && base.patch === v.patch
+    );
+  });
+}
+
+function matchesRange(v: SemverParts, range: string): boolean {
+  return allowsPrerelease(v, range) && satisfiesRange(v, range);
 }
 
 /**
@@ -1346,8 +1378,10 @@ function compareSemver(a: SemverParts, b: SemverParts): number {
 function maxSatisfying(tags: string[], range: string | string[]): string | null {
   const ranges = Array.isArray(range) ? range : [range];
   const parsed = tags.map(parseSemver).filter((v): v is SemverParts => v !== null);
-  const satisfying = parsed.filter((v) => ranges.every((item) => satisfiesRange(v, item)));
+  const satisfying = parsed.filter((v) => ranges.every((item) => matchesRange(v, item)));
   if (satisfying.length === 0) return null;
+  const named = satisfying.find((v) => ranges.includes(v.raw));
+  if (named) return named.raw;
   satisfying.sort(compareSemver);
   const best = satisfying[satisfying.length - 1];
   return best ? best.raw : null;
@@ -1355,7 +1389,7 @@ function maxSatisfying(tags: string[], range: string | string[]): string | null 
 
 export function versionSatisfiesRange(version: string, range: string): boolean {
   const parsed = parseSemver(version);
-  return parsed !== null && satisfiesRange(parsed, range);
+  return parsed !== null && matchesRange(parsed, range);
 }
 
 function parseXRange(range: string): RegExpExecArray | null {

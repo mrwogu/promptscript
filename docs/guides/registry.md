@@ -590,7 +590,8 @@ registries:
   '@team': github.com/acme/team-frontend
 ```
 
-Use any scoped name as the key. The value is a bare Git host path - no `https://` prefix required.
+Use any scoped name as the key. The value is a bare Git host path - no `https://` prefix required. `github.com/acme/x` and
+`https://github.com/acme/x` are the same repository, and the lockfile stores the second form.
 
 ### Three-Level Merge
 
@@ -659,7 +660,7 @@ Append a version specifier with `@`:
 # Pin to an exact tag
 @use github.com/acme/shared-standards/@org/base@1.2.0
 
-# Pin to a semver range (latest patch in 1.x)
+# Pin to a semver range (highest 1.x.y)
 @use github.com/acme/shared-standards/@org/base@^1.0.0
 
 # Pin to a branch
@@ -678,6 +679,12 @@ Append a version specifier with `@`:
 | `@^1.0.0` | Latest tag matching `^1.0.0` (semver) |
 | `@main`   | Tip of branch `main`                  |
 | (none)    | Default branch as configured          |
+
+A range takes the highest stable tag which matches. It takes a pre-release only when it
+names one of the same version, such as `^1.3.0-beta.1`. A tag without `v` counts as well,
+and an exact name wins: with both `1.0.0` and `v1.0.0`, `@1.0.0` reads `1.0.0`. A branch or
+a tag with the literal name wins over a range, so a branch `1.x` is read for `@1.x`.
+`prs compile` without a lockfile and `prs lock` pick the same ref.
 
 ### Alias vs URL Import
 
