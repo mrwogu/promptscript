@@ -377,6 +377,11 @@ describe('PS023: a text beside fields', () => {
         'Example "one" has an empty "output", so it is not printed.',
       ],
     ],
+    [
+      'the @examples block',
+      { type: 'Block', name: 'examples', content: mixed({ one: { input: 'a' } }), loc } as Block,
+      [`@examples ${text}${lost}`, 'Example "one" is missing required "output" field.'],
+    ],
   ])('names each problem of %s', (_case, block, messages) => {
     const findings = validate(makeAst([block]));
 
