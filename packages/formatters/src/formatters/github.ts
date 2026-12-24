@@ -1202,11 +1202,12 @@ export class GitHubFormatter extends BaseFormatter {
       );
     }
 
-    const content = trimText(archMatch.replace('## Architecture', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      this.stripAllIndent(content)
+      content
     );
   }
 
@@ -1304,14 +1305,14 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = trimText(commandsMatch.replace('## Development Commands', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'commands', 'commands'),
-      this.stripAllIndent(content)
+      this.sectionBody(commandsMatch, '## Development Commands', (part) =>
+        this.stripAllIndent(part)
+      )
     );
   }
 
@@ -1397,16 +1398,17 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const postMatch = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const postMatch = this.knowledgeSection(text, '## Post-Work Verification');
     if (!postMatch) return null;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = trimText(postMatch.replace('## Post-Work Verification', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(postMatch, '## Post-Work Verification', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'post-work', 'post-work-verification'),
-      `${intro}\n${this.stripAllIndent(content)}`
+      this.introduce(intro, content)
     );
   }
 

@@ -220,6 +220,7 @@ export abstract class BaseFormatter implements Formatter {
     getSkillFileName(): string | null;
     protected gitFieldItems(git: Record<string, Value>): string[];
     protected humanizeLabel(value: string): string;
+    protected introduce(intro: string, content: string): string;
     protected isSafeAgentName(name: string): boolean;
     protected isSafeName(name: string): boolean;
     protected isSafeSkillName(name: string): boolean;
@@ -228,6 +229,7 @@ export abstract class BaseFormatter implements Formatter {
         items: string[];
     } | null;
     protected knowledgeRemainder(ast: Program): string | null;
+    protected knowledgeSection(text: string, header: string): string | null;
     protected knowledgeSections(text: string | null, fields: {
         title?: string;
         items: string[];
@@ -260,6 +262,7 @@ export abstract class BaseFormatter implements Formatter {
         content: string;
         executable?: boolean;
     }> | undefined, targetDir: string): FormatterOutput[];
+    protected sectionBody(section: string, header: string, format: (text: string) => string): string;
     protected shiftContextHeadings(text: string): string;
     protected shiftHeadingsToMinLevel(text: string, targetLevel: number): string;
     protected shortcutSummary(value: Value, fallback?: string): string;
