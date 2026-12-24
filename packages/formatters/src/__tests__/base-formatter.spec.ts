@@ -1283,6 +1283,10 @@ describe('BaseFormatter', () => {
       expect(formatter.testYamlQuoted('say "hi"')).toBe('say \\"hi\\"');
       expect(formatter.testYamlQuoted('C:\\path')).toBe('C:\\\\path');
     });
+
+    it('should escape line breaks and control characters, but not tabs', () => {
+      expect(formatter.testYamlQuoted('a\r\n---\tb\x07')).toBe('a\\r\\n---\tb\\u0007');
+    });
   });
 
   describe('yamlString', () => {
