@@ -1,5 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { findTextPart, TEXT_PARTS } from '@promptscript/core';
+import { TEXT_PARTS, textPartSpans } from '@promptscript/core';
 import type { Lockfile, SourceLocation, TextPart, ValidationExclude } from '@promptscript/core';
 import type { ImportRoot, ValidatorConfig } from './types.js';
 
@@ -183,10 +183,18 @@ export function isRuleExcludedForLocation(
 export type MatchFilter = (start: number, end: number) => number | undefined;
 
 /**
- * Which matches of a text a rule reports: `all`, `none`, or those a filter accepts.
+ * The filter of a text which no exclude covers: every match is reported where it starts.
+ *
+ * @internal
+ */
+export const EVERY_MATCH: MatchFilter = (start) => start;
+
+/**
+ * Which matches of a text a rule reports, or `undefined` when excludes cover all of it.
  *
  * Each part of a joined text is checked against its own file. A location in a file which has
  * no part holds text of another file, so such a part is covered only when both files are.
+ * Text which no part holds belongs to the file of the location.
  *
  * @internal
  */
@@ -195,29 +203,79 @@ export function reportableMatches(
   text: string,
   loc: SourceLocation,
   config: ValidatorConfig
-): 'all' | 'none' | MatchFilter {
+): MatchFilter | undefined {
   const excluded = isRuleExcludedForLocation(rule, loc, config);
   const parts = loc[TEXT_PARTS];
-  if (!parts) return excluded ? 'none' : 'all';
+  if (!parts) return excluded ? undefined : EVERY_MATCH;
 
   const held = !parts.some((part) => part.loc.file === loc.file);
   const covered = new Set<TextPart>(
     parts.filter((part) => isRuleExcludedForLocation(rule, part.loc, config) && (!held || excluded))
   );
-  if (covered.size === 0) return 'all';
-  if (covered.size === parts.length) return 'none';
+  if (covered.size === 0) return EVERY_MATCH;
+  if (excluded && parts.every((part) => covered.has(part))) return undefined;
 
+  return filterRanges(text, reportableRanges(text, parts, covered, excluded), excluded);
+}
+
+interface TextRange {
+  start: number;
+  end: number;
+}
+
+/** The ranges of a joined text which are not covered, in order. */
+function reportableRanges(
+  text: string,
+  parts: readonly TextPart[],
+  covered: ReadonlySet<TextPart>,
+  excluded: boolean
+): TextRange[] {
+  const ranges: TextRange[] = [];
+  const add = (start: number, end: number): void => {
+    if (text.slice(start, end).trim() !== '') ranges.push({ start, end });
+  };
+  let from = 0;
+  for (const { part, start, end } of textPartSpans(parts, text)) {
+    if (!excluded) add(from, start);
+    if (!covered.has(part)) add(start, end);
+    from = end;
+  }
+  if (!excluded) add(from, text.length);
+  return ranges;
+}
+
+/** Where the first character other than white space is, from `start` and before `end`. */
+function firstNonSpace(text: string, start: number, end: number): number | undefined {
+  const nonSpace = /\S/g;
+  nonSpace.lastIndex = start;
+  const found = nonSpace.exec(text);
+  return found && found.index < end ? found.index : undefined;
+}
+
+/** The index of the first range which ends after `position`. */
+function firstRangeAfter(ranges: readonly TextRange[], position: number): number {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (ranges[middle]!.end <= position) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** A filter which reports a match at its first character in a reportable range. */
+function filterRanges(text: string, ranges: readonly TextRange[], excluded: boolean): MatchFilter {
   return (start, end) => {
-    let inPart = false;
-    for (let index = start; index < Math.max(end, start + 1); index++) {
-      if (/\s/.test(text.charAt(index))) continue;
-      const found = findTextPart(parts, text, index);
-      if (!found) continue;
-      if (!covered.has(found.part)) return index;
-      inPart = true;
+    const to = Math.max(end, start + 1);
+    for (let index = firstRangeAfter(ranges, start); index < ranges.length; index++) {
+      const range = ranges[index]!;
+      if (range.start >= to) break;
+      const found = firstNonSpace(text, Math.max(start, range.start), Math.min(to, range.end));
+      if (found !== undefined) return found;
     }
-    // Text which no part holds belongs to the location of the whole text
-    return inPart || excluded ? undefined : start;
+    // A match of white space only belongs to the location of the whole text
+    return !excluded && firstNonSpace(text, start, to) === undefined ? start : undefined;
   };
 }
 

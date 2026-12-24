@@ -20,6 +20,7 @@ export {
   appendText,
   findPositionKey,
   findTextPart,
+  textPartSpans,
   isPositionKey,
   joinedLocation,
   reshapedLocation,

@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { TEXT_PARTS } from '@promptscript/core';
-import { reportableMatches } from '../import-exclusions.js';
+import { EVERY_MATCH, reportableMatches } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
@@ -474,21 +474,20 @@ function* readUnits(text: string, form: TextForm): Generator<[string, number]> {
 }
 
 /**
- * Where the character at `index` of `render(text, form)` stands in `text`. This
- * is one pass which drops the same characters as `collapse`.
+ * For each character of `render(text, form)`, where it stands in `text`. This is
+ * one pass which drops the same characters as `collapse`.
  */
-function sourceOfRendered(text: string, form: TextForm, index: number): number {
-  let length = 0;
+function renderedSources(text: string, form: TextForm): number[] {
+  const sources: number[] = [];
   let previous = '';
   for (const [unit, source] of readUnits(text, form)) {
     const dropped =
       (isHorizontalWhitespace(unit) && isHorizontalWhitespace(previous)) ||
       (unit === '\n' && previous === '\r');
     previous = unit;
-    if (!dropped) length += unit.length;
-    if (length > index) return source;
+    if (!dropped) for (let index = 0; index < unit.length; index++) sources.push(source);
   }
-  return text.length;
+  return sources;
 }
 
 /**
@@ -550,10 +549,14 @@ function candidatesOf(text: string): Candidate[] {
     seen.add(value);
     const items = form === AS_WRITTEN ? listItems : normalizedItems;
     let ranges: TextRange[] | undefined;
+    let sources: number[] | undefined;
     candidates.push({
       value,
       listItems: () => (ranges ??= renderedRanges(text, items, form)),
-      sourceIndex: (index) => sourceOfRendered(text, form, index),
+      sourceIndex: (index) => {
+        sources ??= renderedSources(text, form);
+        return sources[index] ?? text.length;
+      },
     });
   }
   return candidates;
@@ -660,15 +663,31 @@ function splitLines(text: string): KeptLine[] {
 
 /** The kept lines as one text which remembers where each of them stands. */
 function joinKept(lines: readonly KeptLine[]): StrippedText {
+  // Where each line starts in the joined text, built when first asked for
+  let offsets: number[] | undefined;
+  const lineOffsets = (): number[] => {
+    const starts: number[] = [];
+    let offset = 0;
+    for (const line of lines) {
+      starts.push(offset);
+      offset += line.text.length;
+    }
+    return starts;
+  };
   return {
     value: lines.map((line) => line.text).join(''),
     sourceIndex: (index) => {
-      let rest = index;
-      for (const line of lines) {
-        if (rest < line.text.length) return line.start + rest;
-        rest -= line.text.length;
+      offsets ??= lineOffsets();
+      let low = 0;
+      let high = offsets.length;
+      while (low < high) {
+        const middle = low + Math.floor((high - low) / 2);
+        if (offsets[middle]! <= index) low = middle + 1;
+        else high = middle;
       }
-      return index;
+      const line = lines[low - 1];
+      const rest = index - (offsets[low - 1] ?? 0);
+      return line && rest < line.text.length ? line.start + rest : index;
     },
   };
 }
@@ -744,14 +763,14 @@ export const authorityInjection: ValidationRule = {
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
         const reportable = reportableMatches(authorityInjection, text, loc, ctx.config);
-        if (reportable === 'none') return;
+        if (!reportable) return;
         const stripped = stripFencedCodeBlocks(text);
         const candidates = candidatesOf(stripped.value);
         for (const pattern of AUTHORITY_PATTERNS) {
           // The position in the text, when a filter for excluded parts picked the match
           let position: number | undefined;
           const accept: AcceptMatch | undefined =
-            reportable === 'all'
+            reportable === EVERY_MATCH
               ? undefined
               : (candidate, start, end) => {
                   const sourceAt = (index: number): number =>
