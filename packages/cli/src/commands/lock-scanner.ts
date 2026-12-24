@@ -2,8 +2,19 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from '@promptscript/parser';
-import { detectContentType, FileLoader, parseRegistryMarker } from '@promptscript/resolver';
-import type { PathReference, RegistriesConfig } from '@promptscript/core';
+import {
+  detectContentType,
+  FileLoader,
+  parseRegistryMarker,
+  redactRepoUrl,
+  redactUrl,
+} from '@promptscript/resolver';
+import {
+  ParseError,
+  ResolveError,
+  type PathReference,
+  type RegistriesConfig,
+} from '@promptscript/core';
 
 /**
  * A remote import discovered by scanning `.prs` files.
@@ -130,9 +141,13 @@ export async function collectRemoteImports(
       resolved = loader.resolveRef(path, sourceFile);
     } catch (error) {
       if (options.strict) {
-        throw new Error(`Cannot resolve import '${path.raw}' in ${sourceFile}`, {
-          cause: error,
-        });
+        const reason = redactUrl(error instanceof Error ? error.message : String(error));
+        throw new ResolveError(
+          `Cannot resolve import '${redactRepoUrl(path.raw)}' in ${sourceFile}: ${reason}`,
+          path.loc,
+          undefined,
+          error instanceof Error ? error : undefined
+        );
       }
       return;
     }
@@ -160,7 +175,11 @@ export async function collectRemoteImports(
 
     const { ast, errors } = parse(source, { filename: filePath, tolerant: true });
     if (options.strict && errors.length > 0) {
-      throw new Error(`Cannot scan invalid PromptScript file: ${filePath}: ${errors[0]!.message}`);
+      const { message, location } = errors[0]!;
+      throw new ParseError(
+        `Cannot scan invalid PromptScript file: ${filePath}: ${message}`,
+        location
+      );
     }
     if (!ast) return;
 

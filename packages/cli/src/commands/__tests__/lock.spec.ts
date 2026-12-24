@@ -121,7 +121,8 @@ vi.mock('yaml', () => ({
 }));
 
 import { lockCommand, resolveRemoteDependency } from '../lock.js';
-import type { LockfileDependency } from '@promptscript/core';
+import { ConsoleOutput } from '../../output/console.js';
+import { ResolveError, type LockfileDependency } from '@promptscript/core';
 
 describe('lockCommand', () => {
   beforeEach(() => {
@@ -146,6 +147,36 @@ describe('lockCommand', () => {
     expect(mockFail).toHaveBeenCalledWith('No project config found');
     expect(process.exitCode).toBe(1);
   });
+
+  it.each(['lock', 'update'] as const)(
+    'should print a resolution error with its place: %s',
+    async (command) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({
+        targets: [],
+        registries: { '@company': 'github.com/company/base' },
+      });
+      mockExistsSync.mockReturnValue(false);
+      mockGenerateLockfileReferences.mockRejectedValue(
+        new ResolveError('Bad import of https://host/x.git?token=abc', {
+          file: '/project/a.prs',
+          line: 3,
+          column: 1,
+        })
+      );
+
+      await lockCommand({ command });
+
+      expect(ConsoleOutput.error).toHaveBeenCalledWith(
+        expect.stringMatching(/^Bad import of (?!.*abc)/)
+      );
+      expect(consoleError.mock.calls).toEqual([['    at /project/a.prs:3:1']]);
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      consoleError.mockRestore();
+    }
+  );
 
   it('should warn when no registries configured and no scanned imports', async () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');

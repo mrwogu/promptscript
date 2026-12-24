@@ -8,7 +8,12 @@ import {
 import { mergeMixedIntoSkillValue, mergeSkillFields } from '../skill-extend.js';
 import type { ObjectContent, Program, Value } from '../types/index.js';
 import { deepMerge, keepsText } from '../utils/merge.js';
-import { assertEntryTexts, mergeExtendFields, stepIntoValue } from '../value-fields.js';
+import {
+  assertEntryTexts,
+  keepStringAtPath,
+  mergeExtendFields,
+  stepIntoValue,
+} from '../value-fields.js';
 
 const loc = { file: 'base.prs', line: 1, column: 1 };
 const source = { file: 'project.prs', line: 9, column: 1 };
@@ -375,5 +380,67 @@ describe('an object without fields', () => {
   it('should leave a placeholder in a skill as it is', () => {
     const template = { type: 'TemplateExpression', name: 'who', loc } as unknown as Value;
     expect(mergeSkillFields({ x: template }, { x: {} }, source)).toEqual({ x: template });
+  });
+});
+
+describe('keepStringAtPath', () => {
+  /** The value at `path` after a text was written there. */
+  const at = (path: string, value: Value | undefined): ObjectContent => {
+    const [name, ...rest] = path.split('.').reverse();
+    const last: Record<string, Value> = value === undefined ? {} : { [name!]: value };
+    const properties = rest.reduce<Record<string, Value>>((inner, key) => ({ [key]: inner }), last);
+    return { type: 'ObjectContent', properties, loc };
+  };
+  const keep = (block: string, path: string, before: Value | undefined, after = text('T')) =>
+    keepStringAtPath(block, path.split('.'), at(path, before), at(path, after));
+
+  it.each([
+    ['hooks', ['e', 'e.event', 'e.targets.claude.matcher']],
+    ['mcpServers', ['e.url', 'e.env.TOKEN']],
+    ['plugins', ['e.version', 'e.author.name']],
+    ['agents', ['e', 'e.model', 'e.specModel', 'e.isolation', 'e.targets.claude.model']],
+    ['skills', ['e.model', 'e.context', 'e.inputs.x.type', 'e.outputs.x.type', 'e.params.x.type']],
+    ['shortcuts', ['e.mode', 'e.workflow', 'e.steps']],
+    ['commands', ['e.mode', 'e.workflow', 'e.steps']],
+    ['guards', ['activation', 'globs', 'glob', 'files']],
+  ])('should write a string in @%s', (block, paths) => {
+    for (const path of paths) {
+      for (const before of [undefined, 'old', { a: '1' }]) {
+        expect(keep(block, path, before)).toEqual(at(path, 'T'));
+      }
+    }
+  });
+
+  it.each([
+    ['standards', 'a.y'],
+    ['agents', 'e.content'],
+    ['agents', 'e.targets.claude.content'],
+    ['agents', 'e.tools'],
+    ['skills', 'e.description'],
+    ['skills', 'e.metadata.model'],
+    ['shortcuts', 'e'],
+    ['shortcuts', 'e.content'],
+    ['guards', 'e'],
+    ['guards', 'e.files'],
+  ])('should keep a text in @%s %s', (block, path) => {
+    expect(keep(block, path, undefined)).toEqual(at(path, text('T')));
+  });
+
+  it('should keep what is no new text', () => {
+    expect(keep('agents', 'e.model', text('old'))).toEqual(at('e.model', text('T')));
+    expect(keep('hooks', 'e.x', mixed('old', {}))).toEqual(at('e.x', text('T')));
+    const empty = at('e.model', undefined);
+    expect(keepStringAtPath('agents', ['e', 'model'], empty, empty)).toEqual(empty);
+    const entry = at('e', 'x');
+    expect(keepStringAtPath('agents', ['e', 'model'], entry, entry)).toEqual(entry);
+  });
+
+  it('should write a string next to the text of a value', () => {
+    const block = (value: Value): ObjectContent => at('e.inputs.x', value);
+    const before = block(mixed('D', {}));
+    const after = block(mixed('D', { type: text('string') }));
+    expect(keepStringAtPath('skills', ['e', 'inputs', 'x', 'type'], before, after)).toEqual(
+      block(mixed('D', { type: 'string' }))
+    );
   });
 });

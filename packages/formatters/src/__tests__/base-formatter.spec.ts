@@ -100,6 +100,14 @@ class TestFormatter extends BaseFormatter {
     return this.normalizeMarkdownForPrettier(content);
   }
 
+  /** Both kinds of normalization with `formatting.postFormat: false`. */
+  public testVerbatim(content: string): string[] {
+    this.startFormat({ verbatimMarkdown: true });
+    const results = [this.normalizeMarkdownForPrettier(content), this.stripAllIndent(content)];
+    this.startFormat();
+    return results;
+  }
+
   public testShiftContextHeadings(text: string): string {
     return this.shiftContextHeadings(text);
   }
@@ -765,6 +773,18 @@ describe('BaseFormatter', () => {
   });
 
   describe('normalizeMarkdownForPrettier', () => {
+    it.each([
+      ['text in its item', '  - a\n\n\tb', '- a\n\n  b'],
+      [
+        'the recipe of a fence in a list',
+        '  - a\n\n\t```make\n\tall:\n\t\tgo\n\t```',
+        '- a\n\n  ```make\n  all:\n  \tgo\n  ```',
+      ],
+    ])('should count the common indentation in columns and keep %s', (_name, content, expected) => {
+      expect(formatter.testNormalizeMarkdownForPrettier(content)).toBe(expected);
+      expect(formatter.testVerbatim(content)).toEqual([expected, expected]);
+    });
+
     it.each([
       ['    # Header\n    Content\n    More content', '# Header\n\nContent\nMore content'],
       // A line below the common indentation loses no text.
