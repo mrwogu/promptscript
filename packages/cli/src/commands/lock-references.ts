@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { resolve, join } from 'node:path';
-import type { Lockfile, PromptScriptConfig } from '@promptscript/core';
+import { ResolveError, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
 import {
   RegistryCache,
   Resolver,
@@ -43,8 +43,14 @@ export async function generateLockfileReferences(
   });
   const resolved = await resolver.resolve(entryPath);
   if (!resolved.ast || resolved.errors.length > 0) {
-    const details = resolved.errors.map((error) => error.message).join('; ');
-    throw new Error(`Cannot resolve project references${details ? `: ${details}` : ''}`);
+    const summary = 'Cannot resolve project references';
+    if (resolved.errors.length === 0) throw new Error(summary);
+    throw new AggregateError(
+      resolved.errors.map(
+        ({ message, location }) => new ResolveError(`${summary}: ${message}`, location)
+      ),
+      `${summary}: ${resolved.errors.map(({ message }) => message).join('; ')}`
+    );
   }
 
   const registryCache = new RegistryCache(cacheDir);

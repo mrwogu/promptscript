@@ -1,5 +1,5 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
-import { isTextContent } from '@promptscript/core';
+import { isTextContent, plainValue } from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -166,7 +166,7 @@ function agentMcpServerLines(
 ): string[] {
   const isInline = textField(mcpServers) === undefined && !Array.isArray(mcpServers);
   if (isInline && mcpServers !== null && typeof mcpServers === 'object') {
-    const servers = mcpServers as Record<string, unknown>;
+    const servers = plainValue(mcpServers) as Record<string, unknown>;
     return Object.entries(servers)
       .filter(([, config]) => config !== null && typeof config === 'object')
       .flatMap(([name, config]) => mcpServerTableLines(name, config as Record<string, unknown>));

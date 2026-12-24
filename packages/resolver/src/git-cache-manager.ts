@@ -11,8 +11,9 @@
  */
 
 import { existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { ErrorCode, PSError } from '@promptscript/core';
 import { getCacheKey } from './git-url-utils.js';
 
 /**
@@ -98,8 +99,15 @@ export class GitCacheManager {
    * @returns Path to the cache directory
    */
   getCachePath(url: string, ref: string): string {
-    const cacheKey = getCacheKey(url, ref);
-    return join(this.cacheDir, cacheKey);
+    const path = join(this.cacheDir, getCacheKey(url, ref));
+    const inside = relative(resolve(this.cacheDir), resolve(path));
+    if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`)) {
+      throw new PSError(
+        `Invalid Git ref ${JSON.stringify(ref)}: its cache folder would leave the cache.`,
+        ErrorCode.INVALID_PATH
+      );
+    }
+    return path;
   }
 
   /**

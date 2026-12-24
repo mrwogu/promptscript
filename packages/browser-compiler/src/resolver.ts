@@ -67,8 +67,11 @@ import {
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  splitImportVersion,
+  assertVersionPlace,
   resolveGuardRequires,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
@@ -442,9 +445,11 @@ export class BrowserResolver {
       return this.normalizePath(this.joinPath(dir, ref.raw));
     }
 
+    assertVersionPlace(ref.raw);
+
     // Registry path: @namespace/path
     if (ref.raw.startsWith('@')) {
-      const match = ref.raw.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(ref.raw).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];
@@ -827,7 +832,7 @@ export class BrowserResolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),
@@ -1390,13 +1395,14 @@ export class BrowserResolver {
     if (skillContext) {
       warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, this.logger);
     }
-    const content = this.mergeAtPath(
+    const merged = this.mergeAtPath(
       block.content,
       isSkillList ? path.slice(0, 1) : path,
       extContent,
       replacementKeys,
       skillContext
     );
+    const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
       ...block,
       content,
@@ -1648,7 +1654,7 @@ export class BrowserResolver {
   private extractValue(content: BlockContent): Value {
     switch (content.type) {
       case 'TextContent':
-        return content.value;
+        return deepClone(content) as unknown as Value;
       case 'ObjectContent':
         return deepClone(plainFields(content));
       case 'ArrayContent':
@@ -1776,7 +1782,8 @@ export class BrowserResolver {
       // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
-          `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+          ext.loc
         );
       }
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);

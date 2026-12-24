@@ -1295,7 +1295,7 @@ plain
         throw new Error('expected ObjectContent for skills block');
       }
       expect(skills.content.properties['review']).toEqual({
-        description: 'Review code',
+        description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
         type: 'TextContent',
       });
     });
@@ -1344,6 +1344,7 @@ plain
 
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]?.message).toContain("Cannot override sealed property 'content'");
+      expect(result.errors[0]?.location).toMatchObject({ file: 'project.prs', line: 9 });
     });
 
     it('should reject non-object overlays at the skills block root', async () => {
@@ -3969,5 +3970,46 @@ describe('BrowserResolver mixed extension without a text', () => {
 
     expect(JSON.stringify(result)).toContain('"value":"original"');
     expect(JSON.stringify(result)).toContain('"added":"yes"');
+  });
+});
+
+describe('BrowserResolver version of a registry path', () => {
+  it.each(['@ns/base@v1.0.0', '@ns/base@^1.0.0', '@ns/base@1.0.0', '@ns/@2024-x'])(
+    'should find the file of %s',
+    async (path) => {
+      const fs = new VirtualFileSystem({
+        '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+        '@ns/@2024-x.prs': `@meta { id: "x" syntax: "1.0.0" }`,
+        'project.prs': `@meta { id: "p" syntax: "1.0.0" }\n@use ${path}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+    }
+  );
+});
+
+describe('BrowserResolver written paths', () => {
+  const files = (syntax: string, line: string): VirtualFileSystem =>
+    new VirtualFileSystem({
+      '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+      'project.prs': `@meta { id: "p" syntax: "${syntax}" }\n${line}`,
+    });
+
+  it.each(['1.4.0', '1.6.0'])('should keep the uses at syntax %s', async (syntax) => {
+    const fs = files(syntax, '@use @ns/base');
+
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(result).toMatchObject({ ast: { uses: [{ path: { raw: '@ns/base' } }] } });
+  });
+
+  it('should refuse a version behind "/"', async () => {
+    const fs = files('1.0.0', '@use @ns/@1.2.0');
+
+    await expect(new BrowserResolver({ fs }).resolve('project.prs')).rejects.toThrow(
+      'A version cannot follow "/"'
+    );
   });
 });

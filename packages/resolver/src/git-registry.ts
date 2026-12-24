@@ -204,6 +204,42 @@ export class GitRefNotFoundError extends Error {
 }
 
 /**
+ * A ref which cannot be the name of a branch, a tag or a commit.
+ *
+ * @internal
+ */
+export class GitRefNameError extends GitRefNotFoundError {
+  constructor(ref: string, url: string) {
+    super(ref, url);
+    this.message = redactAbout(
+      `Invalid Git ref ${JSON.stringify(ref)} for ${redactRepoUrl(url)}. ` +
+        'Use a branch, a tag or a commit hash.' +
+        (ref && isSemverRange(ref) ? ' Run `prs lock` to resolve a version range.' : ''),
+      url
+    );
+    this.name = 'GitRefNameError';
+  }
+}
+
+const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
+
+/** An empty segment or a `.` segment, which would move the cache folder of the ref. */
+const EMPTY_SEGMENT = /(?:^|\/)\.?(?:\/|$)/;
+
+/**
+ * Check a ref before it is given to Git. A version range has to be resolved first.
+ * Without a ref, Git takes the default branch, so there is nothing to check.
+ *
+ * @throws GitRefNameError when the ref is not a name
+ * @internal
+ */
+export function assertGitRef(ref: string | undefined, url: string): void {
+  if (ref !== undefined && (NOT_A_REF_NAME.test(ref) || EMPTY_SEGMENT.test(ref))) {
+    throw new GitRefNameError(ref, url);
+  }
+}
+
+/**
  * On Windows, run Git by its absolute path: a bare `git` would be searched for
  * in the working directory first. The unsafe flag is needed because simple-git
  * rejects paths such as `C:\Program Files (x86)\...`; the path is our own lookup.
@@ -395,6 +431,7 @@ export class GitRegistry implements Registry {
    */
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
+    assertGitRef(targetRef, this.url);
     await this.cacheManager.remove(this.url, targetRef);
     await this.ensureCloned(targetRef);
   }
@@ -408,6 +445,7 @@ export class GitRegistry implements Registry {
    * @param commit - Commit hash to checkout
    */
   async checkoutCommit(targetDir: string, commit: string): Promise<void> {
+    assertGitRef(commit, this.url);
     const git = this.createGit(targetDir);
     try {
       await git.raw(['config', 'core.autocrlf', 'false']);
@@ -520,6 +558,7 @@ export class GitRegistry implements Registry {
     fallbackRepoUrl?: string,
     sparsePath?: string
   ): Promise<void> {
+    assertGitRef(tag, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -771,6 +810,7 @@ export class GitRegistry implements Registry {
     sparsePath: string,
     fallbackRepoUrl?: string
   ): Promise<void> {
+    assertGitRef(ref, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -853,6 +893,7 @@ export class GitRegistry implements Registry {
    * Ensure the repository is cloned and at the correct ref.
    */
   private async ensureCloned(ref: string): Promise<string> {
+    assertGitRef(ref, this.url);
     // Check if we have a valid cache
     if (this.cacheEnabled) {
       const entry = await this.cacheManager.get(this.url, ref);
@@ -1535,6 +1576,11 @@ export async function validateRemoteAccess(
   ref?: string,
   options: RemoteValidationOptions = {}
 ): Promise<RemoteValidation> {
+  try {
+    assertGitRef(ref, repoUrl);
+  } catch (error) {
+    return { accessible: false, error: (error as Error).message };
+  }
   const timeout = normalizeGitTimeout(options.timeout);
   const git = createRemoteValidationGit(undefined, timeout);
   try {
@@ -1572,7 +1618,7 @@ export async function validateRemoteAccess(
 
     return {
       accessible: true,
-      headCommit: commitHash && /^[0-9a-f]{40}$/.test(commitHash) ? commitHash : undefined,
+      headCommit: /^[0-9a-f]{40}$/.exec(commitHash ?? '')?.[0],
     };
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
+import { assertVersionPlace, FileNotFoundError, splitImportVersion } from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
-import { FileNotFoundError } from '@promptscript/core';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -130,7 +130,7 @@ export class FileLoader {
 
     // Registry path: @namespace/path[@version]
     if (path.startsWith('@')) {
-      const match = path.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(path).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];
@@ -181,6 +181,8 @@ export class FileLoader {
         return buildRegistryMarker(expanded.repoUrl, expanded.path, expanded.version ?? '');
       }
     }
+
+    assertVersionPlace(ref.raw);
 
     // SCP-style Git path: git@host:org/repo[/path][@version]
     if (ref.raw.startsWith('git@')) {
