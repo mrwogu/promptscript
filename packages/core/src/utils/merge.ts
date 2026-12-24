@@ -2,7 +2,7 @@ import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { authoredFields, isNodeOfType, isParserNode, isReplacedByFields } from './content-nodes.js';
-import { carryMark } from './retained-lists.js';
+import { carryMark, retainedLists, retainMap } from './retained-lists.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -349,6 +349,9 @@ function mergeArrays(
     case 'concat':
       return [...parent, ...child];
     case 'unique':
+      if (retainedLists.has(parent)) {
+        return retainMap([...parent.slice(0, -1), ...child], parent.at(-1));
+      }
       return deduplicateArray([...parent, ...child]);
   }
 }

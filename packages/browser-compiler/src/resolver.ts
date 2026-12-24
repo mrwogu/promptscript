@@ -17,6 +17,7 @@ import {
   deepMerge,
   mergeSkillField,
   mergeWithEntries,
+  mergeItems,
   plainFields,
   mergeExtendFields,
   stepIntoValue,
@@ -1383,9 +1384,7 @@ export class BrowserResolver {
     const isSkill = skillContext && path.length === 1;
     const newContent = isSkill
       ? withoutResolverKeys(ext.content)
-      : skillContext
-        ? ext.content
-        : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
+      : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
     // A list for a property of a skill has the rules of the property
     const isSkillList = list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
@@ -1594,7 +1593,8 @@ export class BrowserResolver {
       );
     }
     if (skillContext && extContent.type === 'ObjectContent') {
-      return step.write(this.mergeIntoSkillValue(existing, extContent));
+      const keptItems = currentKey === 'items' ? mergeItems(existing, extContent) : undefined;
+      return step.write(keptItems ?? this.mergeIntoSkillValue(existing, extContent));
     }
     const merge = (content: BlockContent): Value =>
       this.mergeExtendValue(existing, content, replacementKeys);
@@ -1719,11 +1719,8 @@ export class BrowserResolver {
       extContent.type === 'ObjectContent'
     ) {
       const target = existing as Record<string, Value>;
-      return mergeWithEntries(
-        target,
-        extContent,
-        (fields) => mergeExtendFields(target, fields, replacementKeys, extContent.loc),
-        replacementKeys
+      return mergeWithEntries(target, extContent, (fields) =>
+        mergeExtendFields(target, fields, replacementKeys, extContent.loc)
       );
     }
 

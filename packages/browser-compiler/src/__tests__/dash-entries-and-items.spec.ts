@@ -56,8 +56,8 @@ describe('dash entries next to a field called items', () => {
   it.each([
     ['  - "ITEM"', 'items: ITEM, base: BASE'],
     [
-      '  - "A"\n  items: { own: "OWN" }\n}\n@extend standards {\n  z: "x"\n}\n@extend standards.a {\n  - "B"',
-      'items: A, B, base: BASE, own: OWN',
+      '  - "A"\n  - "A"\n  items: { own: "OWN" }\n}\n@extend standards {\n  a: { items: ["x"] }\n}\n@extend standards.a {\n  - "B"\n  items: { base: "NEW" }',
+      'items: A, x, B, base: NEW, own: OWN',
     ],
   ])('merges %j with an inherited items field', async (extension, expected) => {
     const source = `@meta { id: "p" syntax: "1.6.0" }\n@identity { """Dev.""" }\n@standards {\n  a: { items: { base: "BASE" } }\n}\n@extend standards.a {\n${extension}\n}`;
@@ -69,10 +69,8 @@ describe('dash entries next to a field called items', () => {
     expect(output).toContain(expected);
   });
   it('keeps the inherited map last through an @inherit with params', async () => {
-    const project =
-      '@meta { id: "p" syntax: "1.6.0" }\n@inherit ./base(v: "BASE")\n@extend standards.a {\n  - "ITEM"\n}';
-    const base =
-      '@meta { id: "b" syntax: "1.6.0" params: { v: string } }\n@standards {\n  a: { items: { base: "{{v}}" } }\n}\n@extend standards.a {\n  - "ENTRY"\n}';
+    const project = `@meta { id: "p" syntax: "1.6.0" }\n@inherit ./base(v: "BASE")\n@extend standards.a {\n  - "ITEM"\n}`;
+    const base = `@meta { id: "b" syntax: "1.6.0" params: { v: string } }\n@standards {\n  a: { items: { base: "{{v}}" } }\n}\n@extend standards.a {\n  - "ENTRY"\n}`;
     const result = await compile({ 'project.prs': project, 'base.prs': base }, 'project.prs');
     expect(result.errors).toEqual([]);
     const output = [...result.outputs.values()].map((file) => file.content).join('\n');

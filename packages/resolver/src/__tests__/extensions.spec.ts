@@ -305,17 +305,22 @@ describe('applyExtends', () => {
     });
     it.each([
       ['- "a"', ['a', { base: 'keep', other: 'x' }]],
-      ['items: ["own"]', ['own']],
       [
-        '- "a"\nitems: { own: "y" }\n}\n@extend standards {\n  z: "x"\n}\n@extend standards.a {\n  - "b"\n}\n@extend standards.a {\n  items: ["x"]\n}\n@extend standards.a {\n  - "c"',
-        ['a', 'b', 'x', 'c', { base: 'keep', other: 'x', own: 'y' }],
+        '- "A"\n- "A"\nitems: { own: "y" }\n}\n@extend standards.a {\n  - "B"\n  items: { base: "new", own: "Y" }\n}\n@extend standards.a {\n  items: [{ base: "new", other: "x", own: "Y" }, "x"]\n}\n@extend standards {\n  a: { items: ["z"] }\n}\n@extend standards.a {\n  - "C"',
+        ['A', 'B', 'x', 'z', 'C', { base: 'new', other: 'x', own: 'Y' }],
       ],
     ])('merges %s with an inherited items map', (extension, expected) => {
-      const ast = parseOrThrow(
-        `@standards { a: { items: { base: "keep", other: "x" } } }\n@extend standards.a {\n  ${extension}\n}`
-      );
-      const block = applyExtends(ast).blocks[0]!;
+      const block = applyExtends(
+        parseOrThrow(
+          `@standards { a: { items: { base: "keep", other: "x" } } }\n@extend standards.a {\n  ${extension}\n}`
+        )
+      ).blocks[0]!;
       expect((block.content as ObjectContent).properties['a']).toEqual({ items: expected });
+    });
+    it('keeps an items map last in a skill sub-path', () => {
+      const ast = parseOrThrow('@skills{y:{items:{b:"k"} } }\n@extend skills.y.items{- "x"}');
+      const y = (applyExtends(ast).blocks[0]!.content as ObjectContent).properties['y'];
+      expect(y).toMatchObject({ items: ['x', { b: 'k' }] });
     });
 
     // The parser stores dash entries without such a field as `items`, a built AST may not

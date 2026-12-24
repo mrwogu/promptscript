@@ -3141,6 +3141,9 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
+export const mergeItems: (existing: Value | undefined, ext: ObjectContent) => Value | undefined;
+
+// @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
 
 // @internal
@@ -3164,7 +3167,7 @@ export function mergeSkillFields(base: Record<string, Value>, ext: Record<string
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
 
 // @internal
-export function mergeWithEntries<T extends Value | undefined>(target: Value | undefined, ext: ObjectContent, merge: (fields: Record<string, Value>) => T, replaced?: ReadonlySet<string>): T;
+export function mergeWithEntries<T extends Value | undefined>(target: Value | undefined, ext: ObjectContent, merge: (fields: Record<string, Value>) => T): T;
 
 // @public
 export interface MetaBlock extends BaseNode {

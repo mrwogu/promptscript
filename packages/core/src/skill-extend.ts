@@ -8,8 +8,8 @@ import type {
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { deepClone, keepsText, mergeNamedFields, uniqueConcat } from './utils/merge.js';
-import { retainedLists } from './utils/retained-lists.js';
+import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
+import { retainedLists, retainMap } from './utils/retained-lists.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,45 +39,44 @@ export function plainFields({ listItems, properties }: ObjectContent): Record<st
   return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
 }
 
-const retainedMap = (v: unknown): Record<string, Value> | undefined =>
-  authoredFields(Array.isArray(v) && retainedLists.has(v) ? v.at(-1) : v);
+/** @internal Shared by the resolvers. */
+export const mergeItems = (existing: Value | undefined, ext: ObjectContent) =>
+  !ext.listItems?.length || Object.keys(ext.properties).length || !isRecord(existing)
+    ? undefined
+    : (retainMap(deepClone(ext.listItems), deepClone(existing)) as unknown as Value);
 
 /**
  * Merge the object of an `@extend` into a plain value, its dash entries included. Two `items`
- * maps are merged as always, and the entries go in front of the result. A list over an
- * inherited `items` map keeps the map last.
+ * maps are merged as always, and the entries go in front of the result.
  *
  * @param merge - Merges the fields into the target
- * @param replaced - The names with a `!`
  * @returns what `merge` returns, or the map with the entries
  * @internal Shared by the resolvers.
  */
 export function mergeWithEntries<T extends Value | undefined>(
   target: Value | undefined,
   ext: ObjectContent,
-  merge: (fields: Record<string, Value>) => T,
-  replaced?: ReadonlySet<string>
+  merge: (fields: Record<string, Value>) => T
 ): T {
-  const targetItems = isRecord(target) ? target['items'] : undefined;
-  if (ext.listItems && objectFields(targetItems) && objectFields(ext.properties['items'])) {
-    const properties = merge(ext.properties) as Record<string, Value>;
-    const out = plainFields({ ...ext, properties });
-    if (Array.isArray(out['items'])) retainedLists.add(out['items']);
-    return out as T;
+  const { properties: props, listItems: dash } = ext;
+  const extMap = objectFields(props['items']) as Record<string, Value> | undefined;
+  const cur = isRecord(target) ? target['items'] : undefined;
+  const kept = Array.isArray(cur) && retainedLists.has(cur);
+  const map = objectFields(kept ? cur.at(-1) : cur) as Record<string, Value> | undefined;
+  const prev = Array.isArray(cur) ? cur.slice(0, -1) : [];
+  if (dash && extMap && map) {
+    const fieldsOut = merge(props) as Record<string, Value>;
+    const mergedMap = mergeSkillField(map, extMap, ext.loc) ?? extMap;
+    const merged = kept ? mergedMap : (fieldsOut['items'] as Value);
+    const out = retainMap([...(kept ? prev : []), ...dash].map(deepClone), deepClone(merged));
+    return { ...fieldsOut, items: out } as unknown as T;
   }
   const fields = plainFields(ext);
-  const retained = retainedMap(targetItems);
-  const keep =
-    retained &&
-    Array.isArray(fields['items']) &&
-    !replaced?.has('items') &&
-    (Array.isArray(targetItems) || (ext.listItems && !Array.isArray(ext.properties['items'])));
-  if (!keep) return merge(fields);
+  const keepable = kept || (dash && !Array.isArray(props['items']));
+  if (!map || !Array.isArray(fields['items']) || !keepable) return merge(fields);
   const { items, ...rest } = fields;
-  const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
-  const merged = uniqueConcat([...prev, ...(items as Value[])], [deepClone(retained)]);
-  retainedLists.add(merged);
-  return { ...(merge(rest) as Record<string, Value>), items: merged } as unknown as T;
+  const out = retainMap([...prev, ...(items as Value[])].map(deepClone), deepClone(map));
+  return { ...(merge(rest) as Record<string, Value>), items: out } as unknown as T;
 }
 
 /**

@@ -14,6 +14,7 @@ import type {
 import {
   mergeSkillField,
   mergeWithEntries,
+  mergeItems,
   plainFields,
   mergeExtendFields,
   stepIntoValue,
@@ -288,9 +289,7 @@ function mergeExtensionAtPath(
   const newContent =
     skillContext && path.length === 1
       ? withoutResolverKeys(ext.content)
-      : skillContext
-        ? ext.content
-        : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
+      : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
   // A list for a property of a skill has the rules of the property
   const isSkillList = list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
@@ -533,7 +532,8 @@ function mergeAtPathValue(
   }
   // The value of a skill property has no trace of its own, the skill has it
   if (skillContext && extContent.type === 'ObjectContent') {
-    return step.write(mergeIntoSkillValue(existing, extContent));
+    const items = currentKey === 'items' ? mergeItems(existing, extContent) : undefined;
+    return step.write(items ?? mergeIntoSkillValue(existing, extContent));
   }
   const merge = (content: BlockContent): Value =>
     mergeValue(existing, content, replacementKeys, false, logger);
@@ -649,11 +649,8 @@ function mergeValue(
     extContent.type === 'ObjectContent'
   ) {
     const target = existing as Record<string, Value>;
-    return mergeWithEntries(
-      target,
-      extContent,
-      (fields) => mergeExtendFields(target, fields, replacementKeys, extContent.loc),
-      replacementKeys
+    return mergeWithEntries(target, extContent, (fields) =>
+      mergeExtendFields(target, fields, replacementKeys, extContent.loc)
     );
   }
 
