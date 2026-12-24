@@ -683,24 +683,18 @@ function alignWithMixedContent(
 /** @internal Used by the resolver for block composition. */
 export function mergeValueNodeLocations(
   base: ValueNode | undefined,
-  incoming: ValueNode | undefined,
+  written: ValueNode | undefined,
   value: Value,
   precedence: 'base' | 'incoming',
-  fallback: ValueNode
-): ValueNode {
-  const aligned = alignWithMixedContent(base, incoming, value);
-  return mergeAlignedNodes(base, aligned, value, precedence, fallback);
-}
-
-/** Merges two nodes which have their fields at the same places. */
-function mergeAlignedNodes(
-  base: ValueNode | undefined,
-  incoming: ValueNode | undefined,
-  value: Value,
-  precedence: 'base' | 'incoming',
-  fallback: ValueNode
+  fallback: ValueNode,
+  align: (
+    base: ValueNode | undefined,
+    incoming: ValueNode | undefined,
+    value: Value
+  ) => ValueNode | undefined = alignWithMixedContent
 ): ValueNode {
   const selectedFallback = fallback;
+  const incoming = align(base, written, value);
 
   if (
     base?.type === 'ArrayValueNode' &&
@@ -1329,7 +1323,15 @@ function mergeValueNodeAtPath(
   if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
     // A statement which names the value by path writes all its fields into `properties`
     const incomingNode = mixedContentNode(incoming, value.text);
-    return mergeAlignedNodes(base, incomingNode, value, 'incoming', incomingNode);
+    // Its node has that form already, so nothing in it is moved
+    return mergeValueNodeLocations(
+      base,
+      incomingNode,
+      value,
+      'incoming',
+      incomingNode,
+      (_, node) => node
+    );
   }
   if (!current || base.type !== 'ObjectValueNode' || typeof value !== 'object' || value === null) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
