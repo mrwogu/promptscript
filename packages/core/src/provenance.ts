@@ -172,6 +172,26 @@ function sourceKey(source: SourceLocation): string {
   return `${source.file}\0${source.line}\0${source.column}\0${source.offset ?? ''}`;
 }
 
+/**
+ * What makes two steps or events the same. The chain of a `@use` path is left out: a file
+ * which is imported along many paths would get one for each path, and their number grows
+ * exponentially. An `@inherit` chain stays, as readers of the trace follow it.
+ */
+function identityKey(item: ProvenanceStep | ProvenanceEvent): string {
+  const inherited = item.chain?.every((link) => link.operation === 'inherit');
+  return JSON.stringify({ ...item, chain: inherited ? item.chain : undefined });
+}
+
+/** The first of each item, in order. */
+function uniqueByIdentity<T extends ProvenanceStep | ProvenanceEvent>(items: readonly T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    const key = identityKey(item);
+    if (!byKey.has(key)) byKey.set(key, item);
+  }
+  return [...byKey.values()];
+}
+
 function selectInheritedEntry(
   path: string,
   source: SourceLocation,
@@ -645,15 +665,9 @@ export function collectProvenance(
       ? options.inherited.filter((candidate) => candidate.path === entry.path)
       : [];
     const inherited = selectInheritedEntry(entry.path, entry.source, inheritedCandidates);
-    const history: ProvenanceStep[] = [];
-    for (const candidate of inheritedCandidates) {
-      for (const step of candidate.history) {
-        const key = JSON.stringify(step);
-        if (!history.some((existing) => JSON.stringify(existing) === key)) {
-          history.push(deepClone(step));
-        }
-      }
-    }
+    const history: ProvenanceStep[] = uniqueByIdentity(
+      inheritedCandidates.flatMap((candidate) => candidate.history)
+    ).map((step) => deepClone(step));
     if (history.length === 0) {
       history.push(declarationStep(entry.source, 'selected'));
     } else if (!inherited || sourceKey(inherited.source) !== sourceKey(entry.source)) {
@@ -663,10 +677,7 @@ export function collectProvenance(
       ...(eventsByPath.get(entry.path) ?? []),
       ...(eventsBySource.get(sourceKey(entry.source)) ?? []),
     ];
-    for (const event of matchingEvents.filter(
-      (event, index, all) =>
-        all.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(event)) === index
-    )) {
+    for (const event of uniqueByIdentity(matchingEvents)) {
       history.push(eventStep(event));
     }
     result.push({
