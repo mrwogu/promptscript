@@ -1914,6 +1914,12 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
 
+### Internal Keys
+
+Keys with `__` in front on a skill, such as `__outputDir`, belong to the resolver. It ignores such a
+key in a file. You get a warning with the key and its line when you compile. This applies to `@skills`, `@extend`
+and `@override`. Keys below a property, such as `metadata: { __x: "1" }`, stay as written.
+
 ### Overlay Consistency Warnings
 
 The resolver emits warnings when an `@extend` overlay drifts from its base.

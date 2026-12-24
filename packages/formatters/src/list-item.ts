@@ -40,3 +40,11 @@ export function listItem(item: string, marker = '-'): string {
 export function bulletList(items: readonly string[]): string {
   return items.map((item) => listItem(item)).join('\n');
 }
+
+/**
+ * A line without its `- ` list marker. A hyphen with text right after it, as in
+ * `-p`, belongs to the text.
+ */
+export function stripListMarker(line: string): string {
+  return line.replace(/^-(?:\s+|$)/, '');
+}

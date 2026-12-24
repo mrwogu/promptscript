@@ -22,6 +22,7 @@ import {
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { applyAgentTargeting } from '../agent-targeting.js';
+import { stripListMarker } from '../list-item.js';
 
 /**
  * Supported Cursor format versions.
@@ -1257,7 +1258,7 @@ ${body}`;
     if (typeof value === 'string') {
       return value
         .split('\n')
-        .map((l) => l.trim().replace(/^-\s*/, ''))
+        .map((l) => stripListMarker(l.trim()))
         .filter((l) => l.length > 0);
     }
     return [this.valueToString(value)];
