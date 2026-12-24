@@ -1,5 +1,5 @@
 import { isNodeOfType } from './utils/content-nodes.js';
-import { isCanonicalBlock } from './canonical-ast.js';
+import { isCanonicalBlock, isMixedContentNode } from './canonical-ast.js';
 import type {
   ComposableBlock,
   GovernanceMeta,
@@ -115,9 +115,11 @@ type Raw =
   | ObjectRaw
   | { kind: 'array'; items: Raw[] }
   | { kind: 'scalar'; value: string | number | boolean | null }
+  | { kind: 'text-with-fields' }
   | { kind: 'other' };
 
 const OTHER: Raw = { kind: 'other' };
+const TEXT_WITH_FIELDS: Raw = { kind: 'text-with-fields' };
 
 function fromNode(node: ValueNode): Raw {
   switch (node.type) {
@@ -127,6 +129,7 @@ function fromNode(node: ValueNode): Raw {
     case 'ArrayValueNode':
       return { kind: 'array', items: node.elements.map((element) => fromNode(element.value)) };
     case 'ObjectValueNode':
+      if (isMixedContentNode(node)) return TEXT_WITH_FIELDS;
       return {
         kind: 'object',
         fields: node.fields.map((field) => ({ name: field.name, value: fromNode(field.value) })),
@@ -147,6 +150,7 @@ function fromValue(value: Value): Raw {
   if (isNodeOfType(value, 'TemplateExpression') || isNodeOfType(value, 'TypeExpression')) {
     return OTHER;
   }
+  if (isNodeOfType(value, 'MixedContent')) return TEXT_WITH_FIELDS;
   return {
     kind: 'object',
     fields: Object.entries(value).map(([name, field]) => ({ name, value: fromValue(field) })),
@@ -193,6 +197,13 @@ function unknownKeys(
   }
 }
 
+/** Say that a value has to be `expected`, and that a text is next to its fields when it is. */
+function mustBe(raw: Raw | undefined, expected: string): string {
+  return raw?.kind === 'text-with-fields'
+    ? `is a text with fields, but must be ${expected}`
+    : `must be ${expected}`;
+}
+
 function integerOf(raw: Raw, min: number, max: number): number | undefined {
   return raw.kind === 'scalar' &&
     typeof raw.value === 'number' &&
@@ -228,7 +239,7 @@ const PARAM_READERS: Readonly<Record<keyof ModelParams, { reader: ParamReader; e
 
 function readModel(raw: Raw, bad: Report): { ref: string; params: ModelParams } | undefined {
   if (raw.kind !== 'object') {
-    bad('model must be an object', 'Write model: { ref: "claude-sonnet-5-5" }');
+    bad(`model ${mustBe(raw, 'an object')}`, 'Write model: { ref: "claude-sonnet-5-5" }');
     return undefined;
   }
   unknownKeys(raw, PROMPT_MODEL_KEYS, 'model', bad);
@@ -295,7 +306,7 @@ function readInput(name: string, raw: Raw, bad: Report): PromptInput | undefined
   const where = `input "${name}"`;
   if (raw.kind !== 'object') {
     bad(
-      `${where} must be an object with a type and a description`,
+      `${where} ${mustBe(raw, 'an object with a type and a description')}`,
       'Write name: { type: "string" description: "..." }'
     );
     return undefined;
@@ -353,7 +364,7 @@ function readListItems(
 function readOutputField(name: string, raw: Raw, bad: Report): PromptOutputField | undefined {
   const where = `output "${name}"`;
   if (raw.kind !== 'object') {
-    bad(`${where} must be an object with a type`, 'Write name: { type: "string" }');
+    bad(`${where} ${mustBe(raw, 'an object with a type')}`, 'Write name: { type: "string" }');
     return undefined;
   }
   const type = readScalarType(raw, where, bad, ['list']);
@@ -380,7 +391,7 @@ function readNamedMap<T>(
 ): Record<string, T> | undefined {
   if (raw.kind !== 'object') {
     bad(
-      `${kind} must be an object that maps names to definitions`,
+      `${kind} ${mustBe(raw, 'an object that maps names to definitions')}`,
       `Write ${kind}: { name: { type: "string" } }`
     );
     return undefined;
@@ -611,7 +622,7 @@ function readEntry(
 ): PromptDefinition | undefined {
   const bad = reporter(key, loc, issues);
   if (raw.kind !== 'object') {
-    bad('the entry must be an object', 'Write key: { description: "..." user: "..." }');
+    bad(`the entry ${mustBe(raw, 'an object')}`, 'Write key: { description: "..." user: "..." }');
     return undefined;
   }
   unknownKeys(raw, PROMPT_ENTRY_KEYS, 'the entry', bad);

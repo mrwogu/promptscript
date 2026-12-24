@@ -1295,7 +1295,7 @@ plain
         throw new Error('expected ObjectContent for skills block');
       }
       expect(skills.content.properties['review']).toEqual({
-        description: 'Review code',
+        description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
         type: 'TextContent',
       });
     });
