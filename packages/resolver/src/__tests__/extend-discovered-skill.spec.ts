@@ -114,6 +114,54 @@ describe('@extend of a skill which is only found on disk', () => {
     });
   });
 
+  describe.each(['1.0.0', '1.6.0'])('around a skills block which merges, syntax %s', (syntax) => {
+    const demo = '@extend skills.demo { description: "Extended" }';
+    const nw = '@extend skills.nw { description: "New" content: "N" }';
+    const own = '@skills { o: { description: "o" content: "c" } }';
+    const names = async (source: string): Promise<string[]> => {
+      const { result } = await resolveEntry(source, syntax);
+      const skills = result.canonicalAst.blocks.find((block) => block.name === 'skills');
+      return Object.keys((skills?.content as ObjectContent).properties).sort();
+    };
+
+    beforeEach(async () => {
+      await add('.agents/skills/demo/SKILL.md', SKILL);
+      await add(
+        '.promptscript/base.prs',
+        `@meta { id: "b" syntax: "${syntax}" }\n@skills { b: { description: "b" content: "c" } }\n`
+      );
+    });
+
+    it.each([`${demo}\n${nw}\n${own}`, `${nw}\n${demo}\n${own}`])(
+      'ignores a name before the own block: %s',
+      async (source) => {
+        // Syntax 1.0.0 applies each @extend after all blocks, so there the own block is present
+        const expected = syntax === '1.0.0' ? ['demo', 'nw', 'o'] : ['demo', 'o'];
+
+        expect(await names(source)).toEqual(expected);
+      }
+    );
+
+    it.each(['@use ./base', '@use ./base as q', '@inherit ./base'])(
+      'creates a name after %s brought a block',
+      async (statement) => {
+        expect(await names(`${demo}\n${statement}\n${nw}`)).toEqual(['b', 'demo', 'nw']);
+      }
+    );
+
+    it('ignores a name after a @use which brings no block', async () => {
+      await add('.promptscript/plain.prs', `@meta { id: "q" syntax: "${syntax}" }\n`);
+
+      expect(await names(`${demo}\n@use ./plain\n${nw}`)).toEqual(['demo']);
+    });
+
+    it('creates a name after an own block of found skills only', async () => {
+      const block = '@skills { demo: { description: "d" } }';
+
+      expect(await names(`${demo}\n${block}\n${nw}`)).toEqual(['demo', 'nw']);
+    });
+  });
+
   it('still warns for a skill which is nowhere', async () => {
     await resolveEntry('@extend skills.demo { description: "Extended" }');
 

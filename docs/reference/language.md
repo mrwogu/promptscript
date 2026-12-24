@@ -1876,6 +1876,9 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
+
 ### Reference Negation
 
 Prefix an entry with `!` in an `@extend` block to remove it from the base before appending:

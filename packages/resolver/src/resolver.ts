@@ -716,8 +716,7 @@ export class Resolver {
     const found = ast.extends.some((extension) => extension.targetPath.includes('skills'))
       ? await findUndeclaredSkillNames(absPath, localPath, options)
       : new Set<string>();
-    const writesSkills = ast.blocks.some((block) => block.name === 'skills');
-    return createSkillDeclarer(found, writesSkills, absPath, this.logger);
+    return createSkillDeclarer(found, absPath, this.logger);
   }
 
   /**
@@ -829,7 +828,7 @@ export class Resolver {
       const syntaxFeatures = getSyntaxFeatureUsages(ast);
       let extended = ast;
       for (const written of ast.extends) {
-        const declared = declareFound(
+        const declared = declareFound.declare(
           extended.blocks,
           written,
           effectiveCompositionPath(extended.blocks, written.targetPath)
@@ -1054,7 +1053,11 @@ export class Resolver {
       syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
 
+    const skillsText = (program: Program): string =>
+      JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
+
     for (const operation of operations) {
+      const before = skillsText(result);
       switch (operation.type) {
         case 'InheritOperation':
           result = await this.resolveInherit(
@@ -1072,6 +1075,7 @@ export class Resolver {
             inheritedProvenance,
             true
           );
+          if (skillsText(result) !== before) declareFound.merged();
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1087,6 +1091,7 @@ export class Resolver {
             inheritedProvenance
           );
           result = { ...result, uses: [] };
+          if (skillsText(result) !== before) declareFound.merged();
           break;
         case 'BlockOperation': {
           const block = toLegacyBlock(operation.block, { preserveCanonicalBody: true });
@@ -1100,6 +1105,7 @@ export class Resolver {
                 }),
           };
           localBlockNames.add(block.name);
+          if (block.name === 'skills') declareFound.merged();
           result = await this.resolveComposition(
             result,
             absPath,
@@ -1130,7 +1136,7 @@ export class Resolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
-          const declared = declareFound(
+          const declared = declareFound.declare(
             result.blocks,
             written,
             effectiveCompositionPath(result.blocks, written.targetPath)

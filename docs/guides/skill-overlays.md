@@ -44,12 +44,16 @@ An `@extend` in the entry file can also target a skill which no file declares, o
 `.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
 it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
 block. It applies as it does to a declared skill.
-A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When the
-entry file has no `@skills` block, a name which is nowhere is ignored with a "not found" warning.
+A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there
+is no `skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which
+is nowhere is ignored with a "not found" warning.
 
-The `content` an `@extend` writes replaces the body of `SKILL.md`, whether the `@extend` is in the
-same file or comes through `@inherit` or `@use`. A `content` in the declaration of a skill does not:
-there the body of `SKILL.md` is used. The files and the frontmatter beside `SKILL.md` stay.
+The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, and so does the one an
+`@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
+the skill has, which is the body of `SKILL.md` or what an `@extend` or `@override` wrote before it.
+Each of them works the same in the same file and through `@inherit` or `@use`. A `content` in the
+declaration of a skill does not take the place of the body of `SKILL.md`. The files and the
+frontmatter beside `SKILL.md` stay.
 
 ## Resolution Order
 
@@ -93,6 +97,9 @@ When `@extend` targets a skill, each property follows a specific merge strategy:
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` | Extension value wins outright    |
 | **Append**        | `references`, `examples`, `requires`                                                                                          | Extension entries added to base  |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body. See [Skills Found on Disk](#skills-found-on-disk).
 
 ### Replace Example
 
