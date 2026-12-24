@@ -7,6 +7,8 @@ const BROKEN = [
   'It\'s "x"',
   String.raw`It's C:\new\q`,
   'one\ntwo',
+  'one\rtwo',
+  'one\r\ntwo',
   'a\n---\nb',
   'a\n...\nb',
   'a: b',
@@ -77,13 +79,35 @@ describe('descriptions in frontmatter', () => {
     expect(read(path)).toEqual({ line: `description: ${written}`, value: description });
   });
 
-  it.each(['a\n---\nb', 'a\n...\nb'])(
-    'escapes %j in an antigravity workflow',
-    async (description) => {
+  describe.each(['flow', 'ask'])('the antigravity workflow %s', (workflow) => {
+    it.each(BROKEN)('keeps the value of %j', async (description) => {
       const read = await compile('antigravity', 'frontmatter', description);
 
-      expect(read('.agent/workflows/flow.md').value).toBe(description);
-      expect(read('.agent/workflows/ask.md').value).toBe(description);
+      expect(read(`.agent/workflows/${workflow}.md`).value).toBe(description);
+    });
+  });
+
+  it.each(['one\ntwo', 'one\rtwo', 'one\r\ntwo', 'a\n---\nb'])(
+    'keeps the title and description %j of antigravity rules',
+    async (text) => {
+      const value = JSON.stringify(text);
+      const root = createTempProject({
+        'project.prs': `@meta { id: "p" syntax: "1.6.0" name: ${value} }
+@identity { """Dev.""" }
+@guards { ts: { applyTo: ["**/*.ts"] description: ${value} content: "Use strict." } }
+`,
+      });
+      const compiler = createProjectCompiler(root, [
+        { name: 'antigravity', config: { version: 'frontmatter' } },
+      ]);
+
+      const { outputs, errors } = await compiler.compile(join(root, 'project.prs'));
+
+      expect(errors).toEqual([]);
+      const read = (path: string): unknown =>
+        parseYaml(/^---\n([\s\S]*?)\n---\n/.exec(outputs.get(path)?.content ?? '')?.[1] ?? '');
+      expect(read('.agent/rules/project.md')).toMatchObject({ title: text });
+      expect(read('.agent/rules/ts.md')).toMatchObject({ description: text });
     }
   );
 });

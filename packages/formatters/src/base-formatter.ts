@@ -518,10 +518,18 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Escape a value for use inside a double-quoted YAML scalar.
+   * Escape a value for use inside a double-quoted YAML scalar. A raw line break would
+   * fold into a space, or end the frontmatter in front of a `---` line.
    */
   protected yamlQuoted(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return value
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/(?!\t)\p{Cc}/gu, (char) => {
+        if (char === '\n') return String.raw`\n`;
+        if (char === '\r') return String.raw`\r`;
+        return String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`;
+      });
   }
 
   /**

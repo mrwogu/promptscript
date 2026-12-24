@@ -317,7 +317,7 @@ export class AntigravityFormatter extends BaseFormatter {
       }
     }
 
-    lines.push(`description: ${this.descriptionScalar(description)}`, '---');
+    lines.push(`description: "${this.yamlQuoted(description)}"`, '---');
 
     return lines.join('\n');
   }
@@ -483,7 +483,7 @@ export class AntigravityFormatter extends BaseFormatter {
       if (paths.length > 0) {
         lines.push(`globs: [${paths.map((p) => this.yamlDoubleQuoted(p)).join(', ')}]`);
       }
-      lines.push(`description: ${this.descriptionScalar(description)}`, '---', '');
+      lines.push(`description: "${this.yamlQuoted(description)}"`, '---', '');
       if (content.trim()) lines.push(this.normalizeMarkdownForPrettier(this.dedent(content)));
 
       // A guard named after the main rules file would overwrite it, so give the
@@ -501,7 +501,7 @@ export class AntigravityFormatter extends BaseFormatter {
     const lines = [
       '---',
       `title: "${this.yamlQuoted(title)}"`,
-      `description: ${this.descriptionScalar(description)}`,
+      `description: "${this.yamlQuoted(description)}"`,
       '---',
       '',
     ];
@@ -539,7 +539,7 @@ export class AntigravityFormatter extends BaseFormatter {
     const lines: string[] = [
       '---',
       `title: "${this.yamlQuoted(this.formatWorkflowTitle(name))}"`,
-      `description: ${this.descriptionScalar(this.descriptionText(description))}`,
+      `description: "${this.yamlQuoted(this.descriptionText(description))}"`,
       '---',
       '',
       '## Steps',
@@ -567,16 +567,6 @@ export class AntigravityFormatter extends BaseFormatter {
       path: `.agent/workflows/${cleanName}.md`,
       content: lines.join('\n'),
     };
-  }
-
-  /**
-   * Line breaks stay as written and fold into spaces. A `---` or `...` line and
-   * other control characters would break the frontmatter, so they are escaped.
-   */
-  private descriptionScalar(value: string): string {
-    return /\n(?:---|\.\.\.)(?=\s|$)|(?![\t\n\x85])\p{Cc}/u.test(value)
-      ? this.yamlDoubleQuoted(value)
-      : `"${this.yamlQuoted(value)}"`;
   }
 
   /**
