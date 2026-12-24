@@ -110,6 +110,18 @@ describe('skills of the universal directory', () => {
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
   });
 
+  it('leave --fix its direct fixes when no resolve works', async () => {
+    await add('.agents/skills/demo/SKILL.md', BROKEN);
+    await add(
+      '.promptscript/project.prs',
+      `${PROJECT}@use ./gone\n@agents { helper: { description: "Helps" } }\n`
+    );
+
+    await validateCommand({ fix: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+  });
+
   it('give content to an @extend of them', async () => {
     await add('.agents/skills/demo/SKILL.md', VALID);
     await add(

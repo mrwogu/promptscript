@@ -500,17 +500,23 @@ function fileResolvers(options: ResolverOptions, entry: string): (path: string) 
   return (path) => (path === entry ? [entryResolver, fileResolver] : [fileResolver]);
 }
 
-/** The resolved program of a file, or undefined when no resolver gives one. */
-async function resolveForFix(path: string, resolvers: Resolver[]): Promise<Program | undefined> {
+/** The resolved program of a file, or the parsed one when no resolver gives one. */
+async function resolveForFix(
+  path: string,
+  resolvers: Resolver[],
+  parsed: Program
+): Promise<Program> {
+  let ast = parsed;
   for (const resolver of resolvers) {
+    if (ast !== parsed) break;
     try {
-      const { ast } = await resolver.resolve(path);
-      if (ast) return ast;
+      const resolved = await resolver.resolve(path);
+      ast = resolved.ast ?? ast;
     } catch {
       // Preserve direct fixes when unrelated imports cannot be resolved.
     }
   }
-  return undefined;
+  return ast;
 }
 
 /**
@@ -558,7 +564,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     if (typeof declaredVersion !== 'string') continue;
 
     const path = resolve(filePath);
-    const ast = (await resolveForFix(path, resolverFor(path))) ?? parseResult.ast;
+    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast);
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {
