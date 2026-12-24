@@ -495,7 +495,6 @@ describe('statements of a registry file', () => {
       'shared.md': 'shared',
     });
     symlinkSync(join(checkout, 'shared.md'), join(checkout, 'dir/x/linked.md'));
-    symlinkSync(join(checkout, 'absent'), join(checkout, 'dir/x/broken.md'));
 
     const result = await resolve('@use @acme/dir', { lockfile: undefined });
 

@@ -181,6 +181,8 @@ export class FileLoader {
     getProjectRoot(): string;
     getRegistryPath(): string;
     load(path: string): Promise<string>;
+    // @internal
+    mayRead(path: string): boolean;
     resolveRef(ref: PathReference, fromFile: string): string;
     toAbsolutePath(path: string): string;
 }

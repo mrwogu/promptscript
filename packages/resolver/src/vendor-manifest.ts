@@ -8,6 +8,7 @@ import { getGitCommand } from './git-executable.js';
 import { isInsideCachePath } from './reference-hasher.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
+import { isRepositoryTarget } from './repository-files.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -132,7 +133,8 @@ async function resolveSafeRepositorySymlink(
   if (
     targetPath === repositoryRoot ||
     !isInsideCachePath(targetPath, repositoryRoot) ||
-    isInsideCachePath(targetPath, gitMetadataRoot)
+    isInsideCachePath(targetPath, gitMetadataRoot) ||
+    !isRepositoryTarget(targetPath, repositoryRoot)
   ) {
     throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`);
   }

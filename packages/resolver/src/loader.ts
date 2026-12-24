@@ -2,7 +2,8 @@ import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
-import { FileNotFoundError } from '@promptscript/core';
+import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
+import { mayReadPath } from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -102,6 +103,13 @@ export class FileLoader {
    * @throws FileNotFoundError if file doesn't exist
    */
   async load(path: string): Promise<string> {
+    if (!this.mayRead(path)) {
+      throw new ResolveError(
+        `Path traversal detected: ${path} is not a file of the registry.`,
+        undefined,
+        ErrorCode.FILE_NOT_FOUND
+      );
+    }
     try {
       return await readFile(path, 'utf-8');
     } catch (err) {
@@ -110,6 +118,16 @@ export class FileLoader {
       }
       throw err;
     }
+  }
+
+  /**
+   * Whether a file or folder may be read: in the registry folder, only the files
+   * of the registry.
+   *
+   * @internal
+   */
+  mayRead(path: string): boolean {
+    return mayReadPath(path, this.registryPath, this.projectRoot);
   }
 
   /**
