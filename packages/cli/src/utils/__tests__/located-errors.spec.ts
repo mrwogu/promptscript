@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResolveError } from '@promptscript/core';
 import { locationOf, printError, printErrors } from '../located-errors.js';
@@ -48,7 +49,8 @@ describe('located errors', () => {
 
     printError({ message: 'First\u001b[2J\nsecond', location });
 
-    expect(lines[0]).toMatch(/First\[2J\nsecond/);
+    // The lines are printed in color on some terminals
+    expect(stripVTControlCharacters(lines[0] ?? '')).toBe('  ✗ First[2J\nsecond');
     expect(lines[1]).toBe('    at /project/[2Ja.prs:3:5');
   });
 
