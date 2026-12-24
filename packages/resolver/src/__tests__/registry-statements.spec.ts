@@ -299,6 +299,17 @@ describe('statements of a registry file', () => {
       expect(printed(result)).not.toContain('PROJECT');
     });
 
+    it.each(['@use shared.dir/standards', '@inherit shared.dir/standards'])(
+      'should refuse the local path of %s',
+      async (statement) => {
+        await seed(ACME, { 'standards.prs': `${META}\n${statement}` });
+
+        const result = await resolve('@use @acme/standards');
+
+        expect(messages(result)).toContain('from a registry file. Use a relative path');
+      }
+    );
+
     it('should not leave the repository', async () => {
       write(project, { 'outside.prs': `${META}\n@context { secret: "PROJECT" }` });
       await seed(ACME, { 'standards.prs': `${META}\n@use @core/../../outside` });
@@ -324,6 +335,18 @@ describe('statements of a registry file', () => {
       expect(result.errors).toEqual([]);
       expect(context(result)).toEqual({ core: '1' });
     });
+  });
+
+  it('should import a folder of a sparse checkout which has no links', async () => {
+    const checkout = await seed(ACME, {
+      'dir/x/SKILL.md': '---\nname: x\ndescription: d\n---\nFOLDER\n',
+    });
+    execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--cone', 'dir']);
+
+    const result = await resolve('@use @acme/dir', { lockfile: undefined, readOnly: false });
+
+    expect(result.errors).toEqual([]);
+    expect(printed(result)).toContain('FOLDER');
   });
 
   it.each([
