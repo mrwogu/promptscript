@@ -42,7 +42,7 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { nodeText } from './node-text.js';
+import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
@@ -123,6 +123,13 @@ export abstract class BaseFormatter implements Formatter {
     'standards',
   ]);
 
+  /** Blocks which print their dash entries and `items` as one list. */
+  private static readonly LIST_BLOCKS: ReadonlySet<string> = new Set([
+    'context',
+    'knowledge',
+    'standards',
+  ]);
+
   /**
    * Replace AST nodes in block values with their text, so no section ever
    * prints a node. Type names and placeholders are replaced in every block,
@@ -137,7 +144,15 @@ export abstract class BaseFormatter implements Formatter {
       const isData = BaseFormatter.DATA_BLOCKS.has(block.name);
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
       const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
-      return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
+      const resolved = { ...content, properties, ...(listItems && { listItems }) };
+      // Dash entries are apart from `items` only when a field has that name. In a
+      // block which prints a list both are that list, the entries first. In other
+      // blocks `items` is a name like any other, and @restrictions reads the two.
+      if (listItems && BaseFormatter.LIST_BLOCKS.has(block.name)) {
+        properties['items'] = entriesFirst(listItems, properties['items']);
+        delete resolved.listItems;
+      }
+      return { ...block, content: resolved };
     });
     return { ...ast, blocks };
   }
@@ -148,6 +163,8 @@ export abstract class BaseFormatter implements Formatter {
     if (isTextContent(value)) return isData ? value.value.trim() : value;
     const node = nodeText(value);
     if (node !== undefined) return node;
+    const content = nodeContent(value);
+    if (content !== undefined) return this.plainValue(content, isData);
     const entries = Object.entries(value as Record<string, Value>);
     return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item, isData)]));
   }
@@ -426,7 +443,7 @@ export abstract class BaseFormatter implements Formatter {
       return String(value);
     }
     if (Array.isArray(value)) {
-      return value.map((v) => this.valueToString(v)).join(', ');
+      return joinValues(value.map((v) => this.valueToString(v)));
     }
     return isTextContent(value) ? value.value.trim() : '';
   }
@@ -524,7 +541,7 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
       const rendered = this.standardsExtractor.stringify(value);
-      if (rendered) items.push(`${this.humanizeLabel(key)}: ${rendered}`);
+      if (rendered) items.push(labelled(this.humanizeLabel(key), rendered));
     }
     return items;
   }
@@ -600,7 +617,7 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
       const rendered = this.standardsExtractor.stringify(value);
-      if (rendered) items.push(`${this.humanizeLabel(key)}: ${rendered}`);
+      if (rendered) items.push(labelled(this.humanizeLabel(key), rendered));
     }
   }
 
