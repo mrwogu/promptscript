@@ -372,6 +372,38 @@ describe('the bounds of a registry folder', () => {
     expect(errors).toContain('is a link and its target is missing');
   });
 
+  describe('an @extend of a skill which is found on disk', () => {
+    const EXTEND = '@extend skills.found {\n  description: "EXTENDED"\n}';
+
+    beforeEach(() => {
+      write(project, { 'skills/found/SKILL.md': skill('found') });
+    });
+
+    it('should apply in a file of the project', async () => {
+      const { errors, output } = await resolve(EXTEND);
+
+      expect(errors).toBe('');
+      expect(output).toContain('EXTENDED');
+    });
+
+    it('should not reach a skill of the project from a file of a repository', async () => {
+      const acme = 'https://github.com/acme/standards';
+      const cache = new RegistryCache(join(root, 'cache'));
+      const checkout = cache.getCachePath(acme, 'latest');
+      write(checkout, { 'skills.prs': `${META}\n${EXTEND}` });
+      mkdirSync(join(checkout, '.git'));
+      await cache.set(acme, 'latest', 'unknown');
+
+      const { errors, output } = await resolve('@use @acme/skills.prs', {
+        registries: { '@acme': acme },
+      });
+
+      expect(errors).toBe('');
+      expect(output).toContain('BODY-found');
+      expect(output).not.toContain('EXTENDED');
+    });
+  });
+
   it('should follow a sparse checkout to the target of a link', async () => {
     const acme = 'https://github.com/acme/standards';
     const cache = new RegistryCache(join(root, 'cache'));
