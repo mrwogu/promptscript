@@ -47,6 +47,7 @@ import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
+import { printError, printErrors } from '../utils/located-errors.js';
 import { printableWarning } from '../utils/resolver-warnings.js';
 
 /**
@@ -338,9 +339,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         spinner.fail('Compilation failed');
         ConsoleOutput.newline();
 
-        for (const err of result.errors) {
-          ConsoleOutput.error(err.message);
-        }
+        printErrors(result.errors);
       }
 
       process.exitCode = 1;
@@ -539,7 +538,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       );
     } else {
       spinner.fail('Error');
-      ConsoleOutput.error(message);
+      printError(error);
     }
     process.exitCode = 1;
   }

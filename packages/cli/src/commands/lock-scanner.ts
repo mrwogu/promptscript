@@ -9,7 +9,12 @@ import {
   redactRepoUrl,
   redactUrl,
 } from '@promptscript/resolver';
-import { ResolveError, type PathReference, type RegistriesConfig } from '@promptscript/core';
+import {
+  ParseError,
+  ResolveError,
+  type PathReference,
+  type RegistriesConfig,
+} from '@promptscript/core';
 
 /**
  * A remote import discovered by scanning `.prs` files.
@@ -169,7 +174,11 @@ export async function collectRemoteImports(
 
     const { ast, errors } = parse(source, { filename: filePath, tolerant: true });
     if (options.strict && errors.length > 0) {
-      throw new Error(`Cannot scan invalid PromptScript file: ${filePath}: ${errors[0]!.message}`);
+      const { message, location } = errors[0]!;
+      throw new ParseError(
+        `Cannot scan invalid PromptScript file: ${filePath}: ${message}`,
+        location
+      );
     }
     if (!ast) return;
 
