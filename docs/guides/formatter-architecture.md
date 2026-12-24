@@ -109,6 +109,10 @@ starts on the line of the opening quotes. Do not call `dedent()` on block text o
 values: it ignores the first line, so it would remove indentation that has a meaning. It
 is for skill and agent bodies, which can come from other files.
 
+A field value can also be a type name such as `string` or `range(1..5)`. Its AST node holds the
+path of the source file, so a formatter must never print the node. `targetedAst()` returns the
+program with every type name replaced by its source text.
+
 ### StandardsExtractor
 
 The `StandardsExtractor` ensures all formatters handle `@standards` blocks identically. It:

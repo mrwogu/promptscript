@@ -19,7 +19,7 @@ const files = (type: string): Record<string, string> => ({
   documentation: { type: "${type}" inline: true }
   diagrams: { type: "${type}" format: "Mermaid" }
 }
-@knowledge { api: { type: "${type}" style: "REST" } }
+@knowledge { api: { type: "${type}" style: "REST" kind: "public" name: "Orders" } }
 @shortcuts {
   "/review": { type: "${type}" description: "Review" content: """Review the code.""" }
   "/ask": { type: "${type}" description: "Ask" prompt: true content: """Ask first.
