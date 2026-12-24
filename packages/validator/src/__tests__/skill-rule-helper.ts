@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Block, ObjectContent, Program, SourceLocation, Value } from '@promptscript/core';
+import type { Block, Program, SourceLocation, Value } from '@promptscript/core';
 import type { RuleContext, ValidationMessage, ValidationRule, ValidatorConfig } from '../types.js';
 
 export const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1, offset: 0 };
@@ -12,7 +12,7 @@ export function makeSkillsBlock(properties: Record<string, unknown>): Block {
       type: 'ObjectContent',
       properties: properties as Record<string, Value>,
       loc,
-    } as ObjectContent,
+    },
     loc,
   };
 }
