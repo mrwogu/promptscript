@@ -1494,18 +1494,74 @@ function parseXRange(range: string): RegExpExecArray | null {
   return match;
 }
 
+/** The version behind `^`, `~` or a comparator, which may lack its minor or patch number. */
+interface Bound {
+  base: SemverParts;
+  given: 1 | 2 | 3;
+}
+
+function parseBound(text: string): Bound | null {
+  const full = parseSemver(text);
+  if (full) return { base: full, given: 3 };
+  const match = /^v?(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) return null;
+  const base = {
+    major: Number(match[1]),
+    minor: Number(match[2] ?? 0),
+    patch: 0,
+    pre: '',
+    raw: text,
+  };
+  return { base, given: match[2] === undefined ? 1 : 2 };
+}
+
 export function isSemverRange(range: string): boolean {
   const trimmed = range.trim();
   if (/^[*xX]$/.test(trimmed) || trimmed === '') return true;
   if (parseSemver(trimmed)) return true;
   if (parseXRange(trimmed)) return true;
   const unaryMatch = /^(\^|~)(.+)$/.exec(trimmed);
-  if (unaryMatch) return parseSemver(unaryMatch[2] ?? '') !== null;
+  if (unaryMatch) return parseBound(unaryMatch[2] ?? '') !== null;
   if (trimmed.includes(' ')) {
     return trimmed.split(/\s+/).every(isSemverRange);
   }
   const comparatorMatch = /^(>=|<=|>|<|=)(.+)$/.exec(trimmed);
-  return comparatorMatch ? parseSemver(comparatorMatch[2] ?? '') !== null : false;
+  return comparatorMatch ? parseBound(comparatorMatch[2] ?? '') !== null : false;
+}
+
+function satisfiesXRange(v: SemverParts, match: RegExpExecArray): boolean {
+  const [, major = '0', minor, patch] = match;
+  if (v.major !== parseInt(major, 10)) return false;
+  if (!minor || /^[xX*]$/.test(minor)) return true;
+  if (v.minor !== parseInt(minor, 10)) return false;
+  if (!patch || /^[xX*]$/.test(patch)) return true;
+  return v.patch === parseInt(patch, 10);
+}
+
+/** `^1.2.3`: no change of the first number which is not zero. */
+function satisfiesCaret(v: SemverParts, { base, given }: Bound): boolean {
+  if (compareSemver(v, base) < 0) return false;
+  if (base.major > 0 || given === 1) return v.major === base.major;
+  if (base.minor > 0 || given === 2) return v.major === 0 && v.minor === base.minor;
+  return v.major === 0 && v.minor === 0 && v.patch === base.patch;
+}
+
+/** `~1.2.3` takes later patches, `~1` later minor versions too. */
+function satisfiesTilde(v: SemverParts, { base, given }: Bound): boolean {
+  if (compareSemver(v, base) < 0 || v.major !== base.major) return false;
+  return given === 1 || v.minor === base.minor;
+}
+
+/** `>=1.0`, `>1`, `<=1.2.3`, `<2` and `=1.2`. A version without patch stands for all of them. */
+function satisfiesComparator(v: SemverParts, operator: string, { base, given }: Bound): boolean {
+  const cmp = compareSemver(v, base);
+  if (operator === '>=') return cmp >= 0;
+  if (operator === '<') return cmp < 0;
+  const within =
+    given === 3 ? cmp === 0 : v.major === base.major && (given === 1 || v.minor === base.minor);
+  if (operator === '>') return cmp > 0 && !within;
+  if (operator === '<=') return cmp <= 0 || within;
+  return within;
 }
 
 function satisfiesRange(v: SemverParts, range: string): boolean {
@@ -1515,35 +1571,13 @@ function satisfiesRange(v: SemverParts, range: string): boolean {
   if (/^[*xX]$/.test(trimmed) || trimmed === '') return true;
 
   const xRangeMatch = parseXRange(trimmed);
-  if (xRangeMatch) {
-    const maj = xRangeMatch[1] ?? '0';
-    const min = xRangeMatch[2];
-    const pat = xRangeMatch[3];
-    if (v.major !== parseInt(maj, 10)) return false;
-    if (!min || /^[xX*]$/.test(min)) return true;
-    if (v.minor !== parseInt(min, 10)) return false;
-    if (!pat || /^[xX*]$/.test(pat)) return true;
-    return v.patch === parseInt(pat, 10);
-  }
+  if (xRangeMatch) return satisfiesXRange(v, xRangeMatch);
 
-  // Caret range: ^1.2.3
-  const caretMatch = /^\^(.+)$/.exec(trimmed);
-  if (caretMatch) {
-    const base = parseSemver(caretMatch[1] ?? '');
-    if (!base) return false;
-    if (compareSemver(v, base) < 0) return false;
-    if (base.major > 0) return v.major === base.major;
-    if (base.minor > 0) return v.major === 0 && v.minor === base.minor;
-    return v.major === 0 && v.minor === 0 && v.patch === base.patch;
-  }
-
-  // Tilde range: ~1.2.3
-  const tildeMatch = /^~(.+)$/.exec(trimmed);
-  if (tildeMatch) {
-    const base = parseSemver(tildeMatch[1] ?? '');
-    if (!base) return false;
-    if (v.major !== base.major || v.minor !== base.minor) return false;
-    return compareSemver(v, base) >= 0;
+  const unaryMatch = /^(\^|~)(.+)$/.exec(trimmed);
+  if (unaryMatch) {
+    const bound = parseBound(unaryMatch[2] ?? '');
+    if (!bound) return false;
+    return unaryMatch[1] === '^' ? satisfiesCaret(v, bound) : satisfiesTilde(v, bound);
   }
 
   // Compound range (space-separated comparators): >=1.0.0 <2.0.0
@@ -1551,22 +1585,9 @@ function satisfiesRange(v: SemverParts, range: string): boolean {
     return trimmed.split(/\s+/).every((part) => satisfiesRange(v, part));
   }
 
-  // Single comparator: >=1.0.0, >1.0.0, <=1.0.0, <1.0.0, =1.0.0
   const compMatch = /^(>=|<=|>|<|=?)(.+)$/.exec(trimmed);
-  if (compMatch) {
-    const op = compMatch[1] ?? '';
-    const ver = compMatch[2] ?? '';
-    const base = parseSemver(ver);
-    if (!base) return false;
-    const cmp = compareSemver(v, base);
-    if (op === '>=') return cmp >= 0;
-    if (op === '<=') return cmp <= 0;
-    if (op === '>') return cmp > 0;
-    if (op === '<') return cmp < 0;
-    return cmp === 0;
-  }
-
-  return false;
+  const bound = compMatch ? parseBound(compMatch[2] ?? '') : null;
+  return bound !== null && satisfiesComparator(v, compMatch?.[1] ?? '', bound);
 }
 
 /**

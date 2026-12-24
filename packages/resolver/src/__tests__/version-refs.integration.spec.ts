@@ -4,7 +4,33 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GitRegistry, versionSatisfiesRange } from '../git-registry.js';
+import { GitRegistry, isSemverRange, versionSatisfiesRange } from '../git-registry.js';
+
+describe('a range with a version which is not full', () => {
+  it.each([
+    ['^1', '1.0.0', true],
+    ['^1', '2.0.0', false],
+    ['^1.2', '1.1.9', false],
+    ['^0.2', '0.2.9', true],
+    ['^0.2', '0.3.0', false],
+    ['^0.0', '0.0.9', true],
+    ['^0', '0.9.0', true],
+    ['~1', '1.9.0', true],
+    ['~1.2', '1.2.9', true],
+    ['~1.2', '1.3.0', false],
+    ['>=1.2', '1.2.0', true],
+    ['>1.2', '1.2.9', false],
+    ['>1.2', '1.3.0', true],
+    ['<=1.2', '1.2.9', true],
+    ['<1.2', '1.2.0', false],
+    ['=1.2', '1.2.5', true],
+    ['>=1 <2', '1.5.0', true],
+    ['^1', '1.5.0-beta.1', false],
+  ])('should say for %s and %s: %s', (range, version, matches) => {
+    expect(isSemverRange(range)).toBe(true);
+    expect(versionSatisfiesRange(version, range)).toBe(matches);
+  });
+});
 
 describe('the version of a Git repository', () => {
   let repository: string;
