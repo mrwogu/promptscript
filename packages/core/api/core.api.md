@@ -311,6 +311,9 @@ export interface BlockCollectionMergePolicy {
 // @public
 export type BlockContent = TextContent | ObjectContent | ArrayContent | MixedContent;
 
+// @internal
+export function blockContentText(content: BlockContent): string | undefined;
+
 // @public (undocumented)
 export function blockContentToBody(content: BlockContent): BlockBody;
 
@@ -3654,6 +3657,9 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
+
+// @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
 
 // @internal
@@ -4547,6 +4553,27 @@ export interface SkillPhaseContent {
     phaseNumber: number;
     skillContent?: string;
 }
+
+// @internal
+export interface SkillPhaseFields {
+    // (undocumented)
+    allowedTools: string[];
+    // (undocumented)
+    content?: string;
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    inputs?: Record<string, Value>;
+    // (undocumented)
+    outputs?: Record<string, Value>;
+    // (undocumented)
+    references: string[];
+    // (undocumented)
+    requires: string[];
+}
+
+// @internal
+export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
