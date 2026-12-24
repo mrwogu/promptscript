@@ -51,6 +51,39 @@ export function bodyLoc(source: string, body: string, file: string): SourceLocat
   return { file, line, column };
 }
 
+/** A line without its white space, which is all that an indentation can change. */
+function withoutSpace(line: string): string {
+  return line.replaceAll(/\s/g, '');
+}
+
+/**
+ * The edits between a written line and the line of a body, which starts at `at`: the
+ * indentation, and the tabs behind list markers, which can be spaces in the body.
+ */
+function lineEdits(raw: string, own: string, at: number): TextEdit[] {
+  const written = raw.trimStart();
+  const text = own.trimStart();
+  const length = own.length - text.length;
+  const sourceLength = raw.length - written.length;
+  const edits: TextEdit[] = [];
+  if (raw.slice(0, sourceLength) !== own.slice(0, length)) {
+    edits.push({ at, length, sourceLength });
+  }
+  if (written === text) return edits;
+
+  const longest = Math.min(written.length, text.length);
+  let before = 0;
+  while (before < longest && written[before] === text[before]) before++;
+  let behind = 0;
+  while (behind < longest - before && written.at(-1 - behind) === text.at(-1 - behind)) behind++;
+  edits.push({
+    at: at + length + before,
+    length: text.length - before - behind,
+    sourceLength: written.length - before - behind,
+  });
+  return edits;
+}
+
 /**
  * `start`, with the written text of a body whose lines lost their indentation, so that a finding
  * gets the column of the file. It is `start` alone when the lines of the body are not those of
@@ -68,12 +101,12 @@ function dedentedBodyLoc(source: string, body: string, start: SourceLocation): S
   for (const [index, line] of lines.entries()) {
     const own = line.replace(/\r$/, '');
     const raw = written[index]?.replace(/\r$/, '') ?? '';
-    const indent = raw.length - own.length;
-    if (!raw.endsWith(own) || raw.slice(0, indent).trim() !== '') return start;
-    if (indent > 0) edits.push({ at, length: 0, sourceLength: indent });
-    indented ||= indent > 0;
+    if (withoutSpace(raw) !== withoutSpace(own)) return start;
+    const moved = lineEdits(raw, own, at);
+    edits.push(...moved);
+    indented ||= moved.length > 0;
     // A body which was read with other line ends lacks the carriage return
-    const lost = (written[index]?.length ?? 0) - indent - line.length;
+    const lost = (written[index]?.length ?? 0) - raw.length - (line.length - own.length);
     if (lost > 0) edits.push({ at: at + line.length, length: 0, sourceLength: lost });
     at += line.length + 1;
   }
