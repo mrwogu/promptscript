@@ -9,8 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { BrowserResolver } from '../resolver.js';
 import { BrowserCompiler } from '../compiler.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
-import { resolveGuardRequires } from '../guard-requires.js';
-import { TEXT_PARTS } from '@promptscript/core';
+import { resolveGuardRequires, TEXT_PARTS } from '@promptscript/core';
 import type { ObjectContent, TextContent, Value, ResolveError } from '@promptscript/core';
 import type { Formatter, FormatterOutput, FormatOptions } from '@promptscript/formatters';
 import type { Program } from '@promptscript/core';
@@ -287,8 +286,8 @@ describe('Issue 2: guard requires resolution', () => {
     expect(standalone['__resolvedRequires']).toBeUndefined();
   });
 
-  it('resolveGuardRequires module should work standalone', () => {
-    // Direct unit test of the local guard-requires module
+  it('resolveGuardRequires should work standalone', () => {
+    // Direct unit test of the shared guard requires resolution
     const ast: Program = {
       type: 'Program',
       blocks: [

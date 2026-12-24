@@ -143,8 +143,8 @@ export { resolveSkillComposition } from './skill-composition.js';
 export type { CompositionOptions } from './skill-composition.js';
 
 // Guard requires resolution
-export { resolveGuardRequires } from './guard-requires.js';
-export type { GuardRequiresOptions } from './guard-requires.js';
+export { resolveGuardRequires } from '@promptscript/core';
+export type { GuardRequiresOptions } from '@promptscript/core';
 
 // Skill resolution
 export {
