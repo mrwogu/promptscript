@@ -765,59 +765,56 @@ describe('BaseFormatter', () => {
   });
 
   describe('normalizeMarkdownForPrettier', () => {
-    it('should strip common leading indentation', () => {
-      const content = '    # Header\n    Content\n    More content';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe('# Header\n\nContent\nMore content');
+    it.each([
+      ['    # Header\n    Content\n    More content', '# Header\n\nContent\nMore content'],
+      // A line below the common indentation loses no text.
+      ['      ```sh\nabcdefghij klm\n      ```', '```sh\nabcdefghij klm\n```'],
+    ])('should strip common leading indentation of %j', (content, expected) => {
+      expect(formatter.testNormalizeMarkdownForPrettier(content)).toBe(expected);
     });
 
-    it('should preserve code block content', () => {
-      const content = '# Header\n\n```js\n  const x = 1;\n```';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('const x = 1;');
+    it.each([
+      ['preserve code block content', '# Header\n\n```js\n  const x = 1;\n```', 'const x = 1;'],
+      ['add blank line before list', 'Text\n- Item 1\n- Item 2', '\n\n- Item 1'],
+      ['add blank line before numbered list', 'Text\n1. First\n2. Second', '\n\n1. First'],
+      ['escape __name__ pattern', 'Use __test__ in paths', '\\_\\_test\\_\\_'],
+      ['escape glob asterisks outside backticks', 'packages/* glob pattern', 'packages/\\*'],
+      ['not escape asterisks inside backticks', 'Use `packages/*` for glob', '`packages/*`'],
+      ['add blank line before code block', 'Some text\n```js\ncode\n```', 'Some text\n\n```js'],
+      [
+        'handle text ending with colon before list',
+        'Steps:\n- Step 1\n- Step 2',
+        'Steps:\n\n- Step 1',
+      ],
+    ])('should %s', (_, content, expected) => {
+      expect(formatter.testNormalizeMarkdownForPrettier(content)).toContain(expected);
     });
 
-    it('should add blank line after header', () => {
-      const content = '# Header\nContent';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe('# Header\n\nContent');
-    });
-
-    it('should add blank line before list', () => {
-      const content = 'Text\n- Item 1\n- Item 2';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('\n\n- Item 1');
-    });
-
-    it('should not add extra blank line between list items', () => {
-      const content = '- Item 1\n- Item 2\n- Item 3';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe('- Item 1\n- Item 2\n- Item 3');
-    });
-
-    it('should add blank line before numbered list', () => {
-      const content = 'Text\n1. First\n2. Second';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('\n\n1. First');
-    });
-
-    it('should escape __name__ pattern', () => {
-      // The regex matches __x__ pattern (double underscores on both sides)
-      const content = 'Use __test__ in paths';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('\\_\\_test\\_\\_');
-    });
-
-    it('should escape glob asterisks outside backticks', () => {
-      const content = 'packages/* glob pattern';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('packages/\\*');
-    });
-
-    it('should not escape asterisks inside backticks', () => {
-      const content = 'Use `packages/*` for glob';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('`packages/*`');
+    it.each([
+      ['add blank line after header', '# Header\nContent', '# Header\n\nContent'],
+      [
+        'not add extra blank line between list items',
+        '- Item 1\n- Item 2\n- Item 3',
+        '- Item 1\n- Item 2\n- Item 3',
+      ],
+      ['handle content with only code blocks', '```js\ncode\n```', '```js\ncode\n```'],
+      [
+        'keep an escaped pipe in a code span inside one cell',
+        '| Pattern | Flag | Note |\n| --- | --- | --- |\n| `a\\|b` | -- | x |',
+        '| Pattern | Flag | Note |\n| ------- | ---- | ---- |\n| `a\\|b`  | --   | x    |',
+      ],
+      [
+        'only treat the second row as the delimiter row',
+        '| A | B |\n| --- | :-: |\n| -- | - |',
+        '| A   | B   |\n| --- | :-: |\n| --  | -   |',
+      ],
+      [
+        'keep an indented table inside its list item',
+        '1. Step one:\n   | Col | Val |\n   | --- | --- |\n   | a | b |\n2. Step two',
+        '1. Step one:\n   | Col | Val |\n   | --- | --- |\n   | a   | b   |\n2. Step two',
+      ],
+    ])('should %s', (_, content, expected) => {
+      expect(formatter.testNormalizeMarkdownForPrettier(content)).toBe(expected);
     });
 
     it('should format markdown tables', () => {
@@ -827,27 +824,9 @@ describe('BaseFormatter', () => {
       expect(result).toContain('| ---- |');
     });
 
-    it('should add blank line before code block', () => {
-      const content = 'Some text\n```js\ncode\n```';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('Some text\n\n```js');
-    });
-
     it('should handle empty content', () => {
       const result = formatter.testNormalizeMarkdownForPrettier('');
       expect(result).toBe('');
-    });
-
-    it('should handle content with only code blocks', () => {
-      const content = '```js\ncode\n```';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe('```js\ncode\n```');
-    });
-
-    it('should handle text ending with colon before list', () => {
-      const content = 'Steps:\n- Step 1\n- Step 2';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('Steps:\n\n- Step 1');
     });
 
     it('should handle multiple tables', () => {
@@ -856,28 +835,6 @@ describe('BaseFormatter', () => {
       // Tables are formatted with padding
       expect(result).toContain('| A');
       expect(result).toContain('| C');
-    });
-
-    it('should keep an escaped pipe in a code span inside one cell', () => {
-      const content = '| Pattern | Flag | Note |\n| --- | --- | --- |\n| `a\\|b` | -- | x |';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe(
-        '| Pattern | Flag | Note |\n| ------- | ---- | ---- |\n| `a\\|b`  | --   | x    |'
-      );
-    });
-
-    it('should only treat the second row as the delimiter row', () => {
-      const content = '| A | B |\n| --- | :-: |\n| -- | - |';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe('| A   | B   |\n| --- | :-: |\n| --  | -   |');
-    });
-
-    it('should keep an indented table inside its list item', () => {
-      const content = '1. Step one:\n   | Col | Val |\n   | --- | --- |\n   | a | b |\n2. Step two';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe(
-        '1. Step one:\n   | Col | Val |\n   | --- | --- |\n   | a   | b   |\n2. Step two'
-      );
     });
 
     it.each([

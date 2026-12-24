@@ -145,6 +145,14 @@ export interface CanonicalFormatter extends Formatter {
   formatCanonical(ast: CanonicalProgram, options?: FormatOptions): FormatterOutput;
 }
 
+/** An example with its input and output, from `@examples` or a skill. */
+export interface SkillExample {
+  name: string;
+  input: string;
+  output: string;
+  description?: string;
+}
+
 /**
  * Configuration for a single generated skill file.
  */
@@ -169,7 +177,7 @@ export interface SkillFileConfig {
   /** License identifier from SKILL.md frontmatter */
   license?: string;
   /** Pre-extracted examples from the skill's nested examples property */
-  examples?: Array<{ name: string; input: string; output: string; description?: string }>;
+  examples?: SkillExample[];
   /**
    * Relative output directory underneath the target's skill folder.
    * Overrides the default `<skillBasePath>/<name>` layout when provided.

@@ -571,6 +571,16 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 }
 
 /**
+ * The fields of an object as a plain value. Dash entries are apart from `items`
+ * when a field has that name. A plain value has no place for them, so both are
+ * its list, the entries first.
+ */
+function plainProperties({ listItems, properties }: ObjectContent): Record<string, Value> {
+  if (!listItems) return properties;
+  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
+}
+
+/**
  * Extract a Value from BlockContent.
  */
 function extractValue(content: BlockContent): Value {
@@ -578,7 +588,7 @@ function extractValue(content: BlockContent): Value {
     case 'TextContent':
       return content.value;
     case 'ObjectContent':
-      return deepClone(content.properties);
+      return deepClone(plainProperties(content));
     case 'ArrayContent':
       return deepClone(content.elements);
     case 'MixedContent':
@@ -646,7 +656,7 @@ function mergeValue(
   ) {
     return mergeRegularProperties(
       existing as Record<string, Value>,
-      extContent.properties,
+      plainProperties(extContent),
       replacementKeys,
       extContent.loc
     );
