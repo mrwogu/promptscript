@@ -507,7 +507,7 @@ export class ClaudeFormatter extends BaseFormatter {
     lines.push('---');
     lines.push(`paths:`);
     for (const pattern of config.paths) {
-      lines.push(`  - "${pattern}"`);
+      lines.push(`  - ${this.yamlDoubleQuoted(pattern)}`);
     }
     lines.push('---');
     lines.push('');

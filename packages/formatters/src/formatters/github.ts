@@ -517,10 +517,10 @@ export class GitHubFormatter extends BaseFormatter {
     lines.push('---');
     lines.push(`applyTo:`);
     for (const pattern of config.applyTo) {
-      lines.push(`  - "${pattern}"`);
+      lines.push(`  - ${this.yamlDoubleQuoted(pattern)}`);
     }
     if (config.excludeAgent) {
-      lines.push(`excludeAgent: "${config.excludeAgent}"`);
+      lines.push(`excludeAgent: ${this.yamlDoubleQuoted(config.excludeAgent)}`);
     }
     lines.push('---');
     lines.push('');
