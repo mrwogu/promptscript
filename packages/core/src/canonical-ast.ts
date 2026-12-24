@@ -1316,8 +1316,9 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
 
 /** An extension of a value with a text and fields, in the form of such a value. */
 function mixedContentNode(incoming: ValueNode, text: TextContent | undefined): ValueNode {
-  if (incoming.type === 'ObjectValueNode' && isMixedContentNode(incoming)) return incoming;
   const isObject = incoming.type === 'ObjectValueNode';
+  // A text can be written only as the text of a value which has one
+  if (isObject ? isMixedContentNode(incoming) : !text) return incoming;
   const field: ObjectFieldNode = {
     type: 'ObjectFieldNode',
     name: isObject ? 'properties' : 'text',
