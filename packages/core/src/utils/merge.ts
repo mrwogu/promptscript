@@ -2,7 +2,7 @@ import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { isNodeOfType, isParserNode } from './content-nodes.js';
-import { isSourceLocation, joinedLocation } from './source-location.js';
+import { joinedLocation } from './source-location.js';
 
 /**
  * Keys a merge refuses. Assigning `__proto__` sets the prototype of the merged object
@@ -207,9 +207,7 @@ const PARSED_TYPES: ReadonlySet<unknown> = new Set([
 ]);
 
 function isParsedNode(value: unknown): value is { type: string; loc: SourceLocation } {
-  if (typeof value !== 'object' || value === null) return false;
-  const node = value as { type?: unknown; loc?: unknown };
-  return PARSED_TYPES.has(node.type) && isSourceLocation(node.loc);
+  return isParserNode(value) && PARSED_TYPES.has(value.type);
 }
 
 /**

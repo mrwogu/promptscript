@@ -131,6 +131,17 @@ describe('the lists of a skill', () => {
     });
   });
 
+  it('merges into a map which only looks like a text', () => {
+    const map = { type: 'TextContent', value: 1, loc } as unknown as Value;
+
+    expect(mergeSkillField(map, { extra: true }, loc)).toEqual({
+      type: 'TextContent',
+      value: 1,
+      loc,
+      extra: true,
+    });
+  });
+
   it('removes only the keys of the resolver from an extension', () => {
     const kept = { composedFrom: 'x', sealed: ['a'], a: { __b: '1' } };
     const properties = { __a: '1', ...kept };
