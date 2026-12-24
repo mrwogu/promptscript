@@ -1,4 +1,4 @@
-import { splitImportVersion } from '@promptscript/core';
+import { assertVersionPlace, splitImportVersion } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { walkUses } from '../walker.js';
 
@@ -29,10 +29,21 @@ function isVersion(version: string): boolean {
   return VERSION.test(version) && version.split('/').every((part) => part !== '' && part !== '..');
 }
 
-/** A URL may hold "." segments and end in one "/". */
-function urlSegments(segments: string[]): string[] {
-  const named = segments.at(-1) === '' ? segments.slice(0, -1) : segments;
-  return named.filter((segment) => segment !== '.');
+/** "@ns/path" and a URL may end in one "/". A URL may also hold "." segments. */
+function pathSegments(root: string, parts: string[]): string[] {
+  if (root.startsWith('git@')) return parts;
+  const named = parts.at(-1) === '' ? parts.slice(0, -1) : parts;
+  return HOST.test(root) ? named.filter((segment) => segment !== '.') : named;
+}
+
+/** Whether the loader takes the place of the version, which it refuses behind "/". */
+function hasVersionPlace(reference: string): boolean {
+  try {
+    assertVersionPlace(reference);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -47,9 +58,12 @@ export function isValidPath(reference: string): boolean {
   if (version !== undefined && !isVersion(version)) return false;
 
   const [root = '', ...parts] = path.split('/');
-  const segments = HOST.test(root) ? urlSegments(parts) : parts;
+  const segments = pathSegments(root, parts);
   return (
-    ROOTS.some((pattern) => pattern.test(root)) && segments.length > 0 && segments.every(isName)
+    hasVersionPlace(reference) &&
+    ROOTS.some((pattern) => pattern.test(root)) &&
+    segments.length > 0 &&
+    segments.every(isName)
   );
 }
 

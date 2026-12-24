@@ -3988,3 +3988,27 @@ describe('BrowserResolver version of a registry path', () => {
     }
   );
 });
+
+describe('BrowserResolver written paths', () => {
+  const files = (syntax: string, line: string): VirtualFileSystem =>
+    new VirtualFileSystem({
+      '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+      'project.prs': `@meta { id: "p" syntax: "${syntax}" }\n${line}`,
+    });
+
+  it.each(['1.4.0', '1.6.0'])('should keep the uses at syntax %s', async (syntax) => {
+    const fs = files(syntax, '@use @ns/base');
+
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(result).toMatchObject({ ast: { uses: [{ path: { raw: '@ns/base' } }] } });
+  });
+
+  it('should refuse a version behind "/"', async () => {
+    const fs = files('1.0.0', '@use @ns/@1.2.0');
+
+    await expect(new BrowserResolver({ fs }).resolve('project.prs')).rejects.toThrow(
+      'A version cannot follow "/"'
+    );
+  });
+});

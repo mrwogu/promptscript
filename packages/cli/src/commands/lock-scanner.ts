@@ -9,7 +9,7 @@ import {
   redactRepoUrl,
   redactUrl,
 } from '@promptscript/resolver';
-import type { PathReference, RegistriesConfig } from '@promptscript/core';
+import { ResolveError, type PathReference, type RegistriesConfig } from '@promptscript/core';
 
 /**
  * A remote import discovered by scanning `.prs` files.
@@ -136,9 +136,11 @@ export async function collectRemoteImports(
     } catch (error) {
       if (options.strict) {
         const reason = redactUrl(error instanceof Error ? error.message : String(error));
-        throw new Error(
+        throw new ResolveError(
           `Cannot resolve import '${redactRepoUrl(path.raw)}' in ${sourceFile}: ${reason}`,
-          { cause: error }
+          path.loc,
+          undefined,
+          error instanceof Error ? error : undefined
         );
       }
       return;

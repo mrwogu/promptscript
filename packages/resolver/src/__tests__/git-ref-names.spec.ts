@@ -47,6 +47,16 @@ describe('assertGitRef', () => {
   );
 });
 
+describe('GitRefNameError', () => {
+  it.each(['^1.0.0', '~1.2.0', '>=1.0.0 <2.0.0'])('should name prs lock for %s', (ref) => {
+    expect(() => assertGitRef(ref, url)).toThrow('Run `prs lock` to resolve a version range.');
+  });
+
+  it('should not name prs lock for another name', () => {
+    expect(new GitRefNameError('-x', url).message).not.toContain('prs lock');
+  });
+});
+
 describe('a version which is no ref name', () => {
   const registry = new GitRegistry({ url, cacheDir: join(tmpdir(), 'prs-no-such-cache') });
 

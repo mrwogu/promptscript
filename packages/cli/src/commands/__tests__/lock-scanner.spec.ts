@@ -398,7 +398,10 @@ describe('collectRemoteImports', () => {
         localPath: LOCAL_PATH,
         strict: true,
       })
-    ).rejects.toThrow("Cannot resolve import '../../../../etc/passwd'");
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("Cannot resolve import '../../../../etc/passwd'"),
+      location: { line: expect.any(Number) },
+    });
   });
 
   it('should handle circular local imports without infinite loop', async () => {

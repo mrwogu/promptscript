@@ -659,6 +659,8 @@ describe('valid-path rule (PS006)', () => {
       '@company/base@feature/x',
       '@company/base@dep/@org/x',
       'github.com/owner/repo/@org/base@main',
+      '@a/b/',
+      '@sk/skills/a/',
       'git@github.com:acme/skills/@fragments/security@1.2.0',
     ])('should accept %s', (path) => {
       expect(isValidPath(path)).toBe(true);
@@ -667,7 +669,9 @@ describe('valid-path rule (PS006)', () => {
     it.each([
       '@a/../b',
       '@a//b',
-      '@a/b/',
+      '@a/b//',
+      '@company/@1.2.0',
+      'github.com/owner/repo/@^1',
       '@a/b@',
       '@a/b@..',
       '@a/b@x//y',

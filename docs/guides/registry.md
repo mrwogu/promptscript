@@ -311,6 +311,12 @@ Or in `.prs` files:
 @inherit @stacks/react@1.0.0
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBOBFGAGs4AHpqGAxGLH507JyQfLp0bDxEEH4atobm1vaqWhAGFnZOLB5eAGU3NHIIaVl5W14iUnI7ag9lcpaKXgA5Zix7DGp75jAFct5xZkY3LREsCDYdDEnl4rDuYl4LQwUAe9Q0MAoxSEIl4gSsIRSIzG9SaUPanRyOTywTgCREyXCIHSWVyIDiJAghFKYSwpxgPkKvjGnke4mUaOCLCkYWQEQAClA2jAcMwoFJqLIRDzqN4QABdOIcGqldQi8WSxjS2XyxUYZWqjUFYotGqVdoA1j8uIAWkpEqlMrlFUh8FZEHtbDy+V6aoYS2ojnwh2iCJo9BAADcKnAHfhUr0gA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 ---
 
 ## Creating a Registry

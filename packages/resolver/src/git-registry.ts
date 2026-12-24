@@ -213,7 +213,8 @@ export class GitRefNameError extends GitRefNotFoundError {
     super(ref, url);
     this.message = redactAbout(
       `Invalid Git ref ${JSON.stringify(ref)} for ${redactRepoUrl(url)}. ` +
-        'Use a branch, a tag or a commit hash.',
+        'Use a branch, a tag or a commit hash.' +
+        (ref && isSemverRange(ref) ? ' Run `prs lock` to resolve a version range.' : ''),
       url
     );
     this.name = 'GitRefNameError';
