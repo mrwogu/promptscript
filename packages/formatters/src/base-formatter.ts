@@ -46,7 +46,14 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
+import {
+  blockText,
+  entriesFirst,
+  joinValues,
+  labelled,
+  nodeContent,
+  nodeText,
+} from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type {
@@ -175,7 +182,7 @@ export abstract class BaseFormatter implements Formatter {
   private plainValue(value: Value, isData: boolean): Value {
     if (Array.isArray(value)) return value.map((item) => this.plainValue(item, isData));
     if (value === null || typeof value !== 'object') return value;
-    if (isTextContent(value)) return isData ? value.value.trim() : value;
+    if (isTextContent(value)) return isData ? blockText(value.value) : value;
     const node = nodeText(value);
     if (node !== undefined) return node;
     const content = nodeContent(value);
@@ -615,7 +622,7 @@ export abstract class BaseFormatter implements Formatter {
   protected documentationItem(value: Value | undefined, defaultText: string): string | null {
     if (value === undefined || value === null || value === false) return null;
     if (typeof value === 'string' || isParserNode(value)) {
-      const authored = this.valueToString(value).trim();
+      const authored = blockText(this.valueToString(value));
       return authored.length > 0 ? authored : null;
     }
     return value ? defaultText : null;
@@ -947,9 +954,13 @@ export abstract class BaseFormatter implements Formatter {
     return trimBlankLines(format(section).replace(header, ''));
   }
 
-  /** Indented code needs a blank line below the text which introduces it. */
+  /**
+   * Indented code needs a blank line below the text which introduces it. So does a
+   * marker alone on its line, or it would underline the text as a heading.
+   */
   protected introduce(intro: string, content: string): string {
-    return `${intro}${indentWidth(content.split('\n', 1)[0] ?? '') >= 4 ? '\n\n' : '\n'}${content}`;
+    const [first = ''] = content.split('\n', 1);
+    return `${intro}${indentWidth(first) >= 4 || first === '-' ? '\n\n' : '\n'}${content}`;
   }
 
   /**

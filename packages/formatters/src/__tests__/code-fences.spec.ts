@@ -715,3 +715,16 @@ describe('indented code at the start of a section', () => {
     expect(output).toContain('\n\n    let c;\n    let d;\n\nEnd.');
   });
 });
+
+describe('a list item which starts below its marker', () => {
+  it.each(['standards', 'restrictions'])('does not make a heading of the label of @%s', (name) => {
+    const steps = ['  - a\n  - b\nEnd.'];
+    const elements = createBlock(name, { type: 'ArrayContent', elements: steps, loc }, 1);
+    const fields = createBlock(name, { type: 'ObjectContent', properties: { steps }, loc }, 1);
+    const block = name === 'standards' ? fields : elements;
+
+    const output = renderTarget('cursor', createProgram([block]), { version: 'legacy' });
+
+    expect(output).toMatch(/:\n\n-\n {4}- a\n {4}- b\n {2}End\./);
+  });
+});

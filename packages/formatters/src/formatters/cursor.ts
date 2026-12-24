@@ -1,6 +1,7 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { isTextContent, trimText as trimRawText } from '@promptscript/core';
+import { labelled } from '../node-text.js';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -999,7 +1000,10 @@ ${fullText}`;
       if (git && typeof git === 'object' && !Array.isArray(git)) {
         const items = this.extractGitItems(git as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${this.markdownList(items)}`;
+          return this.introduce(
+            `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:`,
+            this.markdownList(items)
+          );
         }
       }
     }
@@ -1011,7 +1015,10 @@ ${fullText}`;
       if (commits && typeof commits === 'object' && !Array.isArray(commits)) {
         const items = this.extractGitItems(commits as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${this.markdownList(items)}`;
+          return this.introduce(
+            `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:`,
+            this.markdownList(items)
+          );
         }
       }
     }
@@ -1039,13 +1046,16 @@ ${fullText}`;
       return;
     }
     const rendered = this.standardsExtractor.stringify(value);
-    if (rendered) items.push(`${key}: ${rendered}`);
+    if (rendered) items.push(labelled(key, rendered));
   }
 
   private configFiles(ast: Program): string | null {
     const items = this.extractConfigItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractConfigItems(ast: Program): string[] {
@@ -1137,7 +1147,10 @@ ${fullText}`;
   private documentation(ast: Program): string | null {
     const items = this.extractDocItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractDocItems(ast: Program): string[] {
@@ -1176,7 +1189,10 @@ ${fullText}`;
   private diagrams(ast: Program): string | null {
     const items = this.extractDiagramItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractDiagramItems(ast: Program): string[] {
@@ -1255,7 +1271,10 @@ ${fullText}`;
     const items = this.restrictionItems(block);
     if (items.length === 0) return null;
 
-    return `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractListItems(value: Value): string[] {
