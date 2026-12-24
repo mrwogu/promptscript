@@ -39,6 +39,7 @@ describe('dash entries next to a field called items', () => {
     ['  - "ITEM"', 'items: ITEM, base: BASE'],
     ['  - "ITEM"\n  - "ITEM"', 'items: ITEM, base: BASE'],
     ['  items: ["OWN"]', 'items: OWN'],
+    ['  - "A"\n}\n@extend standards.a {\n  - "B"', 'items: A, B, base: BASE'],
   ])('merges %j with an inherited items field', async (extension, expected) => {
     const source = `@meta { id: "p" syntax: "1.6.0" }
 @identity { """Dev.""" }
@@ -48,11 +49,9 @@ describe('dash entries next to a field called items', () => {
 @extend standards.a {
 ${extension}
 }`;
-
     const result = await compile({ 'project.prs': source }, 'project.prs', {
       formatters: [{ name: 'claude', config: { version: 'full' } }],
     });
-
     expect(result.errors).toEqual([]);
     const output = [...result.outputs.values()].map((file) => file.content).join('\n');
     expect(output).toContain(expected);

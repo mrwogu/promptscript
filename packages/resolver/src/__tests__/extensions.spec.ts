@@ -305,22 +305,26 @@ describe('applyExtends', () => {
     });
 
     it.each([
-      ['- "entry"', ['entry', { base: 'keep' }]],
-      ['- "entry"\n  - "entry"', ['entry', { base: 'keep' }]],
+      ['- "a"', ['a', { base: 'keep', other: 'x' }]],
+      ['- "a"\n  - "a"', ['a', { base: 'keep', other: 'x' }]],
       ['items: ["own"]', ['own']],
+      ['- "a"\n}\n@extend standards.a {\n  - "b"', ['a', 'b', { base: 'keep', other: 'x' }]],
     ])('merges %s with an inherited items map', (extension, expected) => {
-      const ast = parseOrThrow(
-        `@standards {
-  a: { items: { base: "keep" } }
+      const ast = parseOrThrow(`@standards {
+  a: { items: {
+    base: "keep"
+    other: "x"
+  } }
 }
 @extend standards.a {
   ${extension}
-}`
-      );
-
-      const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
-
-      expect(content.properties['a']).toEqual({ items: expected });
+}`);
+      const block = applyExtends(ast).blocks[0]!;
+      expect((block.content as ObjectContent).properties['a']).toEqual({ items: expected });
+      if (!extension.includes('@extend') && !extension.includes('own')) {
+        const items = (block.canonicalBody!.entries[0] as any).value.fields[0].value;
+        expect(items.elements.at(-1).value.fields.map((f: any) => f.loc.line)).toEqual([3, 4]);
+      }
     });
 
     // The parser stores dash entries without such a field as `items`, a built AST may not

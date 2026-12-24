@@ -324,6 +324,7 @@ function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
   return isValueRecord(v) && (!isParserNode(v) || isNodeOfType(v, 'ObjectContent'));
 }
 
+const retainedLists = new WeakSet<Value[]>(); // maps kept last across list extensions
 /**
  * The fields of an object, undefined for a list, a text or any other parsed node.
  * Mirrors `objectFields` in `@promptscript/resolver/extensions`.
@@ -1722,20 +1723,25 @@ export class BrowserResolver {
         return this.plainProperties({ ...extContent, properties: merged });
       }
       const extProperties = this.plainProperties(extContent);
-      const inheritedItems = objectFields(target['items']);
+      const targetItems = target['items'];
+      const retained =
+        objectFields(targetItems) ??
+        (Array.isArray(targetItems) && retainedLists.has(targetItems)
+          ? objectFields(targetItems.at(-1))
+          : undefined);
       if (
         listItems &&
-        inheritedItems &&
+        retained &&
         Array.isArray(extProperties['items']) &&
         !replacementKeys.has('items')
       ) {
         // A list over a map keeps the map after the entries
-        const { items: entries, ...fields } = extProperties;
+        const { items: list, ...fields } = extProperties;
+        const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
         const merged = this.mergeRegularProperties(target, fields, replacementKeys, loc);
-        return {
-          ...merged,
-          items: uniqueConcat(entries as Value[], [deepClone(inheritedItems) as Value]),
-        };
+        const items = uniqueConcat([...prev, ...(list as Value[])], [deepClone(retained) as Value]);
+        retainedLists.add(items);
+        return { ...merged, items };
       }
       return this.mergeRegularProperties(target, extProperties, replacementKeys, loc);
     }

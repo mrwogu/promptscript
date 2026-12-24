@@ -576,6 +576,7 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
   return result;
 }
 
+const retainedLists = new WeakSet<Value[]>(); // maps kept last across list extensions
 /**
  * The fields of an object as a plain value. Dash entries are apart from `items`
  * when a field has that name. A plain value has no place for them, so both are
@@ -668,20 +669,25 @@ function mergeValue(
       return plainProperties({ ...extContent, properties: merged });
     }
     const extProperties = plainProperties(extContent);
-    const inheritedItems = objectFields(target['items']);
+    const targetItems = target['items'];
+    const retained =
+      objectFields(targetItems) ??
+      (Array.isArray(targetItems) && retainedLists.has(targetItems)
+        ? objectFields(targetItems.at(-1))
+        : undefined);
     if (
       listItems &&
-      inheritedItems &&
+      retained &&
       Array.isArray(extProperties['items']) &&
       !replacementKeys.has('items')
     ) {
       // A list over a map keeps the map after the entries
-      const { items: entries, ...fields } = extProperties;
+      const { items: list, ...fields } = extProperties;
+      const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
       const merged = mergeRegularProperties(target, fields, replacementKeys, loc);
-      return {
-        ...merged,
-        items: uniqueConcat(entries as Value[], [cloneValue(inheritedItems)]),
-      };
+      const items = uniqueConcat([...prev, ...(list as Value[])], [cloneValue(retained)]);
+      retainedLists.add(items);
+      return { ...merged, items };
     }
     return mergeRegularProperties(target, extProperties, replacementKeys, loc);
   }
