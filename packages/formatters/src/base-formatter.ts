@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -517,10 +518,18 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Escape a value for use inside a double-quoted YAML scalar.
+   * Escape a value for use inside a double-quoted YAML scalar. A raw line break would
+   * fold into a space, or end the frontmatter in front of a `---` line.
    */
   protected yamlQuoted(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', String.raw`\"`)
+      .replaceAll(/(?!\t)\p{Cc}/gu, (char) => {
+        if (char === '\n') return String.raw`\n`;
+        if (char === '\r') return String.raw`\r`;
+        return String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`;
+      });
   }
 
   /**
@@ -1680,6 +1689,28 @@ export abstract class BaseFormatter implements Formatter {
       /\p{Cc}/gu,
       (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
     );
+  }
+
+  /**
+   * `written` when it reads back as `value` in frontmatter, else `value` double quoted.
+   * A raw control character is never kept: `yaml` reads a lone CR as text, but it is
+   * a line break.
+   */
+  protected yamlKeptIfExact(written: string, value: string): string {
+    if (/(?!\t)\p{Cc}/u.test(value)) return this.yamlDoubleQuoted(value);
+    try {
+      const parsed = parseYaml(`key: ${written}`, { logLevel: 'error' }) as { key?: unknown };
+      if (parsed.key === value) return written;
+    } catch {
+      // Not valid YAML as written
+    }
+    return this.yamlDoubleQuoted(value);
+  }
+
+  /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */
+  protected yamlPreferredQuoted(value: string): string {
+    const quote = value.includes("'") ? '"' : "'";
+    return this.yamlKeptIfExact(`${quote}${value}${quote}`, value);
   }
 
   /**

@@ -203,6 +203,8 @@ validation:
 
 When `prs lock` moves the pinned commit, the exclude stops applying (the original findings reappear) and PS040 fails the build with a message naming both SHAs, so the consumer consciously re-reviews the new content and updates or removes the exclude. Excludes never apply to local project files, `rules` accepts rule names or rule IDs, and overlapping or repeated entries union their rules. `--ignore-hashes` skips the commit binding check along with the rest of the integrity story.
 
+A text can be joined from several files, for example by `@extend` or by inheritance. Each part is checked against its own file, and a finding in a joined text has the line of the part which has it. A match which runs across two parts counts as local when one of them is local.
+
 **Allowed patterns.** A pattern is subtracted from the `blocked-patterns` set when its source text matches an entry exactly, mirroring how `blockedPatterns` appends patterns. Copy the source text from the finding message (it prints the pattern source):
 
 ```yaml

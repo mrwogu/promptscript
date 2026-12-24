@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillObjects } from './skill-fields.js';
+import { skillObjects, textsOf } from './skill-fields.js';
 
 /** Properties that support append-strategy merging with potential negation. */
 const NEGATABLE_PROPERTIES = ['references', 'requires'];
@@ -19,12 +19,7 @@ export const validAppendNegation: ValidationRule = {
   validate: (ctx) => {
     for (const { skillName, skill, loc } of skillObjects(ctx.ast)) {
       for (const prop of NEGATABLE_PROPERTIES) {
-        const val = skill[prop];
-        if (!Array.isArray(val)) continue;
-
-        for (const entry of val) {
-          if (typeof entry !== 'string') continue;
-
+        for (const entry of textsOf(skill[prop])) {
           if (entry === '!') {
             ctx.report({
               message: `Empty negation path in '${prop}' of skill '${skillName}'`,
