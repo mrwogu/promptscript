@@ -691,12 +691,12 @@ Append a version specifier with `@`:
 | `@main`   | Tip of branch `main`                  |
 | (none)    | Default branch as configured          |
 
-Behind `^`, `~` or a comparator the minor or patch number may be left out, as in `^1` or
-`~1.2`. A range takes the highest stable tag which matches. It takes a pre-release only when it
+Behind `^` or `~` the minor or patch number may be left out, as in `^1` or `~1.2`. In
+`registry.git.ref` a comparator such as `>=1.2` works too. A range takes the highest stable tag which matches. It takes a pre-release only when it
 names one of the same version, such as `^1.3.0-beta.1`. A tag without `v` counts as well,
 and an exact name wins: with both `1.0.0` and `v1.0.0`, `@1.0.0` reads `1.0.0`. A branch or
 a tag with the literal name wins over a range, so a branch `1.x` is read for `@1.x`.
-`prs compile` without a lockfile and `prs lock` pick the same ref.
+With an empty cache, `prs compile` without a lockfile and `prs lock` pick the same ref.
 
 ### Alias vs URL Import
 
