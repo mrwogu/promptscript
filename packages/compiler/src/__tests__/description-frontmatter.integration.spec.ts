@@ -40,6 +40,8 @@ async function compile(name: string, version: string, description: string) {
   expect(errors).toEqual([]);
   return (path: string): { line: string; value: unknown } => {
     const content = outputs.get(path)?.content ?? '';
+    // A raw CR is a line break for other YAML readers, and the CLI writes it as one
+    expect(content).not.toContain('\r');
     const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(content)?.[1] ?? '';
     return {
       line: /^description: .*$/m.exec(frontmatter)?.[0] ?? '',

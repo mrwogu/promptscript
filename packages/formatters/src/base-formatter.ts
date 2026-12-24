@@ -1693,8 +1693,11 @@ export abstract class BaseFormatter implements Formatter {
 
   /**
    * `written` when it reads back as `value` in frontmatter, else `value` double quoted.
+   * A raw control character is never kept: `yaml` reads a lone CR as text, but it is
+   * a line break.
    */
   protected yamlKeptIfExact(written: string, value: string): string {
+    if (/(?!\t)\p{Cc}/u.test(value)) return this.yamlDoubleQuoted(value);
     try {
       const parsed = parseYaml(`key: ${written}`, { logLevel: 'error' }) as { key?: unknown };
       if (parsed.key === value) return written;
