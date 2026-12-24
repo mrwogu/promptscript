@@ -331,3 +331,35 @@ describe('PS023: valid-examples', () => {
     );
   });
 });
+
+describe('PS023: a text beside fields', () => {
+  const example = { input: 'a', output: 'b' };
+  const mixed = (properties: Record<string, unknown>): unknown => ({
+    type: 'MixedContent',
+    text: { type: 'TextContent', value: 'NOTE', loc },
+    properties,
+    loc,
+  });
+
+  it.each([
+    [
+      'the examples of a skill',
+      makeSkillsBlock({ s: { examples: mixed({ one: example }) } }),
+      'Skill "s" has a text beside the named examples in "examples", so they are not printed.',
+    ],
+    [
+      'an example of a skill',
+      makeSkillsBlock({ s: { examples: { one: mixed(example) } } }),
+      'Skill "s", example "one" has a text beside its fields, so it is not printed.',
+    ],
+    [
+      'an example in @examples',
+      makeExamplesBlock({ one: mixed(example) }),
+      'Example "one" has a text beside its fields, so it is not printed.',
+    ],
+  ])('names the text in %s', (_case, block, message) => {
+    const findings = validate(makeAst([block]));
+
+    expect(findings.map((finding) => finding.message)).toEqual([message]);
+  });
+});

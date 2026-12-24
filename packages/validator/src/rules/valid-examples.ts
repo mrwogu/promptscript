@@ -1,5 +1,6 @@
 import type { ValidationRule, RuleContext } from '../types.js';
 import {
+  isNodeOfType,
   isParserNode,
   isTextContent,
   type Block,
@@ -45,6 +46,14 @@ export const validExamples: ValidationRule = {
       if (examples === undefined) continue;
 
       const path = [skillName, 'examples'];
+      if (isNodeOfType(examples, 'MixedContent')) {
+        ctx.report({
+          message: `Skill "${skillName}" has a text beside the named examples in "examples", so they are not printed.`,
+          location: locationOf(skillsBlock, path),
+          suggestion: 'Remove the text, or move it to the "content" of the skill.',
+        });
+        continue;
+      }
       if (isRecord(examples)) {
         validateExamplesObject(examples, skillsBlock, path, ctx.report);
         continue;
@@ -153,6 +162,15 @@ function validateExamplesObject(
       skillName === undefined
         ? `Example "${exampleName}"`
         : `Skill "${skillName}", example "${exampleName}"`;
+
+    if (isNodeOfType(example, 'MixedContent')) {
+      report({
+        message: `${prefix} has a text beside its fields, so it is not printed.`,
+        location: locationOf(block, [...path, exampleName]),
+        suggestion: 'Remove the text, or write it as the "description" of the example.',
+      });
+      continue;
+    }
 
     if (!isRecord(example)) {
       report({
