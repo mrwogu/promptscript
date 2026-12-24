@@ -47,6 +47,13 @@ describe('code on the first line of a text block', () => {
     }
   );
 
+  it('should not change a fence of a skill with a deeper closer', async () => {
+    const body = '```\nls\n    ```\n  - a';
+    const source = `${META}\n@skills {\n  s: { description: "S", content: """\n${body}\n""" }\n}\n`;
+
+    expect(await compile({ 'project.prs': source }, 'claude')).toContain(body);
+  });
+
   it('should keep its indent when texts are merged', async () => {
     const files = {
       'base.prs': `@meta { id: "base" syntax: "1.5.0" }\n@context {\n  ${code('base')}\n}\n`,

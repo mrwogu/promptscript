@@ -23,6 +23,7 @@ import {
   valueNodeToValue,
   isTextContent,
   isParserNode,
+  trimText as trimRawText,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
 import {
@@ -454,7 +455,8 @@ export abstract class BaseFormatter implements Formatter {
     if (Array.isArray(value)) {
       return joinValues(value.map((v) => this.valueToString(v)));
     }
-    return isTextContent(value) ? trimText(value.value) : '';
+    // Bodies are written as they are, so no fence is repaired here
+    return isTextContent(value) ? trimRawText(value.value) : '';
   }
 
   /**
