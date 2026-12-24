@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkCommand } from '../commands/check.js';
+import { explainCommand } from '../commands/explain.js';
 import { validateCommand } from '../commands/validate.js';
 
 describe('an overlay of a missing target', () => {
@@ -110,5 +111,37 @@ describe('an overlay of a missing target', () => {
     await run();
 
     expect(log.mock.calls.flat().join('\n')).toContain('overrides skillTargets');
+  });
+
+  it.each(['identity', 'missing.path'])(
+    'is printed once on stderr by explain of %s',
+    async (path) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await explainCommand(path, { format: 'json' });
+
+      const stderr = errors.mock.calls.flat().join('\n');
+      expect(stderr.match(/standards\.missing/g)).toHaveLength(1);
+      expect(log.mock.calls.flat().join('\n')).not.toContain('overlay will be ignored');
+      expect(process.exitCode ?? 0).toBe(path === 'identity' ? 0 : 1);
+    }
+  );
+
+  it('is printed by explain without the path of the project', async () => {
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.6.0" }\n@identity { """You are a dev.""" }\n' +
+        '@skills { a: { description: "d" content: "c" examples: ["x"] } }\n' +
+        '@extend skills.a { examples: { b: { input: "i" output: "o" } } }\n'
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await explainCommand('identity', {});
+
+    const stderr = errors.mock.calls.flat().join('\n');
+    expect(stderr).toContain('replaces the "examples"');
+    expect(stderr).not.toContain(dir);
   });
 });

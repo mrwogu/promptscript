@@ -22,14 +22,22 @@ export function collectResolverWarnings(): ResolverWarnings {
  * Print the warnings of the resolver. They have no rule, and they never fail a
  * command.
  * @param options.blankBefore - For output which does not end with an empty line.
+ * @param options.stderr - For commands whose stdout is data.
  */
 export function printResolverWarnings(
   warnings: readonly string[],
-  options: { blankBefore?: boolean } = {}
+  options: { blankBefore?: boolean; stderr?: boolean } = {}
 ): void {
   // --quiet hides the warnings, so it hides their heading too
   if (warnings.length === 0 || isQuiet()) return;
 
+  if (options.stderr) {
+    console.error(`Resolver warnings (${warnings.length}):`);
+    for (const warning of warnings) {
+      console.error(`  ⚠ ${warning}`);
+    }
+    return;
+  }
   if (options.blankBefore) ConsoleOutput.newline();
   console.log(`Resolver warnings (${warnings.length}):`);
   for (const warning of warnings) {
