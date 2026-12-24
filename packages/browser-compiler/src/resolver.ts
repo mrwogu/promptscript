@@ -61,6 +61,7 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   listContentAtPath,
+  listContentOverList,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -1385,11 +1386,11 @@ export class BrowserResolver {
             ext.content.loc,
             path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
           )
-        : undefined;
+        : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
     const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
     // A list for a property of a skill has the rules of the property
-    const isSkillList = list !== undefined && path.length === 2;
+    const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
       ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
       : (list ?? newContent);
