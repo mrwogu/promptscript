@@ -5,6 +5,9 @@ import { applyExtends } from '../extensions.js';
 const BASE = `@shortcuts {
   check: { prompt: true content: "Check." }
   plain: "Plain."
+  list: ["a"]
+  empty: null
+  hole: {{who}}
 }
 `;
 
@@ -17,6 +20,9 @@ describe('@extend which turns a shortcut into a text', () => {
     ['shortcuts { check: "NOTE" }', ['check']],
     ['shortcuts.plain { """NOTE""" }', []],
     ['shortcuts.check { description: "Checks" }', []],
+    ['shortcuts { list: "NOTE" }', []],
+    ['shortcuts { empty: "NOTE" }', []],
+    ['shortcuts { hole: "NOTE" }', []],
   ])('warns for @extend %s about %j', (extension, names) => {
     logger.warn.mockClear();
 

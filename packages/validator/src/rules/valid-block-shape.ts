@@ -170,8 +170,9 @@ function definitionProblem(
 ): { problem: string; suggestion: string } | undefined {
   // A text and fields which `@extend` adds to one definition turn it into mixed content
   if (isNodeOfType(value, 'MixedContent')) {
+    const expected = blockName === 'agents' ? 'object' : 'string or object';
     return {
-      problem: 'uses unsupported mixed content; expected object.',
+      problem: `uses unsupported mixed content; expected ${expected}.`,
       suggestion: 'Remove the free text from the @extend block, or write it in "content".',
     };
   }
@@ -187,13 +188,19 @@ function definitionProblem(
 function reportUnwrittenEntries(ctx: RuleContext, block: Block): void {
   if (!DEFINITION_BLOCKS.has(block.name) || block.content.type !== 'ObjectContent') return;
 
+  // The place of each value, which can be in another file than the block
+  const written = new Map(
+    (block.canonicalBody?.entries ?? []).flatMap((entry) =>
+      entry.type === 'FieldEntry' ? [[entry.name, entry.value.loc] as const] : []
+    )
+  );
   for (const [name, value] of Object.entries(block.content.properties)) {
     // Keys with two underscores are written by the resolver
     const found = name.startsWith('__') ? undefined : definitionProblem(block.name, value);
     if (!found) continue;
     ctx.report({
       message: `@${block.name} entry "${name}" ${found.problem}`,
-      location: block.loc,
+      location: written.get(name) ?? block.loc,
       suggestion: found.suggestion,
       severity: 'error',
     });

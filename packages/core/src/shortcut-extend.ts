@@ -1,12 +1,20 @@
 import type { Logger } from './logger.js';
 import type { Block, SourceLocation, Value } from './types/index.js';
-import { isNodeOfType } from './utils/content-nodes.js';
+import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
 
 function entries(block: Block): Record<string, Value> {
   const { content } = block;
   return content.type === 'ObjectContent' || content.type === 'MixedContent'
     ? content.properties
     : {};
+}
+
+/** Whether the value has fields of the author. A list, `null` and a placeholder have none. */
+function hasFields(value: Value): boolean {
+  if (isNodeOfType(value, 'MixedContent')) return true;
+  return (
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
+  );
 }
 
 function isText(value: Value | undefined): boolean {
@@ -28,7 +36,7 @@ export function warnAboutReplacedShortcuts(
   if (before.name !== 'shortcuts' && before.name !== 'commands') return;
   const merged = entries(after);
   for (const [name, value] of Object.entries(entries(before))) {
-    if (typeof value !== 'object' || isText(value) || !isText(merged[name])) continue;
+    if (!hasFields(value) || !isText(merged[name])) continue;
     logger?.warn(
       `@extend at ${loc.file}:${loc.line} replaces the fields of shortcut "${name}" with a text.`
     );

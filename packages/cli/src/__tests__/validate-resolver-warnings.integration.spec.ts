@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkCommand } from '../commands/check.js';
+import { compileCommand } from '../commands/compile.js';
 import { explainCommand } from '../commands/explain.js';
 import { validateCommand } from '../commands/validate.js';
 
@@ -44,13 +45,31 @@ describe('an overlay of a missing target', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
-  function printed(): string[] {
+  function printed(part = 'standards.missing'): string[] {
     return vi
       .mocked(console.log)
       .mock.calls.flat()
       .map(String)
-      .filter((line) => line.includes('standards.missing'));
+      .filter((line) => line.includes(part));
   }
+
+  it.each([
+    ['validate', () => validateCommand({})],
+    ['compile', () => compileCommand({})],
+  ])('%s prints a shortcut which @extend turns into a text once', async (_name, run) => {
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.6.0" }\n@identity { """You are a dev.""" }\n' +
+        '@shortcuts { check: { prompt: true content: "Check." } }\n' +
+        '@extend shortcuts { check: "Look." }\n'
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await run();
+
+    expect(printed('replaces the fields of shortcut "check" with a text')).toHaveLength(1);
+    expect(process.exitCode ?? 0).toBe(0);
+  });
 
   it('is printed once by check, which does not fail', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
