@@ -71,6 +71,7 @@ import {
   isParserNode,
   splitImportVersion,
   resolveGuardRequires,
+  assertVersionPlace,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -442,6 +443,8 @@ export class BrowserResolver {
       // Resolve relative path
       return this.normalizePath(this.joinPath(dir, ref.raw));
     }
+
+    assertVersionPlace(ref.raw);
 
     // Registry path: @namespace/path
     if (ref.raw.startsWith('@')) {
@@ -828,7 +831,8 @@ export class BrowserResolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      // As without ordered operations, the validator checks the written paths
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),
