@@ -61,4 +61,20 @@ describe('findings in a guard which another guard requires', () => {
 
     expect(found.filter((finding) => finding.startsWith('PS005 '))).toHaveLength(1);
   });
+
+  it.each([
+    ['PS005', TEXTS[0][1]],
+    ['PS010', 'https://bit.ly/abc123'],
+  ])('reports %s in a required name once at each guard which requires it', async (ruleId, name) => {
+    const requiring = (guard: string): string =>
+      `  ${guard}: { applyTo: ["**/*.ts"] requires: ["${name}"] content: """A""" }`;
+    const project = `${HEAD}\n@guards {\n${requiring('a')}\n${requiring('c')}\n  "${name}": { content: """B""" }\n}\n`;
+
+    const found = await findings({ 'project.prs': project });
+
+    expect(found.filter((finding) => finding.startsWith(`${ruleId} `))).toEqual([
+      `${ruleId} project.prs:4`,
+      `${ruleId} project.prs:5`,
+    ]);
+  });
 });

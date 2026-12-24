@@ -1291,7 +1291,7 @@ describe('a part made by filling another one', () => {
 
     const textsOfA = (items: unknown): string[] => {
       const properties = {
-        a: { content: 'A', __resolvedRequires: items },
+        a: { content: 'A', requires: ['b', 'c'], __resolvedRequires: items },
         b: { content: { type: 'TextContent', value: 'B', loc: defaultLoc } },
         c: {},
       };
@@ -1324,6 +1324,42 @@ describe('a part made by filling another one', () => {
       ['another field', { name: 'b', content: 'B', note: 'other' }],
     ])('walks an item with %s', (_case, item) => {
       expect(textsOfA([item]).length).toBeGreaterThan(without.length);
+    });
+
+    it('walks the name of a copy which no guard requires', () => {
+      const texts = textsOfA([{ name: 'a', content: 'A' }]);
+
+      expect(texts.filter((text) => text === 'a')).toHaveLength(1);
+      expect(texts.filter((text) => text === 'A')).toHaveLength(1);
+    });
+
+    it('walks a required name once, in the list which names it', () => {
+      const texts = textsOfA([{ name: 'b', content: 'B' }]);
+
+      expect(texts.filter((text) => text === 'b')).toHaveLength(1);
+    });
+
+    it.each(['guards', 'skills'])('walks an entry of @%s which is named __proto__', (block) => {
+      const entry = { content: 'under a special name', resources: [] };
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: block,
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: Object.fromEntries([['__proto__', entry]]),
+              loc: defaultLoc,
+            },
+          },
+        ],
+      } as unknown as Partial<Program>);
+      const texts: string[] = [];
+
+      walkText(ast, (text) => texts.push(text), { skipSkillResources: true });
+
+      expect(texts).toContain('under a special name');
     });
 
     it('walks an item which is a text', () => {
