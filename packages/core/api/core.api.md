@@ -3107,6 +3107,16 @@ export interface ListEntry extends CanonicalNode {
 // @public
 export function listNativeAgentTargets(): KnownTarget[];
 
+// @internal
+export function listSkillReferences<T extends {
+    readonly name: string;
+    readonly content: object;
+}>(blocks: readonly T[]): {
+    reference: string;
+    skill: Record<string, Value>;
+    block: T;
+}[];
+
 // @public
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
 
@@ -4519,6 +4529,12 @@ export interface ScalarValueNode extends CanonicalNode {
     // (undocumented)
     readonly value: PrimitiveValue;
 }
+
+// @internal
+export function sealedNames(value: Value | undefined): string[];
+
+// @internal
+export function sealedProperties(value: Value | undefined): Set<string>;
 
 // @public
 export const SECTION_PROFILES: Readonly<Record<SectionProfile, readonly SectionContract[]>>;

@@ -187,6 +187,14 @@ describe('getModelCompatibilityWarnings', () => {
     ]);
   });
 
+  it('reports a model written as a text block like the string', () => {
+    const block = { type: 'TextContent', value: ' gpt-test-1\n', loc: createLoc(1) } as const;
+    const warnings = (model: Value): unknown =>
+      getModelCompatibilityWarnings(agents({ model }), 'claude', 'full', MODELS);
+
+    expect(warnings(block)).toEqual(warnings('gpt-test-1'));
+  });
+
   it('reports names with a line break or control character', () => {
     const warnings = getModelCompatibilityWarnings(
       agents({ model: 'opus\ntools: Bash' }),
