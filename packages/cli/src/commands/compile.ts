@@ -613,8 +613,9 @@ async function writeOutputs(
     .map((output) => resolve(outputRoot, output.path))
     .filter((path) => appended.size > 0 && existsSync(path) && appended.has(realpathSync(path)));
   if (grown.length > 0) {
+    const grownList = grown.map((path) => `  - ${path}`).join('\n');
     throw new PSError(
-      `Refusing to write an appended text into the SKILL.md it was read from:\n${grown.map((path) => `  - ${path}`).join('\n')}\n\nMove the SKILL.md to .promptscript/skills.`,
+      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nMove the SKILL.md to .promptscript/skills.`,
       ErrorCode.INVALID_PATH
     );
   }
