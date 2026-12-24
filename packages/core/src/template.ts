@@ -1,3 +1,4 @@
+import { carryMark } from './utils/retained-lists.js';
 import { isTextContent } from './utils/merge.js';
 import { isNodeOfType } from './utils/content-nodes.js';
 import type {
@@ -313,7 +314,8 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   }
 
   if (Array.isArray(value)) {
-    return value.map((v) => interpolateValue(v, ctx));
+    const copy = value.map((v) => interpolateValue(v, ctx));
+    return carryMark(value, copy);
   }
 
   if (isTemplateExpression(value)) {

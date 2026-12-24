@@ -307,12 +307,8 @@ describe('applyExtends', () => {
       ['- "a"', ['a', { base: 'keep', other: 'x' }]],
       ['items: ["own"]', ['own']],
       [
-        '- "a"\n}\n@extend standards {\n  z: "x"\n}\n@extend standards.a {\n  - "b"',
-        ['a', 'b', { base: 'keep', other: 'x' }],
-      ],
-      [
-        '- "a"\nitems: { own: "y" }\n}\n@extend standards.a {\n  - "b"',
-        ['a', 'b', { base: 'keep', other: 'x', own: 'y' }],
+        '- "a"\nitems: { own: "y" }\n}\n@extend standards {\n  z: "x"\n}\n@extend standards.a {\n  - "b"\n}\n@extend standards.a {\n  items: ["x"]\n}\n@extend standards.a {\n  - "c"',
+        ['a', 'b', 'x', 'c', { base: 'keep', other: 'x', own: 'y' }],
       ],
     ])('merges %s with an inherited items map', (extension, expected) => {
       const ast = parseOrThrow(

@@ -3138,6 +3138,9 @@ export function mergeBlockCollections(base: readonly Block[], incoming: readonly
 export function mergeBlockContent(base: BlockContent, incoming: BlockContent, policy: BlockMergePolicy): BlockContent;
 
 // @internal
+export function mergeExtendedObject(target: Record<string, Value>, ext: ObjectContent, replaced: ReadonlySet<string>): Record<string, Value>;
+
+// @internal
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
@@ -3153,9 +3156,6 @@ export interface MergeOptions {
     textSeparator: string;
     textStrategy: 'replace' | 'concat' | 'prepend';
 }
-
-// @internal
-export function mergeRetainedItems(target: Record<string, Value>, fields: Record<string, Value>, listItems: unknown, replacementKeys: ReadonlySet<string>, merge: (base: Record<string, Value>, ext: Record<string, Value>) => Record<string, Value>): Record<string, Value> | undefined;
 
 // @internal
 export function mergeSkillField(base: Value | undefined, ext: Value, loc: SourceLocation): Value | undefined;
@@ -4364,9 +4364,6 @@ export function resolveTargetVersion(capability: TargetCapability, version: stri
 
 // @internal
 export function resolveUseImport(target: Program, declaration: UseDeclaration, imported: Program): Program;
-
-// @internal
-export function retainItemsList<T extends Record<string, Value>>(value: T): T;
 
 // @public
 export const RISK_LEVELS: readonly RiskLevel[];

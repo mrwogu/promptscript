@@ -15,7 +15,9 @@ import {
   isTextContent,
   repositionNode,
   splitTextFields,
+  uniqueConcat,
 } from './utils/merge.js';
+import { retainedLists } from './utils/retained-lists.js';
 import { textField } from './utils/text-field.js';
 
 /**
@@ -142,6 +144,36 @@ export function mergeExtendFields(
   return repositionNode(target, merged, source);
 }
 
+const retainedMap = (v: unknown): Record<string, Value> | undefined =>
+  authoredFields(Array.isArray(v) && retainedLists.has(v) ? v.at(-1) : v);
+const withItems = (p: Record<string, Value>, list: unknown): Record<string, Value> =>
+  list ? { ...p, items: [...(list as Value[]), ...[p['items'] ?? []].flat()] } : p;
+/** @internal Merges extension fields; a list over an inherited `items` map keeps it last. */
+export function mergeExtendedObject(
+  target: Record<string, Value>,
+  ext: ObjectContent,
+  replaced: ReadonlySet<string>
+): Record<string, Value> {
+  const { listItems, properties, loc } = ext;
+  if (listItems && authoredFields(target['items']) && authoredFields(properties['items'])) {
+    const out = withItems(mergeExtendFields(target, properties, replaced, loc), listItems);
+    retainedLists.add(out['items'] as unknown[]);
+    return out;
+  }
+  const fields = withItems(properties, listItems);
+  const retained = retainedMap(target['items']);
+  const keep =
+    retained &&
+    Array.isArray(fields['items']) &&
+    !replaced.has('items') &&
+    (listItems || Array.isArray(target['items']));
+  if (!keep) return mergeExtendFields(target, fields, replaced, loc);
+  const { items, ...rest } = fields;
+  const prev = Array.isArray(target['items']) ? target['items'].slice(0, -1) : [];
+  const merged = uniqueConcat([...prev, ...(items as Value[])], [deepClone(retained)]);
+  retainedLists.add(merged);
+  return { ...mergeExtendFields(target, rest, replaced, loc), items: merged };
+}
 /** The texts which each target reads as one text, as paths below a block. `*` is any name. */
 interface TextPlaces {
   /** Never an object, so no object takes the place of the text either. */

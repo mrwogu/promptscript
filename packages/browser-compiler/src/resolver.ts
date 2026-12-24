@@ -68,8 +68,7 @@ import {
   isNodeOfType,
   isParserNode,
   resolveGuardRequires,
-  mergeRetainedItems,
-  retainItemsList,
+  mergeExtendedObject,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -1723,21 +1722,7 @@ export class BrowserResolver {
       extContent.type === 'ObjectContent'
     ) {
       const target = existing as Record<string, Value>;
-      const { listItems, properties, loc } = extContent;
-      if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
-        // Two maps are merged as always, the entries go in front of the result
-        const merged = mergeExtendFields(target, properties, replacementKeys, loc);
-        return retainItemsList(this.plainProperties({ ...extContent, properties: merged }));
-      }
-      const extProperties = this.plainProperties(extContent);
-      const retained = mergeRetainedItems(
-        target,
-        extProperties,
-        listItems,
-        replacementKeys,
-        (t, f) => mergeExtendFields(t, f, replacementKeys, loc)
-      );
-      return retained ?? mergeExtendFields(target, extProperties, replacementKeys, loc);
+      return mergeExtendedObject(target, extContent, replacementKeys);
     }
 
     if (

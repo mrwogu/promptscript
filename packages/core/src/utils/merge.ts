@@ -2,6 +2,7 @@ import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { authoredFields, isNodeOfType, isParserNode, isReplacedByFields } from './content-nodes.js';
+import { carryMark } from './retained-lists.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -362,40 +363,6 @@ export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[]
   return deepClone(deduplicateArray([...base, ...incoming]));
 }
 
-const retainedLists = new WeakSet<unknown[]>(); // lists keeping an inherited items map last
-
-const itemsMap = (v: unknown): Record<string, Value> | undefined => {
-  if (isNodeOfType(v, 'ObjectContent')) return v.properties;
-  if (Array.isArray(v) && retainedLists.has(v)) v = v.at(-1);
-  return isPlainObject(v) && !isParserNode(v) ? (v as Record<string, Value>) : undefined;
-};
-
-/** @internal Marks an `items` list which keeps an inherited map last. */
-export function retainItemsList<T extends Record<string, Value>>(value: T): T {
-  if (Array.isArray(value['items'])) retainedLists.add(value['items']);
-  return value;
-}
-
-/** @internal A dash entry over an inherited `items` map keeps the map last. */
-export function mergeRetainedItems(
-  target: Record<string, Value>,
-  fields: Record<string, Value>,
-  listItems: unknown,
-  replacementKeys: ReadonlySet<string>,
-  merge: (base: Record<string, Value>, ext: Record<string, Value>) => Record<string, Value>
-): Record<string, Value> | undefined {
-  const targetItems = target['items'];
-  const retained = itemsMap(targetItems);
-  if (!listItems || !retained || !Array.isArray(fields['items']) || replacementKeys.has('items')) {
-    return undefined;
-  }
-  const { items, ...rest } = fields;
-  const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
-  const merged = uniqueConcat([...prev, ...(items as Value[])], [deepClone(retained)]);
-  retainedLists.add(merged);
-  return { ...merge(target, rest), items: merged };
-}
-
 /**
  * Deduplicate an array while preserving order.
  */
@@ -480,9 +447,7 @@ export function deepClone<T>(value: T): T {
   }
 
   if (Array.isArray(value)) {
-    const copy = value.map(deepClone) as T;
-    if (retainedLists.has(value)) retainedLists.add(copy as unknown[]);
-    return copy;
+    return carryMark(value, value.map(deepClone) as T);
   }
 
   const result: Record<string, unknown> = {};

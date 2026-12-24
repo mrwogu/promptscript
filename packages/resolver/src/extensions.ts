@@ -42,8 +42,7 @@ import {
   keepsText,
   isNodeOfType,
   isParserNode,
-  mergeRetainedItems,
-  retainItemsList,
+  mergeExtendedObject,
 } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
@@ -659,17 +658,7 @@ function mergeValue(
     extContent.type === 'ObjectContent'
   ) {
     const target = existing as Record<string, Value>;
-    const { listItems, properties, loc } = extContent;
-    if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
-      // Two maps are merged as always, the entries go in front of the result
-      const merged = mergeExtendFields(target, properties, replacementKeys, loc);
-      return retainItemsList(plainProperties({ ...extContent, properties: merged }));
-    }
-    const extProperties = plainProperties(extContent);
-    const merged = mergeRetainedItems(target, extProperties, listItems, replacementKeys, (t, f) =>
-      mergeExtendFields(t, f, replacementKeys, loc)
-    );
-    return merged ?? mergeExtendFields(target, extProperties, replacementKeys, loc);
+    return mergeExtendedObject(target, extContent, replacementKeys);
   }
 
   if (
