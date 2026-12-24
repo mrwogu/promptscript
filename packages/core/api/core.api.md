@@ -5060,6 +5060,14 @@ export interface TextPart {
     readonly text: string;
 }
 
+// @internal
+export function textPartSpans(parts: readonly TextPart[], value: string): Generator<{
+    part: TextPart;
+    from: number;
+    start: number;
+    end: number;
+}>;
+
 // @public
 export interface TextValueNode extends CanonicalNode {
     // (undocumented)
