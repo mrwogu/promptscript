@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillFields } from './skill-fields.js';
+import { skillEntry, skillFields } from './skill-fields.js';
 
 const VALID_CONTRACT_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
 
@@ -60,7 +60,7 @@ export const skillContracts: ValidationRule = {
       ctx.report({ ...msg, location: skillsBlock.loc });
 
     for (const [skillName, skillValue] of Object.entries(skills)) {
-      const skillObj = skillFields(skillValue) ?? {};
+      const skillObj = skillEntry(skillValue) ?? {};
 
       // Validate inputs
       const inputs = skillFields(skillObj['inputs']);

@@ -11,3 +11,11 @@ export function skillFields(value: unknown): Record<string, Value> | undefined {
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return undefined;
   return isParserNode(fields) ? undefined : (fields as Record<string, Value>);
 }
+
+/**
+ * The fields of a skill. A skill which is a text can also have its fields next to the text.
+ */
+export function skillEntry(value: unknown): Record<string, Value> | undefined {
+  if (isNodeOfType(value, 'TextContent')) return value as unknown as Record<string, Value>;
+  return skillFields(value);
+}

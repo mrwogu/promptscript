@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { skillDependencies } from '../rules/skill-dependencies.js';
-import { makeAST, makeSkillsBlock, ruleRunner } from './skill-rule-helper.js';
+import { makeAST, makeSkillsBlock, mixed, ruleRunner, textSkill } from './skill-rule-helper.js';
 
 const runRule = ruleRunner(skillDependencies);
 
@@ -92,5 +92,36 @@ describe('skill-dependencies rule', () => {
     ]);
     const msgs = runRule(ast);
     expect(msgs).toHaveLength(0);
+  });
+
+  it.each([
+    ['a text with fields next to it', textSkill],
+    ['a text with properties', mixed],
+  ])('checks the requires of a skill which is %s', (_form, skill) => {
+    const ast = makeAST([makeSkillsBlock({ a: skill({ requires: ['missing'] }) })]);
+
+    const msgs = runRule(ast);
+
+    expect(msgs.map((msg) => msg.message)).toEqual([
+      'Skill "a" requires "missing" which does not exist in @skills',
+    ]);
+  });
+
+  it('checks a skills block which also has a text', () => {
+    const block = makeSkillsBlock({});
+    block.content = mixed({ a: { requires: ['b'] }, b: { requires: ['a'] } }) as never;
+
+    const msgs = runRule(makeAST([block]));
+
+    expect(msgs.map((msg) => msg.message)).toEqual([
+      'Circular dependency detected involving skill "a"',
+      'Circular dependency detected involving skill "b"',
+    ]);
+  });
+
+  it('passes for a skill which is a text without fields', () => {
+    const ast = makeAST([makeSkillsBlock({ a: textSkill({}), b: 'body', c: ['x'] })]);
+
+    expect(runRule(ast)).toHaveLength(0);
   });
 });

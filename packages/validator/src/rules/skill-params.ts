@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillFields } from './skill-fields.js';
+import { skillEntry, skillFields } from './skill-fields.js';
 
 const VALID_PARAM_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
 
@@ -27,7 +27,7 @@ export const skillParams: ValidationRule = {
     }
 
     for (const [skillName, skillValue] of Object.entries(skills)) {
-      const paramsObj = skillFields(skillFields(skillValue)?.['params']);
+      const paramsObj = skillFields(skillEntry(skillValue)?.['params']);
       if (!paramsObj) continue;
 
       const seenNames = new Set<string>();

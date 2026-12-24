@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { isParserNode, type Value } from '@promptscript/core';
+import { skillEntry } from './skill-fields.js';
 
 /**
  * PS016: Skill dependency validation
@@ -16,21 +16,21 @@ export const skillDependencies: ValidationRule = {
   defaultSeverity: 'error',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+    const skills =
+      skillsBlock?.content.type === 'ObjectContent' || skillsBlock?.content.type === 'MixedContent'
+        ? skillsBlock.content.properties
+        : undefined;
+    if (!skillsBlock || !skills) {
       return;
     }
 
-    const allSkillNames = new Set(Object.keys(skillsBlock.content.properties));
+    const allSkillNames = new Set(Object.keys(skills));
 
     // Build dependency graph
     const deps = new Map<string, string[]>();
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isParserNode(skillValue)) continue;
-
-      const skillObj = skillValue as Record<string, Value>;
-      const requiresVal = skillObj['requires'];
+    for (const [skillName, skillValue] of Object.entries(skills)) {
+      const requiresVal = skillEntry(skillValue)?.['requires'];
       if (!requiresVal || !Array.isArray(requiresVal)) continue;
 
       const requires = requiresVal.filter((r): r is string => typeof r === 'string');
