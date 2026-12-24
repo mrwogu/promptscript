@@ -1,4 +1,4 @@
-import type { TemplateExpression, TypeExpression, Value } from '@promptscript/core';
+import { isNodeOfType, type TypeExpression, type Value } from '@promptscript/core';
 
 function typeText({ kind, params, constraints }: TypeExpression): string {
   const { min, max, options } = constraints ?? {};
@@ -17,10 +17,6 @@ function typeText({ kind, params, constraints }: TypeExpression): string {
  * Prompt bundles print this text too, so their hashes depend on it.
  */
 export function nodeText(value: Value): string | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  if (value.type === 'TypeExpression' && 'kind' in value) return typeText(value as TypeExpression);
-  if (value.type === 'TemplateExpression' && 'name' in value) {
-    return `{{${(value as TemplateExpression).name}}}`;
-  }
-  return undefined;
+  if (isNodeOfType(value, 'TypeExpression')) return typeText(value);
+  return isNodeOfType(value, 'TemplateExpression') ? `{{${value.name}}}` : undefined;
 }

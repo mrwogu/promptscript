@@ -1,20 +1,7 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { isParserNode, type Value } from '@promptscript/core';
 
 const VALID_PARAM_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
-const AST_NODE_TYPES = new Set([
-  'TextContent',
-  'ObjectContent',
-  'TemplateExpression',
-  'TypeExpression',
-  'Block',
-]);
-
-function isAstNode(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const typed = value as Record<string, unknown>;
-  return typeof typed['type'] === 'string' && AST_NODE_TYPES.has(typed['type'] as string);
-}
 
 /**
  * PS015: Valid skill parameter definitions
@@ -37,12 +24,12 @@ export const skillParams: ValidationRule = {
 
     for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
       if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isAstNode(skillValue)) continue;
+      if (isParserNode(skillValue)) continue;
 
       const skillObj = skillValue as Record<string, Value>;
       const paramsVal = skillObj['params'];
       if (!paramsVal || typeof paramsVal !== 'object' || Array.isArray(paramsVal)) continue;
-      if (isAstNode(paramsVal)) continue;
+      if (isParserNode(paramsVal)) continue;
 
       const paramsObj = paramsVal as Record<string, Value>;
       const seenNames = new Set<string>();
@@ -63,7 +50,7 @@ export const skillParams: ValidationRule = {
           paramDef &&
           typeof paramDef === 'object' &&
           !Array.isArray(paramDef) &&
-          !isAstNode(paramDef)
+          !isParserNode(paramDef)
         ) {
           const defObj = paramDef as Record<string, Value>;
           const typeVal = defObj['type'];

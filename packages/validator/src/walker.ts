@@ -22,6 +22,7 @@ import {
   findTextPart,
   isPositionKey,
   isSourceLocation,
+  isTextContent,
   valueNodeToValue,
 } from '@promptscript/core';
 
@@ -185,7 +186,7 @@ function walkOverrideReplacement(
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
-    (value as { type?: unknown }).type !== 'TextContent' &&
+    !isTextContent(value) &&
     !isParserNode(value as Record<string, Value>)
   ) {
     const scoped = withoutSkillResources(override.targetPath.split('.'), {
@@ -193,7 +194,8 @@ function walkOverrideReplacement(
       properties: value as Record<string, Value>,
       loc,
     });
-    walkBlockContent(scoped, loc, callback, exclude);
+    const { properties } = scoped as ObjectContent;
+    walkObjectFields(properties, loc, callback, exclude, replacement.value);
     return;
   }
   if (skipResources && isSkillResourcesPath(override.targetPath)) return;

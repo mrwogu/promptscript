@@ -1105,6 +1105,12 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
         (await skill(base + write.replace('X', value)))['own'];
 
       const kept = { type: 'TextContent', a: '1', c: '3' };
+      const list = { type: 'ArrayContent', elements: ['x'] };
+      const plain = '@extend skills.s { own: { a: "1" } }\n';
+      expect(await added(plain, '{ type: "ArrayContent" elements: ["x"] }')).toEqual({
+        a: '1',
+        ...list,
+      });
       expect(await added(own, '{ c: "3" }')).toEqual(kept);
       expect(await added(text, '{ t: { c: "3" } }')).toEqual({ t: { c: '3' }, a: '1' });
       expect(await added(mixed, '{ c: "3" }')).toMatchObject({

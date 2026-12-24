@@ -205,6 +205,43 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     }
   });
 
+  it('keeps the other fields of a map with the type and the properties of an object', async () => {
+    const own = '{ type: "ObjectContent" properties: { a: "1" } owner: "docs" }';
+    const files = { 'base.prs': `${META}@skills { s: { description: "d" own: ${own} } }` };
+
+    for (const extend of [
+      '@extend skills.s { own: { b: "2" } }',
+      '@extend skills.s.own { b: "2" }',
+    ]) {
+      const { ast } = await run(`@inherit ./base\n${extend}`, files);
+      expect(blockEntry(ast, 'skills', 's')['own']).toEqual({
+        type: 'ObjectContent',
+        properties: { a: '1' },
+        owner: 'docs',
+        b: '2',
+      });
+    }
+  });
+
+  it('takes a map with the type and the elements of a list for a map', async () => {
+    const files = {
+      'base.prs': `${META}@skills { s: { description: "d" own: { owner: "docs" } } }`,
+    };
+    const list = 'type: "ArrayContent" elements: ["x"]';
+
+    for (const extend of [
+      `@extend skills.s { own: { ${list} } }`,
+      `@extend skills.s.own { ${list} }`,
+    ]) {
+      const { ast } = await run(`@inherit ./base\n${extend}`, files);
+      expect(blockEntry(ast, 'skills', 's')['own']).toEqual({
+        owner: 'docs',
+        type: 'ArrayContent',
+        elements: ['x'],
+      });
+    }
+  });
+
   it('adds fields to a value with a text and fields', async () => {
     const files = {
       'base.prs': `${META}@skills { s: { description: "d" custom: { a: "1" l: [1] } } }

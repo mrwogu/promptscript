@@ -146,6 +146,19 @@ describe('commands/inspect', () => {
     }
   );
 
+  it('should take a map with the field type for a map', async () => {
+    const text = { type: 'TextContent', value: 'one\ntwo', loc: LOC };
+    const map = { type: 'TextContent', value: 'one', owner: 'docs' };
+    mockResolve.mockResolvedValue(makeResolvedAst({ s: { content: text, custom: map } }));
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('s', {} as InspectOptions);
+
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toMatch(/content.*\(2 lines\)/);
+    expect(output).toMatch(/custom.*\{3 keys\}/);
+  });
+
   it('should use the defining file as the base layer', async () => {
     mockResolve.mockResolvedValue(
       makeResolvedAst({

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
-import type { ObjectContent, TextContent } from '@promptscript/core';
+import { isTextContent, type ObjectContent } from '@promptscript/core';
 import { Resolver } from '@promptscript/resolver';
 import type { InspectOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
@@ -130,13 +130,8 @@ function summarizeValue(val: unknown): string {
   if (typeof val === 'boolean') return String(val);
   if (Array.isArray(val)) return `${val.length} items`;
   if (typeof val === 'object' && val !== null) {
-    const obj = val as Record<string, unknown>;
-    if (obj['type'] === 'TextContent') {
-      const text = (obj as unknown as TextContent).value;
-      const lines = text.split('\n').length;
-      return `(${lines} lines)`;
-    }
-    return `{${Object.keys(obj).length} keys}`;
+    if (isTextContent(val)) return `(${val.value.split('\n').length} lines)`;
+    return `{${Object.keys(val).length} keys}`;
   }
   return String(val);
 }

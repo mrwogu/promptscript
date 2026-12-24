@@ -179,6 +179,7 @@ describe('PS023: valid-examples', () => {
 
   it.each([
     ['an object', { a: 'b' }, 'an object'],
+    ['an object with a type of the author', { type: 'TextContent', value: 'a' }, 'an object'],
     ['a list', ['a', 'b'], 'a list'],
     ['null', null, 'null'],
   ])('should report %s as input or output', (_name, value, kind) => {
