@@ -1,5 +1,6 @@
 /** Commands with a real resolver show what `prs compile` warns about. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import chalk from 'chalk';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,15 @@ import { createDiffLogger } from '../commands/diff.js';
 import { explainCommand } from '../commands/explain.js';
 import { validateCommand } from '../commands/validate.js';
 import { printResolverWarnings } from '../utils/resolver-warnings.js';
+
+// Color codes would stand between the lines that the specs look for
+const colorLevel = chalk.level;
+beforeAll(() => {
+  chalk.level = 0;
+});
+afterAll(() => {
+  chalk.level = colorLevel;
+});
 
 describe('an overlay of a missing target', () => {
   const originalCwd = process.cwd();
