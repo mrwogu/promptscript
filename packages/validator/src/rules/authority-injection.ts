@@ -485,7 +485,10 @@ function renderedSources(text: string, form: TextForm): number[] {
       (isHorizontalWhitespace(unit) && isHorizontalWhitespace(previous)) ||
       (unit === '\n' && previous === '\r');
     previous = unit;
-    if (!dropped) for (let index = 0; index < unit.length; index++) sources.push(source);
+    if (dropped) continue;
+    sources.push(source);
+    // A unit is one code point, so it is at most two characters long
+    if (unit.length > 1) sources.push(source);
   }
   return sources;
 }
