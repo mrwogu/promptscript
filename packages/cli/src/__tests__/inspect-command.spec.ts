@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Logger } from '@promptscript/core';
 import type { InspectOptions } from '../types.js';
 
 // Mock ora
@@ -64,7 +65,7 @@ const LOC = { file: '/project/test.prs', line: 1, column: 1 };
 
 function makeResolvedAst(skillsProperties: Record<string, unknown>) {
   return {
-    ast: {
+    canonicalAst: {
       type: 'Program',
       loc: LOC,
       uses: [],
@@ -266,7 +267,7 @@ describe('commands/inspect', () => {
 
   it('should error when no @skills block exists', async () => {
     mockResolve.mockResolvedValue({
-      ast: {
+      canonicalAst: {
         type: 'Program',
         loc: LOC,
         uses: [],
@@ -358,7 +359,7 @@ describe('commands/inspect', () => {
 
   it('should error when resolution fails', async () => {
     mockResolve.mockResolvedValue({
-      ast: null,
+      canonicalAst: null,
       sources: [],
       errors: [{ message: 'Parse error' }],
     });
@@ -367,6 +368,107 @@ describe('commands/inspect', () => {
     await inspectCommand('any-skill', {} as InspectOptions);
 
     expect(process.exitCode).toBe(1);
+  });
+
+  describe('with errors and warnings of the resolver', () => {
+    const errors = [
+      {
+        message: 'Bad \u001b[2Jextension',
+        location: { file: '/project/a.prs', line: 3, column: 1 },
+      },
+      { message: 'No place' },
+    ];
+    const printed = (method: 'log' | 'error'): string =>
+      vi
+        .mocked(console[method])
+        .mock.calls.map(([line]) => String(line))
+        .join('\n');
+
+    const inspect = async (name: string, options: InspectOptions): Promise<void> => {
+      mockResolve.mockResolvedValue({ ...makeResolvedAst({ a: { description: 'D' } }), errors });
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand(name, { cwd: '/project', ...options });
+    };
+
+    it.each([{}, { layers: true }])(
+      'should print the errors next to the skill: %o',
+      async (options) => {
+        await inspect('a', options);
+
+        expect(process.exitCode).toBe(1);
+        expect(printed('log')).toContain('Skill: a');
+        expect(printed('error')).toMatch(/Bad .*extension\n +at \/project\/a\.prs:3:1\n.*No place/);
+        expect(printed('error')).not.toContain('\u001b[2J');
+      }
+    );
+
+    it('should have the errors in the JSON output', async () => {
+      await inspect('a', { format: 'json' });
+
+      expect(process.exitCode).toBe(1);
+      expect(JSON.parse(printed('log'))).toMatchObject({
+        skill: 'a',
+        diagnostics: [
+          { message: errors[0]!.message, location: { file: 'a.prs', line: 3, column: 1 } },
+          { message: 'No place' },
+        ],
+      });
+      expect(printed('error')).toBe('');
+    });
+
+    it('should print the errors when the skill is not found', async () => {
+      await inspect('missing', { format: 'json' });
+
+      expect(process.exitCode).toBe(1);
+      expect(printed('log')).toBe('');
+      expect(printed('error')).toContain("Skill 'missing' not found");
+      expect(printed('error')).toContain('No place');
+    });
+
+    it.each(['text', 'json'] as const)(
+      'should print the place of an error which stops the resolver: %s',
+      async (format) => {
+        mockResolve.mockRejectedValue(Object.assign(new Error(errors[0]!.message), errors[0]));
+
+        const { inspectCommand } = await import('../commands/inspect.js');
+        await inspectCommand('a', { cwd: '/project', format });
+
+        expect(process.exitCode).toBe(1);
+        expect(printed('log')).toBe('');
+        expect(printed('error')).toMatch(
+          /Inspect failed: Bad .*extension\n +at \/project\/a\.prs:3:1$/
+        );
+      }
+    );
+
+    it('should print the errors when nothing is resolved', async () => {
+      mockResolve.mockResolvedValue({ canonicalAst: null, sources: [], errors });
+
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand('a', { format: 'json' });
+
+      expect(process.exitCode).toBe(1);
+      expect(printed('log')).toBe('');
+      expect(printed('error')).toMatch(
+        /Resolution failed\n.*\n +at \/project\/a\.prs:3:1\n.*No place/
+      );
+    });
+
+    it.each(['text', 'json'] as const)('should print warnings on stderr: %s', async (format) => {
+      const result = makeResolvedAst({ a: { description: 'D' } });
+      mockResolve.mockImplementation(() => {
+        const [options] = mockResolverOptions.mock.lastCall as [{ logger: Logger }];
+        options.logger.warn('Look here');
+        return Promise.resolve(result);
+      });
+
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand('a', { format });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(printed('log')).not.toContain('Look here');
+      expect(printed('error')).toContain('Look here');
+    });
   });
 
   it('should show sealed properties in output', async () => {
@@ -386,6 +488,18 @@ describe('commands/inspect', () => {
     expect(process.exitCode).toBeUndefined();
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');
     expect(output).toContain('sealed');
+  });
+
+  it('should say that every replaced property of a sealed skill is sealed', async () => {
+    mockResolve.mockResolvedValue(
+      makeResolvedAst({ 'code-review': { description: 'Review', sealed: true } })
+    );
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('code-review', { format: 'json' });
+
+    const [[output]] = vi.mocked(console.log).mock.calls as [[string]];
+    expect(JSON.parse(output)).toMatchObject({ sealed: ['(all replace)'] });
   });
 
   it('should handle skill with __layerTrace and __composedFrom metadata', async () => {
