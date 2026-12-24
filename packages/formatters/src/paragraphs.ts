@@ -1,4 +1,5 @@
-import { createLineTracker, indentWidth, isListLine } from './code-fences.js';
+import { indentWidth } from '@promptscript/core';
+import { createLineTracker, isListLine } from './code-fences.js';
 
 type Transform = (text: string) => string;
 

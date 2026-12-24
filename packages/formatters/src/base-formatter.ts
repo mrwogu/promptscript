@@ -9,6 +9,11 @@ import type {
 } from '@promptscript/core';
 import {
   dedentText,
+  indentOf,
+  removeFencedColumns,
+  fenceColumnOf,
+  removeTextColumns,
+  indentWidth,
   createNativeAgentNameMap,
   DEFAULT_PRETTIER_OPTIONS,
   isPortablePathSegment,
@@ -25,16 +30,12 @@ import {
   fenceMarker,
   type FenceLine,
   createLineTracker,
-  indentOf,
-  indentWidth,
-  removeTextColumns,
-  fenceColumnOf,
-  removeFencedColumns,
   isListLine,
   createIndentCleaner,
   trimBlankLines,
   trimOutsideCodeFences,
   trimText,
+  outdentLines,
 } from './code-fences.js';
 import {
   escapeOutsideCode,
@@ -938,7 +939,7 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Smallest indentation of the non-empty lines. Code fence markers count,
+   * Smallest indentation of the non-empty lines in columns. Code fence markers count,
    * lines inside a fence do not, so content that is mostly code still works.
    */
   private commonIndent(lines: string[]): number {
@@ -946,19 +947,9 @@ export abstract class BaseFormatter implements Formatter {
     const track = createFenceTracker(lines);
     for (const [index, line] of lines.entries()) {
       if (track(line, index) === 'code' || line.trim().length === 0) continue;
-      minIndent = Math.min(minIndent, indentOf(line));
+      minIndent = Math.min(minIndent, indentWidth(line));
     }
     return minIndent === Infinity ? 0 : minIndent;
-  }
-
-  /** Remove up to `count` characters of indentation, never a character of text. */
-  private outdentBy(line: string, count: number): string {
-    return line.slice(Math.min(indentOf(line), count));
-  }
-
-  /** Remove `indent` columns from every line, nothing else. */
-  private stripIndent(lines: string[], indent: number): string {
-    return (indent > 0 ? lines.map((line) => this.outdentBy(line, indent)) : lines).join('\n');
   }
 
   /**
@@ -979,7 +970,7 @@ export abstract class BaseFormatter implements Formatter {
   protected normalizeMarkdownForPrettier(content: string): string {
     const sourceLines = content.split('\n');
     const minIndent = this.commonIndent(sourceLines);
-    if (this.verbatimMarkdown) return this.stripIndent(sourceLines, minIndent);
+    if (this.verbatimMarkdown) return outdentLines(sourceLines, minIndent).join('\n');
     const indented = this.indentedCodeLines(sourceLines, minIndent);
     const lines = this.escapeOutsideIndentedCode(
       sourceLines,
@@ -988,8 +979,9 @@ export abstract class BaseFormatter implements Formatter {
       minIndent
     );
 
-    // Process lines
+    // Process lines without the common indentation
     const result: string[] = [];
+    const unindented = this.unindentedLines(lines, minIndent);
     const track = createFenceTracker(lines);
     let tableLines: string[] = [];
     // True while the current block belongs to a list (items, continuation
@@ -1008,12 +1000,7 @@ export abstract class BaseFormatter implements Formatter {
       tableLines = [];
     };
 
-    for (const [index, line] of lines.entries()) {
-      const trimmedLine = line.trimEnd();
-
-      // Strip common indentation from all lines
-      const unindentedLine = minIndent > 0 ? this.outdentBy(trimmedLine, minIndent) : trimmedLine;
-
+    for (const [index, unindentedLine] of unindented.entries()) {
       // Indented code is only unindented too
       if (indented.has(index)) {
         flushTable();
@@ -1024,7 +1011,7 @@ export abstract class BaseFormatter implements Formatter {
       }
 
       // Fenced code, markers included, is only unindented
-      const kind = track(line, index);
+      const kind = track(String(lines[index]), index);
       if (kind !== 'text') {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
@@ -1035,7 +1022,7 @@ export abstract class BaseFormatter implements Formatter {
         }
         // Only one of the two indents is set
         const count = fenceIndent + listIndent;
-        result.push(removeFencedColumns(unindentedLine, count, fenceColumn, kind));
+        result.push(removeFencedColumns(unindentedLine, count, fenceColumn, kind === 'code'));
         continue;
       }
 
@@ -1115,9 +1102,17 @@ export abstract class BaseFormatter implements Formatter {
     };
   }
 
+  /** The lines without the common indentation and the white space at their end. */
+  private unindentedLines(lines: string[], minIndent: number): string[] {
+    return outdentLines(
+      lines.map((line) => line.trimEnd()),
+      minIndent
+    );
+  }
+
   /** The indexes of the lines of indented code, below the margin of the text. */
   private indentedCodeLines(lines: string[], minIndent: number): Set<number> {
-    const sourceLines = lines.map((line) => this.outdentBy(line.trimEnd(), minIndent));
+    const sourceLines = this.unindentedLines(lines, minIndent);
     const clean = createIndentCleaner(sourceLines);
     const found = new Set<number>();
     sourceLines.forEach((line, index) => {
@@ -1155,7 +1150,7 @@ export abstract class BaseFormatter implements Formatter {
   protected stripAllIndent(content: string): string {
     const sourceLines = content.split('\n');
     if (this.verbatimMarkdown) {
-      return this.stripIndent(sourceLines, this.commonIndent(sourceLines));
+      return outdentLines(sourceLines, this.commonIndent(sourceLines)).join('\n');
     }
     const result: string[] = [];
     const indented = new Set<number>();
