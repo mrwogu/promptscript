@@ -604,7 +604,9 @@ those of the files it reads.
 
 `prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
 agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
-`prs compile` rejects is an error here too, and the rules and policies check what it holds.
+`prs compile` rejects is an error here too, and the rules and policies check what it holds. When
+`prs validate --fix` cannot read that directory, it fixes the entry file without it and says so. Only
+entry files, of the project and of its `builds`, are raised for what the directory holds.
 
 **Exit Codes:**
 
@@ -819,7 +821,7 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
-| `chain`     | Import links traversed to reach the source, outermost first                                 |
+| `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are

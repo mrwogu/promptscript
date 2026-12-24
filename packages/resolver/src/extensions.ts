@@ -12,9 +12,10 @@ import type {
   Logger,
 } from '@promptscript/core';
 import {
-  deepMerge,
   mergeSkillField,
-  mergeSkillFields,
+  mergeExtendFields,
+  stepIntoValue,
+  assertEntryTexts,
   uniqueConcat,
   appendSkillList,
   skillListItems,
@@ -26,9 +27,7 @@ import {
   isResolverSkillKey,
   deepClone,
   isTextContent,
-  isFixedNodeField,
   appendText,
-  repositionNode,
   ResolveError,
   getSyntaxFeatureUsages,
   composeBlockBodies,
@@ -38,6 +37,9 @@ import {
   SKILL_REPLACE_PROPERTY_NAMES,
   resolveAgentTargetPath,
   listContentAtPath,
+  authoredFields,
+  mergeMixedIntoSkillValue,
+  keepsText,
   isNodeOfType,
   isParserNode,
   mergeRetainedItems,
@@ -189,6 +191,7 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
   }
 
   const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
+  assertEntryTexts(target.name, target.content, merged.content, ext.loc);
   warnAboutReplacedShortcuts(target, merged, ext.loc, logger);
 
   return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
@@ -515,39 +518,29 @@ function mergeAtPathValue(
     return mergeValue(value, extContent, replacementKeys, skillContext, logger);
   }
 
-  // The position of a parsed node is not a path an author can target.
-  if (isFixedNodeField(value, currentKey)) return value;
+  // In a skill an object replaces a text, as in the object form
+  const onText = skillContext ? 'replace-text' : 'keep-text';
+  const step = stepIntoValue(value, currentKey, extContent.loc, onText);
 
   const rest = path.slice(1);
-  const obj = value as Record<string, Value>;
-  const existing = obj[currentKey];
-
-  if (rest.length === 0) {
-    // The value of a skill property has no trace of its own, the skill has it
-    const merged =
-      skillContext && extContent.type === 'ObjectContent' && isSkillRecordCandidate(existing)
-        ? mergeSkillMap(existing, extContent)
-        : mergeValue(existing, extContent, replacementKeys, skillContext, logger);
-    return repositionNode(obj, { ...obj, [currentKey]: merged }, extContent.loc);
+  const { existing } = step;
+  if (rest.length > 0) {
+    return step.write(
+      existing === undefined
+        ? buildPathValue(rest, extContent)
+        : mergeAtPathValue(existing, rest, extContent, replacementKeys, skillContext, logger)
+    );
   }
-
-  if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-    const next = {
-      ...obj,
-      [currentKey]: mergeAtPathValue(
-        existing as Value,
-        rest,
-        extContent,
-        replacementKeys,
-        skillContext,
-        logger
-      ),
-    };
-    return repositionNode(obj, next, extContent.loc);
+  // The value of a skill property has no trace of its own, the skill has it
+  if (skillContext && extContent.type === 'ObjectContent') {
+    return step.write(mergeIntoSkillValue(existing, extContent));
   }
-
-  const built = { ...obj, [currentKey]: buildPathValue(rest, extContent) };
-  return repositionNode(obj, built, extContent.loc);
+  const merge = (content: BlockContent): Value =>
+    mergeValue(existing, content, replacementKeys, false, logger);
+  if (skillContext && extContent.type === 'MixedContent') {
+    return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
+  }
+  return step.write(merge(extContent));
 }
 
 /**
@@ -619,6 +612,9 @@ function mergeValue(
   if (existing === undefined) {
     return extractValue(extContent);
   }
+  if (keepsText(existing, extContent)) {
+    return existing;
+  }
 
   // Skill-aware merging: delegate to mergeSkillValue when inside a @skills
   // block. The parser emits nested skill objects (e.g. the value of
@@ -634,7 +630,7 @@ function mergeValue(
   if (existingMixed && extContent.type === 'ObjectContent') {
     return {
       ...(deepClone(existingMixed) as unknown as MixedContent),
-      properties: mergeRegularProperties(
+      properties: mergeExtendFields(
         existingMixed.properties,
         extContent.properties,
         replacementKeys,
@@ -666,14 +662,14 @@ function mergeValue(
     const { listItems, properties, loc } = extContent;
     if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
       // Two maps are merged as always, the entries go in front of the result
-      const merged = mergeRegularProperties(target, properties, replacementKeys, loc);
+      const merged = mergeExtendFields(target, properties, replacementKeys, loc);
       return retainItemsList(plainProperties({ ...extContent, properties: merged }));
     }
     const extProperties = plainProperties(extContent);
     const merged = mergeRetainedItems(target, extProperties, listItems, replacementKeys, (t, f) =>
-      mergeRegularProperties(t, f, replacementKeys, loc)
+      mergeExtendFields(t, f, replacementKeys, loc)
     );
-    return merged ?? mergeRegularProperties(target, extProperties, replacementKeys, loc);
+    return merged ?? mergeExtendFields(target, extProperties, replacementKeys, loc);
   }
 
   if (
@@ -682,21 +678,19 @@ function mergeValue(
     !Array.isArray(existing) &&
     extContent.type === 'MixedContent'
   ) {
-    const targetProperties = existingMixed
-      ? existingMixed.properties
-      : (existing as Record<string, Value>);
-    const properties = mergeRegularProperties(
+    // A text, a placeholder or a type name has no fields of an author
+    const targetProperties = authoredFields(existing) ?? {};
+    const targetText = existingMixed?.text ?? (isTextContent(existing) ? existing : undefined);
+    const text = extContent.text ? appendText(targetText, extContent.text) : targetText;
+    const properties = mergeExtendFields(
       targetProperties,
       extContent.properties,
       replacementKeys,
       extContent.loc
     );
-    if (!existingMixed && !extContent.text && !extContent.listItems && !extContent.inlineUses) {
+    if (!existingMixed && !text && !extContent.listItems && !extContent.inlineUses) {
       return properties;
     }
-    const text = extContent.text
-      ? appendText(existingMixed?.text, extContent.text)
-      : existingMixed?.text;
     return {
       ...deepClone(extContent),
       ...(text ? { text } : {}),
@@ -871,12 +865,18 @@ function mergeSkillValue(
 }
 
 /**
- * Merge into a map below a skill, such as `inputs`. Its keys are names of the
- * author, so no name has a rule of its own: lists append, as in an `@extend` of
- * the skill. The skill has the trace.
+ * Merge an object into a value below a skill, such as `inputs`. Its keys are names
+ * of the author, so no name has a rule of its own: lists append, as in an `@extend`
+ * of the skill. The skill has the trace.
  */
-function mergeSkillMap(existing: ObjectContent | Record<string, Value>, ext: ObjectContent): Value {
-  return mergeSkillFields(propertyBag(existing), ext.properties, ext.loc);
+function mergeIntoSkillValue(existing: Value | undefined, ext: ObjectContent): Value {
+  const merged = mergeSkillField(existing, ext.properties, ext.loc);
+  if (merged === undefined) return extractValue(ext);
+  if (!isNodeOfType(existing, 'MixedContent')) return merged;
+  return {
+    ...(merged as Record<string, Value>),
+    ...mergeAuxiliaryContent(existing, ext),
+  } as unknown as Value;
 }
 
 /** A copy of the fields, regardless of the input shape. */
@@ -896,6 +896,7 @@ function mergeSkillProperty(
   loc: SourceLocation,
   logger?: Logger
 ): Value {
+  if (base !== undefined && keepsText(base, ext)) return base;
   let merged: Value | undefined;
   if (SKILL_APPEND_PROPERTIES.has(key)) {
     merged =
@@ -943,7 +944,7 @@ function mergeSameTypeContent(
     case 'ObjectContent':
       return {
         ...ext,
-        properties: mergeRegularProperties(
+        properties: mergeExtendFields(
           (target as ObjectContent).properties,
           ext.properties,
           replacementKeys,
@@ -974,35 +975,9 @@ function mergeMixedContent(
   return {
     ...ext,
     text: mergedText,
-    properties: mergeRegularProperties(target.properties, ext.properties, replacementKeys, ext.loc),
+    properties: mergeExtendFields(target.properties, ext.properties, replacementKeys, ext.loc),
     ...mergeAuxiliaryContent(target, ext),
   } as MixedContent;
-}
-
-/**
- * Merge regular block properties, replacing fields explicitly marked with !.
- */
-function mergeRegularProperties(
-  target: Record<string, Value>,
-  ext: Record<string, Value>,
-  replacementKeys: ReadonlySet<string>,
-  source: SourceLocation
-): Record<string, Value> {
-  // A replaced field does not merge with the old value. It keeps its place.
-  const base = { ...target };
-  for (const key of replacementKeys) {
-    if (Object.hasOwn(ext, key) && Object.hasOwn(base, key) && !isFixedNodeField(target, key)) {
-      base[key] = null;
-    }
-  }
-  const merged = deepMerge(base, ext, { childLoc: source });
-  for (const key of replacementKeys) {
-    if (isFixedNodeField(target, key)) continue;
-    if (Object.prototype.hasOwnProperty.call(ext, key)) {
-      merged[key] = deepClone(ext[key]!);
-    }
-  }
-  return repositionNode(target, merged, source);
 }
 
 /**
@@ -1064,12 +1039,7 @@ function mergeContent(
     const mixed = target as MixedContent;
     return {
       ...mixed,
-      properties: mergeRegularProperties(
-        mixed.properties,
-        ext.properties,
-        replacementKeys,
-        ext.loc
-      ),
+      properties: mergeExtendFields(mixed.properties, ext.properties, replacementKeys, ext.loc),
       ...mergeAuxiliaryContent(mixed, ext),
     };
   }
@@ -1077,12 +1047,7 @@ function mergeContent(
   if (target.type === 'ObjectContent' && ext.type === 'MixedContent') {
     return {
       ...ext,
-      properties: mergeRegularProperties(
-        target.properties,
-        ext.properties,
-        replacementKeys,
-        ext.loc
-      ),
+      properties: mergeExtendFields(target.properties, ext.properties, replacementKeys, ext.loc),
       ...mergeAuxiliaryContent(target, ext),
     };
   }
