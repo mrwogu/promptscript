@@ -8,6 +8,7 @@ import {
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
+  listSkillReferences,
   skillReferenceSources,
   type Logger,
   type LockfileDependency,
@@ -688,62 +689,46 @@ export class Compiler {
       }
       referenceRoots.sort((left, right) => resolve(right.path).length - resolve(left.path).length);
 
-      for (const block of canonicalAst.blocks) {
-        if (block.name !== 'skills' || block.content.type !== 'ObjectContent') continue;
-        for (const [, skillValue] of Object.entries(block.content.properties)) {
+      for (const { reference: ref, skill, block } of listSkillReferences(canonicalAst.blocks)) {
+        registryReferences.add(ref);
+        const sources = skillReferenceSources(skill, block.loc.file, ref);
+        const sourceFile =
+          sources.find((source) => existsSync(resolve(dirname(source), ref))) ?? sources[0];
+        const referenceRoot = sourceFile
+          ? referenceRoots.find((root) => isWithin(root.path, sourceFile))
+          : undefined;
+        if (sourceFile && referenceRoot) {
+          const resolvedReference = resolve(dirname(sourceFile), ref);
+          const relation = relative(resolve(referenceRoot.path), resolvedReference);
           if (
-            typeof skillValue !== 'object' ||
-            skillValue === null ||
-            !('references' in skillValue)
-          )
-            continue;
-
-          const refs = (skillValue as Record<string, unknown>)['references'];
-          if (!Array.isArray(refs)) continue;
-
-          for (const ref of refs) {
-            if (typeof ref !== 'string') continue;
-            registryReferences.add(ref);
-            const sources = skillReferenceSources(skillValue, block.loc.file, ref);
-            const sourceFile =
-              sources.find((source) => existsSync(resolve(dirname(source), ref))) ?? sources[0];
-            const referenceRoot = sourceFile
-              ? referenceRoots.find((root) => isWithin(root.path, sourceFile))
-              : undefined;
-            if (sourceFile && referenceRoot) {
-              const resolvedReference = resolve(dirname(sourceFile), ref);
-              const relation = relative(resolve(referenceRoot.path), resolvedReference);
-              if (
-                relation !== '' &&
-                relation !== '..' &&
-                !relation.startsWith(`..${sep}`) &&
-                !isAbsolute(relation)
-              ) {
-                const sourceReferences =
-                  registryReferencePaths.get(sourceFile) ?? new Map<string, string>();
-                const relativePath = relation.replaceAll('\\', '/');
-                const referenceKey = `${referenceRoot.repoUrl}\0${relativePath}\0${referenceRoot.version}`;
-                sourceReferences.set(ref, referenceKey);
-                registryReferencePaths.set(sourceFile, sourceReferences);
-                if (!Object.hasOwn(this.options.resolver.lockfile.references ?? {}, referenceKey)) {
-                  compileErrors.push({
-                    name: 'ResolveError',
-                    code: 'PS2023',
-                    message:
-                      `Reference file "${relativePath}" has no integrity hash in lockfile. ` +
-                      'Run `prs lock` to generate integrity hashes for registry references.',
-                    location: block.loc,
-                  });
-                }
-              } else {
-                compileErrors.push({
-                  name: 'ResolveError',
-                  code: 'PS2023',
-                  message: `Reference path escapes its repository: ${ref}`,
-                  location: block.loc,
-                });
-              }
+            relation !== '' &&
+            relation !== '..' &&
+            !relation.startsWith(`..${sep}`) &&
+            !isAbsolute(relation)
+          ) {
+            const sourceReferences =
+              registryReferencePaths.get(sourceFile) ?? new Map<string, string>();
+            const relativePath = relation.replaceAll('\\', '/');
+            const referenceKey = `${referenceRoot.repoUrl}\0${relativePath}\0${referenceRoot.version}`;
+            sourceReferences.set(ref, referenceKey);
+            registryReferencePaths.set(sourceFile, sourceReferences);
+            if (!Object.hasOwn(this.options.resolver.lockfile.references ?? {}, referenceKey)) {
+              compileErrors.push({
+                name: 'ResolveError',
+                code: 'PS2023',
+                message:
+                  `Reference file "${relativePath}" has no integrity hash in lockfile. ` +
+                  'Run `prs lock` to generate integrity hashes for registry references.',
+                location: block.loc,
+              });
             }
+          } else {
+            compileErrors.push({
+              name: 'ResolveError',
+              code: 'PS2023',
+              message: `Reference path escapes its repository: ${ref}`,
+              location: block.loc,
+            });
           }
         }
       }
