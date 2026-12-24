@@ -7,6 +7,8 @@ import type {
   ObjectFieldNode,
   Program,
   ValueNode,
+  ObjectValueNode,
+  ArrayValueNode,
 } from '../types/ast.js';
 import type { SourceLocation, Value } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
@@ -2925,7 +2927,7 @@ describe('the places in a joined `items` list', () => {
 
     const node = written(items, 'k', merged, ['a', 'items']);
 
-    const part = (node as { elements: { value: ValueNode }[] }).elements[1]!.value;
+    const part = (node as ArrayValueNode).elements[1]!.value;
     const properties = (part as ObjectValueNode).fields.find((f) => f.name === 'properties')!;
     const fields = (properties.value as ObjectValueNode).fields;
     expect(fields.map((f) => [f.name, f.value.loc.line])).toEqual([
