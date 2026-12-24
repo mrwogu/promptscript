@@ -1,22 +1,15 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
+import { createTempProject, removeTempProjects } from './temp-project.js';
 
-const directories: string[] = [];
-
-afterAll(() => {
-  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
-});
+afterAll(removeTempProjects);
 
 /** Compile one project through the parser, for one target and all its versions. */
 async function compile(body: string, target: string): Promise<string[]> {
-  const directory = mkdtempSync(join(tmpdir(), 'fence-join-'));
-  directories.push(directory);
   const source = `@meta { id: "p" syntax: "1.6.0" }\n@identity { """Dev.""" }\n${body}\n`;
-  writeFileSync(join(directory, 'project.prs'), source);
+  const directory = createTempProject({ 'project.prs': source });
   const outputs: string[] = [];
   for (const version of ['simple', 'multifile', 'full']) {
     const compiler = new Compiler({
@@ -35,7 +28,7 @@ function broken(output: string): boolean {
   let open = false;
   for (const line of output.split('\n')) {
     if (line.includes('```')) {
-      if (!/^\s*```(?:sh)?$/.test(line)) return true;
+      if (!/^\s*(?:- )?```(?:sh)?$/.test(line)) return true;
       open = !open;
     } else if (open && line.includes('End.')) {
       return true;
@@ -64,6 +57,19 @@ describe.each(Object.keys(BUILTIN_FORMATTERS))('%s', (target) => {
       for (const output of await compile(`@${block} {\n  a: ${value}\n  b: "End."\n}`, target)) {
         expect(broken(output), `@${block}\n${output}`).toBe(false);
       }
+    }
+  });
+});
+
+describe('a composed prompt', () => {
+  it.each([...VALUES])('closes the fence of %s', async (_name, value) => {
+    for (const block of BLOCKS) {
+      const prompts = `@prompts {\n  reply: { description: "R" compose: [${block}] user: "Hi" }\n}`;
+      const source = `@${block} {\n  a: ${value}\n  b: "End."\n}\n${prompts}`;
+      const outputs = await compile(source, 'prompt-text');
+
+      expect(outputs.join('\n')).toContain('ls');
+      for (const output of outputs) expect(broken(output), `@${block}\n${output}`).toBe(false);
     }
   });
 });

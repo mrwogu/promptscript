@@ -9,7 +9,7 @@ import {
   isTextContent,
   isNodeOfType,
 } from '@promptscript/core';
-import { nodeContent, nodeText } from '../node-text.js';
+import { nodeContent, nodeText, opensWithFence } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
 
 /*
@@ -114,6 +114,10 @@ function isPlainObject(value: Value): value is Record<string, Value> {
 }
 
 function indented(pad: string, text: string, label: string): string[] {
+  // A fence behind a label is no fence, so it starts below it
+  if (label && opensWithFence(text)) {
+    return [`${pad}- ${label.trimEnd()}`, ...text.split('\n').map((line) => `${pad}  ${line}`)];
+  }
   const [first = '', ...rest] = text.split('\n');
   return [`${pad}- ${label}${first}`, ...rest.map((line) => `${pad}  ${line}`)];
 }

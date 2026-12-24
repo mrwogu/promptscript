@@ -76,6 +76,11 @@ export function joinValues(values: readonly string[]): string {
   }, '');
 }
 
+/** Whether a text starts with a fence, which has to start its line. */
+export function opensWithFence(text: string): boolean {
+  return OPENS_WITH_FENCE.test(text);
+}
+
 /** `label: text`, with a fence which starts the text below the label. */
 export function labelled(label: string, text: string): string {
   return `${label}:${OPENS_WITH_FENCE.test(text) ? '\n' : ' '}${text}`;
