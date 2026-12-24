@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BlockContent, ExtendBlock, Value } from '@promptscript/core';
+import type { BlockContent, ExtendBlock, ObjectContent, Value } from '@promptscript/core';
 
 /**
  * The key on a skill which tells that an `@extend` wrote its content. It is a key, not a symbol,
@@ -29,20 +29,16 @@ export function markExtendedContent(skill: Record<string, Value>): Record<string
   return { ...skill, [EXTENDED_CONTENT]: digest(skill['content']) };
 }
 
-/** The skills whose content the extension writes, for a path below `@skills`. */
+/**
+ * The skills whose content the extension writes, for a path below `@skills`. `applyExtend`
+ * takes only named objects above the fields of a skill.
+ */
 function writtenSkills(path: readonly string[], ext: ExtendBlock): string[] {
   const [name, property] = path;
   if (property !== undefined) return property === 'content' ? [name!] : [];
-  if (ext.content.type !== 'ObjectContent') return [];
-  const fields = ext.content.properties;
+  const fields = (ext.content as ObjectContent).properties;
   if (name !== undefined) return Object.hasOwn(fields, 'content') ? [name] : [];
-  return Object.entries(fields)
-    .filter(([, value]) => {
-      if (!isRecord(value)) return false;
-      const own = value['type'] === 'ObjectContent' ? value['properties'] : value;
-      return isRecord(own) && Object.hasOwn(own, 'content');
-    })
-    .map(([skill]) => skill);
+  return Object.keys(fields).filter((skill) => Object.hasOwn(fields[skill] as object, 'content'));
 }
 
 /** Mark the skills of a merged `@skills` block whose content the extension wrote. */
@@ -52,13 +48,13 @@ export function markExtendedSkills(
   ext: ExtendBlock
 ): BlockContent {
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
-  const names = writtenSkills(path, ext);
+  const written = writtenSkills(path, ext);
+  const names = written.filter((name) => isRecord(content.properties[name]));
   if (names.length === 0) return content;
 
   const properties = { ...content.properties };
   for (const name of names) {
-    const skill = properties[name];
-    if (isRecord(skill)) properties[name] = markExtendedContent(skill);
+    properties[name] = markExtendedContent(properties[name] as Record<string, Value>);
   }
   return { ...content, properties };
 }

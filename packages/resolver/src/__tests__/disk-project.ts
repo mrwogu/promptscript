@@ -6,11 +6,14 @@ import { afterEach, beforeEach } from 'vitest';
 import { Resolver } from '../resolver.js';
 import type { ResolvedAST } from '../resolver.js';
 
+/** A result without errors, so it has a program. */
+type ResolvedProject = ResolvedAST & { canonicalAst: NonNullable<ResolvedAST['canonicalAst']> };
+
 export interface DiskProject {
   /** Write a file of the project and return its absolute path. */
   add(file: string, content: string): Promise<string>;
   /** Write `.promptscript/project.prs` with the given body and resolve it. Errors reject. */
-  resolve(source: string, syntax: string, logger?: Logger): Promise<ResolvedAST>;
+  resolve(source: string, syntax: string, logger?: Logger): Promise<ResolvedProject>;
 }
 
 /** A temporary project with a universal directory, for each test of the suite which calls this. */
@@ -49,7 +52,7 @@ export function useDiskProject(): DiskProject {
       if (result.errors.length > 0) {
         throw new Error(result.errors.map((error) => error.message).join('\n'));
       }
-      return result;
+      return { ...result, canonicalAst: result.canonicalAst! };
     },
   };
 }
