@@ -88,7 +88,7 @@ import {
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
-import { hashContent, isRealPathInside } from './reference-hasher.js';
+import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
@@ -455,6 +455,24 @@ function hasStatements(ast: Program): boolean {
     (ast.overrides?.length ?? 0) > 0 ||
     ast.blocks.some((block) => getInlineUses(block).length > 0)
   );
+}
+
+/** A symlink below the folder which points out of the repository, if there is one. */
+async function findLinkOutside(folder: string, repository: string): Promise<string | undefined> {
+  const root = await realpath(repository);
+  const entries = await readdir(folder, { withFileTypes: true });
+  for (const entry of entries) {
+    const path = join(folder, entry.name);
+    if (entry.isSymbolicLink()) {
+      // A broken link has no target, so nothing can be read through it.
+      const target = await realpath(path).catch(() => root);
+      if (!isInsideCachePath(target, root)) return path;
+    } else if (entry.isDirectory() && entry.name !== '.git') {
+      const found = await findLinkOutside(path, repository);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }
 
 function createResolutionContext(): ResolutionContext {
@@ -2243,6 +2261,24 @@ export class Resolver {
             )
           );
         } else {
+          // The scan and the discovery read the files of the folder, links included.
+          const link = await findLinkOutside(discoverDir, cachePath);
+          if (link) {
+            const name = relative(cachePath, link).split(sep).join('/');
+            errors.push(
+              new ResolveError(
+                `Path traversal detected: '${name}' in ${redactRepoUrl(repoUrl)} links outside the repository.`
+              )
+            );
+            return {
+              ast: null,
+              canonicalAst: null,
+              sources: [marker],
+              errors,
+              provenance: emptyProvenance(redactRef(marker)),
+            };
+          }
+
           this.logger.debug(
             `No .prs found, trying directory scan and auto-discovery: ${discoverDir}`
           );
