@@ -86,6 +86,24 @@ describe('text rule locations through the parser and resolver', () => {
       expect(await hits(files, 'PS005')).toEqual([['.promptscript/skills/review/SKILL.md', 7, 7]]);
     });
 
+    it.each([
+      [
+        'a line below code',
+        ['  1. Step', '', '\t```sh', '\tmake', '\t```', '', `  ${PHRASE}`],
+        11,
+        3,
+      ],
+      ['code with tabs', ['  1. Step', '', '\t```sh', `\t${PHRASE}`, '\t```', '', '  End'], 8, 2],
+      ['a list item with a tab', [`  -\t${PHRASE}`, '', '  End'], 5, 5],
+      ['a line below such an item', ['  -\tStep', '', `  ${PHRASE}`], 7, 3],
+      ['an item of two markers', [`  -\t-\t${PHRASE}`], 5, 7],
+    ])('should count the tabs of an indented file, for %s', async (_name, body, line, column) => {
+      const path = '.promptscript/skills/review/SKILL.md';
+      const files = { 'project.prs': prs, [path]: [...skill.slice(0, 4), ...body, ''].join('\n') };
+
+      expect(await hits(files, 'PS005')).toEqual([[path, line, column]]);
+    });
+
     it('should count the frontmatter of a skill declared in the project', async () => {
       const files = {
         'project.prs': `${META}\n@skills {\n  review: { description: "Review code" }\n}\n`,
