@@ -53,7 +53,8 @@ export function bodyLoc(source: string, body: string, file: string): SourceLocat
 
 /** A line without its white space, which is all that an indentation can change. */
 function withoutSpace(line: string): string {
-  return line.replaceAll(/\s/g, '');
+  // A line of white space alone is empty in the body
+  return line.trimEnd() && line.replaceAll(/[ \t]/g, '');
 }
 
 /**
@@ -61,8 +62,8 @@ function withoutSpace(line: string): string {
  * indentation, and the tabs behind list markers, which can be spaces in the body.
  */
 function lineEdits(raw: string, own: string, at: number): TextEdit[] {
-  const written = raw.trimStart();
-  const text = own.trimStart();
+  const written = raw.trim() && raw.replace(/^[ \t]+/, '');
+  const text = own.trim() && own.replace(/^[ \t]+/, '');
   const length = own.length - text.length;
   const sourceLength = raw.length - written.length;
   const edits: TextEdit[] = [];
@@ -72,9 +73,9 @@ function lineEdits(raw: string, own: string, at: number): TextEdit[] {
   if (written === text) return edits;
 
   // Only the white space differs, so both lines have the same words between it
-  const words = text.split(/(\s+)/);
+  const words = text.split(/([ \t]+)/);
   let place = at + length;
-  for (const [index, source] of written.split(/(\s+)/).entries()) {
+  for (const [index, source] of written.split(/([ \t]+)/).entries()) {
     const part = words[index] ?? '';
     if (part !== source)
       edits.push({ at: place, length: part.length, sourceLength: source.length });
