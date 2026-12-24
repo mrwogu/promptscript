@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { Lockfile, SourceLocation, ValidationExclude } from '@promptscript/core';
+import { findTextPart, TEXT_PARTS } from '@promptscript/core';
+import type { Lockfile, SourceLocation, TextPart, ValidationExclude } from '@promptscript/core';
 import type { ImportRoot, ValidatorConfig } from './types.js';
 
 /**
@@ -171,6 +172,53 @@ export function isRuleExcludedForLocation(
         (typeof exclude.commit === 'string' && exclude.commit === match.root.commit)) &&
       exclude.rules.some((excluded) => excluded === rule.name || excluded === rule.id)
   );
+}
+
+/**
+ * For the match of a rule from `start` to `end` of a text, the position to report it at, or
+ * `undefined` when every part which holds the match is covered by an exclude.
+ *
+ * @internal
+ */
+export type MatchFilter = (start: number, end: number) => number | undefined;
+
+/**
+ * Which matches of a text a rule reports: `all`, `none`, or those a filter accepts.
+ *
+ * Each part of a joined text is checked against its own file. A location in a file which has
+ * no part holds text of another file, so such a part is covered only when both files are.
+ *
+ * @internal
+ */
+export function reportableMatches(
+  rule: { name: string; id: string },
+  text: string,
+  loc: SourceLocation,
+  config: ValidatorConfig
+): 'all' | 'none' | MatchFilter {
+  const excluded = isRuleExcludedForLocation(rule, loc, config);
+  const parts = loc[TEXT_PARTS];
+  if (!parts) return excluded ? 'none' : 'all';
+
+  const held = !parts.some((part) => part.loc.file === loc.file);
+  const covered = new Set<TextPart>(
+    parts.filter((part) => isRuleExcludedForLocation(rule, part.loc, config) && (!held || excluded))
+  );
+  if (covered.size === 0) return 'all';
+  if (covered.size === parts.length) return 'none';
+
+  return (start, end) => {
+    let inPart = false;
+    for (let index = start; index < Math.max(end, start + 1); index++) {
+      if (/\s/.test(text.charAt(index))) continue;
+      const found = findTextPart(parts, text, index);
+      if (!found) continue;
+      if (!covered.has(found.part)) return index;
+      inPart = true;
+    }
+    // Text which no part holds belongs to the location of the whole text
+    return inPart || excluded ? undefined : start;
+  };
 }
 
 /**

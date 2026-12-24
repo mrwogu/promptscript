@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { isRuleExcludedForLocation } from '../import-exclusions.js';
+import { reportableMatches, type MatchFilter } from '../import-exclusions.js';
 import { walkText, offsetLocation } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
 
@@ -689,30 +689,45 @@ function normalizeCodePoints(text: string): { text: string; sourceIndex: number[
  * its marks, so fullwidth and decomposed text matches too. A hit of an earlier form
  * keeps its position. The last two forms are built only when needed.
  */
-function offsetFinder(text: string): (pattern: RegExp) => number {
+function offsetFinder(text: string, filter?: MatchFilter): (pattern: RegExp) => number {
   // Each is null when it is the same as a form that was tried before it
   let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
   let composed: ReturnType<typeof normalizeForMatching> | null | undefined;
   // Once per text: the scan of a long text costs as much as a pattern
   const ascii = !NON_ASCII.test(text);
+  const accept = filter ?? ((start: number): number => start);
+  // A match in another form of the text, at its positions in the text itself
+  const through =
+    (sourceAt: (index: number) => number): MatchFilter =>
+    (start, end) =>
+      accept(sourceAt(start), end > start ? sourceAt(end - 1) + 1 : sourceAt(start));
   return (pattern) => {
-    const asWritten = firstUnnegatedMatch(pattern, text);
+    const asWritten = firstUnnegatedMatch(pattern, text, accept);
     if (asWritten !== -1 || ascii) return asWritten;
     if (byCodePoint === undefined) {
       const form = normalizeCodePoints(text);
       byCodePoint = form.text === text ? null : form;
     }
     if (byCodePoint) {
-      const index = firstUnnegatedMatch(pattern, byCodePoint.text);
-      if (index !== -1) return byCodePoint.sourceIndex[index]!;
+      const { sourceIndex } = byCodePoint;
+      const index = firstUnnegatedMatch(
+        pattern,
+        byCodePoint.text,
+        through((at) => sourceIndex[at]!)
+      );
+      if (index !== -1) return index;
     }
     if (composed === undefined) {
       const form = CAN_COMPOSE.test(text) ? normalizeForMatching(text) : undefined;
       composed = !form || form.text === text || form.text === byCodePoint?.text ? null : form;
     }
     if (composed === null) return -1;
-    const index = firstUnnegatedMatch(pattern, composed.text);
-    return index === -1 ? -1 : (composed.sourceStarts[index] ?? text.length);
+    const { sourceStarts } = composed;
+    return firstUnnegatedMatch(
+      pattern,
+      composed.text,
+      through((at) => sourceStarts[at] ?? text.length)
+    );
   };
 }
 
@@ -732,10 +747,10 @@ function leadLength(match: string): number {
 }
 
 /**
- * Index of the first match of `pattern` in `text` that no negation leads into,
- * or -1 when there is none.
+ * Where `accept` puts the first match of `pattern` in `text` that no negation
+ * leads into, or -1 when it accepts none.
  */
-function firstUnnegatedMatch(pattern: RegExp, text: string): number {
+function firstUnnegatedMatch(pattern: RegExp, text: string, accept: MatchFilter): number {
   // Use a global copy to find all matches with their positions
   const globalPattern = new RegExp(
     pattern.source,
@@ -749,7 +764,9 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     // starts with the end of a sentence is past any negation before it.
     const newSentence = startsSentence && /^[.!?]/.test(match[0]);
     if (newSentence || !isNegatedMatch(text, match.index, lineAt)) {
-      return match.index + leadLength(match[0]);
+      const start = match.index + leadLength(match[0]);
+      const position = accept(start, match.index + match[0].length);
+      if (position !== undefined) return position;
     }
     if (match[0] === '') {
       // Step past an empty match; a u or v pattern steps a whole code point, as
@@ -791,10 +808,9 @@ export const blockedPatterns: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        if (isRuleExcludedForLocation(blockedPatterns, loc, ctx.config)) {
-          return;
-        }
-        const findOffset = offsetFinder(text);
+        const reportable = reportableMatches(blockedPatterns, text, loc, ctx.config);
+        if (reportable === 'none') return;
+        const findOffset = offsetFinder(text, reportable === 'all' ? undefined : reportable);
         for (const pattern of patterns) {
           // One report per pattern per text block
           const offset = findOffset(pattern);

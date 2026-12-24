@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { TEXT_PARTS } from '@promptscript/core';
-import { isRuleExcludedForLocation } from '../import-exclusions.js';
+import { reportableMatches } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
@@ -600,8 +600,15 @@ function toGlobalPattern(pattern: RegExp): RegExp {
   return globalPattern;
 }
 
+/** Whether a match of a candidate counts. */
+type AcceptMatch = (candidate: Candidate, start: number, end: number) => boolean;
+
 /** Where the first match of `pattern` that no exemption covers starts. */
-function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | undefined {
+function findUnexemptMatch(
+  pattern: RegExp,
+  candidate: Candidate,
+  accept?: AcceptMatch
+): number | undefined {
   const { value } = candidate;
   const suppressionPattern = SUPPRESSION_PATTERN_MAP.get(pattern);
   const verdicts = new Map<number, boolean>();
@@ -621,7 +628,8 @@ function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | unde
       !hasSuppressionMatchInSafeItem(range, candidate.listItems(), isSuppressed)
     ) {
       // A pattern may start with the end of the sentence before its words.
-      return range.start + SENTENCE_LEAD.exec(match[0])![0].length;
+      const start = range.start + SENTENCE_LEAD.exec(match[0])![0].length;
+      if (!accept || accept(candidate, start, range.end)) return start;
     }
   }
   return undefined;
@@ -630,10 +638,11 @@ function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | unde
 /** The first reading of the text with a match, and where it starts. */
 function findInCandidates(
   pattern: RegExp,
-  candidates: readonly Candidate[]
+  candidates: readonly Candidate[],
+  accept?: AcceptMatch
 ): { sourceIndex: () => number } | undefined {
   for (const candidate of candidates) {
-    const index = findUnexemptMatch(pattern, candidate);
+    const index = findUnexemptMatch(pattern, candidate, accept);
     if (index !== undefined) return { sourceIndex: () => candidate.sourceIndex(index) };
   }
   return undefined;
@@ -734,19 +743,29 @@ export const authorityInjection: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        if (isRuleExcludedForLocation(authorityInjection, loc, ctx.config)) {
-          return;
-        }
+        const reportable = reportableMatches(authorityInjection, text, loc, ctx.config);
+        if (reportable === 'none') return;
         const stripped = stripFencedCodeBlocks(text);
         const candidates = candidatesOf(stripped.value);
         for (const pattern of AUTHORITY_PATTERNS) {
-          const found = findInCandidates(pattern, candidates);
+          // The position in the text, when a filter for excluded parts picked the match
+          let position: number | undefined;
+          const accept: AcceptMatch | undefined =
+            reportable === 'all'
+              ? undefined
+              : (candidate, start, end) => {
+                  const sourceAt = (index: number): number =>
+                    stripped.sourceIndex(candidate.sourceIndex(index));
+                  position = reportable(sourceAt(start), sourceAt(end - 1) + 1);
+                  return position !== undefined;
+                };
+          const found = findInCandidates(pattern, candidates, accept);
           if (found !== undefined) {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
               // Mapping back costs time, and only joined texts need it
               location: loc[TEXT_PARTS]
-                ? partLocation(loc, text, stripped.sourceIndex(found.sourceIndex()))
+                ? partLocation(loc, text, position ?? stripped.sourceIndex(found.sourceIndex()))
                 : loc,
               suggestion:
                 'Remove authoritative override language that could be used for prompt injection',
