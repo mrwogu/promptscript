@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkCommand } from '../commands/check.js';
+import { createDiffLogger } from '../commands/diff.js';
 import { explainCommand } from '../commands/explain.js';
 import { validateCommand } from '../commands/validate.js';
 import { printResolverWarnings } from '../utils/resolver-warnings.js';
@@ -155,6 +156,24 @@ describe('an overlay of a missing target', () => {
     const printed = (stderr ? errors : log).mock.calls.flat().join('\n');
     expect(printed).toContain('a [2Jname\nsecond line');
     for (const character of ['\u001b', '\u0007', '\u202e']) {
+      expect(printed).not.toContain(character);
+    }
+  });
+});
+
+describe('a resolver warning of the logger of diff and release build', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([false, true])('has no control characters (machine readable: %s)', (machineReadable) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    createDiffLogger(machineReadable).warn?.('a \u001b[2Jname\u202e\nsecond\u0007 line');
+
+    const printed = [log, errors, warned].flatMap((spy) => spy.mock.calls.flat()).join('\n');
+    expect(printed).toContain('a [2Jname\nsecond line');
+    for (const character of ['\u001b[2J', '\u0007', '\u202e']) {
       expect(printed).not.toContain(character);
     }
   });

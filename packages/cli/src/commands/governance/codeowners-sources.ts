@@ -14,7 +14,11 @@ import {
 } from '@promptscript/core';
 import { Resolver } from '@promptscript/resolver';
 import { isGitHostIdentity } from '@promptscript/validator';
-import { loadProjectLockfile } from '../../utils/project-config.js';
+import {
+  loadProjectLockfile,
+  outputRoot,
+  projectResolverOptions,
+} from '../../utils/project-config.js';
 import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 import {
   keepPaths,
@@ -24,7 +28,6 @@ import {
   type OwnerLine,
   type Repository,
 } from './codeowners-paths.js';
-import { outputRoot, projectResolverOptions } from '../../utils/project-config.js';
 import { trackSkillSources } from '../../utils/skill-sources.js';
 
 interface ResolvedProject {

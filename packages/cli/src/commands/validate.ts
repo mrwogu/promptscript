@@ -18,6 +18,7 @@ import {
   type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
+  type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
@@ -489,11 +490,27 @@ function outputJsonResult(result: ValidateReportV1): void {
   console.log(JSON.stringify(result, null, 2));
 }
 
-/** The resolver of each file of `--fix`: only the entry file reads the universal directory. */
-function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver {
+/**
+ * The resolvers to try on each file of `--fix`, in order. Only the entry file reads the
+ * universal directory. When that fails, the entry is resolved without it.
+ */
+function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver[] {
   const entryResolver = new Resolver(options);
   const fileResolver = new Resolver({ ...options, skills: undefined });
-  return (path) => (path === entry ? entryResolver : fileResolver);
+  return (path) => (path === entry ? [entryResolver, fileResolver] : [fileResolver]);
+}
+
+/** The resolved program of a file, or undefined when no resolver gives one. */
+async function resolveForFix(path: string, resolvers: Resolver[]): Promise<Program | undefined> {
+  for (const resolver of resolvers) {
+    try {
+      const { ast } = await resolver.resolve(path);
+      if (ast) return ast;
+    } catch {
+      // Preserve direct fixes when unrelated imports cannot be resolved.
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -540,14 +557,8 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     const declaredVersion = parseResult.ast.meta.fields['syntax'];
     if (typeof declaredVersion !== 'string') continue;
 
-    let ast = parseResult.ast;
-    try {
-      const path = resolve(filePath);
-      const resolved = await resolverFor(path).resolve(path);
-      ast = resolved.ast ?? ast;
-    } catch {
-      // Preserve direct fixes when unrelated imports cannot be resolved.
-    }
+    const path = resolve(filePath);
+    const ast = (await resolveForFix(path, resolverFor(path))) ?? parseResult.ast;
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {

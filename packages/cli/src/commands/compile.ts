@@ -89,6 +89,7 @@ import {
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
+import { printableWarning } from '../utils/resolver-warnings.js';
 
 async function loadCompileLockfile(
   projectRoot: string,
@@ -127,7 +128,7 @@ function createCliLogger(): Logger {
       }
     },
     warn: (message: string) => {
-      ConsoleOutput.warn(message);
+      ConsoleOutput.warn(printableWarning(message));
     },
   };
 }

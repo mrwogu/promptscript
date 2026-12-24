@@ -17,6 +17,7 @@ import { hasPromptBundleSchemaLine } from '../../utils/prompt-bundle-ownership.j
 import {
   findConfigInDir,
   loadProjectLockfile,
+  projectResolverOptions,
   resolveProjectConfigPath,
   resolveProjectRoot,
   type ProjectPathOptions,
@@ -32,7 +33,6 @@ import {
   releasePaths,
   type ReleasePaths,
 } from './layout.js';
-import { projectResolverOptions } from '../../utils/project-config.js';
 
 /** Windows device names, which no file system there can hold as `<name>.json`. */
 export const WINDOWS_DEVICE_NAME_RE = /^(con|prn|aux|nul|com\d|lpt\d)$/;

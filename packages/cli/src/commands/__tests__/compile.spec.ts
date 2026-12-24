@@ -389,6 +389,14 @@ describe('compile command - createCliLogger warn path', () => {
     expect(mockWarn).toHaveBeenCalledWith('test warning message');
   });
 
+  it('removes control characters from a logger.warn() message', async () => {
+    await compileCommand({}, mockServices);
+
+    capturedLogger!.warn('a \u001b[2Jname\nsecond\u0007 line');
+
+    expect(mockWarn).toHaveBeenCalledWith('a [2Jname\nsecond line');
+  });
+
   it('keeps credentials out of the config that --debug prints', async () => {
     mockLoadConfig.mockResolvedValue({
       targets: ['claude'],

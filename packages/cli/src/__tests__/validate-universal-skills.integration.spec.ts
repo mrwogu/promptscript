@@ -97,6 +97,46 @@ describe('skills of the universal directory', () => {
     expect(process.exitCode ?? 0).toBe(0);
   });
 
+  it('do not stop --fix of the entry file when one of them is broken', async () => {
+    await add('.agents/skills/demo/SKILL.md', BROKEN);
+    await add('.promptscript/project.prs', `${PROJECT}@use ./base\n`);
+    await add(
+      '.promptscript/base.prs',
+      '@meta { id: "base" syntax: "1.1.0" }\n@agents { helper: { description: "Helps" } }\n'
+    );
+
+    await validateCommand({ fix: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+  });
+
+  it('give content to an @extend of them', async () => {
+    await add('.agents/skills/demo/SKILL.md', VALID);
+    await add(
+      '.promptscript/project.prs',
+      `${PROJECT}@extend skills.demo { description: "New" }\n`
+    );
+
+    await validateCommand({ strict: true });
+
+    expect(output.join('\n')).not.toContain('PS049');
+    expect(process.exitCode ?? 0).toBe(0);
+
+    await project('universalDir: false\n');
+    await validateCommand({ strict: true });
+
+    expect(output.join('\n')).toContain('PS049');
+  });
+
+  it('report an agent of them that needs a newer syntax', async () => {
+    await add('.agents/agents/helper.md', '---\nname: helper\ndescription: Helps\n---\n\nHelp\n');
+
+    await validateCommand({ strict: true });
+
+    expect(output.join('\n')).toContain('PS018');
+    expect(process.exitCode).toBe(1);
+  });
+
   it('raise the syntax version of the entry file only with --fix', async () => {
     await add('.agents/agents/helper.md', '---\nname: helper\ndescription: Helps\n---\n\nHelp\n');
     await add('.promptscript/fragment.prs', PROJECT);

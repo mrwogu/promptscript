@@ -19,6 +19,11 @@ export function collectResolverWarnings(): ResolverWarnings {
   };
 }
 
+/** A warning without the characters that could rewrite terminal output, line by line. */
+export function printableWarning(warning: string): string {
+  return warning.split('\n').map(stripControlCharacters).join('\n');
+}
+
 /**
  * Print the warnings of the resolver. They have no rule, and they never fail a
  * command. A warning quotes names of the project files, so the characters that
@@ -33,9 +38,7 @@ export function printResolverWarnings(
   // --quiet hides the warnings, so it hides their heading too
   if (warnings.length === 0 || isQuiet()) return;
 
-  const lines = warnings.map((warning) =>
-    warning.split('\n').map(stripControlCharacters).join('\n')
-  );
+  const lines = warnings.map(printableWarning);
 
   if (options.stderr) {
     console.error(`Resolver warnings (${lines.length}):`);
