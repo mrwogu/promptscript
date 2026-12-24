@@ -131,6 +131,7 @@ describe('skills of the universal directory', () => {
       sources: [],
       dependencies: [],
       errors: [],
+      provenance: { version: 1, entry: '', entries: [] },
     });
 
     await validateCommand({ fix: true });
