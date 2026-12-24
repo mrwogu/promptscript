@@ -228,3 +228,9 @@ describe('skill-contracts rule with params in a text which also has fields', () 
     ]);
   });
 });
+
+describe('skill-contracts rule with a skill without fields', () => {
+  it('should report nothing', () => {
+    expect(runRule(makeAST([makeSkillsBlock({ y: 'text', z: null })]))).toEqual([]);
+  });
+});

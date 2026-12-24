@@ -190,7 +190,7 @@ export function repositionNode<T extends object>(
   const value = unwrapTextBlock(written['value']);
   // A text block written as the value is the new text, with its own position.
   if (isTextBlock(value)) {
-    return { ...after, ...value } as T;
+    return { ...after, ...value };
   }
   if (typeof value !== 'string') {
     throw new ResolveError('The value of a text can only be replaced with text.', source);
