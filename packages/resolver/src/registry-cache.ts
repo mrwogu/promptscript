@@ -35,7 +35,7 @@ function cacheName(repoUrl: string): string {
   // Outside the scp form, a `:` is a port, which must not read like a path part.
   const plain = url.startsWith('git@') || address === path;
   const name =
-    plain && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path)
+    plain && !path.startsWith('_nested/') && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path)
       ? path
       : `_nested/${createHash('sha256').update(address).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;

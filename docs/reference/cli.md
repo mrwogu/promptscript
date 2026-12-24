@@ -2212,6 +2212,10 @@ prs vendor sync
 
 Sync fails if any locked commit cannot be downloaded. After syncing, compilation uses the vendored files and makes no network requests for locked remote imports.
 
+A repository is stored under `host/owner/repo`. A repository of another depth, such as one in a GitLab
+subgroup, is stored under `_nested/<hash>`, so that no repository lies in the folder of another one.
+A vendor directory of an older version needs one `prs vendor sync` for such a repository.
+
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
 

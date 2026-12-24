@@ -111,7 +111,7 @@ describe('vendor manifest', () => {
     expect(getVendorRepositoryRelativePath('github.com/acme/base')).toBe('github.com/acme/base');
     expect(
       getVendorRepositoryRelativePath('https://gitlab.example.com:8443/groups/team/base.git')
-    ).toBe('gitlab.example.com_8443/groups/team/base');
+    ).toMatch(/^_nested\/[0-9a-f]{16}$/);
   });
 
   it('rejects repository URLs that can escape or collide at the host root', () => {
@@ -241,6 +241,24 @@ describe('vendor manifest', () => {
       );
     }
   );
+
+  it('keeps a repository of another depth out of the folder of any other one', () => {
+    const paths = [
+      'https://host/group/project',
+      'https://host/group/project/other',
+      'https://host/group/project/other/deeper',
+    ].map((url) => getVendorRepositoryRelativePath(url));
+    paths.push(getVendorRepositoryRelativePath(`https://${paths[1]}/project`));
+
+    expect(paths[0]).toBe('host/group/project');
+    expect(getVendorRepositoryRelativePath('git@host:group/project/other.git')).toBe(paths[1]);
+    for (const outer of paths) {
+      for (const inner of paths.filter((path) => path !== outer)) {
+        expect(inner.startsWith(`${outer}/`)).toBe(false);
+      }
+    }
+    expect(new Set(paths).size).toBe(paths.length);
+  });
 
   it('maps a file URL to one segment named after the repository and a path hash', () => {
     const path = getVendorRepositoryRelativePath('file:///srv/registries/base.git');

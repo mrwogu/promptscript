@@ -163,7 +163,8 @@ function localVendorPath(repoUrl: string, pathname: string): string {
 }
 
 /**
- * The path of a repository inside the vendor directory: `host/owner/repo`, or
+ * The path of a repository inside the vendor directory: `host/owner/repo`,
+ * `_nested/<hash of the path>` for a repository of another depth, or
  * `file/<name>-<hash of the path>` for a `file://` URL without a host.
  *
  * @throws Error when the URL has no usable host and path
@@ -202,7 +203,11 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   ) {
     throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
   }
-  return posix.join(host, ...segments);
+  const path = posix.join(host, ...segments);
+  // A repository of another depth than host/owner/repo could lie in the folder of another one.
+  return segments.length === 2 && host !== '_nested'
+    ? path
+    : `_nested/${createHash('sha256').update(path).digest('hex').slice(0, 16)}`;
 }
 
 export function isValidVendorManifest(value: unknown): value is VendorManifest {
@@ -652,7 +657,9 @@ export async function resolveVendoredRepository(
   }
   const expectedPath = getVendorRepositoryRelativePath(repoUrl);
   if (entry.path !== expectedPath) {
-    throw new Error(`Invalid vendor manifest path for ${redactRepoUrl(repoUrl)}`);
+    throw new Error(
+      `Invalid vendor manifest path for ${redactRepoUrl(repoUrl)}. Run "prs vendor sync".`
+    );
   }
   const fullPath = join(vendorDir, entry.path);
   try {

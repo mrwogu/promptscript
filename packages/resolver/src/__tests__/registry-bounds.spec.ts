@@ -232,6 +232,17 @@ describe('the bounds of a registry folder', () => {
       );
     });
 
+    it('should not take a host named like the folder of other depths', () => {
+      const cache = new RegistryCache(join(root, 'cache'));
+
+      expect(cache.getCachePath('https://_nested/owner/repo', 'latest')).toMatch(
+        /repositories.[_]nested.[0-9a-f]{16}.latest$/
+      );
+      expect(getVendorRepositoryRelativePath('https://_nested/owner/repo')).toMatch(
+        /^_nested\/[0-9a-f]{16}$/
+      );
+    });
+
     it('should keep a port and a path segment of the same digits apart', () => {
       const cache = new RegistryCache(join(root, 'cache'));
 
