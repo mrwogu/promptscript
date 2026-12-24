@@ -1509,6 +1509,17 @@ function mergeValueNodeAtPath(
   };
 }
 
+/** The value at the path, through the fields of an author only. */
+function authoredValueAtPath(base: BlockContent, path: readonly string[]): unknown {
+  let target: unknown =
+    base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
+  for (const key of path) {
+    const fields = authoredFields(target);
+    target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
+  }
+  return target;
+}
+
 /**
  * The list which an `@extend` with a path writes. The parser gives such a body
  * as an object with `items`, which it stays when the target is an object. An
@@ -1529,16 +1540,27 @@ export function listContentAtPath(
   const items = entries.filter((entry): entry is ListEntry => entry.type === 'ListEntry');
   if (items.length !== entries.length) return undefined;
 
-  let target: unknown =
-    base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
-  for (const key of path) {
-    const fields = authoredFields(target);
-    target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
-  }
+  const target = authoredValueAtPath(base, path);
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;
   if (!isList) return undefined;
   return { type: 'ArrayContent', elements: items.map((item) => valueNodeToValue(item.value)), loc };
+}
+
+/**
+ * The list which an `@extend` with a path adds to a list outside of `@skills`. Over any other
+ * value the dash entries go to its field `items`.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function listContentOverList(
+  body: BlockBody | undefined,
+  base: BlockContent,
+  path: readonly string[],
+  loc: SourceLocation
+): ArrayContent | undefined {
+  const isOverList = Array.isArray(authoredValueAtPath(base, path));
+  return isOverList ? listContentAtPath(body, base, path, loc) : undefined;
 }
 
 /** @internal Used by the resolver for block composition. */

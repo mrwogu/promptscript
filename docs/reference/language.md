@@ -1831,6 +1831,31 @@ Modify inherited or existing blocks:
 }
 ```
 
+### Extending a List
+
+Dash entries in an `@extend` whose path names a list are added at the end of the list. Entries which
+are there already are not added again:
+
+```promptscript
+@standards {
+  testing: ["Use Vitest"]
+}
+
+@extend standards.testing {
+  - "Cover edge cases"
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344EU8ManFlQKsFeCwIVnUw5AiAVTg7ADUTeoiAXR9C1mKiDk9ZMvEKqooOUsb1XhrggFpwkABhZgA3GGpeaXU7RgxOuDz8kHz+hk4sakd8IlJyGCpaEAY92gg2fFS1yAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+This is only for a body with nothing but dash entries. With a text or a field next to them, the new
+value replaces the list. The properties of a skill have their own rules, see
+[Skill Overlays](../guides/skill-overlays.md#append-example).
+
 ### Extending a Text Value
 
 Fields written into a text value stay next to the text:

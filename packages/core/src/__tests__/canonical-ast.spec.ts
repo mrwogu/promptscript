@@ -30,6 +30,7 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   listContentAtPath,
+  listContentOverList,
   reconcileBlockBody,
   reconcileValueNode,
   mergeValueNodeLocations,
@@ -1566,6 +1567,9 @@ describe('canonical AST compatibility', () => {
     expect(listContentAtPath(empty, base, ['list'], loc)).toEqual({ ...list, elements: [] });
     expect(listContentAtPath(empty, base, ['none'], loc, true)).toBeUndefined();
     expect(listContentAtPath(blockContentToBody(base), base, ['list'], loc)).toBeUndefined();
+    expect(listContentOverList(body, base, ['list'], loc)).toEqual(list);
+    expect(listContentOverList(body, base, ['none'], loc)).toBeUndefined();
+    expect(listContentOverList(body, base, ['object'], loc)).toBeUndefined();
     expect(listContentAtPath(undefined, base, ['list'], loc)).toBeUndefined();
 
     const text = { type: 'TextContent' as const, value: 'Text', loc };
