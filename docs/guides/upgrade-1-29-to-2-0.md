@@ -1,0 +1,89 @@
+---
+title: Upgrade 1.29 to 2.0
+description: Four changes in PromptScript 2.0 that can stop a project which worked with 1.29, how to see if you are affected, and how to fix it.
+---
+
+# Upgrade 1.29 to 2.0
+
+2.0 has four breaking changes. They are all fixes, so most projects need no change in their files.
+
+A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
+fixes until you update them.
+
+| Change                                                                                        | You are affected when                                                                        |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                          |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`      |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                   |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill |
+
+## Check Your Project
+
+Update the CLI on a branch:
+
+```bash
+npm install -g @promptscript/cli@2
+prs --version
+```
+
+When the CLI is a dependency of the project, change the version there. Then run:
+
+```bash
+prs validate --strict
+prs compile --dry-run
+prs diff --all
+```
+
+If all three pass and the diff has only changes you expect, there is nothing more to do.
+
+## Registry Tokens Go Only Over https
+
+No registry token is sent over `http://` any more. This is for a Git registry (`registry.git`,
+`registries`) and for an HTTP registry (`registry.url` with `registry.auth`). A registry on
+`http://` which needs the token fails now. This is so also when the server redirects to `https://`.
+
+Write the `https://` URL in `promptscript.yaml`. A registry which needs no token still works over
+`http://`.
+
+See [Token Authentication](registry.md#token-authentication-github_token).
+
+## Some Lockfiles Need `prs lock` Once
+
+Earlier versions could miss the hash of a registry skill reference in a project with its own
+`@skills` block. Nothing was printed about it. Now `prs compile` and `prs validate --strict` stop
+with `has no integrity hash in lockfile`.
+
+Run this once and commit the lockfile:
+
+```bash
+prs lock
+git add promptscript.lock
+```
+
+## `prs validate` Checks the Universal Directory
+
+`prs validate` and `prs check` now read the same files as `prs compile`, with the skills, commands
+and agents of the [universal directory](../reference/config.md#universaldir). So they can report
+findings which you did not see before. For example an `http://` link in `.agents/skills/x/SKILL.md`
+gives `PS010`, and this fails `prs validate --strict`.
+
+Fix the reported file. When the finding is about the syntax version, `prs validate --fix` can repair
+it. `universalDir: false` keeps the directory out, but then its skills are not compiled either.
+
+## Fields in a Text-Only Value Are an Error
+
+Some values can only be text, for example `description` or `content` of a skill. When an `@extend`
+wrote fields into such a value, the fields or the text were lost without a message. Now it is an
+error:
+
+```text
+The content of "review" in @skills can only be text, so it cannot have fields. Write the fields to "review" itself.
+```
+
+Write the fields one level higher, as the message says. A skill which is only a text must be written
+as an object, with the text as its `content`.
+
+Fields written into other `"""` texts were lost too. Now they are in the output, so look at the diff
+of the generated files.
+
+See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
