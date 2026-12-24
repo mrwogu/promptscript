@@ -66,7 +66,7 @@ export {
   normalizeGitUrl,
   repositoryAddress,
   assertWholeUserPart,
-  shownRepoUrl,
+  stripUrlCredentials,
   buildAuthenticatedUrl,
   getCacheKey,
   parseVersionedPath,

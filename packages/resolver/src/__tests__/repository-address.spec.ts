@@ -5,7 +5,7 @@ import {
   getCacheKey,
   normalizeGitUrl,
   repositoryAddress,
-  shownRepoUrl,
+  redactRepoUrl,
 } from '../git-url-utils.js';
 import { stripLockfileCredentials } from '../lock-credentials.js';
 import { RegistryCache } from '../registry-cache.js';
@@ -69,66 +69,90 @@ describe('an address without https://', () => {
   });
 });
 
+/** Refused: the user part stands where the host and the port do. */
+const refused = [
+  'https://u:pw/x@host.example/a',
+  'HTTPS://u:pw/x@host.example/o/r',
+  'git://u:pw/x@host.example/o/r',
+  'ssh://u:pw/x@host.example/o/r',
+  'https://u:p@ss:w/d@host.example/o/r',
+  'https://u:pw/@host.example/o/r',
+  'https://u:p#w@host.example/o/r',
+  'https://u:p?w@host.example/o/r',
+  'https://tok#en@host.example/o/r',
+];
+
+/** Accepted, and shortened in messages: it may hold a part of a user name or a token. */
+const hidden = [
+  'https://some.user:12/x@host.example/o/r',
+  'some.user:12/x@host.example/o/r',
+  'u:pw/x@host.example/o/r',
+  'https://tok/en@host.example/o/r',
+  'tok/en@host.example/o/r',
+  'https://tok.x/y@intranet/o/r',
+  'https://u:p@ss/w@host.example/o/r',
+  'https://u:p@s.s/w@host.example/o/r',
+  'https://tok.en/x@host.example/o/r',
+  'https://intranet/a@b/x',
+  'https://intranet/@scope.name/x',
+  'https://host.example:443/@scope/x',
+  'work:org/a@b/r',
+];
+
+/** Accepted, and shown as they are. */
+const shown = [
+  'https://u:pw@host.example/o/r',
+  'https://host.example:8443/o/r',
+  'https://host.example/o/r@main',
+  'https://host.example/o/r@v1.2.0.git',
+  'https://host.example/@scope/x',
+  'https://host.example/@scope.name',
+  'https://intranet/o/r@v1',
+  'https://token@host.example/o/r',
+  'https://[::1]:8443/o/r',
+  'https://github.com/o/r/a@b.md',
+  'github.com/o/r/skills/a@b.md',
+  'git@host.example:org/repo',
+  'git@host.example:a@b.c/x',
+  'ssh://git@intranet/a@b.c/x',
+  'ssh://git@host.example:22/o/r',
+  'host.example/o/r/@scope/x',
+  'file:///srv/a@b.c/x',
+  '/srv/repos/a@b.c/x',
+  './repos/me@host.example/r',
+  '~/repos/a@b.c/x',
+  String.raw`C:\repos\a@b.c\r`,
+  'd:/repos/a@b.c/r',
+  '@company/base@feature/x',
+];
+
 describe('assertWholeUserPart', () => {
-  it.each([
-    'https://u:pw/x@host.example/a',
-    'HTTPS://u:pw/x@host.example/o/r',
-    'https://some.user:12/x@host.example/o/r',
-    'some.user:12/x@host.example/o/r',
-    'u:pw/x@host.example/o/r',
-    'https://tok/en@host.example/o/r',
-    'tok/en@host.example/o/r',
-    'git://u:pw/x@host.example/o/r',
-    'ssh://u:pw/x@host.example/o/r',
-    'https://u:p@ss/w@host.example/o/r',
-    'https://u:p/w@ss@host.example/o/r',
-    'https://u:p#w@host.example/o/r',
-    'https://u:p?w@host.example/o/r',
-    'https://tok#en@host.example/o/r',
-    'https://u:pw/@host.example/o/r',
-  ])('should refuse %s without showing the user part', (url) => {
+  it.each(refused)('should refuse %s without showing the user part', (url) => {
     expect(() => assertWholeUserPart(url)).toThrow(
       /^Invalid Git repository URL: (\(not shown|[^@]*host\.example)/
     );
   });
 
-  it.each([
-    'https://u:pw@host.example/o/r',
-    'https://host.example:8443/o/r',
-    'https://host.example/o/r@main',
-    'https://host.example/o/r@feature/x',
-    'https://host.example/@scope/x',
-    'https://host.example:443/@scope/x',
-    'https://host.example:8443/o/r@v1.0.0',
-    'https://intranet/o/r@v1',
-    'https://token@host.example/o/r',
-    'https://[::1]:8443/o/r',
-    'git@host.example:org/repo',
-    'git@host.example:org/repo@v1.0.0',
-    'ssh://git@host.example:22/o/r',
-    'host.example/o/r/@scope/x',
-    'file:///srv/@scope/repo',
-    './repos/me@host.example/r',
-    String.raw`C:\repos\me@host.example\r`,
-    '@company/base@feature/x',
-  ])('should accept %s', (url) => {
+  it.each([...hidden, ...shown])('should accept %s', (url) => {
     expect(() => assertWholeUserPart(url)).not.toThrow();
   });
 });
 
-describe('shownRepoUrl', () => {
-  it.each([
-    'https://tok.en/x@host.example/o/r',
-    'tok.en/x@host.example/o/r',
-    'https://u:p@s.s/w@host.example/o/r',
-  ])('should not show what stands before the last @ of %s', (url) => {
-    expect(shownRepoUrl(url)).toMatch(/^(https:\/\/)?host\.example\/o\/r$/);
+describe('redactRepoUrl of a URL with "@" in its path', () => {
+  it.each(refused.concat(hidden))('should not show what stands before the last @ of %s', (url) => {
+    expect(redactRepoUrl(url)).not.toMatch(/@|pw|tok|some\.user/);
   });
 
-  it.each(['https://host.example/o/r@v1.0.0', 'https://host.example/@scope/x'])(
-    'should show %s as it is',
+  it.each(shown.filter((url) => !/:\/\/(token|u:pw|git)@/.test(url)))('should show %s', (url) => {
+    expect(redactRepoUrl(url)).toBe(url);
+  });
+});
+
+describe('repositoryAddress of the SSH form', () => {
+  it.each(['git@host.example:a@b.c/x', 'me@host.example:@scope.name/x'])(
+    'should keep %s as written',
     (url) => {
-      expect(shownRepoUrl(url)).toBe(url);
+      expect(repositoryAddress(url)).toBe(url);
     }
   );
 });

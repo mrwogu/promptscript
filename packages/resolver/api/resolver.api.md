@@ -705,9 +705,6 @@ export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfi
 export function shownRefusedUrl(url: string): string;
 
 // @internal
-export function shownRepoUrl(url: string): string;
-
-// @internal
 export interface SkillFilterOptions {
     excludes?: string[];
     includes?: string[];
@@ -778,6 +775,9 @@ export type SkillValidationSeverity = 'error' | 'warning';
 
 // @public
 export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
+
+// @public
+export function stripUrlCredentials(url: string): string;
 
 export { TemplateContext }
 

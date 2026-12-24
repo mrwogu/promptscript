@@ -12,7 +12,7 @@ import {
   type LockfileDependency,
   type RegistriesConfig,
 } from '@promptscript/core';
-import { redactRepoUrl, redactUrl } from './git-url-utils.js';
+import { redactRepoUrl, stripUrlCredentials, redactUrl } from './git-url-utils.js';
 
 /** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
 const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
@@ -31,7 +31,7 @@ export function lockRepositoryUrl(url: string): string {
     return query < 0 ? url : url.slice(0, query) + redactUrl(url.slice(query));
   }
   const scp = SCP_WITH_USER.exec(url);
-  return scp ? `ssh://${scp[1]}/${scp[2]}` : redactRepoUrl(url);
+  return scp ? `ssh://${scp[1]}/${scp[2]}` : stripUrlCredentials(url);
 }
 
 /**

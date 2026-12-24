@@ -25,7 +25,7 @@ import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   assertWholeUserPart,
-  shownRepoUrl,
+  isHiddenUrl,
   parseVersionedPath,
   normalizeGitUrl,
   redactUrl,
@@ -152,15 +152,41 @@ export interface GitRegistryOptions {
  * error text. Each of them is removed exactly, then every other URL.
  */
 function redactAbout(message: string, ...urls: string[]): string {
-  const known = urls.filter(Boolean);
-  const redacted = redactUrl(
-    known.reduce((text, url) => text.replaceAll(url, () => redactRepoUrl(url)), message)
+  return redactUrl(
+    urls.reduce(
+      (text, url) => (url ? text.replaceAll(url, () => redactRepoUrl(url)) : text),
+      message
+    )
   );
-  // Git leaves the user name out of what it prints, so the URL is looked for without it too
-  return known.reduce(
-    (text, url) => text.replaceAll(redactRepoUrl(url), () => shownRepoUrl(url)),
-    redacted
-  );
+}
+
+/**
+ * A Git error for a URL which messages show shortened: Git can name any part of such a
+ * URL, so only what went wrong stays, in words the checks of Git errors know.
+ */
+function withoutGitText(error: Error): Error {
+  const { message } = error;
+  // Neither holds text of Git: one is a time limit, the other is written here
+  if (isGitTimeoutError(error) || message.includes(REDIRECT_MARKER)) return error;
+  let cause = 'Git could not reach the repository';
+  if (isRefError(error)) cause = "couldn't find remote ref";
+  else if (isAuthFailure(error) || /permission denied|invalid credentials/i.test(message)) {
+    cause = 'Authentication failed';
+  } else if (/(?:repository|project) .*not found/i.test(message)) {
+    cause = 'repository not found';
+  } else if (isPartialCloneUnsupported(error)) cause = 'filtering not recognized';
+  else if (message.includes('mismatched algorithms')) cause = 'mismatched algorithms';
+  return new Error(`${cause} (Git's message is left out, it may show a part of the address)`);
+}
+
+/** Run Git against a URL, and keep its text out of the errors when the URL is hidden. */
+async function hidingGitText<T>(url: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof Error && isHiddenUrl(url)) throw withoutGitText(error);
+    throw error;
+  }
 }
 
 /**
@@ -639,7 +665,17 @@ export class GitRegistry implements Registry {
    * sparse-checkout cone of `sparsePath`. Retries without the partial-clone
    * flags when the server or local Git does not support them.
    */
-  private async performClone(
+  private performClone(
+    git: SimpleGit,
+    url: string,
+    targetDir: string,
+    tag: string | undefined,
+    sparsePath: string | undefined
+  ): Promise<void> {
+    return hidingGitText(url, () => this.cloneInto(git, url, targetDir, tag, sparsePath));
+  }
+
+  private async cloneInto(
     git: SimpleGit,
     url: string,
     targetDir: string,
@@ -1107,7 +1143,9 @@ export class GitRegistry implements Registry {
     await fs.mkdir(targetPath, { recursive: true });
 
     try {
-      await git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch']);
+      await hidingGitText(url, () =>
+        git.clone(url, targetPath, ['--depth=1', `--branch=${ref}`, '--single-branch'])
+      );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       if (isGitTimeoutError(error)) {
@@ -1115,7 +1153,7 @@ export class GitRegistry implements Registry {
       }
       if (isRefError(error)) {
         try {
-          await this.fetchRef(url, targetPath, ref);
+          await hidingGitText(url, () => this.fetchRef(url, targetPath, ref));
         } catch (fetchErr) {
           const fetchError = fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
           if (isGitTimeoutError(fetchError)) {
@@ -1179,7 +1217,7 @@ export class GitRegistry implements Registry {
     const git = this.createGit(repoPath);
 
     try {
-      await git.fetch(['origin', ref, '--depth=1']);
+      await hidingGitText(this.url, () => git.fetch(['origin', ref, '--depth=1']));
       await git.checkout(ref);
       await git.reset(['--hard', `origin/${ref}`]);
     } catch (err) {
@@ -1336,7 +1374,12 @@ export class GitRegistry implements Registry {
    * redirected one is tried once more with it, on the same host. Anything else
    * fails with the redirect error.
    */
-  private async atRemote<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
+  private atRemote<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
+    return hidingGitText(url, () => this.followingDotGit(url, run));
+  }
+
+  /** Ask again with `.git` when the server redirects the URL without it. */
+  private async followingDotGit<T>(url: string, run: (url: string) => Promise<T>): Promise<T> {
     try {
       return await run(url);
     } catch (error) {
@@ -1772,7 +1815,8 @@ function probeFailure(
   ref: string | undefined,
   timeout: number
 ): RemoteValidation {
-  const error = err instanceof Error ? err : new Error(String(err));
+  const raw = err instanceof Error ? err : new Error(String(err));
+  const error = isHiddenUrl(repoUrl) ? withoutGitText(raw) : raw;
 
   if (isGitTimeoutError(error)) {
     return {
@@ -1794,6 +1838,6 @@ function probeFailure(
 
   return {
     accessible: false,
-    error: `Failed to reach ${shownRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
+    error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
   };
 }

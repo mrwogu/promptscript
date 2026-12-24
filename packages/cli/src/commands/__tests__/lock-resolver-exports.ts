@@ -6,7 +6,7 @@ export function lockExports(
     redactUrl: actual.redactUrl,
     repositoryAddress: actual.repositoryAddress,
     assertWholeUserPart: actual.assertWholeUserPart,
-    shownRepoUrl: actual.shownRepoUrl,
+    stripUrlCredentials: actual.stripUrlCredentials,
     GitRefNotFoundError: actual.GitRefNotFoundError,
     hasUnsafePathParts: actual.hasUnsafePathParts,
     shownRefusedUrl: actual.shownRefusedUrl,
