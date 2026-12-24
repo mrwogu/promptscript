@@ -23,6 +23,7 @@ import {
   valueNodeToValue,
   isTextContent,
   isParserNode,
+  trimText as trimRawText,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
 import {
@@ -154,6 +155,11 @@ export abstract class BaseFormatter implements Formatter {
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
       const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
       const resolved = { ...content, properties, ...(listItems && { listItems }) };
+      // It is a section of its own, so the first line keeps its indentation
+      const architecture = content.properties['architecture'];
+      if (block.name === 'context' && architecture && isTextContent(architecture)) {
+        properties['architecture'] = trimRawText(architecture.value);
+      }
       // Dash entries are apart from `items` only when a field has that name. In a
       // block which prints a list both are that list, the entries first. In other
       // blocks `items` is a name like any other, and @restrictions reads the two.
@@ -454,7 +460,15 @@ export abstract class BaseFormatter implements Formatter {
     if (Array.isArray(value)) {
       return joinValues(value.map((v) => this.valueToString(v)));
     }
-    return isTextContent(value) ? value.value.trim() : '';
+    // Bodies are written as they are, so no fence is repaired here
+    return isTextContent(value) ? trimRawText(value.value) : '';
+  }
+
+  /**
+   * Convert a description to text. It is prose, also when it starts with an indent.
+   */
+  protected descriptionText(value: Value): string {
+    return this.valueToString(value).trim();
   }
 
   /**
@@ -471,7 +485,7 @@ export abstract class BaseFormatter implements Formatter {
       return fallback;
     }
 
-    return this.valueToString(value).split('\n')[0] ?? fallback;
+    return this.valueToString(value).split('\n', 1)[0]!.trim();
   }
 
   /**
@@ -779,7 +793,7 @@ export abstract class BaseFormatter implements Formatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        text = this.extractText(context.content).trim();
+        text = this.extractText(context.content);
       }
     }
 
@@ -1017,8 +1031,8 @@ export abstract class BaseFormatter implements Formatter {
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
           fenceColumn = fenceColumnOf(unindentedLine);
-          ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
-          if (!inList) listIndent = 0;
+          const above = { inList, listIndent };
+          ({ inList, listIndent, fenceIndent } = this.openFence(result, unindentedLine, above));
         }
         // Only one of the two indents is set
         const count = fenceIndent + listIndent;
@@ -1083,23 +1097,32 @@ export abstract class BaseFormatter implements Formatter {
     return result.join('\n');
   }
 
-  /** Put the blank line in front of a fence and tell where the fence belongs. */
+  /**
+   * Put the blank line in front of a fence and tell where the fence belongs.
+   * `above` is the list above it with its margin, if there is one.
+   */
   private openFence(
     result: string[],
     line: string,
-    inList: boolean
-  ): { inList: boolean; fenceIndent: number } {
+    above: { inList: boolean; listIndent: number }
+  ): { inList: boolean; listIndent: number; fenceIndent: number } {
     const prevLine = result.at(-1) ?? '';
     // An indented fence inside a list belongs to the item, a fence at
     // column 0 ends the list
     const opensItem = isListLine(line);
-    const fenceInList = inList && (opensItem || /^\s/.test(line));
+    const fenceInList = above.inList && (opensItem || /^\s/.test(line));
     if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) result.push('');
+    const indent = indentWidth(line);
+    if (opensItem) {
+      // As for items without a fence: only a list which would be code moves, and the
+      // items below a shallower item are nested in it
+      const start = indent >= 4 ? indent : 0;
+      const listIndent = above.inList ? Math.min(above.listIndent, indent) : start;
+      return { inList: true, listIndent, fenceIndent: 0 };
+    }
+    if (fenceInList) return { ...above, fenceIndent: 0 };
     // A fence outside a list loses its indentation, or `trim` would break it
-    return {
-      inList: fenceInList || opensItem,
-      fenceIndent: fenceInList ? 0 : indentWidth(line),
-    };
+    return { inList: false, listIndent: 0, fenceIndent: indent };
   }
 
   /** The lines without the common indentation and the white space at their end. */
@@ -1438,7 +1461,7 @@ export abstract class BaseFormatter implements Formatter {
 
       if (!input.trim() || !output.trim()) continue;
 
-      const description = obj['description'] ? this.valueToString(obj['description']) : undefined;
+      const description = obj['description'] ? this.descriptionText(obj['description']) : undefined;
       examples.push({ name, input, output, description });
     }
 
@@ -1497,11 +1520,11 @@ export abstract class BaseFormatter implements Formatter {
       '',
       '**Input:**',
       '',
-      this.renderCodeFence(example.input.trim()),
+      this.renderCodeFence(trimRawText(example.input)),
       '',
       '**Output:**',
       '',
-      this.renderCodeFence(example.output.trim())
+      this.renderCodeFence(trimRawText(example.output))
     );
     return lines;
   }
@@ -1742,7 +1765,7 @@ export abstract class BaseFormatter implements Formatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
           resources:
