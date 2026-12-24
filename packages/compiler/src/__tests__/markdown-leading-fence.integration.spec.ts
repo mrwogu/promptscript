@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
-import { compileBlock } from './compile-block.js';
-import { removeTempProjects } from './temp-project.js';
+import { compileBlock, removeTempProjects } from './temp-project.js';
 
 afterEach(removeTempProjects);
 
