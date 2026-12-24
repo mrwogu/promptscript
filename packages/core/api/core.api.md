@@ -4699,7 +4699,7 @@ export interface SkillPhaseFields {
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
 
 // @internal
-export function skillReferenceFiles(skill: SkillFields, blockFile: string): Map<string, string[]>;
+export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];

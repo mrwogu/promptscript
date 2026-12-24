@@ -69,7 +69,10 @@ function blockProperties(block: Block): SkillFields | undefined {
  *
  * @internal Shared by the resolvers.
  */
-export function skillReferenceFiles(skill: SkillFields, blockFile: string): Map<string, string[]> {
+export function skillReferenceFiles(
+  skill: Readonly<Record<string, Value>>,
+  blockFile: string
+): Map<string, string[]> {
   return new Map(
     textList(skill['references']).map((path) => [
       path,
