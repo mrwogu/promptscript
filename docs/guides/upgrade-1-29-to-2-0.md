@@ -1,11 +1,11 @@
 ---
 title: Upgrade 1.29 to 2.0
-description: Four changes in PromptScript 2.0 that can stop a project which worked with 1.29, how to see if you are affected, and how to fix it.
+description: Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29, how to see if you are affected, and how to fix it.
 ---
 
 # Upgrade 1.29 to 2.0
 
-2.0 has four breaking changes. They are all fixes, so most projects need no change in their files.
+2.0 has a few breaking changes. They are all fixes, so most projects need no change in their files.
 
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
@@ -16,6 +16,7 @@ fixes until you update them.
 | [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`      |
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                   |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later              |
 
 ## Check Your Project
 
@@ -87,3 +88,23 @@ Fields written into other `"""` texts were lost too. Now they are in the output,
 of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
+
+## Import Paths Are Checked More Strictly
+
+An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of
+this a version cannot follow a `/` any more:
+
+- `github.com/acme/r/@main` was the branch `main`. Now it is the folder `@main`. Write
+  `github.com/acme/r@main` for the branch.
+- A last segment which is a whole version, such as `/@1.2` or `/@^1`, is an error. Write the version
+  without the `/` before it.
+
+At syntax `1.6.0` and later the rules for `@use` did not run. Now they do, so `prs validate` and
+`prs compile` can stop on a file which passed before:
+
+- `PS006`: the path is wrong.
+- `PS013`: `..` goes behind the start of the path, such as `./q/../a`.
+- `PS020`: two `@use` have the same alias.
+- `PS021`: the filter of the import is wrong, for example `only` together with `exclude`.
+
+See [Registry](registry.md) for the forms of a path.
