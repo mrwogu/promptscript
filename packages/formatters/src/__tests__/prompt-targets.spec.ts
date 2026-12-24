@@ -847,6 +847,30 @@ describe('bundle target', () => {
       );
     });
 
+    it.each([
+      ['a first line above a line with less', '    - a\n      - b\n  End.', '  - a\n    - b\nEnd.'],
+      ['columns, not characters', '  - a\n\n\tb', '- a\n\n  b'],
+    ])('keeps the indentation of %s', (_name, text, expected) => {
+      const ast = program({
+        blocks: [createBlock('identity', textContent(text), 3)],
+        prompts: reply({ compose: ['identity'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(expected);
+    });
+
+    it('starts an indented fence and its text below the label of its field', () => {
+      const run = '  ```sh\n  ls\n  ```\nEnd.';
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ run, list: '  - a\nEnd.' }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(
+        '## Context\n\n- run:\n    ```sh\n    ls\n    ```\n  End.\n- list: - a\n  End.'
+      );
+    });
+
     it('fences an example with more backticks than its content holds', () => {
       const ast = program({
         blocks: [

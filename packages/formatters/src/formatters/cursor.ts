@@ -1,6 +1,6 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
-import { isTextContent } from '@promptscript/core';
+import { isTextContent, trimText as trimRawText } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -439,7 +439,7 @@ export class CursorFormatter extends BaseFormatter {
         if (value && typeof value === 'object' && !Array.isArray(value)) {
           if (!this.isSafeAgentName(agentName)) continue;
           const obj = value as Record<string, Value>;
-          const description = obj['description'] ? this.valueToString(obj['description']) : '';
+          const description = obj['description'] ? this.descriptionText(obj['description']) : '';
           const content = obj['content'] ? this.valueToString(obj['content']) : '';
           if (!description && !content) continue;
 
@@ -577,7 +577,7 @@ export class CursorFormatter extends BaseFormatter {
         name: key,
         patterns: applyTo.map((p) => this.valueToString(p)),
         content: obj['content'] ? this.valueToString(obj['content']) : undefined,
-        description: obj['description'] ? this.valueToString(obj['description']) : `${key} rules`,
+        description: obj['description'] ? this.descriptionText(obj['description']) : `${key} rules`,
       });
     }
 
@@ -664,7 +664,7 @@ export class CursorFormatter extends BaseFormatter {
         if (!this.isSafeName(fileName)) continue;
         commands.push({
           path: `.cursor/commands/${fileName}.md`,
-          content: content.trim(),
+          content: trimText(content),
         });
       }
     }
@@ -755,7 +755,9 @@ ${fullText}`;
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
         const text = this.extractText(context.content);
         if (text) {
-          return projectTitle ? `${resolveSectionTitle(ast, 'project')}:\n${text}` : text;
+          return projectTitle
+            ? this.introduce(`${resolveSectionTitle(ast, 'project')}:`, text)
+            : text;
         }
       }
     }
@@ -820,7 +822,7 @@ ${fullText}`;
     if (context) {
       const projectText = this.getProp(context.content, 'project');
       if (projectText && typeof projectText === 'string') {
-        return { text: projectText.trim(), org };
+        return { text: trimText(projectText), org };
       }
     }
 
@@ -903,7 +905,10 @@ ${fullText}`;
     if (arch) {
       const text = typeof arch === 'string' ? arch : this.valueToString(arch);
       if (text.trim()) {
-        return `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:\n${text.trim()}`;
+        return this.introduce(
+          `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:`,
+          trimText(text)
+        );
       }
     }
 
@@ -954,15 +959,20 @@ ${fullText}`;
     }
 
     if (!body) return null;
-    return `${resolveSectionTitle(ast, 'context', { defaultTitle: 'Context' })}:
-${body}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'context', { defaultTitle: 'Context' })}:`,
+      body
+    );
   }
 
   private codeStyle(ast: Program): string | null {
     const list = this.markdownList(this.extractCodeStyleItems(ast));
     const body = [this.standardsText(ast), list].filter(Boolean).join('\n\n');
     if (!body) return null;
-    return `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:\n${body}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:`,
+      body
+    );
   }
 
   private extractCodeStyleItems(ast: Program): string[] {
@@ -1104,7 +1114,10 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Development Commands');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${trimText(match.replace('## Development Commands', ''))}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:`,
+      trimText(match.replace('## Development Commands', ''))
+    );
   }
 
   private postWork(ast: Program): string | null {
@@ -1115,7 +1128,10 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${trimText(match.replace('## Post-Work Verification', ''))}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:`,
+      trimText(match.replace('## Post-Work Verification', ''))
+    );
   }
 
   private documentation(ast: Program): string | null {
@@ -1202,7 +1218,7 @@ ${body}`;
     if (!content) return null;
 
     const title = resolveSourceSectionTitle(ast, 'knowledge');
-    return title ? `${title}:\n${content}` : content;
+    return title ? this.introduce(`${title}:`, content) : content;
   }
 
   private examples(ast: Program): string | null {
@@ -1222,10 +1238,10 @@ ${body}`;
       parts.push(
         '',
         '**Input:**',
-        this.renderCodeFence(example.input.trim()),
+        this.renderCodeFence(trimRawText(example.input)),
         '',
         '**Output:**',
-        this.renderCodeFence(example.output.trim())
+        this.renderCodeFence(trimRawText(example.output))
       );
     }
 
