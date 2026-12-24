@@ -53,7 +53,7 @@ export const TextBlock = createToken({
  * All that follows the first "@" behind a path: scope segments such as `@org/base` and the
  * version. `splitImportVersion` of core tells the two apart.
  */
-const AT_SUFFIX = String.raw`(?:@[a-zA-Z0-9_^~./@-]+)?`;
+const AT_SUFFIX = '(?:@[a-zA-Z0-9_^~./@-]+)?';
 
 /** @internal */
 export const PathReference = createToken({

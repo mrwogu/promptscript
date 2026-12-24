@@ -15,6 +15,12 @@ const BLOCK_DIRECTIVES = BLOCK_TYPES.map((blockType) => `@${blockType}`);
 
 type Rules = Monaco.languages.IMonarchLanguageRule[];
 
+/** Scope segments and the version behind a path, as `AT_SUFFIX` of the parser. */
+const AT_SUFFIX = /(?:@[a-zA-Z0-9_^~./@-]+)?/.source;
+
+/** A path token: the path itself, then what may follow its first "@". */
+const importPath = (path: RegExp): RegExp => new RegExp(path.source + AT_SUFFIX);
+
 /** The states that code and slots inside a text block move to. */
 interface NestedStates {
   plain: string;
@@ -113,13 +119,10 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
 
       // SSH paths (git@host:org/repo[/@scope/name][@version]), before URL paths
       // because the host part alone also looks like one.
-      [
-        /git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+(?:@[a-zA-Z0-9_^~./@-]+)?/,
-        'string.url',
-      ],
+      [importPath(/git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+/), 'string.url'],
 
       // Registry paths (@scope/path[/@scope/name][@version])
-      [/@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?:@[a-zA-Z0-9_^~./@-]+)?/, 'string.url'],
+      [importPath(/@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*/), 'string.url'],
 
       // Contextual operations require a target path before the body.
       // Monarch reads a literal @word in a pattern as an attribute reference,
@@ -138,10 +141,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       ],
 
       // URL paths (github.com/org/repo[/@scope/name][@version])
-      [
-        /[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+(?:@[a-zA-Z0-9_^~./@-]+)?/,
-        'string.url',
-      ],
+      [importPath(/\b[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+/), 'string.url'],
 
       // Relative paths
       [/(?:\.\.\/|\.\/)[a-zA-Z0-9_/.-]+/, 'string.url'],
