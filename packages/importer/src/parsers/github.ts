@@ -120,7 +120,9 @@ function dropCollectionKeys(document: Document, lines: LineCounter): Yaml {
 
   const keyed = document.toJS({ mapAsMap: true }) as Map<unknown, unknown>;
   const names = [...keyed.keys()]
-    .filter((key) => key === null || typeof key !== 'object')
+    .filter(
+      (key): key is string | number | boolean | null => key === null || typeof key !== 'object'
+    )
     .map((key) => String(key ?? ''));
   const values = data as Record<string, unknown>;
   return {
