@@ -17,6 +17,17 @@ describe('describeYamlError', () => {
     );
   });
 
+  it.each(['reserved character @', 'reserved character `', 'directive indicator character %'])(
+    'keeps the reason of a plain value which starts with a %s',
+    (start) => {
+      const message = `Plain value cannot start with ${start} at line 1, column 8:\n\ndummy-value`;
+
+      expect(describeYamlError({ message, code: 'BAD_SCALAR_START', linePos: at })).toBe(
+        `Plain value cannot start with ${start} at line 2, column 3`
+      );
+    }
+  );
+
   it('drops what follows a known reason', () => {
     const error = { message: 'Unresolved tag: !dummy-value at line 1, column 1:\n\ndummy-value' };
 
