@@ -12,6 +12,7 @@ import { validSealedProperty } from '../rules/valid-sealed-property.js';
 import { validSkillComposition } from '../rules/valid-skill-composition.js';
 import { validSkillReferences } from '../rules/valid-skill-references.js';
 import { validSkillResources } from '../rules/valid-skill-resources.js';
+import { walkText } from '../walker.js';
 import type { ValidationRule, ValidatorConfig } from '../types.js';
 import {
   loc,
@@ -78,6 +79,16 @@ describe('entries of a block which also has a text', () => {
     expect(msgs.map((msg) => msg.message)).toEqual([
       '@agents uses unsupported mixed content; expected object.',
     ]);
+  });
+
+  it('are walked without what the resolver wrote on a skill', () => {
+    const skill = { description: 'D', __layerTrace: [{ source: '/path/of/a.prs' }] };
+    const texts: string[] = [];
+
+    walkText(makeAST([block('skills', { a: skill }, true)]), (text) => texts.push(text));
+
+    expect(texts).toContain('D');
+    expect(texts).not.toContain('/path/of/a.prs');
   });
 
   it('are none in a block which is a text', () => {

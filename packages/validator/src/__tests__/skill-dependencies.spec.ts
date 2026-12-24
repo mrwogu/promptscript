@@ -124,4 +124,12 @@ describe('skill-dependencies rule', () => {
 
     expect(runRule(ast)).toHaveLength(0);
   });
+
+  it('leaves a `!name` entry of a skill which is a text to PS028', () => {
+    const ast = makeAST([
+      makeSkillsBlock({ a: textSkill({ requires: ['b', '!b', '!c'] }), b: {} }),
+    ]);
+
+    expect(runRule(ast)).toHaveLength(0);
+  });
 });
