@@ -10,6 +10,7 @@ describe('a frontmatter key which is a map or a list', () => {
   it.each([
     ['a map', '? { token: dummy-value }\n: x'],
     ['a list', '? [dummy-value]\n: x'],
+    ['a block map', '? token: dummy-value\n: x'],
     ['an alias of a map', 'first: &a { token: dummy-value }\n? *a\n: x'],
   ])('gives a note with the place and no text of the file for %s', (_name, lines) => {
     const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);

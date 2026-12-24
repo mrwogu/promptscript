@@ -111,7 +111,9 @@ function dropCollectionKeys(document: Document, lines: LineCounter): Yaml {
   for (const { key } of isMap(document.contents) ? document.contents.items : []) {
     const node = isAlias(key) ? key.resolve(document) : key;
     if (!isCollection(node)) continue;
-    const { line, col } = lines.linePos((key as { range: [number] }).range[0]);
+    // The range of a block map starts at the colon of its first pair
+    const start = isMap(key) && !key.flow ? key.items[0]!.key : key;
+    const { line, col } = lines.linePos((start as { range: [number] }).range[0]);
     places.push(`at line ${line}, column ${col}`);
   }
   if (places.length === 0) return { data, notes: [], keyNotes: [] };
