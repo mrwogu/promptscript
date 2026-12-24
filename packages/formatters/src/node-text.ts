@@ -62,7 +62,13 @@ export function nodeContent(value: Value): Value | undefined {
 }
 
 const OPENS_WITH_FENCE = /^(?:`{3,}|~{3,})[^\n]*\n/;
-const ENDS_WITH_FENCE = /\n[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
+const FENCE_RUN = /^(?:`{3,}|~{3,})$/;
+
+/** Whether the last line of a text, below another one, is only a fence. */
+function endsWithFence(text: string): boolean {
+  const at = text.lastIndexOf('\n');
+  return at >= 0 && FENCE_RUN.test(text.slice(at + 1).trim());
+}
 
 /**
  * Join values with `, `. A fence is only one on a line of its own, so no value
@@ -71,7 +77,7 @@ const ENDS_WITH_FENCE = /\n[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
 export function joinValues(values: readonly string[]): string {
   return values.reduce((joined, value, index) => {
     if (index === 0) return value;
-    if (ENDS_WITH_FENCE.test(joined)) return `${joined}\n${value}`;
+    if (endsWithFence(joined)) return `${joined}\n${value}`;
     return `${joined}${OPENS_WITH_FENCE.test(value) ? ',\n' : ', '}${value}`;
   }, '');
 }
