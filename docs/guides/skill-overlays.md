@@ -43,7 +43,11 @@ Import a base skill and extend it:
 An `@extend` can also target a skill which no file declares, one that is only found in
 `.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
 it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
-block. It applies as it does to a declared skill: the body of `SKILL.md` still gives the `content`.
+block. It applies as it does to a declared skill.
+
+The `content` an `@extend` writes replaces the body of `SKILL.md`, whether the `@extend` is in the
+same file or comes through `@inherit` or `@use`. A `content` in the declaration of a skill does not:
+there the body of `SKILL.md` is used. The files and the frontmatter beside `SKILL.md` stay.
 
 ## Resolution Order
 

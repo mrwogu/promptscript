@@ -46,6 +46,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { hasExtendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2834,8 +2835,9 @@ export async function resolveNativeSkills(
         // Extract skill arguments from .prs for interpolation
         const skillArgs = extractSkillArgs(skillObj);
 
-        // Use native content (with interpolation if params defined)
-        if (parsed.content) {
+        // Use native content (with interpolation if params defined). The content of an
+        // @extend is an overlay on it, so it stays.
+        if (parsed.content && !hasExtendedContent(skillObj)) {
           const interpolated = parsed.params
             ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
             : parsed.content;
