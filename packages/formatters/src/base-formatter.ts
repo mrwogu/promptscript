@@ -864,17 +864,19 @@ export abstract class BaseFormatter implements Formatter {
     header: string
   ): { start: number; end: number; hasBlock: boolean; isEmpty: boolean } | undefined {
     const lines = text.split('\n');
-    const track = createFenceTracker(lines);
+    const track = createLineTracker(lines);
     let start: number | undefined;
     let hasBlock = false;
     let isEmpty = true;
     let offset = 0;
 
     for (const [index, line] of lines.entries()) {
-      const kind = track(line, index);
+      const { kind, content } = track(line, index);
+      // A heading of this level is not part of a list item or of indented code
+      const isHeading = kind === 'text' && content === undefined && indentWidth(line) < 4;
       if (start === undefined) {
-        if (kind === 'text' && this.isSectionHeader(line, header)) start = offset;
-      } else if (kind === 'text' && line.startsWith('## ')) {
+        if (isHeading && this.isSectionHeader(line, header)) start = offset;
+      } else if (isHeading && line.trimStart().startsWith('## ')) {
         break;
       } else {
         hasBlock ||= kind === 'close';

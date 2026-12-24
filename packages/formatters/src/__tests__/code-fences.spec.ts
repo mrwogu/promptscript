@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockContent, Program } from '@promptscript/core';
-import { createFenceTracker, trimText } from '../code-fences.js';
+import { createFenceTracker, createIndentCleaner, trimText } from '../code-fences.js';
 import { createAstBuilders } from './ast-builders.js';
 import { renderTarget, TARGET_CASES } from './render-targets.js';
 
@@ -220,5 +220,87 @@ describe('a fence at the margin on the first line with a deeper closer', () => {
 describe('the indentation of an indented fence', () => {
   it('is measured in columns', () => {
     expect(trimText('\n\n\t\t```sh\n\t\tls\n        ```')).toBe('```sh\nls\n```');
+  });
+});
+
+describe.each(['## Development Commands', '## Post-Work Verification'])(
+  'an indented header behind %s',
+  (first) => {
+    const second = first.includes('Commands')
+      ? '## Post-Work Verification'
+      : '## Development Commands';
+    const value = (indent: string): string =>
+      `${first}\n\n\`\`\`sh\none\n\`\`\`\n\n${indent}${second}\n\n\`\`\`sh\ntwice\n\`\`\``;
+
+    it.each(TARGET_CASES)('$name $version reads it as one at the margin', ({ name, version }) => {
+      const count = (indent: string): number =>
+        renderTarget(name, program('knowledge', value(indent)), { version }).split('twice').length;
+
+      expect(count('  ')).toBe(count(''));
+    });
+  }
+);
+
+describe.each([
+  ['in a list item', '- a\n\n  ## Post-Work Verification'],
+  ['in indented code', 'Text.\n\n    ## Post-Work Verification'],
+  ['one level deeper', '### Post-Work Verification'],
+])('a header %s', (_name, inner) => {
+  const value = `## Development Commands\n\n\`\`\`sh\none\n\`\`\`\n\n${inner}\n\nSTAYS_HERE`;
+
+  it('does not end the section', () => {
+    const output = renderTarget('github', program('knowledge', value));
+
+    expect(output.split('STAYS_HERE')).toHaveLength(2);
+    expect(output).not.toMatch(/^## Post-Work Verification$/m);
+  });
+});
+
+describe('an indented fence with a closer at the margin', () => {
+  it.each([
+    ['before a heading', '    ```\n    ls\n```\n\n## Next\n\n    two'],
+    ['before another block', '    ```\n    ls\n```\n\n```sh\ncd\n```\n\n## Next'],
+    [
+      'before a block and a lone indented fence',
+      '    ```\n    ls\n```\n\n```sh\ncd\n```\n\n    ```',
+    ],
+    ['with a longer run', '    ````\n    ```\n````\n\nText.'],
+    ['behind a marker which is too deep', '    ```\n            ```\n```\n\nText.'],
+    ['in a list item', '- a\n\n          ```\n          ls\n  ```\n\n  Text.'],
+  ])('is closed %s', (_name, value) => {
+    const track = createFenceTracker(value.split('\n'));
+
+    const kinds = value.split('\n').map((line, index) => track(line, index));
+
+    expect(kinds.slice(kinds.indexOf('open'), kinds.indexOf('close') + 1)).toEqual([
+      'open',
+      'code',
+      'close',
+    ]);
+  });
+
+  it.each([
+    ['which opens a block of its own', '    ```\n\nType it.\n\n```\nls\n```'],
+    ['which opens a block in a list', '    ```\n\n- a\n\n  ```\n  b\n  ```\n\n```sh\nc\n```'],
+    ['outside its list item', '- a\n\n          ```\n\n```\nls\n```'],
+    ['with an info string', '    ```\n\n```sh\nls\n```'],
+  ])('is not closed by a fence %s', (_name, value) => {
+    const track = createFenceTracker(value.split('\n'));
+    const lines = value.split('\n');
+
+    const kinds = lines.map((line, index) => track(line, index));
+
+    expect(kinds[lines.findIndex((line) => line.includes('```'))]).toBe('text');
+    expect(kinds.at(-1)).toBe('close');
+  });
+});
+
+describe('an indented marker for a cleaner without the lines', () => {
+  it('is a fence, as nothing tells whether it closes', () => {
+    const clean = createIndentCleaner();
+
+    const kinds = ['Text.', '', '    ```'].map((line) => clean(line).kind);
+
+    expect(kinds).toEqual(['text', 'text', 'open']);
   });
 });

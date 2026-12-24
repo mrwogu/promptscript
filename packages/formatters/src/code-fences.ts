@@ -30,18 +30,44 @@ export function createFenceTracker(
   return (line, index) => track(line, index).kind;
 }
 
-/** Whether a line below `from` closes the fence which is opened there. */
-function closesLater(lines: readonly string[], from: number, fence: string): boolean {
+/**
+ * Whether a line below `from` closes the fence which is opened there. A closer
+ * is indented as far as the fence. A bare fence which is less indented, but not
+ * left of the list item at `floor`, closes it too, unless it opens a block of
+ * its own.
+ */
+function closesLater(
+  lines: readonly string[],
+  from: number,
+  fence: string,
+  floor: number
+): boolean {
   const column = indentWidth(lines[from] ?? '');
-  return lines.some((line, index) => {
-    // The closer of an indented fence is indented as far as the fence
-    const indent = indentWidth(line);
-    if (index <= from || indent < column || indent > column + 3) return false;
+  let shallower: number | undefined;
+  let isFirst = true;
+  for (let index = from + 1; index < lines.length; index++) {
+    const line = String(lines[index]);
     const trimmed = line.trim();
-    return trimmed.startsWith(fence) && MARKER.exec(trimmed)?.[1] === trimmed;
-  });
+    if (!trimmed.startsWith(fence)) continue;
+    const indent = indentWidth(line);
+    if (indent > column + 3) continue;
+    const isBare = MARKER.exec(trimmed)?.[1] === trimmed;
+    if (isBare && indent >= column) return true;
+    if (isBare && isFirst && indent >= floor) shallower = index;
+    isFirst = false;
+  }
+  return shallower !== undefined && !opensBlock(lines.slice(shallower), fence);
 }
 
+/**
+ * Whether the fence on the first line opens a block which reads well: no fence
+ * stays open at the end, and its closer is not the opener of another block.
+ */
+function opensBlock(lines: readonly string[], fence: string): boolean {
+  const next = lines.findIndex((line, index) => index > 0 && line.trim().startsWith(fence));
+  const closer = (lines[next] ?? '').trim();
+  return next > 0 && MARKER.exec(closer)?.[1] === closer && !endsInFence(lines);
+}
 /**
  * As `createFenceTracker`, with the list item of the line. With all `lines` and
  * the index of each, a fence indented by four columns or more is one only when
@@ -81,9 +107,10 @@ export function createLineTracker(
     const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
-    const isIndented = indentWidth(line) >= (items.at(-1) ?? 0) + 4;
-    if (isIndented && lines && position !== undefined && !closesLater(lines, position, marker)) {
-      return 'text';
+    const floor = items.at(-1) ?? 0;
+    const isIndented = indentWidth(line) >= floor + 4;
+    if (isIndented && lines && position !== undefined) {
+      if (!closesLater(lines, position, marker, floor)) return 'text';
     }
     fence = marker;
     closerLimit = Math.max(widthOf(line.slice(0, indentOf(line))), items.at(-1) ?? 0) + 3;
@@ -198,15 +225,18 @@ export function createIndentCleaner(
   const startsFence = (line: string, index: number | undefined): boolean => {
     const marker = fenceMarker(line);
     if (!marker) return false;
-    return !lines || index === undefined || closesLater(lines, index, marker);
+    if (!lines || index === undefined) return true;
+    return closesLater(lines, index, marker, items.at(-1)?.content ?? 0);
   };
 
   const isIndentedCode = (line: string, index: number | undefined): boolean => {
-    if (fenced || margin === undefined || !line.trim() || startsFence(line, index)) return false;
+    if (fenced || margin === undefined || !line.trim()) return false;
     // A list behind a blank line stays a list, it only goes on in code
     if (!inIndentedCode && (!previousBlank || isListLine(line))) return false;
     const indent = indentWidth(line);
-    return indent >= margin + 4 && items.every((item) => item.content > indent);
+    if (indent < margin + 4 || items.some((item) => item.content <= indent)) return false;
+    // The lookahead is the dearest check, so it is the last one
+    return !startsFence(line, index);
   };
 
   const excessOf = (line: string, kind: FenceLine): number => {
