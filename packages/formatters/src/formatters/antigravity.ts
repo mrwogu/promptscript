@@ -330,7 +330,7 @@ export class AntigravityFormatter extends BaseFormatter {
         const raw = props['globs'] ?? props['glob'] ?? props['files'];
         const globArray = Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : [];
         if (globArray.length > 0) {
-          lines.push(`globs: [${globArray.map((g) => `"${this.yamlQuoted(g)}"`).join(', ')}]`);
+          lines.push(`globs: [${globArray.map((g) => this.yamlDoubleQuoted(g)).join(', ')}]`);
         }
       }
     }
@@ -500,7 +500,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const lines = ['---', `title: "${this.yamlQuoted(this.formatWorkflowTitle(name))}"`];
       lines.push(`activation: "${paths.length > 0 ? 'glob' : 'always'}"`);
       if (paths.length > 0) {
-        lines.push(`globs: [${paths.map((p) => `"${this.yamlQuoted(p)}"`).join(', ')}]`);
+        lines.push(`globs: [${paths.map((p) => this.yamlDoubleQuoted(p)).join(', ')}]`);
       }
       lines.push(`description: "${this.yamlQuoted(description)}"`, '---', '');
       if (content.trim()) lines.push(this.stripAllIndent(this.dedent(content)));

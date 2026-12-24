@@ -1225,6 +1225,14 @@ export abstract class BaseFormatter implements Formatter {
     return `'${value}'`;
   }
 
+  /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
+  protected yamlDoubleQuoted(value: string): string {
+    return JSON.stringify(value).replaceAll(
+      /\p{Cc}/gu,
+      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
+    );
+  }
+
   /**
    * Remove top-level keys (with their nested lines) from raw SKILL.md
    * frontmatter. Used for PromptScript-only keys such as `params`, which are
