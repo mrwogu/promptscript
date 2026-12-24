@@ -2,7 +2,7 @@ import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { SourceLocation, TextContent } from '../types/index.js';
 import { isNodeOfType, isParserNode } from './content-nodes.js';
-import { joinedLocation } from './source-location.js';
+import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
  * Keys a merge refuses. Assigning `__proto__` sets the prototype of the merged object
@@ -135,7 +135,10 @@ const PARSED_TYPES: ReadonlySet<unknown> = new Set([
 ]);
 
 function isParsedNode(value: unknown): value is { type: string; loc: SourceLocation } {
-  return isParserNode(value) && PARSED_TYPES.has(value.type);
+  if (isParserNode(value)) return PARSED_TYPES.has(value.type);
+  // A text block written as the value of a text stays in the outer node, see `repositionNode`
+  const { type, value: text, loc } = (value ?? {}) as Record<string, unknown>;
+  return type === 'TextContent' && isSourceLocation(loc) && isNodeOfType(text, 'TextContent');
 }
 
 /**
