@@ -1,9 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
 import type { ObjectContent, Value } from '@promptscript/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Resolver } from '../resolver.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useDiskProject } from './disk-project.js';
 
 const SKILL =
   '---\nname: demo\ndescription: From SKILL.md\nlicense: MIT\nreferences:\n  - notes.md\n---\n\nSkill body\n';
@@ -22,23 +19,12 @@ const LOCATIONS: [string, string][] = [
 ];
 
 describe('the content of an @extend beside SKILL.md', () => {
-  let dir: string;
+  const project = useDiskProject();
+  const add = project.add;
 
-  const add = async (file: string, content: string): Promise<string> => {
-    await mkdir(dirname(join(dir, file)), { recursive: true });
-    await writeFile(join(dir, file), content);
-    return join(dir, file);
-  };
   const resolveEntry = async (source: string, syntax = '1.0.0') => {
-    const entry = await add('.promptscript/project.prs', meta('p', syntax) + source + '\n');
-    const resolver = new Resolver({
-      registryPath: join(dir, 'registry'),
-      localPath: join(dir, '.promptscript'),
-      projectRoot: dir,
-      skills: { universalDir: '.agents' },
-    });
-    const result = await resolver.resolve(entry);
-    const block = result.ast?.blocks.find((candidate) => candidate.name === 'skills'); // NOSONAR
+    const result = await project.resolve(source, syntax);
+    const block = result.canonicalAst.blocks.find((candidate) => candidate.name === 'skills');
     const skills = (block?.content as ObjectContent | undefined)?.properties ?? {};
     const demo = skills['demo'] as Record<string, Value> | undefined;
     const content = demo?.['content'];
@@ -49,14 +35,6 @@ describe('the content of an @extend beside SKILL.md', () => {
     await add(`${directory}/SKILL.md`, SKILL);
     await add(`${directory}/notes.md`, 'Notes\n');
   };
-
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'prs-extend-content-'));
-  });
-
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
 
   describe.each(LOCATIONS)('a %s skill', (kind, directory) => {
     beforeEach(async () => {
@@ -109,12 +87,7 @@ describe('the content of an @extend beside SKILL.md', () => {
       it('is refused by a sealed content', async () => {
         const source = `@skills { demo: { description: "d" sealed: ["content"] } }\n${EXTENDS[0]![1]}`;
 
-        // One syntax path throws, the other reports the error
-        const messages = await resolveEntry(source, syntax).then(
-          ({ result }) => result.errors.map((error) => error.message),
-          (error: Error) => [error.message]
-        );
-        expect(messages.join()).toContain('sealed');
+        await expect(resolveEntry(source, syntax)).rejects.toThrow('sealed');
       });
     });
   });

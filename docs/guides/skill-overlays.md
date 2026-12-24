@@ -40,10 +40,12 @@ Import a base skill and extend it:
 
 ## Skills Found on Disk
 
-An `@extend` can also target a skill which no file declares, one that is only found in
+An `@extend` in the entry file can also target a skill which no file declares, one that is only found in
 `.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
 it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
 block. It applies as it does to a declared skill.
+A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When the
+entry file has no `@skills` block, a name which is nowhere is ignored with a "not found" warning.
 
 The `content` an `@extend` writes replaces the body of `SKILL.md`, whether the `@extend` is in the
 same file or comes through `@inherit` or `@use`. A `content` in the declaration of a skill does not:

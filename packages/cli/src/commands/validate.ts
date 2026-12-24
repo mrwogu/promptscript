@@ -1,9 +1,10 @@
-import { resolve, join } from 'node:path';
-import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { resolve, join, relative } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import type { ValidateOptions } from '../types.js';
 import type { CompileResult } from '@promptscript/compiler';
 import { findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
+import type { Logger } from '@promptscript/core';
 import { Compiler } from '@promptscript/compiler';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
@@ -21,11 +22,7 @@ import {
   type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
-import {
-  collectResolverWarnings,
-  printResolverWarnings,
-  printableWarning,
-} from '../utils/resolver-warnings.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
@@ -499,7 +496,16 @@ function outputJsonResult(result: ValidateReportV1): void {
 function entryFiles(config: PromptScriptConfig | undefined): Set<string> {
   const entries = config ? getEffectiveEntryPaths(config) : [];
   entries.push(config?.input?.entry ?? './.promptscript/project.prs');
-  return new Set(entries.map((entry) => resolve(entry)));
+  return new Set(entries.map(realPath));
+}
+
+/** The file a path leads to through symlinks, or the absolute path when there is none. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
 }
 
 /**
@@ -512,17 +518,18 @@ function fileResolvers(
 ): (path: string) => Resolver[] {
   const entryResolver = new Resolver(options);
   const fileResolver = new Resolver({ ...options, skills: undefined });
-  return (path) => (entries.has(path) ? [entryResolver, fileResolver] : [fileResolver]);
+  return (path) => (entries.has(realPath(path)) ? [entryResolver, fileResolver] : [fileResolver]);
 }
 
 /** The resolved program of a file, or the parsed one when no resolver gives one. */
 async function resolveForFix(
   path: string,
   resolvers: Resolver[],
-  parsed: Program
+  parsed: Program,
+  logger: Logger
 ): Promise<Program> {
   let ast = parsed;
-  let failure: string | undefined;
+  let failure: Error | undefined;
   for (const resolver of resolvers) {
     if (ast !== parsed) break;
     try {
@@ -530,12 +537,15 @@ async function resolveForFix(
       ast = resolved.ast ?? ast;
     } catch (error) {
       // Preserve direct fixes when unrelated imports cannot be resolved.
-      failure ??= (error as Error).message;
+      failure ??= error as Error;
     }
   }
   // Only the entry has a second resolver, so a program after a failure lacks that directory
   if (failure !== undefined && ast !== parsed) {
-    ConsoleOutput.warning(printableWarning(`The universal directory was not read: ${failure}`));
+    // Entries which share the broken file give the same warning, so it is printed once
+    const file = failure instanceof PSError ? failure.location?.file : undefined;
+    const where = file ? ` (${relative(process.cwd(), file)})` : '';
+    logger.warn?.(`The universal directory was not read: ${failure.message}${where}`);
   }
   return ast;
 }
@@ -584,7 +594,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     if (typeof declaredVersion !== 'string') continue;
 
     const path = resolve(filePath);
-    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast);
+    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast, collected.logger);
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {

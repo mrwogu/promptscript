@@ -117,7 +117,7 @@ const RESOLVER_SKILL_METADATA = [
  * (`__rawFrontmatter` included, it is shipped text), are still scanned.
  */
 function withoutSkillMetadata(content: BlockContent): BlockContent {
-  if (content.type !== 'ObjectContent') return content;
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
   const properties: Record<string, Value> = {};
   for (const [name, skill] of Object.entries(content.properties)) {
     if (skill !== null && typeof skill === 'object' && !Array.isArray(skill)) {

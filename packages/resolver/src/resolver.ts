@@ -3,7 +3,6 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from '@promptscript/parser';
 import {
-  type Block,
   dropInternalSkillKeys,
   noopLogger,
   type Logger,
@@ -67,7 +66,6 @@ import {
 import { applyExtend } from './extensions.js';
 import {
   findUndeclaredSkillNames,
-  skillEntriesContent,
   resolveNativeSkills,
   resolveNativeCommands,
   resolveNativeAgents,
@@ -80,6 +78,7 @@ import {
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
+import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { resolveGuardRequires } from './guard-requires.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
@@ -125,47 +124,12 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Adds the entries an `@extend` needs, see {@link declareExtendedSkills}. */
-type DeclareSkills = (blocks: Block[], extension: ExtendBlock) => Block[];
-
 interface NativeDiscovery {
   /** Set for an `@inherit` target which reads the sources of its own project */
   inheritedLocalPath: string | undefined;
   localDiscoveryPath: string;
   discoveryOptions: NativeSkillOptions;
   skillDiscoveryOptions: NativeSkillOptions;
-}
-
-/**
- * Add an empty entry for each skill an `@extend` targets which is only found on disk, so
- * that the extension applies to it as to a declared one.
- */
-function declareExtendedSkills(
-  blocks: Block[],
-  targetPath: string,
-  extension: ExtendBlock,
-  found: ReadonlySet<string>,
-  file: string
-): Block[] {
-  const [root, name] = targetPath.split('.');
-  if (root !== 'skills' || found.size === 0) return blocks;
-
-  const content = extension.content;
-  const listed = content.type === 'ObjectContent' ? Object.keys(content.properties) : [];
-  const skills = blocks.find((block) => block.name === 'skills');
-  const current = skills && skillEntriesContent(skills.content);
-  const declared = current?.properties ?? {};
-  const added = (name === undefined ? listed : [name]).filter(
-    (skill) => found.has(skill) && !Object.hasOwn(declared, skill)
-  );
-  if (added.length === 0) return blocks;
-
-  const properties = Object.fromEntries(added.map((skill) => [skill, {}]));
-  if (!current) {
-    return [...blocks, makeBlock('skills', makeObjectContent(properties, file), file)];
-  }
-  const merged = { ...current, properties: { ...declared, ...properties } };
-  return blocks.map((block) => (block === skills ? { ...block, content: merged } : block));
 }
 
 /**
@@ -747,18 +711,12 @@ export class Resolver {
     absPath: string,
     localPath: string,
     options: NativeSkillOptions
-  ): Promise<DeclareSkills> {
+  ): Promise<SkillDeclarer> {
     const found = ast.extends.some((extension) => extension.targetPath.includes('skills'))
       ? await findUndeclaredSkillNames(absPath, localPath, options)
       : new Set<string>();
-    return (blocks, extension) =>
-      declareExtendedSkills(
-        blocks,
-        effectiveCompositionPath(blocks, extension.targetPath),
-        extension,
-        found,
-        absPath
-      );
+    const writesSkills = ast.blocks.some((block) => block.name === 'skills');
+    return createSkillDeclarer(found, writesSkills, absPath, this.logger);
   }
 
   /**
@@ -869,8 +827,15 @@ export class Resolver {
     if (!sequentialOperations) {
       const syntaxFeatures = getSyntaxFeatureUsages(ast);
       let extended = ast;
-      for (const extension of ast.extends) {
-        extended = { ...extended, blocks: declareFound(extended.blocks, extension) };
+      for (const written of ast.extends) {
+        const declared = declareFound(
+          extended.blocks,
+          written,
+          effectiveCompositionPath(extended.blocks, written.targetPath)
+        );
+        extended = { ...extended, blocks: declared.blocks };
+        const { extension } = declared;
+        if (!extension) continue;
         const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
         const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
         extended = {
@@ -1074,7 +1039,7 @@ export class Resolver {
     inheritedProvenance: ProvenanceEntry[],
     provenanceEvents: ProvenanceEvent[],
     compositionContext: CompositionResolutionContext | undefined,
-    declareFound: DeclareSkills
+    declareFound: SkillDeclarer
   ): Promise<Program> {
     const operations = normalizeProgram(ast).operations;
     const localBlockNames = new Set<string>();
@@ -1147,7 +1112,7 @@ export class Resolver {
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -1164,8 +1129,15 @@ export class Resolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const declared = declareFound(
+            result.blocks,
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath)
+          );
+          result = { ...result, blocks: declared.blocks };
+          const { extension } = declared;
+          if (!extension) break;
           try {
-            result = { ...result, blocks: declareFound(result.blocks, extension) };
             const baseBlock = result.blocks.find(
               (block) =>
                 block.name ===

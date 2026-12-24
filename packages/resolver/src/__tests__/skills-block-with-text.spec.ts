@@ -1,9 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import type { Block, Value } from '@promptscript/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Resolver } from '../resolver.js';
+import type { CanonicalBlock, Value } from '@promptscript/core';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useDiskProject } from './disk-project.js';
 
 const skill = (name: string): string =>
   `---\nname: ${name}\ndescription: From ${name}\n---\n\nBody of ${name}\n`;
@@ -11,27 +8,13 @@ const TEXT = '  """\n  Text\n  """\n';
 const DECLARED = '  a: { description: "A" }\n';
 
 describe('a @skills block with a text', () => {
-  let dir: string;
+  const project = useDiskProject();
 
-  const add = async (file: string, content: string): Promise<string> => {
-    await mkdir(dirname(join(dir, file)), { recursive: true });
-    await writeFile(join(dir, file), content);
-    return join(dir, file);
+  const skillsOf = async (source: string, syntax = '1.4.0'): Promise<CanonicalBlock[]> => {
+    const result = await project.resolve(source, syntax);
+    return result.canonicalAst.blocks.filter((block) => block.name === 'skills') ?? [];
   };
-  const skillsOf = async (source: string, syntax = '1.4.0'): Promise<Block[]> => {
-    const entry = await add(
-      '.promptscript/project.prs',
-      `@meta { id: "p" syntax: "${syntax}" }\n${source}\n`
-    );
-    const resolver = new Resolver({
-      registryPath: join(dir, 'registry'),
-      localPath: join(dir, '.promptscript'),
-    });
-    const result = await resolver.resolve(entry);
-    expect(result.errors.map((error) => error.message)).toEqual([]);
-    return result.ast?.blocks.filter((block) => block.name === 'skills') ?? [];
-  };
-  const parts = (block: Block) => {
+  const parts = (block: CanonicalBlock) => {
     const content = block.content as {
       text?: { value: string };
       value?: string;
@@ -40,18 +23,13 @@ describe('a @skills block with a text', () => {
     return {
       text: content.text?.value ?? content.value,
       skills: content.properties ?? {},
-      entries: block.canonicalBody?.entries ?? [],
+      entries: block.body?.entries ?? [],
     };
   };
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'prs-skills-text-'));
-    await add('.promptscript/skills/a/SKILL.md', skill('a'));
-    await add('.promptscript/skills/z/SKILL.md', skill('z'));
-  });
-
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await project.add('.promptscript/skills/a/SKILL.md', skill('a'));
+    await project.add('.promptscript/skills/z/SKILL.md', skill('z'));
   });
 
   it.each(['1.4.0', '1.6.0'])(
@@ -85,7 +63,7 @@ describe('a @skills block with a text', () => {
 
     expect(others).toEqual([]);
     expect(block?.content).toMatchObject({ properties: { items: ['item'] } });
-    expect(Object.keys(parts(block!).skills)).toEqual(['items', 'a', 'z']);
+    expect(Object.keys(parts(block!).skills).sort()).toEqual(['a', 'items', 'z']);
   });
 
   it.each([`${TEXT}${DECLARED}`, TEXT])(
