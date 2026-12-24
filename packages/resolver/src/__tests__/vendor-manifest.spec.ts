@@ -114,6 +114,12 @@ describe('vendor manifest', () => {
     ).toMatch(/^_nested\/[0-9a-f]{16}$/);
   });
 
+  it('rejects a URL which cannot be parsed, without its user part', () => {
+    expect(() =>
+      getVendorRepositoryRelativePath('https://user:s3cret@example.com:99999/acme/base')
+    ).toThrow(/^Invalid Git repository URL: (?!.*s3cret)/);
+  });
+
   it('rejects repository URLs that can escape or collide at the host root', () => {
     expect(() => getVendorRepositoryRelativePath('https://github.com/acme/../outside.git')).toThrow(
       'Invalid Git repository URL'
