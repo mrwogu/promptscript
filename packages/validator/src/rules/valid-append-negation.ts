@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { ObjectContent } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 /** Properties that support append-strategy merging with potential negation. */
 const NEGATABLE_PROPERTIES = ['references', 'requires'];
@@ -18,11 +18,10 @@ export const validAppendNegation: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock || !skills) return;
 
-    const content = skillsBlock.content as ObjectContent;
-
-    for (const [skillName, skillValue] of Object.entries(content.properties)) {
+    for (const [skillName, skillValue] of Object.entries(skills)) {
       if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
         continue;
 

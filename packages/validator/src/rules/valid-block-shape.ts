@@ -10,6 +10,7 @@ import {
   isNodeOfType,
 } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
+import { blockEntries } from './skill-fields.js';
 
 function formatShapes(shapes: readonly BlockShape[]): string {
   return shapes.join(' or ');
@@ -62,9 +63,7 @@ function validateShortcutValues(
   normalizedNames: Map<string, ShortcutNameSource>,
   targetNames: Map<string, ShortcutNameSource>
 ): void {
-  if (block.content.type !== 'ObjectContent') return;
-
-  for (const [name, value] of Object.entries(block.content.properties)) {
+  for (const [name, value] of Object.entries(blockEntries(block) ?? {})) {
     const normalizedName = name.replace(/^\/+/, '');
     const existingName = normalizedNames.get(normalizedName);
     const hasNormalizedConflict =
@@ -119,7 +118,6 @@ function validateShortcutValues(
         location: isTextContent(value) ? value.loc : block.loc,
         suggestion: `Use an explicit content object: "${name}": { content: """...""" }.`,
       });
-      continue;
     }
 
     if (typeof value === 'string') continue;
@@ -186,7 +184,8 @@ export const validBlockShape: ValidationRule = {
           suggestion: `Replace it with: ${contract.example}`,
           severity: 'error',
         });
-        continue;
+        // The names of the commands are checked also when the block has a text
+        if (observedShape !== 'mixed') continue;
       }
 
       if (contract.legacyShapes.includes(observedShape)) {

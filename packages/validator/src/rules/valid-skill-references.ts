@@ -1,5 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import type { Value } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.md', '.json', '.yaml', '.yml', '.txt', '.csv']);
 
@@ -31,9 +32,10 @@ export const validSkillReferences: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock || !skills) return;
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
+    for (const [skillName, skillValue] of Object.entries(skills)) {
       if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
         continue;
 

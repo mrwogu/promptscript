@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
-import type { ObjectContent } from '@promptscript/core';
 import { SKILL_REPLACE_PROPERTY_NAMES } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 /** Replace-strategy properties that can be sealed. */
 const REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
@@ -19,11 +19,10 @@ export const validSealedProperty: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock || !skills) return;
 
-    const content = skillsBlock.content as ObjectContent;
-
-    for (const [skillName, skillValue] of Object.entries(content.properties)) {
+    for (const [skillName, skillValue] of Object.entries(skills)) {
       if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
         continue;
 

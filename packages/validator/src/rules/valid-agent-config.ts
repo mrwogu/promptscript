@@ -7,6 +7,7 @@ import {
   type Value,
   isParserNode,
 } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
@@ -171,9 +172,10 @@ export const validAgentConfig: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const agentsBlock = ctx.ast.blocks.find((b) => b.name === 'agents');
-    if (!agentsBlock || agentsBlock.content.type !== 'ObjectContent') return;
+    const agents = blockEntries(agentsBlock);
+    if (!agentsBlock || !agents) return;
 
-    for (const [agentName, agentValue] of Object.entries(agentsBlock.content.properties)) {
+    for (const [agentName, agentValue] of Object.entries(agents)) {
       if (typeof agentValue !== 'object' || agentValue === null || Array.isArray(agentValue))
         continue;
 

@@ -1,4 +1,4 @@
-import { isNodeOfType, isParserNode, type Value } from '@promptscript/core';
+import { isNodeOfType, isParserNode, type Block, type Value } from '@promptscript/core';
 
 /**
  * The fields of a definition below a skill, or of a map of definitions. A value with a text and
@@ -18,4 +18,15 @@ export function skillFields(value: unknown): Record<string, Value> | undefined {
 export function skillEntry(value: unknown): Record<string, Value> | undefined {
   if (isNodeOfType(value, 'TextContent')) return value as unknown as Record<string, Value>;
   return skillFields(value);
+}
+
+/**
+ * The entries of a block of named definitions. A block which also has a text has them in
+ * `properties`, like a block without one.
+ */
+export function blockEntries(block: Block | undefined): Record<string, Value> | undefined {
+  const content = block?.content;
+  return content?.type === 'ObjectContent' || content?.type === 'MixedContent'
+    ? content.properties
+    : undefined;
 }

@@ -28,10 +28,12 @@ export function makeAST(blocks: Block[]): Program {
 }
 
 /** Runs one rule over a program and returns what it reported. */
-export function ruleRunner(rule: ValidationRule): (ast: Program) => ValidationMessage[] {
+export function ruleRunner(
+  rule: ValidationRule,
+  config: ValidatorConfig = {}
+): (ast: Program) => ValidationMessage[] {
   return (ast) => {
     const messages: ValidationMessage[] = [];
-    const config: ValidatorConfig = {};
     const ctx: RuleContext = {
       ast,
       config,

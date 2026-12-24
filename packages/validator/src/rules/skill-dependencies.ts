@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillEntry } from './skill-fields.js';
+import { blockEntries, skillEntry } from './skill-fields.js';
 
 /**
  * PS016: Skill dependency validation
@@ -16,10 +16,7 @@ export const skillDependencies: ValidationRule = {
   defaultSeverity: 'error',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    const skills =
-      skillsBlock?.content.type === 'ObjectContent' || skillsBlock?.content.type === 'MixedContent'
-        ? skillsBlock.content.properties
-        : undefined;
+    const skills = blockEntries(skillsBlock);
     if (!skillsBlock || !skills) {
       return;
     }

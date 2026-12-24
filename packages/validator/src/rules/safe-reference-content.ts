@@ -1,6 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
 import type { Value } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 /** PRS block directives that should NOT appear in reference files */
 const PRS_DIRECTIVES = [
@@ -26,9 +27,10 @@ export const safeReferenceContent: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock || !skills) return;
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
+    for (const [skillName, skillValue] of Object.entries(skills)) {
       if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
         continue;
 
