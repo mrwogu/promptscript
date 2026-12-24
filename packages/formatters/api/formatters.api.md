@@ -182,19 +182,10 @@ export abstract class BaseFormatter implements Formatter {
     protected documentationItems(documentation: Record<string, Value>, defaults: readonly [string, string, string]): string[];
     protected escapeMarkdown(text: string): string;
     protected extractContextTechStackItems(props: Record<string, Value>): string[];
-    protected extractExamples(ast: Program): Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    // Warning: (ae-forgotten-export) The symbol "SkillExample" needs to be exported by the entry point index.d.ts
+    protected extractExamples(ast: Program): SkillExample[];
     protected extractSectionWithCodeBlock(text: string, header: string): string | null;
-    protected extractSkillExamples(skillProps: Record<string, Value>): Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    protected extractSkillExamples(skillProps: Record<string, Value>): SkillExample[];
     // Warning: (ae-forgotten-export) The symbol "SkillFileConfig" needs to be exported by the entry point index.d.ts
     protected extractSkills(ast: Program, options?: FormatOptions): SkillFileConfig[];
     protected extractText(content: BlockContent): string;
@@ -276,6 +267,7 @@ export abstract class BaseFormatter implements Formatter {
     transformInjectedSkillContent(content: string): string;
     protected truncate(str: string, max: number): string;
     protected valueToString(value: Value): string;
+    protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string;
     protected yamlDoubleQuoted(value: string): string;
     protected yamlQuoted(value: string): string;
     protected yamlSingleQuoted(value: string): string;
@@ -1595,12 +1587,7 @@ export interface MarkdownSkillConfig {
     argumentHint?: string;
     content: string;
     description: string;
-    examples?: Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    examples?: SkillExample[];
     license?: string;
     name: string;
     outputDir?: string;
@@ -2003,16 +1990,23 @@ export interface SimpleFormatterVersions {
 }
 
 // @public
+interface SkillExample {
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    input: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    output: string;
+}
+
+// @public
 interface SkillFileConfig {
     argumentHint?: string;
     content: string;
     description: string;
-    examples?: Array<{
-        name: string;
-        input: string;
-        output: string;
-        description?: string;
-    }>;
+    examples?: SkillExample[];
     license?: string;
     name: string;
     outputDir?: string;
