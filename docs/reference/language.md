@@ -1419,9 +1419,9 @@ Structured few-shot examples for AI assistants (requires syntax `1.2.0`):
 | `output`      | Yes      | The expected output the AI should produce |
 | `description` | No       | Human-readable label for the example      |
 
-`input` and `output` are text: a string or a text block in triple quotes. The warning PS023
-reports an object, a list, `null` or an empty text, an entry that is not an object, and
-`examples` of a skill that is not an object.
+`input` and `output` are text: a string or a text block in triple quotes. A number, `true` or
+`false` is printed as text too. The warning PS023 reports an object, a list, `null` or an empty text, an
+entry that is not an object, and `examples` of a skill that is not an object.
 
 Examples can also be defined inline within a `@skills` entry via the `examples` property, scoping them to that specific skill.
 
@@ -1922,6 +1922,12 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+### Internal Keys
+
+Keys with `__` in front on a skill, such as `__outputDir`, belong to the resolver. It ignores such a
+key in a file. You get a warning with the key and its line when you compile. This applies to `@skills`, `@extend`
+and `@override`. Keys below a property, such as `metadata: { __x: "1" }`, stay as written.
 
 ### Overlay Consistency Warnings
 

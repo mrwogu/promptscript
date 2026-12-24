@@ -1,25 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
-import { Compiler } from '../compiler.js';
-import { createTempProject, removeTempProjects } from './temp-project.js';
+import { compileBlock, removeTempProjects } from './temp-project.js';
 
 afterEach(removeTempProjects);
-
-/** Compile one block of text through the parser, for one target. */
-async function compile(block: string, body: string, name: string): Promise<string[]> {
-  const indented = body.replace(/^(?=.)/gm, '  ');
-  const directory = createTempProject({
-    'project.prs': `@meta { id: "p" syntax: "1.6.0" }\n\n@identity {\n  """\n  Dev.\n  """\n}\n\n@${block} {\n  """\n${indented}\n  """\n}\n`,
-  });
-  const compiler = new Compiler({
-    resolver: { registryPath: directory, projectRoot: directory, cache: false },
-    formatters: [{ name, config: { version: 'full' } }],
-  });
-  const result = await compiler.compile(join(directory, 'project.prs'));
-  expect(result.errors).toEqual([]);
-  return [...result.outputs.values()].map((output) => output.content);
-}
 
 const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 const BLOCKS = ['context', 'knowledge', 'standards'];
@@ -37,7 +20,7 @@ describe.each(DEEPER_MARKERS)('%s', (_name, fence) => {
 
   it.each(TARGETS)('%s closes the outer fence', async (name) => {
     for (const block of BLOCKS) {
-      for (const output of await compile(block, body, name)) {
+      for (const output of await compileBlock(block, body, name)) {
         if (!output.includes('End.')) continue;
         // The heading behind the fence is a heading, so it is shifted with the others
         expect(output, block).toMatch(/^ *###? Next$/m);
@@ -52,7 +35,7 @@ describe('two fences without a closer at different levels', () => {
 
   it.each(TARGETS)('%s keeps both indented', async (name) => {
     for (const block of BLOCKS) {
-      for (const output of await compile(block, body, name)) {
+      for (const output of await compileBlock(block, body, name)) {
         if (!output.includes('to close.')) continue;
         expect(output.match(/^ {4,}```$/gm), block).toHaveLength(2);
         expect(output, block).toMatch(/^ *###? Next$/m);
@@ -67,7 +50,7 @@ describe.each([
   ['standards', '## A'],
 ])('a fence without a closer below the first heading of @%s', (block, heading) => {
   it.each(TARGETS)('%s keeps it indented', async (name) => {
-    for (const output of await compile(block, `${heading}\n\n    \`\`\`\n\nEnd.`, name)) {
+    for (const output of await compileBlock(block, `${heading}\n\n    \`\`\`\n\nEnd.`, name)) {
       if (output.includes('End.')) expect(output).toMatch(/^ {4,}```$/m);
     }
   });
@@ -81,7 +64,7 @@ describe.each([
   const body = `${heading}\n\n    pnpm test\n    pnpm lint\n\n\`\`\`sh\nls\n\`\`\``;
 
   it.each(TARGETS)('%s keeps both lines indented', async (name) => {
-    for (const output of await compile(block, body, name)) {
+    for (const output of await compileBlock(block, body, name)) {
       if (!output.includes('pnpm test')) continue;
       expect(output).toMatch(/^( {4,})pnpm test\n\1pnpm lint$/m);
     }
@@ -94,7 +77,7 @@ describe.each(['## Development Commands for CI', '## Post-Work Verification of r
     const body = `## Notes\n\nKeep.\n\n${heading}\n\n\`\`\`sh\nls\n\`\`\``;
 
     it.each(CLEANING_TARGETS)('%s keeps it whole', async (name) => {
-      for (const output of await compile('knowledge', body, name)) {
+      for (const output of await compileBlock('knowledge', body, name)) {
         if (!output.includes('Keep.')) continue;
         expect(output).toContain(heading.slice(3));
         expect(output).not.toMatch(/^ *(for CI|of releases)$/m);

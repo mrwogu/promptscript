@@ -20,6 +20,7 @@ import {
   skillListItems,
   warnAboutLostExamples,
   warnAboutLostExamplesAtPath,
+  withoutInternalSkillKeys,
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
@@ -177,11 +178,14 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
     return blocks;
   }
 
+  const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, logger) : ext;
+  if (!extension) return blocks;
+
   if (skillContext) {
-    assertSkillPathCanExtend(target.content, deepPath, ext);
+    assertSkillPathCanExtend(target.content, deepPath, extension);
   }
 
-  const merged = mergeExtension(target, deepPath, ext, replacementKeys, skillContext, logger);
+  const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
 
   return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
 }
@@ -567,9 +571,6 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 }
 
 /**
- * Extract a Value from BlockContent.
- */
-/**
  * The fields of an object as a plain value. Dash entries are apart from `items`
  * when a field has that name. A plain value has no place for them, so both are
  * its list, the entries first.
@@ -579,6 +580,9 @@ function plainProperties({ listItems, properties }: ObjectContent): Record<strin
   return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
 }
 
+/**
+ * Extract a Value from BlockContent.
+ */
 function extractValue(content: BlockContent): Value {
   switch (content.type) {
     case 'TextContent':

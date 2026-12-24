@@ -732,4 +732,15 @@ describe('block override', () => {
       },
     });
   });
+
+  it('leaves the internal keys of a skill as they are', () => {
+    const skills = block('skills', { s: { description: 'd', __baseSource: 'base.prs' } });
+    const ast = program([skills]);
+
+    expect(applyOverride(ast, valueOverride('skills.s.__baseSource', 'x'))).toBe(ast);
+    const { content } = applyOverride(ast, valueOverride('skills.s', { __a: '1', b: '2' }))
+      .blocks[0]!;
+    expect(content).toMatchObject({ properties: { s: { b: '2' } } });
+    expect(content).not.toHaveProperty('properties.s.__a');
+  });
 });
