@@ -32,6 +32,13 @@ function contentFor(shape: BlockShape): BlockContent {
   }
 }
 
+/** An agent is an object, a text entry is not written. */
+const AGENTS_CONTENT: BlockContent = {
+  type: 'ObjectContent',
+  properties: { reviewer: { content: 'Review.' } },
+  loc: LOC,
+};
+
 function block(name: string, content: BlockContent): Block {
   return { type: 'Block', name, content, loc: LOC };
 }
@@ -76,7 +83,7 @@ describe('PS038: valid-block-shape', () => {
 
   it('accepts the canonical shape for every built-in block', () => {
     const blocks = Object.entries(BLOCK_SHAPE_CONTRACTS).map(([name, contract]) =>
-      block(name, contentFor(contract.canonicalShape))
+      block(name, name === 'agents' ? AGENTS_CONTENT : contentFor(contract.canonicalShape))
     );
 
     expect(run(blocks)).toEqual([]);
@@ -392,5 +399,32 @@ describe('PS038: valid-block-shape', () => {
         }),
       ])
     ).toEqual([]);
+  });
+});
+
+describe('PS038: an agent which is not an object', () => {
+  const entries = (name: string, value: Value): Block =>
+    block(name, { type: 'ObjectContent', properties: { reviewer: value }, loc: LOC });
+
+  it.each<[Value, string]>([
+    ['Reviews.', 'string'],
+    [{ type: 'TextContent', value: 'Reviews.', loc: LOC }, 'multiline scalar'],
+    [['a'], 'array'],
+    [3, 'number'],
+    [null, 'null'],
+  ])('reports %j', (value, shape) => {
+    expect(run([entries('agents', value)])).toEqual([
+      expect.objectContaining({
+        message: `@agents entry "reviewer" has unsupported ${shape} content.`,
+        severity: 'error',
+      }),
+    ]);
+  });
+
+  it.each([
+    ['agents', { content: 'x' }],
+    ['shortcuts', 'x'],
+  ])('accepts an entry of @%s', (name, value) => {
+    expect(run([entries(name, value)])).toEqual([]);
   });
 });

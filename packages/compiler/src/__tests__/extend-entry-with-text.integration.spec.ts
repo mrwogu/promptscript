@@ -32,4 +32,23 @@ describe('a text and fields which @extend adds to one definition', () => {
       `@${block} entry "${name}" uses unsupported mixed content; expected object.`,
     ]);
   });
+
+  it('fails when @extend replaces an agent with a text', async () => {
+    const root = createTempProject({
+      '.promptscript/project.prs': `${PROJECT}@extend agents.reviewer {
+  """
+  NOTE
+  """
+}
+`,
+    });
+
+    const result = await createProjectCompiler(root, [{ name: 'claude' }]).compile(
+      join(root, '.promptscript/project.prs')
+    );
+
+    expect(result.errors.map((error) => error.message)).toEqual([
+      expect.stringContaining('@agents entry "reviewer" has unsupported'),
+    ]);
+  });
 });

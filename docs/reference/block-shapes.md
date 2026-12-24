@@ -291,6 +291,10 @@ PS038 reports:
   unsupported value, `description`, or `content` type.
 - An error when an entry of `@agents` or `@shortcuts` has a free text next to its
   fields, which an `@extend` with both adds. Put the text in `content`.
+- An error when an entry of `@agents` is not an object, such as a text.
+
+An `@extend` which replaces a shortcut that has fields with a text is not a PS038
+finding. The resolver warns about it.
 
 Each message includes the observed shape, expected shape, and a minimal
 replacement. The rule ignores custom block names:
