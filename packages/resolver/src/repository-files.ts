@@ -32,16 +32,23 @@ function isWithin(folder: string, path: string): boolean {
 
 /**
  * Whether a path may be read. Paths of the registry folder follow
- * `isRegistryRead`. Files of the project and other paths are not checked here.
+ * `isRegistryRead`, also when they are in the project too. Only a project
+ * which lies inside the registry folder keeps its own files out of these rules.
  */
-export function mayReadPath(path: string, registry: string, projectRoot: string): boolean {
-  if (!isWithin(registry, path) || isWithin(projectRoot, path)) return true;
-  return isRegistryRead(path, registry);
+export function mayReadPath(path: string, registry: string, projectRoot?: string): boolean {
+  if (!isWithin(registry, path)) return true;
+  if (projectRoot && isWithin(registry, projectRoot) && isWithin(projectRoot, path)) return true;
+  return isRegistryRead(path, registry, projectRoot);
 }
 
-/** The Git checkout which holds a folder, if there is one. */
-function checkoutOf(folder: string): string | undefined {
+/**
+ * The Git checkout which holds a folder, if there is one. For a folder inside
+ * the project, the repository of the project itself does not count.
+ */
+function checkoutOf(folder: string, projectRoot: string | undefined): string | undefined {
+  const inProject = projectRoot !== undefined && isWithin(projectRoot, folder);
   for (let current = resolve(folder); ; current = dirname(current)) {
+    if (inProject && current === resolve(projectRoot)) return undefined;
     if ([...GIT_FOLDERS].some((name) => existsSync(join(current, name)))) return current;
     if (current === dirname(current)) return undefined;
   }
@@ -52,12 +59,12 @@ function checkoutOf(folder: string): string | undefined {
  * may, so the reader reports it as missing. A link without a target may not.
  * Links which leave a folder that is no Git checkout stay allowed.
  */
-export function isRegistryRead(path: string, registry: string): boolean {
+export function isRegistryRead(path: string, registry: string, projectRoot?: string): boolean {
   if (hasGitSegment(relative(registry, path))) return false;
   if (!lstatSync(path, { throwIfNoEntry: false }) && !existsSync(path)) return true;
   try {
     const target = realpathSync(path);
-    const checkout = checkoutOf(registry);
+    const checkout = checkoutOf(registry, projectRoot);
     if (checkout === undefined) {
       return !hasGitSegment(relative(realpathSync(registry), target));
     }

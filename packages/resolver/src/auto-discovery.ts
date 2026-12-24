@@ -15,9 +15,13 @@ import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
+import { hasGitSegment } from './repository-files.js';
 
 /** Context file names to look for when synthesizing a @context block. */
 const CONTEXT_FILES = ['CLAUDE.md', '.clinerules', '.cursorrules'] as const;
+
+/** Tells whether a file may be read. */
+type MayRead = (path: string) => boolean | Promise<boolean>;
 
 /**
  * Check if a file exists and is accessible.
@@ -64,8 +68,14 @@ function addParsedSkillMetadata(
  */
 async function buildDiscoveredSkill(
   skillMdPath: string,
-  logger: Logger | undefined
+  logger: Logger | undefined,
+  mayRead: MayRead
 ): Promise<{ name?: string; props: Record<string, Value> }> {
+  if (!(await mayRead(skillMdPath))) {
+    throw new ResolveError(
+      `Path traversal detected: ${skillMdPath} is not a file of the registry.`
+    );
+  }
   const raw = await readFile(skillMdPath, 'utf-8');
   const parsed = parseSkillMd(raw, skillMdPath);
 
@@ -95,7 +105,11 @@ async function buildDiscoveredSkill(
  * Discover SKILL.md files in subdirectories of the given path.
  * Returns an ObjectContent mapping skill-name -> skill properties.
  */
-async function discoverSkills(dir: string, logger?: Logger): Promise<Record<string, Value> | null> {
+async function discoverSkills(
+  dir: string,
+  logger: Logger | undefined,
+  mayRead: MayRead
+): Promise<Record<string, Value> | null> {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -106,7 +120,7 @@ async function discoverSkills(dir: string, logger?: Logger): Promise<Record<stri
   const properties: Record<string, Value> = {};
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || hasGitSegment(entry.name)) continue;
 
     let skillMdPath = resolve(dir, entry.name, 'SKILL.md');
     if (!(await fileExists(skillMdPath))) {
@@ -119,7 +133,7 @@ async function discoverSkills(dir: string, logger?: Logger): Promise<Record<stri
     }
 
     try {
-      properties[entry.name] = (await buildDiscoveredSkill(skillMdPath, logger)).props;
+      properties[entry.name] = (await buildDiscoveredSkill(skillMdPath, logger, mayRead)).props;
     } catch (error: unknown) {
       if (error instanceof ResolveError) {
         throw error;
@@ -138,13 +152,14 @@ async function discoverSkills(dir: string, logger?: Logger): Promise<Record<stri
  */
 async function discoverRootSkill(
   dir: string,
-  logger?: Logger
+  logger: Logger | undefined,
+  mayRead: MayRead
 ): Promise<Record<string, Value> | null> {
   const skillMdPath = resolve(dir, 'SKILL.md');
   if (!(await fileExists(skillMdPath))) return null;
 
   try {
-    const skill = await buildDiscoveredSkill(skillMdPath, logger);
+    const skill = await buildDiscoveredSkill(skillMdPath, logger, mayRead);
     return { [skill.name || basename(dir)]: skill.props };
   } catch (error: unknown) {
     if (error instanceof ResolveError) {
@@ -274,10 +289,10 @@ async function discoverInWrappers(
  * Discover context files (CLAUDE.md, .clinerules, .cursorrules) in the given directory.
  * Returns a TextContent combining the first found context file, or null if none exist.
  */
-async function discoverContext(dir: string): Promise<TextContent | null> {
+async function discoverContext(dir: string, mayRead: MayRead): Promise<TextContent | null> {
   for (const fileName of CONTEXT_FILES) {
     const fullPath = resolve(dir, fileName);
-    if (!(await fileExists(fullPath))) continue;
+    if (!(await fileExists(fullPath)) || !(await mayRead(fullPath))) continue;
 
     try {
       const content = await readFile(fullPath, 'utf-8');
@@ -324,17 +339,21 @@ async function safeIsDirectory(dir: string): Promise<boolean> {
 /**
  * @internal
  */
-export async function discoverNativeContent(dir: string, logger?: Logger): Promise<Program | null> {
+export async function discoverNativeContent(
+  dir: string,
+  logger?: Logger,
+  mayRead: MayRead = () => true
+): Promise<Program | null> {
   // Check the directory exists
   if (!(await safeIsDirectory(dir))) return null;
 
   const blocks: Block[] = [];
 
   // Check if directory itself is a skill (root-level SKILL.md)
-  const rootSkill = await discoverRootSkill(dir, logger);
+  const rootSkill = await discoverRootSkill(dir, logger, mayRead);
 
   // Discover skills in subdirectories
-  const subSkills = await discoverSkills(dir, logger);
+  const subSkills = await discoverSkills(dir, logger, mayRead);
 
   // Also walk known wrapper directories (`skills/`) so registry imports against
   // a repository root pick up the standard `skills/<name>/SKILL.md` layout.
@@ -342,7 +361,7 @@ export async function discoverNativeContent(dir: string, logger?: Logger): Promi
     SKILL_WRAPPER_DIRS.map(async (name) => {
       const candidate = resolve(dir, name);
       if (!(await safeIsDirectory(candidate))) return null;
-      return discoverSkills(candidate, logger);
+      return discoverSkills(candidate, logger, mayRead);
     })
   );
 
@@ -388,7 +407,7 @@ export async function discoverNativeContent(dir: string, logger?: Logger): Promi
   }
 
   // Discover context
-  const contextContent = await discoverContext(dir);
+  const contextContent = await discoverContext(dir, mayRead);
   if (contextContent) {
     blocks.push(makeBlock('context', contextContent, contextContent.loc.file));
   }

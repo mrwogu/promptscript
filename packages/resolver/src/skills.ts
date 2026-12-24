@@ -1976,6 +1976,8 @@ export interface NativeSkillOptions {
    * is the `.promptscript` directory.
    */
   projectRoot?: string;
+  /** Project root for the rules of the registry folder. */
+  registryProjectRoot?: string;
   /** Logger for reporting skipped files and resolution decisions. */
   logger?: Logger;
   /**
@@ -2782,8 +2784,11 @@ export async function resolveNativeSkills(
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
-    const projectRoot = options?.projectRoot ?? process.cwd();
-    if (found && skillMdPath && !mayReadPath(skillMdPath, registryPath, projectRoot)) {
+    if (
+      found &&
+      skillMdPath &&
+      !mayReadPath(skillMdPath, registryPath, options?.registryProjectRoot)
+    ) {
       throw new ResolveError(
         `Path traversal detected: skill '${skillName}' links outside the repository.`
       );

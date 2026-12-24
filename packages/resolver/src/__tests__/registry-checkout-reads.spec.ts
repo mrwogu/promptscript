@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { discoverNativeContent } from '../auto-discovery.js';
 import { RegistryCache } from '../registry-cache.js';
 import { isRealPathInside } from '../reference-hasher.js';
 import { Resolver, type ResolverOptions } from '../resolver.js';
@@ -202,6 +203,124 @@ describe('a registry checkout: reads only files of the registry', () => {
     expect(allowed.output).toContain('"1"');
     expect(refused.errors).toContain('not a file of the registry');
     expect(refused.output).not.toContain(KEPT);
+  });
+
+  it.each(['.promptscript-git', '.GIT', 'sub/.promptscript-git'])(
+    'should not scan the folder %s',
+    async (folder) => {
+      link(`dir/${folder}/x/SKILL.md`, join(root, 'elsewhere.md'));
+
+      const scanned = await resolve('@use @acme/dir');
+
+      expect(scanned.errors).toBe('');
+      expect(scanned.output).toContain('BODY-own');
+      expect(scanned.output).not.toContain(KEPT);
+    }
+  );
+
+  it('should not discover skills in a folder of Git data', async () => {
+    link('dir/.GIT/SKILL.md', join(root, 'elsewhere.md'));
+
+    const discovered = await discoverNativeContent(join(checkout, 'dir'));
+
+    expect(JSON.stringify(discovered)).not.toContain(KEPT);
+  });
+
+  it.each(['SKILL.md', 'x/SKILL.md', 'CLAUDE.md'])(
+    'should check the file %s before it discovers it',
+    async (name) => {
+      const text = name === 'CLAUDE.md' ? KEPT : skill('x') + KEPT;
+      write(checkout, { [`found/${name}`]: text });
+      const read = discoverNativeContent(join(checkout, 'found'), undefined, () =>
+        Promise.resolve(false)
+      );
+
+      const outcome = await read.then(
+        (ast) => JSON.stringify(ast),
+        (error: unknown) => String(error)
+      );
+
+      expect(outcome).not.toContain(KEPT);
+    }
+  );
+
+  it.each(['SKILL.md', 'x/SKILL.md', 'x/x.md'])(
+    'should check the file %s before the scan reads it',
+    async (name) => {
+      write(checkout, { [`found/${name}`]: skill('x') + KEPT });
+      const resolver = new Resolver({ registryPath: join(root, 'none'), localPath: project });
+      const scan = (
+        resolver as unknown as {
+          scanDirectoryForSkills(
+            dir: string,
+            errors: unknown[],
+            mayRead: (path: string) => boolean
+          ): Promise<unknown>;
+        }
+      ).scanDirectoryForSkills(join(checkout, 'found'), [], () => false);
+
+      await expect(scan).rejects.toThrow('not a file of the registry');
+    }
+  );
+
+  describe('of a registry folder inside the project', () => {
+    const local = (): Partial<ResolverOptions> => ({
+      registryPath: join(project, 'registry'),
+      registries: undefined,
+      projectRoot: project,
+    });
+
+    it('should read its files, also through links, in a project under Git', async () => {
+      write(project, {
+        '.git/notes.md': skill('notes') + KEPT,
+        'registry/@company/a.prs': `${META}\n@context { a: "1" }`,
+      });
+      write(root, { 'shared/b.prs': `${META}\n@context { b: "2" }` });
+      symlinkSync(join(root, 'shared/b.prs'), join(project, 'registry/@company/b.prs'));
+      symlinkSync(join(project, '.git/notes.md'), join(project, 'registry/@company/c.md'));
+
+      const own = await resolve('@use @company/a', local());
+      const linked = await resolve('@use @company/b', local());
+      const refused = await resolve('@use @company/c.md', local());
+
+      expect(own.errors + linked.errors).toBe('');
+      expect(own.output).toContain('"1"');
+      expect(linked.output).toContain('"2"');
+      expect(refused.errors).toContain('not a file of the registry');
+      expect(refused.output).not.toContain(KEPT);
+    });
+
+    it('should keep the rules of a checkout which is inside the project', async () => {
+      const registry = join(project, 'cache/registry');
+      write(registry, { '.git/notes.md': KEPT, '@company/keep.txt': 'k' });
+      symlinkSync(join(root, 'elsewhere.md'), join(registry, '@company/a.md'));
+
+      const { errors, output } = await resolve('@use @company/a.md', {
+        ...local(),
+        registryPath: registry,
+      });
+
+      expect(errors).toContain('not a file of the registry');
+      expect(output).not.toContain(KEPT);
+    });
+  });
+
+  it('should apply the registry rules to a file which is also in the project', async () => {
+    link('@company/a.md', join(root, 'elsewhere.md'));
+    link('@skills/own/SKILL.md', join(root, 'elsewhere.md'));
+    // The registry folder is inside the project, and is a checkout.
+    const options = {
+      registryPath: checkout,
+      registries: undefined,
+      projectRoot: root,
+    };
+
+    const file = await resolve('@use @company/a.md', options);
+    const declared = await resolve('@skills { own: { description: "d" } }', options);
+
+    expect(file.errors).toContain('not a file of the registry');
+    expect(declared.errors).toContain('outside the repository');
+    expect(file.output + declared.output).not.toContain(KEPT);
   });
 
   it('should tell which paths are files of the repository', async () => {

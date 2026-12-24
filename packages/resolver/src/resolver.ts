@@ -456,11 +456,11 @@ function hasStatements(ast: Program): boolean {
   );
 }
 
+/** Tells whether a file or folder may be read. */
+type MayRead = (path: string) => boolean | Promise<boolean>;
+
 /** A symlink below the folder which may not be read, if there is one. */
-async function findRefusedLink(
-  folder: string,
-  mayRead: (path: string) => boolean | Promise<boolean>
-): Promise<string | undefined> {
+async function findRefusedLink(folder: string, mayRead: MayRead): Promise<string | undefined> {
   const entries = await readdir(folder, { withFileTypes: true });
   for (const entry of entries) {
     const path = join(folder, entry.name);
@@ -790,7 +790,7 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      { ...skillDiscoveryOptions, registryProjectRoot: this.loader.getProjectRoot() }
     );
 
     // Auto-discover command files from local and universal directories
@@ -2260,9 +2260,8 @@ export class Resolver {
           );
         } else {
           // The scan and the discovery read the files of the folder, links included.
-          const link = await findRefusedLink(discoverDir, (path) =>
-            isRealPathInside(path, cachePath)
-          );
+          const mayRead = (path: string): Promise<boolean> => isRealPathInside(path, cachePath);
+          const link = await findRefusedLink(discoverDir, mayRead);
           if (link) {
             const name = relative(cachePath, link).split(sep).join('/');
             errors.push(
@@ -2297,7 +2296,7 @@ export class Resolver {
             resolvedAST = dirResult.ast;
             errors.push(...scanErrors);
           } else {
-            resolvedAST = await discoverNativeContent(discoverDir, this.logger);
+            resolvedAST = await discoverNativeContent(discoverDir, this.logger, mayRead);
 
             if (!resolvedAST) {
               const where = isRoot ? '<repository root>' : `'${subPath}'`;
@@ -2381,7 +2380,8 @@ export class Resolver {
     dirPath: string,
     sources: string[],
     dependencies: Set<string>,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    bound?: MayRead
   ): Promise<{ ast: Program | null } | null> {
     dependencies.add(dirPath);
     let stat;
@@ -2396,8 +2396,8 @@ export class Resolver {
     }
 
     this.logger.verbose(`Directory import detected: ${dirPath}`);
-    const mayRead = (path: string): boolean => this.loader.mayRead(path);
-    const refused = mayRead(dirPath) ? await findRefusedLink(dirPath, mayRead) : dirPath;
+    const mayRead: MayRead = bound ?? ((path) => this.loader.mayRead(path));
+    const refused = (await mayRead(dirPath)) ? await findRefusedLink(dirPath, mayRead) : dirPath;
     if (refused) {
       errors.push(
         new ResolveError(
@@ -2406,7 +2406,7 @@ export class Resolver {
       );
       return { ast: null };
     }
-    const properties = await this.scanDirectoryForSkills(dirPath, errors);
+    const properties = await this.scanDirectoryForSkills(dirPath, errors, mayRead);
 
     if (Object.keys(properties).length === 0) {
       errors.push(new ResolveError(`No skills found in directory: ${dirPath}`));
@@ -2448,10 +2448,11 @@ export class Resolver {
    */
   private async scanDirectoryForSkills(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    mayRead: MayRead
   ): Promise<Record<string, Value>> {
     const properties: Record<string, Value> = {};
-    const rootSkill = await this.readRootSkill(dir, errors);
+    const rootSkill = await this.readRootSkill(dir, errors, mayRead);
     if (rootSkill) {
       properties[rootSkill[0]] = rootSkill[1];
     }
@@ -2469,7 +2470,7 @@ export class Resolver {
       }
 
       for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
+        if (!entry.isDirectory() || hasGitSegment(entry.name)) continue;
         if (entry.isSymbolicLink()) continue;
 
         const subDir = join(currentDir, entry.name);
@@ -2488,7 +2489,7 @@ export class Resolver {
         let foundSkill = false;
 
         try {
-          const skillContent = await readFile(skillMdPath, 'utf-8');
+          const skillContent = await this.readSkillFile(skillMdPath, mayRead);
           const skillErrors: ResolveError[] = [];
           const [skillName, skillProps] = await this.buildSkillFromMd(
             skillMdPath,
@@ -2511,7 +2512,7 @@ export class Resolver {
           // SKILL.md not found, try dirname.md fallback
           const dirnameMdPath = join(subDir, `${entry.name}.md`);
           try {
-            const fallbackContent = await readFile(dirnameMdPath, 'utf-8');
+            const fallbackContent = await this.readSkillFile(dirnameMdPath, mayRead);
             const skillErrors: ResolveError[] = [];
             const [skillName, skillProps] = await this.buildSkillFromMd(
               dirnameMdPath,
@@ -2559,20 +2560,32 @@ export class Resolver {
    */
   private async readRootSkill(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    mayRead: MayRead
   ): Promise<[string, Record<string, Value>] | null> {
     const skillMdPath = join(dir, 'SKILL.md');
 
     let source: string;
     try {
-      source = await readFile(skillMdPath, 'utf-8');
-    } catch {
+      source = await this.readSkillFile(skillMdPath, mayRead);
+    } catch (error: unknown) {
+      if (error instanceof ResolveError) {
+        throw error;
+      }
       return null;
     }
 
     const skill = await this.buildSkillFromMd(skillMdPath, source, basename(dir), errors);
     this.logger.debug(`Found skill "${skill[0]}" via SKILL.md in ${dir}`);
     return skill;
+  }
+
+  /** Read a skill file of a directory scan, after a check of where it leads. */
+  private async readSkillFile(path: string, mayRead: MayRead): Promise<string> {
+    if (existsSync(path) && !(await mayRead(path))) {
+      throw new ResolveError(`Path traversal detected: ${path} is not a file of the registry.`);
+    }
+    return readFile(path, 'utf-8');
   }
 
   /**
