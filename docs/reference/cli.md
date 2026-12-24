@@ -575,7 +575,7 @@ prs validate [options] [files...]
 
 | Option              | Description                                |
 | ------------------- | ------------------------------------------ |
-| `--strict`          | Treat warnings as errors                   |
+| `--strict`          | Treat warnings as errors (see below)       |
 | `--format <format>` | Output format (text, json)                 |
 | `--fix`             | Auto-fix syntax version issues             |
 | `--skip-policies`   | Skip policy evaluation                     |
@@ -597,6 +597,10 @@ prs validate .promptscript/project.prs
 prs validate --format json
 ```
 
+`prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
+exist. They are the same as in `prs compile`, and each one is shown once, after the warnings of the
+rules. They have no rule, and `--strict` does not fail because of them.
+
 **Exit Codes:**
 
 | Code | Meaning                                              |
@@ -607,6 +611,8 @@ prs validate --format json
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](json-output.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
+Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file or a
 registry clone failure. A parse error carries the resolve code `PS2000`, and the parser code, such

@@ -5019,6 +5019,7 @@ export function validateModelCatalog(profiles?: readonly ModelProfile[]): string
 export interface ValidateReportV1 {
     $schema: 'https://getpromptscript.dev/schema/validate-report/v1.json';
     errors: ValidateErrorV1[];
+    resolverWarnings?: string[];
     success: boolean;
     summary: ValidateSummaryV1;
     version: 1;

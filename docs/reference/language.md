@@ -1916,7 +1916,7 @@ property is a compilation error. Append-strategy properties are not affected.
 
 ### Overlay Consistency Warnings
 
-The resolver emits warnings during compile when an `@extend` overlay drifts from its base.
+The resolver emits warnings when an `@extend` overlay drifts from its base.
 These warnings are always shown (not gated by `--verbose` or `--strict`):
 
 | Warning            | Trigger                                                                     |
@@ -1925,8 +1925,8 @@ These warnings are always shown (not gated by `--verbose` or `--strict`):
 | Stale skill target | `@extend` inside `@skills` would create a new skill not defined by the base |
 | Negation orphan    | `!entry` in `references`/`requires` doesn't match any base element          |
 
-These come from the resolver, not the validator (`PS0XX` rules). They appear during
-`prs compile`, not `prs validate`. See the [Skill Overlays Guide](../guides/skill-overlays.md)
+These come from the resolver, not the validator (`PS0XX` rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them. See the [Skill Overlays Guide](../guides/skill-overlays.md)
 for examples and remediation.
 
 ## Values
