@@ -115,14 +115,15 @@ Every PromptScript file must have a `@meta` block defining metadata:
 }
 ```
 
-| Field    | Required | Description                          |
-| -------- | -------- | ------------------------------------ |
-| `id`     | Yes      | Unique identifier (string)           |
-| `syntax` | Yes      | PromptScript syntax version (semver) |
-| `org`    | No       | Organization name                    |
-| `team`   | No       | Team name                            |
-| `tags`   | No       | Array of tags                        |
-| `params` | No       | Parameter definitions for templates  |
+| Field         | Required | Description                              |
+| ------------- | -------- | ---------------------------------------- |
+| `id`          | Yes      | Unique identifier (string)               |
+| `syntax`      | Yes      | PromptScript syntax version (semver)     |
+| `org`         | No       | Organization name                        |
+| `team`        | No       | Team name                                |
+| `tags`        | No       | Array of tags                            |
+| `description` | No       | Description, used by `agentsFrontmatter` |
+| `params`      | No       | Parameter definitions for templates      |
 
 ### Parameter Definitions
 
