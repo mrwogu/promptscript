@@ -209,6 +209,7 @@ vi.mock('../../utils/managed-output-cleanup.js', async (importOriginal) => {
 });
 
 import { compileCommand } from '../compile.js';
+import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 
 function createTestOutputPlan(path: string): OutputPlan {
   const file = {
@@ -359,6 +360,20 @@ describe('compile command - createCliLogger warn path', () => {
       expect.objectContaining({
         lockfile: { version: 1, dependencies: {} },
       })
+    );
+  });
+
+  it('resolves in the cached checkout of a git registry', async () => {
+    vi.mocked(resolveRegistryPath).mockResolvedValueOnce({
+      path: '/cache/registry',
+      isRemote: true,
+      source: 'git',
+    });
+
+    await compileCommand({}, mockServices);
+
+    expect(capturedCompilerOptions?.['resolver']).toEqual(
+      expect.objectContaining({ registryPath: '/cache/registry' })
     );
   });
 
