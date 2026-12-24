@@ -281,6 +281,28 @@ function serializeYamlScalar(value: string): string {
     : yamlDoubleQuotedScalar(value);
 }
 
+function pushYamlCommand(lines: string[], indent: string, command: string[] | undefined): void {
+  const [executable, ...args] = command ?? [];
+  if (executable === undefined) return;
+  lines.push(`${indent}type: local`, `${indent}command: ${serializeYamlScalar(executable)}`);
+  if (args.length === 0) return;
+  lines.push(`${indent}args:`, ...args.map((arg) => `${indent}  - ${serializeYamlScalar(arg)}`));
+}
+
+function pushYamlMap(
+  lines: string[],
+  indent: string,
+  key: string,
+  values: Record<string, string> | undefined
+): void {
+  const entries = Object.entries(values ?? {});
+  if (entries.length === 0) return;
+  lines.push(
+    `${indent}${key}:`,
+    ...entries.map(([k, v]) => `${indent}  ${serializeYamlScalar(k)}: ${serializeYamlScalar(v)}`)
+  );
+}
+
 /**
  * Serialize MCP servers inline for YAML frontmatter (used by GitHub Copilot).
  * Output: mcp-servers:\n  <name>:\n    type: ...\n    command: ...
@@ -295,26 +317,17 @@ export function serializeMcpServersToYamlInline(
     lines.push(`${indent}${serializeYamlScalar(server.name)}:`);
 
     if (server.transport === 'stdio') {
-      if (server.command && server.command.length > 0) {
-        lines.push(`${indent}  type: local`);
-        lines.push(`${indent}  command: ${serializeYamlScalar(server.command[0]!)}`);
-        if (server.command.length > 1) {
-          lines.push(`${indent}  args:`);
-          for (const arg of server.command.slice(1)) {
-            lines.push(`${indent}    - ${serializeYamlScalar(arg)}`);
-          }
-        }
-      }
+      pushYamlCommand(lines, `${indent}  `, server.command);
     } else {
       lines.push(`${indent}  type: ${server.transport}`);
       if (server.url) lines.push(`${indent}  url: ${serializeYamlScalar(server.url)}`);
+      pushYamlMap(lines, `${indent}  `, 'headers', server.headers);
     }
 
-    if (server.env) {
-      lines.push(`${indent}  env:`);
-      for (const [k, v] of Object.entries(server.env)) {
-        lines.push(`${indent}    ${serializeYamlScalar(k)}: ${serializeYamlScalar(v)}`);
-      }
+    pushYamlMap(lines, `${indent}  `, 'env', server.env);
+    if (server.enabledTools) {
+      const tools = server.enabledTools.map(serializeYamlScalar).join(', ');
+      lines.push(`${indent}  tools: [${tools}]`);
     }
   }
 

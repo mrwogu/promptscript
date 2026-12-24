@@ -11,6 +11,7 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
+import type { McpServerDefinition } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -175,6 +176,41 @@ export function getAgentCapabilityWarnings(
 
   return agentsBlock.entries.flatMap((entry) =>
     collectEntryFieldWarnings(entry, target, agentsBlock.location)
+  );
+}
+
+/** The MCP servers a target writes into the file of one agent. */
+export interface AgentMcpServers {
+  readonly agentName: string;
+  readonly servers: readonly McpServerDefinition[];
+}
+
+/**
+ * Report MCP server fields that the server table of an agent file cannot hold.
+ * `disabled` counts only when true: the target then leaves the server out.
+ */
+export function getAgentMcpCapabilityWarnings(
+  ast: Program,
+  agents: readonly AgentMcpServers[],
+  target: string,
+  fields: readonly ('disabled' | 'disabledTools' | 'timeoutMs')[]
+): FormatterWarning[] {
+  const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
+  return agents.flatMap(({ agentName, servers }) =>
+    servers.flatMap((server) =>
+      fields
+        .filter((field) => server[field] !== undefined && server[field] !== false)
+        .map((field) => ({
+          code: AGENT_COMPATIBILITY_CODE,
+          ruleName: 'agent-compatibility',
+          message:
+            field === 'disabled'
+              ? `Agent "${agentName}": MCP server "${server.name}" is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`
+              : `Agent "${agentName}": MCP server "${server.name}" field "${field}" is not supported by target "${target}" and will be omitted.`,
+          suggestion: 'Set this in the MCP settings of the target, or remove the field.',
+          location,
+        }))
+    )
   );
 }
 

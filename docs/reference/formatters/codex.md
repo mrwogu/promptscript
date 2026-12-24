@@ -65,6 +65,12 @@ targets:
 | `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                                        |
 | Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `stop` |
 
+An agent that names `@mcpServers` entries gets them as `[mcp_servers.<name>]`
+tables in its `.codex/agents/<name>.toml`. `headers` are written as
+`http_headers`, `enabledTools` and `disabledTools` as `enabled_tools` and
+`disabled_tools`, and `disabled: true` as `enabled = false`. Header values are
+written as authored. `timeoutMs` is reported with `PS4003` and omitted.
+
 Native hook reference: <https://developers.openai.com/codex/hooks>
 
 ## Supported Features
