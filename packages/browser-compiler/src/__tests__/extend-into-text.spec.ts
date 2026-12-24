@@ -157,15 +157,15 @@ describe('BrowserResolver: @extend into a text', () => {
   );
 
   it.each([
-    ['skills.a { metadata: { x: "1" } }'],
-    ['skills { a: { metadata: { x: "1" } } }'],
-    ['skills.a.metadata { x: "1" }'],
-    ['skills.a.metadata.x { """1""" }'],
-  ])('should write to a skill when an object replaced its text: %s', async (extend) => {
+    ['skills.a { metadata: { x: "1" } }', '1'],
+    ['skills { a: { metadata: { x: "1" } } }', '1'],
+    ['skills.a.metadata { x: "1" }', '1'],
+    ['skills.a.metadata.x { """1""" }', { type: 'TextContent', value: '1' }],
+  ])('should write to a skill when an object replaced its text: %s', async (extend, x) => {
     const header = '@meta { id: "t" syntax: "1.6.0" }\n';
     const object = '@skills { a: { description: "D" content: "C" requires: ["b"] } }\n';
     const base = `${header}@skills { a: """body""" b: { description: "b" content: "c" } }\n`;
-    const skill = { description: 'D', content: 'C', requires: ['b'], metadata: { x: '1' } };
+    const skill = { description: 'D', content: 'C', requires: ['b'], metadata: { x } };
     for (const how of ['@inherit', '@use']) {
       const fs = new VirtualFileSystem({
         'a.prs': base,
