@@ -8,6 +8,11 @@ describe('error of invalid YAML frontmatter', () => {
     ['a parse error', 'description: see https://user:dummy-value@example.com: now'],
     ['an unresolved alias', 'description: *dummy-value'],
     ['an unresolved tag', 'description: !dummy-value x'],
+    ['text after a folded block mark', '> dummy-value'],
+    ['a tab after a folded block mark', '>\tdummy-value'],
+    ['a quote after a literal block mark', "|- : 'dummy-value"],
+    ['a reserved character after a block mark', '| @dummy-value'],
+    ['a carriage return after a block mark', '>\r{dummy-value}'],
   ])('does not quote the line of the file for %s', (_name, line) => {
     let message = '';
 

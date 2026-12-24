@@ -357,10 +357,13 @@ function parseYamlFrontmatter(
 
   const document = parseDocument(frontmatter.raw, YAML_FRONTMATTER_OPTIONS);
   // The message of `yaml` quotes the broken line, which can hold a password
-  const problem = (kind: string, error: { message: string; pos: [number, number] }): never => {
+  const problem = (
+    kind: string,
+    error: { message: string; code: string; pos: [number, number] }
+  ): never => {
     const location = getYamlLocation(frontmatter, sourceFile, error.pos[0]);
     const place = `at line ${location.line}, column ${location.column}`;
-    const reason = describeYamlError({ message: error.message }, place);
+    const reason = describeYamlError({ message: error.message, code: error.code }, place);
     throw frontmatterError(`${kind}: ${reason}`, sourceFile, location);
   };
   if (document.errors.length > 0) problem('YAML parse error', document.errors[0]!);
