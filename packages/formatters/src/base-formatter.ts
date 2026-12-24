@@ -1692,19 +1692,24 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * `written` when it reads back as `value` in frontmatter, else `value` double quoted.
-   * A raw control character is never kept: `yaml` reads a lone CR as text, but it is
-   * a line break.
+   * `written` when YAML 1.1 and 1.2 readers both read it back as `value`, else `value`
+   * double quoted. A raw control character is never kept: `yaml` reads a lone CR as
+   * text, but it is a line break. A plain `=`, `<<` or tab fails in PyYAML, not in `yaml`.
    */
   protected yamlKeptIfExact(written: string, value: string): string {
-    if (/(?!\t)\p{Cc}/u.test(value)) return this.yamlDoubleQuoted(value);
-    try {
-      const parsed = parseYaml(`key: ${written}`, { logLevel: 'error' }) as { key?: unknown };
-      if (parsed.key === value) return written;
-    } catch {
-      // Not valid YAML as written
-    }
-    return this.yamlDoubleQuoted(value);
+    const unsafe = written === value ? /^(?:=|<<)$|\p{Cc}/u : /(?!\t)\p{Cc}/u;
+    const exact =
+      !unsafe.test(value) &&
+      (['1.1', '1.2'] as const).every((version) => {
+        try {
+          const options = { version, logLevel: 'error' } as const;
+          const parsed = parseYaml(`key: ${written}`, options) as { key?: unknown };
+          return parsed.key === value;
+        } catch {
+          return false;
+        }
+      });
+    return exact ? written : this.yamlDoubleQuoted(value);
   }
 
   /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */

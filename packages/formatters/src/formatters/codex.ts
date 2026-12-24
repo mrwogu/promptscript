@@ -21,6 +21,7 @@ import {
   type McpServerDefinition,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
+import { escapeTomlString, tomlMultilineString } from '../toml.js';
 
 /**
  * Supported Codex output format versions.
@@ -51,24 +52,6 @@ export const CODEX_VERSIONS: Readonly<
 } as const;
 
 /**
- * Escape a string for TOML double-quoted context.
- */
-function escapeTomlString(str: string): string {
-  const escaped = str.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
-  return escapeTomlControls(escaped, '\t');
-}
-
-/** Write as escapes the control characters that a TOML string cannot hold. */
-function escapeTomlControls(str: string, kept: string): string {
-  const escapes: Record<string, string> = { '\n': String.raw`\n`, '\r': String.raw`\r` };
-  return str.replaceAll(/\p{Cc}/gu, (char) => {
-    if (kept.includes(char)) return char;
-    const code = char.codePointAt(0)!.toString(16).padStart(4, '0');
-    return escapes[char] ?? String.raw`\u` + code;
-  });
-}
-
-/**
  * Serialize a value to TOML format.
  * Supports: strings, numbers, booleans, arrays, and multiline strings.
  */
@@ -85,12 +68,7 @@ function serializeTomlValue(value: unknown, indent = ''): string {
   if (typeof value === 'string') {
     // Use multiline string for content with newlines
     if (value.includes('\n')) {
-      const quoted = value
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\\', String.raw`\\`)
-        .replaceAll('"""', String.raw`\"\"\"`);
-      const escaped = escapeTomlControls(quoted, '\t\n');
-      return `"""\n${escaped}"""`;
+      return tomlMultilineString(value);
     }
     return `"${escapeTomlString(value)}"`;
   }

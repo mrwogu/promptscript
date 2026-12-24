@@ -1,4 +1,5 @@
 import type { Program, Value, Block } from '@promptscript/core';
+import { escapeTomlString } from './toml.js';
 
 /**
  * MCP server transport type.
@@ -314,13 +315,6 @@ export function serializeMcpServersToYamlInline(
   }
 
   return lines.join('\n');
-}
-
-/**
- * Escape a string for TOML double-quoted values.
- */
-function escapeTomlString(s: string): string {
-  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 /**

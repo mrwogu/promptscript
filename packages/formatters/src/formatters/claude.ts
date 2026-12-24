@@ -733,7 +733,7 @@ export class ClaudeFormatter extends BaseFormatter {
       );
       lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
     } else {
-      lines.push(`name: '${config.name}'`);
+      lines.push(`name: ${this.yamlKeptIfExact(`'${config.name}'`, config.name)}`);
       lines.push(`description: ${this.yamlPreferredQuoted(config.description)}`);
       if (config.context) {
         lines.push(`context: ${config.context}`);
@@ -754,7 +754,7 @@ export class ClaudeFormatter extends BaseFormatter {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        lines.push(`argument-hint: '${config.argumentHint}'`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
       if (config.model) {
         lines.push(`model: ${this.yamlString(config.model)}`);
@@ -862,9 +862,9 @@ export class ClaudeFormatter extends BaseFormatter {
 
     lines.push('---');
     // Single quotes by default. Double quotes (escaped) when the text has an
-    // apostrophe, a double quote, a backslash or a line break.
-    const description = /['"\\\r\n]/.test(config.description)
-      ? JSON.stringify(config.description)
+    // apostrophe, a double quote, a backslash or a control character other than a tab.
+    const description = /['"\\]|(?!\t)\p{Cc}/u.test(config.description)
+      ? this.yamlDoubleQuoted(config.description)
       : `'${config.description}'`;
     lines.push(`description: ${description}`);
     if (config.argumentHint) {

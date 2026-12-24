@@ -10,6 +10,7 @@ import {
   generateGeminiHooks,
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
+import { escapeTomlString, tomlMultilineString } from '../toml.js';
 
 /**
  * Supported Gemini format versions.
@@ -157,13 +158,11 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
   protected override generateCommandFile(config: MarkdownCommandConfig): FormatterOutput {
     const lines: string[] = [];
 
-    // Escape double quotes in description for TOML
-    const escapedDescription = config.description.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    lines.push(`description = "${escapedDescription}"`);
+    lines.push(`description = "${escapeTomlString(config.description)}"`);
 
     if (config.content) {
       const dedentedContent = this.dedent(config.content);
-      lines.push(`prompt = """\n${dedentedContent}\n"""`);
+      lines.push(`prompt = ${tomlMultilineString(`${dedentedContent}\n`)}`);
     }
 
     return {

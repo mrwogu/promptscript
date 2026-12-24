@@ -711,8 +711,7 @@ export class GitHubFormatter extends BaseFormatter {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        const hintQuote = config.argumentHint.includes("'") ? '"' : "'";
-        lines.push(`argument-hint: ${hintQuote}${config.argumentHint}${hintQuote}`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
     }
     lines.push('---');
