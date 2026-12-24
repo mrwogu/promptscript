@@ -523,9 +523,9 @@ export abstract class BaseFormatter implements Formatter {
    */
   protected yamlQuoted(value: string): string {
     return value
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/(?!\t)\p{Cc}/gu, (char) => {
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', String.raw`\"`)
+      .replaceAll(/(?!\t)\p{Cc}/gu, (char) => {
         if (char === '\n') return String.raw`\n`;
         if (char === '\r') return String.raw`\r`;
         return String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`;
