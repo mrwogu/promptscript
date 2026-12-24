@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Resolver } from '../resolver.js';
 
 const SKILL = '---\nname: demo\ndescription: From SKILL.md\n---\n\nSkill body\n';
-const OTHER = '@identity { \"\"\"I\"\"\" }\n@skills { other: { description: "o" content: "c" } }\n';
+const OTHER = '@identity { """I""" }\n@skills { other: { description: "o" content: "c" } }\n';
 const EXTENDS: [string, string][] = [
   ['@extend skills.demo', '@extend skills.demo { description: "Extended" }'],
   ['@extend skills', '@extend skills { demo: { description: "Extended" } }'],

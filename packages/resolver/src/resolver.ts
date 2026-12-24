@@ -4,7 +4,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { parse } from '@promptscript/parser';
 import {
   type Block,
-  type ObjectContent,
   dropInternalSkillKeys,
   noopLogger,
   type Logger,
