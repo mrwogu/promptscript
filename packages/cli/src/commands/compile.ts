@@ -609,13 +609,18 @@ async function writeOutputs(
   // Pre-flight: a text appended to a SKILL.md must not go into that file, or it
   // is added again on each run. --force does not change this.
   const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
-  const grown = plannedOutputs
-    .map((output) => resolve(outputRoot, output.path))
-    .filter((path) => appended.size > 0 && existsSync(path) && appended.has(realpathSync(path)));
+  const grown: string[] = [];
+  for (const output of appended.size > 0 ? plannedOutputs : []) {
+    const path = resolve(outputRoot, output.path);
+    if (!existsSync(path) || !appended.has(realpathSync(path))) continue;
+    // An empty append leaves the file as it is, so there is nothing to refuse.
+    const existing = await readFileOrUndefined(path);
+    if (existing === undefined || !sameContent(output, existing, output.content)) grown.push(path);
+  }
   if (grown.length > 0) {
     const grownList = grown.map((path) => `  - ${path}`).join('\n');
     throw new PSError(
-      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nMove the SKILL.md to .promptscript/skills.`,
+      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the SKILL.md to .promptscript/skills.`,
       ErrorCode.INVALID_PATH
     );
   }

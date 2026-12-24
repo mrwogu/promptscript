@@ -63,8 +63,9 @@ Keep these limits in mind:
 - `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
   text, and `validate` reports PS049.
 - Skill params such as `{{who}}` are not filled in appended text, and `validate` reports PS045.
-- `prs compile` does not write an appended text into the `SKILL.md` it was read from, also with
-  `--force`. Keep such a `SKILL.md` in `.promptscript/skills`.
+- `prs compile` stops with an error, also with `--force`, when it would write an appended text into
+  the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
+  move that `SKILL.md` to `.promptscript/skills`.
 
 ## Resolution Order
 

@@ -7,7 +7,7 @@ const LOCAL = '.promptscript/skills/alpha/SKILL.md';
 const SOURCE = '---\nname: alpha\ndescription: Alpha skill\n---\n\nBody\n';
 
 /** A project with a text appended to a skill which no file declares. */
-async function createProject(target: string): Promise<void> {
+async function createProject(target: string, text = 'One'): Promise<void> {
   await enterDirectory();
   await write(
     'promptscript.yaml',
@@ -17,7 +17,7 @@ async function createProject(target: string): Promise<void> {
   await write(
     '.promptscript/project.prs',
     '@meta { id: "t" syntax: "1.0.0" }\n@identity { """You are a tester.""" }\n' +
-      '@extend skills.alpha.content { """One""" }\n'
+      `@extend skills.alpha.content { """${text}""" }\n`
   );
 }
 
@@ -52,8 +52,22 @@ describe('a skill with an appended text', () => {
       expect(await read(UNIVERSAL)).toBe(SOURCE);
       if ('force' in options) {
         expect(codes).toEqual([1, 1, 1]);
-        expect(error.mock.calls.join('\n')).toContain('.promptscript/skills');
+        expect(error.mock.calls.join('\n')).toContain('No file was written. Move the SKILL.md');
       }
+    }
+  );
+
+  it.each(['\n', '\r\n'])(
+    'compiles over the SKILL.md it was read from when the append is empty: %j',
+    async (lineEnding) => {
+      await createProject('codex', '');
+      const source = SOURCE.replaceAll('\n', lineEnding);
+      await write(UNIVERSAL, source);
+
+      const codes = [await compile(), await compile({ force: true })];
+
+      expect(codes).toEqual([undefined, undefined]);
+      expect(await read(UNIVERSAL)).toBe(source);
     }
   );
 
