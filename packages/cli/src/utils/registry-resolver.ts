@@ -147,20 +147,9 @@ export async function resolveRegistryPath(
 
     // A lockfile holds the name which was found. Without one, a version is looked up,
     // unless the cache already has a folder for it.
-    let ref = lockedRepository?.[1].version ?? configuredRef;
-    if (
-      !lockedRepository &&
-      !options.readOnly &&
-      isSemverRange(ref) &&
-      !(await cacheManager.isValid(normalizedUrl, ref))
-    ) {
-      ref = await createGitRegistry({
-        url: gitConfig.url,
-        fallbackUrl: gitConfig.fallbackUrl,
-        auth: gitConfig.auth,
-        timeout: gitConfig.timeout,
-      }).findVersion(ref);
-    }
+    const ref =
+      lockedRepository?.[1].version ??
+      (options.readOnly ? configuredRef : await refToFetch(gitConfig, configuredRef, cacheManager));
 
     const cachePath = cacheManager.getCachePath(normalizedUrl, ref);
 
@@ -286,6 +275,26 @@ export async function resolveRegistryPath(
     isRemote: false,
     source: 'local',
   };
+}
+
+/**
+ * The ref to fetch without a lockfile: a version is looked up, unless the cache already has a
+ * folder for it.
+ */
+async function refToFetch(
+  git: NonNullable<NonNullable<PromptScriptConfig['registry']>['git']>,
+  ref: string,
+  cacheManager: GitCacheManager
+): Promise<string> {
+  if (!isSemverRange(ref) || (await cacheManager.isValid(normalizeGitUrl(git.url), ref))) {
+    return ref;
+  }
+  return createGitRegistry({
+    url: git.url,
+    fallbackUrl: git.fallbackUrl,
+    auth: git.auth,
+    timeout: git.timeout,
+  }).findVersion(ref);
 }
 
 /**

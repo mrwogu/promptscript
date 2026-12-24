@@ -45,13 +45,16 @@ describe('an address without https://', () => {
     expect(cache.getCachePath(bare, 'v1.0.0')).toBe(cache.getCachePath(full, 'v1.0.0'));
   });
 
-  it.each([bare, `user:secret@${bare}`])('should store %s with https://', (url) => {
-    const dependency = { version: 'v1.0.0', commit: 'a'.repeat(40), integrity: 'sha256-' };
+  it.each([bare, `user:secret@${bare}`])(
+    'should keep the form of the lockfile name %s without its user part',
+    (url) => {
+      const dependency = { version: 'v1.0.0', commit: 'a'.repeat(40), integrity: 'sha256-' };
 
-    const stored = stripLockfileCredentials({ version: 1, dependencies: { [url]: dependency } });
+      const stored = stripLockfileCredentials({ version: 1, dependencies: { [url]: dependency } });
 
-    expect(Object.keys(stored.dependencies)).toEqual([full]);
-  });
+      expect(Object.keys(stored.dependencies)).toEqual([bare]);
+    }
+  );
 
   it('should expand an alias to the address with https://', () => {
     const registries = { '@a': { url: bare, fallbackUrl: 'gitlab.com/org/repo', timeout: 5 } };
@@ -66,10 +69,10 @@ describe('an address without https://', () => {
 });
 
 describe('assertWholeUserPart', () => {
-  it.each(['https://u:pw/x@host.example/a', 'http://u:pw/x@host.example/o/r'])(
+  it.each(['https://u:pw/x@host.example/a', 'HTTPS://u:pw/x@host.example/o/r'])(
     'should refuse %s without showing the user part',
     (url) => {
-      expect(() => assertWholeUserPart(url)).toThrow(/URL: https?:\/\/host\.example/);
+      expect(() => assertWholeUserPart(url)).toThrow(/URL: https:\/\/host\.example/i);
     }
   );
 

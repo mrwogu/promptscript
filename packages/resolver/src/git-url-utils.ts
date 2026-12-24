@@ -118,7 +118,9 @@ export function repositoryAddress(url: string): string {
     .slice(0, slash)
     .slice(url.lastIndexOf('@', slash) + 1)
     .replace(/:\d+$/, '');
-  return /^[^.:\\][^:\\]*\.[^:\\]+$/.test(host) ? `https://${url}` : url;
+  // A dot inside the name, and no drive letter or Windows path
+  const isHost = !host.startsWith('.') && !/[:\\]/.test(host) && host.slice(1, -1).includes('.');
+  return isHost ? `https://${url}` : url;
 }
 
 /**
@@ -230,7 +232,12 @@ export function shownRefusedUrl(url: string): string {
 }
 
 /** A `user:password` with a `/` in it: the URL then reads as a host `user` and a path. */
-const SPLIT_USER_PART = /^https?:\/\/[^/?#@]*:[^/?#@]*\/[^?#]*[^/?#]@/i;
+function hasSplitUserPart(url: string): boolean {
+  const start = /^https?:\/\/[^/?#@:]*:[^/?#@]*\//i.exec(url)?.[0];
+  if (start === undefined) return false;
+  const rest = url.slice(start.length).split(/[?#]/, 1)[0] ?? '';
+  return /[^/]@/.test(rest);
+}
 
 /**
  * Refuse a URL whose user part holds a `/`. The redaction of messages cannot find that
@@ -239,7 +246,7 @@ const SPLIT_USER_PART = /^https?:\/\/[^/?#@]*:[^/?#@]*\/[^?#]*[^/?#]@/i;
  * @internal
  */
 export function assertWholeUserPart(url: string): void {
-  if (SPLIT_USER_PART.test(url)) {
+  if (hasSplitUserPart(url)) {
     throw new Error(
       `Invalid Git repository URL: ${shownRefusedUrl(url)}. Write "/" in a user part as %2F.`
     );

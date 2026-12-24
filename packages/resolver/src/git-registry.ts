@@ -1520,7 +1520,7 @@ export function isSemverRange(range: string): boolean {
   if (/^[*xX]$/.test(trimmed) || trimmed === '') return true;
   if (parseSemver(trimmed)) return true;
   if (parseXRange(trimmed)) return true;
-  const unaryMatch = /^(\^|~)(.+)$/.exec(trimmed);
+  const unaryMatch = /^([~^])(.+)$/.exec(trimmed);
   if (unaryMatch) return parseBound(unaryMatch[2] ?? '') !== null;
   if (trimmed.includes(' ')) {
     return trimmed.split(/\s+/).every(isSemverRange);
@@ -1531,11 +1531,11 @@ export function isSemverRange(range: string): boolean {
 
 function satisfiesXRange(v: SemverParts, match: RegExpExecArray): boolean {
   const [, major = '0', minor, patch] = match;
-  if (v.major !== parseInt(major, 10)) return false;
+  if (v.major !== Number.parseInt(major, 10)) return false;
   if (!minor || /^[xX*]$/.test(minor)) return true;
-  if (v.minor !== parseInt(minor, 10)) return false;
+  if (v.minor !== Number.parseInt(minor, 10)) return false;
   if (!patch || /^[xX*]$/.test(patch)) return true;
-  return v.patch === parseInt(patch, 10);
+  return v.patch === Number.parseInt(patch, 10);
 }
 
 /** `^1.2.3`: no change of the first number which is not zero. */
@@ -1573,7 +1573,7 @@ function satisfiesRange(v: SemverParts, range: string): boolean {
   const xRangeMatch = parseXRange(trimmed);
   if (xRangeMatch) return satisfiesXRange(v, xRangeMatch);
 
-  const unaryMatch = /^(\^|~)(.+)$/.exec(trimmed);
+  const unaryMatch = /^([~^])(.+)$/.exec(trimmed);
   if (unaryMatch) {
     const bound = parseBound(unaryMatch[2] ?? '');
     if (!bound) return false;
