@@ -2990,6 +2990,9 @@ export function isReservedWord(word: string): word is ReservedWord;
 export function isResolverSkillKey(name: string): boolean;
 
 // @internal
+export function isRunOf(marker: string, text: string): boolean;
+
+// @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public

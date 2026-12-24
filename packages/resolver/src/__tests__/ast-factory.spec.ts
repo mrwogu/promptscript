@@ -226,6 +226,26 @@ describe('bodyLoc', () => {
       ],
     ],
     [
+      'a no-break space at the start and the end of the text',
+      '  \u00A0a\n  b\u00A0',
+      'a\nb',
+      4,
+      [
+        [0, 0, 3],
+        [2, 0, 2],
+      ],
+    ],
+    [
+      'a zero width no-break space behind a tab',
+      '  -\t\uFEFFx',
+      '- \uFEFFx',
+      3,
+      [
+        [0, 0, 2],
+        [1, 1, 1],
+      ],
+    ],
+    [
       'a tab in the first line only',
       '-\ta\n-\tb',
       '- a\n- b',

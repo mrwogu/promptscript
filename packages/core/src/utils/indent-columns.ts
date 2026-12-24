@@ -133,6 +133,15 @@ export function indentOf(line: string): number {
 }
 
 /**
+ * Whether a line has only the characters of a fence marker, and as many or more.
+ *
+ * @internal Shared by dedentText and the formatters.
+ */
+export function isRunOf(marker: string, text: string): boolean {
+  return text.startsWith(marker) && !text.replaceAll(marker.charAt(0), '');
+}
+
+/**
  * What a line is to its indentation.
  *
  * @internal Shared by dedentText and the formatters.
@@ -151,12 +160,16 @@ export type LineReader = (
 export function removeMargin(lines: readonly string[], margin: number, read: LineReader): string[] {
   if (margin === 0) return [...lines];
   let column = 0;
+  let marker = '';
   return lines.map((line, index) => {
     const { kind, inList } = read(line, index);
-    if (kind === 'open') column = fenceColumnOf(line);
+    if (kind === 'open') {
+      column = fenceColumnOf(line);
+      marker = /`{3,}|~{3,}/.exec(line)?.[0] ?? '';
+    }
     if (kind === 'text' && !inList) return removeCodeColumns(line, margin);
     // A marker which is too deep to end the fence must stay so
-    const isMarker = /^(?:`{3,}|~{3,})$/.test(line.trim());
-    return removeFencedColumns(line, margin, column, kind === 'code' && !isMarker);
+    const isCode = kind === 'code' && !isRunOf(marker, line.trim());
+    return removeFencedColumns(line, margin, column, isCode);
   });
 }

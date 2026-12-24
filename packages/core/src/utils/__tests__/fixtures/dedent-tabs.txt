@@ -26,3 +26,7 @@ the place of a line below a paragraph |    - a¶   →  x¶   →a | - a¶   x¶
 the end of a deep fence | →```¶→  ```¶¶→→a | ```¶  ```¶¶→a
 indented code below a list which ends with an HTML block |   - a¶  <hr>¶¶  →b | - a¶<hr>¶¶→b
 text of an item whose paragraph goes on with a tag |   - a¶  <b>c</b>¶¶  →b | - a¶<b>c</b>¶¶  b
+indented code below a list which ends with indented code |   - a¶¶        code¶  p¶¶  →b | - a¶¶      code¶p¶¶→b
+all lines of indented code |   a¶¶  →b¶  →c | a¶¶→b¶→c
+a marker in a fence, which is too short to end it |   ````¶  →```¶  ```` | ````¶→```¶````
+a marker of the other kind in a fence |   ```¶  →~~~¶  ``` | ```¶→~~~¶```

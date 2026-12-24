@@ -1,8 +1,10 @@
 import {
   indentOf,
   indentWidth,
+  isRunOf,
   type LineReader,
   LIST_MARKERS,
+  removeCodeColumns,
   removeMargin,
   widthOf,
 } from './indent-columns.js';
@@ -14,14 +16,12 @@ function fenceOf(text: string): string | undefined {
 
 /** The columns behind each list marker of a line, where the texts of its items start. */
 function itemColumnsOf(line: string): number[] {
-  const columns: number[] = [];
-  let index = indentOf(line);
-  while (LIST_MARKERS.test(line.slice(index))) {
-    index += line.slice(index).search(/[ \t]/);
-    index += indentOf(line.slice(index));
-    columns.push(widthOf(line.slice(0, index)));
-  }
-  return columns;
+  const markers = LIST_MARKERS.exec(line.slice(indentOf(line)))?.[0] ?? '';
+  let column = indentWidth(line);
+  return markers.split(/(?<=[ \t])(?![ \t])/).map((marker) => {
+    column = widthOf(marker, column);
+    return column;
+  });
 }
 
 const HTML_BLOCK_TAGS = [
@@ -39,11 +39,6 @@ function isRule(text: string): boolean {
   return /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(text);
 }
 
-/** Whether a line has only the characters of a fence marker, and as many or more. */
-function isRunOf(marker: string, text: string): boolean {
-  return text.startsWith(marker) && !text.replaceAll(marker.charAt(0), '');
-}
-
 /** Whether a line starts a block which can't go on with the text of the list item above. */
 function startsBlock(text: string): boolean {
   return (
@@ -52,6 +47,12 @@ function startsBlock(text: string): boolean {
     fenceOf(text) !== undefined ||
     HTML_BLOCK.test(text)
   );
+}
+
+/** Whether a line which is not below a paragraph is deep enough for code, in its `item` or outside. */
+function isIndentedCode(line: string, margin: number, item: number | undefined): boolean {
+  if (item !== undefined) return indentWidth(line) >= item + 4;
+  return indentWidth(removeCodeColumns(line, margin)) >= 4;
 }
 
 /**
@@ -81,10 +82,12 @@ function createReader(margin: number): LineReader {
       items = items.filter((column) => column <= indent);
     }
     if (isList) items = [...items, ...itemColumnsOf(line)];
-    afterParagraph = text !== '' && !startsBlock(text.replace(LIST_MARKERS, ''));
+    const item = items.at(-1);
+    const isText = isList || isBelowParagraph || !isIndentedCode(line, margin, item);
+    afterParagraph = text !== '' && isText && !startsBlock(text.replace(LIST_MARKERS, ''));
 
     const marker = fenceOf(text);
-    fence = marker === undefined ? undefined : { marker, item: items.at(-1) ?? margin };
+    fence = marker === undefined ? undefined : { marker, item: item ?? margin };
     // Nor is a line right below a paragraph indented code
     const inList = items.length > 0 || isBelowParagraph;
     return { kind: fence === undefined ? 'text' : 'open', inList };
