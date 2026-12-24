@@ -974,7 +974,7 @@ export abstract class BaseFormatter implements Formatter {
     let fenceIndent = 0;
     // A list indented by four columns or more would be code, so it moves to the margin
     let listIndent = 0;
-    const outdent = (text: string): string => text.slice(Math.min(indentOf(text), listIndent));
+    const outdent = (text: string): string => removeCodeColumns(text, listIndent);
 
     const flushTable = (): void => {
       if (tableLines.length === 0) return;
@@ -1037,13 +1037,13 @@ export abstract class BaseFormatter implements Formatter {
 
       // A heading, or a paragraph at column 0 after a blank line, ends the list
       const isHeading = /^#{1,6}(\s|$)/.test(trimmedStart);
-      const isBelowList = indentOf(unindentedLine) < Math.max(listIndent, 1);
+      const isBelowList = indentWidth(unindentedLine) < Math.max(listIndent, 1);
       if (isBelowList && (isHeading || (!isListItem && prevIsBlank))) {
         inList = false;
         listIndent = 0;
       } else if (isBelowList && isListItem) {
         // Items below a shallower item are nested in it, not in the first one
-        listIndent = indentOf(unindentedLine);
+        listIndent = indentWidth(unindentedLine);
       }
 
       // Add a blank line before a list that follows a paragraph. Inside a
@@ -1052,8 +1052,8 @@ export abstract class BaseFormatter implements Formatter {
       if (isListItem && !inList && prevLine && !prevIsBlank && !isHeader) {
         result.push('');
       }
-      if (isListItem && !inList && indentOf(unindentedLine) >= 4) {
-        listIndent = indentOf(unindentedLine);
+      if (isListItem && !inList && indentWidth(unindentedLine) >= 4) {
+        listIndent = indentWidth(unindentedLine);
       }
       if (isListItem) inList = true;
 

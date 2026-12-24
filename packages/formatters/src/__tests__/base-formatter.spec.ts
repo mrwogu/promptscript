@@ -861,6 +861,9 @@ describe('BaseFormatter', () => {
         '        - a\n    - b\n      ```\n      x\n      ```',
         '- a\n- b\n  ```\n  x\n  ```',
       ],
+      ['items behind tabs', '        - a\n\t  - b\n      - c', '- a\n- b\n- c'],
+      ['text behind a tab', '    - a\n\n\t- b\n      text', '- a\n\n- b\n  text'],
+      ['items with tabs only', '\t- a\n\t\t- b\n\t- c', '- a\n\t- b\n- c'],
     ])('should keep nested %s below an item which is less indented', (_name, list, expected) => {
       expect(formatter.testNormalizeMarkdownForPrettier(`Text\n${list}`)).toBe(
         `Text\n\n${expected}`
