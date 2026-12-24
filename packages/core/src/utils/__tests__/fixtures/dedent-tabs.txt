@@ -1,0 +1,26 @@
+name | source | result, with ¶ for a line break, → for a tab and ␣ for a no-break space
+text in its item |   - a¶¶→b | - a¶¶  b
+text behind a marker with a tab |   -→a¶¶    b | - a¶¶  b
+an item below an item | →- a¶      - b | - a¶  - b
+a tab in every line | →-→a¶→→b | -→a¶→b
+the recipe of a fence in a list |   - a¶¶→```make¶→all:¶→→go¶→```¶¶→b | - a¶¶  ```make¶  all:¶  →go¶  ```¶¶  b
+the recipe behind a marker |   -→~~~¶→→go¶→~~~~ | - ~~~¶  →go¶  ~~~~
+a shorter marker in a fence |   ````¶  ```¶  →a¶  ```` | ````¶```¶→a¶````
+a code span, which is no fence |   - a¶¶→```b```¶¶→c | - a¶¶  ```b```¶¶  c
+the tab of indented code |   a¶¶  →b | a¶¶→b
+the tab of indented code below a list |   - a¶¶  b¶¶  →c | - a¶¶b¶¶→c
+the place of a cut tab |    a¶¶  →  b | a¶¶   b
+a no-break space |   z¶→␣y | z¶  ␣y
+indented code below a heading |   - a¶  # H¶¶  →b | - a¶# H¶¶→b
+indented code below a rule |   - a¶  * * *¶¶  →b | - a¶* * *¶¶→b
+the item below a deep heading |   - a¶    # H¶¶  →b | - a¶  # H¶¶  b
+indented code below a list whose fence stays open |   - ```make¶    a¶¶  p¶¶  →b | - ```make¶  a¶¶p¶¶→b
+a fence whose marker is too deep to end it |    ```¶        ```¶→→code¶   ``` | ```¶     ```¶ →code¶```
+indented code below a list which ends with a fence |   - ```¶    a¶    ```¶  p¶¶  →b | - ```¶  a¶  ```¶p¶¶→b
+indented code below a list which ends with a heading |   - # H¶  p¶¶  →b | - # H¶p¶¶→b
+the second line of a paragraph in its item |   - a¶  p¶¶  →b | - a¶p¶¶  b
+a fence of an item whose marker is too deep to end it |   - a¶      ```js¶        ````¶  →x | - a¶    ```js¶      ````¶→x
+the fence of an item below an item |   - a¶    - b¶¶      ```¶→→x¶       ```¶¶→y | - a¶  - b¶¶    ```¶      x¶     ```¶¶  y
+a marker with tabs in a fence, which is too deep to end it |   - ```¶  →→```¶  →x¶    ```¶¶  b | - ```¶      ```¶  x¶  ```¶¶b
+the place of a line below a paragraph |    - a¶   →  x¶   →a | - a¶   x¶ a
+the end of a deep fence | →```¶→  ```¶¶→→a | ```¶  ```¶¶→a

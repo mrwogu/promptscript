@@ -214,6 +214,18 @@ describe('bodyLoc', () => {
       ],
     ],
     [
+      'a no-break space behind a tab',
+      '  -\t\u00A0a\n  \t\u00A0\n  b',
+      '- \u00A0a\n\nb',
+      3,
+      [
+        [0, 0, 2],
+        [1, 1, 1],
+        [5, 0, 4],
+        [6, 0, 2],
+      ],
+    ],
+    [
       'a tab in the first line only',
       '-\ta\n-\tb',
       '- a\n- b',

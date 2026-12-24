@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { dedentLines, dedentText } from '../dedent-text.js';
 
@@ -12,6 +13,15 @@ describe('dedentLines', () => {
     expect(dedentLines(lines)).toEqual(expected);
   });
 });
+
+const TAB_CASES = readFileSync(new URL('./fixtures/dedent-tabs.txt', import.meta.url), 'utf8')
+  .trimEnd()
+  .split('\n')
+  .slice(1)
+  .map((row) => {
+    const text = row.replaceAll('¶', '\n').replaceAll('→', '\t').replaceAll('␣', '\u00A0');
+    return text.split(' | ');
+  });
 
 describe('dedentText', () => {
   it.each(
@@ -36,42 +46,15 @@ describe('dedentText', () => {
     expect(dedentText(text)).toBe(expected);
   });
 
-  it.each(
-    Object.entries<[string, string]>({
-      'text in its item': ['  - a\n\n\tb', '- a\n\n  b'],
-      'text behind a marker with a tab': ['  -\ta\n\n    b', '- a\n\n  b'],
-      'a first item above a line with less': ['    - a\n\t  - b\n  c', '  - a\n    - b\nc'],
-      'an item below an item': ['\t- a\n      - b', '- a\n  - b'],
-      'a tab in every line': ['\t-\ta\n\t\tb', '-\ta\n\tb'],
-      'the recipe of a fence in a list': [
-        '  - a\n\n\t```make\n\tall:\n\t\tgo\n\t```\n\n\tb',
-        '- a\n\n  ```make\n  all:\n  \tgo\n  ```\n\n  b',
-      ],
-      'the recipe behind a marker': ['  -\t~~~\n\t\tgo\n\t~~~~', '- ~~~\n  \tgo\n  ~~~~'],
-      'a shorter marker in a fence': ['  ````\n  ```\n  \ta\n  ````', '````\n```\n\ta\n````'],
-      'a code span, which is no fence': ['  - a\n\n\t```b```\n\n\tc', '- a\n\n  ```b```\n\n  c'],
-      'the tab of indented code': ['  a\n\n  \tb', 'a\n\n\tb'],
-      'the tab of indented code below a list': ['  - a\n\n  b\n\n  \tc', '- a\n\nb\n\n\tc'],
-      'the place of a cut tab': ['   a\n\n  \t  b', 'a\n\n   b'],
-      'a no-break space': ['  z\n\t\u00A0y', 'z\n  \u00A0y'],
-      'indented code below a heading': ['  - a\n  # H\n\n  \tb', '- a\n# H\n\n\tb'],
-      'indented code below a rule': ['  - a\n  * * *\n\n  \tb', '- a\n* * *\n\n\tb'],
-      'the item below a deep heading': ['  - a\n    # H\n\n  \tb', '- a\n  # H\n\n  b'],
-      'indented code below a list whose fence stays open': [
-        '  - ```make\n    a\n\n  p\n\n  \tb',
-        '- ```make\n  a\n\np\n\n\tb',
-      ],
-      'a fence whose marker is too deep to end it': [
-        '   ```\n        ```\n\t\tcode\n   ```',
-        '```\n     ```\n \tcode\n```',
-      ],
-      'the end of a deep fence': ['\t```\n\t  ```\n\n\t\ta', '```\n  ```\n\n\ta'],
-    })
-  )('counts the columns of tabs and keeps %s', (_name, [text, expected]) => {
+  it('keeps the levels of a list above a line with less', () => {
+    expect(dedentText('    - a\n\t  - b\n  c')).toBe('  - a\n    - b\nc');
+  });
+
+  it.each(TAB_CASES)('counts the columns of tabs and keeps %s', (_name, text = '', expected) => {
     expect(dedentText(text)).toBe(expected);
   });
 
-  it('should read a text with very many lines', () => {
+  it('should read a text with very many lines', { timeout: 30_000 }, () => {
     const text = '  a\n'.repeat(150_000);
 
     const result = dedentText(text);

@@ -155,6 +155,8 @@ export function removeMargin(lines: readonly string[], margin: number, read: Lin
     const { kind, inList } = read(line, index);
     if (kind === 'open') column = fenceColumnOf(line);
     if (kind === 'text' && !inList) return removeCodeColumns(line, margin);
-    return removeFencedColumns(line, margin, column, kind === 'code');
+    // A marker which is too deep to end the fence must stay so
+    const isMarker = /^(?:`{3,}|~{3,})$/.test(line.trim());
+    return removeFencedColumns(line, margin, column, kind === 'code' && !isMarker);
   });
 }

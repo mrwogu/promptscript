@@ -1,9 +1,10 @@
 import {
-  fenceColumnOf,
+  indentOf,
   indentWidth,
   type LineReader,
   LIST_MARKERS,
   removeMargin,
+  widthOf,
 } from './indent-columns.js';
 import { trimText } from './trim-text.js';
 
@@ -12,9 +13,16 @@ function fenceOf(text: string): string | undefined {
   return /^(?:`{3,}(?=[^`]*$)|~{3,})/.exec(text.replace(LIST_MARKERS, ''))?.[0];
 }
 
-/** Where the text behind the first list marker of a line starts. */
-function contentColumnOf(line: string): number {
-  return indentWidth(line.replace(/\S+/, (marker) => ' '.repeat(marker.length)));
+/** The columns behind each list marker of a line, where the texts of its items start. */
+function itemColumnsOf(line: string): number[] {
+  const columns: number[] = [];
+  let index = indentOf(line);
+  while (LIST_MARKERS.test(line.slice(index))) {
+    index += line.slice(index).search(/[ \t]/);
+    index += indentOf(line.slice(index));
+    columns.push(widthOf(line.slice(0, index)));
+  }
+  return columns;
 }
 
 /** Whether a line without its indentation is a rule, such as `---` or `* * *`. */
@@ -32,50 +40,40 @@ function startsBlock(text: string): boolean {
   return /^(?:#{1,6}(?:\s|$)|>)/.test(text) || isRule(text) || fenceOf(text) !== undefined;
 }
 
-interface OpenFence {
-  marker: string;
-  /** Where the text of its list item starts, a line in front of it ends the fence */
-  item: number;
-  /** Its end must start in front of this column */
-  limit: number;
-}
-
-/** The fence which a line opens, in a list whose text starts at `content` or in none. */
-function openedFence(line: string, content: number, margin: number): OpenFence | undefined {
-  const text = line.trim();
-  const marker = fenceOf(text);
-  if (marker === undefined) return undefined;
-  if (content === Infinity) return { marker, item: 0, limit: margin + 4 };
-  const column = fenceColumnOf(line);
-  return { marker, item: LIST_MARKERS.test(text) ? column : content, limit: column + 4 };
-}
-
 /**
  * Follow the fences and lists of a text, whose lines are indented by `margin` or more,
  * as far as its indentation needs it.
  */
 function createReader(margin: number): LineReader {
-  let fence: OpenFence | undefined;
-  // Where the text of the outermost list item starts
-  let content = Infinity;
-  let afterBlank = false;
+  // The marker of the open fence, and where the text of its list item starts
+  let fence: { marker: string; item: number } | undefined;
+  // Where the texts of the open list items start
+  let items: number[] = [];
+  let afterParagraph = false;
   return (line) => {
     const text = line.trim();
     const indent = indentWidth(line);
     // A line in front of the item ends its fence too
-    const isOutside = fence !== undefined && text !== '' && indent < fence.item;
-    if (fence !== undefined && !isOutside) {
-      const isCloser = indent < fence.limit && isRunOf(fence.marker, text);
+    if (fence !== undefined && (!text || indent >= fence.item)) {
+      const isCloser = indent < fence.item + 4 && isRunOf(fence.marker, text);
       if (isCloser) fence = undefined;
-      return { kind: isCloser ? 'close' : 'code', inList: content < Infinity };
+      return { kind: isCloser ? 'close' : 'code', inList: items.length > 0 };
     }
     const isList = LIST_MARKERS.test(text) && !isRule(text);
-    const canEnd = isList || afterBlank || isOutside || startsBlock(text);
-    if (text && canEnd && indent < content) content = isList ? contentColumnOf(line) : Infinity;
-    afterBlank = !text;
+    const isBlock = startsBlock(text);
+    const isBelowParagraph = afterParagraph;
+    // The next line of a paragraph stays in its item, however it is indented
+    if (text && (isList || isBlock || !isBelowParagraph)) {
+      items = items.filter((column) => column <= indent);
+    }
+    if (isList) items = [...items, ...itemColumnsOf(line)];
+    afterParagraph = text !== '' && !startsBlock(text.replace(LIST_MARKERS, ''));
 
-    fence = openedFence(line, content, margin);
-    return { kind: fence === undefined ? 'text' : 'open', inList: content < Infinity };
+    const marker = fenceOf(text);
+    fence = marker === undefined ? undefined : { marker, item: items.at(-1) ?? margin };
+    // Nor is a line right below a paragraph indented code
+    const inList = items.length > 0 || isBelowParagraph;
+    return { kind: fence === undefined ? 'text' : 'open', inList };
   };
 }
 
