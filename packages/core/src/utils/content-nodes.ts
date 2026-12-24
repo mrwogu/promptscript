@@ -6,6 +6,7 @@ import type {
   TemplateExpression,
   TextContent,
   TypeExpression,
+  Value,
 } from '../types/index.js';
 import { isSourceLocation } from './source-location.js';
 
@@ -73,4 +74,34 @@ export function isNodeOfType<T extends keyof ValueNodes>(
  */
 export function isContentNode(value: unknown): value is BlockContent {
   return isParserNode(value) && value.type.endsWith('Content');
+}
+
+/**
+ * The fields which an author wrote in a value: a map, or the fields of an object or of a text
+ * with fields. Undefined for a list, a primitive and any other node of the parser.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function authoredFields(value: unknown): Record<string, Value> | undefined {
+  if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
+    return value.properties;
+  }
+  return isMap(value) && !isParserNode(value) ? (value as Record<string, Value>) : undefined;
+}
+
+/** What an author can write into a placeholder and into a type name. */
+const EXPRESSION_FIELDS: ReadonlyMap<unknown, ReadonlySet<string>> = new Map([
+  ['TemplateExpression', new Set(['name'])],
+  ['TypeExpression', new Set(['kind', 'params', 'constraints'])],
+]);
+
+/**
+ * Whether written fields take the place of `value`, because it is a placeholder or a type name
+ * and one of the fields is not its own. Such a node cannot hold a field of an author.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function isReplacedByFields(value: unknown, names: readonly string[]): boolean {
+  const own = isParserNode(value) ? EXPRESSION_FIELDS.get(value.type) : undefined;
+  return own !== undefined && names.some((name) => !own.has(name));
 }

@@ -19,13 +19,15 @@ import {
   blockContentToBody,
   createBlockBody,
   createValueNode,
+  isMixedContentNode,
   reconcileBlockBody,
   valueNodeToValue,
 } from './canonical-ast.js';
 import { ResolveError } from './errors/index.js';
-import { isFixedNodeField, repositionNode } from './utils/merge.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
+import { isFixedNodeField } from './utils/merge.js';
+import { stepIntoValue } from './value-fields.js';
 
 /** @internal Used by the resolver for @override. */
 export const SKILL_REPLACE_PROPERTY_NAMES = [
@@ -219,6 +221,15 @@ function replaceValueNodeAtPath(
   if (node.type !== 'ObjectValueNode') return deepClone(node);
 
   const segment = path[0]!;
+  // The fields of a value with a text are below `properties`. Its text has the new text already.
+  if (isMixedContentNode(node)) {
+    const fields = node.fields.map((field) =>
+      field.name === 'properties'
+        ? { ...deepClone(field), value: replaceValueNodeAtPath(field.value, path, replacement) }
+        : deepClone(field)
+    );
+    return { ...deepClone(node), fields };
+  }
   let targetIndex = -1;
   for (const [index, field] of node.fields.entries()) {
     if (field.name === segment) targetIndex = index;
@@ -349,35 +360,25 @@ function replaceNestedValue(
   if (path.length === 0) return deepClone(replacement);
 
   const segment = path[0]!;
-  const record = getRecord(current);
-  if (!record) {
+  if (!isRecord(current)) {
     throw new ResolveError(
       `Cannot traverse @override target "${targetPath}" through non-object segment "${segment}".`,
       location
     );
   }
-  if (isFixedNodeField(record, segment)) {
+  const step = stepIntoValue(current, segment, location);
+  if (step.existing === undefined && isFixedNodeField(current, segment)) {
     throw new ResolveError(
       `@override target "${targetPath}" cannot be changed at segment "${segment}". ` +
         'The type and the location of this value are fixed.',
       location
     );
   }
-  if (!Object.hasOwn(record, segment)) {
-    throw missingPathError(targetPath, segment, location);
-  }
+  if (step.existing === undefined) throw missingPathError(targetPath, segment, location);
 
-  const next = {
-    ...deepClone(record),
-    [segment]: replaceNestedValue(
-      record[segment]!,
-      path.slice(1),
-      replacement,
-      targetPath,
-      location
-    ),
-  };
-  return repositionNode(record, next, location);
+  return step.write(
+    replaceNestedValue(step.existing, path.slice(1), replacement, targetPath, location)
+  );
 }
 
 function assertSealedSkillReplacement(
@@ -523,7 +524,7 @@ function replaceNestedContent(
     properties: {
       ...deepClone(properties),
       [segment]: replaceNestedValue(
-        properties[segment]!,
+        deepClone(properties[segment]!),
         path.slice(1),
         replacement,
         targetPath,

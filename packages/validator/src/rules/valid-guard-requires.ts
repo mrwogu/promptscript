@@ -1,5 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { findClosestMatch, isParserNode, type Value } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 /**
  * PS024: Valid guard requires references.
@@ -15,12 +16,13 @@ export const validGuardRequires: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const guardsBlock = ctx.ast.blocks.find((b) => b.name === 'guards');
-    if (!guardsBlock || guardsBlock.content.type !== 'ObjectContent') return;
+    if (!guardsBlock) return;
+    const guards = blockEntries(guardsBlock);
 
-    const allGuardNames = Object.keys(guardsBlock.content.properties);
+    const allGuardNames = Object.keys(guards);
     const guardNameSet = new Set(allGuardNames);
 
-    for (const [guardName, guardValue] of Object.entries(guardsBlock.content.properties)) {
+    for (const [guardName, guardValue] of Object.entries(guards)) {
       if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
       if (isParserNode(guardValue)) continue;
 
