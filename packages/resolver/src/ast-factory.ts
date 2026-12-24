@@ -94,6 +94,9 @@ function dedentedBodyLoc(source: string, body: string, start: SourceLocation): S
     .replace(/^\uFEFF/, '')
     .split('\n')
     .slice(start.line - 1);
+  // The body has no white space at its start and end, a no-break space neither
+  const lead = written[0]?.search(/\S/) ?? 0;
+  if (written[0] !== undefined && lead > 0) written[0] = ' '.repeat(lead) + written[0].slice(lead);
   const lines = body.split('\n');
   const edits: TextEdit[] = [];
   let at = 0;
