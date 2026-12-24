@@ -671,6 +671,9 @@ export interface DefaultFeatureProfile {
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
 
 // @public
+export function describeYamlError(error: unknown, place?: string): string;
+
+// @public
 export interface DetectionHints {
     always?: boolean;
     dependencies?: string[];
