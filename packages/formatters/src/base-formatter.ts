@@ -909,7 +909,7 @@ export abstract class BaseFormatter implements Formatter {
 
   /** Indented code needs a blank line below the text which introduces it. */
   protected introduce(intro: string, content: string): string {
-    return `${intro}${content.startsWith('    ') ? '\n\n' : '\n'}${content}`;
+    return `${intro}${indentWidth(content.split('\n', 1)[0] ?? '') >= 4 ? '\n\n' : '\n'}${content}`;
   }
 
   /**
@@ -1041,6 +1041,9 @@ export abstract class BaseFormatter implements Formatter {
       if (isBelowList && (isHeading || (!isListItem && prevIsBlank))) {
         inList = false;
         listIndent = 0;
+      } else if (isBelowList && isListItem) {
+        // Items below a shallower item are nested in it, not in the first one
+        listIndent = indentOf(unindentedLine);
       }
 
       // Add a blank line before a list that follows a paragraph. Inside a

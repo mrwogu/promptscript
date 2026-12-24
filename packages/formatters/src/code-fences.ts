@@ -22,9 +22,11 @@ function listColumns(line: string): number[] {
   const trimmed = line.trim();
   const list = LIST_MARKERS.exec(trimmed)?.[0] ?? '';
   // `- - a` opens two items, each with a column of its own.
-  return Array.from(list.matchAll(LIST_MARKER), ({ 0: item, index }) =>
-    widthOf(line.slice(0, indentOf(line) + index + item.length))
-  );
+  let column = indentWidth(line);
+  return Array.from(list.matchAll(LIST_MARKER), ([item]) => {
+    column = widthOf(item, column);
+    return column;
+  });
 }
 
 /**
@@ -279,7 +281,7 @@ function createTracker(lines: readonly string[] | undefined): {
       }
       return 'code';
     }
-    items.push(...listColumns(line));
+    items = items.concat(listColumns(line));
     const body = trimmed.replace(LIST_MARKERS, '');
     const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
@@ -297,7 +299,7 @@ function createTracker(lines: readonly string[] | undefined): {
     opens: (line, index) => {
       const marker = fenceMarker(line);
       const column = indentWidth(line);
-      const floor = Math.max(0, ...items.filter((item) => item <= column));
+      const floor = items.reduce((max, item) => (item <= column ? Math.max(max, item) : max), 0);
       return marker !== undefined && isFence(column, floor, index);
     },
     leave,
@@ -313,9 +315,9 @@ export function fenceMarker(line: string): string | undefined {
   return isSpan ? undefined : marker;
 }
 
-/** Width of a text in columns. A tab goes to the next tab stop of four. */
-function widthOf(text: string): number {
-  let column = 0;
+/** The column behind a text. A tab goes to the next tab stop of four. */
+function widthOf(text: string, start = 0): number {
+  let column = start;
   for (const char of text) column += char === '\t' ? 4 - (column % 4) : 1;
   return column;
 }

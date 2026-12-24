@@ -449,6 +449,25 @@ describe('indented code behind a list with a wide marker', () => {
   });
 });
 
+describe('indented code below the introduction of a section', () => {
+  it.each(['    ', '\t', ' \t'])('stays code behind %j', (indent) => {
+    const header = '## Post-Work Verification';
+    const value = `${header}\n\n${indent}pnpm test\n\n\`\`\`sh\nls\n\`\`\``;
+
+    const output = renderTarget('github', program('knowledge', value));
+
+    expect(output).toMatch(/\S[^\n]*\n\n[ \t]+pnpm test\n/);
+  });
+});
+
+describe('a line with very many list markers', () => {
+  it('is read without an error', () => {
+    const line = `${'- '.repeat(150_000)}x`;
+
+    expect(createLineTracker()(line).kind).toBe('text');
+  });
+});
+
 describe('many indented fences', () => {
   it.each([
     ['without a closer', 'Text.\n\n    ```sh\n\nText.\n\n        ~~~sh\n\n'],
