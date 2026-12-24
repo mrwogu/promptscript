@@ -8,7 +8,12 @@ import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ResolveError, type PathReference, type RegistriesConfig } from '@promptscript/core';
+import {
+  ResolveError,
+  type Logger,
+  type PathReference,
+  type RegistriesConfig,
+} from '@promptscript/core';
 import {
   FileLoader,
   REGISTRY_MARKER_PREFIX,
@@ -449,7 +454,8 @@ describe('Resolver — registry marker handling', () => {
   async function resolveWithClonedStandards(
     name: string,
     project: string[],
-    standards: string[]
+    standards: string[],
+    logger?: Logger
   ): Promise<ResolvedAST> {
     const tempDir = join(testCacheDir, name);
     await fs.mkdir(tempDir, { recursive: true });
@@ -465,6 +471,7 @@ describe('Resolver — registry marker handling', () => {
       registries: TEST_REGISTRIES,
       cache: false,
       cacheDir: join(testCacheDir, `regcache-${name}`),
+      logger,
     });
     return resolver.resolve(prsFile);
   }
@@ -1617,6 +1624,34 @@ describe('Resolver — registry marker handling', () => {
     expect(review?.['__baseSource']).toEqual(
       expect.stringMatching(/regcache-base-source.*standards\.prs$/)
     );
+  });
+
+  it.each([
+    '@use @acme/standards',
+    '@inherit @acme/standards',
+    '@use @acme/standards into "skills/x"',
+  ])('cleans the skills of a registry file too: %s', async (statement) => {
+    const warn = vi.fn();
+    const result = await resolveWithClonedStandards(
+      `internal-keys-${statement.replace(/\W+/g, '-')}`,
+      ['@meta { id: "internal-keys" syntax: "1.6.0" }', statement],
+      [
+        '@meta { id: "acme-standards" syntax: "1.6.0" }',
+        '@skills { review: { description: "Review code" __rawFrontmatter: "name: other" } }',
+        '@override skills.review.__layerTrace { """x""" }',
+      ],
+      { warn, verbose: vi.fn(), debug: vi.fn() }
+    );
+
+    expect(result.errors).toEqual([]);
+    const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+    expect(content).toMatchObject({ properties: { review: { description: 'Review code' } } });
+    expect(content).not.toHaveProperty('properties.review.__rawFrontmatter');
+    expect(content).not.toHaveProperty('properties.review.__layerTrace');
+    expect(warn.mock.calls).toEqual([
+      [expect.stringMatching(/"__rawFrontmatter" at .*standards\.prs:2 is ignored/)],
+      [expect.stringMatching(/"__layerTrace" at .*standards\.prs:3 is ignored/)],
+    ]);
   });
 
   it('resolves a root-level registry import via auto-discovery (no sub-path)', async () => {

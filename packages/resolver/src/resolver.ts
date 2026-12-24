@@ -1153,6 +1153,7 @@ export class Resolver {
           try {
             result = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
+              logger: this.logger,
             });
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
@@ -1315,24 +1316,28 @@ export class Resolver {
       return { ast: mdAst };
     }
 
-    const parseResult = parse(source, { filename: absPath });
-
-    if (!parseResult.ast) {
-      for (const e of parseResult.errors) {
-        errors.push(fromParseError(e));
-      }
-      return { ast: null };
-    }
-
-    const parseErrors = parseResult.errors.map((err) => fromParseError(err));
+    const parseErrors: ResolveError[] = [];
+    const parsed = this.parseSource(source, absPath, parseErrors);
     errors.push(...parseErrors);
-    const ast = stampSkillBaseSource(dropInternalSkillKeys(parseResult.ast, this.logger), absPath);
+    if (!parsed) return { ast: null };
+
+    const ast = stampSkillBaseSource(parsed, absPath);
     context.parsedFiles.set(absPath, {
       ast,
       errors: parseErrors,
     });
 
     return { ast };
+  }
+
+  /**
+   * Parse the source of a PromptScript file. Every file goes through here, wherever it is from,
+   * so none can write the keys which the resolver keeps on a skill.
+   */
+  private parseSource(source: string, filename: string, errors: ResolveError[]): Program | null {
+    const { ast, errors: parseErrors } = parse(source, { filename });
+    errors.push(...parseErrors.map((error) => fromParseError(error)));
+    return ast && dropInternalSkillKeys(ast, this.logger);
   }
 
   /**
@@ -1355,17 +1360,7 @@ export class Resolver {
 
     if (contentType === 'prs') {
       // Parse as PromptScript
-      const parseResult = parse(source, { filename: absPath });
-      if (!parseResult.ast) {
-        for (const e of parseResult.errors) {
-          errors.push(fromParseError(e));
-        }
-        return { ast: null };
-      }
-      for (const err of parseResult.errors) {
-        errors.push(fromParseError(err));
-      }
-      return { ast: dropInternalSkillKeys(parseResult.ast, this.logger) };
+      return { ast: this.parseSource(source, absPath, errors) };
     }
 
     // skill or raw -> synthesize Program with @skills block
@@ -2044,12 +2039,8 @@ export class Resolver {
         this.logger.debug(`Found .prs file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
         const source = await this.loader.load(resolvedFullPath);
-        const parseResult = parse(source, { filename: resolvedFullPath });
-
-        errors.push(...parseResult.errors.map((e) => fromParseError(e)));
-        if (parseResult.ast) {
-          resolvedAST = stampSkillBaseSource(parseResult.ast, resolvedFullPath);
-        }
+        const parsed = this.parseSource(source, resolvedFullPath, errors);
+        resolvedAST = parsed && stampSkillBaseSource(parsed, resolvedFullPath);
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
         // directory auto-discovery (subPath is a file, not a directory).

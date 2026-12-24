@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dropInternalSkillKeys } from '../skill-internal-keys.js';
+import { dropInternalSkillKeys, withoutInternalSkillKeys } from '../skill-internal-keys.js';
 import type { Block, OverrideBlock, Program, SourceLocation } from '../types/index.js';
 
 const loc: SourceLocation = { file: 'p.prs', line: 2, column: 1 };
@@ -23,31 +23,29 @@ describe('dropInternalSkillKeys', () => {
     // Arrange: a block without a canonical body, as an API user can build it
     const content = { type: 'ObjectContent', properties: { s: {} }, loc } as const;
     const block: Block = { type: 'Block', name: 'skills', content, loc };
-    const ast = program({ blocks: [block], overrides: [override('skills.s.description')] });
+    const ast = program({ blocks: [block] });
 
     // Act and assert
     expect(dropInternalSkillKeys(ast)).toBe(ast);
   });
 
-  it('should remove only the statements which write such a key on a skill', () => {
+  it.each([
+    ['skills.s.__a', ['s', '__a'], true],
+    ['skills.s.metadata.__a', ['s', 'metadata', '__a'], false],
+    ['skills.s', ['s'], false],
+    ['skills.__a', ['__a'], false],
+  ])('should drop a statement only when its path names a key: %s', (target, path, isDropped) => {
     // Arrange
     const logger = { warn: vi.fn() };
-    const paths = [
-      'skills.s.__a',
-      'context.s.__a',
-      'skills.s.metadata.__a',
-      'skills',
-      'skills.__a',
-    ];
-    const ast = program({ overrides: paths.map(override) });
+    const statement = override(target);
 
     // Act
-    const result = dropInternalSkillKeys(ast, logger);
+    const result = withoutInternalSkillKeys(statement, path, logger);
 
     // Assert
-    expect(result.overrides).toEqual(ast.overrides!.slice(1));
-    expect(logger.warn.mock.calls).toEqual([
-      [expect.stringContaining('The key "__a" at p.prs:2 is ignored.')],
-    ]);
+    expect(result).toBe(isDropped ? undefined : statement);
+    expect(logger.warn.mock.calls).toEqual(
+      isDropped ? [[expect.stringContaining('The key "__a" at p.prs:2 is ignored.')]] : []
+    );
   });
 });

@@ -1,5 +1,4 @@
 import { blockBodyToContent } from './canonical-ast.js';
-import { getCanonicalBlockName } from './block-aliases.js';
 import type { Logger } from './logger.js';
 import type {
   Block,
@@ -12,96 +11,105 @@ import type {
   ValueNode,
 } from './types/index.js';
 
-const isInternal = (name: string | undefined): boolean => name?.startsWith('__') ?? false;
+type WarnLogger = Pick<Logger, 'warn'>;
+
+const isInternal = (name: string | undefined): name is string => name?.startsWith('__') ?? false;
+
+function warn(key: string, { file, line }: SourceLocation, logger: WarnLogger | undefined): void {
+  logger?.warn(
+    `The key "${key}" at ${file}:${line} is ignored. Keys with "__" in front on a skill ` +
+      'belong to the resolver. Rename the key.'
+  );
+}
+
+/** Removes internal keys. `isChanged` tells whether there were any. */
+class KeyFilter {
+  isChanged = false;
+
+  constructor(private readonly logger: WarnLogger | undefined) {}
+
+  /** `isSkill` is false for the fields of a `@skills` block, whose names are skills. */
+  body(body: BlockBody, isSkill: boolean): BlockBody {
+    const entries = body.entries.flatMap((entry): readonly BlockEntry[] =>
+      entry.type === 'FieldEntry' ? this.fields([entry], isSkill) : [entry]
+    );
+    return { ...body, entries };
+  }
+
+  value(value: ValueNode, isSkill: boolean): ValueNode {
+    if (value.type !== 'ObjectValueNode') return value;
+    return { ...value, fields: this.fields(value.fields, isSkill) };
+  }
+
+  private fields<T extends { name: string; value: ValueNode; loc: SourceLocation }>(
+    fields: readonly T[],
+    isSkill: boolean
+  ): T[] {
+    if (!isSkill)
+      return fields.map((field) => ({ ...field, value: this.value(field.value, true) }));
+    return fields.filter(({ name, loc }) => {
+      if (!isInternal(name)) return true;
+      this.isChanged = true;
+      warn(name, loc, this.logger);
+      return false;
+    });
+  }
+}
+
+function cleanContent<T extends Block | ExtendBlock>(
+  block: T,
+  isSkill: boolean,
+  logger: WarnLogger | undefined
+): T {
+  if (!block.canonicalBody) return block;
+  const filter = new KeyFilter(logger);
+  const canonicalBody = filter.body(block.canonicalBody, isSkill);
+  if (!filter.isChanged) return block;
+  return { ...block, canonicalBody, content: blockBodyToContent(canonicalBody) };
+}
 
 /**
- * Remove the keys with `__` in front which an author wrote on a skill. The resolver keeps its own
- * data on a skill under such keys, so a key of a file must not take its place. Each key gives a
- * warning. Call this for the program of one file, before the resolver adds its data.
+ * Remove the keys with `__` in front which an author wrote on a skill in a `@skills` block. The
+ * resolver keeps its own data on a skill under such keys, so a key of a file must not take its
+ * place. Each key gives a warning. Call this for the program of one file, before the resolver
+ * adds its data.
  *
  * @internal Shared by the resolvers.
  */
-export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program {
-  let isChanged = false;
-  const drop = (key: string, { file, line }: SourceLocation): false => {
-    isChanged = true;
-    logger?.warn(
-      `The key "${key}" at ${file}:${line} is ignored. Keys with "__" in front on a skill ` +
-        'belong to the resolver. Rename the key.'
-    );
-    return false;
-  };
-
-  /** The fields of one skill, or of all skills of a block when `depth` is 0. */
-  const cleanFields = <T extends { name: string; value: ValueNode; loc: SourceLocation }>(
-    fields: readonly T[],
-    depth: number
-  ): T[] =>
-    depth === 0
-      ? fields.map((field) => ({ ...field, value: cleanValue(field.value, 1) }))
-      : fields.filter(({ name, loc }) => !isInternal(name) || drop(name, loc));
-  const cleanValue = (value: ValueNode, depth: number): ValueNode =>
-    value.type === 'ObjectValueNode'
-      ? { ...value, fields: cleanFields(value.fields, depth) }
-      : value;
-  const cleanBody = (body: BlockBody, depth: number): BlockBody => ({
-    ...body,
-    entries: body.entries.flatMap((entry): readonly BlockEntry[] =>
-      entry.type === 'FieldEntry' ? cleanFields([entry], depth) : [entry]
-    ),
-  });
-  /** A copy without the keys, or the same object when it has none. */
-  const cleaned = <T>(value: T, clean: () => T): T => {
-    const before = isChanged;
-    isChanged = false;
-    const next = clean();
-    const result = isChanged ? next : value;
-    isChanged ||= before;
-    return result;
-  };
-  const cleanContent = <T extends Block | ExtendBlock>(block: T, depth: number): T => {
-    const { canonicalBody } = block;
-    if (!canonicalBody) return block;
-    return cleaned(block, () => {
-      const body = cleanBody(canonicalBody, depth);
-      return { ...block, canonicalBody: body, content: blockBodyToContent(body) };
-    });
-  };
-  const cleanOverride = (override: OverrideBlock, depth: number): OverrideBlock =>
-    cleaned(override, () => {
-      const { replacement } = override;
-      return {
-        ...override,
-        replacement:
-          replacement.type === 'BlockReplacement'
-            ? { ...replacement, body: cleanBody(replacement.body, depth) }
-            : { ...replacement, value: cleanValue(replacement.value, depth) },
-      };
-    });
-
-  const aliases = new Set(ast.uses.map(({ alias }) => alias));
-  /** The path below `@skills`, undefined for a path to another block. */
-  const skillPath = (targetPath: string): string[] | undefined => {
-    const path = targetPath.split('.');
-    const start = aliases.has(path[0]) && path.length > 1 ? 1 : 0;
-    return getCanonicalBlockName(path[start]!) === 'skills' ? path.slice(start + 1) : undefined;
-  };
-  const cleanStatements = <T extends ExtendBlock | OverrideBlock>(
-    statements: readonly T[],
-    clean: (statement: T, depth: number) => T
-  ): T[] =>
-    statements.flatMap((statement) => {
-      const path = skillPath(statement.targetPath);
-      if (!path) return [statement];
-      if (isInternal(path[1])) return drop(path[1]!, statement.loc) || [];
-      return path.length > 1 ? [statement] : [clean(statement, path.length)];
-    });
-
+export function dropInternalSkillKeys(ast: Program, logger?: WarnLogger): Program {
   const blocks = ast.blocks.map((block) =>
-    getCanonicalBlockName(block.name) === 'skills' ? cleanContent(block, 0) : block
+    block.name === 'skills' ? cleanContent(block, false, logger) : block
   );
-  const extensions = cleanStatements(ast.extends, cleanContent);
-  const overrides = ast.overrides && cleanStatements(ast.overrides, cleanOverride);
-  if (!isChanged) return ast;
-  return { ...ast, blocks, extends: extensions, ...(overrides && { overrides }) };
+  return blocks.some((block, index) => block !== ast.blocks[index]) ? { ...ast, blocks } : ast;
+}
+
+/**
+ * Remove the keys with `__` in front from an `@extend` or an `@override` of `@skills`, like
+ * {@link dropInternalSkillKeys}.
+ *
+ * @param path - The path below the `@skills` block, after import aliases are resolved
+ * @returns undefined when the path itself names such a key, so there is nothing to apply
+ * @internal Shared by the resolvers and by `@override`.
+ */
+export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(
+  statement: T,
+  path: readonly string[],
+  logger?: WarnLogger
+): T | undefined {
+  if (isInternal(path[1])) {
+    warn(path[1], statement.loc, logger);
+    return undefined;
+  }
+  if (path.length > 1) return statement;
+
+  const isSkill = path.length === 1;
+  if (statement.type === 'ExtendBlock') return cleanContent(statement, isSkill, logger) as T;
+
+  const { replacement } = statement;
+  const filter = new KeyFilter(logger);
+  const cleaned =
+    replacement.type === 'BlockReplacement'
+      ? { ...replacement, body: filter.body(replacement.body, isSkill) }
+      : { ...replacement, value: filter.value(replacement.value, isSkill) };
+  return filter.isChanged ? { ...statement, replacement: cleaned } : statement;
 }
