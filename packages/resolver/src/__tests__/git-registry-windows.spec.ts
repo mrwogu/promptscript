@@ -42,7 +42,10 @@ describe('git clients on Windows', () => {
   });
 
   it('runs the registry client with the absolute path of Git', async () => {
-    const registry = new GitRegistry({ url: 'https://github.com/org/repo.git' });
+    const registry = new GitRegistry({
+      url: 'https://github.com/org/repo.git',
+      cacheDir: directory,
+    });
 
     await registry.cloneAtTag('https://github.com/org/repo.git', undefined, join(directory, 'c'));
 
