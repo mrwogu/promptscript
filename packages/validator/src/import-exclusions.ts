@@ -246,10 +246,11 @@ function reportableRanges(
 
 /** Where the first character other than white space is, from `start` and before `end`. */
 function firstNonSpace(text: string, start: number, end: number): number | undefined {
-  const nonSpace = /\S/g;
-  nonSpace.lastIndex = start;
-  const found = nonSpace.exec(text);
-  return found && found.index < end ? found.index : undefined;
+  const last = Math.min(end, text.length);
+  for (let index = start; index < last; index++) {
+    if (/\S/.test(text.charAt(index))) return index;
+  }
+  return undefined;
 }
 
 /** The index of the first range which ends after `position`. */

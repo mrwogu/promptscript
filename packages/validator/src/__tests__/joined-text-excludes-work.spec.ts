@@ -63,6 +63,25 @@ describe('the work of excludes in a joined text', () => {
     30_000
   );
 
+  it('is linear in the matches of white space before a word', () => {
+    const value = `a${' '.repeat(300_000)}x`;
+    const loc = { ...at(LOCAL), [TEXT_PARTS]: [{ text: value, loc: at(LOCAL) }] };
+    const parts = [...loc[TEXT_PARTS], { text: 'End', loc: at(IMPORTED) }];
+    const filter = reportableMatches(
+      blockedPatterns,
+      `${value}\n\nEnd`,
+      { ...loc, [TEXT_PARTS]: parts },
+      config
+    )!;
+    let reported = 0;
+
+    for (let index = 1; index <= 300_000; index++) {
+      if (filter(index, index + 1) !== undefined) reported++;
+    }
+
+    expect(reported).toBe(300_000);
+  }, 30_000);
+
   it('reads each part a few times, however many matches it has', () => {
     let reads = 0;
     const values = Array.from(
