@@ -163,8 +163,9 @@ function fieldProblem(
 function fieldsBelow(node: ValueNode): { name: string; value: ValueNode }[] {
   if (node.type !== 'ObjectValueNode') return [];
   if (!isNodeOfType(valueNodeToValue(node), 'MixedContent')) return [...node.fields];
-  const properties = node.fields.find((field) => field.name === 'properties');
-  return properties ? fieldsBelow(properties.value) : [];
+  return node.fields.flatMap(({ name, value }) =>
+    name === 'properties' ? fieldsBelow(value) : []
+  );
 }
 
 /**
