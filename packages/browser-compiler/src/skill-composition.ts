@@ -10,7 +10,6 @@ import type {
   Program,
   Block,
   ObjectContent,
-  TextContent,
   Value,
   InlineUseDeclaration,
   ComposedPhase,
@@ -19,12 +18,15 @@ import type {
   SyntaxFeatureUsage,
 } from '@promptscript/core';
 import {
+  authoredFields,
   buildSkillPhaseSection,
   deepClone,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   isTextContent,
   ResolveError,
+  textField,
+  valueText,
   bindParams,
   interpolateAST,
   type TemplateContext,
@@ -418,13 +420,13 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
 
   return {
     name: matchName,
-    description: typeof obj['description'] === 'string' ? obj['description'] : undefined,
+    description: textField(obj['description']),
     content: extractTextValue(obj['content']),
     allowedTools: extractStringArray(obj['allowedTools']),
     references: extractStringArray(obj['references']),
     requires: extractStringArray(obj['requires']),
-    inputs: isSkillObject(obj['inputs']) ? (obj['inputs'] as Record<string, Value>) : undefined,
-    outputs: isSkillObject(obj['outputs']) ? (obj['outputs'] as Record<string, Value>) : undefined,
+    inputs: authoredFields(obj['inputs']),
+    outputs: authoredFields(obj['outputs']),
   };
 }
 
@@ -461,25 +463,15 @@ function extractBlockText(block: Block): string | null {
       // For knowledge blocks with object properties, serialize key-value pairs
       const parts: string[] = [];
       for (const [key, val] of Object.entries(content.properties)) {
-        if (typeof val === 'string') {
-          parts.push(`- ${key}: ${val}`);
-        } else if (isTextContent(val)) {
-          parts.push(`- ${key}: ${(val as TextContent).value}`);
-        } else if (typeof val === 'object' && val !== null) {
-          parts.push(`- ${key}: ${JSON.stringify(val)}`);
-        } else {
-          parts.push(`- ${key}: ${String(val)}`);
-        }
+        parts.push(`- ${key}: ${isTextContent(val) ? val.value : valueText(val)}`);
       }
       return parts.length > 0 ? parts.join('\n') : null;
     }
     case 'ArrayContent': {
       // For restrictions arrays
-      const items = content.elements.map((el) => {
-        if (typeof el === 'string') return `- ${el}`;
-        if (isTextContent(el)) return `- ${(el as TextContent).value}`;
-        return `- ${String(el)}`;
-      });
+      const items = content.elements.map(
+        (el) => `- ${isTextContent(el) ? el.value : valueText(el)}`
+      );
       return items.length > 0 ? items.join('\n') : null;
     }
     case 'MixedContent':
@@ -610,16 +602,16 @@ function isSkillObject(value: unknown): boolean {
 function extractTextValue(value: Value | undefined): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value === 'string') return value;
-  if (isTextContent(value)) return (value as TextContent).value;
+  if (isTextContent(value)) return value.value;
   return undefined;
 }
 
 /**
- * Extract a string array from a Value that might be an array of strings.
+ * Extract a string array from a Value that might be an array of strings or text blocks.
  */
 function extractStringArray(value: Value | undefined): string[] {
   if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === 'string');
+  return value.map(textField).filter((text) => text !== undefined);
 }
 
 /**
@@ -629,13 +621,11 @@ function convertToContractFields(raw: Record<string, Value>): Record<string, Ski
   const result: Record<string, SkillContractField> = {};
 
   for (const [name, val] of Object.entries(raw)) {
-    if (isSkillObject(val)) {
-      const obj = val as Record<string, Value>;
+    const obj = authoredFields(val);
+    if (obj) {
       result[name] = {
-        description: typeof obj['description'] === 'string' ? obj['description'] : '',
-        type: (typeof obj['type'] === 'string'
-          ? obj['type']
-          : 'string') as SkillContractField['type'],
+        description: textField(obj['description']) ?? '',
+        type: (textField(obj['type']) ?? 'string') as SkillContractField['type'],
       };
     }
   }

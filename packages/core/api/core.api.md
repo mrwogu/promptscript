@@ -709,6 +709,9 @@ export function emptyProvenance(entry?: string): ProvenanceTrace;
 // @internal
 export function ensureAgentProvenance(program: Program, source: string, action?: AgentProvenance['action']): Program;
 
+// @internal
+export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
+
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
 
@@ -3348,6 +3351,12 @@ export interface NamespaceDefinition {
     subcategories?: Record<string, string>;
 }
 
+// @internal
+export function nodeContent(value: Value): Value | undefined;
+
+// @internal
+export function nodeText(value: Value): string | undefined;
+
 // @public
 export const noopLogger: Logger;
 
@@ -3646,6 +3655,9 @@ export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
+
+// @internal
+export function plainValue(value: Value): Value;
 
 // @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
@@ -5167,6 +5179,9 @@ export interface ValueStep {
     readonly existing: Value | undefined;
     readonly write: (next: Value) => Value;
 }
+
+// @internal
+export function valueText(value: Value): string;
 
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
