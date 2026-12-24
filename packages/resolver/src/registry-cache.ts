@@ -47,6 +47,7 @@ function cacheName(repoUrl: string): string {
 /**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/repositories/<host>/<owner>/<repo>/<version>/
+ * Each version has its own folder: `/` in its name is written as `%2F`.
  * Separate from the existing GitCacheManager flat hash cache.
  */
 export class RegistryCache {
@@ -56,7 +57,8 @@ export class RegistryCache {
     const normalized = cacheName(repoUrl);
     validatePathComponent(version, 'version');
     // The folder `registries` of older versions is not read.
-    const result = join(this.baseDir, 'repositories', normalized, version);
+    const folder = version.replaceAll('%', '%25').replaceAll('/', '%2F');
+    const result = join(this.baseDir, 'repositories', normalized, folder);
     // Verify the resolved path stays within baseDir
     const rel = relative(resolve(this.baseDir), resolve(result));
     if (rel.startsWith('..')) {
