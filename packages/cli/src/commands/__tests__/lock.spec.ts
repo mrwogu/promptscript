@@ -1053,7 +1053,7 @@ describe('lockCommand', () => {
             commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             integrity: 'sha256-xyz',
           },
-          'https://github.com/org/skills/SKILL.md': {
+          'github.com/org/skills/SKILL.md': {
             version: 'latest',
             commit: '0000000000000000000000000000000000000000',
             integrity: 'sha256-pending',
@@ -1064,7 +1064,7 @@ describe('lockCommand', () => {
             commit: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
             integrity: 'sha256-pending',
             source: 'md',
-            skills: ['https://github.com/org/skills/SKILL.md'],
+            skills: ['github.com/org/skills/SKILL.md'],
           },
         },
       })
@@ -1081,8 +1081,8 @@ describe('lockCommand', () => {
     // Registry entry should be preserved
     expect(parsed.dependencies['https://github.com/company/base']!.version).toBe('v1.0.0');
     // md-sourced entry should also be preserved
-    expect(parsed.dependencies['https://github.com/org/skills/SKILL.md']).toBeDefined();
-    expect(parsed.dependencies['https://github.com/org/skills/SKILL.md']!.source).toBe('md');
+    expect(parsed.dependencies['github.com/org/skills/SKILL.md']).toBeDefined();
+    expect(parsed.dependencies['github.com/org/skills/SKILL.md']!.source).toBe('md');
     expect(parsed.dependencies['https://github.com/org/skills']!.source).toBe('md');
   });
 

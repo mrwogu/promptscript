@@ -51,16 +51,6 @@ export interface RemoteDependencyOptions {
   timeout?: number;
 }
 
-/**
- * Generate or update promptscript.lock by resolving all remote imports.
- *
- * This command collects the registry aliases configured in the project and
- * every remote import (user aliases included), then writes a lockfile that
- * pins each dependency to a resolved version and commit hash for reproducible
- * builds.
- *
- * Existing pins are preserved unless --update is used.
- */
 /** A repository entry gets the name of its pin. A single skill keeps its own name. */
 function preservedName(
   key: string,
@@ -85,6 +75,16 @@ function warnDroppedPins(
   }
 }
 
+/**
+ * Generate or update promptscript.lock by resolving all remote imports.
+ *
+ * This command collects the registry aliases configured in the project and
+ * every remote import (user aliases included), then writes a lockfile that
+ * pins each dependency to a resolved version and commit hash for reproducible
+ * builds.
+ *
+ * Existing pins are preserved unless --update is used.
+ */
 export async function lockCommand(options: LockOptions): Promise<void> {
   const isUpdateCommand = options.command === 'update';
   const spinner = createSpinner(
@@ -320,7 +320,12 @@ function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {
   );
 }
 
+/** A drive letter or the `host:path` form of SSH, which Git reads on its own. */
+const READ_BY_GIT = /^(?:[a-z]:|[^/@:]+:(?!\d*\/))/i;
+
 function toRemoteUrl(repoUrl: string): string {
+  const asWritten = repositoryAddress(repoUrl) === repoUrl && !repoUrl.includes('://');
+  if (asWritten && READ_BY_GIT.test(repoUrl)) return repoUrl;
   // Normalizing gives an https URL, so an http registry is asked as written, as
   // a clone does. GitRegistry then sends it no token.
   if (repoUrl.startsWith('git@') || /^(?:ssh|file|http):\/\//i.test(repoUrl)) {
