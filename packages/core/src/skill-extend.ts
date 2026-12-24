@@ -2,7 +2,7 @@ import type { Logger } from './logger.js';
 import { normalizePath } from './skill-references.js';
 import type { BlockContent, MixedContent, SourceLocation, Value } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { deepClone, mergeNamedFields } from './utils/merge.js';
+import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -35,6 +35,7 @@ export function mergeSkillField(
   loc: SourceLocation
 ): Value | undefined {
   const fields = objectFields(ext) as Record<string, Value> | undefined;
+  if (base !== undefined && keepsText(base, ext)) return base;
   if (!isRecord(base) || !fields) return undefined;
   if (!isParserNode(base)) return mergeSkillFields(base, fields, loc);
   if (!isNodeOfType(base, 'MixedContent') && !isNodeOfType(base, 'ObjectContent')) {

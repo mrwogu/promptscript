@@ -34,7 +34,20 @@ describe('writing over a text value', () => {
 
     expect(result.errors).toEqual([]);
     expect(result).toMatchObject({
-      ast: { blocks: [{ content: { properties: { a: { loc: { file: entry, line: 4 } } } } }] },
+      ast: {
+        blocks: [
+          {
+            content: {
+              properties: {
+                a: {
+                  text: { value: 'plain', loc: { file: entry, line: 4 } },
+                  properties: { loc: expect.anything() },
+                },
+              },
+            },
+          },
+        ],
+      },
     });
   });
 

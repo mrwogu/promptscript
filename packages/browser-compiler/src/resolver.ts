@@ -63,6 +63,7 @@ import {
   type TemplateContext,
   authoredFields,
   mergeMixedIntoSkillValue,
+  keepsText,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -1574,8 +1575,6 @@ export class BrowserResolver {
     // In a skill an object replaces a text, as in the object form
     const onText = skillContext ? 'replace-text' : 'keep-text';
     const step = stepIntoValue(value, currentKey, extContent.loc, onText);
-    // The position of a parsed node is not a path an author can target.
-    if (!step) return value;
 
     const rest = path.slice(1);
     const { existing } = step;
@@ -1662,6 +1661,9 @@ export class BrowserResolver {
   ): Value {
     if (existing === undefined) {
       return this.extractValue(extContent);
+    }
+    if (keepsText(existing, extContent)) {
+      return existing;
     }
 
     // Skill-aware merging: when overlaying a skill inside a `@skills` block,
@@ -1781,6 +1783,7 @@ export class BrowserResolver {
     ext: Value,
     loc: SourceLocation
   ): Value {
+    if (base !== undefined && keepsText(base, ext)) return base;
     if (SKILL_APPEND_PROPERTIES.has(key)) return this.mergeAppended(key, base, ext, loc);
     if (SKILL_MERGE_PROPERTIES.has(key)) return this.mergeFields(base, ext);
     if (SKILL_REPLACE_PROPERTIES.has(key)) return deepClone(ext);

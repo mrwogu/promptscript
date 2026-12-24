@@ -90,7 +90,11 @@ describe('@extend into a text', () => {
     ['standards.a.x { }', 'OLD'],
     ['standards.a.x { value: """NEW""" m: "1" }', { $: 'NEW', m: '1' }],
     ['standards.a { x: { value: """NEW""" m: "1" } }', { $: 'NEW', m: '1' }],
-    ['standards.a.x.type { """other""" }', 'OLD'],
+    ['standards.a.x.type { """other""" }', { $: 'OLD', type: 'other' }],
+    ['standards.a.x.loc { """here""" }', { $: 'OLD', loc: 'here' }],
+    ['standards.a.x { type: "t" loc: "l" }', { $: 'OLD', type: 't', loc: 'l' }],
+    ['standards.a { x: { type: "t" loc: "l" } }', { $: 'OLD', type: 't', loc: 'l' }],
+    ['standards.a.x { """ADDED""" type: "t" }', { $: 'OLD\n\nADDED', type: 't' }],
     ['standards.a { x: { } }', 'OLD'],
   ])('should keep the text and add the fields of @extend %s', async (extend, expected) => {
     expect(await resolve(`${BASE}\n@extend ${extend}`, 'standards.a.x')).toEqual(expected);
@@ -125,6 +129,10 @@ describe('@extend into a text', () => {
     ['standards { n: { m: "1" } }', { m: '1' }],
     ['standards.n { m!: "1" }', { m: '1' }],
     ['standards.n.m.b { """1""" }', { m: { b: '1' } }],
+    ['standards.n { type: "t" loc: "l" }', { type: 't', loc: 'l' }],
+    ['standards { n: { type: "t" } }', { type: 't' }],
+    ['standards.n.type { """t""" }', { type: 't' }],
+    ['standards.n.text { m: "1" }', { text: { m: '1' } }],
     ['standards.n { name: "a" kind: "b" }', { name: 'a', kind: 'b' }],
   ])('should put fields in the place of a placeholder or a type: %s', async (extend, expected) => {
     for (const existing of ['{{who}}', 'string']) {
@@ -171,6 +179,45 @@ describe('@extend into a text', () => {
   ])('should refuse a write which can not be done: %s', async (write, message) => {
     expect(await failure(`${BASE}\n${write}`)).toContain(message);
   });
+
+  it.each([
+    ['agents', 'r.model', 'model of "r" in @agents'],
+    ['agents', 'r.targets.claude.model', 'model of "claude" in the targets of "r"'],
+    ['agents', 'r.tools', 'tools of "r" in @agents'],
+    ['skills', 's.agent', 'agent of "s" in @skills'],
+    ['skills', 's.model', 'model of "s" in @skills'],
+    ['shortcuts', 'x.model', 'model of "x" in @shortcuts'],
+    ['guards', 'g.excludeAgent', 'excludeAgent of "g" in @guards'],
+    ['workflows', 'w.content', 'content of "w" in @workflows'],
+    ['examples', 'e.input', 'input of "e" in @examples'],
+    ['context', 'runtime', 'entry "runtime" in @context'],
+    ['standards', 'git.format', 'format of "git" in @standards'],
+  ])('should refuse fields for @%s %s by path and by name', async (block, path, message) => {
+    const nest = (value: string): string =>
+      path.split('.').reduceRight((inner, name) => `{ ${name}: ${inner} }`, value);
+    const base = `@${block} ${nest('"""T"""')}\n@extend ${block}`;
+    for (const extend of [
+      `.${path} { m: "1" }`,
+      ` ${nest('{ m: "1" }')}`,
+      `.${path}.m { """1""" }`,
+    ]) {
+      expect(await failure(base + extend)).toContain(`The ${message} can only be text`);
+    }
+    expect(await resolve(`${base}.${path} { }`, `${block}.${path}`)).toBe('T');
+    expect(await resolve(`${base} ${nest('{ }')}`, `${block}.${path}`)).toBe('T');
+  });
+
+  it.each(['content', 'description', 'note'])(
+    'should leave the string %s of an entry as it is without written fields',
+    async (field) => {
+      for (const block of ['agents', 'skills']) {
+        const base = `@${block} { r: { ${field}: "T" } }\n@extend ${block}`;
+        expect(await resolve(`${base}.r.${field} { }`, `${block}.r.${field}`)).toBe('T');
+        expect(await resolve(`${base} { r: { ${field}: { } } }`, `${block}.r.${field}`)).toBe('T');
+        expect(await resolve(`${base}.r { ${field}: { } }`, `${block}.r.${field}`)).toBe('T');
+      }
+    }
+  );
 
   it.each([
     ['agents.r.content { m: "1" }', 'The content of "r" in @agents can only be text'],

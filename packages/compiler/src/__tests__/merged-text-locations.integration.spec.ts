@@ -312,6 +312,43 @@ describe('a field of a text with fields', () => {
     }
   });
 
+  it.each(['"%s"', '{ m: "%s" }', '["%s"]'])(
+    'called like one in properties keeps its own line: %s',
+    async (value) => {
+      const [, definition, owner] = owners[0];
+      const [, write] = forms[1];
+      const field = `properties: { k2: "o" } k2: ${value.replace('%s', PHRASE)}`;
+      const last = (path: string): string => write(path, field);
+
+      expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
+        new Set(['project.prs,3'])
+      );
+    }
+  );
+
+  it.each([`"${PHRASE}"`, `{ a: "${PHRASE}" }`])(
+    'a `loc` field of the author is kept when the type changes: %s',
+    async (loc) => {
+      const root = createTempProject({
+        'ext/a.prs': file(
+          '@standards { c: { n: """T0""" } }',
+          '@extend standards.c.n { """T1""" k: "x" }'
+        ),
+        'project.prs': file(
+          '@inherit ./ext/a',
+          `@extend standards.c { n: { type: "x" loc: ${loc} } }`
+        ),
+      });
+
+      const resolver = new Resolver({ registryPath: root, localPath: root });
+      const { canonicalAst } = await resolver.resolve(join(root, 'project.prs'));
+      const result = createValidator({}).validate(canonicalAst!);
+
+      expect(JSON.stringify(canonicalAst!.blocks)).toContain(PHRASE);
+      expect(result.all.map((message) => message.ruleId)).toContain('PS005');
+    }
+  );
+
   it('called value next to a type keeps its own line', async () => {
     const [, definition, owner] = owners[0];
     const [, write] = forms[0];

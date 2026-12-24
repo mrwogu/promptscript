@@ -833,7 +833,18 @@ ${extension}`,
       expect(result.errors).toEqual([]);
       expect(result).toMatchObject({
         ast: {
-          blocks: [{ content: { properties: { a: { loc: { file: 'project.prs', line: 4 } } } } }],
+          blocks: [
+            {
+              content: {
+                properties: {
+                  a: {
+                    text: { value: 'plain', loc: { file: 'project.prs', line: 4 } },
+                    properties: { loc: expect.anything() },
+                  },
+                },
+              },
+            },
+          ],
         },
       });
     });

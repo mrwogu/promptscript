@@ -26,6 +26,7 @@ import {
 import { ResolveError } from './errors/index.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
+import { isFixedNodeField } from './utils/merge.js';
 import { stepIntoValue } from './value-fields.js';
 
 /** @internal Used by the resolver for @override. */
@@ -366,7 +367,7 @@ function replaceNestedValue(
     );
   }
   const step = stepIntoValue(current, segment, location);
-  if (!step) {
+  if (step.existing === undefined && isFixedNodeField(current, segment)) {
     throw new ResolveError(
       `@override target "${targetPath}" cannot be changed at segment "${segment}". ` +
         'The type and the location of this value are fixed.',

@@ -118,7 +118,6 @@ function mergeObjects(
   const result: Record<string, unknown> = { ...parent };
 
   for (const key of Object.keys(child)) {
-    if (isFixedNodeField(parent, key)) continue;
     const childVal = child[key];
 
     // Skip undefined child values
@@ -134,12 +133,9 @@ function mergeObjects(
   return repositionNode(parent, result, opts.childLoc);
 }
 
-/** The fields of a text node. Any other name is one of the author. */
-const TEXT_NODE_FIELDS: ReadonlySet<string> = new Set(['type', 'value', 'loc']);
-
 /**
- * Split what an object writes into a text: `own` belongs to the text node, and `fields` are
- * fields of the author.
+ * Split what an object writes into a text: `own` is the `value` of the text, and `fields` are
+ * fields of the author, also a `type` or a `loc`.
  *
  * @internal Shared by the merges, not part of the API.
  */
@@ -148,9 +144,7 @@ export function splitTextFields<T>(written: Record<string, T>): {
   fields: Record<string, T>;
 } {
   const pick = (isOwn: boolean): Record<string, T> =>
-    Object.fromEntries(
-      Object.entries(written).filter(([name]) => TEXT_NODE_FIELDS.has(name) === isOwn)
-    );
+    Object.fromEntries(Object.entries(written).filter(([name]) => (name === 'value') === isOwn));
   return { own: pick(true), fields: pick(false) };
 }
 
@@ -274,6 +268,17 @@ export function repositionNode<T extends object>(
 }
 
 /**
+ * Whether a written object leaves a text as it is, because it has no fields.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function keepsText(existing: unknown, written: unknown): boolean {
+  if (typeof existing !== 'string' && !isTextContent(existing)) return false;
+  const fields = isNodeOfType(written, 'MixedContent') ? undefined : authoredFields(written);
+  return fields !== undefined && Object.keys(fields).length === 0;
+}
+
+/**
  * Merge a single value based on its type.
  */
 function mergeValue(
@@ -303,6 +308,10 @@ function mergeValue(
 
   // Objects (recursive merge)
   if (isPlainObject(childVal)) {
+    if (opts.childLoc && keepsText(parentVal, childVal)) return parentVal;
+    if (isParserNode(childVal) && isReplacedByFields(parentVal, Object.keys(childVal))) {
+      return childVal;
+    }
     // Fields take the place of a placeholder or a type name
     if (isReplacedByFields(parentVal, Object.keys(childVal))) {
       return mergeObjects({}, childVal, opts, path);

@@ -1846,11 +1846,34 @@ In a path, the names after such a value are its fields. `text` is the text itsel
 has this name. `@extend` appends to the text and `@override` replaces it. Writing fields to `text`
 is an error.
 
-The `content`, `description` and `prompt` of an entry in `@agents`, `@skills`, `@shortcuts` and
-`@guards` hold only text, so fields written into them are an error. The same applies to a shortcut
-which is a text, and to `input`, `output` and `description` of an example, in `@examples` and
-in the `examples` of a skill. In other values of a skill, an
-object replaces a text, unless the object is empty.
+This is for `"""` texts. Fields written into a plain string such as `"Use clear names."` replace it.
+An object without fields changes neither of them.
+
+Some fields can only be text, because an output reads them as one text. Fields written into them are
+an error:
+
+| Block                        | Fields which can only be text                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@agents`, also `targets`    | `description`, `content`, `prompt`, `model`, `specModel`, `permissionMode`, `memory`, `reasoningEffort`, `specReasoningEffort`, `sandboxMode` |
+| `@skills`                    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                                          |
+| `@shortcuts`, `@commands`    | An entry which is a text, `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                |
+| `@guards`                    | `description`, `content`, `prompt`, `excludeAgent`                                                                                            |
+| `@workflows`                 | `description`, `content`, `prompt`                                                                                                            |
+| `@examples`, also in a skill | `input`, `output`, `description`                                                                                                              |
+| `@prompts`                   | `description`, `system`, `user`, `owner`, `domain`, `risk`                                                                                    |
+
+These fields can be a text or an object, but not both. Here only fields next to a `"""` text are an
+error:
+
+- `@agents`: `tools`, `disallowedTools`, `skills` and `mcpServers`
+- `@context`: `techStack`, `languages`, `frameworks`, `runtime`, `architecture`, `diagrams.tool`, and
+  `tool` and `packageManager` of `monorepo`
+- `@standards`: `format`, `reference` and `maxSubjectLength` of `git`, `format` and `example` of
+  `diagrams`, `framework`, `coverage` and `pattern` of `testing`, `languages`, `frameworks` and
+  `testing` of `code`, `naming.files`, and `verifyBefore`, `verifyAfter` and `codeExamples` of
+  `documentation`
+
+In other values of a skill, an object replaces a text, unless the object is empty.
 
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.

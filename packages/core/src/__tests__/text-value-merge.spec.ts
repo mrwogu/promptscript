@@ -84,8 +84,8 @@ describe('merging new text into a text value', () => {
     ).toThrow('The value of a text can only be replaced with text');
   });
 
-  it('ignores a written type', () => {
-    expect(merge({ type: 'other' })).toEqual(text);
+  it('takes a written type for a field of the author', () => {
+    expect(merge({ type: 'other' })).toMatchObject({ text, properties: { type: 'other' } });
   });
 });
 
@@ -96,6 +96,15 @@ describe('merging a type into a value with a text and fields', () => {
 
   it('takes the type for a field of the author', () => {
     expect(merge({ type: 'other' })).toEqual({ ...mixed, properties: { a: '1', type: 'other' } });
+  });
+
+  it('takes a `loc` for a field of the author', () => {
+    for (const loc of ['city', { note: 'x' }]) {
+      expect(merge({ type: 'other', loc })).toEqual({
+        ...mixed,
+        properties: { a: '1', type: 'other', loc },
+      });
+    }
   });
 
   it('keeps the place of the value when the type stays', () => {
@@ -113,7 +122,12 @@ describe('merging into a parsed node that is not text', () => {
   });
 
   it('keeps the position when nothing changes', () => {
-    expect(merge({ type: 'other', loc: 'here' })).toEqual(node);
+    expect(merge({ kind: 'range' })).toEqual(node);
+  });
+
+  it('puts a type and a loc of the author in its place', () => {
+    const fields = { type: 'other', loc: 'here' };
+    expect(merge(fields)).toEqual(fields);
   });
 
   it('gives the canonical node the position of the value', () => {

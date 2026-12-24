@@ -64,13 +64,22 @@ describe('deepMerge with a text and fields', () => {
 describe('stepIntoValue', () => {
   const step = (target: unknown, key: string) => stepIntoValue(target as Value, key, source);
 
-  it('should not reach the type and the place of a text', () => {
-    expect(step(text('T'), 'loc')).toBeUndefined();
-    expect(step(text('T'), 'type')).toBeUndefined();
+  it('should take a type and a loc for fields of the author', () => {
+    for (const key of ['type', 'loc']) {
+      expect(step(text('T'), key).existing).toBeUndefined();
+      expect(step(text('T'), key).write('x')).toEqual({
+        ...mixed('T', { [key]: 'x' }),
+        loc: source,
+      });
+      expect(step(mixed('T', {}), key).write('x')).toEqual(mixed('T', { [key]: 'x' }));
+      expect(step({ type: 'TemplateExpression', name: 'who', loc }, key).write('x')).toEqual({
+        [key]: 'x',
+      });
+    }
   });
 
   it('should take text for a field when the value has no text', () => {
-    const { existing, write } = step(mixed(undefined, {}), 'text')!;
+    const { existing, write } = step(mixed(undefined, {}), 'text');
     expect(existing).toBeUndefined();
     expect(write('x')).toEqual(mixed(undefined, { text: 'x' }));
   });
@@ -79,7 +88,7 @@ describe('stepIntoValue', () => {
     ['a text', text('T'), text('U')],
     ['a text with fields', mixed('T', { a: '1' }), { ...mixed('T', { a: '1' }), text: text('U') }],
   ])('should write only text into the text of %s', (_name, target, expected) => {
-    const { existing, write } = step(target, 'text')!;
+    const { existing, write } = step(target, 'text');
     const written = { ...text('U'), loc: source };
 
     expect(existing).toEqual(text('T'));
@@ -89,22 +98,22 @@ describe('stepIntoValue', () => {
   });
 
   it('should add a new field next to a text or in its place', () => {
-    const { existing, write } = step(text('T'), 'a')!;
+    const { existing, write } = step(text('T'), 'a');
     expect(existing).toBeUndefined();
     expect(write('1')).toEqual({ ...mixed('T', { a: '1' }), loc: source });
     const replace = stepIntoValue(text('T') as unknown as Value, 'a', source, 'replace-text');
-    expect(replace!.write('1')).toEqual({ a: '1' });
+    expect(replace.write('1')).toEqual({ a: '1' });
   });
 
   it('should put a new field in the place of a placeholder', () => {
-    const { existing, write } = step({ type: 'TemplateExpression', name: 'who', loc }, 'a')!;
+    const { existing, write } = step({ type: 'TemplateExpression', name: 'who', loc }, 'a');
     expect(existing).toBeUndefined();
     expect(write('1')).toEqual({ a: '1' });
   });
 
   it('should only find own fields of a map', () => {
-    expect(step({ a: '1' }, 'constructor')!.existing).toBeUndefined();
-    expect(step({ a: '1' }, 'a')!.write('2')).toEqual({ a: '2' });
+    expect(step({ a: '1' }, 'constructor').existing).toBeUndefined();
+    expect(step({ a: '1' }, 'a').write('2')).toEqual({ a: '2' });
   });
 });
 
@@ -193,9 +202,9 @@ describe('mergeExtendFields', () => {
     });
   });
 
-  it('should keep the text and its type when fields are written into it', () => {
+  it('should keep the text when fields are written into it', () => {
     expect(extend(text('T'), { a: '1', type: 'x' }, 'a', 'type')).toEqual({
-      ...mixed('T', { a: '1' }),
+      ...mixed('T', { a: '1', type: 'x' }),
       loc: source,
     });
     expect(extend(text('T'), { value: 'U' }, 'value')).toEqual({ ...text('U'), loc: source });
@@ -248,6 +257,84 @@ describe('assertEntryTexts', () => {
     const block = { type: 'ObjectContent' as const, properties: {}, loc };
     const after = { ...block, properties: { e: { prompt: mixed('T', { k: 'x' }) as never } } };
     expect(() => assertEntryTexts('agents', block, after, source)).toThrow('The prompt of "e"');
+  });
+
+  const bodies = ['description', 'content', 'prompt'];
+  const agent = [
+    ...bodies,
+    ...['model', 'specModel', 'permissionMode', 'memory'],
+    ...['reasoningEffort', 'specReasoningEffort', 'sandboxMode'],
+  ];
+  const example = ['input', 'output', 'description'];
+  const below = (prefix: string, names: string[]): string[] => names.map((name) => prefix + name);
+  const command = below('e.', [...bodies, 'argumentHint', 'agent', 'model', 'allowedTools']);
+  const texts: Array<[string, string[]]> = [
+    ['agents', [...below('e.', agent), ...below('e.targets.claude.', agent)]],
+    [
+      'skills',
+      [
+        ...below('e.', [...bodies, 'argumentHint', 'agent', 'model']),
+        ...below('e.examples.one.', example),
+      ],
+    ],
+    ['shortcuts', command],
+    ['commands', command],
+    ['guards', below('e.', [...bodies, 'excludeAgent'])],
+    ['workflows', below('e.', bodies)],
+    ['examples', below('e.', example)],
+    ['prompts', below('e.', ['description', 'system', 'user', 'owner', 'domain', 'risk'])],
+  ];
+  const lists = ['tools', 'disallowedTools', 'skills', 'mcpServers'];
+  const textsOrObjects: Array<[string, string[]]> = [
+    ['agents', [...below('e.', lists), ...below('e.targets.claude.', lists)]],
+    [
+      'context',
+      [
+        ...['techStack', 'tech-stack', 'languages', 'frameworks', 'runtime', 'architecture'],
+        ...['monorepo.tool', 'monorepo.packageManager', 'diagrams.tool'],
+      ],
+    ],
+    [
+      'standards',
+      [
+        ...below('git.', ['format', 'maxSubjectLength', 'reference']),
+        ...below('diagrams.', ['format', 'example']),
+        ...below('testing.', ['framework', 'coverage', 'pattern']),
+        ...below('code.', ['languages', 'frameworks', 'testing']),
+        ...below('documentation.', ['verifyBefore', 'verifyAfter', 'codeExamples']),
+        'naming.files',
+      ],
+    ],
+  ];
+  const rows = (table: Array<[string, string[]]>): Array<[string, string]> =>
+    table.flatMap(([name, paths]) => paths.map((path): [string, string] => [name, path]));
+  /** The result of a change of the value at `path` of a block. */
+  const change = (name: string, path: string, before: unknown, after: unknown) => () => {
+    const at = (value: unknown) => {
+      const properties = path
+        .split('.')
+        .reduceRight((inner, key) => ({ [key]: inner }), value) as Record<string, Value>;
+      return { type: 'ObjectContent' as const, properties, loc };
+    };
+    assertEntryTexts(name, at(before), at(after), source);
+  };
+
+  it.each(rows(texts))('should refuse fields in the text of @%s %s', (name, path) => {
+    const field = path.split('.').at(-1)!;
+    const message = `The ${field} of "`;
+    expect(change(name, path, text('T'), mixed('T', { a: '1' }))).toThrow(message);
+    expect(change(name, path, text('T'), { a: '1' })).toThrow(message);
+    expect(change(name, path, 'T', { a: '1' })).toThrow(message);
+    expect(change(name, path, undefined, mixed('T', { a: '1' }))).toThrow(message);
+    expect(change(name, path, 'T', 'U')).not.toThrow();
+    expect(change(name, path, 'T', {})).not.toThrow();
+  });
+
+  it.each(rows(textsOrObjects))('should refuse fields next to the text of @%s %s', (name, path) => {
+    const field = path.split('.').at(-1)!;
+    expect(change(name, path, text('T'), mixed('T', { a: '1' }))).toThrow(field);
+    expect(change(name, path, 'T', { a: '1' })).not.toThrow();
+    expect(change(name, path, text('T'), text('U'))).not.toThrow();
   });
 
   it('should ignore a block which is no map', () => {

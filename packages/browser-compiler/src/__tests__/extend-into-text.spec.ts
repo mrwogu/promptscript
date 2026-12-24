@@ -60,9 +60,21 @@ describe('BrowserResolver: @extend into a text', () => {
     });
   });
 
-  it('should not write the type of a text', async () => {
-    const { x } = await resolve('@extend standards.a.x.type { """other""" }');
-    expect(x).toMatchObject({ type: 'TextContent', value: 'OLD' });
+  it('should take a type and a loc for fields of the author', async () => {
+    for (const extend of [
+      'standards.a.x { type: "t" loc: "l" }',
+      'standards.a { x: { type: "t" loc: "l" } }',
+      'standards.a.x.type { """t""" }\n@extend standards.a.x.loc { """l""" }',
+    ]) {
+      const { x } = await resolve(`@extend ${extend}`);
+      expect(parts(x)).toEqual(['OLD', { type: 't', loc: 'l' }]);
+    }
+  });
+
+  it('should leave a string as it is without written fields', async () => {
+    const set = '@extend standards.a { s: "S" }\n@extend';
+    expect((await resolve(`${set} standards.a.s { }`))['s']).toBe('S');
+    expect((await resolve(`${set} standards.a { s: { } }`))['s']).toBe('S');
   });
 
   it('should reach the fields and the text of a value with both', async () => {

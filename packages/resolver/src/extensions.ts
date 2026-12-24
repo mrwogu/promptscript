@@ -38,6 +38,7 @@ import {
   listContentAtPath,
   authoredFields,
   mergeMixedIntoSkillValue,
+  keepsText,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -512,8 +513,6 @@ function mergeAtPathValue(
   // In a skill an object replaces a text, as in the object form
   const onText = skillContext ? 'replace-text' : 'keep-text';
   const step = stepIntoValue(value, currentKey, extContent.loc, onText);
-  // The position of a parsed node is not a path an author can target.
-  if (!step) return value;
 
   const rest = path.slice(1);
   const { existing } = step;
@@ -594,6 +593,9 @@ function mergeValue(
 ): Value {
   if (existing === undefined) {
     return extractValue(extContent);
+  }
+  if (keepsText(existing, extContent)) {
+    return existing;
   }
 
   // Skill-aware merging: delegate to mergeSkillValue when inside a @skills
@@ -870,6 +872,7 @@ function mergeSkillProperty(
   loc: SourceLocation,
   logger?: Logger
 ): Value {
+  if (base !== undefined && keepsText(base, ext)) return base;
   let merged: Value | undefined;
   if (SKILL_APPEND_PROPERTIES.has(key)) {
     merged =

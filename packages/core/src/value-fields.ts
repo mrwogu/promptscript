@@ -12,7 +12,6 @@ import {
   addFieldsToText,
   deepClone,
   deepMerge,
-  isFixedNodeField,
   isTextContent,
   repositionNode,
   splitTextFields,
@@ -60,7 +59,6 @@ function textStep(
  * for its text, and any other name is a new field next to it. A new
  * field takes the place of a placeholder or a type name.
  *
- * @returns undefined when the author cannot write the field
  * @internal Shared by the resolvers and by `@override`.
  */
 export function stepIntoValue(
@@ -68,12 +66,10 @@ export function stepIntoValue(
   key: string,
   source: SourceLocation,
   onText: FieldsOnText = 'keep-text'
-): ValueStep | undefined {
+): ValueStep {
   if (isReplacedByFields(target, [key])) {
     return { existing: undefined, write: (next) => ({ [key]: next }) };
   }
-  if (isFixedNodeField(target, key)) return undefined;
-
   if (isNodeOfType(target, 'MixedContent') || isNodeOfType(target, 'ObjectContent')) {
     const node: MixedContent | ObjectContent = target;
     const { properties } = node;
@@ -135,68 +131,149 @@ export function mergeExtendFields(
   // A replaced field does not merge with the old value. It keeps its place.
   const base = { ...target };
   for (const key of replacementKeys) {
-    if (Object.hasOwn(ext, key) && Object.hasOwn(base, key) && !isFixedNodeField(target, key)) {
+    if (Object.hasOwn(ext, key) && Object.hasOwn(base, key)) {
       base[key] = null;
     }
   }
   const merged = deepMerge(base, ext, { childLoc: source });
   for (const key of replacementKeys) {
-    if (isFixedNodeField(target, key)) continue;
     if (Object.hasOwn(ext, key)) merged[key] = deepClone(ext[key]!);
   }
   return repositionNode(target, merged, source);
 }
 
-const BODY_FIELDS = ['content', 'description', 'prompt'] as const;
-const EXAMPLE_FIELDS = ['input', 'output', 'description'] as const;
+/** The texts which each target reads as one text, as paths below a block. `*` is any name. */
+interface TextPlaces {
+  /** Never an object, so no object takes the place of the text either. */
+  readonly texts: readonly string[];
+  /** An object can take the place of the text, but cannot be next to it. */
+  readonly textsOrObjects?: readonly string[];
+}
 
-/** The fields of an entry which an output prints as one text, by block. */
-const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map<
-  string,
-  readonly string[]
->([
-  ['agents', BODY_FIELDS],
-  ['skills', BODY_FIELDS],
-  ['shortcuts', BODY_FIELDS],
-  ['guards', BODY_FIELDS],
-  ['examples', EXAMPLE_FIELDS],
+const BODY = ['*', '*.description', '*.content', '*.prompt'];
+const COMMAND: TextPlaces = {
+  texts: [...BODY, '*.argumentHint', '*.agent', '*.model', '*.allowedTools'],
+};
+const AGENT_TEXTS = [
+  'description',
+  'content',
+  'prompt',
+  'model',
+  'specModel',
+  'permissionMode',
+  'memory',
+  'reasoningEffort',
+  'specReasoningEffort',
+  'sandboxMode',
+];
+const AGENT_LISTS = ['tools', 'disallowedTools', 'skills', 'mcpServers'];
+const agentPlaces = (names: readonly string[]): string[] =>
+  ['*.', '*.targets.*.'].flatMap((prefix) => names.map((name) => prefix + name));
+
+/**
+ * By block: the fields which a formatter or a rule reads as one text. Fields next to such a text
+ * would remove it from an output. Every other value can be a text with fields.
+ */
+const TEXT_PLACES: ReadonlyMap<string, TextPlaces> = new Map<string, TextPlaces>([
+  [
+    'agents',
+    { texts: ['*', ...agentPlaces(AGENT_TEXTS)], textsOrObjects: agentPlaces(AGENT_LISTS) },
+  ],
+  [
+    'skills',
+    {
+      texts: [
+        ...BODY,
+        ...['*.argumentHint', '*.agent', '*.model'],
+        ...['input', 'output', 'description'].map((name) => `*.examples.*.${name}`),
+      ],
+    },
+  ],
+  ['shortcuts', COMMAND],
+  ['commands', COMMAND],
+  ['guards', { texts: [...BODY, '*.excludeAgent'] }],
+  ['workflows', { texts: BODY }],
+  ['examples', { texts: ['*', '*.input', '*.output', '*.description'] }],
+  [
+    'prompts',
+    { texts: ['*', '*.description', '*.system', '*.user', '*.owner', '*.domain', '*.risk'] },
+  ],
+  [
+    'context',
+    {
+      texts: [],
+      textsOrObjects: [
+        ...['techStack', 'tech-stack', 'languages', 'frameworks', 'runtime', 'architecture'],
+        ...['monorepo.tool', 'monorepo.packageManager', 'diagrams.tool'],
+      ],
+    },
+  ],
+  [
+    'standards',
+    {
+      texts: [],
+      textsOrObjects: [
+        ...['git.format', 'git.maxSubjectLength', 'git.reference'],
+        ...['diagrams.format', 'diagrams.example', 'naming.files'],
+        ...['testing.framework', 'testing.coverage', 'testing.pattern'],
+        ...['code.languages', 'code.frameworks', 'code.testing'],
+        ...['verifyBefore', 'verifyAfter', 'codeExamples'].map((name) => `documentation.${name}`),
+      ],
+    },
+  ],
 ]);
 
-/** Refuse fields in the texts `names` of the entries in `where`. */
-function assertTexts(
-  where: string,
-  names: readonly string[],
+/** Whether a text got fields, or a new text has some. An object has no text to lose. */
+function hasLostText(before: Value | undefined, after: Value | undefined): boolean {
+  if (isNodeOfType(after, 'MixedContent')) return !isNodeOfType(before, 'MixedContent');
+  const fields = authoredFields(after);
+  return textField(before) !== undefined && fields !== undefined && Object.keys(fields).length > 0;
+}
+
+type TextCheck = (before: Value | undefined, after: Value | undefined) => boolean;
+
+/** The path of the first value at `place` for which `isLost` holds. */
+function findText(
+  place: readonly string[],
   before: unknown,
   after: unknown,
-  source: SourceLocation
-): void {
-  const entries = authoredFields(before) ?? {};
-  const refuse = (what: string, hint: string): never => {
-    const message = `${what} in ${where} can only be text, so it cannot have fields. ${hint}`;
-    throw new ResolveError(message, source);
-  };
-
-  for (const [name, next] of Object.entries(authoredFields(after) ?? {})) {
-    const entry = Object.hasOwn(entries, name) ? entries[name] : undefined;
-    if (isTextContent(entry) && isNodeOfType(next, 'MixedContent')) {
-      refuse(`The entry "${name}"`, 'Write the entry as an object, with the text as a field.');
+  isLost: TextCheck
+): string[] | undefined {
+  const [step, ...rest] = place;
+  const [base, written] = [authoredFields(before) ?? {}, authoredFields(after) ?? {}];
+  for (const name of step === '*' ? Object.keys(written) : [step!]) {
+    if (!Object.hasOwn(written, name)) continue;
+    const [old, next] = [Object.hasOwn(base, name) ? base[name] : undefined, written[name]];
+    if (rest.length === 0) {
+      if (isLost(old, next)) return [name];
+      continue;
     }
-    const [base, fields] = [authoredFields(entry), authoredFields(next)];
-    const field = names.find((key) => {
-      const [text, written] = [base?.[key], fields?.[key]];
-      // An object has no text to lose, but a new text with fields has
-      const isNewText =
-        isNodeOfType(written, 'MixedContent') && !isNodeOfType(text, 'MixedContent');
-      return isNewText || (textField(text) !== undefined && authoredFields(written) !== undefined);
-    });
-    if (field) refuse(`The ${field} of "${name}"`, `Write the fields to "${name}" itself.`);
+    const below = findText(rest, old, next, isLost);
+    if (below) return [name, ...below];
   }
+  return undefined;
+}
+
+/** The error for the text at `path`, with where it is and what to do. */
+function textError(blockName: string, path: readonly string[], source: SourceLocation): Error {
+  const [field, owner, group, entry] = [...path].reverse();
+  const where = entry === undefined ? `@${blockName}` : `the ${group} of "${entry}"`;
+  const what = owner === undefined ? `"${field}"` : `${field} of "${owner}"`;
+  const hint =
+    owner === undefined
+      ? 'Write the entry as an object, with the text as a field.'
+      : `Write the fields to "${owner}" itself.`;
+  return new ResolveError(
+    `The ${owner === undefined ? 'entry ' : ''}${what} in ${where} can only be text, ` +
+      `so it cannot have fields. ${hint}`,
+    source
+  );
 }
 
 /**
  * Refuse an `@extend` which writes fields where an output has only a text, such as
- * `agents.reviewer.content`, the input of an example or a shortcut which is a text. The fields
- * would be lost.
+ * `agents.reviewer.content`, the input of an example or a shortcut which is a text. The text
+ * or the fields would be lost.
  *
  * @throws ResolveError when a text got fields
  * @internal Shared by the resolvers.
@@ -207,16 +284,16 @@ export function assertEntryTexts(
   after: BlockContent,
   source: SourceLocation
 ): void {
-  const names = TEXT_ENTRY_FIELDS.get(blockName);
-  if (!names) return;
-  assertTexts(`@${blockName}`, names, before, after, source);
-  if (blockName !== 'skills') return;
+  const places = TEXT_PLACES.get(blockName);
+  if (!places) return;
+  const isNextToText: TextCheck = (old, next) =>
+    isTextContent(old) && isNodeOfType(next, 'MixedContent');
+  const check = (place: string, isLost: TextCheck): void => {
+    const path = findText(place.split('.'), before, after, isLost);
+    if (path) throw textError(blockName, path, source);
+  };
 
-  const skills = authoredFields(before) ?? {};
-  for (const [name, skill] of Object.entries(authoredFields(after) ?? {})) {
-    const base = Object.hasOwn(skills, name) ? authoredFields(skills[name]) : undefined;
-    const examples = authoredFields(skill)?.['examples'];
-    const where = `the examples of "${name}"`;
-    assertTexts(where, EXAMPLE_FIELDS, base?.['examples'], examples, source);
-  }
+  // An entry which is a text can become an object
+  for (const place of places.texts) check(place, place === '*' ? isNextToText : hasLostText);
+  for (const place of places.textsOrObjects ?? []) check(place, isNextToText);
 }
