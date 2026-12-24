@@ -575,14 +575,21 @@ function redactLine(line: string): string {
 
 /**
  * A refused source for a message. Only `host/path`, with a version or without, is sure to
- * hold no user part. An `@` with a `/` behind it may end one. One which starts a path part
- * does so when a host may follow it: a name with a dot or a port, or `localhost`.
+ * hold no user part. A number after `:` with an `@` behind it may be a user part instead of a
+ * port, and so may all before an `@` in a URL with a scheme.
  */
 function refusedSource(source: string): string {
+  // A name which starts with `@` has nothing before it.
+  if (/^@[^@:?#]*$/.test(source)) return source;
   const host = /^(?:https?:\/\/)?([^/@:?#\\]+)(?::\d+)?\/[^?#]*$/i.exec(source)?.[1];
+  const address =
+    /^(?:https?:\/\/)?[^/@:]*:\d[^@]*@/i.test(source) ||
+    (/^https?:\/\//i.test(source) && /@[^@]*\//.test(source));
   const userPart =
-    /(?<!\/)@[^@]*\//.test(source) || /\/@(?:localhost(?![^/:])|\[|[^/]*(?:\.|:\d))/i.test(source);
-  return host?.includes('.') && !userPart ? redactRepoUrl(source) : shownRefusedUrl(source);
+    /(?<!\/)@[^@]*\//.test(source) || /\/@(?:localhost(?![^/:])|\[|[^/@]*(?:\.|:\d))/i.test(source);
+  return host?.includes('.') && !address && !userPart
+    ? redactRepoUrl(source)
+    : shownRefusedUrl(source);
 }
 
 /**
