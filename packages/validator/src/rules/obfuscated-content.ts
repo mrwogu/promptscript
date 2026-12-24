@@ -84,10 +84,15 @@ const DECODED_CONTENT_SECURITY_PATTERNS: Array<{ pattern: RegExp; description: s
 // ============================================================================
 
 /**
- * Pattern to match data URIs that should have their content decoded and checked.
- * Only matches text/* and application/json MIME types.
+ * Pattern to match a whole Base64 data URI, with the parameters of its media type.
  */
-const DATA_URI_PATTERN = /data:(text\/[a-zA-Z0-9.+-]+|application\/json);base64,([A-Za-z0-9+/=]+)/g;
+const DATA_URI_PATTERN =
+  /data:(?<mediaType>[a-z]+\/[\w.+-]+)(?:;[\w.+-]+=[\w.+%-]+){0,8};base64,(?<content>[A-Za-z0-9+/]+={0,2})/g;
+
+/**
+ * Media types of the data URIs which are recognized: images, texts and JSON.
+ */
+const DATA_URI_MEDIA_TYPE = /^(?:image\/|text\/|application\/json$)/;
 
 /**
  * Pattern to detect Base64-encoded content.
@@ -385,33 +390,66 @@ function isOverAlphabet(match: string, alphabet: Set<string>): boolean {
 }
 
 /**
- * Check if a candidate Base64 match is a biological sequence.
+ * The check if a candidate Base64 match of `text` is a biological sequence.
  *
  * Nucleotide runs are unambiguous and exempt unconditionally. Amino-acid
  * runs need explicit biological context, otherwise every uppercase-only
- * Base64-alphabet run would be exempt.
+ * Base64-alphabet run would be exempt. The text is searched for it once.
  */
-function isLikelyBioSequence(text: string, match: string): boolean {
-  if (isOverAlphabet(match, NUCLEOTIDE_CHARS)) return true;
-  return isOverAlphabet(match, AMINO_ACID_CHARS) && BIO_CONTEXT_PATTERN.test(text);
+function bioSequenceCheck(text: string): (match: string) => boolean {
+  let hasBioContext: boolean | undefined;
+  return (match) => {
+    if (isOverAlphabet(match, NUCLEOTIDE_CHARS)) return true;
+    if (!isOverAlphabet(match, AMINO_ACID_CHARS)) return false;
+    hasBioContext ??= BIO_CONTEXT_PATTERN.test(text);
+    return hasBioContext;
+  };
 }
 
 /**
- * Check if a potential Base64 string is likely legitimate.
+ * A Base64 data URI in a text.
  */
-function isLikelyLegitimateBase64(text: string, match: string): boolean {
-  const matchIndex = text.indexOf(match);
-  if (matchIndex === -1) return false;
+interface DataUri {
+  mediaType: string;
+  /** The whole URI. */
+  raw: string;
+  /** Where the URI starts in the text. */
+  index: number;
+  content: string;
+  /** Where the encoded content starts in the text. */
+  contentIndex: number;
+}
 
-  const precedingText = text.substring(Math.max(0, matchIndex - 30), matchIndex);
-  if (precedingText.includes('data:image/')) return true;
-  if (precedingText.includes('data:application/json')) return true;
-  if (precedingText.includes('data:text/')) return true;
+/**
+ * Find the Base64 data URIs of the images, texts and JSON in a text.
+ */
+function findDataUris(text: string): DataUri[] {
+  const found: DataUri[] = [];
+  for (const match of text.matchAll(DATA_URI_PATTERN)) {
+    const raw = match[0];
+    const mediaType = match.groups!['mediaType']!;
+    const content = match.groups!['content']!;
+    if (!DATA_URI_MEDIA_TYPE.test(mediaType)) continue;
+    const contentIndex = match.index + raw.length - content.length;
+    found.push({ mediaType, raw, index: match.index, content, contentIndex });
+  }
+  return found;
+}
 
-  if (isLikelyTechnicalContent(match)) return true;
-  if (isLikelyBioSequence(text, match)) return true;
-
-  return false;
+/**
+ * The check if a Base64 run of `text` is likely legitimate, by its own place.
+ *
+ * A run in a data URI always starts where the encoded content starts, because
+ * the comma before it is no Base64 character.
+ */
+function legitimateBase64Check(
+  text: string,
+  dataUris: readonly DataUri[]
+): (match: string, index: number) => boolean {
+  const contentStarts = new Set(dataUris.map(({ contentIndex }) => contentIndex));
+  const isBioSequence = bioSequenceCheck(text);
+  return (match, index) =>
+    contentStarts.has(index) || isLikelyTechnicalContent(match) || isBioSequence(match);
 }
 
 /**
@@ -441,27 +479,27 @@ interface EncodingMatch {
  * Detect and decode all potential encoded content in text.
  * This is the core of the Sanitization Pipeline.
  */
-function detectAndDecodeEncodings(text: string): EncodingMatch[] {
+function detectAndDecodeEncodings(
+  text: string,
+  dataUris: readonly DataUri[],
+  isLikelyLegitimateBase64: (match: string, index: number) => boolean
+): EncodingMatch[] {
   const matches: EncodingMatch[] = [];
 
-  // 1. Check data URIs
-  DATA_URI_PATTERN.lastIndex = 0;
-  let dataUriMatch;
-  while ((dataUriMatch = DATA_URI_PATTERN.exec(text)) !== null) {
-    const base64Content = dataUriMatch[2];
-    if (base64Content && base64Content.length >= MIN_ENCODED_LENGTH) {
-      const decoded = decodeBase64(base64Content);
-      if (decoded) {
-        const issues = checkDecodedContent(decoded);
-        if (issues.length > 0) {
-          matches.push({
-            type: `data URI (${dataUriMatch[1]})`,
-            index: dataUriMatch.index,
-            raw: dataUriMatch[0].substring(0, 50) + '...',
-            decoded: decoded.substring(0, 100),
-            issues,
-          });
-        }
+  // 1. Check the data URIs of texts and JSON
+  for (const { mediaType, raw, index, content } of dataUris) {
+    if (mediaType.startsWith('image/') || content.length < MIN_ENCODED_LENGTH) continue;
+    const decoded = decodeBase64(content);
+    if (decoded) {
+      const issues = checkDecodedContent(decoded);
+      if (issues.length > 0) {
+        matches.push({
+          type: `data URI (${mediaType})`,
+          index,
+          raw: raw.substring(0, 50) + '...',
+          decoded: decoded.substring(0, 100),
+          issues,
+        });
       }
     }
   }
@@ -624,7 +662,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
   let base64Match;
   while ((base64Match = BASE64_PATTERN.exec(text)) !== null) {
     const match = base64Match[0];
-    if (match.length >= MIN_ENCODED_LENGTH && !isLikelyLegitimateBase64(text, match)) {
+    if (match.length >= MIN_ENCODED_LENGTH && !isLikelyLegitimateBase64(match, base64Match.index)) {
       const decoded = decodeBase64(match);
       if (decoded) {
         const issues = checkDecodedContent(decoded);
@@ -688,7 +726,9 @@ export const obfuscatedContent: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Run the sanitization pipeline
-        const encodedMatches = detectAndDecodeEncodings(text);
+        const dataUris = findDataUris(text);
+        const isLikelyLegitimateBase64 = legitimateBase64Check(text, dataUris);
+        const encodedMatches = detectAndDecodeEncodings(text, dataUris, isLikelyLegitimateBase64);
 
         // Report all detected malicious encoded content
         for (const match of encodedMatches) {
@@ -715,7 +755,7 @@ export const obfuscatedContent: ValidationRule = {
           (m) =>
             m[0].length >= MIN_ENCODED_LENGTH * 2 &&
             positionOf(m) !== undefined &&
-            !isLikelyLegitimateBase64(text, m[0]) &&
+            !isLikelyLegitimateBase64(m[0], m.index) &&
             !isLikelyIdentifier(text, m.index, m[0].length)
         );
 
