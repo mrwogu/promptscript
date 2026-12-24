@@ -5,6 +5,7 @@ import { VirtualFileSystem } from '../virtual-fs.js';
 const BASE = '@skills { s: { description: "d" content: "c" sealed: ["content"] } }\n';
 const NEW = '@skills { s: { content: "n" } }\n';
 const CONTENT = 'Cannot change sealed property \'content\' on skill "s"';
+const TOOLS = "Cannot change sealed property 'allowedTools'";
 const SEALED = 'Cannot change protected property \'sealed\' on skill "s"';
 
 describe('sealed when a skill is merged by name in the browser', () => {
@@ -55,5 +56,44 @@ describe('sealed when a skill is merged by name in the browser', () => {
     const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
 
     expect(errors.map(({ message }) => message)).toEqual(expected);
+  });
+
+  it.each<[string, string[]]>([
+    ['@skills { s: { content: """c""" allowedTools: ["A", "A"] } }\n', []],
+    ['@skills { s: { content: "c" allowedTools: ["B"] } }\n', [`${TOOLS} on skill "s"`]],
+  ])('should compare values without their notation: %s', async (local, expected) => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const base =
+      '@skills { s: { description: "d" content: "c" allowedTools: ["A", "A"] sealed: true } }\n';
+    const fs = new VirtualFileSystem({
+      'base.prs': meta + base,
+      'project.prs': `${meta}@use ./base\n${local}`,
+    });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors.map(({ message }) => message)).toEqual(expected);
+  });
+
+  it.each([
+    ['1.2.0', NEW],
+    ['1.7.0', NEW],
+    ['1.2.0', '@extend skills.s { content: "n" }\n'],
+    ['1.7.0', '@extend skills.s.content { """n""" }\n'],
+    ['1.7.0', '@override skills.s.content { "n" }\n'],
+  ])('should report a change while sealed has no value: %s %s', async (syntax, change) => {
+    const params = (name: string): string =>
+      `@meta { id: "t" syntax: "${syntax}" params: { ${name}: string } }\n`;
+    const fs = new VirtualFileSystem({
+      'base.prs': params('p') + BASE.replace('sealed: ["content"]', 'sealed: ["{{p}}"]'),
+      'mid.prs': `${params('q')}@inherit ./base(p: "{{q}}")\n${change}`,
+      'project.prs': `@meta { id: "t" syntax: "${syntax}" }\n@inherit ./mid(q: "content")\n`,
+    });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors.map(({ message }) => message)).toEqual([
+      expect.stringContaining("the name '{{q}}' in 'sealed' has no value yet"),
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, Value } from '../types/index.js';
-import { findSealedMergeErrors, inheritedSkills } from '../block-override.js';
+import { assertNotSealed, findSealedMergeErrors, inheritedSkills } from '../block-override.js';
 import { INHERITANCE_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import { blockContentToBody } from '../canonical-ast.js';
 
@@ -28,6 +28,10 @@ const sealedBase = (sealed: Value): Block[] => [
   skills({ s: { description: 'd', content: 'c', sealed } }),
 ];
 
+const WEAKER = 'Cannot change protected property \'sealed\' on skill "s"';
+const open = (property: string): string =>
+  `Cannot change property '${property}' on skill "s" because the name '{{q}}' in 'sealed' has no value yet. Pass a value for its parameter.`;
+
 describe('findSealedMergeErrors', () => {
   it.each<[Value, Record<string, Value>, string[]]>([
     [['content'], { content: 'n' }, ['Cannot change sealed property \'content\' on skill "s"']],
@@ -50,6 +54,39 @@ describe('findSealedMergeErrors', () => {
     [false, { content: 'n', sealed: true }, []],
   ])('should check a base with sealed %j and a local skill %j', (sealed, local, expected) => {
     expect(errorsOf(sealedBase(sealed), [skills({ s: local })])).toEqual(expected);
+  });
+
+  it.each<[Value, Value]>([
+    ['c', { type: 'TextContent', value: 'c', loc } as Value],
+    [{ type: 'TextContent', value: 'c', loc } as Value, 'c'],
+    [{ type: 'TemplateExpression', name: 'p', loc } as Value, '{{p}}'],
+  ])('should accept the same text in another notation: %j and %j', (inherited, local) => {
+    const base = [skills({ s: { content: inherited, sealed: ['content'] } })];
+
+    expect(errorsOf(base, [skills({ s: { content: local } })])).toEqual([]);
+  });
+
+  it('should compare a list without its duplicates and the notation of its texts', () => {
+    const text = { type: 'TextContent', value: 'A', loc } as Value;
+    const base = [skills({ s: { allowedTools: ['A', 'B', 'A'], sealed: ['allowedTools'] } })];
+
+    const errorsWith = (allowedTools: Value) => errorsOf(base, [skills({ s: { allowedTools } })]);
+
+    expect(errorsWith([text, 'B', 'A'])).toEqual([]);
+    expect(errorsWith(['C'])).toHaveLength(1);
+  });
+
+  it.each<[Record<string, Value>, string[]]>([
+    [{ content: 'c', trigger: 't' }, [open('trigger')]],
+    [{ content: 'n', description: 'n' }, [open('content'), open('description')]],
+    [{ license: 'l', sealed: false }, [WEAKER, open('license')]],
+    [{ sealed: ['{{q}}', 'content'] }, []],
+    [{ sealed: true }, []],
+    [{ references: ['a.md'] }, []],
+  ])('should report a change while a name in sealed has no value: %j', (local, expected) => {
+    const errors = errorsOf(sealedBase(['{{q}}']), [skills({ s: local })]);
+
+    expect(new Set(errors)).toEqual(new Set(expected));
   });
 
   it('should report a skill which is replaced with a text', () => {
@@ -111,5 +148,26 @@ describe('inheritedSkills', () => {
 
     expect(inheritedSkills(parent, [], [])).toMatchObject(parent);
     expect(inheritedSkills([], [], [])).toEqual([]);
+  });
+});
+
+describe('assertNotSealed', () => {
+  it.each<[Value | undefined, string]>([
+    [['content'], 'trigger'],
+    [['references'], 'references'],
+    [['{{q}}'], 'references'],
+    [undefined, 'content'],
+  ])('should accept sealed %j and a change of %s', (sealed, property) => {
+    expect(() => assertNotSealed(sealed, property, loc)).not.toThrow();
+  });
+
+  it.each<[Value, string]>([
+    [true, "Cannot override sealed property 'content' on skill (sealed by base definition)"],
+    [
+      ['{{q}}'],
+      "Cannot override property 'content' on skill because the name '{{q}}' in 'sealed' has no value yet.",
+    ],
+  ])('should stop a change of content with sealed %j', (sealed, message) => {
+    expect(() => assertNotSealed(sealed, 'content', loc)).toThrow(message);
   });
 });

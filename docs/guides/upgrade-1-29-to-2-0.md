@@ -100,6 +100,10 @@ the local skill changes a sealed property. They stop with
 Remove the property from the local skill, or give the local skill another name. The author of the
 inherited skill can also remove the property from `sealed`.
 
+With `sealed: true` a local skill also cannot add a property that can be sealed and that the inherited
+skill does not have, such as `trigger`. A name in `sealed` which is a parameter needs a value before
+another skill, an `@extend` or an `@override` changes such a property.
+
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
 ## Import Paths Are Checked More Strictly

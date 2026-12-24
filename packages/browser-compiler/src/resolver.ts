@@ -67,7 +67,7 @@ import {
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
-  sealedProperties,
+  assertNotSealed,
   type TemplateContext,
   authoredFields,
   mergeMixedIntoSkillValue,
@@ -1346,12 +1346,7 @@ export class BrowserResolver {
     }
 
     const properties = isNodeOfType(skill, 'ObjectContent') ? skill.properties : skill;
-    if (sealedProperties(properties['sealed']).has(propertyName)) {
-      throw new ResolveError(
-        `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
-        ext.loc
-      );
-    }
+    assertNotSealed(properties['sealed'], propertyName, ext.loc);
   }
 
   /**
@@ -1788,16 +1783,11 @@ export class BrowserResolver {
    */
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
-    const sealedKeys = sealedProperties(base['sealed']);
+    const sealed = base['sealed'];
     for (const [key, extVal] of Object.entries(ext.properties)) {
       if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties
-      if (sealedKeys.has(key)) {
-        throw new ResolveError(
-          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
-          ext.loc
-        );
-      }
+      assertNotSealed(sealed, key, ext.loc);
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
     }
     return base;

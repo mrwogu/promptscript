@@ -125,6 +125,9 @@ export interface ArrayValueNode extends CanonicalNode {
 export function assertEntryTexts(blockName: string, before: BlockContent, after: BlockContent, source: SourceLocation): void;
 
 // @internal
+export function assertNotSealed(sealed: Value | undefined, property: string, location: SourceLocation): void;
+
+// @internal
 export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<KnownTarget, TargetDefinition>>): void;
 
 // @internal
