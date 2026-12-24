@@ -309,7 +309,7 @@ describe('collectRemoteImports', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]).toEqual({
-      repoUrl: 'github.com/company/promptscript',
+      repoUrl: 'https://github.com/company/promptscript',
       path: 'guards',
       version: '',
     });

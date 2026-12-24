@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
+import { resolve, dirname, basename, isAbsolute } from 'node:path';
 import {
   assertVersionPlace,
   ErrorCode,

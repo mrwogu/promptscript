@@ -12,7 +12,7 @@ import {
   type LockfileDependency,
   type RegistriesConfig,
 } from '@promptscript/core';
-import { redactRepoUrl, redactUrl, repositoryAddress } from './git-url-utils.js';
+import { redactRepoUrl, redactUrl } from './git-url-utils.js';
 
 /** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
 const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
@@ -33,9 +33,6 @@ export function lockRepositoryUrl(url: string): string {
   const scp = SCP_WITH_USER.exec(url);
   return scp ? `ssh://${scp[1]}/${scp[2]}` : redactRepoUrl(url);
 }
-
-/** The key of a repository in a written lockfile: with `https://` for a bare `host/path`. */
-const storedUrl = (url: string): string => lockRepositoryUrl(repositoryAddress(url));
 
 /**
  * The name of a repository in comparisons and lookups, the same for all the
@@ -236,7 +233,7 @@ export function stripLockfileCredentials(
   lockfile: Lockfile,
   onConflict?: LockConflictHandler
 ): Lockfile {
-  return renameRepositories(lockfile, storedUrl, onConflict);
+  return renameRepositories(lockfile, lockRepositoryUrl, onConflict);
 }
 
 /** Whether a lockfile, as read from disk, holds a user name or a secret in a URL. */
@@ -264,11 +261,11 @@ export function restoreLockfileCredentials(
 ): Lockfile {
   const configured = new Map<string, string>();
   for (const url of configuredUrls) {
-    const clean = storedUrl(url);
+    const clean = lockRepositoryUrl(url);
     if (!configured.has(clean)) configured.set(clean, url);
   }
   return renameRepositories(lockfile, (url) =>
-    configuredUrls.includes(url) ? url : (configured.get(storedUrl(url)) ?? url)
+    configuredUrls.includes(url) ? url : (configured.get(lockRepositoryUrl(url)) ?? url)
   );
 }
 
