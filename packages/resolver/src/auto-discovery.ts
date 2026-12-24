@@ -101,6 +101,15 @@ async function buildDiscoveredSkill(
   return { ...(parsed.name ? { name: parsed.name } : {}), props: skillProps };
 }
 
+/** The SKILL.md of a skill folder, or its `<folder name>.md`. */
+async function findSkillFile(folder: string, name: string): Promise<string | undefined> {
+  for (const fileName of ['SKILL.md', `${name}.md`]) {
+    const path = resolve(folder, fileName);
+    if (await fileExists(path)) return path;
+  }
+  return undefined;
+}
+
 /**
  * Discover SKILL.md files in subdirectories of the given path.
  * Returns an ObjectContent mapping skill-name -> skill properties.
@@ -122,15 +131,8 @@ async function discoverSkills(
   for (const entry of entries) {
     if (!entry.isDirectory() || hasGitSegment(entry.name)) continue;
 
-    let skillMdPath = resolve(dir, entry.name, 'SKILL.md');
-    if (!(await fileExists(skillMdPath))) {
-      const dirnameMdPath = resolve(dir, entry.name, `${entry.name}.md`);
-      if (await fileExists(dirnameMdPath)) {
-        skillMdPath = dirnameMdPath;
-      } else {
-        continue;
-      }
-    }
+    const skillMdPath = await findSkillFile(resolve(dir, entry.name), entry.name);
+    if (!skillMdPath) continue;
 
     try {
       properties[entry.name] = (await buildDiscoveredSkill(skillMdPath, logger, mayRead)).props;
@@ -336,6 +338,15 @@ async function safeIsDirectory(dir: string): Promise<boolean> {
   }
 }
 
+/** Add the entries whose name is not taken yet. */
+function addMissing(target: Record<string, Value>, source: Record<string, Value> | null): void {
+  for (const [key, value] of Object.entries(source ?? {})) {
+    if (!Object.hasOwn(target, key)) {
+      target[key] = value;
+    }
+  }
+}
+
 /**
  * @internal
  */
@@ -367,13 +378,7 @@ export async function discoverNativeContent(
 
   const mergedSkills: Record<string, Value> = { ...rootSkill, ...subSkills };
   for (const wrapped of wrappedSkillResults) {
-    if (wrapped) {
-      for (const [key, value] of Object.entries(wrapped)) {
-        if (!Object.hasOwn(mergedSkills, key)) {
-          mergedSkills[key] = value;
-        }
-      }
-    }
+    addMissing(mergedSkills, wrapped);
   }
   if (Object.keys(mergedSkills).length > 0) {
     blocks.push(
