@@ -186,7 +186,21 @@ You can attach examples directly to a skill definition. This keeps the examples 
 </a>
 <!-- playground-link-end -->
 
-Skill-level examples appear in the skill's output file alongside its instructions.
+Every target that writes a skill file for the skill prints its examples there, under
+`## Examples`, after the instructions. This also works for a skill which comes from a
+`SKILL.md` file and for examples added with `@extend`. An example with a blank `input`
+or `output` is skipped. When the instructions already have an `## Examples` section, the
+other examples are added to its end. An example whose `### Example: <name>` heading is
+already in that section is not printed again.
+
+Some targets write no skill files, so skill-level examples do not appear in their output:
+Aider, Amazon Q, Antigravity, Augment, Bundle, Cline, Continue, DeepAgents, Devin,
+ForgeCode, Hermes, Jules, Kimi, MiMo, Mux, Neovate, Prompt Text, Qoder, Roo, Warp and
+Zed.
+
+No target writes skill files in `simple` mode. Claude Code and GitHub Copilot write them
+in `full` mode, which is their default. Cursor and Grok write them only in `full` mode,
+which you set in `promptscript.yaml`.
 
 ## Multiple Examples
 

@@ -45,7 +45,13 @@ import { bulletList, stripListMarker } from './list-item.js';
 import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
-import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
+import type {
+  FormatOptions,
+  Formatter,
+  FormatterOutput,
+  SkillFileConfig,
+  SkillExample,
+} from './types.js';
 
 /** Link and diagram example used when `@standards` declares none. */
 export const CONVENTIONAL_COMMITS_URL = 'https://www.conventionalcommits.org/';
@@ -1414,11 +1420,8 @@ export abstract class BaseFormatter implements Formatter {
    * Extract example entries from a properties object.
    * Shared iteration logic used by both extractExamples and extractSkillExamples.
    */
-  private extractExamplesFromProps(
-    props: Record<string, Value>
-  ): Array<{ name: string; input: string; output: string; description?: string }> {
-    const examples: Array<{ name: string; input: string; output: string; description?: string }> =
-      [];
+  private extractExamplesFromProps(props: Record<string, Value>): SkillExample[] {
+    const examples: SkillExample[] = [];
 
     for (const [name, value] of Object.entries(props)) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
@@ -1427,7 +1430,7 @@ export abstract class BaseFormatter implements Formatter {
       const input = this.valueToString(obj['input'] ?? null);
       const output = this.valueToString(obj['output'] ?? null);
 
-      if (!input || !output) continue;
+      if (!input.trim() || !output.trim()) continue;
 
       const description = obj['description'] ? this.valueToString(obj['description']) : undefined;
       examples.push({ name, input, output, description });
@@ -1440,9 +1443,7 @@ export abstract class BaseFormatter implements Formatter {
    * Extract examples from the @examples block.
    * Returns an array of example definitions with name, input, output, and optional description.
    */
-  protected extractExamples(
-    ast: Program
-  ): Array<{ name: string; input: string; output: string; description?: string }> {
+  protected extractExamples(ast: Program): SkillExample[] {
     const block = this.findBlock(ast, 'examples');
     if (!block) return [];
 
@@ -1453,9 +1454,7 @@ export abstract class BaseFormatter implements Formatter {
    * Extract examples from a skill's nested examples property.
    * Returns the same shape as extractExamples.
    */
-  protected extractSkillExamples(
-    skillProps: Record<string, Value>
-  ): Array<{ name: string; input: string; output: string; description?: string }> {
+  protected extractSkillExamples(skillProps: Record<string, Value>): SkillExample[] {
     const examplesValue = skillProps['examples'];
     if (!examplesValue || typeof examplesValue !== 'object' || Array.isArray(examplesValue))
       return [];
@@ -1477,29 +1476,64 @@ export abstract class BaseFormatter implements Formatter {
     const examples = this.extractExamples(ast);
     if (examples.length === 0) return null;
 
-    const parts: string[] = [];
-
-    for (const example of examples) {
-      parts.push(`### Example: ${example.name}`);
-      if (example.description) {
-        const safeDescription = example.description.replace(/[\r\n]+/g, ' ').trim();
-        parts.push('');
-        parts.push(safeDescription);
-      }
-      parts.push(
-        '',
-        '**Input:**',
-        '',
-        this.renderCodeFence(example.input.trim()),
-        '',
-        '**Output:**',
-        '',
-        this.renderCodeFence(example.output.trim())
-      );
-    }
+    const parts = examples.flatMap((example) => this.renderExampleEntry(example));
 
     const content = parts.join('\n');
     return renderer.renderSection(sectionName, content) + '\n';
+  }
+
+  private renderExampleEntry(example: SkillExample): string[] {
+    const lines = [`### Example: ${example.name}`];
+    if (example.description) {
+      lines.push('', example.description.replace(/[\r\n]+/g, ' ').trim());
+    }
+    lines.push(
+      '',
+      '**Input:**',
+      '',
+      this.renderCodeFence(example.input.trim()),
+      '',
+      '**Output:**',
+      '',
+      this.renderCodeFence(example.output.trim())
+    );
+    return lines;
+  }
+
+  /**
+   * Add the examples of a skill to the body of its skill file. An Examples
+   * section which the body already has takes the examples it does not name,
+   * so neither the heading nor an example is repeated.
+   */
+  protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
+    if (!examples?.length) return body;
+
+    const lines = body ? body.trimEnd().split('\n') : [];
+    const track = createFenceTracker(lines);
+    const headings = lines.map((line, index) => {
+      const match =
+        track(line, index) === 'text' ? /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/.exec(line) : null;
+      return match ? { index, level: match[1]!.length, title: match[2]! } : undefined;
+    });
+    const section = headings.find(
+      (heading) => heading?.level === 2 && heading.title.toLowerCase() === 'examples'
+    );
+    const next = section
+      ? headings.find((heading) => heading && heading.index > section.index && heading.level <= 2)
+      : undefined;
+    const end = next?.index ?? lines.length;
+    const written = new Set(
+      headings.slice(section?.index ?? end, end).map((heading) => heading?.title)
+    );
+    const added = examples.filter((example) => !written.has(`Example: ${example.name}`));
+    if (added.length === 0) return body;
+
+    const head = lines.slice(0, end).join('\n').trimEnd();
+    const parts = head ? [head] : [];
+    if (!section) parts.push('## Examples');
+    parts.push(...added.map((example) => this.renderExampleEntry(example).join('\n')));
+    if (next) parts.push(lines.slice(end).join('\n'));
+    return parts.join('\n\n');
   }
 
   /** Base path for skills, or null if formatter has no skill support. */
@@ -1782,33 +1816,12 @@ export abstract class BaseFormatter implements Formatter {
     lines.push('---');
     lines.push('');
 
-    if (config.content) {
-      lines.push(this.dedent(config.content));
-    }
-
-    // Append examples section if the skill has examples
-    if (config.examples && config.examples.length > 0) {
-      lines.push('');
-      lines.push('## Examples');
-      for (const example of config.examples) {
-        lines.push('');
-        lines.push(`### Example: ${example.name}`);
-        if (example.description) {
-          const safeDescription = example.description.replace(/[\r\n]+/g, ' ').trim();
-          lines.push('');
-          lines.push(safeDescription);
-        }
-        lines.push(
-          '',
-          '**Input:**',
-          '',
-          this.renderCodeFence(example.input.trim()),
-          '',
-          '**Output:**',
-          '',
-          this.renderCodeFence(example.output.trim())
-        );
-      }
+    const body = this.withSkillExamples(
+      config.content ? this.dedent(config.content) : '',
+      config.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     const skillDirPath = this.resolveSkillDir(
@@ -1831,7 +1844,8 @@ export abstract class BaseFormatter implements Formatter {
    * itself contains triple backticks (prevents code fence injection).
    */
   protected renderCodeFence(content: string, lang = ''): string {
-    const fence = content.includes('```') ? '````' : '```';
+    const longest = Math.max(2, ...(content.match(/`{3,}/g) ?? []).map((run) => run.length));
+    const fence = '`'.repeat(longest + 1);
     return `${fence}${lang}\n${content}\n${fence}`;
   }
 }

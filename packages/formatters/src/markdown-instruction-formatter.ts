@@ -3,7 +3,7 @@ import { isTextContent } from '@promptscript/core';
 import { trimText } from './code-fences.js';
 import { BaseFormatter } from './base-formatter.js';
 import type { ConventionRenderer } from './convention-renderer.js';
-import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
+import type { FormatOptions, FormatterOutput, FormatterWarning, SkillExample } from './types.js';
 import { extractHooks, type HookTargetOverride } from './hook-adapters.js';
 import {
   appendTargetHookCapabilityWarnings,
@@ -57,7 +57,7 @@ export interface MarkdownSkillConfig {
   /** License identifier from SKILL.md frontmatter */
   license?: string;
   /** Pre-extracted examples from the skill's nested examples property */
-  examples?: Array<{ name: string; input: string; output: string; description?: string }>;
+  examples?: SkillExample[];
   /**
    * Relative output directory underneath the target's skill folder.
    * Overrides the default `<dotDir>/skills/<name>` layout when provided.
