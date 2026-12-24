@@ -1,15 +1,22 @@
 import { afterEach, beforeEach } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { CanonicalProgram, Value } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
+
+export interface ResolvedSkillProject {
+  ast?: CanonicalProgram;
+  errors: string[];
+  /** The file name and the line of each error, `undefined` for an error without a place. */
+  places: (string | undefined)[];
+}
 
 export interface SkillProject {
   /** The absolute path of a file of the project. */
   path(name: string): string;
   /** Write the files and resolve `project.prs`. */
-  resolve(files: Record<string, string>): Promise<{ ast?: CanonicalProgram; errors: string[] }>;
+  resolve(files: Record<string, string>): Promise<ResolvedSkillProject>;
 }
 
 /** A temporary project for each test of the suite which calls this. */
@@ -38,7 +45,13 @@ export function useSkillProject(): SkillProject {
         cache: false,
       });
       const { canonicalAst, errors } = await resolver.resolve(join(dir, 'project.prs'));
-      return { ast: canonicalAst ?? undefined, errors: errors.map((error) => error.message) };
+      return {
+        ast: canonicalAst ?? undefined,
+        errors: errors.map((error) => error.message),
+        places: errors.map(
+          ({ location }) => location && `${basename(location.file)}:${location.line}`
+        ),
+      };
     },
   };
 }

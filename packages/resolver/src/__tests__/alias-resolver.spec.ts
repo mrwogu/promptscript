@@ -424,4 +424,24 @@ describe('alias-resolver', () => {
       );
     });
   });
+
+  describe('the version of an alias path', () => {
+    const registries = { '@company': 'https://github.com/acme/standards' };
+
+    it.each([
+      ['@company/@org/base', '@org/base', undefined],
+      ['@company/@org/base@1.2.0', '@org/base', '1.2.0'],
+      ['@company/@stacks/react@^1.0.0', '@stacks/react', '^1.0.0'],
+      ['@company/@org/base@feature/x', '@org/base', 'feature/x'],
+      ['@company/base@feature/x', 'base', 'feature/x'],
+      ['@company/a/@org/b', 'a/@org/b', undefined],
+      ['@company/@org', '@org', undefined],
+      ['@company/base@user@fix', 'base', 'user@fix'],
+    ])('should read %s', (aliasPath, path, version) => {
+      const expanded = expandAlias(aliasPath, registries);
+
+      expect(expanded.path).toBe(path);
+      expect(expanded.version).toBe(version);
+    });
+  });
 });

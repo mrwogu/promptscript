@@ -326,6 +326,17 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     expect(errors.join()).toContain("Cannot override sealed property 'allowedTools'");
   });
 
+  it.each([
+    '@extend skills.locked { allowedTools: ["Bash"] }',
+    '@extend skills { locked: { allowedTools: ["Bash"] } }',
+    '@extend skills.locked.allowedTools {\n  - "Bash"\n}',
+  ])('names the line of the statement which changes a sealed list: %s', async (statement) => {
+    const { errors, places } = await run(`@inherit ./base\n\n${statement}`);
+
+    expect(errors.join()).toContain("Cannot override sealed property 'allowedTools'");
+    expect(places).toEqual(['project.prs:4']);
+  });
+
   it.each(['sealed', 'composedFrom', 'references', 'content', 'inputs'])(
     'keeps a contract field with the name %s',
     async (name) => {

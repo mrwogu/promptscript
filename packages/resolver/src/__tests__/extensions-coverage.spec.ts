@@ -325,7 +325,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
 
     it('should handle null values when merging', () => {
@@ -337,7 +337,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
 
     it('should handle undefined values when merging', () => {
@@ -349,7 +349,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
   });
 
@@ -363,7 +363,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['text']).toBe('extracted');
+      expect(content.properties['text']).toEqual(createTextContent('extracted'));
     });
 
     it('should extract properties from MixedContent', () => {
@@ -601,7 +601,7 @@ describe('applyExtends additional coverage', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['direct']).toBe('value');
+      expect(content.properties['direct']).toEqual(createTextContent('value'));
     });
 
     it('should handle mergeMixedContent with both texts', () => {
