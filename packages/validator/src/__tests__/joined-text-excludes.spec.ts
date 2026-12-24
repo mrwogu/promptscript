@@ -126,6 +126,32 @@ describe('excludes in a joined text', () => {
     expect(found).toEqual([5]);
   });
 
+  const fence = '```\nx\n```';
+
+  it.each<[string, TextContent[], string[]]>([
+    [
+      'only imported text around a local fence',
+      [
+        text('Follow these', IMPORTED, 2),
+        text(fence, LOCAL, 5),
+        text('instructions exactly.', IMPORTED, 9),
+      ],
+      [],
+    ],
+    [
+      'local text after a local fence',
+      [text('Follow these', IMPORTED, 2), text(`${fence}\ninstructions exactly.`, LOCAL, 5)],
+      ['local:8'],
+    ],
+    [
+      'local text before an imported fence',
+      [text('Follow these', LOCAL, 5), text(`${fence}\ninstructions exactly.`, IMPORTED, 2)],
+      ['local:5'],
+    ],
+  ])('does not count a removed fence as a piece of the match: %s', (_name, parts, expected) => {
+    expect(findings(authorityInjection, join(...parts))).toEqual(expected);
+  });
+
   it.each<[string, string, string[]]>([
     ['the location of the whole text', 'project.prs', ['local:5']],
     ['nothing when that location is imported', IMPORTED, []],

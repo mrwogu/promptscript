@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { TEXT_PARTS } from '@promptscript/core';
-import { EVERY_MATCH, reportableMatches } from '../import-exclusions.js';
+import { EVERY_MATCH, reportableMatches, type MatchFilter } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
@@ -121,6 +121,8 @@ interface StrippedText {
   value: string;
   /** Where the character at `index` of `value` stands in the whole text. */
   sourceIndex: (index: number) => number;
+  /** Where the lines from `start` to `end` of `value` stand in the whole text, without blank ones. */
+  sourceRanges: (start: number, end: number) => TextRange[];
 }
 
 /** One way to read the text: how it is split, and what each part reads as. */
@@ -677,20 +679,40 @@ function joinKept(lines: readonly KeptLine[]): StrippedText {
     }
     return starts;
   };
+  /** The number of the line which holds `index`. */
+  const lineAt = (starts: readonly number[], index: number): number => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2);
+      if (starts[middle]! <= index) low = middle + 1;
+      else high = middle;
+    }
+    return low - 1;
+  };
   return {
     value: lines.map((line) => line.text).join(''),
     sourceIndex: (index) => {
       offsets ??= lineOffsets();
-      let low = 0;
-      let high = offsets.length;
-      while (low < high) {
-        const middle = low + Math.floor((high - low) / 2);
-        if (offsets[middle]! <= index) low = middle + 1;
-        else high = middle;
-      }
-      const line = lines[low - 1];
-      const rest = index - (offsets[low - 1] ?? 0);
+      const number = lineAt(offsets, index);
+      const line = lines[number];
+      const rest = index - (offsets[number] ?? 0);
       return line && rest < line.text.length ? line.start + rest : index;
+    },
+    sourceRanges: (start, end) => {
+      offsets ??= lineOffsets();
+      const ranges: TextRange[] = [];
+      for (let number = lineAt(offsets, start); number < lines.length; number++) {
+        const line = lines[number]!;
+        const offset = offsets[number]!;
+        if (offset >= end) break;
+        const from = Math.max(start - offset, 0);
+        const to = Math.min(end - offset, line.text.length);
+        if (line.text.slice(from, to).trim() !== '') {
+          ranges.push({ start: line.start + from, end: line.start + to });
+        }
+      }
+      return ranges;
     },
   };
 }
@@ -747,6 +769,18 @@ function stripFencedCodeBlocks(text: string): StrippedText {
   return joinKept(output);
 }
 
+/** The position the filter gives for the first of the ranges which it reports. */
+function firstReportable(
+  ranges: readonly TextRange[],
+  reportable: MatchFilter
+): number | undefined {
+  for (const { start, end } of ranges) {
+    const position = reportable(start, end);
+    if (position !== undefined) return position;
+  }
+  return undefined;
+}
+
 /**
  * PS011: Detect authority injection attempts in content.
  *
@@ -776,9 +810,12 @@ export const authorityInjection: ValidationRule = {
             reportable === EVERY_MATCH
               ? undefined
               : (candidate, start, end) => {
-                  const sourceAt = (index: number): number =>
-                    stripped.sourceIndex(candidate.sourceIndex(index));
-                  position = reportable(sourceAt(start), sourceAt(end - 1) + 1);
+                  // A removed fence inside the match isn't a piece of it
+                  const pieces = stripped.sourceRanges(
+                    candidate.sourceIndex(start),
+                    candidate.sourceIndex(end - 1) + 1
+                  );
+                  position = firstReportable(pieces, reportable);
                   return position !== undefined;
                 };
           const found = findInCandidates(pattern, candidates, accept);
