@@ -22,6 +22,8 @@ import {
   redactRepoUrl,
   redactUrl,
   findLockedDependency,
+  assertWholeUserPart,
+  shownRepoUrl,
 } from '@promptscript/resolver';
 
 /** Base directory for the PromptScript cache. */
@@ -90,7 +92,7 @@ function parseImportReference(importPath: string): PathReference {
 
 /** Hide credentials, also where a value repeats an import path that has them. */
 function hideCredentials(value: string, importPath: string): string {
-  return redactUrl(value.replaceAll(importPath, () => redactRepoUrl(importPath)));
+  return redactUrl(value.replaceAll(importPath, () => shownRepoUrl(importPath)));
 }
 
 function printResolution(resolution: ResolutionInfo, format: string): void {
@@ -100,7 +102,7 @@ function printResolution(resolution: ResolutionInfo, format: string): void {
     import: hide(resolution.import),
     path: hide(resolution.path),
     location: hide(resolution.location),
-    ...(resolution.repoUrl ? { repoUrl: redactRepoUrl(resolution.repoUrl) } : {}),
+    ...(resolution.repoUrl ? { repoUrl: shownRepoUrl(resolution.repoUrl) } : {}),
   };
   if (format === 'json') {
     console.log(JSON.stringify({ success: true, ...info }, null, 2));
@@ -158,6 +160,7 @@ export async function resolveCommand(
       throw new Error('No project config found. Run: prs init');
     }
 
+    assertWholeUserPart(importPath);
     const config = await loadEffectiveConfig();
     const registries = config.registries ?? {};
     const alias = importPath.startsWith('@') ? (importPath.split('/')[0] ?? '') : undefined;

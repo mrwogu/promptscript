@@ -192,7 +192,7 @@ describe('lockCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
       targets: [],
-      registries: { '@company': 'github.com/company/base' },
+      registries: { '@company': 'https://github.com/company/base' },
     });
     mockExistsSync.mockReturnValue(false);
 
@@ -209,7 +209,7 @@ describe('lockCommand', () => {
       expect.any(String),
       expect.objectContaining({
         dependencies: expect.objectContaining({
-          'github.com/company/base': expect.any(Object),
+          'https://github.com/company/base': expect.any(Object),
         }),
       }),
       [],
@@ -220,7 +220,7 @@ describe('lockCommand', () => {
     const parsed = JSON.parse(written) as {
       dependencies: Record<string, { commit: string }>;
     };
-    expect(parsed.dependencies['github.com/company/base']?.commit).toBe(
+    expect(parsed.dependencies['https://github.com/company/base']?.commit).toBe(
       '1234567890abcdef1234567890abcdef12345678'
     );
   });
@@ -232,16 +232,16 @@ describe('lockCommand', () => {
       .mockResolvedValueOnce({
         targets: [],
         registries: {
-          '@company': 'github.com/company/base',
-          '@personal': 'github.com/me/private',
+          '@company': 'https://github.com/company/base',
+          '@personal': 'https://github.com/me/private',
         },
       })
       .mockResolvedValueOnce({
         targets: [],
-        registries: { '@company': 'github.com/company/base' },
+        registries: { '@company': 'https://github.com/company/base' },
       });
     mockCollectRemoteImports.mockResolvedValueOnce([
-      { repoUrl: 'github.com/me/used', path: '@org/base.prs', version: '' },
+      { repoUrl: 'https://github.com/me/used', path: '@org/base.prs', version: '' },
     ]);
     mockExistsSync.mockReturnValue(false);
 
@@ -250,8 +250,8 @@ describe('lockCommand', () => {
     const written = (mockWriteFile.mock.calls[0] as unknown[])[1] as string;
     const parsed = JSON.parse(written) as { dependencies: Record<string, unknown> };
     expect(Object.keys(parsed.dependencies).sort()).toEqual([
-      'github.com/company/base',
-      'github.com/me/used',
+      'https://github.com/company/base',
+      'https://github.com/me/used',
     ]);
   });
 
@@ -437,14 +437,14 @@ describe('lockCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
       targets: [],
-      registries: { '@company': 'github.com/company/base' },
+      registries: { '@company': 'https://github.com/company/base' },
     });
     mockExistsSync.mockReturnValue(true);
     mockReadFile.mockResolvedValue(
       JSON.stringify({
         version: 1,
         dependencies: {
-          'github.com/company/base': {
+          'https://github.com/company/base': {
             version: 'v1.2.0',
             commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             integrity: 'sha256-xyz',
@@ -457,7 +457,7 @@ describe('lockCommand', () => {
 
     const written = (mockWriteFile.mock.calls[0] as unknown[])[1] as string;
     const parsed = JSON.parse(written) as { dependencies: Record<string, { version: string }> };
-    expect(parsed.dependencies['github.com/company/base']!.version).toBe('v1.2.0');
+    expect(parsed.dependencies['https://github.com/company/base']!.version).toBe('v1.2.0');
     expect(mockValidateRemoteAccess).not.toHaveBeenCalled();
   });
 
@@ -655,14 +655,14 @@ describe('lockCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
       targets: [],
-      registries: { '@company': 'github.com/company/base' },
+      registries: { '@company': 'https://github.com/company/base' },
     });
     mockExistsSync.mockReturnValue(true);
     mockReadFile.mockResolvedValue(
       JSON.stringify({
         version: 1,
         dependencies: {
-          'github.com/company/base': {
+          'https://github.com/company/base': {
             version: 'latest',
             commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             integrity: 'sha256-old',
@@ -677,7 +677,7 @@ describe('lockCommand', () => {
     const parsed = JSON.parse(written) as {
       dependencies: Record<string, { commit: string }>;
     };
-    expect(parsed.dependencies['github.com/company/base']?.commit).toBe(
+    expect(parsed.dependencies['https://github.com/company/base']?.commit).toBe(
       '1234567890abcdef1234567890abcdef12345678'
     );
     expect(mockValidateRemoteAccess).toHaveBeenCalled();
@@ -724,8 +724,8 @@ describe('lockCommand', () => {
     mockLoadConfig.mockResolvedValue({
       targets: [],
       registries: {
-        '@alpha': 'github.com/alpha/base',
-        '@beta': 'github.com/beta/base',
+        '@alpha': 'https://github.com/alpha/base',
+        '@beta': 'https://github.com/beta/base',
       },
     });
     mockExistsSync.mockReturnValue(true);
@@ -733,12 +733,12 @@ describe('lockCommand', () => {
       JSON.stringify({
         version: 1,
         dependencies: {
-          'github.com/alpha/base': {
+          'https://github.com/alpha/base': {
             version: 'latest',
             commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             integrity: 'sha256-alpha',
           },
-          'github.com/beta/base': {
+          'https://github.com/beta/base': {
             version: 'latest',
             commit: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
             integrity: 'sha256-beta',
@@ -753,10 +753,10 @@ describe('lockCommand', () => {
     const parsed = JSON.parse(written) as {
       dependencies: Record<string, { commit: string }>;
     };
-    expect(parsed.dependencies['github.com/alpha/base']?.commit).toBe(
+    expect(parsed.dependencies['https://github.com/alpha/base']?.commit).toBe(
       '1234567890abcdef1234567890abcdef12345678'
     );
-    expect(parsed.dependencies['github.com/beta/base']?.commit).toBe(
+    expect(parsed.dependencies['https://github.com/beta/base']?.commit).toBe(
       'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
     );
     expect(mockValidateRemoteAccess).toHaveBeenCalledTimes(1);
@@ -796,14 +796,17 @@ describe('lockCommand', () => {
 
     it('should pin each of them once', async () => {
       reportImports(
-        ['github.com/other/rules', ''],
-        ['github.com/other/rules', ''],
-        ['github.com/company/base', '']
+        ['https://github.com/other/rules', ''],
+        ['https://github.com/other/rules', ''],
+        ['https://github.com/company/base', '']
       );
 
       await lockCommand({});
 
-      expect(Object.keys(written())).toEqual(['github.com/company/base', 'github.com/other/rules']);
+      expect(Object.keys(written())).toEqual([
+        'https://github.com/company/base',
+        'https://github.com/other/rules',
+      ]);
       expect(mockValidateRemoteAccess).toHaveBeenCalledTimes(2);
     });
 
@@ -822,15 +825,18 @@ describe('lockCommand', () => {
       mockReadFile.mockResolvedValue(
         JSON.stringify({
           version: 1,
-          dependencies: { 'github.com/company/base': old, 'github.com/other/rules': old },
+          dependencies: {
+            'https://github.com/company/base': old,
+            'https://github.com/other/rules': old,
+          },
         })
       );
-      reportImports(['github.com/other/rules', '']);
+      reportImports(['https://github.com/other/rules', '']);
 
       await lockCommand({ update: true, updatePackage: 'other' });
 
-      expect(written()['github.com/company/base']!.commit).toBe(old.commit);
-      expect(written()['github.com/other/rules']!.commit).toBe(
+      expect(written()['https://github.com/company/base']!.commit).toBe(old.commit);
+      expect(written()['https://github.com/other/rules']!.commit).toBe(
         '1234567890abcdef1234567890abcdef12345678'
       );
     });
@@ -932,7 +938,7 @@ describe('lockCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
       targets: [],
-      registries: { '@company': { url: 'github.com/company/base', root: 'packages/prs' } },
+      registries: { '@company': { url: 'https://github.com/company/base', root: 'packages/prs' } },
     });
     mockExistsSync.mockReturnValue(false);
 
@@ -942,7 +948,7 @@ describe('lockCommand', () => {
     const parsed = JSON.parse(written) as {
       dependencies: Record<string, { version: string }>;
     };
-    expect(parsed.dependencies['github.com/company/base']).toBeDefined();
+    expect(parsed.dependencies['https://github.com/company/base']).toBeDefined();
   });
 
   it('should use a configured fallback URL when the primary remote fails', async () => {
@@ -1035,19 +1041,19 @@ describe('lockCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
       targets: [],
-      registries: { '@company': 'github.com/company/base' },
+      registries: { '@company': 'https://github.com/company/base' },
     });
     mockExistsSync.mockReturnValue(true);
     mockReadFile.mockResolvedValue(
       JSON.stringify({
         version: 1,
         dependencies: {
-          'github.com/company/base': {
+          'https://github.com/company/base': {
             version: 'v1.0.0',
             commit: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             integrity: 'sha256-xyz',
           },
-          'github.com/org/skills/SKILL.md': {
+          'https://github.com/org/skills/SKILL.md': {
             version: 'latest',
             commit: '0000000000000000000000000000000000000000',
             integrity: 'sha256-pending',
@@ -1058,7 +1064,7 @@ describe('lockCommand', () => {
             commit: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
             integrity: 'sha256-pending',
             source: 'md',
-            skills: ['github.com/org/skills/SKILL.md'],
+            skills: ['https://github.com/org/skills/SKILL.md'],
           },
         },
       })
@@ -1073,10 +1079,10 @@ describe('lockCommand', () => {
       dependencies: Record<string, { version: string; source?: string }>;
     };
     // Registry entry should be preserved
-    expect(parsed.dependencies['github.com/company/base']!.version).toBe('v1.0.0');
+    expect(parsed.dependencies['https://github.com/company/base']!.version).toBe('v1.0.0');
     // md-sourced entry should also be preserved
-    expect(parsed.dependencies['github.com/org/skills/SKILL.md']).toBeDefined();
-    expect(parsed.dependencies['github.com/org/skills/SKILL.md']!.source).toBe('md');
+    expect(parsed.dependencies['https://github.com/org/skills/SKILL.md']).toBeDefined();
+    expect(parsed.dependencies['https://github.com/org/skills/SKILL.md']!.source).toBe('md');
     expect(parsed.dependencies['https://github.com/org/skills']!.source).toBe('md');
   });
 
@@ -1316,7 +1322,7 @@ describe('lockCommand', () => {
     mockFindConfigFile.mockReturnValue('promptscript.yaml');
     mockLoadConfig.mockResolvedValue({
       targets: [],
-      registries: { '@company': 'github.com/company/base' },
+      registries: { '@company': 'https://github.com/company/base' },
     });
     mockExistsSync.mockReturnValue(false);
     mockCollectRemoteImports.mockResolvedValue([
@@ -1335,7 +1341,7 @@ describe('lockCommand', () => {
       dependencies: Record<string, { version: string }>;
     };
     // Registry alias dependency
-    expect(parsed.dependencies['github.com/company/base']).toBeDefined();
+    expect(parsed.dependencies['https://github.com/company/base']).toBeDefined();
     // Scanned @use import dependency
     expect(parsed.dependencies['https://github.com/org/repo']).toBeDefined();
     expect(parsed.dependencies['https://github.com/org/repo']!.version).toBe('v2.0.0');

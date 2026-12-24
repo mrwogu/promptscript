@@ -25,6 +25,7 @@ import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
   assertWholeUserPart,
+  shownRepoUrl,
   parseVersionedPath,
   normalizeGitUrl,
   redactUrl,
@@ -151,11 +152,14 @@ export interface GitRegistryOptions {
  * error text. Each of them is removed exactly, then every other URL.
  */
 function redactAbout(message: string, ...urls: string[]): string {
-  return redactUrl(
-    urls.reduce(
-      (text, url) => (url ? text.replaceAll(url, () => redactRepoUrl(url)) : text),
-      message
-    )
+  const known = urls.filter(Boolean);
+  const redacted = redactUrl(
+    known.reduce((text, url) => text.replaceAll(url, () => redactRepoUrl(url)), message)
+  );
+  // Git leaves the user name out of what it prints, so the URL is looked for without it too
+  return known.reduce(
+    (text, url) => text.replaceAll(redactRepoUrl(url), () => shownRepoUrl(url)),
+    redacted
   );
 }
 
@@ -344,6 +348,7 @@ export class GitRegistry implements Registry {
 
   constructor(options: GitRegistryOptions) {
     assertWholeUserPart(options.url);
+    if (options.fallbackUrl) assertWholeUserPart(options.fallbackUrl);
     this.originalUrl = options.url;
     this.url = normalizeGitUrl(options.url);
     this.transportUrl =
@@ -977,12 +982,18 @@ export class GitRegistry implements Registry {
     repoUrl: string = this.transportUrl,
     fallbackUrl: string | undefined = this.fallbackUrl
   ): Promise<string> {
+    assertWholeUserPart(repoUrl);
+    if (fallbackUrl) assertWholeUserPart(fallbackUrl);
     let found: string | null;
     try {
       found = await this.resolveVersion(repoUrl, version);
     } catch (error) {
       if (!fallbackUrl) throw error;
-      found = await this.resolveVersion(fallbackUrl, version);
+      // With a token this registry asks its own URL only, and the token stays with it
+      const fallback = this.auth
+        ? new GitRegistry({ url: fallbackUrl, timeout: this.timeout })
+        : this;
+      found = await fallback.resolveVersion(fallbackUrl, version);
     }
     if (found === null) {
       throw new GitRefNotFoundError(version, repoUrl);
@@ -1783,6 +1794,6 @@ function probeFailure(
 
   return {
     accessible: false,
-    error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
+    error: `Failed to reach ${shownRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
   };
 }

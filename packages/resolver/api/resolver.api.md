@@ -38,6 +38,9 @@ import type { Value } from '@promptscript/core';
 // @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
+// @internal
+export function assertWholeUserPart(url: string): void;
+
 export { bindParams }
 
 // @internal
@@ -700,6 +703,9 @@ export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfi
 
 // @internal
 export function shownRefusedUrl(url: string): string;
+
+// @internal
+export function shownRepoUrl(url: string): string;
 
 // @internal
 export interface SkillFilterOptions {

@@ -231,12 +231,80 @@ export function shownRefusedUrl(url: string): string {
   return scheme + url.slice(at + 1, query < 0 ? url.length : query);
 }
 
-/** A `user:password` with a `/` in it: the URL then reads as a host `user` and a path. */
+/**
+ * How a value reads when a `/`, `?` or `#` in its user part was not encoded: the text before
+ * it then stands where the host does, and the rest of the user part with its `@` in the path.
+ */
+interface UrlReading {
+  /** The host and the port as read */
+  host: string;
+  /** The port as read, if the value names one */
+  port: string | undefined;
+  /** The value has a scheme, so what follows `:` behind the host has to be a port */
+  hasScheme: boolean;
+  /** The parts behind the host which hold an `@` */
+  marks: Array<{ before: string; after: string; followed: boolean }>;
+}
+
+/** A version behind `@`, such as `v1.0.0`, which is no host name. */
+const VERSION_AFTER_AT = /^v?\d+(?:\.\d+){0,2}(?:-[\w.-]+)?$/;
+
+function readUrl(url: string): UrlReading | undefined {
+  const scheme = /^([a-z][a-z\d+.-]*):\/\//i.exec(url);
+  // A local path or the name of an import is no URL of a repository
+  if (scheme?.[1]?.toLowerCase() === 'file' || /^(?:[./\\@]|[a-z]:[/\\])/i.test(url)) {
+    return undefined;
+  }
+  const rest = url.slice(scheme?.[0].length ?? 0);
+  const end = rest.search(/[/?#]/);
+  if (end < 0) return undefined;
+  const authority = rest.slice(0, end);
+  const host = authority.slice(authority.lastIndexOf('@') + 1);
+  const parts = rest.slice(end + 1).split(/[/?#]/);
+  const marks = parts.flatMap((part, index) => {
+    const at = part.lastIndexOf('@');
+    if (at < 0) return [];
+    const followed = Boolean(parts[index + 1]);
+    return [{ before: part.slice(0, at), after: part.slice(at + 1), followed }];
+  });
+  const colon = host.startsWith('[') ? -1 : host.indexOf(':');
+  const port = colon < 0 ? undefined : host.slice(colon + 1);
+  return { host, port, hasScheme: scheme !== null, marks };
+}
+
+/** Whether the text behind an `@` in a path reads as a host name. */
+function readsAsHost(after: string, followed: boolean): boolean {
+  if (VERSION_AFTER_AT.test(after)) return false;
+  return followed || after === 'localhost' || after.includes('.') || /:\d+$/.test(after);
+}
+
+/** A host name which can be told from the first part of a user name or a token. */
+function isPlainHost(host: string): boolean {
+  return host === 'localhost' || host.startsWith('[') || host.includes('.');
+}
+
+/** A value which cannot be one URL: its user part was split, so it is refused. */
 function hasSplitUserPart(url: string): boolean {
-  const start = /^https?:\/\/[^/?#@:]*:[^/?#@]*\//i.exec(url)?.[0];
-  if (start === undefined) return false;
-  const rest = url.slice(start.length).split(/[?#]/, 1)[0] ?? '';
-  return /[^/]@/.test(rest);
+  const reading = readUrl(url);
+  if (!reading) return false;
+  const { host, port, hasScheme, marks } = reading;
+  if (port !== undefined && hasScheme && !/^\d*$/.test(port)) return marks.length > 0;
+  if (port === undefined && isPlainHost(host)) return false;
+  return marks.some((mark) => readsAsHost(mark.after, mark.before !== '' && mark.followed));
+}
+
+/**
+ * A repository URL for a message. A token with `/` which looks like a host name cannot be
+ * told from a folder with `@`, so such a value is shown like a refused one.
+ *
+ * @internal
+ */
+export function shownRepoUrl(url: string): string {
+  const reading = readUrl(url);
+  const unsure = reading?.marks.some(
+    (mark) => mark.before !== '' && mark.after.includes('.') && readsAsHost(mark.after, false)
+  );
+  return unsure ? shownRefusedUrl(url) : redactRepoUrl(url);
 }
 
 /**

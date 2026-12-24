@@ -4,8 +4,9 @@ export function lockExports(
 ): Partial<typeof import('@promptscript/resolver')> {
   return {
     redactUrl: actual.redactUrl,
-    // These specs take a repository name as it is written; the address rule has specs of its own
-    repositoryAddress: (url: string) => url,
+    repositoryAddress: actual.repositoryAddress,
+    assertWholeUserPart: actual.assertWholeUserPart,
+    shownRepoUrl: actual.shownRepoUrl,
     GitRefNotFoundError: actual.GitRefNotFoundError,
     hasUnsafePathParts: actual.hasUnsafePathParts,
     shownRefusedUrl: actual.shownRefusedUrl,
