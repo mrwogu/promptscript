@@ -64,6 +64,7 @@ import {
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -1386,13 +1387,14 @@ export class BrowserResolver {
     if (skillContext) {
       warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, this.logger);
     }
-    const content = this.mergeAtPath(
+    const merged = this.mergeAtPath(
       block.content,
       isSkillList ? path.slice(0, 1) : path,
       extContent,
       replacementKeys,
       skillContext
     );
+    const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
       ...block,
       content,
@@ -1638,7 +1640,7 @@ export class BrowserResolver {
   private extractValue(content: BlockContent): Value {
     switch (content.type) {
       case 'TextContent':
-        return content.value;
+        return deepClone(content) as unknown as Value;
       case 'ObjectContent':
         return deepClone(content.properties);
       case 'ArrayContent':

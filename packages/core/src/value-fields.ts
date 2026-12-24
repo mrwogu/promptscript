@@ -223,6 +223,67 @@ const TEXT_PLACES: ReadonlyMap<string, TextPlaces> = new Map<string, TextPlaces>
   ],
 ]);
 
+/**
+ * By block: the places which a formatter or a rule reads only as a string. `*` is any name, and
+ * `**` is any path. A text written there by path is a string, so it is read.
+ */
+const STRING_PLACES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['hooks', ['**']],
+  ['mcpServers', ['**']],
+  ['plugins', ['**']],
+  ['agents', ['*', ...agentPlaces(['model', 'specModel', 'isolation'])]],
+  [
+    'skills',
+    ['*.model', '*.context', ...['inputs', 'outputs', 'params'].map((name) => `*.${name}.*.type`)],
+  ],
+  ['shortcuts', ['*.mode', '*.workflow', '*.steps']],
+  ['commands', ['*.mode', '*.workflow', '*.steps']],
+  ['guards', ['activation', 'globs', 'glob', 'files']],
+]);
+
+/** Whether the value at `path` of a block is read only as a string. */
+function isStringPlace(blockName: string, path: readonly string[]): boolean {
+  return (STRING_PLACES.get(blockName) ?? []).some((place) => {
+    if (place === '**') return true;
+    const steps = place.split('.');
+    return (
+      steps.length === path.length && steps.every((step, i) => step === '*' || step === path[i])
+    );
+  });
+}
+
+/** Turn the new text at `path` into a string. A text which was there before stays a text. */
+function withString(before: unknown, after: Value, path: readonly string[]): Value {
+  const [name, ...rest] = path;
+  if (name === undefined) {
+    const isNew = !isTextContent(before) && !isNodeOfType(before, 'MixedContent');
+    return isNew && isTextContent(after) ? after.value : after;
+  }
+  const [old, fields] = [authoredFields(before) ?? {}, authoredFields(after) ?? {}];
+  if (!Object.hasOwn(fields, name)) return after;
+  const next = withString(Object.hasOwn(old, name) ? old[name] : undefined, fields[name]!, rest);
+  const written = { ...fields, [name]: next };
+  const isNode = isNodeOfType(after, 'MixedContent') || isNodeOfType(after, 'ObjectContent');
+  return isNode ? ({ ...(after as object), properties: written } as unknown as Value) : written;
+}
+
+/**
+ * The content of a block after an `@extend` with a path. A text stays a text, so the next
+ * `@extend` can add fields to it or append text. Only where a text is read as a string, such as
+ * in `@hooks`, a new text is a string.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function keepStringAtPath(
+  blockName: string,
+  path: readonly string[],
+  before: BlockContent,
+  after: BlockContent
+): BlockContent {
+  if (!isStringPlace(blockName, path)) return after;
+  return withString(before, after as unknown as Value, path) as unknown as BlockContent;
+}
+
 /** Whether a text got fields, or a new text has some. An object has no text to lose. */
 function hasLostText(before: Value | undefined, after: Value | undefined): boolean {
   if (isNodeOfType(after, 'MixedContent')) return !isNodeOfType(before, 'MixedContent');

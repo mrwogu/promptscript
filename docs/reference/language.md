@@ -1849,6 +1849,14 @@ is an error.
 This is for `"""` texts. Fields written into a plain string such as `"Use clear names."` replace it.
 An object without fields changes neither of them.
 
+A `"""` text which an `@extend` writes to a new name, a map, a list or a string takes its place. It is
+a text value too, by path and by name, so a later `@extend` adds fields to it or appends to it.
+
+Some values are read only as a string: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole
+entry, `model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an
+input, an output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and
+`@commands`, and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text written by path is a string, and a next text replaces it.
+
 Some fields can only be text, because an output reads them as one text. Fields written into them are
 an error:
 

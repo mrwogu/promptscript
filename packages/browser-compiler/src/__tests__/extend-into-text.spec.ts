@@ -55,9 +55,38 @@ describe('BrowserResolver: @extend into a text', () => {
     const set = `@override standards.a.x { ${existing} }\n@extend`;
     expect((await resolve(`${set} standards.a.x { m: "1" }`))['x']).toEqual({ m: '1' });
     expect((await resolve(`${set} standards.a { x: { m: "1" } }`))['x']).toEqual({ m: '1' });
-    expect((await resolve(`${set} standards.a.x.other.deep { """x""" }`))['x']).toEqual({
-      other: { deep: 'x' },
+    expect((await resolve(`${set} standards.a.x.other.deep { """x""" }`))['x']).toMatchObject({
+      other: { deep: { type: 'TextContent', value: 'x' } },
     });
+  });
+
+  it.each([
+    ['a map', '{ z: "1" }', 'BODY'],
+    ['a string', '"old"', 'BODY'],
+    ['a list', '["old"]', 'BODY'],
+    ['a text', '"""T"""', 'T\n\nBODY'],
+  ])('should write a text over %s the same by path and by name', async (_name, base, text) => {
+    for (const first of ['.n { """BODY""" }', ' { n: """BODY""" }']) {
+      const set = `@extend standards.a { n: ${base} }\n@extend standards.a${first}\n@extend standards.a`;
+
+      expect(parts((await resolve(`${set}.n { m: "1" }`))['n'])).toEqual([text, { m: '1' }]);
+      expect(parts((await resolve(`${set} { n: { m: "1" } }`))['n'])).toEqual([text, { m: '1' }]);
+      expect((await resolve(`${set}.n { """MORE""" }`))['n']).toMatchObject({
+        type: 'TextContent',
+        value: `${text}\n\nMORE`,
+      });
+      await expect(resolve(`${set}.n.text { m: "1" }`)).rejects.toThrow(
+        'only be written with text'
+      );
+    }
+  });
+
+  it('should write a string where a text is read as a string', async () => {
+    const { model, content } = await resolve(
+      '@extend skills.s.model { """opus""" }\n@extend skills.s.content { """C""" }'
+    );
+    expect(model).toBe('opus');
+    expect(content).toMatchObject({ type: 'TextContent', value: 'C' });
   });
 
   it('should take a type and a loc for fields of the author', async () => {
@@ -67,7 +96,13 @@ describe('BrowserResolver: @extend into a text', () => {
       'standards.a.x.type { """t""" }\n@extend standards.a.x.loc { """l""" }',
     ]) {
       const { x } = await resolve(`@extend ${extend}`);
-      expect(parts(x)).toEqual(['OLD', { type: 't', loc: 'l' }]);
+      const [text, fields] = parts(x) as [string, Record<string, Value>];
+      expect(text).toBe('OLD');
+      const plain = Object.entries(fields).map(([key, value]) => [
+        key,
+        isNodeOfType(value, 'TextContent') ? value.value : value,
+      ]);
+      expect(Object.fromEntries(plain)).toEqual({ type: 't', loc: 'l' });
     }
   });
 
