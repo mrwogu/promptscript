@@ -2,6 +2,7 @@ import { CircularGuardRequiresError } from './errors/index.js';
 import type { Program, Block, Value, SourceLocation } from './types/index.js';
 import { isTextContent } from './utils/merge.js';
 import { isParserNode } from './utils/content-nodes.js';
+import { textList } from './utils/text-field.js';
 
 /**
  * Options for guard requires resolution.
@@ -43,39 +44,27 @@ function extractContent(value: Value): string | undefined {
  * Extract the `requires` array from a guard entry's properties.
  */
 function extractRequires(guardProps: Record<string, Value>): string[] {
-  const req = guardProps['requires'];
-  if (!req || !Array.isArray(req)) {
-    return [];
-  }
-  return req.filter((v): v is string => typeof v === 'string');
+  return textList(guardProps['requires']);
 }
 
 /** Maximum number of resolved guards before stopping resolution. */
 const MAX_GUARD_COUNT = 100;
 
 /**
- * Recursively resolve guard dependencies, collecting them in order.
- * Uses a Set for O(1) cycle detection instead of array scanning.
+ * Recursively resolve guard dependencies, collecting them in order, each name once.
+ * `levels` holds the shortest way on which a name was reached. A shorter way expands
+ * it again, so the result does not depend on the order in `requires`.
  */
 function collectDeps(
   guardName: string,
   guardsMap: Map<string, Record<string, Value>>,
-  visited: Set<string>,
+  levels: Map<string, number>,
   ancestors: Set<string>,
   depth: number,
   context: CollectContext,
   result: ResolvedGuardDep[]
 ): void {
-  if (result.length >= MAX_GUARD_COUNT) {
-    return;
-  }
-
-  const guardProps = guardsMap.get(guardName);
-  if (!guardProps) {
-    return;
-  }
-
-  for (const depName of extractRequires(guardProps)) {
+  for (const depName of extractRequires(guardsMap.get(guardName)!)) {
     if (result.length >= MAX_GUARD_COUNT) {
       return;
     }
@@ -85,35 +74,49 @@ function collectDeps(
       throw new CircularGuardRequiresError([...ancestors, depName], context.location);
     }
 
-    // Skip already visited (deduplication)
-    if (visited.has(depName)) {
-      continue;
-    }
-
     const depProps = guardsMap.get(depName);
-    if (!depProps) {
+    const reached = levels.get(depName);
+    if (!depProps || (reached !== undefined && reached <= depth)) {
       continue;
     }
 
-    visited.add(depName);
+    levels.set(depName, depth);
 
     // Recurse if within depth limit
     if (depth < context.maxDepth) {
       ancestors.add(depName);
-      collectDeps(depName, guardsMap, visited, ancestors, depth + 1, context, result);
+      collectDeps(depName, guardsMap, levels, ancestors, depth + 1, context, result);
       ancestors.delete(depName);
     }
 
-    // Extract content for this dependency
-    const content = extractContent(depProps['content'] ?? '');
-    if (content !== undefined) {
-      result.push({ name: depName, content });
+    // The guards which this one requires can have filled the result
+    if (reached === undefined && result.length < MAX_GUARD_COUNT) {
+      addContent(depName, depProps, result);
     }
   }
 }
 
-/** The entries of the block which are guards, by name. */
-function mapGuards(properties: Record<string, Value>): Map<string, Record<string, Value>> {
+/** Add the text of a required guard to the result. */
+function addContent(
+  name: string,
+  guardProps: Record<string, Value>,
+  result: ResolvedGuardDep[]
+): void {
+  const content = extractContent(guardProps['content'] ?? '');
+  if (content !== undefined) {
+    result.push({ name, content });
+  }
+}
+
+/**
+ * The entries of a `@guards` block which are guards, by name: the objects. Another
+ * value, such as a text or a list, is not a guard which `requires` can name.
+ *
+ * @internal Shared by the resolvers and the validator.
+ */
+export function guardEntries(
+  properties: Record<string, Value>
+): Map<string, Record<string, Value>> {
   const guardsMap = new Map<string, Record<string, Value>>();
   for (const [name, value] of Object.entries(properties)) {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -151,7 +154,7 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
 
   const { properties } = content;
 
-  const guardsMap = mapGuards(properties);
+  const guardsMap = guardEntries(properties);
   if (![...guardsMap.values()].some((props) => extractRequires(props).length > 0)) {
     return ast;
   }
@@ -169,10 +172,10 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
       continue;
     }
 
-    const visited = new Set<string>();
+    const levels = new Map<string, number>();
     const ancestors = new Set<string>([name]);
     const resolved: ResolvedGuardDep[] = [];
-    collectDeps(name, guardsMap, visited, ancestors, 1, context, resolved);
+    collectDeps(name, guardsMap, levels, ancestors, 1, context, resolved);
 
     if (resolved.length > 0) {
       newProperties[name] = {

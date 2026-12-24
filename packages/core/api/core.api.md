@@ -131,6 +131,9 @@ export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<
 export function assertValidTargetCapabilities(capabilities: Readonly<Partial<Record<KnownTarget, TargetCapability>>>): void;
 
 // @internal
+export function assertVersionPlace(reference: string): void;
+
+// @internal
 export function authoredFields(value: unknown): Record<string, Value> | undefined;
 
 // @public
@@ -311,6 +314,9 @@ export interface BlockCollectionMergePolicy {
 // @public
 export type BlockContent = TextContent | ObjectContent | ArrayContent | MixedContent;
 
+// @internal
+export function blockContentText(content: BlockContent): string | undefined;
+
 // @public (undocumented)
 export function blockContentToBody(content: BlockContent): BlockBody;
 
@@ -362,6 +368,9 @@ export interface BlockShapeContract {
     readonly legacyShapes: readonly BlockShape[];
     readonly supportedShapes: readonly BlockShape[];
 }
+
+// @internal
+export function blockTextParts(input: Block): readonly TextPart[];
 
 // @public
 export type BlockTypeName = (typeof BLOCK_TYPES)[number];
@@ -558,6 +567,9 @@ export type ComposableBlock = 'identity' | 'context' | 'knowledge' | 'standards'
 // @internal
 export function composeBlockBodies(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, blockName?: string): BlockBody;
 
+// @internal
+export function composedLocation(own: SourceLocation, skillParts: readonly TextPart[], phases: readonly PlacedSkillPhase[]): SourceLocation;
+
 // @public
 export interface ComposedPhase {
     alias?: string;
@@ -570,6 +582,12 @@ export interface ComposedPhase {
     provenance?: ProvenanceTrace;
     source: string;
 }
+
+// @internal
+export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: {
+    readonly name: string;
+    readonly block: Block;
+}): Record<string, Value>;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -708,6 +726,9 @@ export function emptyProvenance(entry?: string): ProvenanceTrace;
 
 // @internal
 export function ensureAgentProvenance(program: Program, source: string, action?: AgentProvenance['action']): Program;
+
+// @internal
+export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
@@ -1246,6 +1267,9 @@ export interface ExampleDefinition {
     output: string | TextContent;
 }
 
+// @internal
+export function expandMarkerTabs(line: string, count: number): string;
+
 // @public
 export interface ExtendBlock extends BaseNode {
     canonicalBody?: BlockBody;
@@ -1274,6 +1298,9 @@ export type FactoryHooksFile = 'hooks.json' | 'settings.json';
 
 // @public
 export type FactoryRulesMode = 'monolith' | 'split';
+
+// @internal
+export function fenceColumnOf(line: string): number;
 
 // @public
 export interface FieldEntry extends CanonicalNode {
@@ -1514,12 +1541,18 @@ export type GovernanceRoleName = string & {
 export type GovernanceRoleOwners = GovernanceOwner[];
 
 // @internal
+export function guardEntries(properties: Record<string, Value>): Map<string, Record<string, Value>>;
+
+// @internal
 export interface GuardRequiresOptions {
     maxDepth: number;
 }
 
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasPhaseParts(parts: readonly TextPart[]): boolean;
 
 // @public
 export const HOOK_CAPABILITIES: {
@@ -2832,6 +2865,12 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy;
 // @internal
 export function incrementVersion(version: string, type: 'major' | 'minor' | 'patch'): string;
 
+// @internal
+export function indentOf(line: string): number;
+
+// @internal
+export function indentWidth(line: string): number;
+
 // @public
 export const INHERIT_MODEL = "inherit";
 
@@ -2978,6 +3017,9 @@ export function isReservedWord(word: string): word is ReservedWord;
 export function isResolverSkillKey(name: string): boolean;
 
 // @internal
+export function isRunOf(marker: string, text: string): boolean;
+
+// @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public
@@ -2997,6 +3039,9 @@ export function joinedLocation(own: SourceLocation, first: TextContent, second: 
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
+
+// @internal
+export function keepStringAtPath(blockName: string, path: readonly string[], before: BlockContent, after: BlockContent): BlockContent;
 
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
@@ -3030,11 +3075,23 @@ export interface LegacyProjectionOptions {
 // @internal
 export function levenshteinDistance(a: string, b: string): number;
 
+// @internal
+export type LineReader = (line: string, index: number) => {
+    kind: 'open' | 'close' | 'code' | 'text';
+    inList: boolean;
+};
+
+// @internal
+export const LIST_MARKERS: RegExp;
+
 // @public
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
 
 // @internal
 export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
+
+// @internal
+export function listContentOverList(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation): ArrayContent | undefined;
 
 // @public
 export interface ListEntry extends CanonicalNode {
@@ -3348,6 +3405,12 @@ export interface NamespaceDefinition {
     subcategories?: Record<string, string>;
 }
 
+// @internal
+export function nodeContent(value: Value): Value | undefined;
+
+// @internal
+export function nodeText(value: Value): string | undefined;
+
 // @public
 export const noopLogger: Logger;
 
@@ -3645,7 +3708,28 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'];
+
+// @internal
+export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
+
+// @internal
+export interface PlacedSkillPhase extends SkillPhaseContent {
+    // (undocumented)
+    readonly contextBlocks: {
+        blockType: string;
+        text: string;
+        parts: readonly TextPart[];
+    }[];
+    readonly loc: SourceLocation;
+    readonly skillParts: readonly TextPart[];
+}
+
+// @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
+
+// @internal
+export function plainValue(value: Value): Value;
 
 // @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
@@ -4287,6 +4371,21 @@ export interface ReleasesConfig {
 }
 
 // @internal
+export function removeCodeColumns(line: string, count: number): string;
+
+// @internal
+export function removeColumns(line: string, count: number): string;
+
+// @internal
+export function removeFencedColumns(line: string, count: number, column: number, isCode?: boolean): string;
+
+// @internal
+export function removeMargin(lines: readonly string[], margin: number, read: LineReader): string[];
+
+// @internal
+export function removeTextColumns(line: string, count: number): string;
+
+// @internal
 export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
 
 // @public
@@ -4347,6 +4446,16 @@ export function reshapedLocation(text: string, loc: SourceLocation): SourceLocat
 
 // @internal
 export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex: number, namespace: string, agentProperties: Readonly<Record<string, Value>>): string[] | undefined;
+
+// @internal
+export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 'content'> {
+    alias?: string;
+    definitionLoc?: SourceLocation;
+    label: string;
+    provenance?: ProvenanceTrace;
+    source: string;
+    syntaxFeatures: SyntaxFeatureUsage[];
+}
 
 // @public
 export class ResolveError extends PSError {
@@ -4487,6 +4596,9 @@ export function sha256Hex(text: string): string;
 // @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
 
+// @internal
+export function skillContentParts(skill: Readonly<Record<string, Value>>, name: string, input: Block): readonly TextPart[];
+
 // @public
 export interface SkillContractField {
     default?: Value;
@@ -4536,6 +4648,27 @@ export interface SkillPhaseContent {
     skillContent?: string;
 }
 
+// @internal
+export interface SkillPhaseFields {
+    // (undocumented)
+    allowedTools: string[];
+    // (undocumented)
+    content?: string;
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    inputs?: Record<string, Value>;
+    // (undocumented)
+    outputs?: Record<string, Value>;
+    // (undocumented)
+    references: string[];
+    // (undocumented)
+    requires: string[];
+}
+
+// @internal
+export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
+
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
 
@@ -4562,6 +4695,9 @@ export interface SourceRange {
     // (undocumented)
     start: SourceLocation;
 }
+
+// @internal
+export function splitImportVersion(reference: string): VersionedImport;
 
 // @internal
 export function splitTextFields<T>(written: Record<string, T>): {
@@ -4892,6 +5028,9 @@ export interface TextEntry extends CanonicalNode {
 // @internal
 export function textField(value: Value | undefined): string | undefined;
 
+// @internal
+export function textList(value: Value | undefined): string[];
+
 // @public
 export interface TextPart {
     readonly from?: {
@@ -5168,6 +5307,17 @@ export interface ValueStep {
     readonly write: (next: Value) => Value;
 }
 
+// @internal
+export function valueText(value: Value): string;
+
+// @internal
+export interface VersionedImport {
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    version?: string;
+}
+
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
 
@@ -5179,6 +5329,9 @@ export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly
 
 // @internal
 export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function widthOf(text: string, start?: number): number;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

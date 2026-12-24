@@ -1256,6 +1256,18 @@ describe('extractReservedParams (includes/excludes)', () => {
     expect(result.remaining).toHaveLength(1);
   });
 
+  it.each(['only', 'exclude', 'includes', 'excludes'] as const)(
+    'should read a text block in %s as its text',
+    (name) => {
+      const textBlock = createTextContent('\n  second\n');
+
+      const result = extractReservedParams([param(name, ['first', textBlock])]);
+
+      expect(result[name]).toEqual(['first', 'second']);
+      expect(result.remaining).toHaveLength(0);
+    }
+  );
+
   it('should filter non-string elements from includes array', () => {
     const result = extractReservedParams([param('includes', ['skill1', 42, 'skill2', true])]);
     expect(result.includes).toEqual(['skill1', 'skill2']);

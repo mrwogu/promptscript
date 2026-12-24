@@ -21,6 +21,7 @@ import {
   TARGET_DEFINITIONS,
   type KnownTarget,
 } from '../packages/core/src/index.js';
+import { splitImportVersion } from '../packages/core/src/index.js';
 import { BUNDLED_REGISTRY, compile } from '../packages/browser-compiler/src/index.js';
 import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
@@ -278,7 +279,9 @@ function parseImportTarget(target: string): ImportTarget {
  * added only when the import omitted one.
  */
 function stubFileName(kind: 'registry' | 'remote' | 'local', path: string): string {
-  const cleaned = kind === 'local' ? path.replace(/^\.\//, '') : path;
+  // The playground drops the version of a registry import only
+  const file = kind === 'registry' ? splitImportVersion(path).path : path;
+  const cleaned = kind === 'local' ? file.replace(/^\.\//, '') : file;
   return /\.(?:prs|md)$/.test(cleaned) ? cleaned : `${cleaned}.prs`;
 }
 

@@ -40,9 +40,11 @@ import {
   SKILL_REPLACE_PROPERTY_NAMES,
   resolveAgentTargetPath,
   listContentAtPath,
+  listContentOverList,
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -285,20 +287,20 @@ function mergeExtensionAtPath(
         ext.content.loc,
         path.length === 2 && SKILL_APPEND_PROPERTIES.has(property)
       )
-    : undefined;
+    : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
   const newContent =
     skillContext && path.length === 1
       ? withoutResolverKeys(ext.content)
       : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
   // A list for a property of a skill has the rules of the property
-  const isSkillList = list !== undefined && path.length === 2;
+  const isSkillList = skillContext && list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
     ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
     : (list ?? newContent);
   if (property) warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, logger);
 
   // Deep path merge - navigate into ObjectContent or MixedContent
-  const merged = mergeAtPath(
+  const written = mergeAtPath(
     block.content,
     isSkillList ? path.slice(0, 1) : path,
     extContent,
@@ -306,6 +308,7 @@ function mergeExtensionAtPath(
     skillContext,
     logger
   );
+  const merged = keepStringAtPath(block.name, path, block.content, written);
   const content =
     property && !isSkillList
       ? traceSkillProperty(block.content, merged, path[0]!, property, ext)
@@ -577,7 +580,7 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 function extractValue(content: BlockContent): Value {
   switch (content.type) {
     case 'TextContent':
-      return content.value;
+      return deepClone(content) as unknown as Value;
     case 'ObjectContent':
       return deepClone(plainFields(content));
     case 'ArrayContent':
@@ -832,7 +835,8 @@ function mergeSkillValue(
     // Block overrides of sealed replace-strategy properties
     if (sealedKeys.has(key)) {
       throw new ResolveError(
-        `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+        `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+        ext.loc
       );
     }
     const baseVal = base[key];

@@ -4,6 +4,7 @@ import {
   getCanonicalBlockName,
   IMPORT_MARKER_PREFIX,
   resolveUseImport,
+  textList,
 } from '@promptscript/core';
 
 export { IMPORT_MARKER_PREFIX };
@@ -89,13 +90,13 @@ export function extractReservedParams(params: ParamArgument[] | undefined): Rese
 
   for (const param of params) {
     if (param.name === 'only' && Array.isArray(param.value)) {
-      only = param.value.filter((v): v is string => typeof v === 'string');
+      only = textList(param.value);
     } else if (param.name === 'exclude' && Array.isArray(param.value)) {
-      exclude = param.value.filter((v): v is string => typeof v === 'string');
+      exclude = textList(param.value);
     } else if (param.name === 'includes' && Array.isArray(param.value)) {
-      includes = param.value.filter((v): v is string => typeof v === 'string');
+      includes = textList(param.value);
     } else if (param.name === 'excludes' && Array.isArray(param.value)) {
-      excludes = param.value.filter((v): v is string => typeof v === 'string');
+      excludes = textList(param.value);
     } else {
       remaining.push(param);
     }

@@ -48,6 +48,7 @@ import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
+import { hasPhaseParts } from './skill-phase.js';
 
 export { isSourceLocation };
 
@@ -602,10 +603,11 @@ function holdsSkillFileText(node: ValueNode): boolean {
   if (node.type === 'ArrayValueNode') {
     return node.elements.some((element) => holdsSkillFileText(element.value));
   }
-  return (
-    node.loc[TEXT_PARTS]?.some(
-      (part) => part.loc.file !== node.loc.file && /(?:^|[/\\])SKILL\.md$/.test(part.loc.file)
-    ) ?? false
+  const parts = node.loc[TEXT_PARTS] ?? [];
+  // A text composed of phases belongs to the skill which has them
+  if (hasPhaseParts(parts)) return false;
+  return parts.some(
+    (part) => part.loc.file !== node.loc.file && /(?:^|[/\\])SKILL\.md$/.test(part.loc.file)
   );
 }
 
@@ -1509,6 +1511,17 @@ function mergeValueNodeAtPath(
   };
 }
 
+/** The value at the path, through the fields of an author only. */
+function authoredValueAtPath(base: BlockContent, path: readonly string[]): unknown {
+  let target: unknown =
+    base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
+  for (const key of path) {
+    const fields = authoredFields(target);
+    target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
+  }
+  return target;
+}
+
 /**
  * The list which an `@extend` with a path writes. The parser gives such a body
  * as an object with `items`, which it stays when the target is an object. An
@@ -1529,16 +1542,65 @@ export function listContentAtPath(
   const items = entries.filter((entry): entry is ListEntry => entry.type === 'ListEntry');
   if (items.length !== entries.length) return undefined;
 
-  let target: unknown =
-    base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
-  for (const key of path) {
-    const fields = authoredFields(target);
-    target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
-  }
+  const target = authoredValueAtPath(base, path);
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;
   if (!isList) return undefined;
   return { type: 'ArrayContent', elements: items.map((item) => valueNodeToValue(item.value)), loc };
+}
+
+/**
+ * The list which an `@extend` with a path adds to a list outside of `@skills`. Over an object or
+ * a text block, the entries go to its field `items`. A plain value is replaced.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function listContentOverList(
+  body: BlockBody | undefined,
+  base: BlockContent,
+  path: readonly string[],
+  loc: SourceLocation
+): ArrayContent | undefined {
+  const isOverList = Array.isArray(authoredValueAtPath(base, path));
+  return isOverList ? listContentAtPath(body, base, path, loc) : undefined;
+}
+
+/**
+ * Without an `items` field, the dash entries of a block are read as `items`.
+ * This adds the entries which a path writes to them, each with its own place.
+ * An entry which is there already gets the new place.
+ */
+function withRootEntries(
+  base: BlockBody,
+  incoming: BlockBody,
+  incomingContent: BlockContent,
+  path: readonly string[]
+): BlockBody {
+  if (path.length !== 1 || path[0] !== 'items' || incomingContent.type !== 'ArrayContent') {
+    return base;
+  }
+  const hasOwnField = base.entries.some(
+    (entry) => entry.type === 'FieldEntry' && entry.name === 'items'
+  );
+  if (hasOwnField || !base.entries.some((entry) => entry.type === 'ListEntry')) return base;
+
+  const keyOf = (entry: ListEntry): string => JSON.stringify(valueNodeToValue(entry.value));
+  const added = new Map(
+    incoming.entries
+      .filter((entry): entry is ListEntry => entry.type === 'ListEntry')
+      .map((entry) => [keyOf(entry), entry])
+  );
+  const kept = base.entries.map((entry) => {
+    if (entry.type !== 'ListEntry') return entry;
+    const key = keyOf(entry);
+    const written = added.get(key);
+    added.delete(key);
+    return written ?? entry;
+  });
+  return createBlockBody([...kept, ...added.values()], base.loc, {
+    projection: base.legacyProjection,
+    ...(base.legacyText ? { text: base.legacyText } : {}),
+  });
 }
 
 /** @internal Used by the resolver for block composition. */
@@ -1550,7 +1612,13 @@ export function reconcileBlockBodyAtPath(
   mergedContent: BlockContent,
   path: readonly string[]
 ): BlockBody {
-  const base = baseBody ?? blockContentToBody(baseContent);
+  const incoming = incomingBody ?? blockContentToBody(incomingContent);
+  const base = withRootEntries(
+    baseBody ?? blockContentToBody(baseContent),
+    incoming,
+    incomingContent,
+    path
+  );
   const rootName = path[0];
   const originalRoot =
     rootName === undefined
@@ -1570,7 +1638,6 @@ export function reconcileBlockBodyAtPath(
   if (!rootName) return reconciled;
   const rootValue = mergedContent.properties[rootName];
   if (rootValue === undefined) return reconciled;
-  const incoming = incomingBody ?? blockContentToBody(incomingContent);
   const written = blockBodyToValueNode(incoming, incomingContent);
   // In a text with fields the entries stay apart from `items`, so nothing is joined
   const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
