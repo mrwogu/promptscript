@@ -663,6 +663,9 @@ export type CustomTarget = string & {
 export function customTarget(name: string): CustomTarget;
 
 // @internal
+export function dedentLines(lines: readonly string[]): string[];
+
+// @internal
 export function dedentText(text: string): string;
 
 // @internal
@@ -3104,6 +3107,16 @@ export interface ListEntry extends CanonicalNode {
 // @public
 export function listNativeAgentTargets(): KnownTarget[];
 
+// @internal
+export function listSkillReferences<T extends {
+    readonly name: string;
+    readonly content: object;
+}>(blocks: readonly T[]): {
+    reference: string;
+    skill: Record<string, Value>;
+    block: T;
+}[];
+
 // @public
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
 
@@ -4520,6 +4533,12 @@ export interface ScalarValueNode extends CanonicalNode {
     readonly value: PrimitiveValue;
 }
 
+// @internal
+export function sealedNames(value: Value | undefined): string[];
+
+// @internal
+export function sealedProperties(value: Value | undefined): Set<string>;
+
 // @public
 export const SECTION_PROFILES: Readonly<Record<SectionProfile, readonly SectionContract[]>>;
 
@@ -5044,6 +5063,14 @@ export interface TextPart {
     readonly text: string;
 }
 
+// @internal
+export function textPartSpans(parts: readonly TextPart[], value: string): Generator<{
+    part: TextPart;
+    from: number;
+    start: number;
+    end: number;
+}>;
+
 // @public
 export interface TextValueNode extends CanonicalNode {
     // (undocumented)
@@ -5063,6 +5090,9 @@ export function toNativeAgentName(name: string): string;
 
 // @internal
 export function toolListItem(item: string): string | undefined;
+
+// @internal
+export function trimText(text: string): string;
 
 // @public
 export interface TypeExpression extends BaseNode {

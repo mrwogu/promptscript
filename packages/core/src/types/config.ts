@@ -173,7 +173,7 @@ export interface TargetConfig {
 
   /**
    * AGENTS.md v1.1 frontmatter mode.
-   * - `experimental`: emit YAML frontmatter with `description` and `tags` from @meta
+   * - `experimental`: emit YAML frontmatter with the `description` and `tags` of the meta block
    * - omitted: no frontmatter (default, byte-compatible with existing output)
    *
    * Only valid for targets whose fixture accepts frontmatter.

@@ -176,6 +176,7 @@ export abstract class BaseFormatter implements Formatter {
     abstract readonly defaultConvention: string;
     // (undocumented)
     abstract readonly description: string;
+    protected descriptionText(value: Value): string;
     protected diagramFieldItems(diagrams: Record<string, Value>): string[];
     protected diagramGuideItems(diagrams: Record<string, Value>): string[];
     protected documentationItem(value: Value | undefined, defaultText: string): string | null;
@@ -269,6 +270,8 @@ export abstract class BaseFormatter implements Formatter {
     protected valueToString(value: Value): string;
     protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string;
     protected yamlDoubleQuoted(value: string): string;
+    protected yamlKeptIfExact(written: string, value: string): string;
+    protected yamlPreferredQuoted(value: string): string;
     protected yamlQuoted(value: string): string;
     protected yamlSingleQuoted(value: string): string;
     protected yamlString(value: string): string;
