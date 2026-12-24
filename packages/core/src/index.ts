@@ -34,6 +34,7 @@ export * from './skill-references.js';
 export * from './skill-internal-keys.js';
 export * from './shortcut-extend.js';
 export * from './skill-extend.js';
+export * from './guard-requires.js';
 export * from './value-fields.js';
 export * from './provenance-files.js';
 export * from './block-merge.js';
