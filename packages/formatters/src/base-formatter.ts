@@ -1657,6 +1657,8 @@ export abstract class BaseFormatter implements Formatter {
       value === '' ||
       value.trim() !== value ||
       /\p{Cc}/u.test(value) ||
+      // PyYAML fails on a plain `=` or `<<`
+      /^(?:=|<<)$/.test(value) ||
       /^[,:[\]{}#&*!|>'"%@`?+-]/.test(value) ||
       value.includes("'") ||
       value.includes('"') ||
@@ -1710,6 +1712,11 @@ export abstract class BaseFormatter implements Formatter {
         }
       });
     return exact ? written : this.yamlDoubleQuoted(value);
+  }
+
+  /** Unquoted, or double quoted when it does not read back as written. */
+  protected yamlPlain(value: string): string {
+    return this.yamlKeptIfExact(value, value);
   }
 
   /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */

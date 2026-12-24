@@ -705,7 +705,7 @@ export class GitHubFormatter extends BaseFormatter {
       lines.push(config.rawFrontmatter);
     } else {
       lines.push(
-        `name: ${config.name}`,
+        `name: ${this.yamlPlain(config.name)}`,
         `description: ${this.yamlPreferredQuoted(config.description)}`
       );
       if (config.disableModelInvocation) {
@@ -926,7 +926,7 @@ export class GitHubFormatter extends BaseFormatter {
       // Use double quotes if label contains apostrophe, single quotes otherwise
       const labelQuote = handoff.label.includes("'") ? '"' : "'";
       lines.push(`  - label: ${labelQuote}${handoff.label}${labelQuote}`);
-      lines.push(`    agent: ${handoff.agent}`);
+      lines.push(`    agent: ${this.yamlPlain(handoff.agent)}`);
       if (handoff.prompt) {
         const promptQuote = handoff.prompt.includes("'") ? '"' : "'";
         lines.push(`    prompt: ${promptQuote}${handoff.prompt}${promptQuote}`);
@@ -959,10 +959,9 @@ export class GitHubFormatter extends BaseFormatter {
 
     // YAML frontmatter
     lines.push('---');
-    lines.push(`name: ${config.name}`);
+    lines.push(`name: ${this.yamlPlain(config.name)}`);
     // An agent without a description keeps the empty value
-    const description =
-      config.description && this.yamlKeptIfExact(config.description, config.description);
+    const description = config.description && this.yamlPlain(config.description);
     lines.push(`description: ${description}`);
 
     if (config.tools) {

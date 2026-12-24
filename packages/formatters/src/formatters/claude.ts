@@ -739,12 +739,12 @@ export class ClaudeFormatter extends BaseFormatter {
         lines.push(`context: ${config.context}`);
       }
       if (config.agent) {
-        lines.push(`agent: ${config.agent}`);
+        lines.push(`agent: ${this.yamlPlain(config.agent)}`);
       }
       if (config.allowedTools && config.allowedTools.length > 0) {
         lines.push('allowed-tools:');
         for (const tool of config.allowedTools) {
-          lines.push(`  - ${tool}`);
+          lines.push(`  - ${this.yamlPlain(tool)}`);
         }
       }
       if (config.userInvocable) {
@@ -1034,7 +1034,7 @@ export class ClaudeFormatter extends BaseFormatter {
     // YAML frontmatter
     lines.push(
       '---',
-      `name: ${config.name}`,
+      `name: ${this.yamlPlain(config.name)}`,
       `description: ${this.yamlString(config.description)}`
     );
 
@@ -1053,7 +1053,7 @@ export class ClaudeFormatter extends BaseFormatter {
       lines.push('skills:');
       for (const skill of config.skills) {
         const plain = /^[A-Za-z_](?:[\w ./:@-]*[\w./@-])?$/.test(skill) && !skill.includes(': ');
-        lines.push(`  - ${plain ? skill : this.yamlDoubleQuoted(skill)}`);
+        lines.push(`  - ${plain ? this.yamlPlain(skill) : this.yamlDoubleQuoted(skill)}`);
       }
     }
 

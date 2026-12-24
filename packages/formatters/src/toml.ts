@@ -4,6 +4,11 @@ export function escapeTomlString(value: string): string {
   return escapeTomlControls(escaped, '\t');
 }
 
+/** A TOML key, quoted unless it can be written bare. */
+export function tomlKey(key: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(key) ? key : `"${escapeTomlString(key)}"`;
+}
+
 /** A TOML multi-line basic string which starts on its own line. CRLF is read as LF. */
 export function tomlMultilineString(value: string): string {
   const quoted = value

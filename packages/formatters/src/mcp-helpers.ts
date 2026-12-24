@@ -1,5 +1,5 @@
 import type { Program, Value, Block } from '@promptscript/core';
-import { escapeTomlString } from './toml.js';
+import { escapeTomlString, tomlKey } from './toml.js';
 
 /**
  * MCP server transport type.
@@ -227,7 +227,7 @@ export function serializeMcpServersToToml(
   for (const server of servers) {
     if (options?.omitDisabled && server.disabled) continue;
 
-    lines.push(`[${tablePrefix}.${server.name}]`);
+    lines.push(`[${tablePrefix}.${tomlKey(server.name)}]`);
 
     if (server.transport === 'stdio') {
       if (server.command && server.command.length > 0) {
@@ -241,16 +241,16 @@ export function serializeMcpServersToToml(
     }
 
     if (server.env) {
-      lines.push('[mcp_servers.' + server.name + '.env]');
+      lines.push(`[mcp_servers.${tomlKey(server.name)}.env]`);
       for (const [k, v] of Object.entries(server.env)) {
-        lines.push(`${k} = "${escapeTomlString(v)}"`);
+        lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
 
     if (server.headers) {
-      lines.push('[mcp_servers.' + server.name + '.headers]');
+      lines.push(`[mcp_servers.${tomlKey(server.name)}.headers]`);
       for (const [k, v] of Object.entries(server.headers)) {
-        lines.push(`${k} = "${escapeTomlString(v)}"`);
+        lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
 

@@ -21,7 +21,7 @@ import {
   type McpServerDefinition,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
-import { escapeTomlString, tomlMultilineString } from '../toml.js';
+import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
 
 /** The limit of the AGENTS.md v1.1 proposal. */
 const MAX_FRONTMATTER_DESCRIPTION = 200;
@@ -84,7 +84,7 @@ function serializeTomlValue(value: unknown, indent = ''): string {
     // Serialize as inline table
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length === 0) return '{}';
-    const pairs = entries.map(([k, v]) => `${k} = ${serializeTomlValue(v, indent)}`);
+    const pairs = entries.map(([k, v]) => `${tomlKey(k)} = ${serializeTomlValue(v, indent)}`);
     return `{ ${pairs.join(', ')} }`;
   }
   return '""';
@@ -111,17 +111,9 @@ function agentInstructionsLines(content: Value | undefined): string[] {
   return text === undefined ? [] : [`developer_instructions = ${serializeTomlValue(text)}`];
 }
 
-/**
- * TOML table header for one MCP server name.
- *
- * Bare TOML keys allow alphanumerics, hyphens, and underscores; any other
- * character (a dot in "team.fs", a space) must be quoted or the header
- * turns into nested table segments instead of the literal key.
- */
+/** TOML table header for one MCP server name. */
 function mcpServerTomlTableHeader(serverName: string): string {
-  return /^[A-Za-z0-9_-]+$/.test(serverName)
-    ? `[mcp_servers.${serverName}]`
-    : `[mcp_servers."${escapeTomlString(serverName)}"]`;
+  return `[mcp_servers.${tomlKey(serverName)}]`;
 }
 
 /**
@@ -130,7 +122,7 @@ function mcpServerTomlTableHeader(serverName: string): string {
 function mcpServerTableLines(serverName: string, config: Record<string, unknown>): string[] {
   return [
     mcpServerTomlTableHeader(serverName),
-    ...Object.entries(config).map(([key, val]) => `${key} = ${serializeTomlValue(val)}`),
+    ...Object.entries(config).map(([key, val]) => `${tomlKey(key)} = ${serializeTomlValue(val)}`),
   ];
 }
 

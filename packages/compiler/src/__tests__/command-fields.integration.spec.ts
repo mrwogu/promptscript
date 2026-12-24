@@ -161,3 +161,135 @@ describe('descriptions of commands and agents', () => {
     expect(parseYaml(`key: ${line}`, { version: '1.1' })).toEqual({ key: text });
   });
 });
+
+describe('keys in TOML files', () => {
+  const SERVERS = `@mcpServers {
+  "team.fs": { transport: "stdio" command: ["run"] env: { "MY KEY": "1" "a.b": "2" PLAIN_KEY: "3" } }
+  web: { transport: "http" url: "https://example.com" headers: { "X.Y": "4" } }
+}`;
+  const EXPECTED = {
+    'team.fs': { env: { 'MY KEY': '1', 'a.b': '2', PLAIN_KEY: '3' } },
+    web: { headers: { 'X.Y': '4' } },
+  };
+
+  it('keeps the names of MCP servers and their keys for openhands', async () => {
+    const read = await compile('openhands', SERVERS);
+    const content = read('.openhands/mcp_config.toml');
+
+    expect(parseToml(content)).toMatchObject({ mcp_servers: EXPECTED });
+    expect(content).toContain('[mcp_servers.web]');
+    expect(content).toContain('PLAIN_KEY = "3"');
+  });
+
+  it('keeps them in the tables of a codex agent', async () => {
+    const read = await compile(
+      'codex',
+      `${SERVERS}\n@agents { a: { description: "A" mcpServers: ["team.fs", "web"] content: "B." } }`
+    );
+
+    expect(parseToml(read('.codex/agents/a.toml'))).toMatchObject({ mcp_servers: EXPECTED });
+  });
+
+  it('keeps the keys of an inline server of a codex agent', async () => {
+    const read = await compile(
+      'codex',
+      `@agents { a: { description: "A" content: "B."
+  mcpServers: { "my server": { command: "run" env: { "MY KEY": "1" "a.b": "2" } } } } }`
+    );
+
+    expect(parseToml(read('.codex/agents/a.toml'))).toMatchObject({
+      mcp_servers: { 'my server': { env: { 'MY KEY': '1', 'a.b': '2' } } },
+    });
+  });
+});
+
+/** The frontmatter as a YAML 1.1 reader and a YAML 1.2 reader take it. */
+function expectFrontmatter(content: string, expected: Record<string, unknown>): void {
+  const text = /^---\n([\s\S]*?)\n---\n/.exec(content)?.[1] ?? '';
+  for (const version of ['1.1', '1.2'] as const) {
+    expect(parseYaml(text, { version })).toMatchObject(expected);
+  }
+}
+
+describe('unquoted fields in frontmatter', () => {
+  const TOOLS = ['*', '&a', 'a #b', 'Bash(echo: x)', '[x]', 'yes', '=', 'Bash(git:*)', 'Read'];
+
+  it('keeps the allowed tools of a claude skill', async () => {
+    const list = TOOLS.map((tool) => quoted(tool)).join(', ');
+
+    const read = await compile(
+      'claude',
+      `@skills { s: { description: "D" allowedTools: [${list}] content: "B." } }`
+    );
+    const content = read('.claude/skills/s/SKILL.md');
+
+    expectFrontmatter(content, { 'allowed-tools': TOOLS });
+    expect(content).toContain('\n  - Bash(git:*)\n  - Read\n');
+  });
+
+  const NAMES = ['yes', '2024-01-01', '[x]', 'a #b', 'plain-name'];
+
+  it.each(NAMES)('keeps the name %j', async (name) => {
+    const key = quoted(name);
+    const source = `@skills { ${key}: { description: "D" content: "B." } }
+@agents { ${key}: { description: "D" content: "B." } }`;
+
+    const claude = await compile('claude', source);
+    const github = await compile('github', source);
+    const factory = await compile('factory', source);
+    const cursor = await compile('cursor', source);
+
+    const files = [
+      claude(`.claude/agents/${name}.md`),
+      github(`.github/skills/${name}/SKILL.md`),
+      github(`.github/agents/${name}.md`),
+      factory(`.factory/droids/${name}.md`),
+      cursor(`.cursor/agents/${name}.md`),
+    ];
+    for (const content of files) {
+      expectFrontmatter(content, { name });
+      if (name === 'plain-name') expect(content).toContain('\nname: plain-name\n');
+    }
+  });
+
+  it.each(['yes', 'a #b', '[x]', 'plain-name'])('keeps the agent %j', async (agent) => {
+    const value = quoted(agent);
+
+    const claude = await compile(
+      'claude',
+      `@skills { s: { description: "D" agent: ${value} content: "B." } }`
+    );
+    const factory = await compile(
+      'factory',
+      `@shortcuts { "/ask": { prompt: true description: "D" agent: ${value} content: "Ask."
+  handoffs: [{ label: "Go" agent: ${value} }] } }`
+    );
+    const github = await compile(
+      'github',
+      `@shortcuts { "/ask": { prompt: true description: "D" content: "Ask."
+  handoffs: [{ label: "Go" agent: ${value} }] } }`
+    );
+
+    expectFrontmatter(claude('.claude/skills/s/SKILL.md'), { agent });
+    expectFrontmatter(factory('.factory/commands/ask.md'), { agent, handoffs: [{ agent }] });
+    expectFrontmatter(github('.github/prompts/ask.prompt.md'), { handoffs: [{ agent }] });
+  });
+
+  it.each(['=', '<<'])('quotes %j for PyYAML where quotes are optional', async (text) => {
+    const value = quoted(text);
+
+    const claude = await compile(
+      'claude',
+      `@agents { a: { description: ${value} content: "B." } }`
+    );
+    const factory = await compile(
+      'factory',
+      `@agents { a: { description: "D" tools: ${value} content: "B." } }
+@shortcuts { "/ask": { prompt: true description: "D" argumentHint: ${value} content: "Ask." } }`
+    );
+
+    expect(claude('.claude/agents/a.md')).toContain(`\ndescription: '${text}'\n`);
+    expect(factory('.factory/droids/a.md')).toContain(`\ntools: '${text}'\n`);
+    expect(factory('.factory/commands/ask.md')).toContain(`\nargument-hint: '${text}'\n`);
+  });
+});
