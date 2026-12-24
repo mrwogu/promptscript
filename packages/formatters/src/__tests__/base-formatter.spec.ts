@@ -765,16 +765,12 @@ describe('BaseFormatter', () => {
   });
 
   describe('normalizeMarkdownForPrettier', () => {
-    it('should strip common leading indentation', () => {
-      const content = '    # Header\n    Content\n    More content';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toBe('# Header\n\nContent\nMore content');
-    });
-
-    it('should cut no text of a line below the common indentation', () => {
-      const content = '      ```sh\nabcdefghij klm\n      ```';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('abcdefghij klm');
+    it.each([
+      ['    # Header\n    Content\n    More content', '# Header\n\nContent\nMore content'],
+      // A line below the common indentation loses no text.
+      ['      ```sh\nabcdefghij klm\n      ```', '```sh\nabcdefghij klm\n```'],
+    ])('should strip common leading indentation of %j', (content, expected) => {
+      expect(formatter.testNormalizeMarkdownForPrettier(content)).toBe(expected);
     });
 
     it('should preserve code block content', () => {
