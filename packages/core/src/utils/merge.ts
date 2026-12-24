@@ -154,6 +154,19 @@ export function isFixedNodeField(target: unknown, key: string): boolean {
   return (key === 'loc' || key === 'type') && isParsedNode(target);
 }
 
+function isTextBlock(value: unknown): value is TextContent {
+  return isParsedNode(value) && value.type === 'TextContent';
+}
+
+/** The text block below maps which hold only a `value`, such as `{ value: """T""" }`. */
+function unwrapTextBlock(written: unknown): unknown {
+  let inner = written;
+  while (isPlainObject(inner) && !isParsedNode(inner) && Object.keys(inner).join() === 'value') {
+    inner = inner['value'];
+  }
+  return isTextBlock(inner) ? inner : written;
+}
+
 /**
  * Keep a parsed node and its position together: a node that was written into moves to the
  * place of the writing statement. A text node moves only when its text changed, since
@@ -167,20 +180,32 @@ export function repositionNode<T extends object>(
   after: T,
   source: SourceLocation | undefined
 ): T {
-  if (!isParsedNode(before)) return after;
   const written = after as Record<string, unknown>;
+  if (!isParsedNode(before)) {
+    // A value with a text and fields which got another type moves to the writing statement
+    const isRetyped = isNodeOfType(before, 'MixedContent') && written['type'] !== 'MixedContent';
+    // An author can write into `loc` too. What is there beside the position is content and stays.
+    const loc = written['loc'];
+    return source && isRetyped && isSourceLocation(loc)
+      ? { ...after, loc: { ...loc, ...source } }
+      : after;
+  }
   if (before.type !== 'TextContent') {
     const previous = before as unknown as Record<string, unknown>;
     const changed = Object.keys(written).some((key) => written[key] !== previous[key]);
     return source && changed ? { ...after, loc: source } : after;
   }
-  const { value } = written;
-  // A text block written as the value brings its own position.
-  if (isParsedNode(value) && value.type === 'TextContent') return after;
+  const value = unwrapTextBlock(written['value']);
+  // A text block written as the value is the new text, with its own position.
+  if (isTextBlock(value)) {
+    return { ...after, ...value };
+  }
   if (typeof value !== 'string') {
     throw new ResolveError('The value of a text can only be replaced with text.', source);
   }
-  return source && value !== (before as unknown as { value: unknown }).value
+  // A node which has a new position already, such as from a text block, keeps it
+  const isMoved = JSON.stringify(written['loc']) !== JSON.stringify(before.loc);
+  return source && !isMoved && value !== (before as unknown as { value: unknown }).value
     ? { ...after, loc: source }
     : after;
 }

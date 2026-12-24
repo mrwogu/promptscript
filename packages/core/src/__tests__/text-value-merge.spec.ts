@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createValueNode, isSourceLocation, reconcileValueNode } from '../canonical-ast.js';
 import type { SourceLocation } from '../types/index.js';
-import { deepMerge } from '../utils/merge.js';
+import { deepMerge, repositionNode } from '../utils/merge.js';
 import { findPositionKey, isPositionKey } from '../utils/source-location.js';
 
 const at = (line: number): SourceLocation => ({ file: 'a.prs', line, column: 1 });
@@ -57,10 +57,23 @@ describe('merging new text into a text value', () => {
     expect(() => merge({ value })).toThrow('The value of a text can only be replaced with text');
   });
 
-  it('keeps a text block written as the value, with its own position', () => {
+  it.each([1, 2, 3])('takes a text block written as the value, %i maps deep', (depth) => {
     const block = { type: 'TextContent', value: 'new', loc: at(5) };
+    let written: unknown = block;
+    for (let level = 0; level < depth; level++) written = { value: written };
 
-    expect(merge({ value: block })).toEqual({ ...text, value: block });
+    expect(merge(written as Record<string, unknown>)).toEqual(block);
+  });
+
+  it('keeps the position of a text block when the node is positioned twice', () => {
+    const before = { ...text, type: 'TextContent' };
+    const moved = repositionNode(
+      before,
+      { ...before, value: { ...before, value: 'new', loc: at(5) } },
+      at(9)
+    );
+
+    expect(repositionNode(before, moved, at(9))).toEqual({ ...text, value: 'new', loc: at(5) });
   });
 
   it('still refuses a value that is not text after a text block', () => {
@@ -73,6 +86,28 @@ describe('merging new text into a text value', () => {
 
   it('ignores a written type', () => {
     expect(merge({ type: 'other' })).toEqual(text);
+  });
+});
+
+describe('merging another type into a value with a text and fields', () => {
+  const mixed = { type: 'MixedContent', properties: { a: '1' }, loc: at(2) };
+  const merge = (child: Record<string, unknown>) =>
+    deepMerge({ a: mixed }, { a: child as never }, { childLoc: at(9) }).a;
+
+  it('moves the value to the statement which wrote the type', () => {
+    expect(merge({ type: 'other' }).loc).toEqual(at(9));
+  });
+
+  it('keeps a `loc` field of the author when the type changes', () => {
+    expect(merge({ type: 'other', loc: 'city' }).loc).toBe('city');
+  });
+
+  it('keeps what an author added to `loc` when the value moves', () => {
+    expect(merge({ type: 'other', loc: { note: 'x' } }).loc).toEqual({ ...at(9), note: 'x' });
+  });
+
+  it('keeps the place of the value when the type stays', () => {
+    expect(merge({ note: 'x' }).loc).toEqual(at(2));
   });
 });
 
