@@ -371,7 +371,7 @@ function openingCodeMargin(lines: readonly string[]): number | undefined {
  * Remove uneven indentation line by line. Text from more than one source can be
  * indented in different ways, so text and fenced code outside a list lose theirs.
  * Indented code, which follows a blank line, keeps the four or more columns it has
- * over the text above. A fence or a list is one at any indentation. In a
+ * over the margin of the text. A fence or a list is one at any indentation. In a
  * list the indentation is the nesting: only the part that the whole list has in
  * common is removed, and a nested item that is so deep that Markdown does not
  * read it as an item moves back below its parent.
@@ -387,13 +387,13 @@ export function createIndentCleaner(
   let fenced = false;
   // A lifted heading leaves indented code first, with the margin only further down
   const opening = lines ? openingCodeMargin(lines) : undefined;
-  // Indentation of the last line outside code, which indented code is measured from
-  let margin: number | undefined = opening;
+  // Each source is dedented before it is merged, so all of them have the same margin
+  const margin = lines ? marginOf(lines) : 0;
   let previousBlank = opening !== undefined;
   let inIndentedCode = false;
 
   const isIndentedCode = (line: string, index: number | undefined): boolean => {
-    if (fenced || margin === undefined || !line.trim()) return false;
+    if (fenced || !line.trim()) return false;
     // A list behind a blank line stays a list, it only goes on in code
     if (!inIndentedCode && (!previousBlank || isListLine(line))) return false;
     const indent = indentWidth(line);
@@ -432,7 +432,7 @@ export function createIndentCleaner(
       items = [];
       tracker.leave(indentWidth(line));
       afterBlank = true;
-      const text = removeCodeColumns(line, margin ?? 0).trimEnd();
+      const text = removeCodeColumns(line, margin).trimEnd();
       return { kind: 'code', text, inList: false, indented: true };
     }
     const { kind } = tracker.track(line, index);
@@ -444,10 +444,7 @@ export function createIndentCleaner(
       return { kind, text, inList: items.length > 0 };
     }
     const isBlank = !line.trim();
-    if (!isBlank) {
-      inIndentedCode = false;
-      margin = indentWidth(line);
-    }
+    if (!isBlank) inIndentedCode = false;
     // A fence without a closer keeps its indentation, moved to the margin it would open
     const isLoneFence = kind === 'text' && fenceMarker(line) !== undefined;
     const excess = isBlank || isLoneFence ? 0 : excessOf(line, kind);

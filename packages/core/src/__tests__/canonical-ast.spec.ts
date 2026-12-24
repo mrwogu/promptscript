@@ -1673,6 +1673,51 @@ describe('canonical AST compatibility', () => {
     });
   });
 
+  it('keeps the place of `items` which replaces the dash entries next to it', () => {
+    const at = (file: string, line: number): SourceLocation => ({ file, line, column: 1 });
+    const loc = at('project.prs', 1);
+    const written = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('e', at('project.prs', 2)), loc },
+        {
+          type: 'FieldEntry',
+          name: 'items',
+          value: createValueNode('S', at('project.prs', 3)),
+          loc: at('project.prs', 3),
+        },
+      ],
+      loc
+    );
+    const incoming = prepareBlockContentForMerge(written, blockBodyToContent(written));
+    const place = (items: Value): unknown => {
+      const content = (skill: Value): BlockContent => ({
+        type: 'ObjectContent',
+        properties: { skill },
+        loc: at('base.prs', 1),
+      });
+      const body = reconcileBlockBodyAtPath(
+        undefined,
+        written,
+        content({ items: 'old' }),
+        incoming,
+        content({ items }),
+        ['skill']
+      );
+      return body.entries[0];
+    };
+    const field = (value: object): object => ({ value: { fields: [{ name: 'items', value }] } });
+
+    expect(place('S')).toMatchObject(field({ value: 'S', loc: at('project.prs', 3) }));
+    expect(place(['e', 'S'])).toMatchObject(
+      field({
+        elements: [
+          { value: { value: 'e', loc: at('project.prs', 2) } },
+          { value: { value: 'S', loc: at('project.prs', 3) } },
+        ],
+      })
+    );
+  });
+
   it('reads a dash list as the value of a path', () => {
     const loc: SourceLocation = { file: 'x.prs', line: 1, column: 1 };
     const base = {
