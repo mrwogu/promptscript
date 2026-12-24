@@ -92,7 +92,8 @@ function collectDeps(
       ancestors.delete(depName);
     }
 
-    if (reached === undefined) {
+    // The guards which this one requires can have filled the result
+    if (reached === undefined && result.length < MAX_GUARD_COUNT) {
       addContent(depName, depProps, result);
     }
   }

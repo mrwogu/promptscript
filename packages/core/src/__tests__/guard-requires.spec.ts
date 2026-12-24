@@ -232,6 +232,19 @@ describe('resolveGuardRequires', () => {
     expect(resolved).toHaveLength(100);
   });
 
+  it('should not add a guard after its requires filled the result', () => {
+    const names = Array.from({ length: 99 }, (_, i) => `dep-${i}`);
+    const ast = guardsProgram({
+      ...Object.fromEntries([...names, 'b', 'c'].map((name) => [name, { content: name }])),
+      a: { content: 'A', requires: ['b', 'c'] },
+      root: { content: 'Root', requires: [...names, 'a'] },
+    });
+
+    const root = propertiesOf(resolveGuardRequires(ast, { maxDepth: 3 }))['root'];
+
+    expect((root as Record<string, unknown[]>)['__resolvedRequires']).toHaveLength(100);
+  });
+
   it('should clamp maxDepth=0 to 1', () => {
     const ast = guardsProgram({
       a: {
