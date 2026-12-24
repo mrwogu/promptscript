@@ -9,18 +9,11 @@ import {
   type ProvenanceTrace,
   type SourceLocation,
 } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
 import type { ExplainOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
-import {
-  loadProjectLockfile,
-  outputRoot,
-  projectResolverOptions,
-} from '../utils/project-config.js';
-import { trackSkillSources } from '../utils/skill-sources.js';
+import { createProjectResolver } from '../utils/project-resolver.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -311,20 +304,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const lockfile = await loadProjectLockfile(projectRoot, config);
-    const vendorDir = resolve(projectRoot, '.promptscript/vendor');
-    const registry = await resolveRegistryPath(config, { vendorDir, lockfile });
-    const skills = await trackSkillSources(outputRoot(config, projectRoot), projectRoot);
-    const resolver = new Resolver({
-      ...projectResolverOptions(config, {
-        projectRoot,
-        registry,
-        vendorDir,
-        lockfile,
-        skillHooks: skills.hooks,
-      }),
-      logger: collected.logger,
-    });
+    const resolver = await createProjectResolver(config, projectRoot, collected.logger);
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
 
     if (!existsSync(entryPath)) {
