@@ -1,7 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
 import type { Value } from '@promptscript/core';
-import { blockEntries } from './skill-fields.js';
+import { skillObjects } from './skill-fields.js';
 
 /** PRS block directives that should NOT appear in reference files */
 const PRS_DIRECTIVES = [
@@ -26,15 +26,7 @@ export const safeReferenceContent: ValidationRule = {
   description: 'Reference files should contain data, not PRS directives',
   defaultSeverity: 'warning',
   validate: (ctx) => {
-    const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    const skills = blockEntries(skillsBlock);
-    if (!skillsBlock) return;
-
-    for (const [skillName, skillValue] of Object.entries(skills)) {
-      if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
-        continue;
-
-      const skill = skillValue as Record<string, Value>;
+    for (const { skillName, skill, loc } of skillObjects(ctx.ast)) {
       const resources = skill['resources'];
       if (!resources || !Array.isArray(resources)) continue;
 
@@ -54,9 +46,7 @@ export const safeReferenceContent: ValidationRule = {
         // absolute source path; without it fall back to the skills block loc.
         const origin = res['origin'];
         const location =
-          typeof origin === 'string'
-            ? { file: origin, line: 1, column: 1, offset: 0 }
-            : skillsBlock.loc;
+          typeof origin === 'string' ? { file: origin, line: 1, column: 1, offset: 0 } : loc;
 
         // Imported reference files (registry cache / vendored skills) are not
         // something the importing project can fix, so skip them by default.

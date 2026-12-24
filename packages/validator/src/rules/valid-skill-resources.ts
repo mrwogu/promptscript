@@ -1,6 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
-import { blockEntries } from './skill-fields.js';
+import { skillObjects } from './skill-fields.js';
 
 /** Browser-safe path traversal check (no node:path dependency) */
 function hasPathTraversal(path: string): boolean {
@@ -25,16 +24,7 @@ export const validSkillResources: ValidationRule = {
   description: 'Skill scripts and references must have safe paths',
   defaultSeverity: 'warning',
   validate: (ctx) => {
-    const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    const skills = blockEntries(skillsBlock);
-    if (!skillsBlock) return;
-
-    for (const [skillName, skillValue] of Object.entries(skills)) {
-      if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
-        continue;
-
-      const skill = skillValue as Record<string, Value>;
-
+    for (const { skillName, skill, loc } of skillObjects(ctx.ast)) {
       // Validate scripts array
       const scripts = skill['scripts'];
       if (scripts && Array.isArray(scripts)) {
@@ -45,7 +35,7 @@ export const validSkillResources: ValidationRule = {
           if (hasPathTraversal(script)) {
             ctx.report({
               message: `Unsafe script path in skill "${skillName}": "${script}" — path traversal not allowed`,
-              location: skillsBlock.loc,
+              location: loc,
               severity: 'error',
             });
             continue;
@@ -55,7 +45,7 @@ export const validSkillResources: ValidationRule = {
           if (seenBasenames.has(basename)) {
             ctx.report({
               message: `Duplicate script basename "${basename}" in skill "${skillName}"`,
-              location: skillsBlock.loc,
+              location: loc,
               severity: 'error',
             });
           }
@@ -73,7 +63,7 @@ export const validSkillResources: ValidationRule = {
           if (hasPathTraversal(ref)) {
             ctx.report({
               message: `Unsafe reference path in skill "${skillName}": "${ref}" — path traversal not allowed`,
-              location: skillsBlock.loc,
+              location: loc,
               severity: 'error',
             });
             continue;
@@ -82,7 +72,7 @@ export const validSkillResources: ValidationRule = {
           if (seen.has(ref)) {
             ctx.report({
               message: `Duplicate reference "${ref}" in skill "${skillName}"`,
-              location: skillsBlock.loc,
+              location: loc,
             });
           }
           seen.add(ref);

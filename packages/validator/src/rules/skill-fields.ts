@@ -1,4 +1,11 @@
-import { isNodeOfType, isParserNode, type Block, type Value } from '@promptscript/core';
+import {
+  isNodeOfType,
+  isParserNode,
+  type Block,
+  type Program,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 
 /**
  * The fields of a definition below a skill, or of a map of definitions. A value with a text and
@@ -29,4 +36,19 @@ export function blockEntries(block: Block | undefined): Record<string, Value> {
   return content?.type === 'ObjectContent' || content?.type === 'MixedContent'
     ? content.properties
     : {};
+}
+
+/**
+ * The skills of a program which can have fields, with the place of their block.
+ */
+export function skillObjects(
+  ast: Program
+): { skillName: string; skill: Record<string, unknown>; loc: SourceLocation }[] {
+  const block = ast.blocks.find((b) => b.name === 'skills');
+  if (!block) return [];
+  return Object.entries(blockEntries(block)).flatMap(([skillName, skill]) =>
+    typeof skill === 'object' && skill !== null && !Array.isArray(skill)
+      ? [{ skillName, skill: skill as Record<string, unknown>, loc: block.loc }]
+      : []
+  );
 }
