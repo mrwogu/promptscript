@@ -71,16 +71,15 @@ function lineEdits(raw: string, own: string, at: number): TextEdit[] {
   }
   if (written === text) return edits;
 
-  const longest = Math.min(written.length, text.length);
-  let before = 0;
-  while (before < longest && written[before] === text[before]) before++;
-  let behind = 0;
-  while (behind < longest - before && written.at(-1 - behind) === text.at(-1 - behind)) behind++;
-  edits.push({
-    at: at + length + before,
-    length: text.length - before - behind,
-    sourceLength: written.length - before - behind,
-  });
+  // Only the white space differs, so both lines have the same words between it
+  const words = text.split(/(\s+)/);
+  let place = at + length;
+  for (const [index, source] of written.split(/(\s+)/).entries()) {
+    const part = words[index] ?? '';
+    if (part !== source)
+      edits.push({ at: place, length: part.length, sourceLength: source.length });
+    place += part.length;
+  }
   return edits;
 }
 

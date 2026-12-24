@@ -39,6 +39,22 @@ describe('dedentText', () => {
     ['a code span, which is no fence', '  - a\n\n\t```b```\n\n\tc', '- a\n\n  ```b```\n\n  c'],
     ['the tab of indented code', '  a\n\n  \tb', 'a\n\n\tb'],
     ['the tab of indented code below a list', '  - a\n\n  b\n\n  \tc', '- a\n\nb\n\n\tc'],
+    ['the place of a cut tab', '   a\n\n  \t  b', 'a\n\n   b'],
+    ['a no-break space', '  z\n\t\u00A0y', 'z\n  \u00A0y'],
+    ['indented code below a heading', '  - a\n  # H\n\n  \tb', '- a\n# H\n\n\tb'],
+    ['indented code below a rule', '  - a\n  * * *\n\n  \tb', '- a\n* * *\n\n\tb'],
+    ['the item below a deep heading', '  - a\n    # H\n\n  \tb', '- a\n  # H\n\n  b'],
+    [
+      'indented code below a list whose fence stays open',
+      '  - ```make\n    a\n\n  p\n\n  \tb',
+      '- ```make\n  a\n\np\n\n\tb',
+    ],
+    [
+      'a fence whose marker is too deep to end it',
+      '   ```\n        ```\n\t\tcode\n   ```',
+      '```\n     ```\n \tcode\n```',
+    ],
+    ['the end of a deep fence', '\t```\n\t  ```\n\n\t\ta', '```\n  ```\n\n\ta'],
   ])('counts the columns of tabs and keeps %s', (_name, text, expected) => {
     expect(dedentText(text)).toBe(expected);
   });
