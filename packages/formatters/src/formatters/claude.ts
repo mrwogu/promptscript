@@ -507,7 +507,7 @@ export class ClaudeFormatter extends BaseFormatter {
     lines.push('---');
     lines.push(`paths:`);
     for (const pattern of config.paths) {
-      lines.push(`  - "${pattern}"`);
+      lines.push(`  - ${this.yamlDoubleQuoted(pattern)}`);
     }
     lines.push('---');
     lines.push('');
@@ -733,10 +733,10 @@ export class ClaudeFormatter extends BaseFormatter {
       );
       lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
     } else {
-      lines.push(`name: '${config.name}'`);
-      // Use double quotes if description contains apostrophe, single quotes otherwise
-      const descQuote = config.description.includes("'") ? '"' : "'";
-      lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+      lines.push(
+        `name: '${config.name}'`,
+        `description: ${this.yamlPreferredQuoted(config.description)}`
+      );
       if (config.context) {
         lines.push(`context: ${config.context}`);
       }

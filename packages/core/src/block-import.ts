@@ -223,6 +223,7 @@ export function resolveUseImport(
   const blocks = mergeBlockCollections(qualified.program.blocks, target.blocks, {
     content: IMPORT_MERGE_POLICY,
     outputOrder: 'incoming',
+    localFile: declaration.loc.file,
   });
   const targetAgents = target.agentProvenance ?? [];
   const importedAgents = qualified.program.agentProvenance ?? [];

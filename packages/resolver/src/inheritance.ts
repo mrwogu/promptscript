@@ -41,6 +41,7 @@ export function resolveInheritance(parent: Program, child: Program): Program {
     blocks: mergeBlockCollections(parent.blocks, child.blocks, {
       content: INHERITANCE_MERGE_POLICY,
       outputOrder: 'base',
+      localFile: child.loc.file,
     }),
     inherit: undefined,
     uses: child.uses,
