@@ -383,3 +383,26 @@ describe('resolveGuardRequires — diamond dependency deduplication', () => {
     expect(names).toContain('d');
   });
 });
+
+describe('resolveGuardRequires with a block which has a text', () => {
+  it('adds the required guards and keeps the text', () => {
+    const block = makeGuardsBlock({});
+    block.content = {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'Text', loc: defaultLoc },
+      properties: {
+        a: makeGuard('A', ['b']),
+        b: makeGuard('B'),
+      },
+      loc: defaultLoc,
+    };
+
+    const result = resolveGuardRequires(makeProgram([block]), { maxDepth: 3 });
+
+    expect(result.blocks[0]!.content).toMatchObject({
+      type: 'MixedContent',
+      text: { value: 'Text' },
+      properties: { a: { __resolvedRequires: [{ name: 'b', content: 'B' }] } },
+    });
+  });
+});

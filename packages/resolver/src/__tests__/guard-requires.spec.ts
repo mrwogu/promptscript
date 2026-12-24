@@ -455,3 +455,29 @@ describe('resolveGuardRequires', () => {
     ]);
   });
 });
+
+describe('resolveGuardRequires with a block which has a text', () => {
+  it('adds the required guards and keeps the text', () => {
+    const ast = createProgram({
+      blocks: [
+        createBlock('guards', {
+          type: 'MixedContent',
+          text: createTextContent('Text'),
+          properties: {
+            a: { content: 'A', requires: ['b'] },
+            b: { content: 'B' },
+          },
+          loc: createLoc(),
+        }),
+      ],
+    });
+
+    const result = resolveGuardRequires(ast, { maxDepth: 3 });
+
+    expect(result.blocks[0]!.content).toMatchObject({
+      type: 'MixedContent',
+      text: { value: 'Text' },
+      properties: { a: { __resolvedRequires: [{ name: 'b', content: 'B' }] } },
+    });
+  });
+});

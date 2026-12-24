@@ -6,7 +6,7 @@
  * matching CLI output.
  */
 
-import type { Program, Block, ObjectContent, Value } from '@promptscript/core';
+import type { Program, Block, Value } from '@promptscript/core';
 import { CircularGuardRequiresError, isTextContent, isParserNode } from '@promptscript/core';
 
 /**
@@ -132,12 +132,13 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
   }
 
   const guardsBlock = ast.blocks[guardsBlockIndex]!;
-  if (guardsBlock.content.type !== 'ObjectContent') {
+  // A block which also has a text has its guards in `properties` too
+  const { content } = guardsBlock;
+  if (!('properties' in content)) {
     return ast;
   }
 
-  const objectContent = guardsBlock.content as ObjectContent;
-  const properties = objectContent.properties;
+  const { properties } = content;
 
   // Build a map of guard name -> properties for lookup
   const guardsMap = new Map<string, Record<string, Value>>();
@@ -193,14 +194,9 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
     }
   }
 
-  const newContent: ObjectContent = {
-    ...objectContent,
-    properties: newProperties,
-  };
-
   const newBlock = {
     ...guardsBlock,
-    content: newContent,
+    content: { ...content, properties: newProperties },
   } as Block;
 
   const newBlocks = [...ast.blocks];
