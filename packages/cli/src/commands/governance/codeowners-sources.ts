@@ -16,9 +16,8 @@ import { Resolver } from '@promptscript/resolver';
 import { isGitHostIdentity } from '@promptscript/validator';
 import {
   loadProjectLockfile,
-  registryReferenceRoots,
-  resolveProjectPath,
-  resolveUniversalDir,
+  outputRoot,
+  projectResolverOptions,
 } from '../../utils/project-config.js';
 import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 import {
@@ -29,6 +28,7 @@ import {
   type OwnerLine,
   type Repository,
 } from './codeowners-paths.js';
+import { trackSkillSources } from '../../utils/skill-sources.js';
 
 interface ResolvedProject {
   program: CanonicalProgram;
@@ -69,16 +69,16 @@ async function resolveProject(
   const lockfile = await loadProjectLockfile(root, config);
   const vendorDir = resolve(root, '.promptscript/vendor');
   const registry = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
+  const skills = await trackSkillSources(outputRoot(config, root), root);
   const resolver = new Resolver({
-    registryPath: resolveProjectPath(root, registry.path),
-    localPath: resolve(root, '.promptscript'),
-    projectRoot: root,
-    vendorDir,
+    ...projectResolverOptions(config, {
+      projectRoot: root,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    }),
     readOnly: true,
-    referenceRoots: registryReferenceRoots(registry),
-    lockfile,
-    registries: config.registries,
-    skills: resolveUniversalDir(config.universalDir),
     logger,
   });
   const resolved = await resolver.resolve(entry);
