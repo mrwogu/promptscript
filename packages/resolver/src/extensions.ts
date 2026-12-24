@@ -20,6 +20,7 @@ import {
   skillListItems,
   warnAboutLostExamples,
   warnAboutLostExamplesAtPath,
+  withoutInternalSkillKeys,
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
@@ -177,11 +178,14 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
     return blocks;
   }
 
+  const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, logger) : ext;
+  if (!extension) return blocks;
+
   if (skillContext) {
-    assertSkillPathCanExtend(target.content, deepPath, ext);
+    assertSkillPathCanExtend(target.content, deepPath, extension);
   }
 
-  const merged = mergeExtension(target, deepPath, ext, replacementKeys, skillContext, logger);
+  const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
 
   return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
 }
