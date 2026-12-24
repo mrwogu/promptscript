@@ -9,6 +9,7 @@ import {
   type Value,
 } from '@promptscript/core';
 import { nodeText } from '../node-text.js';
+import { stripListMarker } from '../list-item.js';
 
 /*
  * Composition of a system message for the prompt targets.
@@ -157,8 +158,8 @@ function textLines(text: string, asBullets: boolean): string[] {
   if (!asBullets) return [body];
   return body
     .split('\n')
-    .map((line) => line.trim().replace(/^-\s*/, ''))
-    .filter((line) => line.length > 0)
+    .map((line) => stripListMarker(line.trim()))
+    .filter((line) => line.length > 0 && line !== '---')
     .map((line) => `- ${line}`);
 }
 
