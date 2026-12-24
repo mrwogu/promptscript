@@ -1,6 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { dedentText } from '../dedent-text.js';
+import { dedentLines, dedentText } from '../dedent-text.js';
+
+describe('dedentLines', () => {
+  it.each<[string, string[], string[]]>([
+    ['the indentation of all lines', ['    a', '      b'], ['a', '  b']],
+    ['columns, not characters', ['  - a', '', '\tb'], ['- a', '', '  b']],
+    ['only the margin of a blank line', ['  a', '     ', ' ', '  b'], ['a', '   ', '', 'b']],
+    ['nothing from blank lines alone', ['  ', '\t'], ['  ', '\t']],
+    ['nothing at the end of a line', ['  a  ', '  '], ['a  ', '']],
+  ])('removes %s', (_name, lines, expected) => {
+    expect(dedentLines(lines)).toEqual(expected);
+  });
+});
 
 const TAB_CASES = readFileSync(new URL('./fixtures/dedent-tabs.txt', import.meta.url), 'utf8')
   .trimEnd()
@@ -16,7 +28,7 @@ describe('dedentText', () => {
     Object.entries<[string, string]>({
       'the common indentation': ['\n    a\n      b\n\n    c\n', 'a\n  b\n\nc'],
       'nothing below a first line at column 0': ['a:\n    b\n        c', 'a:\n    b\n        c'],
-      'only what every line has': ['      a\n  b', 'a\nb'],
+      'only what every line has': ['      a\n  b', '    a\nb'],
       tabs: ['\ta\n\t\tb', 'a\n\tb'],
       'the spaces of one line': ['  a  ', 'a'],
       'a byte order mark, which is not indentation': ['\uFEFFa\n  b', 'a\n  b'],
@@ -32,6 +44,10 @@ describe('dedentText', () => {
     })
   )('removes %s', (_name, [text, expected]) => {
     expect(dedentText(text)).toBe(expected);
+  });
+
+  it('keeps the levels of a list above a line with less', () => {
+    expect(dedentText('    - a\n\t  - b\n  c')).toBe('  - a\n    - b\nc');
   });
 
   it.each(TAB_CASES)('counts the columns of tabs and keeps %s', (_name, text = '', expected) => {

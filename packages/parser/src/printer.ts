@@ -116,12 +116,21 @@ function textFence(text: string): string {
   return '"'.repeat(length);
 }
 
-/** Text block; the parser strips the common indent and trims, so any indent is safe. */
+const TAB_STOP = 4;
+
+/**
+ * Text block; the parser strips the common indent and the blank edges. It counts columns, so a
+ * text with tabs starts at a tab stop, or its tabs would get another width. Any indent is safe
+ * for other texts.
+ */
 function printText(text: string, closeIndent: string): string {
+  const indent = closeIndent + INDENT;
+  const width = Math.ceil(indent.length / TAB_STOP) * TAB_STOP;
+  const pad = text.includes('\t') ? indent.padEnd(width) : indent;
   // Only exactly empty lines stay empty; whitespace-only lines are content and must survive.
   const body = text
     .split('\n')
-    .map((line) => (line === '' ? '' : closeIndent + INDENT + line))
+    .map((line) => (line === '' ? '' : pad + line))
     .join('\n');
   const fence = textFence(text);
   return `${fence}\n${body}\n${closeIndent}${fence}`;

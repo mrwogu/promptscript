@@ -5,6 +5,8 @@ import {
   createBlockBody,
   createValueNode,
   type Block,
+  type BlockBody,
+  type BlockEntry,
   type OverrideBlock,
   type Program,
   type Value,
@@ -164,6 +166,104 @@ describe('block override', () => {
         'outer.inner.reviewer': { description: 'Updated reviewer' },
       },
     });
+  });
+
+  it('keeps the place of each dash entry which replaces a list', () => {
+    const at = (line: number): typeof LOC => ({ ...LOC, line });
+    const body = createBlockBody(
+      ['b', 'c'].map((text, index) => ({
+        type: 'ListEntry',
+        value: createValueNode(text, at(index + 5)),
+        loc: at(index + 5),
+      })),
+      at(4)
+    );
+
+    const result = applyOverride(program([block('standards', { list: ['a'] })]), {
+      type: 'OverrideBlock',
+      targetPath: 'standards.list',
+      replacement: { type: 'BlockReplacement', body, loc: at(4) },
+      loc: at(4),
+    });
+
+    expect(result.blocks[0]?.content).toMatchObject({ properties: { list: ['b', 'c'] } });
+    expect(result.blocks[0]?.canonicalBody?.entries).toMatchObject([
+      {
+        name: 'list',
+        value: {
+          type: 'ArrayValueNode',
+          loc: at(4),
+          elements: [
+            { value: { value: 'b', loc: at(5) }, loc: at(5) },
+            { value: { value: 'c', loc: at(6) }, loc: at(6) },
+          ],
+        },
+      },
+    ]);
+  });
+
+  describe('a list which replaces the dash entries of a block', () => {
+    const at = (line: number): typeof LOC => ({ ...LOC, line });
+    const listEntry = (text: string, line: number): BlockEntry => ({
+      type: 'ListEntry',
+      value: createValueNode(text, at(line)),
+      loc: at(line),
+    });
+    const field = (name: string, value: Value, line: number): BlockEntry => ({
+      type: 'FieldEntry',
+      name,
+      value: createValueNode(value, at(line)),
+      loc: at(line),
+    });
+    const text: BlockEntry = { type: 'TextEntry', text: 'Text', loc: at(2) };
+    const replaceItems = (canonicalBody: BlockBody, value: Value): string[] => {
+      const target: Block = {
+        type: 'Block',
+        name: 'restrictions',
+        content: blockBodyToContent(canonicalBody),
+        canonicalBody,
+        loc: LOC,
+      };
+      const result = applyOverride(program([target]), {
+        type: 'OverrideBlock',
+        targetPath: 'restrictions.items',
+        replacement: { type: 'ValueReplacement', value: createValueNode(value, at(9)), loc: at(9) },
+        loc: at(9),
+      });
+      return result.blocks[0]!.canonicalBody!.entries.map((entry) => {
+        const isValue = entry.type === 'ListEntry' || entry.type === 'FieldEntry';
+        return `${entry.type} ${isValue ? entry.value.loc.line : entry.loc.line}`;
+      });
+    };
+    const dashes = [text, listEntry('a', 3), field('k', 'v', 4), listEntry('b', 5)];
+
+    it('has its own place, before the entries which follow', () => {
+      const expected = ['TextEntry 2', 'ListEntry 9', 'ListEntry 9', 'FieldEntry 4'];
+
+      expect(replaceItems(createBlockBody(dashes, LOC), ['b', 'c'])).toEqual(expected);
+      const legacy = createBlockBody(dashes, LOC, {
+        projection: 'MixedContent',
+        text: { type: 'TextContent', value: 'Text', loc: at(2) },
+      });
+      expect(replaceItems(legacy, ['b', 'c'])).toEqual(expected);
+    });
+
+    it('leaves the dash entries next to a field `items`', () => {
+      const body = createBlockBody([listEntry('a', 3), field('items', ['b'], 4)], LOC);
+
+      expect(replaceItems(body, ['c'])).toEqual(['ListEntry 3', 'FieldEntry 9']);
+    });
+
+    it.each([
+      ['a block without dash entries', [field('items', ['b'], 4)], ['c'], ['FieldEntry 9']],
+      ['an empty list', [listEntry('a', 3)], [], []],
+      ['a text', [listEntry('a', 3)], 'text', ['FieldEntry 9']],
+    ] satisfies [string, BlockEntry[], Value, string[]][])(
+      'writes no dash entries for %s',
+      (_name, entries, value, expected) => {
+        expect(replaceItems(createBlockBody(entries, LOC), value)).toEqual(expected);
+      }
+    );
   });
 
   it('converts standalone block bodies for nested replacements', () => {
