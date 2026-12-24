@@ -341,25 +341,45 @@ describe('PS023: a text beside fields', () => {
     loc,
   });
 
+  const text = 'has a text beside its fields';
+  const lost = ', and the text is not printed.';
+
   it.each([
     [
       'the examples of a skill',
       makeSkillsBlock({ s: { examples: mixed({ one: example }) } }),
-      'Skill "s" has a text beside the named examples in "examples", so they are not printed.',
+      [`Skill "s" ${text} in "examples"${lost}`],
     ],
     [
       'an example of a skill',
       makeSkillsBlock({ s: { examples: { one: mixed(example) } } }),
-      'Skill "s", example "one" has a text beside its fields, so it is not printed.',
+      [`Skill "s", example "one" ${text}${lost}`],
     ],
     [
       'an example in @examples',
       makeExamplesBlock({ one: mixed(example) }),
-      'Example "one" has a text beside its fields, so it is not printed.',
+      [`Example "one" ${text}${lost}`],
     ],
-  ])('names the text in %s', (_case, block, message) => {
+    [
+      'the examples of a skill, one of which lacks a field',
+      makeSkillsBlock({ s: { examples: mixed({ one: { input: 'a' } }) } }),
+      [
+        `Skill "s" ${text} in "examples"${lost}`,
+        'Skill "s", example "one" is missing required "output" field.',
+      ],
+    ],
+    [
+      'an example which has a missing and an empty field',
+      makeExamplesBlock({ one: mixed({ output: ' ' }) }),
+      [
+        `Example "one" ${text}${lost}`,
+        'Example "one" is missing required "input" field.',
+        'Example "one" has an empty "output", so it is not printed.',
+      ],
+    ],
+  ])('names each problem of %s', (_case, block, messages) => {
     const findings = validate(makeAst([block]));
 
-    expect(findings.map((finding) => finding.message)).toEqual([message]);
+    expect(findings.map((finding) => finding.message)).toEqual(messages);
   });
 });
