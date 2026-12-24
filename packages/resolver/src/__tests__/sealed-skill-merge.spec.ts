@@ -82,4 +82,58 @@ describe('sealed when a skill is merged by name', () => {
 
     expect(messages).toEqual([expect.stringContaining("sealed property 'content'")]);
   });
+
+  describe('with an inline @use', () => {
+    const TOOLS = 'Cannot change sealed property \'allowedTools\' on skill "s"';
+    const SEALED_SKILL =
+      '@skills { s: { description: "d" content: "c" allowedTools: ["a"] sealed: ["content", "allowedTools"] } }\n';
+    const same = '@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n';
+    const other = '@skills {\n  t: { description: "t" content: "t" }\n  @use ./phase\n}\n';
+    const only = '@skills {\n  @use ./phase\n}\n';
+    const files = (syntax: string, project: string, base = SEALED_SKILL) => ({
+      'phase.prs': `${meta(syntax)}@skills { phase: { description: "p" content: "p" allowedTools: ["b"] } }\n`,
+      'base.prs': meta(syntax) + base,
+      'project.prs': meta(syntax) + project,
+    });
+
+    it.each([
+      ['1.2.0', `@inherit ./base\n${same}`],
+      ['1.2.0', `@inherit ./base\n${other}`],
+      ['1.2.0', `@use ./base\n${other}`],
+      ['1.2.0', `@use ./base\n${only}`],
+      ['1.2.0', `${same}@inherit ./base\n`],
+      ['1.7.0', `@inherit ./base\n${same}`],
+      ['1.7.0', `@use ./base\n${same}`],
+      ['1.7.0', `@use ./base\n${other}`],
+      ['1.7.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
+      [
+        '1.7.0',
+        `@use ./base\n@override skills {\n${SEALED_SKILL.slice(9, -2)}\n  @use ./phase\n}\n`,
+      ],
+    ])('should report phases in a sealed skill: %s %s', async (syntax, project) => {
+      const { messages } = await resolveProject(files(syntax, project));
+
+      expect(messages).toEqual([CONTENT, TOOLS]);
+    });
+
+    it('should keep the content of an inherited skill which wins over the phases', async () => {
+      const { messages, skill: merged } = await resolveProject(
+        files('1.7.0', `${other}@inherit ./base\n`)
+      );
+
+      expect(messages).toEqual([]);
+      expect(merged).toMatchObject({ content: 'c', allowedTools: ['a'] });
+    });
+
+    it.each(['1.2.0', '1.7.0'])('should compose a skill in its own file: %s', async (syntax) => {
+      const base =
+        '@skills {\n  s: { description: "d" content: "c" sealed: true }\n  @use ./phase\n}\n';
+      const { messages, skill: merged } = await resolveProject(
+        files(syntax, '@inherit ./base\n@skills { t: { description: "t" content: "t" } }\n', base)
+      );
+
+      expect(messages).toEqual([]);
+      expect(merged).toMatchObject({ allowedTools: ['b'], sealed: true });
+    });
+  });
 });

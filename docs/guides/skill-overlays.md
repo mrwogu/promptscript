@@ -256,6 +256,10 @@ ResolveError: Cannot change sealed property 'content' on skill "compliance-check
 
 The local skill can repeat a sealed value, change any other property and seal more properties.
 
+The phases of an [inline `@use`](skill-composition.md) go into every skill of the merged block, so they
+also stop with this error when an inherited or imported skill seals `content` or `allowedTools`. Put
+your composed skill in its own file and import that file with `@use`.
+
 ### Rules
 
 - Only **replace-strategy** properties can be sealed — append-strategy properties (`references`, `requires`) remain extendable even when `sealed: true`

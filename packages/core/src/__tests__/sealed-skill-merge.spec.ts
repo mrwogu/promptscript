@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, Value } from '../types/index.js';
-import { findSealedMergeErrors } from '../block-override.js';
+import { findSealedMergeErrors, inheritedSkills } from '../block-override.js';
 import { INHERITANCE_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import { blockContentToBody } from '../canonical-ast.js';
 
@@ -22,7 +22,7 @@ const merge = (inherited: Block[], local: Block[]): Block[] =>
   });
 
 const errorsOf = (inherited: Block[], local: Block[]): string[] =>
-  findSealedMergeErrors(inherited, local, merge(inherited, local)).map(({ message }) => message);
+  findSealedMergeErrors(inherited, merge(inherited, local), local).map(({ message }) => message);
 
 const sealedBase = (sealed: Value): Block[] => [
   skills({ s: { description: 'd', content: 'c', sealed } }),
@@ -76,7 +76,7 @@ describe('findSealedMergeErrors', () => {
 
     const lines = [local, { ...local, canonicalBody: { ...body, entries } }].map(
       (block) =>
-        findSealedMergeErrors(sealedBase(true), [block], merge(sealedBase(true), [local]))[0]
+        findSealedMergeErrors(sealedBase(true), merge(sealedBase(true), [local]), [block])[0]
           ?.location?.line
     );
 
@@ -90,5 +90,26 @@ describe('findSealedMergeErrors', () => {
     ['an inherited skill which is a text', [skills({ s: 't' })], [skills({ s: 'n' })]],
   ])('should report nothing for %s', (_name, inherited, local) => {
     expect(errorsOf(inherited, local)).toEqual([]);
+  });
+});
+
+describe('inheritedSkills', () => {
+  it('should have the skills of the parent before the merge and the imported skills', () => {
+    const parent = [skills({ s: { content: 'c' } })];
+    const local = [skills({ s: { content: 'n' }, own: { content: 'o' } })];
+    const merged = [
+      skills({ s: { content: 'n' }, own: { content: 'o' }, imported: { content: 'i' } }),
+    ];
+
+    expect(inheritedSkills(parent, local, merged)).toMatchObject([
+      { content: { properties: { s: { content: 'c' }, imported: { content: 'i' } } } },
+    ]);
+  });
+
+  it('should have the skills of the parent when the merge removed the block', () => {
+    const parent = sealedBase(true);
+
+    expect(inheritedSkills(parent, [], [])).toMatchObject(parent);
+    expect(inheritedSkills([], [], [])).toEqual([]);
   });
 });

@@ -43,6 +43,7 @@ import {
   appendText,
   INHERITANCE_MERGE_POLICY,
   findSealedMergeErrors,
+  inheritedSkills,
   mergeBlockCollections,
   bindParams,
   getCanonicalBlockName,
@@ -343,6 +344,13 @@ function objectFields(value: Value | undefined): Record<string, Value> | undefin
   return isValueRecord(value) && !isParserNode(value) ? value : undefined;
 }
 
+interface InheritOptions {
+  /** The parent is below the local blocks, so its values win. */
+  readonly parentWins?: boolean;
+  /** Gets the blocks of the parent before the merge, when its values do not win. */
+  readonly onParent?: (blocks: Block[]) => void;
+}
+
 /**
  * Browser-compatible resolver for PromptScript files with inheritance and import support.
  *
@@ -527,6 +535,8 @@ export class BrowserResolver {
     });
     ast = ensureAgentProvenance(ast, absPath);
 
+    const localBlocks = ast.blocks;
+    let parentBlocks: Block[] = [];
     if (sequentialOperations) {
       ast = await this.resolveSequentialOperations(
         ast,
@@ -537,13 +547,22 @@ export class BrowserResolver {
         provenanceEvents
       );
     } else {
-      ast = await this.resolveInherit(ast, absPath, sources, errors, false, inheritedProvenance);
+      ast = await this.resolveInherit(
+        ast,
+        absPath,
+        sources,
+        errors,
+        { onParent: (blocks) => (parentBlocks = blocks) },
+        inheritedProvenance
+      );
       ast = await this.resolveImports(ast, absPath, sources, errors, inheritedProvenance);
     }
 
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
+      const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
       ast = await this.resolveComposition(ast, absPath, sources, errors, provenanceEvents);
+      errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
 
     // Apply extensions
@@ -669,6 +688,7 @@ export class BrowserResolver {
     };
 
     for (const operation of operations) {
+      const { blocks: blocksBefore } = result;
       switch (operation.type) {
         case 'InheritOperation':
           result = await this.resolveInherit(
@@ -681,7 +701,7 @@ export class BrowserResolver {
             absPath,
             sources,
             errors,
-            true,
+            { parentWins: true },
             inheritedProvenance
           );
           break;
@@ -707,7 +727,6 @@ export class BrowserResolver {
               content: INHERITANCE_MERGE_POLICY,
               outputOrder: 'base',
             });
-            errors.push(...findSealedMergeErrors(result.blocks, [block], merged));
             result = { ...result, blocks: merged };
           }
           localBlockNames.add(block.name);
@@ -718,6 +737,7 @@ export class BrowserResolver {
             errors,
             provenanceEvents
           );
+          errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
         case 'ExtendOperation': {
@@ -760,6 +780,7 @@ export class BrowserResolver {
               errors,
               provenanceEvents
             );
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -815,6 +836,7 @@ export class BrowserResolver {
               errors,
               provenanceEvents
             );
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -892,7 +914,7 @@ export class BrowserResolver {
     absPath: string,
     sources: string[],
     errors: ResolveError[],
-    parentWins = false,
+    { parentWins = false, onParent }: InheritOptions = {},
     inheritedProvenance: ProvenanceEntry[] = []
   ): Promise<Program> {
     if (!ast.inherit) {
@@ -950,7 +972,11 @@ export class BrowserResolver {
               outputOrder: 'base',
             })
           : inherited.blocks;
-        errors.push(...findSealedMergeErrors(resolvedParent.blocks, ast.blocks, blocks));
+        if (parentWins) {
+          errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
+        } else {
+          onParent?.(resolvedParent.blocks);
+        }
         return { ...inherited, blocks };
       }
     } catch (err) {

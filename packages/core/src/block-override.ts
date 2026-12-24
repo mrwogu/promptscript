@@ -531,7 +531,7 @@ function assertSealedValues(
   }
 }
 
-/** What the merge of one skill does against the seal of the inherited skill. */
+/** What a change of one skill does against the seal of the inherited skill. */
 function sealedMergeMessages(
   name: string,
   inherited: Value,
@@ -560,40 +560,75 @@ function sealedMergeMessages(
   ];
 }
 
+/** A local block or operation, which an error is placed at. */
+interface SkillsSource {
+  readonly loc: SourceLocation;
+  readonly canonicalBody?: BlockBody;
+}
+
+function skillsBlock(blocks: readonly Block[]): Block | undefined {
+  return blocks.find((block) => block.name === 'skills');
+}
+
+function skillsOf(blocks: readonly Block[]): Record<string, Value> {
+  const block = skillsBlock(blocks);
+  return (block && getProperties(block.content)) ?? {};
+}
+
 /**
- * The errors for a local skill which changes a sealed property when it is merged with an
- * inherited or imported skill of the same name. The local skill can repeat a sealed value and
- * can seal more properties.
+ * The errors for a local block or operation which changes a sealed property of a skill that was
+ * there before, by a merge of a skill of the same name or by the phases of an inline `@use`. It can
+ * repeat a sealed value and can seal more properties.
+ *
+ * @param before - Blocks with the sealed skills
+ * @param after - Blocks after the merge and the composition
+ * @param local - The local blocks, or the operation
  *
  * @internal Shared by the resolvers.
  */
 export function findSealedMergeErrors(
-  inherited: readonly Block[],
-  local: readonly Block[],
-  merged: readonly Block[]
+  before: readonly Block[],
+  after: readonly Block[],
+  local: readonly Block[] | SkillsSource
 ): ResolveError[] {
-  const own = local.find((block) => block.name === 'skills');
-  const base = inherited.find((block) => block.name === 'skills');
-  const skills = base && getProperties(base.content);
-  if (!own || !skills) return [];
-  const result = merged.find((block) => block.name === 'skills');
-  const properties = (result && getProperties(result.content)) ?? {};
+  const source = 'loc' in local ? local : skillsBlock(local);
+  if (!source) return [];
+  const result = skillsOf(after);
 
-  return Object.entries(skills).flatMap(([name, skill]) => {
-    const value = Object.hasOwn(properties, name) ? properties[name] : undefined;
-    const location = skillLocation(own, name);
+  return Object.entries(skillsOf(before)).flatMap(([name, skill]) => {
+    const value = Object.hasOwn(result, name) ? result[name] : undefined;
+    const location = skillLocation(source, name);
     return sealedMergeMessages(name, skill, value, location).map(
       (message) => new ResolveError(message, location)
     );
   });
 }
 
+/**
+ * The skills of a merged program which do not come from the local blocks: the skills of the parent
+ * as they were before the merge, and the imported skills, which no local skill has the name of.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function inheritedSkills(
+  parent: readonly Block[],
+  local: readonly Block[],
+  merged: readonly Block[]
+): Block[] {
+  const block = skillsBlock(merged) ?? skillsBlock(parent);
+  if (!block) return [];
+  const own = skillsOf(local);
+  const imported = Object.entries(skillsOf(merged)).filter(([name]) => !Object.hasOwn(own, name));
+  const properties = { ...Object.fromEntries(imported), ...skillsOf(parent) };
+  return [{ ...block, content: { type: 'ObjectContent', properties, loc: block.loc } }];
+}
+
 /** Where the block names the skill. */
-function skillLocation(block: Block, name: string): SourceLocation {
-  const field = block.canonicalBody?.entries.find(
+function skillLocation(source: SkillsSource, name: string): SourceLocation {
+  const field = source.canonicalBody?.entries.find(
     (entry) => entry.type === 'FieldEntry' && entry.name === name
   );
-  return field?.loc ?? block.loc;
+  return field?.loc ?? source.loc;
 }
 
 function semanticValuesEqual(

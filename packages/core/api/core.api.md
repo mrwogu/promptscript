@@ -1344,7 +1344,7 @@ export function findPositionKey(value: unknown): string | undefined;
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @internal
-export function findSealedMergeErrors(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): ResolveError[];
+export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
 
 // @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
@@ -2890,6 +2890,9 @@ export interface InheritDeclaration extends BaseNode {
     // (undocumented)
     readonly type: 'InheritDeclaration';
 }
+
+// @internal
+export function inheritedSkills(parent: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
 
 // @public
 export interface InheritOperation extends CanonicalNode {
