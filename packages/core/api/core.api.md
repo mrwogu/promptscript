@@ -1344,6 +1344,9 @@ export function findPositionKey(value: unknown): string | undefined;
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @internal
+export function findSealedMergeErrors(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): ResolveError[];
+
+// @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
     part: TextPart;
     index: number;

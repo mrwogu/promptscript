@@ -42,6 +42,7 @@ import {
   textList,
   appendText,
   INHERITANCE_MERGE_POLICY,
+  findSealedMergeErrors,
   mergeBlockCollections,
   bindParams,
   getCanonicalBlockName,
@@ -699,15 +700,16 @@ export class BrowserResolver {
           break;
         case 'BlockOperation': {
           const block = toLegacyBlock(operation.block, { preserveCanonicalBody: true });
-          result = {
-            ...result,
-            blocks: localBlockNames.has(block.name)
-              ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                }),
-          };
+          if (localBlockNames.has(block.name)) {
+            result = { ...result, blocks: [...result.blocks, block] };
+          } else {
+            const merged = mergeBlockCollections(result.blocks, [block], {
+              content: INHERITANCE_MERGE_POLICY,
+              outputOrder: 'base',
+            });
+            errors.push(...findSealedMergeErrors(result.blocks, [block], merged));
+            result = { ...result, blocks: merged };
+          }
           localBlockNames.add(block.name);
           result = await this.resolveComposition(
             result,
@@ -942,15 +944,14 @@ export class BrowserResolver {
 
         this.logger.debug(`Merging with parent AST`);
         const inherited = this.resolveInheritance(resolvedParent, ast);
-        return parentWins
-          ? {
-              ...inherited,
-              blocks: mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                content: INHERITANCE_MERGE_POLICY,
-                outputOrder: 'base',
-              }),
-            }
-          : inherited;
+        const blocks = parentWins
+          ? mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+              content: INHERITANCE_MERGE_POLICY,
+              outputOrder: 'base',
+            })
+          : inherited.blocks;
+        errors.push(...findSealedMergeErrors(resolvedParent.blocks, ast.blocks, blocks));
+        return { ...inherited, blocks };
       }
     } catch (err) {
       if (err instanceof CircularDependencyError) {

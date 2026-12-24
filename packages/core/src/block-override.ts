@@ -531,6 +531,71 @@ function assertSealedValues(
   }
 }
 
+/** What the merge of one skill does against the seal of the inherited skill. */
+function sealedMergeMessages(
+  name: string,
+  inherited: Value,
+  merged: Value | undefined,
+  location: SourceLocation
+): string[] {
+  const skill = getRecord(inherited);
+  const sealed = resolveSealedKeys(skill?.['sealed']);
+  if (!skill || sealed.size === 0) return [];
+  if (merged === undefined) {
+    return [`Cannot remove skill "${name}" because it contains sealed properties.`];
+  }
+  const result = getRecord(merged);
+  if (!result) {
+    return [
+      `Cannot replace skill "${name}" with non-object content because sealed properties must remain enforceable.`,
+    ];
+  }
+  const remaining = resolveSealedKeys(result['sealed']);
+  const isWeaker = [...sealed].some((property) => !remaining.has(property));
+  return [
+    ...(isWeaker ? [`Cannot change protected property 'sealed' on skill "${name}"`] : []),
+    ...[...sealed]
+      .filter((property) => !semanticValuesEqual(result[property], skill[property], location))
+      .map((property) => `Cannot change sealed property '${property}' on skill "${name}"`),
+  ];
+}
+
+/**
+ * The errors for a local skill which changes a sealed property when it is merged with an
+ * inherited or imported skill of the same name. The local skill can repeat a sealed value and
+ * can seal more properties.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function findSealedMergeErrors(
+  inherited: readonly Block[],
+  local: readonly Block[],
+  merged: readonly Block[]
+): ResolveError[] {
+  const own = local.find((block) => block.name === 'skills');
+  const base = inherited.find((block) => block.name === 'skills');
+  const skills = base && getProperties(base.content);
+  if (!own || !skills) return [];
+  const result = merged.find((block) => block.name === 'skills');
+  const properties = (result && getProperties(result.content)) ?? {};
+
+  return Object.entries(skills).flatMap(([name, skill]) => {
+    const value = Object.hasOwn(properties, name) ? properties[name] : undefined;
+    const location = skillLocation(own, name);
+    return sealedMergeMessages(name, skill, value, location).map(
+      (message) => new ResolveError(message, location)
+    );
+  });
+}
+
+/** Where the block names the skill. */
+function skillLocation(block: Block, name: string): SourceLocation {
+  const field = block.canonicalBody?.entries.find(
+    (entry) => entry.type === 'FieldEntry' && entry.name === name
+  );
+  return field?.loc ?? block.loc;
+}
+
 function semanticValuesEqual(
   left: Value | undefined,
   right: Value | undefined,
