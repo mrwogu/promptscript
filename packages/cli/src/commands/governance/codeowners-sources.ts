@@ -14,12 +14,7 @@ import {
 } from '@promptscript/core';
 import { Resolver } from '@promptscript/resolver';
 import { isGitHostIdentity } from '@promptscript/validator';
-import {
-  loadProjectLockfile,
-  registryReferenceRoots,
-  resolveProjectPath,
-  resolveUniversalDir,
-} from '../../utils/project-config.js';
+import { loadProjectLockfile } from '../../utils/project-config.js';
 import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 import {
   keepPaths,

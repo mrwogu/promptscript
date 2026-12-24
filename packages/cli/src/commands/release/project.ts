@@ -17,11 +17,8 @@ import { hasPromptBundleSchemaLine } from '../../utils/prompt-bundle-ownership.j
 import {
   findConfigInDir,
   loadProjectLockfile,
-  registryReferenceRoots,
   resolveProjectConfigPath,
-  resolveProjectPath,
   resolveProjectRoot,
-  resolveUniversalDir,
   type ProjectPathOptions,
 } from '../../utils/project-config.js';
 import { toReleaseLocation, type ReleaseDiagnostic } from '../../utils/release-report.js';

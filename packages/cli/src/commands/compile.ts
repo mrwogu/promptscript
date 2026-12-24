@@ -86,7 +86,6 @@ import {
   resolveProjectConfigPath,
   resolveProjectPath,
   resolveProjectRoot,
-  resolveUniversalDir,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
@@ -1163,7 +1162,6 @@ async function compileCommandWithResult(
       lockfile,
       skillHooks: skills.hooks,
     });
-    const universal = resolverOptions.skills;
     const compiler = new Compiler({
       resolver: resolverOptions,
       validator: config.validation,

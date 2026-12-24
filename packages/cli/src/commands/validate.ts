@@ -22,7 +22,7 @@ import {
 import { openLockfile } from '../utils/lock-credentials.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
-import { Resolver } from '@promptscript/resolver';
+import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
 import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
@@ -489,6 +489,13 @@ function outputJsonResult(result: ValidateReportV1): void {
   console.log(JSON.stringify(result, null, 2));
 }
 
+/** The resolver of each file of `--fix`: only the entry file reads the universal directory. */
+function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver {
+  const entryResolver = new Resolver(options);
+  const fileResolver = new Resolver({ ...options, skills: undefined });
+  return (path) => (path === entry ? entryResolver : fileResolver);
+}
+
 /**
  * Auto-fix syntax version issues in .prs files.
  */
@@ -523,8 +530,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   // The universal directory belongs to the entry file. Added to any other file,
   // its blocks would raise the version that file needs.
   const entry = resolve(config?.input?.entry ?? './.promptscript/project.prs');
-  const entryResolver = new Resolver(resolverOptions);
-  const fileResolver = new Resolver({ ...resolverOptions, skills: undefined });
+  const resolverFor = fileResolvers(resolverOptions, entry);
 
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
@@ -537,8 +543,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     let ast = parseResult.ast;
     try {
       const path = resolve(filePath);
-      const resolver = path === entry ? entryResolver : fileResolver;
-      const resolved = await resolver.resolve(path);
+      const resolved = await resolverFor(path).resolve(path);
       ast = resolved.ast ?? ast;
     } catch {
       // Preserve direct fixes when unrelated imports cannot be resolved.

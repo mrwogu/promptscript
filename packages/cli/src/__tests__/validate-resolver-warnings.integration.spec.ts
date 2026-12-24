@@ -154,6 +154,8 @@ describe('an overlay of a missing target', () => {
 
     const printed = (stderr ? errors : log).mock.calls.flat().join('\n');
     expect(printed).toContain('a [2Jname\nsecond line');
-    expect(printed).not.toMatch(/[\u001b\u0007\u202e]/);
+    for (const character of ['\u001b', '\u0007', '\u202e']) {
+      expect(printed).not.toContain(character);
+    }
   });
 });
