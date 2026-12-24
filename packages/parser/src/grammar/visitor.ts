@@ -44,6 +44,7 @@ import {
   interpolateEnvVars,
   normalizeLegacyHeadingEntries,
   SYNTAX_FEATURES,
+  splitImportVersion,
 } from '@promptscript/core';
 
 // ============================================================
@@ -1439,7 +1440,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const raw = token.image;
     const withoutAt = raw.slice(1); // Remove leading @
 
-    const { pathPart, version } = splitVersionSuffix(withoutAt);
+    const { path: pathPart, version } = splitImportVersion(withoutAt);
     const segments = pathPart.split('/');
     const namespace = segments[0];
 
@@ -1475,7 +1476,7 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   private parseUrlPath(token: IToken): PathReference {
     const raw = token.image;
-    const { pathPart, version } = splitVersionSuffix(raw);
+    const { path: pathPart, version } = splitImportVersion(raw);
 
     const segments = pathPart.split('/');
     return {
@@ -1493,7 +1494,7 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   private parseSshPath(token: IToken): PathReference {
     const raw = token.image;
-    const { pathPart, version } = splitVersionSuffix(raw);
+    const { path: pathPart, version } = splitImportVersion(raw);
     const [host, repoPath = ''] = splitOnce(pathPart, ':');
 
     return {
@@ -1505,22 +1506,6 @@ class PromptScriptVisitor extends BaseVisitor {
       loc: this.loc(token),
     };
   }
-}
-
-/**
- * Split a path into its body and trailing `@version`.
- *
- * A suffix holding a slash is a scope segment such as `@org/base`, not a
- * version, so it stays part of the path.
- */
-function splitVersionSuffix(path: string): { pathPart: string; version?: string } {
-  const lastAtIndex = path.lastIndexOf('@');
-  if (lastAtIndex <= 0) return { pathPart: path };
-
-  const suffix = path.slice(lastAtIndex + 1);
-  if (suffix.length === 0 || suffix.includes('/')) return { pathPart: path };
-
-  return { pathPart: path.slice(0, lastAtIndex), version: suffix };
 }
 
 /** Split on the first occurrence of a separator. */

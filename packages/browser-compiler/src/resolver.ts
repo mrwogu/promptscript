@@ -39,6 +39,7 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
+  textList,
   appendText,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
@@ -60,6 +61,7 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   listContentAtPath,
+  listContentOverList,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
@@ -70,6 +72,8 @@ import {
   keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  splitImportVersion,
+  assertVersionPlace,
   resolveGuardRequires,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
@@ -134,13 +138,13 @@ function extractReservedParams(params: ParamArgument[] | undefined): ReservedPar
 
   for (const param of params) {
     if (param.name === 'only' && Array.isArray(param.value)) {
-      only = param.value.filter((v): v is string => typeof v === 'string');
+      only = textList(param.value);
     } else if (param.name === 'exclude' && Array.isArray(param.value)) {
-      exclude = param.value.filter((v): v is string => typeof v === 'string');
+      exclude = textList(param.value);
     } else if (param.name === 'includes' && Array.isArray(param.value)) {
-      includes = param.value.filter((v): v is string => typeof v === 'string');
+      includes = textList(param.value);
     } else if (param.name === 'excludes' && Array.isArray(param.value)) {
-      excludes = param.value.filter((v): v is string => typeof v === 'string');
+      excludes = textList(param.value);
     } else {
       remaining.push(param);
     }
@@ -443,9 +447,11 @@ export class BrowserResolver {
       return this.normalizePath(this.joinPath(dir, ref.raw));
     }
 
+    assertVersionPlace(ref.raw);
+
     // Registry path: @namespace/path
     if (ref.raw.startsWith('@')) {
-      const match = ref.raw.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(ref.raw).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];
@@ -828,7 +834,7 @@ export class BrowserResolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),
@@ -1380,11 +1386,11 @@ export class BrowserResolver {
             ext.content.loc,
             path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
           )
-        : undefined;
+        : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
     const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
     // A list for a property of a skill has the rules of the property
-    const isSkillList = list !== undefined && path.length === 2;
+    const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
       ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
       : (list ?? newContent);

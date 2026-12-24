@@ -6,6 +6,7 @@ import {
   type Block,
   type ExtendBlock,
   type InlineUseDeclaration,
+  type ObjectContent,
   type Program,
   type ProvenanceEvent,
   type Value,
@@ -3554,6 +3555,31 @@ plain
       }
     });
 
+    it.each([
+      ['only: ["""skills"""]', ['skills'], ['alpha', 'beta']],
+      ['exclude: ["""knowledge"""]', ['skills'], ['alpha', 'beta']],
+      ['includes: ["""alpha"""]', ['knowledge', 'skills'], ['alpha']],
+      ['excludes: ["""alpha"""]', ['knowledge', 'skills'], ['beta']],
+    ])('should read a text block in the filter %s', async (filter, blocks, skills) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "test" syntax: "1.1.0" }
+@use ./shared(${filter})`,
+        'shared.prs': `@meta { id: "shared" syntax: "1.1.0" }
+@knowledge { """Known""" }
+@skills {
+  alpha: { description: "Alpha" }
+  beta: { description: "Beta" }
+}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks.map((b) => b.name)).toEqual(blocks);
+      const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+      expect(Object.keys((content as ObjectContent).properties)).toEqual(skills);
+    });
+
     it('should remove specified skills with excludes filter', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "test" syntax: "1.1.0" }
@@ -3970,5 +3996,46 @@ describe('BrowserResolver mixed extension without a text', () => {
 
     expect(JSON.stringify(result)).toContain('"value":"original"');
     expect(JSON.stringify(result)).toContain('"added":"yes"');
+  });
+});
+
+describe('BrowserResolver version of a registry path', () => {
+  it.each(['@ns/base@v1.0.0', '@ns/base@^1.0.0', '@ns/base@1.0.0', '@ns/@2024-x'])(
+    'should find the file of %s',
+    async (path) => {
+      const fs = new VirtualFileSystem({
+        '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+        '@ns/@2024-x.prs': `@meta { id: "x" syntax: "1.0.0" }`,
+        'project.prs': `@meta { id: "p" syntax: "1.0.0" }\n@use ${path}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+    }
+  );
+});
+
+describe('BrowserResolver written paths', () => {
+  const files = (syntax: string, line: string): VirtualFileSystem =>
+    new VirtualFileSystem({
+      '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+      'project.prs': `@meta { id: "p" syntax: "${syntax}" }\n${line}`,
+    });
+
+  it.each(['1.4.0', '1.6.0'])('should keep the uses at syntax %s', async (syntax) => {
+    const fs = files(syntax, '@use @ns/base');
+
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(result).toMatchObject({ ast: { uses: [{ path: { raw: '@ns/base' } }] } });
+  });
+
+  it('should refuse a version behind "/"', async () => {
+    const fs = files('1.0.0', '@use @ns/@1.2.0');
+
+    await expect(new BrowserResolver({ fs }).resolve('project.prs')).rejects.toThrow(
+      'A version cannot follow "/"'
+    );
   });
 });
