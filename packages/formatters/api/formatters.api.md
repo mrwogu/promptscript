@@ -243,6 +243,9 @@ export abstract class BaseFormatter implements Formatter {
     transformInjectedSkillContent(content: string): string;
     protected truncate(str: string, max: number): string;
     protected valueToString(value: Value): string;
+    protected yamlDoubleQuoted(value: string): string;
+    protected yamlKeptIfExact(written: string, value: string): string;
+    protected yamlPreferredQuoted(value: string): string;
     protected yamlQuoted(value: string): string;
     protected yamlString(value: string): string;
 }

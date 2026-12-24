@@ -612,10 +612,7 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
 
     // YAML frontmatter - use single quotes (Prettier default for YAML strings)
-    lines.push('---');
-    // Use double quotes if description contains apostrophe, single quotes otherwise
-    const descQuote = config.description.includes("'") ? '"' : "'";
-    lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+    lines.push('---', `description: ${this.yamlPreferredQuoted(config.description)}`);
     if (config.mode === 'agent') {
       lines.push('mode: agent');
     }
@@ -698,10 +695,10 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.rawFrontmatter) {
       lines.push(config.rawFrontmatter);
     } else {
-      lines.push(`name: ${config.name}`);
-      // Use double quotes if description contains apostrophe, single quotes otherwise
-      const descQuote = config.description.includes("'") ? '"' : "'";
-      lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+      lines.push(
+        `name: ${config.name}`,
+        `description: ${this.yamlPreferredQuoted(config.description)}`
+      );
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
@@ -992,7 +989,10 @@ export class GitHubFormatter extends BaseFormatter {
     // YAML frontmatter
     lines.push('---');
     lines.push(`name: ${config.name}`);
-    lines.push(`description: ${config.description}`);
+    // An agent without a description keeps the empty value
+    const description =
+      config.description && this.yamlKeptIfExact(config.description, config.description);
+    lines.push(`description: ${description}`);
 
     if (config.tools && config.tools.length > 0) {
       // Use inline YAML array format as per GitHub Copilot spec
