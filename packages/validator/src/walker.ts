@@ -194,7 +194,8 @@ function walkOverrideReplacement(
       properties: value as Record<string, Value>,
       loc,
     });
-    walkBlockContent(scoped, loc, callback, exclude);
+    const { properties } = scoped as ObjectContent;
+    walkObjectFields(properties, loc, callback, exclude, replacement.value);
     return;
   }
   if (skipResources && isSkillResourcesPath(override.targetPath)) return;

@@ -169,4 +169,13 @@ describe('a type expression of the parser', () => {
       kind: 'string',
     });
   });
+
+  it.each(['string', '{{name}}'])('is no skill: %s', async (value) => {
+    const { errors } = await project.resolve({
+      'project.prs': `${META}@skills { r: { description: "O" } }
+@extend skills { r: ${value} }\n`,
+    });
+
+    expect(errors[0]).toContain("Skill 'r' extension must use named object fields");
+  });
 });

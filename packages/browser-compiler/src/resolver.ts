@@ -61,7 +61,6 @@ import {
   SKILL_REPLACE_PROPERTY_NAMES,
   type TemplateContext,
   isNodeOfType,
-  isContentNode,
   isParserNode,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
@@ -320,7 +319,7 @@ function resolveSealedKeys(val: unknown): Set<string> {
  * qualifies. A skill with a field called `type` is still a skill.
  */
 function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
-  return isValueRecord(v) && (!isContentNode(v) || isNodeOfType(v, 'ObjectContent'));
+  return isValueRecord(v) && (!isParserNode(v) || isNodeOfType(v, 'ObjectContent'));
 }
 
 /**

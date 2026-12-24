@@ -578,6 +578,31 @@ describe('walker', () => {
         expect(collect(ast)).toEqual(['a-notes', 'b-notes', 'd-params', 'e-ctx']);
       });
 
+      it.each(['TextContent', 'Other'])('keeps the place of a field in a %s map', (type) => {
+        const at = (line: number): SourceLocation => ({ ...defaultLoc, line });
+        const field = (name: string, text: string, line: number): unknown => ({
+          type: 'ObjectFieldNode',
+          name,
+          value: createValueNode(text, at(line)),
+          loc: at(line),
+        });
+        const fields = [field('type', type, 21), field('value', 'text', 24)];
+        const value = { type: 'ObjectValueNode', fields, loc: at(20) };
+        const replacement = { type: 'ValueReplacement', loc: at(20), value };
+        const found: [string, number][] = [];
+
+        walkText(
+          createTestProgram({ overrides: [override('skills.review', replacement)] }),
+          (text, loc) => found.push([text, loc.line]),
+          { skipSkillResources: true }
+        );
+
+        expect(found).toEqual([
+          [type, 21],
+          ['text', 24],
+        ]);
+      });
+
       it('applies to block overrides on skills and skills.<name>.resources', () => {
         const entry = (name: string, text: string): unknown => ({
           type: 'FieldEntry',
@@ -649,7 +674,7 @@ describe('walker', () => {
         expect(collect(ast)).toEqual(['node-text']);
       });
 
-      it('falls back to the override location when the replacement has none', () => {
+      it('falls back to the override location when the replacement and its fields have none', () => {
         const locs: number[] = [];
         const ast = createTestProgram({
           overrides: [
@@ -658,8 +683,9 @@ describe('walker', () => {
               targetPath: 'context',
               loc: { file: 'test.prs', line: 9, column: 1 },
               replacement: {
-                ...(valueReplacement({ note: 'x' }) as object),
+                type: 'ValueReplacement',
                 loc: undefined,
+                value: createValueNode({ note: 'x' }, undefined as never),
               } as never,
             },
           ],
