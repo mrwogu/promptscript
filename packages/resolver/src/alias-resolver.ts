@@ -9,7 +9,7 @@
  */
 
 import type { RegistriesConfig, RegistryAliasEntry } from '@promptscript/core';
-import { UnknownAliasError } from '@promptscript/core';
+import { UnknownAliasError, assertVersionPlace, splitImportVersion } from '@promptscript/core';
 
 /**
  * Result of expanding a registry alias path.
@@ -152,19 +152,8 @@ export function validateRegistriesConfig(registries: RegistriesConfig): Registri
  * @internal
  */
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias {
-  // Extract version suffix — find the first '@' after the initial alias segment
-  // e.g., '@acme/standards/security@1.2.0' → version = '1.2.0', rest = '@acme/standards/security'
-  let version: string | undefined;
-  let pathWithoutVersion = aliasPath;
-
-  const firstSlash = aliasPath.indexOf('/');
-  if (firstSlash !== -1) {
-    const atAfterAlias = aliasPath.indexOf('@', firstSlash);
-    if (atAfterAlias !== -1) {
-      version = aliasPath.slice(atAfterAlias + 1);
-      pathWithoutVersion = aliasPath.slice(0, atAfterAlias);
-    }
-  }
+  assertVersionPlace(aliasPath);
+  const { path: pathWithoutVersion, version } = splitImportVersion(aliasPath);
 
   // Extract alias name (everything up to the first '/')
   const slashIndex = pathWithoutVersion.indexOf('/');

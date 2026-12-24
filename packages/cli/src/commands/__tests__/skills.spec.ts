@@ -789,7 +789,7 @@ describe('skillsAddCommand', () => {
     'https://j.doe:12/s3cret/@gitlab:8443/a/b/c',
     'https://j.doe:12/s3cret/@gitlab/a/b/c',
     'https://j.doe:12/s3cret@github.com',
-    'j.doe/s3cret/@gitlab.com/a/b/c',
+    'j.doe/s3cret/@gitlab.com/a/../c',
   ])('keeps the user part and the query of %s out of the messages', async (source) => {
     await skillsAddCommand(source, {});
 
@@ -807,7 +807,7 @@ describe('skillsAddCommand', () => {
     'github.com/a/b/../c@1.2.0',
     'github.com/a/b/../@scope/c',
     'github.com/a/b/../@scope@1.2.0',
-    'github.com/a/@scope/x',
+    'github.com/a/@scope',
     '@scope/x',
   ])('shows the refused source %s as it is', async (source) => {
     await skillsAddCommand(source, {});
@@ -3583,6 +3583,17 @@ describe('skillsAddCommand frontmatter validation', () => {
     );
     expect(mockReadFile).toHaveBeenCalledWith(
       expect.stringContaining('skills/foo/SKILL.md'),
+      'utf-8'
+    );
+  });
+
+  it('reads a path segment which starts with @ as a folder, not as a version', async () => {
+    arrangeValidation({ skillContent: '---\nname: foo\n---\nbody' });
+
+    await skillsAddCommand('github.com/org/repo/skills/@scope/foo', { file: 'entry.prs' });
+
+    expect(mockReadFile).toHaveBeenCalledWith(
+      expect.stringContaining('skills/@scope/foo/SKILL.md'),
       'utf-8'
     );
   });

@@ -237,6 +237,9 @@ export class GitRefNameError extends GitRefNotFoundError {
 
 const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
 
+/** An empty segment or a `.` segment, which would move the cache folder of the ref. */
+const EMPTY_SEGMENT = /(?:^|\/)\.?(?:\/|$)/;
+
 /**
  * Check a ref before it is given to Git. A version range has to be resolved first.
  * Without a ref, Git takes the default branch, so there is nothing to check.
@@ -245,7 +248,9 @@ const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
  * @internal
  */
 export function assertGitRef(ref: string | undefined, url: string): void {
-  if (ref !== undefined && NOT_A_REF_NAME.test(ref)) throw new GitRefNameError(ref, url);
+  if (ref !== undefined && (NOT_A_REF_NAME.test(ref) || EMPTY_SEGMENT.test(ref))) {
+    throw new GitRefNameError(ref, url);
+  }
 }
 
 /**
@@ -440,6 +445,7 @@ export class GitRegistry implements Registry {
    */
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
+    assertGitRef(targetRef, this.url);
     await this.cacheManager.remove(this.url, targetRef);
     await this.ensureCloned(targetRef);
   }
@@ -1654,7 +1660,7 @@ async function probeRemote(
 
     return {
       accessible: true,
-      headCommit: commitHash && /^[0-9a-f]{40}$/.test(commitHash) ? commitHash : undefined,
+      headCommit: /^[0-9a-f]{40}$/.exec(commitHash ?? '')?.[0],
     };
   } catch (err) {
     return probeFailure(err, repoUrl, ref, timeout);

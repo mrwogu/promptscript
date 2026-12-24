@@ -22,7 +22,12 @@ import type { SkillsAddOptions, SkillsRemoveOptions, SkillsUpdateOptions } from 
 import { loadConfig, findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
 import type { Lockfile, LockfileDependency } from '@promptscript/core';
-import { LOCKFILE_VERSION, isValidLockfile } from '@promptscript/core';
+import {
+  LOCKFILE_VERSION,
+  assertVersionPlace,
+  isValidLockfile,
+  splitImportVersion,
+} from '@promptscript/core';
 import { LOCKFILE_PATH, resolveRemoteDependency } from './lock.js';
 import { acquireProjectLock, type ProjectLock } from '../utils/project-lock.js';
 import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
@@ -118,16 +123,12 @@ interface ParsedSkillSource {
 }
 
 function parseSkillSource(source: string): ParsedSkillSource {
-  const versionSeparator = source.lastIndexOf('@');
-  if (versionSeparator === -1) {
-    return { path: source, version: 'latest' };
-  }
-
-  const version = source.slice(versionSeparator + 1);
-  if (version.length === 0) {
+  assertVersionPlace(source);
+  const { path, version } = splitImportVersion(source);
+  if (version === '') {
     throw new Error('Invalid source: Version after @ cannot be empty.');
   }
-  return { path: source.slice(0, versionSeparator), version };
+  return { path, version: version ?? 'latest' };
 }
 
 function toDependencyPin(dependency: LockfileDependency): LockfileDependency {

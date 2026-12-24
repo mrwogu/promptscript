@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { isParserNode, type Value } from '@promptscript/core';
+import { guardEntries } from '@promptscript/core';
 import { blockEntries } from './skill-fields.js';
 
 /**
@@ -22,11 +22,7 @@ export const circularGuardRequires: ValidationRule = {
     // Build requires map
     const requiresMap = new Map<string, string[]>();
 
-    for (const [guardName, guardValue] of Object.entries(guards)) {
-      if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
-      if (isParserNode(guardValue)) continue;
-
-      const guardObj = guardValue as Record<string, Value>;
+    for (const [guardName, guardObj] of guardEntries(guards)) {
       const requiresVal = guardObj['requires'];
       if (!requiresVal || !Array.isArray(requiresVal)) continue;
 
