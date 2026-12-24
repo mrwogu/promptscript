@@ -2947,21 +2947,7 @@ describe('the places in a joined `items` list', () => {
     ['at a path which ends at the list', 'j', 'J', ['a', 'items'], 9],
   ])('keeps the places of a joined list %s', (_name, field, fields, path, line) => {
     const items = list(['e', 2], [{ q: 'Q' }, 3]);
-    const base = createBlockBody(
-      [
-        {
-          type: 'FieldEntry',
-          name: 'a',
-          value: {
-            type: 'ObjectValueNode',
-            fields: [{ type: 'ObjectFieldNode', name: 'items', value: items, loc: at(2) }],
-            loc: at(1),
-          },
-          loc: at(1),
-        },
-      ],
-      at(1)
-    );
+    const base = bodyWithItems(items);
     // A map is written with the place of line 1, a value of its own with its line
     const value = createValueNode(fields, at(path.length === 1 ? 1 : 9));
     const written = createBlockBody(

@@ -1943,6 +1943,10 @@ This also holds for a list which you wrote yourself, such as `items: ["a", { b: 
 and a list without maps go in front of that map or text. Any other list is replaced by a map as usual,
 and `items!` replaces the whole value.
 
+This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
+
 ### Replacing Regular Block Fields
 
 Syntax `1.3.0` adds explicit replacement for regular block fields. Add `!` after a field name
