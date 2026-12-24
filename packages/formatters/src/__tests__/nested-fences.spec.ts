@@ -188,3 +188,13 @@ describe('an indented fence below the architecture header', () => {
     }
   );
 });
+
+describe('a text with more lines than a call can have arguments', () => {
+  it('prints all of them', { timeout: 60_000 }, () => {
+    const knowledge = '- item\n'.repeat(150_000);
+
+    const output = renderTarget('claude', program({ identity, knowledge }));
+
+    expect(output.split('\n').filter((line) => line === '- item')).toHaveLength(150_000);
+  });
+});

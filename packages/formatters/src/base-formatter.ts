@@ -1109,15 +1109,16 @@ export abstract class BaseFormatter implements Formatter {
     escape: (text: string) => string,
     baseIndent = 0
   ): string[] {
-    const result: string[] = [];
+    // No spread here, a long text has more lines than a call can have arguments
+    const chunks: string[][] = [];
     let start = 0;
     for (const [index, line] of lines.entries()) {
       if (!indented.has(index)) continue;
-      result.push(...mapParagraphs(lines.slice(start, index), escape, baseIndent), line);
+      chunks.push(mapParagraphs(lines.slice(start, index), escape, baseIndent), [line]);
       start = index + 1;
     }
-    result.push(...mapParagraphs(lines.slice(start), escape, baseIndent));
-    return result;
+    chunks.push(mapParagraphs(lines.slice(start), escape, baseIndent));
+    return chunks.flat();
   }
 
   /**
