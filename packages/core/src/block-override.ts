@@ -623,8 +623,12 @@ function sealedMergeMessages(
   ];
 }
 
-/** A local block or operation, which an error is placed at. */
-interface SkillsSource {
+/**
+ * A local block or operation, which an error is placed at.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillsSource {
   readonly loc: SourceLocation;
   readonly canonicalBody?: BlockBody;
 }
