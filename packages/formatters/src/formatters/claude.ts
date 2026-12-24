@@ -733,10 +733,8 @@ export class ClaudeFormatter extends BaseFormatter {
       );
       lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
     } else {
-      lines.push(
-        `name: ${this.yamlKeptIfExact(`'${config.name}'`, config.name)}`,
-        `description: ${this.yamlPreferredQuoted(config.description)}`
-      );
+      const name = this.yamlKeptIfExact(`'${config.name}'`, config.name);
+      lines.push(`name: ${name}`, `description: ${this.yamlPreferredQuoted(config.description)}`);
       if (config.context) {
         lines.push(`context: ${config.context}`);
       }

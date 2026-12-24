@@ -162,7 +162,8 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
 
     if (config.content) {
       const dedentedContent = this.dedent(config.content);
-      lines.push(`prompt = ${tomlMultilineString(`${dedentedContent}\n`)}`);
+      const prompt = tomlMultilineString(dedentedContent + '\n');
+      lines.push(`prompt = ${prompt}`);
     }
 
     return {
