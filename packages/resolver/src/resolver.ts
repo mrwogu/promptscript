@@ -1472,7 +1472,7 @@ export class Resolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),

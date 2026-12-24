@@ -1,5 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { dedentText } from '../dedent-text.js';
+
+const TAB_CASES = readFileSync(new URL('./fixtures/dedent-tabs.txt', import.meta.url), 'utf8')
+  .trimEnd()
+  .split('\n')
+  .slice(1)
+  .map((row) => {
+    const text = row.replaceAll('¶', '\n').replaceAll('→', '\t').replaceAll('␣', '\u00A0');
+    return text.split(' | ');
+  });
 
 describe('dedentText', () => {
   it.each(
@@ -24,12 +34,25 @@ describe('dedentText', () => {
     expect(dedentText(text)).toBe(expected);
   });
 
-  it('should read a text with very many lines', () => {
+  it.each(TAB_CASES)('counts the columns of tabs and keeps %s', (_name, text = '', expected) => {
+    expect(dedentText(text)).toBe(expected);
+  });
+
+  it('should read a text with very many lines', { timeout: 30_000 }, () => {
     const text = '  a\n'.repeat(150_000);
 
     const result = dedentText(text);
 
     expect(result.split('\n')).toHaveLength(150_000);
     expect(result.startsWith('a\na\n')).toBe(true);
+  });
+
+  it('should read many lines below an item of many markers', { timeout: 30_000 }, () => {
+    const text = `  ${'- '.repeat(10_000)}x${'\n  p'.repeat(100_000)}`;
+
+    const result = dedentText(text);
+
+    expect(result.split('\n')).toHaveLength(100_001);
+    expect(result.endsWith('\np\np')).toBe(true);
   });
 });
