@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Resolver } from '@promptscript/resolver';
@@ -109,6 +109,41 @@ describe('skills of the universal directory', () => {
     await validateCommand({ fix: true });
 
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+    const warned = /The universal directory was not read: .*frontmatter/g;
+    expect(output.join('\n').match(warned)).toHaveLength(1);
+  });
+
+  it('warn once with the file when two entries share a broken SKILL.md', async () => {
+    await project('builds:\n  prod:\n    entry: .promptscript/prod.prs\n');
+    await add('.agents/skills/demo/SKILL.md', BROKEN);
+    await add('.promptscript/project.prs', PROJECT);
+    await add('.promptscript/prod.prs', PROJECT);
+
+    await validateCommand({ fix: true });
+
+    const warned = output.join('\n').match(/The universal directory was not read: .*/g);
+    expect(warned).toHaveLength(1);
+    expect(warned?.[0]).toContain('SKILL.md');
+  });
+
+  it('raise the target of a build entry which is a symlink with --fix', async () => {
+    await project('builds:\n  prod:\n    entry: .promptscript/link.prs\n');
+    await add('.agents/agents/helper.md', '---\nname: helper\ndescription: Helps\n---\n\nHelp\n');
+    await add('.promptscript/real.prs', PROJECT);
+    await symlink('real.prs', '.promptscript/link.prs');
+
+    await validateCommand({ fix: true, files: ['.promptscript/real.prs'] });
+
+    expect(await readFile('.promptscript/real.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+  });
+
+  it('warn without a file when the failure has none with --fix', async () => {
+    await add('.promptscript/project.prs', PROJECT);
+    vi.spyOn(Resolver.prototype, 'resolve').mockRejectedValueOnce(new Error('boom'));
+
+    await validateCommand({ fix: true });
+
+    expect(output.join('\n')).toContain('The universal directory was not read: boom');
   });
 
   it('leave --fix its direct fixes when no resolve works', async () => {
@@ -137,6 +172,22 @@ describe('skills of the universal directory', () => {
     await validateCommand({ fix: true });
 
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+  });
+
+  it('raise the syntax version of a build entry too with --fix', async () => {
+    await project('builds:\n  prod:\n    entry: .promptscript/prod.prs\n');
+    await add('.agents/agents/helper.md', '---\nname: helper\ndescription: Helps\n---\n\nHelp\n');
+    await add('.promptscript/prod.prs', PROJECT);
+    await add('.promptscript/fragment.prs', PROJECT);
+
+    await validateCommand({ fix: true, files: ['.promptscript/prod.prs'] });
+
+    expect(await readFile('.promptscript/prod.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+
+    await validateCommand({ fix: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+    expect(await readFile('.promptscript/fragment.prs', 'utf-8')).toContain('syntax: "1.0.0"');
   });
 
   it('give content to an @extend of them', async () => {

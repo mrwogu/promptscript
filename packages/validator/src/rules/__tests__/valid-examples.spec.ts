@@ -318,6 +318,24 @@ describe('PS023: valid-examples', () => {
       expect(place(examples, nodes)).toEqual([3, 6]);
     });
 
+    it('is the value in an example which also has a text', () => {
+      const note = { type: 'TextContent', value: 'NOTE', loc: at(2) };
+      const example = {
+        type: 'MixedContent',
+        text: note,
+        properties: { input: ['a'] },
+        loc: at(2),
+      };
+      const node = object(2, {
+        type: createValueNode('MixedContent', at(2)),
+        text: createValueNode(note as Value, at(2)),
+        properties: object(3, { input: createValueNode(['a'], at(4)) }),
+        loc: createValueNode(at(2) as unknown as Value, at(2)),
+      });
+
+      expect(place({ one: example }, { one: node })).toEqual([2, 4, 2]);
+    });
+
     it('is the block when the example has no place', () => {
       expect(place({ bad: 'text' }, { other: text(5) })).toEqual([1]);
     });
@@ -377,9 +395,27 @@ describe('PS023: a text beside fields', () => {
         'Example "one" has an empty "output", so it is not printed.',
       ],
     ],
+    [
+      'the @examples block',
+      { type: 'Block', name: 'examples', content: mixed({ one: { input: 'a' } }), loc } as Block,
+      [`@examples ${text}${lost}`, 'Example "one" is missing required "output" field.'],
+    ],
   ])('names each problem of %s', (_case, block, messages) => {
     const findings = validate(makeAst([block]));
 
     expect(findings.map((finding) => finding.message)).toEqual(messages);
+  });
+
+  it('has no text to report when only the fields are left', () => {
+    const fieldsOnly = { type: 'MixedContent', properties: example, loc };
+
+    expect(validate(makeAst([makeExamplesBlock({ one: fieldsOnly })]))).toEqual([]);
+  });
+
+  it('skips an @extend of the examples', () => {
+    const content = mixed({ one: {} }) as Block['content'];
+    const extend = { type: 'ExtendBlock' as const, targetPath: 'examples', content, loc };
+
+    expect(validate({ ...makeAst([]), extends: [extend] })).toEqual([]);
   });
 });

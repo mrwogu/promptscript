@@ -341,12 +341,38 @@ function removeColumns(line: string, count: number): string {
 }
 
 /** Remove columns from the indentation of a code line. The tabs behind them stay. */
-export function removeCodeColumns(line: string, count: number): string {
+function removeCodeColumns(line: string, count: number): string {
   const limit = indentOf(line);
   let index = 0;
   while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
   const rest = index < limit ? count - widthOf(line.slice(0, index)) : 0;
   return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
+}
+
+/**
+ * Write the tabs behind the list markers of a line as spaces before the line moves
+ * left by `count` columns. Unless it moves by whole tab stops, such a tab would
+ * reach another column than the lines of its item.
+ */
+function spaceMarkers(line: string, count: number): string {
+  const start = indentOf(line);
+  const markers = LIST_MARKERS.exec(line.slice(start))?.[0] ?? '';
+  let column = indentWidth(line);
+  if (Math.min(count, column) % 4 === 0 || !markers.includes('\t')) return line;
+  const spaced = Array.from(markers, (char) => {
+    const from = column;
+    column = widthOf(char, from);
+    return char === '\t' ? ' '.repeat(column - from) : char;
+  });
+  return line.slice(0, start) + spaced.join('') + line.slice(start + markers.length);
+}
+
+/** Move a line that is not code left by `count` columns. Its tabs stay if they still fit. */
+export function removeTextColumns(line: string, count: number): string {
+  const spaced = spaceMarkers(line, count);
+  const moved = removeCodeColumns(spaced, count);
+  const isExact = indentWidth(moved) === Math.max(0, indentWidth(line) - count);
+  return isExact ? moved : removeColumns(spaced, count);
 }
 
 /**
@@ -361,7 +387,8 @@ export function removeFencedColumns(
   column: number,
   kind: FenceLine = 'code'
 ): string {
-  if (kind !== 'code' || count % 4 === 0 || column < count || indentWidth(line) < column) {
+  if (kind !== 'code') return removeTextColumns(line, count);
+  if (count % 4 === 0 || column < count || indentWidth(line) < column) {
     return removeCodeColumns(line, count);
   }
   let index = 0;
@@ -498,7 +525,11 @@ export function createIndentCleaner(
       fenceColumn = fenceColumnOf(line);
     }
     afterBlank = isBlank;
-    return { kind, text: removeColumns(line, excess).trimEnd(), inList: items.length > 0 };
+    return {
+      kind,
+      text: removeColumns(spaceMarkers(line, excess), excess).trimEnd(),
+      inList: items.length > 0,
+    };
   };
 }
 

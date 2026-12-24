@@ -1,12 +1,22 @@
-import type { Program, Block, ObjectContent, Value } from '@promptscript/core';
-import { CircularGuardRequiresError, isTextContent, isParserNode } from '@promptscript/core';
+import { CircularGuardRequiresError } from './errors/index.js';
+import type { Program, Block, Value, SourceLocation } from './types/index.js';
+import { isTextContent } from './utils/merge.js';
+import { isParserNode } from './utils/content-nodes.js';
 
 /**
  * Options for guard requires resolution.
+ *
+ * @internal Shared by the resolvers.
  */
 export interface GuardRequiresOptions {
   /** Maximum depth for transitive dependency resolution */
   maxDepth: number;
+}
+
+/** Settings of one resolution run, and where a circle is reported. */
+interface CollectContext {
+  maxDepth: number;
+  location: SourceLocation;
 }
 
 /**
@@ -53,7 +63,7 @@ function collectDeps(
   visited: Set<string>,
   ancestors: Set<string>,
   depth: number,
-  maxDepth: number,
+  context: CollectContext,
   result: ResolvedGuardDep[]
 ): void {
   if (result.length >= MAX_GUARD_COUNT) {
@@ -65,19 +75,14 @@ function collectDeps(
     return;
   }
 
-  const requires = extractRequires(guardProps);
-  if (requires.length === 0) {
-    return;
-  }
-
-  for (const depName of requires) {
+  for (const depName of extractRequires(guardProps)) {
     if (result.length >= MAX_GUARD_COUNT) {
       return;
     }
 
     // Cycle detection via ancestor set (O(1))
     if (ancestors.has(depName)) {
-      throw new CircularGuardRequiresError([...ancestors, depName]);
+      throw new CircularGuardRequiresError([...ancestors, depName], context.location);
     }
 
     // Skip already visited (deduplication)
@@ -93,9 +98,9 @@ function collectDeps(
     visited.add(depName);
 
     // Recurse if within depth limit
-    if (depth < maxDepth) {
+    if (depth < context.maxDepth) {
       ancestors.add(depName);
-      collectDeps(depName, guardsMap, visited, ancestors, depth + 1, maxDepth, result);
+      collectDeps(depName, guardsMap, visited, ancestors, depth + 1, context, result);
       ancestors.delete(depName);
     }
 
@@ -107,6 +112,19 @@ function collectDeps(
   }
 }
 
+/** The entries of the block which are guards, by name. */
+function mapGuards(properties: Record<string, Value>): Map<string, Record<string, Value>> {
+  const guardsMap = new Map<string, Record<string, Value>>();
+  for (const [name, value] of Object.entries(properties)) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      // Skip AST nodes that are not guard entry objects
+      if (isParserNode(value)) continue;
+      guardsMap.set(name, value);
+    }
+  }
+  return guardsMap;
+}
+
 /**
  * Resolve guard `requires` dependencies by injecting `__resolvedRequires`
  * into guard entries that declare dependencies.
@@ -114,6 +132,7 @@ function collectDeps(
  * @param ast - The program AST
  * @param options - Resolution options including maxDepth
  * @returns The AST with `__resolvedRequires` injected into guard entries
+ * @internal Shared by the resolvers.
  */
 export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program {
   // Find the @guards block
@@ -124,38 +143,21 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
   }
 
   const guardsBlock = ast.blocks[guardsBlockIndex]!;
-  if (guardsBlock.content.type !== 'ObjectContent') {
+  // A block which also has a text has its guards in `properties` too
+  const { content } = guardsBlock;
+  if (!('properties' in content)) {
     return ast;
   }
 
-  const objectContent = guardsBlock.content as ObjectContent;
-  const properties = objectContent.properties;
+  const { properties } = content;
 
-  // Build a map of guard name -> properties for lookup
-  const guardsMap = new Map<string, Record<string, Value>>();
-  for (const [name, value] of Object.entries(properties)) {
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      // Skip AST nodes that are not guard entry objects
-      if (isParserNode(value)) continue;
-      guardsMap.set(name, value as Record<string, Value>);
-    }
-  }
-
-  // Check if any guard has requires
-  let hasRequires = false;
-  for (const props of guardsMap.values()) {
-    if (extractRequires(props).length > 0) {
-      hasRequires = true;
-      break;
-    }
-  }
-
-  if (!hasRequires) {
+  const guardsMap = mapGuards(properties);
+  if (![...guardsMap.values()].some((props) => extractRequires(props).length > 0)) {
     return ast;
   }
 
   // Clamp maxDepth to at least 1
-  const effectiveMaxDepth = Math.max(1, options.maxDepth);
+  const context = { maxDepth: Math.max(1, options.maxDepth), location: guardsBlock.loc };
 
   // Resolve requires for each guard entry
   const newProperties: Record<string, Value> = {};
@@ -170,7 +172,7 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
     const visited = new Set<string>();
     const ancestors = new Set<string>([name]);
     const resolved: ResolvedGuardDep[] = [];
-    collectDeps(name, guardsMap, visited, ancestors, 1, effectiveMaxDepth, resolved);
+    collectDeps(name, guardsMap, visited, ancestors, 1, context, resolved);
 
     if (resolved.length > 0) {
       newProperties[name] = {
@@ -179,20 +181,15 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
           name: dep.name,
           content: dep.content,
         })),
-      } as unknown as Value;
+      };
     } else {
       newProperties[name] = value;
     }
   }
 
-  const newContent: ObjectContent = {
-    ...objectContent,
-    properties: newProperties,
-  };
-
   const newBlock = {
     ...guardsBlock,
-    content: newContent,
+    content: { ...content, properties: newProperties },
   } as Block;
 
   const newBlocks = [...ast.blocks];
