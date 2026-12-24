@@ -61,6 +61,30 @@ export interface RemoteDependencyOptions {
  *
  * Existing pins are preserved unless --update is used.
  */
+/** A repository entry gets the name of its pin. A single skill keeps its own name. */
+function preservedName(
+  key: string,
+  dep: LockfileDependency,
+  repositoryName: (url: string) => string
+): string {
+  return dep.skills ? repositoryName(key) : key;
+}
+
+/** Say which repository was pinned both with and without `https://`: one of the pins goes. */
+function warnDroppedPins(
+  before: Lockfile['dependencies'] | undefined,
+  after: Lockfile['dependencies']
+): void {
+  for (const key of Object.keys(before ?? {})) {
+    const address = repositoryAddress(key);
+    if (address !== key && before?.[address] && !after[key]) {
+      ConsoleOutput.warning(
+        `${redactRepoUrl(address)} was pinned twice, with and without "https://". One pin is kept.`
+      );
+    }
+  }
+}
+
 export async function lockCommand(options: LockOptions): Promise<void> {
   const isUpdateCommand = options.command === 'update';
   const spinner = createSpinner(
@@ -227,7 +251,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (existing.dependencies) {
       for (const [key, dep] of Object.entries(existing.dependencies)) {
         if (dep.source === 'md') {
-          const name = requestKey(key);
+          const name = preservedName(key, dep, requestKey);
           const resolved = dependencies[name];
           dependencies[name] = resolved
             ? {
@@ -255,6 +279,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       pinImport
     );
     assertUpdateMatches();
+    warnDroppedPins(existing.dependencies, dependencies);
 
     const lockfile: Lockfile = {
       version: LOCKFILE_VERSION,
