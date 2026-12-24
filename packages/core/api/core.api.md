@@ -3122,7 +3122,7 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
+export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
 
 // @public
 export interface MetaBlock extends BaseNode {
