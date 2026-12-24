@@ -40,11 +40,10 @@ describe.each(['Development Commands', 'Post-Work Verification', 'Architecture']
       const output = renderTarget(name, program({ [block]: value }), { version });
 
       expect(output).not.toMatch(/^ *#$/m);
-      if (output.includes('ls')) {
-        expect(output).toMatch(new RegExp(`^ *###+ ${title}$`, 'm'));
-        expect(output).toMatch(/^ *(##|###) More$/m);
-        if (block === 'knowledge') expect(output).toMatch(/^ *## More$/m);
-      }
+      expect(output).toMatch(/^ *ls$/m);
+      expect(output).toMatch(new RegExp(`^ *###+ ${title}$`, 'm'));
+      expect(output).toMatch(/^ *(##|###) More$/m);
+      if (block === 'knowledge') expect(output).toMatch(/^ *## More$/m);
     });
   }
 );
@@ -58,7 +57,7 @@ describe('an indented fence without a closer', () => {
 
       const output = renderTarget(name, ast, { version });
 
-      if (!output.includes('to open.')) continue;
+      expect(output, `${name} ${version}`).toContain('to open.');
       expect(output, `${name} ${version}`).toMatch(/^ {4,}```$/m);
       expect(output, `${name} ${version}`).toMatch(/^ *###? Next$/m);
     }
@@ -72,7 +71,7 @@ describe('an indented fence without a closer before a fence in a list', () => {
   it.each(TARGET_CASES)('$name $version does not pair them', ({ name, version }) => {
     const output = renderTarget(name, program({ knowledge }), { version });
 
-    if (!output.includes('Type it.')) return;
+    expect(output).toContain('Type it.');
     expect(output).toMatch(/^ {4,}```$/m);
     expect(output).toMatch(/^( *)c\n\n\1 {2}d$/m);
   });
@@ -86,7 +85,8 @@ describe.each([
     for (const block of ['context', 'knowledge', 'standards']) {
       const output = renderTarget(name, program({ [block]: value }), { version });
 
-      if (output.includes('Type it.')) expect(output, block).toMatch(/^ {4,}```$/m);
+      expect(output, block).toContain('Type it.');
+      expect(output, block).toMatch(/^ {4,}```$/m);
     }
   });
 });
@@ -98,7 +98,7 @@ describe('an indented list in @context', () => {
   it.each(CLEANING_TARGETS)('$name $version prints it as a list', ({ name, version }) => {
     const output = renderTarget(name, program({ context }), { version });
 
-    if (!output.includes('End.')) return;
+    expect(output).toContain('End.');
     expect(output).toMatch(/^- a\n {2}- b\n/m);
     expect(output).toMatch(/^1\. c\n/m);
     expect(output).toMatch(/^ {3}```sh\n {3}ls\n {3}```\n/m);
@@ -115,6 +115,6 @@ describe.each([
   it.each(TARGET_CASES)('$name $version keeps its indentation', ({ name, version }) => {
     const output = renderTarget(name, program({ [block]: value }), { version });
 
-    if (output.includes('pnpm test')) expect(output).toMatch(/^ {4,}pnpm test$/m);
+    expect(output).toMatch(/^ {4,}pnpm test$/m);
   });
 });
