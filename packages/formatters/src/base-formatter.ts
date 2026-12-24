@@ -1427,7 +1427,7 @@ export abstract class BaseFormatter implements Formatter {
       const input = this.valueToString(obj['input'] ?? null);
       const output = this.valueToString(obj['output'] ?? null);
 
-      if (!input || !output) continue;
+      if (!input.trim() || !output.trim()) continue;
 
       const description = obj['description'] ? this.valueToString(obj['description']) : undefined;
       examples.push({ name, input, output, description });
