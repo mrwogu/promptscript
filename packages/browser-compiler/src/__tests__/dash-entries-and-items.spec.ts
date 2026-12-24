@@ -123,3 +123,28 @@ describe('list entries next to fields of a text have the line of their statement
     expect(places).toMatchObject({ entry: 'project.prs:4', value: 'project.prs:5' });
   });
 });
+
+describe('an empty list or map written over an `items` map', () => {
+  it.each([
+    ['items: []', []],
+    ['items: {}', { base: 'B' }],
+    ['- "entry"\n  items: []', ['entry']],
+    ['- "entry"\n  items: {}', ['entry', { base: 'B' }]],
+  ])('resolves %j', async (body, expected) => {
+    const source = `@meta { id: "p" syntax: "1.6.0" }
+@standards {
+  a: { items: { base: "B" } }
+}
+@extend standards.a {
+  ${body}
+}
+`;
+    const fs = new VirtualFileSystem({ 'project.prs': source });
+
+    const { canonicalAst, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors).toEqual([]);
+    const content = canonicalAst!.blocks[0]!.content;
+    expect('properties' in content && content.properties['a']).toEqual({ items: expected });
+  });
+});

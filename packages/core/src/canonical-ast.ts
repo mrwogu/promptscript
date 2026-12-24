@@ -1429,7 +1429,8 @@ function withBaseMap(
     list?.type === 'ArrayValueNode' &&
     Array.isArray(merged);
   if (!isJoined) return incoming;
-  const last = list.elements.at(-1)!;
+  const last = list.elements.at(-1);
+  if (!last) return incoming;
   const lastValue = merged.at(-1) as Value;
   const joinedMap = mergeValueNodeLocations(map, last.value, lastValue, 'incoming', last.value);
   const elements = [...list.elements.slice(0, -1), { ...last, value: joinedMap }];

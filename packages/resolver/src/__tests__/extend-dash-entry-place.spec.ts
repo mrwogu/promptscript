@@ -165,3 +165,24 @@ describe('list entries next to fields of a text have the line of their statement
     }
   });
 });
+
+describe('an empty list or map written over an `items` map', () => {
+  it.each([
+    ['items: []', []],
+    ['items: {}', { base: 'B' }],
+    ['- "entry"\n  items: []', ['entry']],
+    ['- "entry"\n  items: {}', ['entry', { base: 'B' }]],
+  ])('resolves %j', async (body, expected) => {
+    const root = mkdtempSync(join(tmpdir(), 'promptscript-empty-items-'));
+    directories.push(root);
+    const source = `${META}@standards {\n  a: { items: { base: "B" } }\n}\n@extend standards.a {\n  ${body}\n}\n`;
+    writeFileSync(join(root, 'project.prs'), source);
+    const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
+
+    const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
+
+    expect(errors).toEqual([]);
+    const content = canonicalAst!.blocks[0]!.content as ObjectContent;
+    expect(content.properties['a']).toEqual({ items: expected });
+  });
+});
