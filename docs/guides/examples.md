@@ -53,7 +53,8 @@ Each entry is a named example with `input` and `output` fields (both required).
 
 `input` and `output` are text. An object, a list or `null` gets the warning PS023, because no target
 can print it as it is written. An empty text and an entry that is not an object get it too, because the
-example is left out of the output. To show JSON, put it in a text block:
+example is left out of the output. A text beside the fields of an example, or beside the named
+examples of a skill, such as one which `@extend` adds, gets it too: that text is not printed. To show JSON, put it in a text block:
 
 ```promptscript
 @meta {
