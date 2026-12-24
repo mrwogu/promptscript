@@ -8,23 +8,22 @@
 
 import type {
   Program,
-  Block,
   ObjectContent,
-  TextContent,
   Value,
   InlineUseDeclaration,
   ComposedPhase,
-  SkillContractField,
   SourceLocation,
   SyntaxFeatureUsage,
 } from '@promptscript/core';
 import {
+  blockContentText,
   buildSkillPhaseSection,
   deepClone,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
-  isTextContent,
+  phaseContract,
   ResolveError,
+  skillPhaseFields,
   bindParams,
   interpolateAST,
   type TemplateContext,
@@ -418,13 +417,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
 
   return {
     name: matchName,
-    description: typeof obj['description'] === 'string' ? obj['description'] : undefined,
-    content: extractTextValue(obj['content']),
-    allowedTools: extractStringArray(obj['allowedTools']),
-    references: extractStringArray(obj['references']),
-    requires: extractStringArray(obj['requires']),
-    inputs: isSkillObject(obj['inputs']) ? (obj['inputs'] as Record<string, Value>) : undefined,
-    outputs: isSkillObject(obj['outputs']) ? (obj['outputs'] as Record<string, Value>) : undefined,
+    ...skillPhaseFields(obj),
   };
 }
 
@@ -439,52 +432,13 @@ function extractContextBlocks(ast: Program): ExtractedContext[] {
       continue;
     }
 
-    const text = extractBlockText(block);
+    const text = blockContentText(block.content);
     if (text) {
       contexts.push({ blockType: block.name, text });
     }
   }
 
   return contexts;
-}
-
-/**
- * Extract text content from a block, handling different content types.
- */
-function extractBlockText(block: Block): string | null {
-  const content = block.content;
-
-  switch (content.type) {
-    case 'TextContent':
-      return content.value;
-    case 'ObjectContent': {
-      // For knowledge blocks with object properties, serialize key-value pairs
-      const parts: string[] = [];
-      for (const [key, val] of Object.entries(content.properties)) {
-        if (typeof val === 'string') {
-          parts.push(`- ${key}: ${val}`);
-        } else if (isTextContent(val)) {
-          parts.push(`- ${key}: ${(val as TextContent).value}`);
-        } else if (typeof val === 'object' && val !== null) {
-          parts.push(`- ${key}: ${JSON.stringify(val)}`);
-        } else {
-          parts.push(`- ${key}: ${String(val)}`);
-        }
-      }
-      return parts.length > 0 ? parts.join('\n') : null;
-    }
-    case 'ArrayContent': {
-      // For restrictions arrays
-      const items = content.elements.map((el) => {
-        if (typeof el === 'string') return `- ${el}`;
-        if (isTextContent(el)) return `- ${(el as TextContent).value}`;
-        return `- ${String(el)}`;
-      });
-      return items.length > 0 ? items.join('\n') : null;
-    }
-    case 'MixedContent':
-      return content.text?.value ?? null;
-  }
 }
 
 /**
@@ -498,7 +452,8 @@ function composeIntoSkill(
   const result = deepClone(skill) as Record<string, Value>;
 
   // Build phase sections and append to content
-  const existingContent = extractTextValue(result['content']) ?? '';
+  const own = skillPhaseFields(result);
+  const existingContent = own.content ?? '';
   const phaseSections: string[] = [];
 
   if (existingContent) {
@@ -506,9 +461,9 @@ function composeIntoSkill(
   }
 
   const composedPhases: ComposedPhase[] = [];
-  const allAllowedTools = extractStringArray(result['allowedTools']);
-  const allReferences = extractStringArray(result['references']);
-  const allRequires = extractStringArray(result['requires']);
+  const allAllowedTools = own.allowedTools;
+  const allReferences = own.references;
+  const allRequires = own.requires;
 
   for (const phase of phases) {
     // Build phase section
@@ -550,11 +505,11 @@ function composeIntoSkill(
     }
 
     if (phase.inputs) {
-      composedPhase.inputs = convertToContractFields(phase.inputs);
+      composedPhase.inputs = phaseContract(phase.inputs);
     }
 
     if (phase.outputs) {
-      composedPhase.outputs = convertToContractFields(phase.outputs);
+      composedPhase.outputs = phaseContract(phase.outputs);
     }
 
     composedPhases.push(composedPhase);
@@ -602,43 +557,4 @@ function composeIntoSkill(
  */
 function isSkillObject(value: unknown): boolean {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Extract a plain text string from a Value that might be TextContent or string.
- */
-function extractTextValue(value: Value | undefined): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value === 'string') return value;
-  if (isTextContent(value)) return (value as TextContent).value;
-  return undefined;
-}
-
-/**
- * Extract a string array from a Value that might be an array of strings.
- */
-function extractStringArray(value: Value | undefined): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((v): v is string => typeof v === 'string');
-}
-
-/**
- * Convert a raw inputs/outputs record to SkillContractField records.
- */
-function convertToContractFields(raw: Record<string, Value>): Record<string, SkillContractField> {
-  const result: Record<string, SkillContractField> = {};
-
-  for (const [name, val] of Object.entries(raw)) {
-    if (isSkillObject(val)) {
-      const obj = val as Record<string, Value>;
-      result[name] = {
-        description: typeof obj['description'] === 'string' ? obj['description'] : '',
-        type: (typeof obj['type'] === 'string'
-          ? obj['type']
-          : 'string') as SkillContractField['type'],
-      };
-    }
-  }
-
-  return result;
 }
