@@ -16,6 +16,8 @@ import {
   toNativeAgentName,
   toLegacyProgram,
   valueNodeToValue,
+  isTextContent,
+  isParserNode,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
 import {
@@ -149,9 +151,7 @@ export abstract class BaseFormatter implements Formatter {
   private plainValue(value: Value, isData: boolean): Value {
     if (Array.isArray(value)) return value.map((item) => this.plainValue(item, isData));
     if (value === null || typeof value !== 'object') return value;
-    if (value.type === 'TextContent' && typeof value.value === 'string') {
-      return isData ? value.value.trim() : value;
-    }
+    if (isTextContent(value)) return isData ? value.value.trim() : value;
     const node = nodeText(value);
     if (node !== undefined) return node;
     const content = nodeContent(value);
@@ -436,24 +436,14 @@ export abstract class BaseFormatter implements Formatter {
     if (Array.isArray(value)) {
       return joinValues(value.map((v) => this.valueToString(v)));
     }
-    if (typeof value === 'object' && 'type' in value) {
-      if (value.type === 'TextContent' && typeof value.value === 'string') {
-        return value.value.trim();
-      }
-    }
-    return '';
+    return isTextContent(value) ? value.value.trim() : '';
   }
 
   /**
    * Extract a stable one-line summary from any supported shortcut value.
    */
   protected shortcutSummary(value: Value, fallback = ''): string {
-    if (
-      value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      !('type' in value && value.type === 'TextContent')
-    ) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
       const shortcut = value as Record<string, Value>;
       for (const candidate of [shortcut['description'], shortcut['content']]) {
         if (candidate === undefined) continue;
@@ -592,7 +582,7 @@ export abstract class BaseFormatter implements Formatter {
    */
   protected documentationItem(value: Value | undefined, defaultText: string): string | null {
     if (value === undefined || value === null || value === false) return null;
-    if (typeof value === 'string' || (typeof value === 'object' && 'type' in value)) {
+    if (typeof value === 'string' || isParserNode(value)) {
       const authored = this.valueToString(value).trim();
       return authored.length > 0 ? authored : null;
     }
@@ -1117,15 +1107,16 @@ export abstract class BaseFormatter implements Formatter {
     escape: (text: string) => string,
     baseIndent = 0
   ): string[] {
-    const result: string[] = [];
+    // No spread here, a long text has more lines than a call can have arguments
+    const chunks: string[][] = [];
     let start = 0;
     for (const [index, line] of lines.entries()) {
       if (!indented.has(index)) continue;
-      result.push(...mapParagraphs(lines.slice(start, index), escape, baseIndent), line);
+      chunks.push(mapParagraphs(lines.slice(start, index), escape, baseIndent), [line]);
       start = index + 1;
     }
-    result.push(...mapParagraphs(lines.slice(start), escape, baseIndent));
-    return result;
+    chunks.push(mapParagraphs(lines.slice(start), escape, baseIndent));
+    return chunks.flat();
   }
 
   /**

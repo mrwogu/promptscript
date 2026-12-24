@@ -145,16 +145,19 @@ describe('a text node which the author wrote', () => {
     }
   );
 
-  it('should still report a finding in the joined text', async () => {
-    const { hits } = await compile({
-      'project.prs': file(
-        `@standards { a: { type: "TextContent" value: "${PHRASE}" loc: { parts: [1] } } }`,
-        extension
-      ),
-    });
+  it.each(['TextContent', 'Other'])(
+    'should report a finding in it like in any other map, type %s',
+    async (type) => {
+      const map = `{ type: "${type}" value: "${PHRASE}" loc: { parts: [1] } }`;
+      const standards = `@standards { a: ${map} }`;
+      const fields = '@extend standards.a { more: "x" }';
 
-    expect(hits).toHaveLength(1);
-  });
+      expect((await compile({ 'project.prs': file(standards) })).hits).toHaveLength(1);
+      expect((await compile({ 'project.prs': file(standards, fields) })).hits).toHaveLength(1);
+      // The text replaces the map, so its value is in no output
+      expect((await compile({ 'project.prs': file(standards, extension) })).hits).toEqual([]);
+    }
+  );
 });
 
 describe('an imported text which holds the text of the project', () => {
@@ -555,6 +558,18 @@ describe('the line of a finding where parameters fill a text', () => {
     const hits = await findings('PS005', contract(frontmatter, 'harmless'));
 
     expect(hits).toEqual([[skill, 6]]);
+  });
+
+  it.each([
+    ['an added contract', '{ name: s, x: y }'],
+    ['a replaced contract', '{ name: s, inputs: { log: { description: old } }, x: y }'],
+  ])('should name the .prs file for %s in a flow mapping', async (_form, frontmatter) => {
+    const hits = await findings('PS005', contract(frontmatter, PHRASE));
+
+    expect(hits).toEqual([
+      ['project.prs', 3],
+      ['project.prs', 3],
+    ]);
   });
 
   it('should name SKILL.md when the whole frontmatter is printed again', async () => {

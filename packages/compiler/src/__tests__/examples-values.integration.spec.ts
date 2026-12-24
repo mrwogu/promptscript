@@ -97,10 +97,10 @@ describe('an example with a value that is not text', () => {
 
   it('gives the location in an inherited file', async () => {
     const { warnings } = await compile({
-      '.promptscript/project.prs': SOURCE.replace('\n', '\n@inherit ./base\n').replace(
-        / {2}bad: \{[\s\S]*?\n {2}\}\n/,
-        ''
-      ),
+      '.promptscript/project.prs': SOURCE.replace(
+        '@identity',
+        '@inherit ./base\n@identity'
+      ).replace(/ {2}bad: \{[\s\S]*?\n {2}\}\n/, ''),
       '.promptscript/base.prs': BASE,
     });
 

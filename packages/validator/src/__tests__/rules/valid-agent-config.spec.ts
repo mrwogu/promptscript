@@ -435,3 +435,13 @@ describe('PS033: the message for an item with several names', () => {
     expect(messagesFor("Bash(echo ':)', x)")).toEqual([]);
   });
 });
+
+describe('PS033: a target override with a field called type', () => {
+  it.each(['reviewer', 'TextContent'])('checks its fields: %s', (type) => {
+    const messages = validate({ a: { targets: { claude: { type, tools: ['Read, Write'] } } } });
+
+    expect(messages.map(({ message }) => message)).toEqual([
+      expect.stringContaining('item "Read, Write" must name one tool'),
+    ]);
+  });
+});

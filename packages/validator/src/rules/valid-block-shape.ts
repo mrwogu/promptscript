@@ -6,6 +6,8 @@ import {
   isTextContent,
   type Block,
   type BlockShape,
+  isTemplateExpression,
+  isNodeOfType,
 } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
 
@@ -16,12 +18,8 @@ function formatShapes(shapes: readonly BlockShape[]): string {
 function valueShape(value: unknown): string {
   if (isTextContent(value)) return 'multiline scalar';
   if (Array.isArray(value)) return 'array';
-  if (
-    isPlainObject(value) &&
-    (value['type'] === 'TypeExpression' || value['type'] === 'TemplateExpression')
-  ) {
-    return value['type'] === 'TypeExpression' ? 'type expression' : 'template expression';
-  }
+  if (isNodeOfType(value, 'TypeExpression')) return 'type expression';
+  if (isTemplateExpression(value)) return 'template expression';
   if (isPlainObject(value)) return 'object';
   if (value === null) return 'null';
   return typeof value;
@@ -41,9 +39,7 @@ function isSafeShortcutName(name: string): boolean {
 
 function isShortcutObject(value: unknown): value is Record<string, unknown> {
   return (
-    isPlainObject(value) &&
-    value['type'] !== 'TypeExpression' &&
-    value['type'] !== 'TemplateExpression'
+    isPlainObject(value) && !isNodeOfType(value, 'TypeExpression') && !isTemplateExpression(value)
   );
 }
 

@@ -1,10 +1,9 @@
-import type {
-  ArrayContent,
-  MixedContent,
-  ObjectContent,
-  TextContent,
-  TypeExpression,
-  Value,
+import {
+  isContentNode,
+  isNodeOfType,
+  type TextContent,
+  type TypeExpression,
+  type Value,
 } from '@promptscript/core';
 
 function typeText({ kind, params, constraints }: TypeExpression): string {
@@ -24,31 +23,8 @@ function typeText({ kind, params, constraints }: TypeExpression): string {
  * Prompt bundles print this text too, so their hashes depend on it.
  */
 export function nodeText(value: Value): string | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  if (value.type === 'TypeExpression' && 'kind' in value) return typeText(value as TypeExpression);
-  if (value.type === 'TemplateExpression' && 'name' in value) return `{{${String(value.name)}}}`;
-  return undefined;
-}
-
-type ContentNode = ArrayContent | MixedContent | ObjectContent;
-
-/** The field of each content node, which a map of the author does not have. */
-const CONTENT_FIELDS: Record<ContentNode['type'], string> = {
-  ArrayContent: 'elements',
-  MixedContent: 'properties',
-  ObjectContent: 'properties',
-};
-
-/**
- * Whether a value inside a field is a content node with other values in it. A
- * node has a position and its content, so a map with a `type` key is no node.
- */
-function isContentNode(value: unknown): value is ContentNode {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const { type, loc } = value as { type?: unknown; loc?: unknown };
-  if (typeof type !== 'string' || !Object.hasOwn(CONTENT_FIELDS, type)) return false;
-  const content = (value as Record<string, unknown>)[CONTENT_FIELDS[type as ContentNode['type']]];
-  return typeof content === 'object' && content !== null && typeof loc === 'object';
+  if (isNodeOfType(value, 'TypeExpression')) return typeText(value);
+  return isNodeOfType(value, 'TemplateExpression') ? `{{${value.name}}}` : undefined;
 }
 
 /** One list of the dash entries and the value of a field called `items`. */
@@ -64,7 +40,7 @@ export function entriesFirst(entries: readonly Value[], field: Value | undefined
  */
 export function nodeContent(value: Value): Value | undefined {
   const node: unknown = value;
-  if (!isContentNode(node)) return undefined;
+  if (!isContentNode(node) || node.type === 'TextContent') return undefined;
   if (node.type === 'ArrayContent') return node.elements;
   const text: TextContent | undefined = node.type === 'MixedContent' ? node.text : undefined;
   const fields = Object.entries(node.properties);

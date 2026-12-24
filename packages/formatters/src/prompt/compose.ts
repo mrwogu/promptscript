@@ -5,8 +5,9 @@ import {
   type ComposableBlock,
   type Program,
   type PromptDefinition,
-  type TextContent,
   type Value,
+  isTextContent,
+  isNodeOfType,
 } from '@promptscript/core';
 import { nodeContent, nodeText } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
@@ -89,19 +90,6 @@ function isInternal(name: string): boolean {
   return name.startsWith('__') || name === 'composedFrom';
 }
 
-function isNode(value: Value, type: string): boolean {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === type
-  );
-}
-
-function isTextContent(value: Value): value is TextContent {
-  return isNode(value, 'TextContent');
-}
-
 /** The values of a content node, which is no map of the author, or the value. */
 function plain(value: Value): Value {
   return nodeContent(value) ?? value;
@@ -120,8 +108,8 @@ function isPlainObject(value: Value): value is Record<string, Value> {
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
-    !isNode(value, 'TypeExpression') &&
-    !isNode(value, 'TemplateExpression')
+    !isNodeOfType(value, 'TypeExpression') &&
+    !isNodeOfType(value, 'TemplateExpression')
   );
 }
 

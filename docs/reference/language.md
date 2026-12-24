@@ -282,7 +282,7 @@ When you use `@use`, all blocks from the imported file are merged into your file
 
 - **TextContent**: Concatenated (source + target), with automatic deduplication of identical content
 - **ObjectContent**: Deep merged (the imported source wins same-shape key conflicts)
-- **ArrayContent**: Unique concatenation (preserves order, removes duplicates)
+- **ArrayContent**: Unique concatenation (preserves order, removes duplicates; the number `1` and the text `"1"` are two values)
 
 For incompatible block shapes, the existing target body wins. Under syntax
 `1.5.0`, later declarations can modify the merged result, so a local block,

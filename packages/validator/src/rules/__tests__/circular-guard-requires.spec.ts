@@ -64,6 +64,18 @@ describe('PS022: circular-guard-requires', () => {
     expect(messages).toHaveLength(0);
   });
 
+  it.each([
+    'TextContent',
+    'ObjectContent',
+    'ArrayContent',
+    'MixedContent',
+    'TypeExpression',
+    'TemplateExpression',
+  ])('should check guards with the field type: "%s"', (type) => {
+    const guards = { a: { type, requires: ['b'] }, b: { type, requires: ['a'] } };
+    expect(validate(makeAst([makeGuardsBlock(guards)]))).toHaveLength(1);
+  });
+
   it('should detect direct cycle A -> B -> A', () => {
     const ast = makeAst([
       makeGuardsBlock({

@@ -1,4 +1,5 @@
 import type { BlockContent, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import type {
   ConfigStandards,
   DiagramStandards,
@@ -332,12 +333,7 @@ export class StandardsExtractor {
     if (Array.isArray(value)) {
       return joinValues(value.map((v) => this.valueToString(v)));
     }
-    if (typeof value === 'object' && 'type' in value) {
-      // TextContent: { type: 'TextContent', value: string }
-      if (value.type === 'TextContent' && typeof value.value === 'string') {
-        return value.value.trim();
-      }
-    }
+    if (isTextContent(value)) return value.value.trim();
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {
       const entries = Object.entries(value as Record<string, Value>);

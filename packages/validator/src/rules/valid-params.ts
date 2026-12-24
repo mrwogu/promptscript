@@ -1,6 +1,11 @@
 import type { RuleContext, ValidationRule } from '../types.js';
 import type { ParamType, TypeExpression, Value, ValueNode } from '@promptscript/core';
-import { valueNodeToValue } from '@promptscript/core';
+import {
+  valueNodeToValue,
+  isTextContent,
+  isTemplateExpression,
+  isNodeOfType,
+} from '@promptscript/core';
 
 /**
  * Get the string representation of a ParamType.
@@ -27,12 +32,9 @@ function getValueType(value: Value): string {
   if (typeof value === 'number') return 'number';
   if (typeof value === 'boolean') return 'boolean';
   if (Array.isArray(value)) return 'array';
-  if (typeof value === 'object' && 'type' in value) {
-    const typed = value as { type: string };
-    if (typed.type === 'TextContent') return 'string';
-    if (typed.type === 'TemplateExpression') return 'template';
-    if (typed.type === 'TypeExpression') return 'type';
-  }
+  if (isTextContent(value)) return 'string';
+  if (isTemplateExpression(value)) return 'template';
+  if (isNodeOfType(value, 'TypeExpression')) return 'type';
   return 'object';
 }
 

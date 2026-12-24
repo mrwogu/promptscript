@@ -1,5 +1,5 @@
 import { joinValues, labelled } from '../node-text.js';
-import { splitToolList } from '@promptscript/core';
+import { splitToolList, isTextContent, isParserNode } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
 import { isMap, isNode, isScalar, parseDocument } from 'yaml';
@@ -316,7 +316,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         // TextContent from auto-discovered command files or triple-quoted strings
-        if ('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent') {
+        if (isTextContent(value)) {
           const content = this.valueToString(value);
           if (content.includes('\n')) {
             commands.push({
@@ -869,7 +869,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     if (Array.isArray(value)) {
       return value.map((item) => this.ruleValueToString(item)).filter((item) => item.length > 0);
     }
-    if (typeof value === 'object' && !('type' in value)) {
+    if (typeof value === 'object' && !isParserNode(value)) {
       const items: string[] = [];
       for (const [key, nestedValue] of Object.entries(value as Record<string, Value>)) {
         if (nestedValue === null || nestedValue === undefined || nestedValue === false) continue;
@@ -897,7 +897,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         value.map((item) => this.ruleValueToString(item)).filter((item) => item.length > 0)
       );
     }
-    if ('type' in value) {
+    if (isParserNode(value)) {
       return this.valueToString(value);
     }
     return joinValues(

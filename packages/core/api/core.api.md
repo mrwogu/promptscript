@@ -53,6 +53,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
+
+// @internal
 export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
 
 // @internal
@@ -2882,6 +2885,9 @@ export function isCanonicalBlock(block: BlockInput): block is CanonicalBlock;
 export function isCanonicalProgram(program: ProgramInput): program is CanonicalProgram;
 
 // @internal
+export function isContentNode(value: unknown): value is BlockContent;
+
+// @internal
 export function isFixedNodeField(target: unknown, key: string): boolean;
 
 // @internal
@@ -2900,7 +2906,13 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
+export function isNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): value is ValueNodes[T];
+
+// @internal
 export function isOutputResourceKind(value: string): value is OutputResourceKind;
+
+// @internal
+export function isParserNode(value: unknown): value is ValueNodes[keyof ValueNodes];
 
 // @public
 export function isPathTokenName(name: string): boolean;
@@ -2931,6 +2943,9 @@ export function isRelativePath(path: string): boolean;
 
 // @public
 export function isReservedWord(word: string): word is ReservedWord;
+
+// @internal
+export function isResolverSkillKey(name: string): boolean;
 
 // @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
@@ -2984,6 +2999,9 @@ export function levenshteinDistance(a: string, b: string): number;
 
 // @public
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
+
+// @internal
+export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
 
 // @public
 export interface ListEntry extends CanonicalNode {
@@ -3087,12 +3105,21 @@ export function mergeBlockCollections(base: readonly Block[], incoming: readonly
 export function mergeBlockContent(base: BlockContent, incoming: BlockContent, policy: BlockMergePolicy): BlockContent;
 
 // @internal
+export function mergeNamedFields<T extends Record<string, unknown>>(parent: T, child: Partial<T>, childLoc: SourceLocation): T;
+
+// @internal
 export interface MergeOptions {
     arrayStrategy: 'replace' | 'concat' | 'unique';
     childLoc?: SourceLocation;
     textSeparator: string;
     textStrategy: 'replace' | 'concat' | 'prepend';
 }
+
+// @internal
+export function mergeSkillField(base: Value | undefined, ext: Value, loc: SourceLocation): Value | undefined;
+
+// @internal
+export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
 
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
@@ -3299,6 +3326,9 @@ export function normalizeOutputCollisionKey(path: string): string;
 
 // @public
 export function normalizeOutputPath(path: string): string;
+
+// @internal
+export function normalizePath(path: string): string;
 
 // @public (undocumented)
 export function normalizeProgram(input: ProgramInput): CanonicalProgram;
@@ -4433,6 +4463,9 @@ export interface SkillDefinition {
     userInvocable?: boolean;
 }
 
+// @internal
+export function skillListItems(value: unknown): string[] | undefined;
+
 // @public
 export interface SkillPathConfig {
     // (undocumented)
@@ -4869,6 +4902,9 @@ export class UnexpectedTokenError extends ParseError {
     readonly token: string;
 }
 
+// @internal
+export function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[];
+
 // @public
 export class UnknownAliasError extends ResolveError {
     constructor(alias: string, location?: SourceLocation);
@@ -5038,6 +5074,22 @@ export type Value = PrimitiveValue | Value[] | {
 // @public
 export type ValueNode = ScalarValueNode | TextValueNode | TemplateValueNode | TypeExpressionValueNode | ArrayValueNode | ObjectValueNode;
 
+// @internal
+export interface ValueNodes {
+    // (undocumented)
+    ArrayContent: ArrayContent;
+    // (undocumented)
+    MixedContent: MixedContent;
+    // (undocumented)
+    ObjectContent: ObjectContent;
+    // (undocumented)
+    TemplateExpression: TemplateExpression;
+    // (undocumented)
+    TextContent: TextContent;
+    // (undocumented)
+    TypeExpression: TypeExpression;
+}
+
 // @public (undocumented)
 export function valueNodeToValue(node: ValueNode): Value;
 
@@ -5051,6 +5103,15 @@ export interface ValueReplacement extends BaseNode {
 
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
+
+// @internal
+export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
 // @public
 export const XML_CONVENTION: OutputConvention;

@@ -16,24 +16,28 @@ describe('trimOutsideCodeFences', () => {
     expect(trimOutsideCodeFences(text)).toBe(expected);
   });
 
-  it.each([
-    ['text', 'One\n    two\n\n      three', 'One\ntwo\n\nthree'],
-    ['a list that is indented as a whole', 'Text\n    - a\n      - b', 'Text\n- a\n  - b'],
-    ['a list with two sources', '    - a\n      - b\n- c\n  - d', '- a\n  - b\n- c\n  - d'],
-    ['a nested item that is too deep', '- a\n        - b\n          - c', '- a\n  - b\n    - c'],
-    ['a list that is indented with a tab', '\t- a\n\t\t- b\n\n\t\t  c', '- a\n    - b\n\n      c'],
-    ['a list with tabs behind spaces', '  - a\n  \t- b', '- a\n  - b'],
-    ['a code block with tabs', 'a\n\t```\n\t\tx\n\t```', 'a\n```\n\tx\n```'],
-    ['text behind a list', '    - a\n\n    text\n\n  more', '- a\n\ntext\n\nmore'],
-    [
-      'text behind code in a list',
-      '  - a\n    ```\n    x\n    ```\n  b',
-      '- a\n  ```\n  x\n  ```\nb',
-    ],
-    ['a heading behind a list', '    - a\n    # head\n    text', '- a\n# head\ntext'],
-    ['code behind a list', '  - a\n  ```\n  x\n    y\n  ```', '- a\n```\nx\n  y\n```'],
-    ['code outside a list', 'a\n    ```\n    x\n      y\n    ```', 'a\n```\nx\n  y\n```'],
-  ])('removes the uneven indentation of %s', (_name, text, expected) => {
+  it.each(
+    Object.entries<[string, string]>({
+      text: ['One\n    two\n\n      three', 'One\ntwo\n\nthree'],
+      'a list that is indented as a whole': ['Text\n    - a\n      - b', 'Text\n- a\n  - b'],
+      'a list with two sources': ['    - a\n      - b\n- c\n  - d', '- a\n  - b\n- c\n  - d'],
+      'a nested item that is too deep': ['- a\n        - b\n          - c', '- a\n  - b\n    - c'],
+      'a list that is indented with a tab': [
+        '\t- a\n\t\t- b\n\n\t\t  c',
+        '- a\n    - b\n\n      c',
+      ],
+      'a list with tabs behind spaces': ['  - a\n  \t- b', '- a\n  - b'],
+      'a code block with tabs': ['a\n\t```\n\t\tx\n\t```', 'a\n```\n\tx\n```'],
+      'text behind a list': ['    - a\n\n    text\n\n  more', '- a\n\ntext\n\nmore'],
+      'text behind code in a list': [
+        '  - a\n    ```\n    x\n    ```\n  b',
+        '- a\n  ```\n  x\n  ```\nb',
+      ],
+      'a heading behind a list': ['    - a\n    # head\n    text', '- a\n# head\ntext'],
+      'code behind a list': ['  - a\n  ```\n  x\n    y\n  ```', '- a\n```\nx\n  y\n```'],
+      'code outside a list': ['a\n    ```\n    x\n      y\n    ```', 'a\n```\nx\n  y\n```'],
+    })
+  )('removes the uneven indentation of %s', (_name, [text, expected]) => {
     expect(trimOutsideCodeFences(text)).toBe(expected);
   });
 });

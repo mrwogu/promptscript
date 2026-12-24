@@ -121,6 +121,44 @@ describe('commands/inspect', () => {
     expect(output).toContain('description');
   });
 
+  it.each([{}, { layers: true }, { format: 'json' }])(
+    'should not show resolver data as a property (%o)',
+    async (options) => {
+      mockResolve.mockResolvedValue(
+        makeResolvedAst({
+          'code-review': {
+            description: 'Review code',
+            __rawFrontmatter: 'description: Review code',
+            __resolvedRequires: [],
+          },
+        })
+      );
+
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand('code-review', options as InspectOptions);
+
+      const output = vi
+        .mocked(console.log)
+        .mock.calls.map(([line]) => String(line))
+        .join('\n');
+      expect(output).toContain('description');
+      expect(output).not.toContain('__');
+    }
+  );
+
+  it('should take a map with the field type for a map', async () => {
+    const text = { type: 'TextContent', value: 'one\ntwo', loc: LOC };
+    const map = { type: 'TextContent', value: 'one', owner: 'docs' };
+    mockResolve.mockResolvedValue(makeResolvedAst({ s: { content: text, custom: map } }));
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('s', {} as InspectOptions);
+
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toMatch(/content.*\(2 lines\)/);
+    expect(output).toMatch(/custom.*\{3 keys\}/);
+  });
+
   it('should use the defining file as the base layer', async () => {
     mockResolve.mockResolvedValue(
       makeResolvedAst({

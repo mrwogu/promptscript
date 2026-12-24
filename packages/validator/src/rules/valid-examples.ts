@@ -1,7 +1,13 @@
 import type { ValidationRule, RuleContext } from '../types.js';
-import type { Block, SourceLocation, TextContent, Value, ValueNode } from '@promptscript/core';
+import {
+  isParserNode,
+  isTextContent,
+  type Block,
+  type SourceLocation,
+  type Value,
+  type ValueNode,
+} from '@promptscript/core';
 import { walkBlocks, getBlockName } from '../walker.js';
-import { isAstNode } from './guard-utils.js';
 
 const REQUIRED_FIELDS = ['input', 'output'] as const;
 
@@ -54,7 +60,9 @@ export const validExamples: ValidationRule = {
 
 /** Whether the value is an object written by the user, not an AST node. */
 function isRecord(value: Value | undefined): value is Record<string, Value> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !isAstNode(value);
+  return (
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
+  );
 }
 
 /** Name of the kind of a value, for messages. */
@@ -63,7 +71,7 @@ function kindOf(value: Value): string {
   if (Array.isArray(value)) return 'a list';
   if (typeof value === 'string') return 'text';
   if (typeof value !== 'object') return `a ${typeof value}`;
-  switch (value.type) {
+  switch (isParserNode(value) ? value.type : undefined) {
     case 'TextContent':
       return 'text';
     case 'TypeExpression':
@@ -79,7 +87,7 @@ function kindOf(value: Value): string {
 const NOT_TEXT: ReadonlySet<string> = new Set(['null', 'a list', 'an object']);
 
 function isEmptyText(value: Value): boolean {
-  const text = isAstNode(value) ? (value as TextContent).value : value;
+  const text = isTextContent(value) ? value.value : value;
   return typeof text === 'string' && text.trim() === '';
 }
 
@@ -113,17 +121,16 @@ function fieldProblem(
  * the location of the last object found, or of the block when there is none.
  */
 function locationOf(block: Block, path: readonly string[]): SourceLocation {
-  const [first, ...rest] = path;
-  // The last field of a name wins, as in the value itself
-  const entry = block.canonicalBody?.entries
-    .filter((item) => item.type === 'FieldEntry' && item.name === first)
-    .at(-1);
-  let node: ValueNode | undefined = entry?.type === 'FieldEntry' ? entry.value : undefined;
-  for (const name of rest) {
-    const fields = node?.type === 'ObjectValueNode' ? node.fields : [];
-    const next = fields.filter((field) => field.name === name).at(-1)?.value;
+  let fields = (block.canonicalBody?.entries ?? []).flatMap((item) =>
+    item.type === 'FieldEntry' ? [{ name: item.name, value: item.value }] : []
+  );
+  let node: ValueNode | undefined;
+  for (const name of path) {
+    // The last field of a name wins, as in the value itself
+    const next = new Map(fields.map((field) => [field.name, field.value])).get(name);
     if (!next) break;
     node = next;
+    fields = next.type === 'ObjectValueNode' ? [...next.fields] : [];
   }
   return node?.loc ?? block.loc;
 }
