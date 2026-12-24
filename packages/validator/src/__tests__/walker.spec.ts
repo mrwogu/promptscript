@@ -1285,4 +1285,85 @@ describe('a part made by filling another one', () => {
 
     expect(offsetLocation(loc, later.text, 0)).toMatchObject({ line: 3, column: 1 });
   });
+
+  describe('walkText on the copies of required guards', () => {
+    const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
+
+    const textsOfA = (items: unknown): string[] => {
+      const properties = {
+        a: { content: 'A', requires: ['b', 'c'], __resolvedRequires: items },
+        b: { content: { type: 'TextContent', value: 'B', loc: defaultLoc } },
+        c: {},
+      };
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'guards',
+            loc: defaultLoc,
+            content: { type: 'ObjectContent', properties, loc: defaultLoc },
+          },
+        ],
+      } as unknown as Partial<Program>);
+      walkText(ast, (text) => texts.push(text));
+      return texts;
+    };
+    const without = textsOfA([]);
+
+    it.each([
+      ['the text of a guard', { name: 'b', content: 'B' }],
+      ['the empty text of a guard without content', { name: 'c', content: '' }],
+    ])('skips a copy of %s', (_case, item) => {
+      expect(textsOfA([item])).toEqual(without);
+    });
+
+    it.each([
+      ['another text than the guard has', { name: 'b', content: 'other' }],
+      ['the name of no guard', { name: 'constructor', content: 'other' }],
+      ['another field', { name: 'b', content: 'B', note: 'other' }],
+    ])('walks an item with %s', (_case, item) => {
+      expect(textsOfA([item]).length).toBeGreaterThan(without.length);
+    });
+
+    it('walks the name of a copy which no guard requires', () => {
+      const texts = textsOfA([{ name: 'a', content: 'A' }]);
+
+      expect(texts.filter((text) => text === 'a')).toHaveLength(1);
+      expect(texts.filter((text) => text === 'A')).toHaveLength(1);
+    });
+
+    it('walks a required name once, in the list which names it', () => {
+      const texts = textsOfA([{ name: 'b', content: 'B' }]);
+
+      expect(texts.filter((text) => text === 'b')).toHaveLength(1);
+    });
+
+    it.each(['guards', 'skills'])('walks an entry of @%s which is named __proto__', (block) => {
+      const entry = { content: 'under a special name', resources: [] };
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: block,
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: Object.fromEntries([['__proto__', entry]]),
+              loc: defaultLoc,
+            },
+          },
+        ],
+      } as unknown as Partial<Program>);
+      const texts: string[] = [];
+
+      walkText(ast, (text) => texts.push(text), { skipSkillResources: true });
+
+      expect(texts).toContain('under a special name');
+    });
+
+    it('walks an item which is a text', () => {
+      expect(textsOfA(['other'])).toContain('other');
+    });
+  });
 });

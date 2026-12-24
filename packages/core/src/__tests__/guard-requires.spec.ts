@@ -243,6 +243,19 @@ describe('resolveGuardRequires', () => {
     expect(resolved).toHaveLength(100);
   });
 
+  it('should not add a guard after its requires filled the result', () => {
+    const names = Array.from({ length: 99 }, (_, i) => `dep-${i}`);
+    const ast = guardsProgram({
+      ...Object.fromEntries([...names, 'b', 'c'].map((name) => [name, { content: name }])),
+      a: { content: 'A', requires: ['b', 'c'] },
+      root: { content: 'Root', requires: [...names, 'a'] },
+    });
+
+    const root = propertiesOf(resolveGuardRequires(ast, { maxDepth: 3 }))['root'];
+
+    expect((root as Record<string, unknown[]>)['__resolvedRequires']).toHaveLength(100);
+  });
+
   it('should clamp maxDepth=0 to 1', () => {
     const ast = guardsProgram({
       a: {
@@ -330,8 +343,7 @@ describe('resolveGuardRequires', () => {
     expect(a['__resolvedRequires']).toBeUndefined();
   });
 
-  it('should hit MAX_GUARD_COUNT at top of collectDeps', () => {
-    // Create a setup where collectDeps is called recursively after result already has 100 items
+  it('should stop at 100 guards when the required guards require one more', () => {
     // Guard 'root' requires 100 deps, each of which requires 'extra'
     const properties: Record<string, Value> = {};
     const depNames: string[] = [];
@@ -353,8 +365,7 @@ describe('resolveGuardRequires', () => {
 
     const ast = guardsProgram(properties);
 
-    // maxDepth=2 allows recursion into each dep's requires
-    // After resolving 100 deps, collectDeps for 'extra' should hit the top-of-function cap
+    // 'extra' is one of the 100, so the last dep of 'root' is left out
     const result = resolveGuardRequires(ast, { maxDepth: 2 });
     const props = propertiesOf(result);
     const root = props['root'] as Record<string, unknown>;
@@ -416,6 +427,63 @@ describe('resolveGuardRequires with entries which are wrong or incomplete', () =
     expect(result.blocks[0]!.content).toMatchObject({
       properties: { a: { __resolvedRequires: [{ name: 'b', content: 'B' }] } },
     });
+  });
+});
+
+describe('resolveGuardRequires with guards reached by ways of different length', () => {
+  const names = (result: Program, name: string): string[] => {
+    const guard = propertiesOf(result)[name] as Record<string, unknown>;
+    return (guard['__resolvedRequires'] as Array<{ name: string }>).map((dep) => dep.name);
+  };
+  const guards = (graph: Record<string, string[]>): Program =>
+    guardsProgram(
+      Object.fromEntries(
+        Object.entries(graph).map(([name, requires]) => [name, { content: name, requires }])
+      )
+    );
+  // From `a`, `c` is one step away, and three steps away through `b` and `d`
+  const graph = { b: ['d'], d: ['c'], c: ['e'], e: [] };
+
+  it.each([
+    [
+      ['b', 'c'],
+      ['c', 'd', 'b', 'e'],
+    ],
+    [
+      ['c', 'b'],
+      ['e', 'c', 'd', 'b'],
+    ],
+  ])('adds every guard inside the limit for requires %j', (requires, expected) => {
+    const result = resolveGuardRequires(guards({ a: requires, ...graph }), { maxDepth: 3 });
+
+    expect(names(result, 'a')).toEqual(expected);
+  });
+
+  it.each([[['b', 'c']], [['c', 'b']]])(
+    'finds a circle inside the limit for requires %j',
+    (requires) => {
+      const ast = guards({ a: requires, b: ['d'], d: ['c'], c: ['a'] });
+
+      expect(() => resolveGuardRequires(ast, { maxDepth: 3 })).toThrow(CircularGuardRequiresError);
+    }
+  );
+
+  it('adds each guard of a wide and deep graph once', () => {
+    // 9 layers of 10 guards, each of which requires all guards of the next layer
+    const layer = (level: number): string[] =>
+      level > 8 ? [] : Array.from({ length: 10 }, (_, index) => `g${level}-${index}`);
+    const graph = Object.fromEntries(
+      Array.from({ length: 9 }, (_, level) =>
+        layer(level).map((name) => [name, layer(level + 1)])
+      ).flat()
+    );
+    // The long way to each layer comes first
+    const root = [...layer(0), ...layer(4), ...layer(8)];
+
+    const result = resolveGuardRequires(guards({ root, ...graph }), { maxDepth: 20 });
+
+    expect(new Set(names(result, 'root')).size).toBe(90);
+    expect(names(result, 'root')).toHaveLength(90);
   });
 });
 

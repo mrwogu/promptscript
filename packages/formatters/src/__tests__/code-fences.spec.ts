@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { BlockContent, Program } from '@promptscript/core';
+import { type BlockContent, indentWidth, type Program } from '@promptscript/core';
 import {
   createFenceTracker,
   createIndentCleaner,
   createLineTracker,
-  indentWidth,
-  removeFencedColumns,
-  removeTextColumns,
+  outdentLines,
   trimOutsideCodeFences,
   trimText,
 } from '../code-fences.js';
@@ -453,19 +451,6 @@ describe('indented code behind a list with a wide marker', () => {
 
 describe('the columns removed from a code line of a fence', () => {
   it.each([
-    ['nothing', '\t\tx', 0, 0, '\t\tx'],
-    ['whole tab stops', '\t\t\tx', 4, 6, '\t\tx'],
-    ['a part of a tab', '\t\t\tx', 6, 8, '  \tx'],
-    ['spaces and a part of a tab', '  \t\tx', 3, 3, ' \tx'],
-    ['no whole tab stop before spaces', '\t\t  a', 7, 10, '   a'],
-    ['no whole tab stop before a tab', '\t\t\tb', 7, 10, '     b'],
-    ['more than the line has', '  x', 6, 8, 'x'],
-    ['more than the fence has', '\t\tx', 6, 4, '  x'],
-  ])('are %s', (_name, line, count, column, expected) => {
-    expect(removeFencedColumns(line, count, column)).toBe(expected);
-  });
-
-  it.each([
     [
       'keep the tab of code in a list with tabs and spaces',
       '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```',
@@ -524,21 +509,6 @@ describe('the columns removed from a code line of a fence', () => {
 
 describe('a tab behind a list marker', () => {
   const item = '\t   *\t```make\n\t\t\tk0\n\t\t\t```';
-
-  it.each([
-    ['becomes spaces', '  -\ta', 2, '- a'],
-    ['becomes spaces behind each marker', '  -\t1. \ta', 2, '- 1.  a'],
-    ['stays when the item moves by whole tab stops', '\t-\ta', 4, '-\ta'],
-    ['stays when the item does not move', '-\ta', 2, '-\ta'],
-    ['stays in the text of the item', '  - a\tb', 2, '- a\tb'],
-  ])('%s', (_name, line, count, expected) => {
-    expect(removeTextColumns(line, count)).toBe(expected);
-  });
-
-  it('keeps its columns before a fence', () => {
-    expect(removeFencedColumns('  -\t```', 2, 4, 'open')).toBe('- ```');
-    expect(removeFencedColumns('  -\tx', 2, 0, 'code')).toBe('-\tx');
-  });
 
   it('keeps the code of a list which moves to the margin', () => {
     expect(trimOutsideCodeFences(item)).toBe('*    ```make\n     k0\n     ```');
@@ -635,5 +605,24 @@ describe('the fences of every short text', () => {
     });
 
     expect(lost).toEqual([]);
+  });
+});
+
+describe('the common indentation of a text with tabs and spaces', () => {
+  const recipe = '```make\n\tall:\n\t\tgo\n\t```';
+
+  it.each([
+    ['text in its item', '  - a\n\n\tb', '- a\n\n  b'],
+    ['a nested item', '\t- a\n      - b\n\n\t  c', '- a\n  - b\n\n  c'],
+    ['a fence and its recipe', `  - a\n\n\t${recipe}`, '- a\n\n  ```make\n  all:\n  \tgo\n  ```'],
+    ['a fence on the line of its marker', `  -\t${recipe}`, '- ```make\n  all:\n  \tgo\n  ```'],
+    ['the tab of indented code', '  a\n\n  \tb', 'a\n\n\tb'],
+    ['only spaces', '    - a\n\n      b', '- a\n\n  b'],
+  ])('keeps %s', (_name, source, expected) => {
+    expect(outdentLines(source.split('\n'), indentWidth(source)).join('\n')).toBe(expected);
+  });
+
+  it('leaves a text at the margin as it is', () => {
+    expect(outdentLines(['-\ta', '\tb  '], 0)).toEqual(['-\ta', '\tb  ']);
   });
 });

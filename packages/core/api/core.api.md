@@ -1252,6 +1252,9 @@ export interface ExampleDefinition {
     output: string | TextContent;
 }
 
+// @internal
+export function expandMarkerTabs(line: string, count: number): string;
+
 // @public
 export interface ExtendBlock extends BaseNode {
     canonicalBody?: BlockBody;
@@ -1280,6 +1283,9 @@ export type FactoryHooksFile = 'hooks.json' | 'settings.json';
 
 // @public
 export type FactoryRulesMode = 'monolith' | 'split';
+
+// @internal
+export function fenceColumnOf(line: string): number;
 
 // @public
 export interface FieldEntry extends CanonicalNode {
@@ -1518,6 +1524,9 @@ export type GovernanceRoleName = string & {
 
 // @public
 export type GovernanceRoleOwners = GovernanceOwner[];
+
+// @internal
+export function guardEntries(properties: Record<string, Value>): Map<string, Record<string, Value>>;
 
 // @internal
 export interface GuardRequiresOptions {
@@ -2838,6 +2847,12 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy;
 // @internal
 export function incrementVersion(version: string, type: 'major' | 'minor' | 'patch'): string;
 
+// @internal
+export function indentOf(line: string): number;
+
+// @internal
+export function indentWidth(line: string): number;
+
 // @public
 export const INHERIT_MODEL = "inherit";
 
@@ -2984,6 +2999,9 @@ export function isReservedWord(word: string): word is ReservedWord;
 export function isResolverSkillKey(name: string): boolean;
 
 // @internal
+export function isRunOf(marker: string, text: string): boolean;
+
+// @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public
@@ -3038,6 +3056,15 @@ export interface LegacyProjectionOptions {
 
 // @internal
 export function levenshteinDistance(a: string, b: string): number;
+
+// @internal
+export type LineReader = (line: string, index: number) => {
+    kind: 'open' | 'close' | 'code' | 'text';
+    inList: boolean;
+};
+
+// @internal
+export const LIST_MARKERS: RegExp;
 
 // @public
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
@@ -4305,6 +4332,21 @@ export interface ReleasesConfig {
 }
 
 // @internal
+export function removeCodeColumns(line: string, count: number): string;
+
+// @internal
+export function removeColumns(line: string, count: number): string;
+
+// @internal
+export function removeFencedColumns(line: string, count: number, column: number, isCode?: boolean): string;
+
+// @internal
+export function removeMargin(lines: readonly string[], margin: number, read: LineReader): string[];
+
+// @internal
+export function removeTextColumns(line: string, count: number): string;
+
+// @internal
 export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
 
 // @public
@@ -5224,6 +5266,9 @@ export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly
 
 // @internal
 export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function widthOf(text: string, start?: number): number;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
