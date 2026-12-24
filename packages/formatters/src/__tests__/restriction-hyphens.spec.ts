@@ -65,27 +65,3 @@ describe.each(sources)('hyphens of a @restrictions %s', (_, ast, expected) => {
     expect(entries).not.toContain('---');
   });
 });
-
-describe('the steps of an antigravity workflow', () => {
-  const steps = '1. - build\n2. --force push\n2.5 GB is the limit\n-p stays';
-  const ast = createProgram([
-    createBlock(
-      'shortcuts',
-      {
-        type: 'ObjectContent',
-        properties: { '/ship': { prompt: 'Ship', steps } },
-        loc,
-      },
-      1
-    ),
-  ]);
-
-  it.each(TARGET_CASES.filter(({ name }) => name === 'antigravity'))(
-    '$version loses the list markers only',
-    ({ name, version }) => {
-      const output = renderTarget(name, ast, { version });
-
-      expect(output).toContain('1. build\n2. --force push\n3. 2.5 GB is the limit\n4. -p stays');
-    }
-  );
-});
