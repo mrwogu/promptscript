@@ -209,7 +209,7 @@ function shownRefusedUrl(url: string): string {
   const query = url.search(/[?#]/);
   if (query >= 0 && query < at) return '(not shown, it may hold credentials)';
   const scheme = at < 0 ? '' : (/^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '');
-  return scheme + url.slice(at + 1, query < 0 ? undefined : query);
+  return scheme + url.slice(at + 1, query < 0 ? url.length : query);
 }
 
 /**
