@@ -255,6 +255,25 @@ describe('the element of a list `items` which takes the next write', () => {
     expect(mergeIntoItems('items', list, text('N') as BlockContent, mark)).toBeUndefined();
   });
 
+  it('puts the dash entries of a statement in front of the element it writes into', () => {
+    const list: Value = ['e', { q: 'Q' }];
+    const ext: ObjectContent = {
+      type: 'ObjectContent',
+      properties: { j: 'J' },
+      listItems: ['e', 'f'],
+      loc,
+    };
+    const contents: BlockContent[] = [];
+
+    const result = mergeIntoItems('items', list, ext, (_, content) => {
+      contents.push(content);
+      return 'written';
+    });
+
+    expect(result).toEqual(['e', 'f', 'written']);
+    expect(contents).toEqual([{ type: 'ObjectContent', properties: { j: 'J' }, loc }]);
+  });
+
   it('takes a path below the list into its map', () => {
     const list: Value = ['e', { q: 'Q' }];
     const mark = (): Value => 'written';

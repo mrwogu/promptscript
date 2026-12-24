@@ -62,6 +62,7 @@ import {
   composeBlockBodies,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  contentBesideEntries,
   listContentAtPath,
   listContentOverList,
   resolveUseImport,
@@ -1379,6 +1380,8 @@ export class BrowserResolver {
     // Never overwrite resolver-generated metadata
     if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
+    // A skill's own `items` keeps the rules of the skill
+    const joinsItems = !(skillContext && path[1] === 'items');
     const list =
       skillContext && path.length > 1
         ? listContentAtPath(
@@ -1386,11 +1389,14 @@ export class BrowserResolver {
             block.content,
             path,
             ext.content.loc,
-            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
+            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!),
+            joinsItems
           )
         : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
-    const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
+    const newContent = isSkill
+      ? withoutResolverKeys(ext.content)
+      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path, joinsItems);
     // A list for a property of a skill has the rules of the property
     const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
@@ -1405,8 +1411,7 @@ export class BrowserResolver {
       extContent,
       replacementKeys,
       skillContext,
-      // A skill's own `items` keeps the rules of the skill
-      !(skillContext && path[1] === 'items')
+      joinsItems
     );
     const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
@@ -1418,7 +1423,8 @@ export class BrowserResolver {
         block.content,
         list ?? ext.content,
         content,
-        path
+        path,
+        joinsItems
       ),
     };
   }
@@ -1482,8 +1488,8 @@ export class BrowserResolver {
     }
 
     const rest = path.slice(1);
-    const write = (target: Value | undefined): Value =>
-      this.mergeExtendValue(target, extContent, replacementKeys, skillContext);
+    const write = (target: Value | undefined, content = extContent): Value =>
+      this.mergeExtendValue(target, content, replacementKeys, skillContext);
     const next = (value: Value): Value =>
       this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
     const below = (key: string, value: Value): Value =>
@@ -1560,14 +1566,14 @@ export class BrowserResolver {
     }
     const merge = (target: Value | undefined, content: BlockContent): Value =>
       this.mergeExtendValue(target, content, replacementKeys);
-    const write = (target: Value | undefined): Value => {
-      if (skillContext && extContent.type === 'ObjectContent') {
-        return this.mergeIntoSkillValue(target, extContent);
+    const write = (target: Value | undefined, content = extContent): Value => {
+      if (skillContext && content.type === 'ObjectContent') {
+        return this.mergeIntoSkillValue(target, content);
       }
-      if (skillContext && extContent.type === 'MixedContent') {
-        return mergeMixedIntoSkillValue(target, extContent, (content) => merge(target, content));
+      if (skillContext && content.type === 'MixedContent') {
+        return mergeMixedIntoSkillValue(target, content, (fields) => merge(target, fields));
       }
-      return merge(target, extContent);
+      return merge(target, content);
     };
     const name = joinsItems ? currentKey : '';
     return step.write(mergeIntoItems(name, existing, extContent, write) ?? write(existing));

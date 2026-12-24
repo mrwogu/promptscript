@@ -10,7 +10,7 @@ import type {
   ObjectValueNode,
   ArrayValueNode,
 } from '../types/ast.js';
-import type { SourceLocation, Value } from '../types/index.js';
+import type { ObjectContent, SourceLocation, Value } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import {
@@ -32,6 +32,7 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   listContentAtPath,
+  contentBesideEntries,
   listContentOverList,
   reconcileBlockBody,
   reconcileValueNode,
@@ -2973,5 +2974,93 @@ describe('the places in a joined `items` list', () => {
     const merged = (body.entries[0] as { value: ValueNode }).value;
     const node = merged.type === 'ObjectValueNode' ? merged.fields[0]!.value : merged;
     expect(lines(node)).toEqual([2, { q: 3, j: line }]);
+  });
+
+  it.each([
+    ['fields', false],
+    ['an `items` field', true],
+  ])('keeps the places of dash entries written next to %s below the list', (_, hasItems) => {
+    const path = ['a', 'items'];
+    const base = createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 'a',
+          value: createValueNode({ items: ['e', { q: 'Q' }] }, at(2)),
+          loc: at(2),
+        },
+      ],
+      at(1)
+    );
+    const name = hasItems ? 'items' : 'j';
+    const fieldValue: Value = hasItems ? ['g'] : 'J';
+    const written = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('f', at(8)), loc: at(8) },
+        { type: 'FieldEntry', name, value: createValueNode(fieldValue, at(9)), loc: at(9) },
+      ],
+      at(7)
+    );
+    const content = blockBodyToContent(written);
+
+    const beside = contentBesideEntries(written, content, blockBodyToContent(base), path);
+    const body = reconcileBlockBodyAtPath(
+      base,
+      written,
+      blockBodyToContent(base),
+      content,
+      {
+        type: 'ObjectContent',
+        properties: { a: { items: ['e', 'f', { q: 'Q', [name]: fieldValue }] } },
+        loc: at(1),
+      },
+      path
+    );
+
+    expect(beside).toMatchObject({ listItems: ['f'] });
+    expect((beside as ObjectContent).properties).toEqual(hasItems ? { items: ['g'] } : { j: 'J' });
+    const merged = (body.entries[0] as { value: ValueNode }).value as ObjectValueNode;
+    expect(lines(merged.fields[0]!.value)).toEqual([2, 8, { q: 2, [name]: 9 }]);
+  });
+
+  it('keeps the content of a statement which needs no entries apart', () => {
+    const base: BlockContent = {
+      type: 'ObjectContent',
+      properties: { a: { items: ['e'] } },
+      loc: at(1),
+    };
+    const content: BlockContent = { type: 'ObjectContent', properties: { j: 'J' }, loc: at(2) };
+    const body = blockContentToBody(content);
+    const list: BlockContent = { type: 'ArrayContent', elements: ['f'], loc: at(2) };
+
+    expect(contentBesideEntries(body, content, base, ['a', 'items'])).toBe(content);
+    expect(contentBesideEntries(undefined, content, base, ['a', 'items'])).toBe(content);
+    expect(contentBesideEntries(body, list, base, ['a', 'items'])).toBe(list);
+  });
+
+  it('reads the list below a list `items` in the element which a write goes into', () => {
+    const base: BlockContent = {
+      type: 'ObjectContent',
+      properties: { a: { items: ['e', { b: ['X'] }] } },
+      loc: at(1),
+    };
+    const empty = createBlockBody([], at(2));
+    const path = ['a', 'items', 'b'];
+
+    expect(listContentAtPath(empty, base, path, at(2))).toMatchObject({ type: 'ArrayContent' });
+    expect(listContentAtPath(empty, base, path, at(2), false, false)).toBeUndefined();
+  });
+
+  it('keeps the place of a field `properties` which a text gets', () => {
+    const items = list(['e', 2], [text('T', 3), 3]);
+    const merged = ['e', mixed('T', { properties: 'P' }, 9)];
+
+    const result = written(items, 'properties', merged, ['a', 'items']);
+
+    const part = (result as ArrayValueNode).elements[1]!.value as ObjectValueNode;
+    const properties = part.fields.find((item) => item.name === 'properties')!;
+    expect((properties.value as ObjectValueNode).fields.map((item) => item.name)).toEqual([
+      'properties',
+    ]);
   });
 });

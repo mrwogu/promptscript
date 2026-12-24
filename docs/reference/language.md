@@ -1943,7 +1943,9 @@ take its place.
 An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
 it is the only map there. In a list without a map, a `"""` text at the end takes the next map or text.
 This also holds for a list which you wrote yourself, such as `items: ["a", { b: "1" }]`. Dash entries
-and a list without maps go in front of that map or text. Any other list is replaced by a map as usual,
+and a list without maps go in front of that map or text. A list which holds a text of its own goes
+after a text, so that the texts keep their order. Dash entries written next to fields or a `"""` text
+are entries of the list too, and the fields or the text go into that map or text. Any other list is replaced by a map as usual,
 and `items!` replaces the whole value.
 
 This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and

@@ -1333,6 +1333,11 @@ function entryElements(body: BlockBody): ArrayElementNode[] {
  */
 function separateEntries(body: BlockBody, content: BlockContent): ObjectFieldNode | undefined {
   if (content.type !== 'ObjectContent' || !content.listItems) return undefined;
+  return entriesField(body);
+}
+
+/** The dash entries of a statement as a field, each with its place. */
+function entriesField(body: BlockBody): ObjectFieldNode {
   const elements = entryElements(body);
   const loc = elements[0]?.loc ?? body.loc;
   return {
@@ -1488,7 +1493,10 @@ function mergePartNode(
   if ((isText || isMap) && isNodeOfType(merged, 'MixedContent')) {
     const content = merged.text as unknown as Value;
     const text = isText ? reconcileValueNode(base, content) : createValueNode(content, written.loc);
-    const fields = fieldValue(written, 'properties') ?? written;
+    // Only a text with fields has them apart, a map can have a field with the name `properties`
+    const isApart = written.type === 'ObjectValueNode' && isMixedContentNode(written);
+    const apart = isApart ? fieldValue(written, 'properties') : undefined;
+    const fields = apart ?? written;
     const properties = isText
       ? reconcileValueNode(fields, merged.properties)
       : mergeValueNodeLocations(base, fields, merged.properties, precedence, fields);
@@ -1513,11 +1521,23 @@ function isSameValue(node: ValueNode, value: Value): boolean {
 function withBaseMap(
   incoming: ValueNode,
   original: ValueNode | undefined,
-  value: Value
+  value: Value,
+  listItems?: ObjectFieldNode
 ): ValueNode {
   // A path which ends at the list writes it with no field around it
   if (original?.type === 'ArrayValueNode' && itemsPartIndex(value) >= 0) {
-    return joinedListNode(original, incoming, value as Value[], 'incoming');
+    const written =
+      listItems?.value.type === 'ArrayValueNode'
+        ? {
+            type: 'ArrayValueNode' as const,
+            elements: [
+              ...listItems.value.elements,
+              { type: 'ArrayElementNode' as const, value: incoming, loc: incoming.loc },
+            ],
+            loc: incoming.loc,
+          }
+        : incoming;
+    return joinedListNode(original, written, value as Value[], 'incoming');
   }
   const map = fieldValue(original, 'items');
   const list = fieldValue(incoming, 'items');
@@ -1576,7 +1596,12 @@ function mergeValueNodeAtPath(
   const steps = treeSteps(path, value);
   const current = steps[0];
   if (!current) {
-    return mergeNamedNode(base, withBaseMap(incoming, original, value), value, listItems);
+    return mergeNamedNode(
+      base,
+      withBaseMap(incoming, original, value, listItems),
+      value,
+      listItems
+    );
   }
   if (isBelowList(original, value)) {
     const list = base as ArrayValueNode;
@@ -1640,12 +1665,22 @@ function mergeValueNodeAtPath(
   };
 }
 
-/** The value at the path, through the fields of an author only. */
-function authoredValueAtPath(base: BlockContent, path: readonly string[]): unknown {
+/**
+ * The value at the path, through the fields of an author only.
+ *
+ * @param joinsItems - A path below a list `items` goes into one element, as in `stepIntoItems`
+ */
+function authoredValueAtPath(
+  base: BlockContent,
+  path: readonly string[],
+  joinsItems = true
+): unknown {
   let target: unknown =
     base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
-  for (const key of path) {
-    const fields = authoredFields(target);
+  for (const [index, key] of path.entries()) {
+    const isBelowItems = joinsItems && path[index - 1] === 'items' && Array.isArray(target);
+    const holder = isBelowItems ? (target as unknown[])[itemsPartIndex(target)] : target;
+    const fields = authoredFields(holder);
     target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
   }
   return target;
@@ -1657,6 +1692,7 @@ function authoredValueAtPath(base: BlockContent, path: readonly string[]): unkno
  * empty body is an empty list when the target is a list.
  *
  * @param isListProperty - The path names a list, whatever the target holds now
+ * @param joinsItems - False below the `items` of a skill itself
  * @internal Shared by the resolvers.
  */
 export function listContentAtPath(
@@ -1664,18 +1700,47 @@ export function listContentAtPath(
   base: BlockContent,
   path: readonly string[],
   loc: SourceLocation,
-  isListProperty = false
+  isListProperty = false,
+  joinsItems = true
 ): ArrayContent | undefined {
   if (!body) return undefined;
   const entries = body.entries.filter((entry) => entry.type !== 'PresentationEntry');
   const items = entries.filter((entry): entry is ListEntry => entry.type === 'ListEntry');
   if (items.length !== entries.length) return undefined;
 
-  const target = authoredValueAtPath(base, path);
+  const target = authoredValueAtPath(base, path, joinsItems);
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;
   if (!isList) return undefined;
   return { type: 'ArrayContent', elements: items.map((item) => valueNodeToValue(item.value)), loc };
+}
+
+/**
+ * The content of an `@extend` with a path to a list `items` which ends with a map or a text. The
+ * parser reads dash entries next to fields as the field `items`, so they are set apart here: they
+ * are entries of the list, and the fields are for its element.
+ *
+ * @param joinsItems - False below the `items` of a skill itself
+ * @internal Shared by the resolvers.
+ */
+export function contentBesideEntries(
+  body: BlockBody | undefined,
+  content: BlockContent,
+  base: BlockContent,
+  path: readonly string[],
+  joinsItems = true
+): BlockContent {
+  if (!joinsItems) return content;
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
+  const entries = body?.entries ?? [];
+  const isFolded =
+    !content.listItems &&
+    entries.some((entry) => entry.type === 'ListEntry') &&
+    !entries.some((entry) => entry.type === 'FieldEntry' && entry.name === 'items');
+  if (!isFolded || path.at(-1) !== 'items') return content;
+  if (itemsPartIndex(authoredValueAtPath(base, path)) < 0) return content;
+  const { items, ...properties } = content.properties;
+  return { ...content, properties, listItems: items as Value[] };
 }
 
 /**
@@ -1739,7 +1804,8 @@ export function reconcileBlockBodyAtPath(
   baseContent: BlockContent,
   incomingContent: BlockContent,
   mergedContent: BlockContent,
-  path: readonly string[]
+  path: readonly string[],
+  joinsItems = true
 ): BlockBody {
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
   const base = withRootEntries(
@@ -1770,8 +1836,24 @@ export function reconcileBlockBodyAtPath(
   const written = blockBodyToValueNode(incoming, incomingContent);
   // In a text with fields the entries stay apart from `items`, so nothing is joined
   const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
-  const incomingNode = hasText ? written : joinListEntries(written, incoming, incomingContent);
-  const listItems = hasText ? separateEntries(incoming, incomingContent) : undefined;
+  // Below a list `items` the entries are entries of the list, and the fields are for its element
+  const beside = contentBesideEntries(incoming, incomingContent, baseContent, path);
+  const isBesideList =
+    joinsItems &&
+    'listItems' in beside &&
+    beside.listItems !== undefined &&
+    path.at(-1) === 'items' &&
+    itemsPartIndex(authoredValueAtPath(baseContent, path)) >= 0;
+  let incomingNode = hasText ? written : joinListEntries(written, incoming, incomingContent);
+  let listItems = hasText ? separateEntries(incoming, incomingContent) : undefined;
+  if (isBesideList) {
+    // The parser can give the entries as the field `items`, which the statement does not have
+    const isFolded = beside !== incomingContent && written.type === 'ObjectValueNode';
+    incomingNode = isFolded
+      ? { ...written, fields: written.fields.filter((field) => field.name !== 'items') }
+      : written;
+    listItems = entriesField(incoming);
+  }
   let lastRootIndex = -1;
   for (const [index, entry] of reconciled.entries.entries()) {
     if (entry.type === 'FieldEntry' && entry.name === rootName) {
