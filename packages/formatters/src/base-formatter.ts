@@ -1500,39 +1500,13 @@ export abstract class BaseFormatter implements Formatter {
     return lines;
   }
 
-  /**
-   * Add the examples of a skill to the body of its skill file. An Examples
-   * section which the body already has takes the examples it does not name,
-   * so neither the heading nor an example is repeated.
-   */
+  /** Add the examples of a skill to the end of the body of its skill file. */
   protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
     if (!examples?.length) return body;
 
-    const lines = body ? body.trimEnd().split('\n') : [];
-    const track = createFenceTracker(lines);
-    const headings = lines.map((line, index) => {
-      const match =
-        track(line, index) === 'text' ? /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/.exec(line) : null;
-      return match ? { index, level: match[1]!.length, title: match[2]! } : undefined;
-    });
-    const section = headings.find(
-      (heading) => heading?.level === 2 && heading.title.toLowerCase() === 'examples'
-    );
-    const next = section
-      ? headings.find((heading) => heading && heading.index > section.index && heading.level <= 2)
-      : undefined;
-    const end = next?.index ?? lines.length;
-    const written = new Set(
-      headings.slice(section?.index ?? end, end).map((heading) => heading?.title)
-    );
-    const added = examples.filter((example) => !written.has(`Example: ${example.name}`));
-    if (added.length === 0) return body;
-
-    const head = lines.slice(0, end).join('\n').trimEnd();
-    const parts = head ? [head] : [];
-    if (!section) parts.push('## Examples');
-    parts.push(...added.map((example) => this.renderExampleEntry(example).join('\n')));
-    if (next) parts.push(lines.slice(end).join('\n'));
+    const parts = body ? [body.trimEnd()] : [];
+    parts.push('## Examples');
+    parts.push(...examples.map((example) => this.renderExampleEntry(example).join('\n')));
     return parts.join('\n\n');
   }
 
@@ -1844,7 +1818,10 @@ export abstract class BaseFormatter implements Formatter {
    * itself contains triple backticks (prevents code fence injection).
    */
   protected renderCodeFence(content: string, lang = ''): string {
-    const longest = Math.max(2, ...(content.match(/`{3,}/g) ?? []).map((run) => run.length));
+    const longest = (content.match(/`{3,}/g) ?? []).reduce(
+      (length, run) => Math.max(length, run.length),
+      2
+    );
     const fence = '`'.repeat(longest + 1);
     return `${fence}${lang}\n${content}\n${fence}`;
   }

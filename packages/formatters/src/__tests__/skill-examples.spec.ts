@@ -29,30 +29,22 @@ function render(content: string, examples: Record<string, Value>): string {
 }
 
 describe('examples in a skill file', () => {
-  it('ignores an Examples heading inside a code block', () => {
-    const body = render('```\n## Examples\n```', { one: { input: 'a', output: 'b' } });
-
-    expect(body).toContain('```\n## Examples\n```\n\n## Examples\n\n### Example: one');
-  });
-
-  it('adds to a section of the author which ends the content', () => {
-    const body = render('## Examples\n\nOwn text.\n', { one: { input: 'a', output: 'b' } });
-
-    expect(body).toContain('## Examples\n\nOwn text.\n\n### Example: one');
-    expect(body.split('## Examples')).toHaveLength(2);
-  });
-
-  it('keeps the content when the author names every example', () => {
-    const content = '## Examples\n\n### Example: one\n\nOwn text.';
-
+  it.each([
+    ['an Examples heading in a code block', '```\n## Examples\n```'],
+    ['a section of the author', '## Examples\n\nOwn text.\n\n## Rules\n\nStay short.'],
+    ['an example of the same name by the author', '## Examples\n\n### Example: one\n\nOwn.'],
+  ])('appends the declared examples after %s', (_case, content) => {
     const body = render(content, { one: { input: 'a', output: 'b' } });
 
-    expect(body).toBe(`${content}\n`);
+    expect(body.startsWith(`${content}\n\n## Examples\n\n### Example: one\n`)).toBe(true);
   });
 
-  it('wraps a value in a fence longer than the ones it has', () => {
-    const body = render('Text.', { one: { input: '````\nx\n````', output: 'b' } });
+  it.each([
+    ['a longer run', '````\nx\n````', '`````'],
+    ['very many runs', '``` '.repeat(150_000).trim(), '````'],
+  ])('wraps a value with %s in a longer fence', (_case, input, fence) => {
+    const body = render('Text.', { one: { input, output: 'b' } });
 
-    expect(body).toContain('`````\n````\nx\n````\n`````');
+    expect(body).toContain(`${fence}\n${input}\n${fence}`);
   });
 });

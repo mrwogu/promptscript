@@ -95,10 +95,6 @@ async function compileSkills(): Promise<SkillOutput[]> {
   return results;
 }
 
-function count(text: string, part: string): number {
-  return text.split(part).length - 1;
-}
-
 describe('examples of a skill on every target with skill files', () => {
   let outputs: SkillOutput[] = [];
 
@@ -173,17 +169,17 @@ describe('examples of a skill on every target with skill files', () => {
     expect(failing('extended', (content) => content.includes('extended output'))).toEqual([]);
   });
 
-  it('completes the examples section of the author and repeats nothing', () => {
+  it('appends every declared example after a section of the author', () => {
     expect(
-      failing(
-        'authored',
-        (content) =>
-          count(content, '## Examples') === 1 &&
-          count(content, '### Example: kept') === 1 &&
-          !content.includes('from prs') &&
-          content.indexOf('added output') > content.indexOf('By the author.') &&
-          content.indexOf('added output') < content.indexOf('## Rules')
-      )
+      failing('authored', (content) => {
+        const appended = content.slice(content.indexOf('Stay short.'));
+        return (
+          content.includes('By the author.') &&
+          appended.includes('## Examples\n\n### Example: kept') &&
+          appended.includes('from prs') &&
+          appended.includes('added output')
+        );
+      })
     ).toEqual([]);
   });
 });
