@@ -62,7 +62,8 @@ Keep these limits in mind:
   or replaced is gone.
 - `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
   text, and `validate` reports PS049.
-- Skill params such as `{{who}}` are not filled in appended text, and `validate` reports PS045.
+- Skill params such as `{{who}}` are not filled in appended text. From syntax `1.6.0`, `validate`
+  reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
 - `prs compile` stops with an error, also with `--force`, when it would write an appended text into
   the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
   move that `SKILL.md` to `.promptscript/skills`.
@@ -111,7 +112,7 @@ When `@extend` targets a skill, each property follows a specific merge strategy:
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
-For a skill with a `SKILL.md`, that is its body. See [Skills Found on Disk](#skills-found-on-disk).
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](#skills-found-on-disk).
 
 ### Replace Example
 

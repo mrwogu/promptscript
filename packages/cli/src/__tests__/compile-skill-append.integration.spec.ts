@@ -29,13 +29,13 @@ describe('a skill with an appended text', () => {
   it('does not grow when only its generated copy is left', async () => {
     await createProject('codex');
     await write(LOCAL, SOURCE);
-    await compile();
+    const codes = [await compile()];
     await rm('.promptscript/skills', { recursive: true });
 
-    await compile();
-    await compile();
-    await compile();
+    codes.push(await compile(), await compile(), await compile());
 
+    // The copy holds the text already, so writing it again is refused.
+    expect(codes).toEqual([undefined, 1, 1, 1]);
     expect(occurrences(await read(UNIVERSAL))).toBe(1);
   });
 
@@ -75,18 +75,20 @@ describe('a skill with an appended text', () => {
     await createProject('claude');
     await write(UNIVERSAL, SOURCE);
 
-    await compile();
-    await compile();
+    const codes = [await compile(), await compile()];
 
+    expect(codes).toEqual([undefined, undefined]);
     expect(occurrences(await read('.claude/skills/alpha/SKILL.md'))).toBe(1);
     expect(await read(UNIVERSAL)).toBe(SOURCE);
   });
 
-  it('warns once about another description in an inherited project', async () => {
+  it.each([
+    ['once for one SKILL.md', ['base/']],
+    ['for each of two SKILL.md files', ['base/', '']],
+  ])('warns about another description of an inherited project %s', async (_name, projects) => {
     await createProject('claude');
     const file = (description: string): string => SOURCE.replace('Alpha skill', description);
-    await write(LOCAL, file('Local'));
-    await write(`base/${LOCAL}`, file('Base'));
+    for (const project of projects) await write(project + LOCAL, file(`Alpha of ${project}`));
     await write(
       'base/.promptscript/project.prs',
       '@meta { id: "b" syntax: "1.0.0" }\n@skills { alpha: { description: "Prs" } }\n'
@@ -104,6 +106,9 @@ describe('a skill with an appended text', () => {
     await compile();
 
     const printed = [...warn.mock.calls, ...log.mock.calls].join('\n');
-    expect(printed.split('differs from').length - 1).toBe(1);
+    const warned = [...printed.matchAll(/differs from (\S+SKILL\.md)/g)].map((match) => match[1]);
+    expect(warned).toEqual(
+      projects.map((project) => expect.stringContaining(project + LOCAL) as string)
+    );
   });
 });

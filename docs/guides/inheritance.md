@@ -425,7 +425,7 @@ strategies rather than the generic block merge rules:
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
-For a skill with a `SKILL.md`, that is its body. See [Skills Found on Disk](skill-overlays.md#skills-found-on-disk).
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](skill-overlays.md#skills-found-on-disk).
 
 Example — overlay content and add a reference file without replacing the base skill's references:
 

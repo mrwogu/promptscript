@@ -2232,10 +2232,7 @@ function warnReplacedKeys(
 ): void {
   // The entry file resolves imported skills again; warn once per change.
   // Frontmatter of another SKILL.md says nothing about this one.
-  // A skill with an appended text keeps the file of its body, so it was read before too.
-  const readBefore =
-    appendedContent(skill) !== undefined ||
-    [null, source.skillMdPath].includes(nativeSkillFile(skill));
+  const readBefore = [null, source.skillMdPath].includes(nativeSkillFile(skill));
   const previous = readBefore ? frontmatterValues(skill['__rawFrontmatter']) : {};
   const current = frontmatterValues(updated);
   for (const key of keys) {

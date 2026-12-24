@@ -126,8 +126,8 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
   if (property !== undefined && property !== 'content') return blocks;
 
   return blocks.map((block) => {
-    if (block.name !== 'skills') return block;
-    const skills = block.content as ObjectContent;
+    if (block.name !== 'skills' || !('properties' in block.content)) return block;
+    const skills = block.content;
     const names = name === undefined ? Object.keys(skills.properties) : [name];
     const written = names.filter((skill) => {
       const value = skills.properties[skill];
