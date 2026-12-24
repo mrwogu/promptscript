@@ -1,15 +1,10 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
+import { createTempProject, removeTempProjects } from './temp-project.js';
 
-const directories: string[] = [];
-
-afterAll(() => {
-  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
-});
+afterAll(removeTempProjects);
 
 const NODE = /(?:Text|Mixed|Object|Array)Content|\bloc\b["']?:|\boffset["']?:|\[object Object\]/;
 const VERSIONS = ['simple', 'multifile', 'full'];
@@ -17,15 +12,12 @@ const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 
 /** Compile a project which extends a base, and check that no node reaches a file. */
 async function compile(base: string, project: string, target: string): Promise<string> {
-  const directory = mkdtempSync(join(tmpdir(), 'node-leak-'));
-  directories.push(directory);
   const identity = base.includes('@identity') ? '' : '@identity { """Dev.""" }\n';
   const meta = `@meta { id: "p" syntax: "1.6.0" }\n\n${identity}`;
-  writeFileSync(join(directory, 'base.prs'), `${meta}${base}\n`);
-  writeFileSync(
-    join(directory, 'project.prs'),
-    `@meta { id: "t" syntax: "1.6.0" }\n@inherit ./base\n${project}\n`
-  );
+  const directory = createTempProject({
+    'base.prs': `${meta}${base}\n`,
+    'project.prs': `@meta { id: "t" syntax: "1.6.0" }\n@inherit ./base\n${project}\n`,
+  });
   const outputs: string[] = [];
   for (const version of VERSIONS) {
     const compiler = new Compiler({
