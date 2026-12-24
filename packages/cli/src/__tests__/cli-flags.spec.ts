@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * The CLI module registers every command and shared flag at import time.
@@ -8,6 +11,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * compile and build commands with the shared parser.
  */
 describe('cli module wiring', () => {
+  let home: string;
+
+  // A command which runs writes its usage data under the home folder
+  beforeAll(async () => {
+    home = await mkdtemp(join(tmpdir(), 'prs-flags-home-'));
+    vi.stubEnv('HOME', home);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

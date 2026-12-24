@@ -1,10 +1,27 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import type * as os from 'node:os';
+
+const { home } = vi.hoisted(() => ({ home: { path: '' } }));
+
+vi.mock('node:os', async (importOriginal) => ({
+  ...(await importOriginal<typeof os>()),
+  homedir: (): string => home.path,
+}));
 
 describe('version-check', () => {
   const originalPlatform = process.platform;
   const originalEnv = { ...process.env };
+
+  beforeAll(async () => {
+    home.path = await mkdtemp(join(tmpdir(), 'prs-version-home-'));
+  });
+
+  afterAll(async () => {
+    await rm(home.path, { recursive: true, force: true });
+  });
 
   beforeEach(() => {
     vi.resetModules();
