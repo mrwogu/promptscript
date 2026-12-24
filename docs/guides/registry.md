@@ -308,6 +308,12 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 @use @company/quality  # a registry alias from the config of your project
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEcWDKwAmGasLgB6ODEYBXahCwBPKrV4RWvXDF7UYaZnCXNqygDqsAAiRiDewDcMS9zIGfMUq3-ZewyELm4AjBQArBQADD4AvpaWVnIyvBSSAEYYybzZObm8fBi8kLAaWjr8pLpgzFDCMNS8zGDaOLr6hsZYphasfInJFKlwOGIwwpJQzADmU5pT+byFxbowUDIA7q36pS1tBkYmZtl8ABSTjBhQvAC0vMIQcBhpsMJFprzkGMpT1MxyIgBKBJJXRWFhkITKSQARzklyUymOiz0MFmAiO8MyRV+JF2vBYrEg8yavGUfwaNGYACtZFgQDE6OhsHhECAMjI1PQmGwOFxWXwAMpyNDkCBjfjMPFEUjkNr-OC8LYwCi8AByzCwHzEmpJ5WEzHktn8WAgbDoixEvFYGuR+kuWsYAGsMFNlQlbPZgJZshBnK42ZkYG5vb5-IF-aEAGxRYNaXgkCCETQuLDUORB1hxawCISicQKr1xlh1FzINwABSgGEYMBwNTqDRzIjEwjcAF0QxwBHNSxWqzW67V6vxBM3xO3LFmrPp0RBGCa2AWQ7c+9Xa-XhzPU3OF6xYzF6YyQJhcPgwcwIawobD4SpOSAGATeXT+bwhSKoGLXnBJeVpWQSjTVgFSVFV1U1TBqB1Zo9QNOQjUEXdzVzK0bUKO0rkwJ0XTdawPUKQsfT9Nxz0va84U-bwQBDOA-EEcMQgoaNomouMEyTVgUzTDMpybPMJAcENixgXsQErNdBwbEdcxbCc4y7E1WCmUTxIHDdG1Hfi5KnLdFHnU1gMEuMVzE-t1yHBpdJ3Az93pNsGE4VNlHwf9ZXvBgADd6mMNh8GCekgA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 - A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
 - Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
 - A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
