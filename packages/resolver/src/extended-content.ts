@@ -60,7 +60,7 @@ function markAppendedContent(
   return {
     ...skill,
     [EXTENDED_CONTENT]: `${digest(skill['content'])}+`,
-    [APPENDED_CONTENT]: appended as unknown as Value,
+    [APPENDED_CONTENT]: appended,
   };
 }
 
