@@ -267,6 +267,42 @@ describe('applyExtends', () => {
       expect(content.inlineUses?.map((use) => use.path.raw)).toEqual(['./base', './extension']);
     });
 
+    it.each(['code', 'added'])(
+      'keeps the dash entries beside a field called items at standards.%s',
+      (path) => {
+        const ast = parseOrThrow(
+          `@standards {
+  code: { style: "clean" }
+}
+@extend standards.${path} {
+  items: ["field"]
+  - "entry"
+}`
+        );
+
+        const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
+
+        expect(content.properties[path]).toMatchObject({ items: ['entry', 'field'] });
+      }
+    );
+
+    // The parser stores dash entries without such a field as `items`, a built AST may not
+    it('takes the dash entries of a built node as its items', () => {
+      const ast = createProgram({
+        blocks: [createBlock('standards', createObjectContent({}))],
+        extends: [
+          createExtendBlock('standards.added', {
+            ...createObjectContent({ style: 'clean' }),
+            listItems: ['entry'],
+          }),
+        ],
+      });
+
+      const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
+
+      expect(content.properties['added']).toEqual({ style: 'clean', items: ['entry'] });
+    });
+
     it('should extend ObjectContent block', () => {
       const ast = createProgram({
         blocks: [createBlock('standards', createObjectContent({ style: 'clean' }))],
