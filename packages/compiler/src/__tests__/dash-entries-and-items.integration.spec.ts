@@ -2,14 +2,14 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
-import { createTempProject, removeTempProjects } from './temp-project.js';
+import { sharedTempProject, removeTempProjects } from './temp-project.js';
 
 afterAll(removeTempProjects);
 
 /** Compile one project through the parser, for one target. */
 async function compileFiles(body: string, target: string): Promise<Map<string, string>> {
   const source = `@meta { id: "p" syntax: "1.6.0" }\n@identity { """Dev.""" }\n${body}\n`;
-  const directory = createTempProject({ 'project.prs': source });
+  const directory = sharedTempProject({ 'project.prs': source });
   const compiler = new Compiler({
     resolver: { registryPath: directory, projectRoot: directory, cache: false },
     formatters: [{ name: target, config: { version: 'full' } }],

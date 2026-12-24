@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
-import { createTempProject, removeTempProjects } from './temp-project.js';
+import { createTempProject, removeTempProjects, sharedTempProject } from './temp-project.js';
 
 afterAll(removeTempProjects);
 
@@ -11,10 +11,15 @@ const VERSIONS = ['simple', 'multifile', 'full'];
 const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 
 /** Compile a project which extends a base, and check that no node reaches a file. */
-async function compile(base: string, project: string, target: string): Promise<string> {
+async function compile(
+  base: string,
+  project: string,
+  target: string,
+  createProject = sharedTempProject
+): Promise<string> {
   const identity = base.includes('@identity') ? '' : '@identity { """Dev.""" }\n';
   const meta = `@meta { id: "p" syntax: "1.6.0" }\n\n${identity}`;
-  const directory = createTempProject({
+  const directory = createProject({
     'base.prs': `${meta}${base}\n`,
     'project.prs': `@meta { id: "t" syntax: "1.6.0" }\n@inherit ./base\n${project}\n`,
   });
@@ -100,11 +105,11 @@ describe.each(['claude', 'github'])('%s', (target) => {
 
 /** A prompt which composes every block that a nested value can be in. */
 describe.each(PROMPT_TARGETS)('%s', (target) => {
-  const composed = async (block: string): Promise<string> => {
+  const composed = async (block: string, createProject?: typeof createTempProject) => {
     const prompts = `@prompts {\n  reply: { description: "R" compose: [${block}] user: "Hi" }\n}`;
     const text = block === 'identity' ? '  """Dev."""\n' : '';
     const base = `@${block} {\n${text}  a: { y: { z: "1" } }\n}\n${prompts}`;
-    return compile(base, `@extend ${block}.a.y ${EXTENSION}`, target);
+    return compile(base, `@extend ${block}.a.y ${EXTENSION}`, target, createProject);
   };
 
   it.each(['identity', 'context', 'standards', 'knowledge', 'restrictions'])(
@@ -114,7 +119,7 @@ describe.each(PROMPT_TARGETS)('%s', (target) => {
       const output = await composed(block);
 
       expect(output).toMatch(/- y:\s*(?:\\n)?\s*- text: TXT\s*(?:\\n)?\s*- z: 2/);
-      const again = await composed(block);
+      const again = await composed(block, createTempProject);
       // The preview page has the time of the compile in its header
       const undated = (text: string): string => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '');
       expect(undated(again)).toBe(undated(output));
