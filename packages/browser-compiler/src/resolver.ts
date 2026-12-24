@@ -1375,7 +1375,11 @@ export class BrowserResolver {
           )
         : undefined;
     const isSkill = skillContext && path.length === 1;
-    const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
+    const newContent = isSkill
+      ? withoutResolverKeys(ext.content)
+      : skillContext
+        ? ext.content
+        : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
     // A list for a property of a skill has the rules of the property
     const isSkillList = list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
@@ -1720,6 +1724,7 @@ export class BrowserResolver {
       const extProperties = this.plainProperties(extContent);
       const inheritedItems = objectFields(target['items']);
       if (
+        listItems &&
         inheritedItems &&
         Array.isArray(extProperties['items']) &&
         !replacementKeys.has('items')
@@ -1729,7 +1734,7 @@ export class BrowserResolver {
         const merged = this.mergeRegularProperties(target, fields, replacementKeys, loc);
         return {
           ...merged,
-          items: [...(entries as Value[]), deepClone(inheritedItems) as Value],
+          items: uniqueConcat(entries as Value[], [deepClone(inheritedItems) as Value]),
         };
       }
       return this.mergeRegularProperties(target, extProperties, replacementKeys, loc);

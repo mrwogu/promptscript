@@ -304,21 +304,23 @@ describe('applyExtends', () => {
       });
     });
 
-    it('keeps the map of an inherited items field below a dash entry', () => {
+    it.each([
+      ['- "entry"', ['entry', { base: 'keep' }]],
+      ['- "entry"\n  - "entry"', ['entry', { base: 'keep' }]],
+      ['items: ["own"]', ['own']],
+    ])('merges %s with an inherited items map', (extension, expected) => {
       const ast = parseOrThrow(
         `@standards {
   a: { items: { base: "keep" } }
 }
 @extend standards.a {
-  - "entry"
+  ${extension}
 }`
       );
 
       const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
 
-      expect(content.properties['a']).toEqual({
-        items: ['entry', { base: 'keep' }],
-      });
+      expect(content.properties['a']).toEqual({ items: expected });
     });
 
     // The parser stores dash entries without such a field as `items`, a built AST may not

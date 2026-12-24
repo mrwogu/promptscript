@@ -281,7 +281,11 @@ function mergeExtensionAtPath(
       )
     : undefined;
   const newContent =
-    skillContext && path.length === 1 ? withoutResolverKeys(ext.content) : ext.content;
+    skillContext && path.length === 1
+      ? withoutResolverKeys(ext.content)
+      : skillContext
+        ? ext.content
+        : prepareBlockContentForMerge(ext.canonicalBody, ext.content);
   // A list for a property of a skill has the rules of the property
   const isSkillList = list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
@@ -665,11 +669,19 @@ function mergeValue(
     }
     const extProperties = plainProperties(extContent);
     const inheritedItems = objectFields(target['items']);
-    if (inheritedItems && Array.isArray(extProperties['items']) && !replacementKeys.has('items')) {
+    if (
+      listItems &&
+      inheritedItems &&
+      Array.isArray(extProperties['items']) &&
+      !replacementKeys.has('items')
+    ) {
       // A list over a map keeps the map after the entries
       const { items: entries, ...fields } = extProperties;
       const merged = mergeRegularProperties(target, fields, replacementKeys, loc);
-      return { ...merged, items: [...(entries as Value[]), cloneValue(inheritedItems)] };
+      return {
+        ...merged,
+        items: uniqueConcat(entries as Value[], [cloneValue(inheritedItems)]),
+      };
     }
     return mergeRegularProperties(target, extProperties, replacementKeys, loc);
   }
