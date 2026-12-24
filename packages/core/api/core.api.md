@@ -56,6 +56,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
 export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
 
 // @internal
@@ -2994,6 +2997,9 @@ export function isValidVersion(version: string): boolean;
 
 // @internal
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
+
+// @internal
+export function joinSkillText(first: TextContent, second: TextContent): TextContent;
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;

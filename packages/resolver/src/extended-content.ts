@@ -1,28 +1,25 @@
-import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
-import { appendText, interpolateAST, isTextContent, reshapedLocation } from '@promptscript/core';
+import { appendSkillContent, joinSkillText } from '@promptscript/core';
 import type {
   Block,
   BlockContent,
   ExtendBlock,
   ObjectContent,
   Program,
-  SourceLocation,
-  TemplateContext,
   TextContent,
   Value,
+  ValueNode,
 } from '@promptscript/core';
 
 /**
- * The key on a skill which tells that an `@extend` or an `@override` wrote its content. It is a
- * key, not a symbol, so the merges of the layers carry it. Its value is the digest of the written
- * text, so a later declaration with another content is not taken for that one.
+ * The key on a skill which tells that an `@extend` or an `@override` replaced its content, so
+ * the body of `SKILL.md` does not take its place. It is a key, not a symbol, so the merges of the
+ * layers carry it.
  */
-const EXTENDED_CONTENT = '__extendedContent';
+const REPLACED_CONTENT = '__replacedContent';
 
 /**
- * The texts which `@extend` blocks appended while the text they belong after, the body of
- * `SKILL.md`, was not read yet. The digest of {@link EXTENDED_CONTENT} then ends with `+`.
+ * The texts which `@extend` blocks appended to the content, kept apart so they go after the body
+ * of `SKILL.md` each time it is read.
  */
 const APPENDED_CONTENT = '__appendedContent';
 
@@ -30,48 +27,33 @@ function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function digest(content: Value | undefined): string {
-  const text = isRecord(content) ? content['value'] : content;
-  return createHash('sha256')
-    .update(JSON.stringify(text ?? null))
-    .digest('hex');
+/** Whether an `@extend` or an `@override` replaced the content of the skill. */
+export function hasReplacedContent(skill: Record<string, Value>): boolean {
+  return skill[REPLACED_CONTENT] === true;
 }
 
-/** Whether the content of the skill is final, so the body of `SKILL.md` must not replace it. */
-export function hasExtendedContent(skill: Record<string, Value>): boolean {
-  return skill[EXTENDED_CONTENT] === digest(skill['content']);
-}
-
-/** The texts to append to the body of `SKILL.md`, when the skill still waits for it. */
+/** The texts which `@extend` blocks appended to the content of the skill. */
 export function appendedContent(skill: Record<string, Value>): TextContent | undefined {
-  if (skill[EXTENDED_CONTENT] !== `${digest(skill['content'])}+`) return undefined;
-  return skill[APPENDED_CONTENT] as unknown as TextContent;
+  return (skill[APPENDED_CONTENT] ?? undefined) as TextContent | undefined;
 }
 
-/** The skill with its content marked as final. */
-export function markExtendedContent(skill: Record<string, Value>): Record<string, Value> {
-  const marked: Record<string, Value> = { ...skill, [EXTENDED_CONTENT]: digest(skill['content']) };
-  delete marked[APPENDED_CONTENT];
-  return marked;
+/** The body of `SKILL.md` with the appended texts of the skill after it. */
+export function withAppendedContent(body: TextContent, skill: Record<string, Value>): TextContent {
+  const appended = appendedContent(skill);
+  return appended ? joinSkillText(body, appended) : body;
 }
 
-/** The skill with its content marked as one which waits for the body of `SKILL.md`. */
-function markAppendedContent(
-  skill: Record<string, Value>,
-  appended: TextContent
-): Record<string, Value> {
-  return {
-    ...skill,
-    [EXTENDED_CONTENT]: `${digest(skill['content'])}+`,
-    [APPENDED_CONTENT]: appended,
-  };
+/**
+ * A skill which a file declares with a content of its own starts over: the merge of the layers
+ * takes these keys over the ones of the layer below.
+ */
+export function withoutContentChanges(skill: Record<string, Value>): Record<string, Value> {
+  if (skill['content'] === undefined) return skill;
+  return { ...skill, [REPLACED_CONTENT]: false, [APPENDED_CONTENT]: null };
 }
 
-/** Whether the content of a skill was read from a `SKILL.md`. */
-function isFromSkillFile(content: Value | undefined): boolean {
-  const loc = isRecord(content) ? content['loc'] : undefined;
-  const file = isRecord(loc) ? loc['file'] : undefined;
-  return typeof file === 'string' && basename(file) === 'SKILL.md';
+function asReplaced(skill: Record<string, Value>): Record<string, Value> {
+  return { ...skill, [REPLACED_CONTENT]: true, [APPENDED_CONTENT]: null };
 }
 
 /**
@@ -86,11 +68,11 @@ function writtenSkills(path: readonly string[], ext: ExtendBlock): string[] {
   return Object.keys(fields).filter((skill) => Object.hasOwn(fields[skill] as object, 'content'));
 }
 
-/** Mark each of the skills of a `@skills` content which `names` lists. */
-function markSkills(
+/** Change each of the skills of a `@skills` content which `names` lists. */
+function changeSkills(
   content: BlockContent,
   names: readonly string[],
-  mark: (skill: Record<string, Value>, name: string) => Record<string, Value>
+  change: (skill: Record<string, Value>, name: string) => Record<string, Value>
 ): BlockContent {
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
   const skills = names.filter((name) => isRecord(content.properties[name]));
@@ -98,67 +80,48 @@ function markSkills(
 
   const properties = { ...content.properties };
   for (const name of skills) {
-    properties[name] = mark(properties[name] as Record<string, Value>, name);
+    properties[name] = change(properties[name] as Record<string, Value>, name);
   }
   return { ...content, properties };
 }
 
-/** The content of a skill as a text, when it is a string or a text. */
-function asText(content: Value | undefined, loc: SourceLocation): TextContent | undefined {
-  if (isTextContent(content)) return content;
-  if (typeof content !== 'string') return undefined;
-  return {
-    type: 'TextContent',
-    value: content,
-    loc: content.includes('\n') ? reshapedLocation(content, loc) : loc,
-  };
-}
-
-/** Where the block writes the content of a skill. */
-function contentLocation(block: Block, name: string): SourceLocation | undefined {
-  for (const entry of block.canonicalBody?.entries ?? []) {
-    if (entry.type !== 'FieldEntry' || entry.name !== name) continue;
-    if (entry.value.type !== 'ObjectValueNode') continue;
-    return entry.value.fields.find((field) => field.name === 'content')?.value.loc;
-  }
-  return undefined;
-}
-
 /**
- * Mark the skills of a merged `@skills` block whose content the extension wrote. A text at the
- * `content` path appends, so for a skill whose `SKILL.md` was not read yet the text waits for it.
+ * Record on the skills of a merged `@skills` block what the extension did to their content: a
+ * text at the `content` path appends, anything else replaces.
  *
  * @param target - The block which the extension was applied to
  */
-export function markExtendedSkills(
+export function recordContentChanges(
   target: Block,
   merged: BlockContent,
   path: readonly string[],
   ext: ExtendBlock
 ): BlockContent {
-  const appends = path.length === 2 && ext.content.type === 'TextContent';
+  const names = writtenSkills(path, ext);
+  if (path.length !== 2 || ext.content.type !== 'TextContent') {
+    return changeSkills(merged, names, asReplaced);
+  }
 
-  return markSkills(merged, writtenSkills(path, ext), (skill, name) => {
-    if (!appends) return markExtendedContent(skill);
-
+  const text = ext.content;
+  return changeSkills(appendSkillContent(target, merged, path, ext), names, (skill, name) => {
     const previous = (target.content as ObjectContent).properties[name];
-    const written = isRecord(previous) ? previous : {};
-    const text = ext.content as TextContent;
-    const base = asText(written['content'], contentLocation(target, name) ?? text.loc);
-    const appended = { ...skill, content: appendText(base, text) as unknown as Value };
-    if (hasExtendedContent(written) || isFromSkillFile(written['content'])) {
-      return markExtendedContent(appended);
-    }
-    return markAppendedContent(appended, appendText(appendedContent(written), text));
+    const before = isRecord(previous) ? previous : {};
+    if (hasReplacedContent(before)) return asReplaced(skill);
+    const appended = appendedContent(before);
+    return {
+      ...skill,
+      [REPLACED_CONTENT]: false,
+      [APPENDED_CONTENT]: appended ? joinSkillText(appended, text) : text,
+    };
   });
 }
 
 /**
- * Mark the skills of a `@skills` block whose content an `@override` wrote.
+ * Record the skills of a `@skills` block whose content an `@override` replaced.
  *
  * @param path - The path below the block, empty when the whole block was replaced
  */
-export function markOverriddenSkills(blocks: Block[], path: readonly string[]): Block[] {
+export function recordOverriddenContent(blocks: Block[], path: readonly string[]): Block[] {
   const [name, property] = path;
   if (property !== undefined && property !== 'content') return blocks;
 
@@ -170,42 +133,32 @@ export function markOverriddenSkills(blocks: Block[], path: readonly string[]): 
       const value = skills.properties[skill];
       return isRecord(value) && value['content'] !== undefined;
     });
-    return { ...block, content: markSkills(block.content, written, markExtendedContent) };
+    return { ...block, content: changeSkills(block.content, written, asReplaced) };
   });
 }
 
-/**
- * {@link interpolateAST} for a resolved file. A mark holds the digest of the text before the
- * parameters are filled in, so it is made again for the filled text.
- */
-export function interpolateMarkedAST(ast: Program, ctx: TemplateContext): Program {
-  const result = interpolateAST(ast, ctx);
-  const blocks = result.blocks.map((block, index) => {
-    if (block.name !== 'skills') return block;
-    const before = (ast.blocks[index]!.content as ObjectContent).properties;
-    const content = markSkills(block.content, Object.keys(before), (skill, name) => {
-      const written = before[name] as Record<string, Value>;
-      if (hasExtendedContent(written)) return markExtendedContent(skill);
-      if (!appendedContent(written)) return skill;
-      return markAppendedContent(skill, skill[APPENDED_CONTENT] as unknown as TextContent);
-    });
-    return { ...block, content };
-  });
-  return { ...result, blocks };
+const isContentKey = (key: string): boolean => key === REPLACED_CONTENT || key === APPENDED_CONTENT;
+
+/** The node of a skill, without the content keys among its fields. */
+function withoutContentFields(node: ValueNode): ValueNode {
+  if (node.type !== 'ObjectValueNode') return node;
+  return { ...node, fields: node.fields.filter((field) => !isContentKey(field.name)) };
 }
 
-/** The program without the marks, which only the merges of the layers read. */
-export function withoutContentMarks(ast: Program): Program {
+/** The program without the content keys, which only the layers of a resolution read. */
+export function withoutContentKeys(ast: Program): Program {
   const blocks = ast.blocks.map((block) => {
     if (block.name !== 'skills') return block;
     const names = Object.keys((block.content as ObjectContent).properties ?? {});
-    const content = markSkills(block.content, names, (skill) => {
-      const own = { ...skill };
-      delete own[EXTENDED_CONTENT];
-      delete own[APPENDED_CONTENT];
-      return own;
-    });
-    return { ...block, content };
+    const content = changeSkills(block.content, names, (skill) =>
+      Object.fromEntries(Object.entries(skill).filter(([key]) => !isContentKey(key)))
+    );
+    const body = block.canonicalBody;
+    if (!body) return { ...block, content };
+    const entries = body.entries.map((entry) =>
+      entry.type === 'FieldEntry' ? { ...entry, value: withoutContentFields(entry.value) } : entry
+    );
+    return { ...block, content, canonicalBody: { ...body, entries } };
   });
   return { ...ast, blocks };
 }

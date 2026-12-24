@@ -24,7 +24,6 @@ import {
   reconcileBlockBody,
   ResolveError,
 } from '@promptscript/core';
-import { hasExtendedContent, markExtendedContent } from './extended-content.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -656,8 +655,7 @@ function composeIntoSkill(
   // Store composedFrom metadata (prefixed with __ so it's treated as internal)
   result['__composedFrom'] = composedPhases as unknown as Value;
 
-  // Composition adds to the content, so what an @extend wrote is still in it
-  return hasExtendedContent(skill) ? markExtendedContent(result) : result;
+  return result;
 }
 
 // ── Utility helpers ────────────────────────────────────────────────

@@ -20,6 +20,7 @@ import {
   ErrorCode,
   bindParams,
   applyOverride,
+  interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
   deepClone,
@@ -79,9 +80,9 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import {
-  interpolateMarkedAST,
-  markOverriddenSkills,
-  withoutContentMarks,
+  recordOverriddenContent,
+  withoutContentChanges,
+  withoutContentKeys,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -157,7 +158,7 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
         properties[name] = skill;
         continue;
       }
-      const own: Record<string, Value> = { ...skill, __baseSource: source };
+      const own = withoutContentChanges({ ...skill, __baseSource: source });
       delete own['__referenceSources'];
       properties[name] = own;
     }
@@ -920,8 +921,8 @@ export class Resolver {
     }
 
     collectDependencyPaths(ast, dependencies);
-    // Nothing merges the entry file further, so its skills do not need the marks
-    if (isEntry) ast = withoutContentMarks(ast);
+    // Nothing merges the entry file further, so its skills do not need the content keys
+    if (isEntry) ast = withoutContentKeys(ast);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,
@@ -1233,7 +1234,7 @@ export class Resolver {
               override.targetPath
             ).split('.');
             if (overridden === 'skills') {
-              result = { ...result, blocks: markOverriddenSkills(result.blocks, below) };
+              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
             }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
@@ -1559,7 +1560,7 @@ export class Resolver {
 
             if (params.size > 0) {
               const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
-              resolvedParent = interpolateMarkedAST(resolvedParent, ctx);
+              resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
           } catch (err) {
@@ -1664,7 +1665,7 @@ export class Resolver {
 
               if (params.size > 0) {
                 const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
-                resolvedImport = interpolateMarkedAST(resolvedImport, ctx);
+                resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
             } catch (err) {
