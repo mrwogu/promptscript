@@ -1995,8 +1995,11 @@ export interface NativeSkillOptions {
    * from another SKILL.md. It is read only when no other source has the skill.
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
-  /** Called with each SKILL.md that is read as the source of a skill. */
-  onSkillSource?: (skillMdPath: string, skillName: string) => void;
+  /**
+   * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
+   * that an `@extend` appended a text which goes after the body of the file.
+   */
+  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
 }
@@ -2230,7 +2233,10 @@ function warnReplacedKeys(
 ): void {
   // The entry file resolves imported skills again; warn once per change.
   // Frontmatter of another SKILL.md says nothing about this one.
-  const readBefore = [null, source.skillMdPath].includes(nativeSkillFile(skill));
+  // A skill with an appended text keeps the file of its body, so it was read before too.
+  const readBefore =
+    appendedContent(skill) !== undefined ||
+    [null, source.skillMdPath].includes(nativeSkillFile(skill));
   const previous = readBefore ? frontmatterValues(skill['__rawFrontmatter']) : {};
   const current = frontmatterValues(updated);
   for (const key of keys) {
@@ -2808,7 +2814,7 @@ export async function resolveNativeSkills(
           // and shared files apply. The registry does not outrank it.
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
-          const writesContent = skillObj['content'] !== undefined && !appendedContent(skillObj);
+          const writesContent = skillObj['content'] !== undefined;
           if (copy && !writesContent && !(await fileExists(other))) return copy;
           return other;
         })();
@@ -2826,7 +2832,7 @@ export async function resolveNativeSkills(
           continue;
         }
 
-        options?.onSkillSource?.(skillMdPath, skillName);
+        options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skillObj) !== undefined);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 

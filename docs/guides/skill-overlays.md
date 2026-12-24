@@ -58,11 +58,13 @@ frontmatter beside `SKILL.md` stay.
 Keep these limits in mind:
 
 - An `@override` of `content` needs a declared `content`, or an earlier `@extend` which wrote one.
-- When the entry file declares the skill again with its own `content`, what a base appended or
-  replaced is gone.
+- When a file declares the skill again with its own `content`, what the layers below it appended
+  or replaced is gone.
 - `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
   text, and `validate` reports PS049.
 - Skill params such as `{{who}}` are not filled in appended text, and `validate` reports PS045.
+- `prs compile` does not write an appended text into the `SKILL.md` it was read from, also with
+  `--force`. Keep such a `SKILL.md` in `.promptscript/skills`.
 
 ## Resolution Order
 
