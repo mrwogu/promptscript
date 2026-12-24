@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { validExamples } from '../valid-examples.js';
-import type { Program, SourceLocation, Block, Value } from '@promptscript/core';
+import { createValueNode } from '@promptscript/core';
+import type { Program, SourceLocation, Block, Value, ValueNode } from '@promptscript/core';
 
 const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
 
@@ -40,8 +41,14 @@ function makeAst(blocks: Block[]): Program {
   };
 }
 
-function validate(ast: Program): { message: string; suggestion?: string }[] {
-  const messages: { message: string; suggestion?: string }[] = [];
+interface Finding {
+  message: string;
+  suggestion?: string;
+  location?: SourceLocation;
+}
+
+function validate(ast: Program): Finding[] {
+  const messages: Finding[] = [];
   validExamples.validate({
     ast,
     report: (msg) => messages.push(msg),
@@ -142,43 +149,29 @@ describe('PS023: valid-examples', () => {
     expect(messages).toHaveLength(0);
   });
 
-  it('should skip skill examples that are not objects (string)', () => {
+  it.each([
+    ['a string', 'not an object', 'text'],
+    ['a text block', { type: 'TextContent', value: 'some text', loc }, 'text'],
+    ['a list', ['item1', 'item2'], 'a list'],
+    ['null', null, 'null'],
+  ])('should report skill examples written as %s', (_name, value, kind) => {
     const ast = makeAst([
-      makeSkillsBlock({
-        'my-skill': {
-          description: 'A skill',
-          examples: 'not an object',
-        },
-      }),
+      makeSkillsBlock({ 'my-skill': { description: 'A skill', examples: value } }),
     ]);
-    const messages = validate(ast);
-    expect(messages).toHaveLength(0);
+
+    expect(validate(ast)).toEqual([
+      {
+        message: `Skill "my-skill" has ${kind} as "examples", but it must be an object with named examples.`,
+        location: loc,
+        suggestion: 'Write it as { name: { input: "..." output: "..." } }.',
+      },
+    ]);
   });
 
-  it('should skip skill examples that are arrays', () => {
-    const ast = makeAst([
-      makeSkillsBlock({
-        'my-skill': {
-          description: 'A skill',
-          examples: ['item1', 'item2'],
-        },
-      }),
-    ]);
-    const messages = validate(ast);
-    expect(messages).toHaveLength(0);
-  });
+  it('should pass when a skill has no examples', () => {
+    const ast = makeAst([makeSkillsBlock({ 'my-skill': { description: 'A skill' } })]);
 
-  it('should skip skill examples that are AST nodes', () => {
-    const ast = makeAst([
-      makeSkillsBlock({
-        'my-skill': {
-          description: 'A skill',
-          examples: { type: 'TextContent', value: 'some text', loc },
-        },
-      }),
-    ]);
-    const messages = validate(ast);
-    expect(messages).toHaveLength(0);
+    expect(validate(ast)).toEqual([]);
   });
 
   it('should skip skill entries that are not objects', () => {
@@ -189,5 +182,152 @@ describe('PS023: valid-examples', () => {
     ]);
     const messages = validate(ast);
     expect(messages).toHaveLength(0);
+  });
+
+  it.each([
+    ['an object', { a: 'b' }, 'an object'],
+    ['an object with a type of the author', { type: 'TextContent', value: 'a' }, 'an object'],
+    ['a list', ['a', 'b'], 'a list'],
+    ['null', null, 'null'],
+  ])('should report %s as input or output', (_name, value, kind) => {
+    const ast = makeAst([makeExamplesBlock({ bad: { input: value, output: value } })]);
+
+    const messages = validate(ast);
+
+    expect(messages).toEqual(
+      ['input', 'output'].map((field) => ({
+        message: `Example "bad" has ${kind} as "${field}", but it must be text.`,
+        location: loc,
+        suggestion: `Write "${field}" as a string, or as a text block in triple quotes when it has more than one line.`,
+      }))
+    );
+  });
+
+  it.each([
+    ['a text block', { type: 'TextContent', value: 'text', loc }],
+    ['a number', 0],
+    ['a boolean', false],
+    ['a type name', { type: 'TypeExpression', kind: 'string', loc }],
+    ['a placeholder', { type: 'TemplateExpression', name: 'text', loc }],
+  ])('should accept %s, which is printed as text', (_name, value) => {
+    const ast = makeAst([makeExamplesBlock({ good: { input: value, output: value } })]);
+
+    expect(validate(ast)).toEqual([]);
+  });
+
+  it.each([
+    ['an empty string', ''],
+    ['white space', ' \n '],
+    ['an empty text block', { type: 'TextContent', value: ' ', loc }],
+  ])('should report %s as input or output', (_name, value) => {
+    const ast = makeAst([makeExamplesBlock({ bad: { input: value, output: value } })]);
+
+    const messages = validate(ast);
+
+    expect(messages).toEqual(
+      ['input', 'output'].map((field) => ({
+        message: `Example "bad" has an empty "${field}", so it is not printed.`,
+        location: loc,
+        suggestion: `Write the text of "${field}", or remove the example.`,
+      }))
+    );
+  });
+
+  it.each([
+    ['a string', 'text', 'text'],
+    ['a text block', { type: 'TextContent', value: 'text', loc }, 'text'],
+    ['a number', 1, 'a number'],
+    ['a boolean', true, 'a boolean'],
+    ['a list', ['a'], 'a list'],
+    ['null', null, 'null'],
+    ['a type name', { type: 'TypeExpression', kind: 'string', loc }, 'a type name'],
+    ['a placeholder', { type: 'TemplateExpression', name: 'x', loc }, 'a placeholder'],
+  ])('should report %s as an example', (_name, value, kind) => {
+    const ast = makeAst([makeExamplesBlock({ plain: value })]);
+
+    expect(validate(ast)).toEqual([
+      {
+        message: `Example "plain" is ${kind}, but it must be an object with "input" and "output".`,
+        location: loc,
+        suggestion: 'Write it as { input: "..." output: "..." }.',
+      },
+    ]);
+  });
+
+  it('should check examples with a name in double underscores', () => {
+    const ast = makeAst([makeExamplesBlock({ __init__: { input: 'a' }, __call__: 'text' })]);
+
+    expect(validate(ast).map(({ message }) => message)).toEqual([
+      'Example "__init__" is missing required "output" field.',
+      'Example "__call__" is text, but it must be an object with "input" and "output".',
+    ]);
+  });
+
+  it('should skip the layer trace of an examples object', () => {
+    const ast = makeAst([makeExamplesBlock({ __layerTrace: ['a'] })]);
+
+    expect(validate(ast)).toEqual([]);
+  });
+
+  it('should report a value that is not text in an example of a skill', () => {
+    const ast = makeAst([
+      makeSkillsBlock({ review: { examples: { bad: { input: 'a', output: { b: 'c' } } } } }),
+    ]);
+
+    const messages = validate(ast);
+
+    expect(messages.map(({ message }) => message)).toEqual([
+      'Skill "review", example "bad" has an object as "output", but it must be text.',
+    ]);
+  });
+
+  describe('the place of a warning', () => {
+    const at = (line: number): SourceLocation => ({ ...loc, line });
+    const object = (line: number, fields: Record<string, ValueNode>): ValueNode => ({
+      type: 'ObjectValueNode',
+      fields: Object.entries(fields).map(([name, value]) => ({
+        type: 'ObjectFieldNode',
+        name,
+        value,
+        loc: value.loc,
+      })),
+      loc: at(line),
+    });
+    const text = (line: number): ValueNode => createValueNode('text', at(line));
+    const place = (examples: Record<string, unknown>, nodes: Record<string, ValueNode>) => {
+      const block = makeExamplesBlock(examples);
+      const entries = Object.entries(nodes).map(([name, value]) => ({
+        type: 'FieldEntry' as const,
+        name,
+        value,
+        loc: value.loc,
+      }));
+      const title = { type: 'PresentationEntry', title: 'Title', source: 'explicit', loc };
+      const body = { type: 'BlockBody', shape: 'object', entries: [title, ...entries], loc };
+      const canonicalBody = body as never;
+      return validate(makeAst([{ ...block, canonicalBody }])).map(({ location }) => location?.line);
+    };
+
+    it('is the value, or the example when the field is missing', () => {
+      const examples = { bad: { input: ['a'], output: 'text' }, half: { input: 'text' } };
+      const nodes = {
+        bad: object(2, { input: createValueNode(['a'], at(3)), output: text(4) }),
+        half: object(6, { input: text(7) }),
+      };
+
+      expect(place(examples, nodes)).toEqual([3, 6]);
+    });
+
+    it('is the block when the example has no place', () => {
+      expect(place({ bad: 'text' }, { other: text(5) })).toEqual([1]);
+    });
+  });
+
+  it('should skip a block of examples which is only text', () => {
+    const text = { type: 'TextContent' as const, value: 'text', loc };
+
+    expect(validate(makeAst([{ type: 'Block', name: 'examples', content: text, loc }]))).toEqual(
+      []
+    );
   });
 });
