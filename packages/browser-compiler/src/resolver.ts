@@ -67,10 +67,10 @@ import {
   keepsText,
   isNodeOfType,
   isParserNode,
+  resolveGuardRequires,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
-import { resolveGuardRequires } from './guard-requires.js';
 import type {
   TextContent,
   Block,

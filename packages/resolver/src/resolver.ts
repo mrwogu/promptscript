@@ -49,6 +49,7 @@ import {
   type TemplateContext,
   isNodeOfType,
   isContentNode,
+  resolveGuardRequires,
 } from '@promptscript/core';
 import {
   FileLoader,
@@ -81,7 +82,6 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
-import { resolveGuardRequires } from './guard-requires.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
   resolveSkillComposition,
