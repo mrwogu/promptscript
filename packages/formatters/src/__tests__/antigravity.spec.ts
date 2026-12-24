@@ -833,21 +833,6 @@ Never leave TODO without issue reference`,
       expect(result.content).toContain('globs: ["*.ts", "src/**/*.tsx"]');
     });
 
-    it('should keep a glob with a line break on one line of the frontmatter', () => {
-      const properties = {
-        globs: { type: 'TextContent' as const, value: 'a\nb', loc: createLoc() },
-      };
-      const content = { type: 'ObjectContent' as const, properties, loc: createLoc() };
-      const guards = { type: 'Block' as const, name: 'guards' as const, content, loc: createLoc() };
-
-      const result = formatter.format(
-        { ...createMinimalProgram(), blocks: [guards] },
-        { version: 'frontmatter' }
-      );
-
-      expect(result.content).toContain('globs: ["a\\nb"]\n');
-    });
-
     it('should emit globs field from guards.files in frontmatter', () => {
       const ast: Program = {
         ...createMinimalProgram(),

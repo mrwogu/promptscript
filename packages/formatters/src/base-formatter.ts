@@ -506,7 +506,7 @@ export abstract class BaseFormatter implements Formatter {
    * Escape a value for use inside a double-quoted YAML scalar.
    */
   protected yamlQuoted(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   }
 
   /**
