@@ -800,7 +800,10 @@ describe('GitRegistry', () => {
             "fatal: repository 'https://dev.azure.com/o/p/_git/r/' not found"
         )
       );
-      const registry = new GitRegistry({ url: 'https://dev.azure.com/o/p/_git/r' });
+      const registry = new GitRegistry({
+        url: 'https://dev.azure.com/o/p/_git/r',
+        cacheDir: testCacheDir,
+      });
 
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitAuthError);
     });
@@ -809,7 +812,10 @@ describe('GitRegistry', () => {
       mockGit.clone.mockRejectedValueOnce(
         new Error('Failed to connect to example.com port 443 after 403 ms: Could not connect')
       );
-      const registry = new GitRegistry({ url: 'https://github.com/org/repo.git' });
+      const registry = new GitRegistry({
+        url: 'https://github.com/org/repo.git',
+        cacheDir: testCacheDir,
+      });
 
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
     });
