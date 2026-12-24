@@ -189,16 +189,16 @@ function withoutSkillResources(path: string[], content: BlockContent): BlockCont
   const entries =
     path.length === 2
       ? fields.filter(([key]) => key !== 'resources')
-      : fields.map(([key, value]): [string, Value] => [key, withoutResourcesField(value)]);
+      : fields.map(withoutResourcesField);
   return { ...content, properties: Object.fromEntries(entries) };
 }
 
-function withoutResourcesField(value: Value): Value {
+function withoutResourcesField([name, value]: [string, Value]): [string, Value] {
   const fields = asRecord(value);
-  if (!fields) return value;
+  if (!fields) return [name, value];
   const rest = { ...fields };
   delete rest['resources'];
-  return rest;
+  return [name, rest];
 }
 
 function walkOverrideReplacement(

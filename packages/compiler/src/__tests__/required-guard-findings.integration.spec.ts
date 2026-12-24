@@ -19,7 +19,7 @@ describe('findings in a guard which another guard requires', () => {
 
   async function findings(files: Record<string, string>): Promise<string[]> {
     const root = createTempProject(files);
-    const compiler = createProjectCompiler(root, ['claude'], { resolver: { localPath: root } });
+    const compiler = createProjectCompiler(root, ['claude'], { resolver: { registryPath: root, localPath: root } });
     const result = await compiler.compile(join(root, 'project.prs'));
     return [...result.errors, ...result.warnings].map((finding) => {
       const { ruleId, code, location } = finding as {

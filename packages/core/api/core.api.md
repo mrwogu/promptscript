@@ -1514,6 +1514,9 @@ export type GovernanceRoleName = string & {
 export type GovernanceRoleOwners = GovernanceOwner[];
 
 // @internal
+export function guardEntries(properties: Record<string, Value>): Map<string, Record<string, Value>>;
+
+// @internal
 export interface GuardRequiresOptions {
     maxDepth: number;
 }

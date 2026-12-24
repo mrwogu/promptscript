@@ -72,7 +72,7 @@ Add a `requires` array to any named guard entry:
 </a>
 <!-- playground-link-end -->
 
-The `requires` values must be names of other guards defined in the same (or inherited) `@guards` block.
+The `requires` values must be names of other guards defined in the same (or inherited) `@guards` block. A guard is an entry written as an object. A plain value, such as a string, is not one.
 
 ## Transitive Dependencies
 
@@ -207,10 +207,10 @@ To fix a cycle, reorganize the guards so that shared content lives in a dependen
 
 The validator enforces guard dependency rules:
 
-| Rule  | Code  | Description                                            |
-| ----- | ----- | ------------------------------------------------------ |
-| PS022 | error | Circular guard dependency detected                     |
-| PS024 | error | `requires` references a guard name that does not exist |
+| Rule  | Code  | Description                                      |
+| ----- | ----- | ------------------------------------------------ |
+| PS022 | error | Circular guard dependency detected               |
+| PS024 | error | `requires` references a name that is not a guard |
 
 Run validation to check your guards:
 
