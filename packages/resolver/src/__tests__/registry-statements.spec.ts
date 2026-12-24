@@ -363,6 +363,39 @@ describe('statements of a registry file', () => {
     expect(printed(result)).not.toContain('PROJECT');
   });
 
+  it.each([
+    ['a direct folder import', '@use @acme/dir', 'dir/x/SKILL.md'],
+    ['a relative folder import', '@use @acme/standards', 'dir/x/SKILL.md'],
+    ['a root import', '@use github.com/acme/standards', 'SKILL.md'],
+  ])('should refuse a symlink out of the repository in %s', async (_name, source, link) => {
+    write(project, { 'outside.md': '---\nname: o\ndescription: d\n---\nPROJECT\n' });
+    const checkout = await seed(ACME, {
+      'dir/x/keep.txt': 'k',
+      'standards.prs': `${META}\n@use ./dir`,
+    });
+    symlinkSync(join(project, 'outside.md'), join(checkout, link));
+
+    // A lockfile refuses such a checkout as a whole, so there is none here.
+    const result = await resolve(source, { lockfile: undefined });
+
+    expect(messages(result)).toContain('outside the repository');
+    expect(printed(result)).not.toContain('PROJECT');
+  });
+
+  it('should accept a folder with symlinks which stay in the repository', async () => {
+    const checkout = await seed(ACME, {
+      'dir/x/SKILL.md': '---\nname: x\ndescription: d\n---\nBODY\n',
+      'shared.md': 'shared',
+    });
+    symlinkSync(join(checkout, 'shared.md'), join(checkout, 'dir/x/linked.md'));
+    symlinkSync(join(checkout, 'absent'), join(checkout, 'dir/x/broken.md'));
+
+    const result = await resolve('@use @acme/dir', { lockfile: undefined });
+
+    expect(result.errors).toEqual([]);
+    expect(printed(result)).toContain('BODY');
+  });
+
   it('should import another registry with the aliases and the lockfile of the project', async () => {
     await seed(ACME, {
       'standards.prs': `${META}\n@use @other/rules`,
