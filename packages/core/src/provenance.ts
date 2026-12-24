@@ -373,6 +373,29 @@ function valueNodeToValue(node: ValueNode): unknown {
   }
 }
 
+/**
+ * The entries of the value which the path names in the body of its block, so the entries of an
+ * `@extend` are matched with their places in the final list. The body of the block stays for the
+ * block itself, and for a path which names no list and no object.
+ */
+function bodyAtPath(body: BlockBody, targetPath: string): BlockBody {
+  let entries: BlockBody['entries'] = body.entries;
+  for (const name of targetPath.split('.').slice(1)) {
+    const field = [...entries]
+      .reverse()
+      .find((entry) => entry.type === 'FieldEntry' && entry.name === name);
+    const value = field?.type === 'FieldEntry' ? field.value : undefined;
+    if (value?.type === 'ArrayValueNode') {
+      entries = value.elements.map((element) => ({ ...element, type: 'ListEntry' }));
+    } else if (value?.type === 'ObjectValueNode') {
+      entries = value.fields.map((entry) => ({ ...entry, type: 'FieldEntry' }));
+    } else {
+      return body;
+    }
+  }
+  return { ...body, entries };
+}
+
 /** @internal Used by the resolver for provenance trace building. */
 export interface ProvenanceEventOptions {
   /** Final content used to map incoming values to final canonical positions. */
@@ -463,9 +486,9 @@ export function collectProvenanceEvents(
 
   let textIndex = 0;
   let listIndex = 0;
-  const finalBody =
-    options.finalBody ??
-    (options.finalContent ? blockContentToBody(options.finalContent) : undefined);
+  const finalBody = options.finalBody
+    ? bodyAtPath(options.finalBody, targetPath)
+    : options.finalContent && blockContentToBody(options.finalContent);
   const baseBody =
     options.baseBody ?? (options.baseContent ? blockContentToBody(options.baseContent) : undefined);
   const usedFinalListIndexes = new Set<number>();
