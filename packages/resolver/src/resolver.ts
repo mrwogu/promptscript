@@ -130,7 +130,9 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
  * measure how far an @extend is from the base definition. Runs before imports
  * are merged, so it only sees this file's own skills, and it overwrites any
  * `__baseSource` written by hand so a file cannot claim another layer. A
- * hand-written `__referenceSources` is dropped, as only `@extend` sets it.
+ * hand-written `__referenceSources` is dropped, as only `@extend` sets it. A
+ * skill which is a text gets no such field: it has no fields, and a block merge
+ * would take it for a map.
  */
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
@@ -140,7 +142,7 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
     changed = true;
     const properties: Record<string, Value> = {};
     for (const [name, skill] of Object.entries(block.content.properties)) {
-      if (!isValueRecord(skill)) {
+      if (!isValueRecord(skill) || isNodeOfType(skill, 'TextContent')) {
         properties[name] = skill;
         continue;
       }

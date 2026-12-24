@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, dirname, basename, isAbsolute } from 'node:path';
+import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
+import { assertVersionPlace } from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
@@ -193,6 +194,8 @@ export class FileLoader {
         return buildRegistryMarker(expanded.repoUrl, expanded.path, expanded.version ?? '');
       }
     }
+
+    assertVersionPlace(ref.raw);
 
     // SCP-style Git path: git@host:org/repo[/path][@version]
     if (ref.raw.startsWith('git@')) {

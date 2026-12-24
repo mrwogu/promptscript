@@ -652,6 +652,31 @@ describe('valid-path rule (PS006)', () => {
       expect(isValidPath('my-registry.example.com/org/pkg')).toBe(true);
     });
 
+    it.each([
+      '@company/@org/base',
+      '@company/@org/base@1.2.0',
+      '@company/base@^1.0.0',
+      '@company/base@feature/x',
+      '@company/base@dep/@org/x',
+      'github.com/owner/repo/@org/base@main',
+      'git@github.com:acme/skills/@fragments/security@1.2.0',
+    ])('should accept %s', (path) => {
+      expect(isValidPath(path)).toBe(true);
+    });
+
+    it.each([
+      '@a/../b',
+      '@a//b',
+      '@a/b/',
+      '@a/b@',
+      '@a/b@..',
+      '@a/b@x//y',
+      'github.com/a/../b',
+      'git@github.com:a/../b',
+    ])('should reject %s', (path) => {
+      expect(isValidPath(path)).toBe(false);
+    });
+
     it('should reject invalid paths', () => {
       expect(isValidPath('no-prefix')).toBe(false);
       expect(isValidPath('@')).toBe(false);

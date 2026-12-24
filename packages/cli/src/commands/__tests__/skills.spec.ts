@@ -3573,6 +3573,17 @@ describe('skillsAddCommand frontmatter validation', () => {
     );
   });
 
+  it('reads a path segment which starts with @ as a folder, not as a version', async () => {
+    arrangeValidation({ skillContent: '---\nname: foo\n---\nbody' });
+
+    await skillsAddCommand('github.com/org/repo/skills/@scope/foo', { file: 'entry.prs' });
+
+    expect(mockReadFile).toHaveBeenCalledWith(
+      expect.stringContaining('skills/@scope/foo/SKILL.md'),
+      'utf-8'
+    );
+  });
+
   it('rejects a directory path shadowed by PromptScript source', async () => {
     arrangeValidation({ skillContent: '---\nname: foo\n---\nbody' });
     mockExistsSync.mockImplementation((p: string) => {

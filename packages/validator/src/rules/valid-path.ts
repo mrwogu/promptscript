@@ -1,26 +1,48 @@
+import { splitImportVersion } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { walkUses } from '../walker.js';
 
-// Pattern to validate path references
-const VALID_PATH_PATTERNS = {
-  // Namespace path: @namespace/path/to/file or @namespace/path@version
-  namespace: /^@[a-z][a-z0-9-]*\/[a-z0-9-/]+(@\d+\.\d+\.\d+)?$/i,
-  // Relative path: ./path/to/file or ../path/to/file
-  relative: /^\.\.?\/[a-z0-9-/.]+$/i,
-  // Registry path: github.com/owner/repo or host.tld/owner/repo/path@version
-  registry: /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+\/[a-z0-9_./-]+(@[a-z0-9^~./-]+)?$/i,
-};
+/** Relative path: ./path/to/file or ../path/to/file */
+const RELATIVE_PATH = /^\.\.?\/[a-z0-9_./-]+$/i;
+
+// What stands before the first "/", with the characters of the lexer
+const ROOTS = [
+  // @namespace
+  /^@[a-z_][a-z0-9_-]*$/i,
+  // host.tld
+  /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i,
+  // git@host:owner
+  /^git@[a-z0-9.-]+:[a-z0-9_.-]+$/i,
+];
+
+/** A segment of the path. It may start with "@", as a scope does. */
+const SEGMENT = /^@?[a-z0-9_.-]+$/i;
+
+/** A tag, a range or a branch name, which may hold "/" and "@". */
+const VERSION = /^[a-z0-9^~./@-]+$/i;
+
+function isName(segment: string): boolean {
+  return SEGMENT.test(segment) && segment !== '.' && segment !== '..';
+}
+
+function isVersion(version: string): boolean {
+  return VERSION.test(version) && version.split('/').every((part) => part !== '' && part !== '..');
+}
 
 /**
  * Check if a path reference is valid.
  *
  * @internal
  */
-export function isValidPath(path: string): boolean {
+export function isValidPath(reference: string): boolean {
+  if (RELATIVE_PATH.test(reference)) return true;
+
+  const { path, version } = splitImportVersion(reference);
+  if (version !== undefined && !isVersion(version)) return false;
+
+  const [root = '', ...segments] = path.split('/');
   return (
-    VALID_PATH_PATTERNS.namespace.test(path) ||
-    VALID_PATH_PATTERNS.relative.test(path) ||
-    VALID_PATH_PATTERNS.registry.test(path)
+    ROOTS.some((pattern) => pattern.test(root)) && segments.length > 0 && segments.every(isName)
   );
 }
 

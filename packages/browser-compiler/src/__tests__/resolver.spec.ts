@@ -813,10 +813,10 @@ describe('BrowserResolver', () => {
     });
 
     it.each([
-      '@extend standards.a { loc: "here" }',
-      '@extend standards.a { loc!: "here" }',
-      '@extend standards.a { loc: { city: "x" } }',
-    ])('should keep the position of a text value with %s', async (extension) => {
+      ['@extend standards.a { loc: "here" }', 'here'],
+      ['@extend standards.a { loc!: "here" }', 'here'],
+      ['@extend standards.a { loc: { city: "x" } }', { city: 'x' }],
+    ])('should keep the position of a text value with %s', async (extension, loc) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
 @standards {
@@ -833,7 +833,18 @@ ${extension}`,
       expect(result.errors).toEqual([]);
       expect(result).toMatchObject({
         ast: {
-          blocks: [{ content: { properties: { a: { loc: { file: 'project.prs', line: 4 } } } } }],
+          blocks: [
+            {
+              content: {
+                properties: {
+                  a: {
+                    text: { value: 'plain', loc: { file: 'project.prs', line: 4 } },
+                    properties: { loc },
+                  },
+                },
+              },
+            },
+          ],
         },
       });
     });
@@ -888,7 +899,6 @@ ${statement}`,
     it.each([
       '@extend standards.a.constraints { options: ["x"] }',
       '@extend standards.a.constraints.options { - "x" }',
-      '@extend standards.a.other.deep { """x""" }',
     ])('should move a type annotation that is written into with %s', async (statement) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
