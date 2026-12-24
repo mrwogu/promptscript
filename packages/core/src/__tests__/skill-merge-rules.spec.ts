@@ -6,6 +6,7 @@ import {
   mergeSkillField,
   mergeWithEntries,
   mergeIntoItems,
+  stepIntoItems,
   itemsPartFor,
   itemsPartIndex,
   plainFields,
@@ -244,13 +245,23 @@ describe('the element of a list `items` which takes the next write', () => {
     const list: Value = ['e', { q: 'Q' }];
     const ext: BlockContent = { type: 'ArrayContent', elements: ['f'], loc };
     const object: ObjectContent = { type: 'ObjectContent', properties: { j: 'J' }, loc };
+    const mark = (): Value => 'written';
 
-    expect(mergeIntoItems('items', list, ext)).toEqual(['e', 'f', { q: 'Q' }]);
-    expect(mergeIntoItems('items', list, object)).toEqual(['e', { q: 'Q', j: 'J' }]);
-    expect(mergeIntoItems('items', ['a'], object)).toBeUndefined();
-    expect(mergeIntoItems('items', 'a', ext)).toBeUndefined();
-    expect(mergeIntoItems('other', list, ext)).toBeUndefined();
-    expect(mergeIntoItems('items', list, text('N') as unknown as BlockContent)).toBeUndefined();
+    expect(mergeIntoItems('items', list, ext, mark)).toEqual(['e', 'f', { q: 'Q' }]);
+    expect(mergeIntoItems('items', list, object, mark)).toEqual(['e', 'written']);
+    expect(mergeIntoItems('items', ['a'], object, mark)).toBeUndefined();
+    expect(mergeIntoItems('items', 'a', ext, mark)).toBeUndefined();
+    expect(mergeIntoItems('other', list, ext, mark)).toBeUndefined();
+    expect(mergeIntoItems('items', list, text('N') as BlockContent, mark)).toBeUndefined();
+  });
+
+  it('takes a path below the list into its map', () => {
+    const list: Value = ['e', { q: 'Q' }];
+    const mark = (): Value => 'written';
+
+    expect(stepIntoItems('items', list, mark)).toEqual(['e', 'written']);
+    expect(stepIntoItems('items', ['a'], mark)).toBeUndefined();
+    expect(stepIntoItems('other', list, mark)).toBeUndefined();
   });
 
   it('keeps the new entries in front of it', () => {

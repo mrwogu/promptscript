@@ -3189,7 +3189,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent): Value | undefined;
+export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent, write: (element: Value) => Value): Value | undefined;
 
 // @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
@@ -4670,6 +4670,9 @@ export function splitTextFields<T>(written: Record<string, T>): {
 
 // @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stepIntoItems(name: string, list: Value, write: (element: Value) => Value): Value | undefined;
 
 // @internal
 export function stepIntoValue(target: Value, key: string, source: SourceLocation, onText?: FieldsOnText): ValueStep;

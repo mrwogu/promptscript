@@ -2873,6 +2873,75 @@ describe('the places in a joined `items` list', () => {
     expect(valueNodeToValue(value)).toHaveProperty('items');
   });
 
+  const bodyWithItems = (items: ValueNode): BlockBody =>
+    createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 'a',
+          value: {
+            type: 'ObjectValueNode',
+            fields: [{ type: 'ObjectFieldNode', name: 'items', value: items, loc: at(2) }],
+            loc: at(1),
+          },
+          loc: at(1),
+        },
+      ],
+      at(1)
+    );
+
+  /** The node of `a.items` after a statement at `path` wrote one field. */
+  function written(items: ValueNode, field: string, merged: Value[], path: string[]): ValueNode {
+    const base = bodyWithItems(items);
+    const statement = createBlockBody(
+      [{ type: 'FieldEntry', name: field, value: createValueNode('D', at(9)), loc: at(9) }],
+      at(8)
+    );
+    const body = reconcileBlockBodyAtPath(
+      base,
+      statement,
+      blockBodyToContent(base),
+      blockBodyToContent(statement),
+      { type: 'ObjectContent', properties: { a: { items: merged } }, loc: at(1) },
+      path
+    );
+    const value = (body.entries[0] as { value: ValueNode }).value;
+    return value.type === 'ObjectValueNode' ? value.fields[0]!.value : value;
+  }
+
+  it('keeps the places beside a path below a joined list', () => {
+    const items = list(['e', 2], [{ q: 'Q', b: { c: 'C' } }, 3]);
+    const merged = ['e', { q: 'Q', b: { c: 'C', d: 'D' } }];
+
+    const node = written(items, 'd', merged, ['a', 'items', 'b']);
+
+    expect(valueNodeToValue(node)).toEqual(merged);
+    expect(lines(node).at(0)).toBe(2);
+  });
+
+  it('keeps the place of a map which gets a text', () => {
+    const items = list(['e', 2], [{ q: 'Q' }, 3]);
+    const merged = ['e', mixed('T', { q: 'Q', k: 'D' }, 9)];
+
+    const node = written(items, 'k', merged, ['a', 'items']);
+
+    const part = (node as { elements: { value: ValueNode }[] }).elements[1]!.value;
+    const properties = (part as ObjectValueNode).fields.find((f) => f.name === 'properties')!;
+    const fields = (properties.value as ObjectValueNode).fields;
+    expect(fields.map((f) => [f.name, f.value.loc.line])).toEqual([
+      ['q', 3],
+      ['k', 9],
+    ]);
+  });
+
+  it('writes an empty list over a text as it is', () => {
+    const items = createValueNode(text('T', 2), at(2));
+
+    const node = written(items, 'items', [], ['a']);
+
+    expect(valueNodeToValue(node)).toEqual([]);
+  });
+
   it.each<[string, string, Value, string[], number]>([
     ['below a written path', 'items', { j: 'J' }, ['a'], 1],
     ['at a path which ends at the list', 'j', 'J', ['a', 'items'], 9],

@@ -62,27 +62,50 @@ export function mergeWithEntries<T extends Value | undefined>(
   return { ...properties, items: [...entries, list[part]!] } as unknown as T;
 }
 
+/** The list with the result of `write` in place of one element. */
+function writeElement(list: Value[], index: number, write: (element: Value) => Value): Value {
+  return list.map((element, at) => (at === index ? write(element) : element));
+}
+
 /**
- * What an `@extend` with a path writes into a list `items`: a list joins it, and a map goes
- * into the element which takes it.
+ * What an `@extend` with a path writes into a list `items`: a list joins it, and a map or a
+ * text goes into the element which takes it.
  *
- * @returns undefined when neither applies, so the caller merges as into any value
+ * @param write - Merges the extension into a value
+ * @returns undefined when neither applies, so the caller writes to the list itself
  * @internal Shared by the resolvers.
  */
 export function mergeIntoItems(
   name: string,
   list: Value | undefined,
-  ext: BlockContent
+  ext: BlockContent,
+  write: (element: Value) => Value
 ): Value | undefined {
   if (name !== 'items' || !Array.isArray(list)) return undefined;
-  let written: Value;
-  if (ext.type === 'ArrayContent') written = ext.elements;
-  else if (ext.type === 'ObjectContent' && itemsPartFor(list, plainFields(ext)) >= 0) {
-    written = plainFields(ext);
-  } else return undefined;
-  return mergeNamedFields<Record<string, Value>>({ items: list }, { items: written }, ext.loc)[
-    'items'
-  ];
+  if (ext.type === 'ArrayContent') {
+    const items = { items: ext.elements };
+    return mergeNamedFields<Record<string, Value>>({ items: list }, items, ext.loc)['items'];
+  }
+  const written = ext.type === 'ObjectContent' ? plainFields(ext) : ext;
+  const part = itemsPartFor(list, written);
+  return part < 0 ? undefined : writeElement(list, part, write);
+}
+
+/**
+ * A path below a list `items` goes into the element which takes a map.
+ *
+ * @param write - Writes at the rest of the path
+ * @returns undefined when the list has no such element
+ * @internal Shared by the resolvers.
+ */
+export function stepIntoItems(
+  name: string,
+  list: Value,
+  write: (element: Value) => Value
+): Value | undefined {
+  if (name !== 'items' || !Array.isArray(list)) return undefined;
+  const part = itemsPartIndex(list);
+  return part < 0 ? undefined : writeElement(list, part, write);
 }
 
 /**

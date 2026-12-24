@@ -1480,10 +1480,16 @@ function mergePartNode(
   merged: Value,
   precedence: 'base' | 'incoming'
 ): ValueNode {
-  // A text which gets fields keeps the place of its text, and the fields keep theirs
-  if (base.type === 'TextValueNode' && isNodeOfType(merged, 'MixedContent')) {
-    const text = reconcileValueNode(base, merged.text as unknown as Value);
-    const properties = reconcileValueNode(written, merged.properties);
+  // A text which gets fields, or a map which gets a text: each keeps its place
+  const isText = base.type === 'TextValueNode';
+  const isMap = base.type === 'ObjectValueNode' && !isMixedContentNode(base);
+  if ((isText || isMap) && isNodeOfType(merged, 'MixedContent')) {
+    const content = merged.text as unknown as Value;
+    const text = isText ? reconcileValueNode(base, content) : createValueNode(content, written.loc);
+    const fields = fieldValue(written, 'properties') ?? written;
+    const properties = isText
+      ? reconcileValueNode(fields, merged.properties)
+      : mergeValueNodeLocations(base, fields, merged.properties, precedence, fields);
     const shell = createValueNode(merged, written.loc) as ObjectValueNode;
     const withText = replaceFields(shell, 'text', () => text);
     return replaceFields(withText, 'properties', () => properties);
@@ -1524,11 +1530,32 @@ function withBaseMap(
   }
   if (list.type !== 'ArrayValueNode') return incoming;
   const last = list.elements.at(-1);
-  if (!last) return incoming;
+  // A statement can replace the value with an empty list
+  if (!last || merged.length === 0) return incoming;
   const lastValue = merged.at(-1) as Value;
   const joinedMap = mergePartNode(map, last.value, lastValue, 'incoming');
   const elements = [...list.elements.slice(0, -1), { ...last, value: joinedMap }];
   return replaceFields(incoming, 'items', () => ({ ...list, elements }));
+}
+
+/** A path below a list `items` writes into one element, the others stay as they were. */
+function mergeBelowList(
+  base: ArrayValueNode,
+  incoming: ValueNode,
+  path: readonly string[],
+  value: Value[],
+  original: ArrayValueNode,
+  listItems?: ObjectFieldNode
+): ValueNode {
+  const index = itemsPartIndex(value);
+  // The reconciled element has the shape of the merged one, such as a text with fields
+  const shaped = base.elements[index]!.value;
+  const before = original.elements[index]!.value;
+  const next = mergeValueNodeAtPath(shaped, incoming, path, value[index]!, before, listItems);
+  const elements = original.elements.map((element, at) =>
+    at === index ? { ...element, value: next } : element
+  );
+  return { ...original, elements };
 }
 
 function mergeValueNodeAtPath(
@@ -1543,6 +1570,9 @@ function mergeValueNodeAtPath(
   const current = steps[0];
   if (!current) {
     return mergeNamedNode(base, withBaseMap(incoming, original, value), value, listItems);
+  }
+  if (original?.type === 'ArrayValueNode' && Array.isArray(value)) {
+    return mergeBelowList(base as ArrayValueNode, incoming, path, value, original, listItems);
   }
   const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
   if (base.type !== 'ObjectValueNode' || !isObject) {

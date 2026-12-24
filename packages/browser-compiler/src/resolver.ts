@@ -17,6 +17,7 @@ import {
   deepMerge,
   mergeSkillField,
   mergeIntoItems,
+  stepIntoItems,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -1402,7 +1403,9 @@ export class BrowserResolver {
       isSkillList ? path.slice(0, 1) : path,
       extContent,
       replacementKeys,
-      skillContext
+      skillContext,
+      // A skill's own `items` keeps the rules of the skill
+      !(skillContext && path[1] === 'items')
     );
     const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
@@ -1465,7 +1468,8 @@ export class BrowserResolver {
     path: string[],
     extContent: BlockContent,
     replacementKeys: ReadonlySet<string>,
-    skillContext: boolean
+    skillContext: boolean,
+    joinsItems = true
   ): BlockContent {
     if (path.length === 0) {
       return this.mergeExtendContent(content, extContent, replacementKeys);
@@ -1477,8 +1481,14 @@ export class BrowserResolver {
     }
 
     const rest = path.slice(1);
+    const write = (target: Value | undefined): Value =>
+      this.mergeExtendValue(target, extContent, replacementKeys, skillContext);
+    const next = (value: Value): Value =>
+      this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
+    const below = (key: string, value: Value): Value =>
+      stepIntoItems(joinsItems ? key : '', value, next) ?? next(value);
 
-    if (content.type === 'ObjectContent') {
+    if (content.type === 'ObjectContent' || content.type === 'MixedContent') {
       const existing = content.properties[currentKey];
 
       if (rest.length === 0) {
@@ -1487,64 +1497,18 @@ export class BrowserResolver {
           properties: {
             ...content.properties,
             [currentKey]:
-              mergeIntoItems(currentKey, existing, extContent) ??
-              this.mergeExtendValue(existing, extContent, replacementKeys, skillContext),
+              mergeIntoItems(joinsItems ? currentKey : '', existing, extContent, write) ??
+              write(existing),
           },
         };
       }
 
-      if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+      if (existing && typeof existing === 'object') {
         return {
           ...content,
           properties: {
             ...content.properties,
-            [currentKey]: this.mergeAtPathValue(
-              existing as Value,
-              rest,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
-          },
-        };
-      }
-
-      return {
-        ...content,
-        properties: {
-          ...content.properties,
-          [currentKey]: this.buildPathValue(rest, extContent),
-        },
-      };
-    }
-
-    if (content.type === 'MixedContent') {
-      const existing = content.properties[currentKey];
-
-      if (rest.length === 0) {
-        return {
-          ...content,
-          properties: {
-            ...content.properties,
-            [currentKey]:
-              mergeIntoItems(currentKey, existing, extContent) ??
-              this.mergeExtendValue(existing, extContent, replacementKeys, skillContext),
-          },
-        };
-      }
-
-      if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-        return {
-          ...content,
-          properties: {
-            ...content.properties,
-            [currentKey]: this.mergeAtPathValue(
-              existing as Value,
-              rest,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
+            [currentKey]: below(currentKey, existing),
           },
         };
       }
@@ -1569,7 +1533,8 @@ export class BrowserResolver {
     path: string[],
     extContent: BlockContent,
     replacementKeys: ReadonlySet<string>,
-    skillContext: boolean
+    skillContext: boolean,
+    joinsItems = true
   ): Value {
     // Caller (mergeAtPath / self-recursion) guarantees path is non-empty
     // and split('.') never yields empty segments for validated input.
@@ -1585,25 +1550,26 @@ export class BrowserResolver {
     const rest = path.slice(1);
     const { existing } = step;
     if (rest.length > 0) {
+      if (existing === undefined) return step.write(this.buildPathValue(rest, extContent));
+      const next = (value: Value): Value =>
+        this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
       return step.write(
-        existing === undefined
-          ? this.buildPathValue(rest, extContent)
-          : this.mergeAtPathValue(existing, rest, extContent, replacementKeys, skillContext)
+        stepIntoItems(joinsItems ? currentKey : '', existing, next) ?? next(existing)
       );
     }
-    if (skillContext && extContent.type === 'ObjectContent') {
-      return step.write(
-        mergeIntoItems(currentKey, existing, extContent) ??
-          this.mergeIntoSkillValue(existing, extContent)
-      );
-    }
-    const merge = (content: BlockContent): Value =>
-      mergeIntoItems(currentKey, existing, content) ??
-      this.mergeExtendValue(existing, content, replacementKeys);
-    if (skillContext && extContent.type === 'MixedContent') {
-      return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
-    }
-    return step.write(merge(extContent));
+    const merge = (target: Value | undefined, content: BlockContent): Value =>
+      this.mergeExtendValue(target, content, replacementKeys);
+    const write = (target: Value | undefined): Value => {
+      if (skillContext && extContent.type === 'ObjectContent') {
+        return this.mergeIntoSkillValue(target, extContent);
+      }
+      if (skillContext && extContent.type === 'MixedContent') {
+        return mergeMixedIntoSkillValue(target, extContent, (content) => merge(target, content));
+      }
+      return merge(target, extContent);
+    };
+    const name = joinsItems ? currentKey : '';
+    return step.write(mergeIntoItems(name, existing, extContent, write) ?? write(existing));
   }
 
   /** Merge an object into a value below a skill. Its keys are names of the author. */
