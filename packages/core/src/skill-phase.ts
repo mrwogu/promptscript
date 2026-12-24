@@ -1,7 +1,7 @@
 import type { BlockContent, SkillContractField, Value } from './types/index.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
-import { valueText } from './utils/plain-value.js';
-import { textField } from './utils/text-field.js';
+import { entriesFirst, valueText } from './utils/plain-value.js';
+import { textField, textList } from './utils/text-field.js';
 
 /** The resolved content needed to render one composed skill phase. */
 export interface SkillPhaseContent {
@@ -102,12 +102,6 @@ function ownText(value: Value | undefined): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** The strings and text blocks of a list. Any other value gives an empty list. */
-function textList(value: Value | undefined): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item) => textField(item)).filter((text) => text !== undefined);
-}
-
 /**
  * Read the fields of a skill for a composition.
  *
@@ -145,22 +139,26 @@ export function phaseContract(fields: Record<string, Value>): Record<string, Ski
 }
 
 /**
- * The content of a block as text for a composed phase. Undefined for an empty block.
+ * The content of a block as text for a composed phase: its text, then a line for each field.
+ * Dash entries next to fields are the field `items`. Undefined for an empty block.
  *
  * @internal Shared by the resolvers.
  */
 export function blockContentText(content: BlockContent): string | undefined {
+  if (content.type === 'TextContent') return content.value;
   const line = (value: Value): string => ownText(value) ?? valueText(value);
-  switch (content.type) {
-    case 'TextContent':
-      return content.value;
-    case 'ArrayContent':
-      return content.elements.map((element) => `- ${line(element)}`).join('\n') || undefined;
-    case 'ObjectContent': {
-      const fields = Object.entries(content.properties);
-      return fields.map(([name, value]) => `- ${name}: ${line(value)}`).join('\n') || undefined;
-    }
-    case 'MixedContent':
-      return content.text?.value;
+  if (content.type === 'ArrayContent') {
+    return content.elements.map((element) => `- ${line(element)}`).join('\n') || undefined;
   }
+  const { properties, listItems = [] } = content;
+  const fields =
+    listItems.length > 0
+      ? { ...properties, items: entriesFirst(listItems, properties['items']) }
+      : properties;
+  const list = Object.entries(fields)
+    .map(([name, value]) => `- ${name}: ${line(value)}`)
+    .join('\n');
+  const text = content.type === 'MixedContent' ? content.text?.value : undefined;
+  if (list === '') return text;
+  return text?.trim() ? `${text.trimEnd()}\n\n${list}` : list;
 }

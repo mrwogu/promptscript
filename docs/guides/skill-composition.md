@@ -222,6 +222,9 @@ diagnostics and provenance.
 | `@shortcuts`    | Ignored — shortcuts are UI-level               |
 | `@agents`       | Ignored — agents are separate from composition |
 
+A block with a text and fields is appended as its text, followed by a list with its fields. Dash
+entries next to them are listed as `items`.
+
 ## Sub-Skill Selection
 
 When a sub-skill file contains multiple skill definitions, the resolver picks:

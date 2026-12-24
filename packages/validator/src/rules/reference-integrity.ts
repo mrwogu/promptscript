@@ -1,6 +1,6 @@
 import { skillReferenceSources } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
-import { blockEntries } from './skill-fields.js';
+import { blockEntries, textsOf } from './skill-fields.js';
 
 /**
  * PS031: Reference integrity.
@@ -41,9 +41,7 @@ export const referenceIntegrity: ValidationRule = {
         const refs = (skillValue as Record<string, unknown>)['references'];
         if (!Array.isArray(refs)) continue;
 
-        for (const ref of refs) {
-          if (typeof ref !== 'string') continue;
-
+        for (const ref of textsOf(refs)) {
           const canonicalKey = skillReferenceSources(skillValue, block.loc.file, ref)
             .map((source) => registryReferencePaths?.get(source)?.get(ref))
             .find((key) => key !== undefined);

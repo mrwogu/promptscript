@@ -24,6 +24,7 @@ export const SIDEBAR = [
       { label: 'Migration Guide', slug: 'guides/migration' },
       { label: 'AI-Assisted Migration', slug: 'guides/ai-migration-best-practices' },
       { label: 'Upgrade 1.15 to 1.16', slug: 'guides/upgrade-1-15-to-1-16' },
+      { label: 'Upgrade 1.29 to 2.0', slug: 'guides/upgrade-1-29-to-2-0' },
     ],
   },
   {
