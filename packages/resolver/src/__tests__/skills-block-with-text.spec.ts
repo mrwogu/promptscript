@@ -80,3 +80,44 @@ describe('a @skills block with a text', () => {
     }
   );
 });
+
+describe('the sources of the skills of a @skills block with a text', () => {
+  const project = useDiskProject();
+  const BLOCK = '  a: { description: "A" content: """c""" }\n';
+
+  it.each(['1.0.0', '1.6.0'])(
+    'names the file which declares a skill, syntax %s',
+    async (syntax) => {
+      const layer = await project.add(
+        '.promptscript/layer.prs',
+        `@meta { id: "l" syntax: "${syntax}" }\n@skills {\n  """\n  Text\n  """\n${BLOCK}}\n`
+      );
+
+      const result = await project.resolve('@use ./layer', syntax);
+
+      const block = result.canonicalAst.blocks.find((candidate) => candidate.name === 'skills');
+      expect(block?.content).toMatchObject({ properties: { a: { __baseSource: layer } } });
+    }
+  );
+
+  it.each(['1.0.0', '1.6.0'])(
+    'has the composed skills in the provenance, syntax %s',
+    async (syntax) => {
+      await project.add(
+        '.promptscript/phase.prs',
+        `@meta { id: "h" syntax: "${syntax}" }\n@skills { phase: { description: "p" content: "Phase" } }\n`
+      );
+      const composed = async (text: string): Promise<string[]> => {
+        const result = await project.resolve(`@skills {\n${text}${BLOCK}  @use ./phase\n}`, syntax);
+        return result.provenance.entries
+          .filter((entry) => entry.history.some((step) => step.operation === 'compose'))
+          .map((entry) => entry.path);
+      };
+
+      const plain = await composed('');
+
+      expect(plain).toContain('skills.a.content');
+      expect(await composed('  """\n  Text\n  """\n')).toEqual(plain);
+    }
+  );
+});
