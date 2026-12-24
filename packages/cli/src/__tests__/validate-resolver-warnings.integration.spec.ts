@@ -1,11 +1,12 @@
-/** `prs validate` with a real resolver shows what `prs compile` warns about. */
+/** Commands with a real resolver show what `prs compile` warns about. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { checkCommand } from '../commands/check.js';
 import { validateCommand } from '../commands/validate.js';
 
-describe('validate with an overlay of a missing target', () => {
+describe('an overlay of a missing target', () => {
   const originalCwd = process.cwd();
   let dir: string;
 
@@ -29,7 +30,7 @@ describe('validate with an overlay of a missing target', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('reports it under --strict without failing', async () => {
+  it('is in the report of validate --strict, which does not fail', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     await validateCommand({ format: 'json', strict: true });
@@ -40,5 +41,51 @@ describe('validate with an overlay of a missing target', () => {
     ]);
     expect(report.success).toBe(true);
     expect(process.exitCode).toBeUndefined();
+  });
+
+  function printed(): string[] {
+    return vi
+      .mocked(console.log)
+      .mock.calls.flat()
+      .map(String)
+      .filter((line) => line.includes('standards.missing'));
+  }
+
+  it('is printed once by check, which does not fail', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await checkCommand({});
+
+    expect(printed()).toHaveLength(1);
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+
+  it('is printed once by validate --fix', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await validateCommand({ fix: true });
+
+    expect(printed()).toHaveLength(1);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('of a used file is printed once, by validate and by validate --fix', async () => {
+    // Both commands read the used file on its own first, so `compile` warns about it too
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.6.0" }\n@use ./overlay\n@identity { """You are a dev.""" }\n'
+    );
+    await writeFile(
+      '.promptscript/overlay.prs',
+      '@meta { id: "o" syntax: "1.6.0" }\n@extend standards.missing { a: "1" }\n'
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await validateCommand({});
+    const validated = printed().length;
+    await validateCommand({ fix: true });
+
+    expect(validated).toBe(1);
+    expect(printed()).toHaveLength(2);
   });
 });

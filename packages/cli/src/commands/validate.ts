@@ -8,7 +8,6 @@ import { Compiler } from '@promptscript/compiler';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
 import {
-  createLogger,
   getMinimumVersionForBlock,
   getMinimumVersionForFeature,
   getSyntaxFeatureUsages,
@@ -21,6 +20,7 @@ import {
   type ValidateReportV1,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
@@ -89,20 +89,6 @@ function printValidationWarnings(warnings: ValidationResult['warnings'], strict:
     if (warn.suggestion) {
       ConsoleOutput.muted(`suggestion: ${warn.suggestion}`);
     }
-  }
-  ConsoleOutput.newline();
-}
-
-/**
- * Print the warnings of the resolver. They have no rule, and `--strict` does not
- * turn them into errors.
- */
-function printResolverWarnings(warnings: readonly string[]): void {
-  if (warnings.length === 0) return;
-
-  console.log(`Resolver warnings (${warnings.length}):`);
-  for (const warning of warnings) {
-    ConsoleOutput.warning(warning);
   }
   ConsoleOutput.newline();
 }
@@ -381,8 +367,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
   const spinner = isJsonFormat
     ? createSpinner('').stop()
     : createSpinner('Loading configuration...').start();
-  // A set, as entries that share a file repeat its warnings
-  const resolverWarnings = new Set<string>();
+  const collected = collectResolverWarnings();
 
   try {
     const config = await loadEffectiveConfig();
@@ -415,7 +400,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
       models: config.models,
       ignoreHashes: options.ignoreHashes,
       formatters: [], // No formatters needed for validation only
-      logger: createLogger({ warn: (message) => resolverWarnings.add(message) }),
+      logger: collected.logger,
     });
 
     const entryPaths =
@@ -445,9 +430,9 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     const failed = hasErrors || treatWarningsAsErrors;
 
     if (isJsonFormat) {
-      outputJsonResult(toJsonOutput(result, !failed, [...resolverWarnings]));
+      outputJsonResult(toJsonOutput(result, !failed, collected.list()));
     } else {
-      outputTextResult(result, failed, options.strict === true, [...resolverWarnings], spinner);
+      outputTextResult(result, failed, options.strict === true, collected.list(), spinner);
     }
 
     if (failed) {
@@ -457,7 +442,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     handleValidationError(
       error instanceof Error ? error : new Error(String(error)),
       isJsonFormat,
-      [...resolverWarnings],
+      collected.list(),
       spinner
     );
   }
@@ -521,7 +506,9 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   const registryPath = config
     ? (await resolveRegistryPath(config, { vendorDir, lockfile })).path
     : resolve('./registry');
+  const collected = collectResolverWarnings();
   const resolver = new Resolver({
+    logger: collected.logger,
     registryPath,
     localPath: resolve('./.promptscript'),
     vendorDir,
@@ -592,4 +579,5 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   } else {
     console.log(`\n${fixedCount} file(s) fixed.`);
   }
+  printResolverWarnings(collected.list());
 }

@@ -599,7 +599,8 @@ prs validate --format json
 
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
 exist. They are the same as in `prs compile`, and each one is shown once, after the warnings of the
-rules. They have no rule, and `--strict` does not fail because of them.
+rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
+those of the files it reads.
 
 **Exit Codes:**
 
@@ -969,7 +970,8 @@ For local or HTTP registries, these options are ignored.
 Check the effective configuration, every top-level or build-profile entry file, lockfile, registry,
 imports, inheritance, and PromptScript validation without generating output. Configuration and
 validation warnings do not fail the command, while health-check errors exit
-with status 1.
+with status 1. It also prints the warnings of the resolver, which do not change
+the result of a check.
 
 ```bash
 prs check [options]

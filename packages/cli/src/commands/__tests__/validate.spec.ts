@@ -40,6 +40,7 @@ const {
 
 vi.mock('../../output/console.js', () => ({
   createSpinner: vi.fn(() => mockSpinner),
+  isQuiet: () => false,
   ConsoleOutput: {
     success: vi.fn(),
     error: vi.fn(),
