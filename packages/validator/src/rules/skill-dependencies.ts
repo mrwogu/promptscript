@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { isParserNode } from '@promptscript/core';
-import { blockEntries, skillEntry } from './skill-fields.js';
+import { blockEntries, skillEntry, textsOf } from './skill-fields.js';
 
 /**
  * PS016: Skill dependency validation
@@ -33,9 +33,7 @@ export const skillDependencies: ValidationRule = {
 
       // A merge of a text does not apply `!name`, so the entry stays. PS028 reports it.
       const isText = isParserNode(skillValue);
-      const requires = requiresVal.filter(
-        (r): r is string => typeof r === 'string' && !(isText && r.startsWith('!'))
-      );
+      const requires = textsOf(requiresVal).filter((name) => !(isText && name.startsWith('!')));
 
       // Check self-reference
       if (requires.includes(skillName)) {

@@ -345,6 +345,16 @@ export interface TextLine {
   indented?: boolean;
 }
 
+/** The columns which all lines of a text have, without the code in fences. */
+function marginOf(lines: readonly string[]): number {
+  const track = createFenceTracker(lines);
+  let margin = Infinity;
+  for (const [index, line] of lines.entries()) {
+    if (track(line, index) !== 'code' && line.trim()) margin = Math.min(margin, indentWidth(line));
+  }
+  return margin;
+}
+
 /**
  * The margin of a text whose first line is indented code: some line below it is
  * less indented by four columns or more. A text which is indented as a whole has
@@ -353,11 +363,7 @@ export interface TextLine {
 function openingCodeMargin(lines: readonly string[]): number | undefined {
   const first = lines.find((line) => line.trim());
   if (first === undefined || indentWidth(first) < 4) return undefined;
-  const track = createFenceTracker(lines);
-  let margin = Infinity;
-  for (const [index, line] of lines.entries()) {
-    if (track(line, index) !== 'code' && line.trim()) margin = Math.min(margin, indentWidth(line));
-  }
+  const margin = marginOf(lines);
   return indentWidth(first) >= margin + 4 ? margin : undefined;
 }
 
@@ -537,7 +543,8 @@ function endsInFence(lines: readonly string[]): boolean {
  * its title, so the rest of the text starts with the blank line and the
  * indentation of what stood below it. A plain `trim` would move only that first
  * line: the opener of a fence would leave its closer behind, so a closed block
- * moves together. Indented code, a fence without a closer too, stays as written.
+ * moves together. A first line which is deeper than a line below it stays as
+ * written: it can be indented code, a fence without a closer or a list item.
  */
 export function trimText(text: string): string {
   const body = trimBlankLines(text);
@@ -548,12 +555,14 @@ export function trimText(text: string): string {
     const close = deeperCloser(lines);
     return close === undefined ? body : dedentBlock(lines, close, indentWidth(lines[close] ?? ''));
   }
+  const isDeeper = indent > marginOf(lines);
   const track = createFenceTracker(lines);
-  if (track(first, 0) === 'open') {
+  // In a deeper list, the items below the fence stay where they are too
+  if (track(first, 0) === 'open' && !(isDeeper && isListLine(first))) {
     const close = lines.findIndex((line, index) => index > 0 && track(line, index) === 'close');
     if (close > 0) return dedentBlock(lines, close, indent);
   }
-  return openingCodeMargin(lines) === undefined ? body.trim() : body;
+  return isDeeper ? body : body.trim();
 }
 
 /** Move the lines up to the closer of the first fence left by `indent` columns. */

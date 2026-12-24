@@ -6,6 +6,7 @@ import {
   type Block,
   type ExtendBlock,
   type InlineUseDeclaration,
+  type ObjectContent,
   type Program,
   type ProvenanceEvent,
   type Value,
@@ -3552,6 +3553,31 @@ plain
         expect(names).toContain('gamma');
         expect(names).not.toContain('beta');
       }
+    });
+
+    it.each([
+      ['only: ["""skills"""]', ['skills'], ['alpha', 'beta']],
+      ['exclude: ["""knowledge"""]', ['skills'], ['alpha', 'beta']],
+      ['includes: ["""alpha"""]', ['knowledge', 'skills'], ['alpha']],
+      ['excludes: ["""alpha"""]', ['knowledge', 'skills'], ['beta']],
+    ])('should read a text block in the filter %s', async (filter, blocks, skills) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "test" syntax: "1.1.0" }
+@use ./shared(${filter})`,
+        'shared.prs': `@meta { id: "shared" syntax: "1.1.0" }
+@knowledge { """Known""" }
+@skills {
+  alpha: { description: "Alpha" }
+  beta: { description: "Beta" }
+}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks.map((b) => b.name)).toEqual(blocks);
+      const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+      expect(Object.keys((content as ObjectContent).properties)).toEqual(skills);
     });
 
     it('should remove specified skills with excludes filter', async () => {

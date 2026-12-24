@@ -338,7 +338,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           }));
           commands.push({
             name: commandName,
-            description: obj['description'] ? this.valueToString(obj['description']) : name,
+            description: obj['description'] ? this.descriptionText(obj['description']) : name,
             argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
             content: obj['content'] ? this.valueToString(obj['content']) : '',
             agent: obj['agent']
@@ -419,7 +419,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           userInvocable: obj['userInvocable'] !== false,
           disableModelInvocation: obj['disableModelInvocation'] === true,
@@ -560,7 +560,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     obj: Record<string, Value>,
     options?: FormatOptions
   ): FactoryDroidConfig | undefined {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return undefined; // description is required
 
     return {
@@ -671,7 +671,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (existingSkillNames.has(name)) continue;
 
       const applyTo = (obj['applyTo'] as Value[]).map((g) => this.valueToString(g));
-      const baseDesc = obj['description'] ? this.valueToString(obj['description']) : name;
+      const baseDesc = obj['description'] ? this.descriptionText(obj['description']) : name;
       const enrichedDesc =
         applyTo.length > 0 ? `${baseDesc} (applies to: ${applyTo.join(', ')})` : baseDesc;
 
