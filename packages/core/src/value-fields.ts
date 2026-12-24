@@ -143,7 +143,10 @@ export function mergeExtendFields(
 const BODY_FIELDS = ['content', 'description', 'prompt'] as const;
 
 /** The fields of an entry which an output prints as one text, by block. */
-const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map<
+  string,
+  readonly string[]
+>([
   ['agents', BODY_FIELDS],
   ['skills', BODY_FIELDS],
   ['shortcuts', BODY_FIELDS],
