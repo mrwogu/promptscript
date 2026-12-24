@@ -748,12 +748,12 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       );
     }
 
-    const content = archMatch.replace('## Architecture', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'architecture', renderer),
-        trimText(normalizedContent)
+        this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
@@ -876,11 +876,13 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
     if (knowledge) {
       const text = this.extractText(knowledge.content);
-      const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+      const match = this.knowledgeSection(text, '## Development Commands');
       if (match) {
-        const devCmds = match.replace('## Development Commands', '');
-        const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        contentParts.push(trimText(normalizedDevCmds));
+        contentParts.push(
+          this.sectionBody(match, '## Development Commands', (part) =>
+            this.normalizeMarkdownForPrettier(part)
+          )
+        );
       }
     }
 
@@ -903,15 +905,14 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
-
-    const content = match.replace('## Post-Work Verification', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'postWork', renderer),
-        trimText(normalizedContent)
+        this.sectionBody(match, '## Post-Work Verification', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
