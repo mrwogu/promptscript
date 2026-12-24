@@ -24,6 +24,25 @@ describe('dedentText', () => {
     expect(dedentText(text)).toBe(expected);
   });
 
+  it.each([
+    ['text in its item', '  - a\n\n\tb', '- a\n\n  b'],
+    ['text behind a marker with a tab', '  -\ta\n\n    b', '- a\n\n  b'],
+    ['an item below an item', '\t- a\n      - b', '- a\n  - b'],
+    ['a tab in every line', '\t-\ta\n\t\tb', '-\ta\n\tb'],
+    [
+      'the recipe of a fence in a list',
+      '  - a\n\n\t```make\n\tall:\n\t\tgo\n\t```\n\n\tb',
+      '- a\n\n  ```make\n  all:\n  \tgo\n  ```\n\n  b',
+    ],
+    ['the recipe behind a marker', '  -\t~~~\n\t\tgo\n\t~~~~', '- ~~~\n  \tgo\n  ~~~~'],
+    ['a shorter marker in a fence', '  ````\n  ```\n  \ta\n  ````', '````\n```\n\ta\n````'],
+    ['a code span, which is no fence', '  - a\n\n\t```b```\n\n\tc', '- a\n\n  ```b```\n\n  c'],
+    ['the tab of indented code', '  a\n\n  \tb', 'a\n\n\tb'],
+    ['the tab of indented code below a list', '  - a\n\n  b\n\n  \tc', '- a\n\nb\n\n\tc'],
+  ])('counts the columns of tabs and keeps %s', (_name, text, expected) => {
+    expect(dedentText(text)).toBe(expected);
+  });
+
   it('should read a text with very many lines', () => {
     const text = '  a\n'.repeat(150_000);
 
