@@ -1248,6 +1248,59 @@ describe('offsetLocation in a joined text', () => {
   });
 });
 
+describe('defaults of nested fields', () => {
+  const at = (column: number): SourceLocation => ({ file: 'test.prs', line: 2, column });
+  const field = (name: string, value: ValueNode, defaultValue: ValueNode) => ({
+    type: 'ObjectFieldNode' as const,
+    name,
+    value,
+    defaultValue,
+    loc: at(1),
+  });
+
+  it('should visit each default once, at its own place', () => {
+    const inner = field('w', createValueNode('c', at(30)), createValueNode('d', at(40)));
+    const value: ValueNode = {
+      type: 'ObjectValueNode',
+      fields: [
+        field('y', createValueNode('a', at(5)), createValueNode('b', at(10))),
+        field('z', createValueNode(1, at(20)), {
+          type: 'ObjectValueNode',
+          fields: [inner],
+          loc: at(25),
+        }),
+      ],
+      loc: at(1),
+    };
+    const body = createBlockBody([{ type: 'FieldEntry', name: 'a', value, loc: at(1) }], at(1));
+    const ast: Program = {
+      type: 'Program',
+      uses: [],
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
+          content: blockBodyToContent(body),
+          canonicalBody: body,
+          loc: at(1),
+        },
+      ],
+      extends: [],
+      loc: at(1),
+    };
+    const seen: Array<[string, number]> = [];
+
+    walkText(ast, (text, loc) => seen.push([text, loc.column]));
+
+    expect(seen).toEqual([
+      ['a', 5],
+      ['b', 10],
+      ['c', 30],
+      ['d', 40],
+    ]);
+  });
+});
+
 describe('a part made by filling another one', () => {
   const written = { file: 'b.prs', line: 3, column: 1 };
   // "{{p}} x" with a value of two lines for p
