@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { compile } from '../index.js';
 
+const CASES: [string, string, string, string, string][] = [
+  ['adds to a nested value', '{ b: "1" }', 'a', '["OWNI"]', 'items: ITEM, OWNI'],
+  ['creates a value', '{ b: "1" }', 'z', '"OWNI"', 'items: ITEM, OWNI'],
+  ['creates a nested value', '{ b: "1" }', 'a.q', '"OWNI"', 'items: ITEM, OWNI'],
+  [
+    'adds to a map',
+    '{ items: { base: "BASE" } }',
+    'a',
+    '{ added: "ADDED" }',
+    'items: ITEM, base: BASE, added: ADDED',
+  ],
+];
+
 describe('dash entries next to a field called items', () => {
-  it('stay in front of a map which @extend adds to', async () => {
+  it.each(CASES)('stay when @extend %s', async (_name, base, path, items, expected) => {
     const source = `@meta { id: "p" syntax: "1.6.0" }
 @identity { """Dev.""" }
 @standards {
-  a: { items: { base: "BASE" } }
+  a: ${base}
 }
-@extend standards.a {
+@extend standards.${path} {
   - "ITEM"
-  items: { added: "ADDED" }
+  items: ${items}
 }`;
 
     const result = await compile({ 'project.prs': source }, 'project.prs', {
@@ -19,46 +32,6 @@ describe('dash entries next to a field called items', () => {
 
     expect(result.errors).toEqual([]);
     const output = [...result.outputs.values()].map((file) => file.content).join('\n');
-    expect(output).toContain('items: ITEM, base: BASE, added: ADDED');
-  });
-
-  it('stay in a nested value which @extend adds to', async () => {
-    const source = `@meta { id: "p" syntax: "1.6.0" }
-@identity { """Dev.""" }
-@standards {
-  a: { b: "1" }
-}
-@extend standards.a {
-  - "ITEM"
-  items: ["OWNI"]
-}`;
-
-    const result = await compile({ 'project.prs': source }, 'project.prs', {
-      formatters: [{ name: 'claude', config: { version: 'full' } }],
-    });
-
-    expect(result.errors).toEqual([]);
-    const output = [...result.outputs.values()].map((file) => file.content).join('\n');
-    expect(output).toContain('items: ITEM, OWNI');
-  });
-
-  it.each(['standards.z', 'standards.a.q'])('stay when @extend creates %s', async (path) => {
-    const source = `@meta { id: "p" syntax: "1.6.0" }
-@identity { """Dev.""" }
-@standards {
-  a: { b: "1" }
-}
-@extend ${path} {
-  - "ITEM"
-  items: "OWNI"
-}`;
-
-    const result = await compile({ 'project.prs': source }, 'project.prs', {
-      formatters: [{ name: 'claude', config: { version: 'full' } }],
-    });
-
-    expect(result.errors).toEqual([]);
-    const output = [...result.outputs.values()].map((file) => file.content).join('\n');
-    expect(output).toContain('items: ITEM, OWNI');
+    expect(output).toContain(expected);
   });
 });
