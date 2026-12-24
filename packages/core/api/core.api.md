@@ -131,6 +131,9 @@ export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<
 export function assertValidTargetCapabilities(capabilities: Readonly<Partial<Record<KnownTarget, TargetCapability>>>): void;
 
 // @internal
+export function assertVersionPlace(reference: string): void;
+
+// @internal
 export function authoredFields(value: unknown): Record<string, Value> | undefined;
 
 // @public
@@ -4645,6 +4648,9 @@ export interface SourceRange {
 }
 
 // @internal
+export function splitImportVersion(reference: string): VersionedImport;
+
+// @internal
 export function splitTextFields<T>(written: Record<string, T>): {
     own: Record<string, T>;
     fields: Record<string, T>;
@@ -5251,6 +5257,14 @@ export interface ValueStep {
 
 // @internal
 export function valueText(value: Value): string;
+
+// @internal
+export interface VersionedImport {
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    version?: string;
+}
 
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
