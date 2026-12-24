@@ -1551,6 +1551,9 @@ export interface GuardRequiresOptions {
 // @public
 export function hashPromptBundle(bundle: object): string;
 
+// @internal
+export function hasPhaseParts(parts: readonly TextPart[]): boolean;
+
 // @public
 export const HOOK_CAPABILITIES: {
     readonly github: {
@@ -3707,7 +3710,7 @@ export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlock
 // @internal
 export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
 
-// @public
+// @internal
 export interface PlacedSkillPhase extends SkillPhaseContent {
     // (undocumented)
     readonly contextBlocks: {

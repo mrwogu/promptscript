@@ -75,6 +75,24 @@ export function getSkillPhaseSourceLabel(source: string, projectRoot?: string): 
   return parts.length === 0 || parts.includes('..') ? fileName : parts.join('/');
 }
 
+const PHASE_TITLE = '## Phase ';
+
+function phaseTitle({
+  phaseNumber,
+  name,
+}: Pick<SkillPhaseContent, 'phaseNumber' | 'name'>): string {
+  return `${PHASE_TITLE}${phaseNumber}: ${name}`;
+}
+
+/**
+ * Whether the parts are those of a text which `composedLocation` made.
+ *
+ * @internal
+ */
+export function hasPhaseParts(parts: readonly TextPart[]): boolean {
+  return parts.some(({ text, reshaped }) => reshaped === true && text.startsWith(PHASE_TITLE));
+}
+
 function phaseHeading(name: string): string {
   return `### ${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
@@ -86,10 +104,7 @@ function phaseHeading(name: string): string {
  * provenance metadata.
  */
 export function buildSkillPhaseSection(phase: SkillPhaseContent, sourceLabel: string): string {
-  const lines = [
-    `## Phase ${phase.phaseNumber}: ${phase.name}`,
-    `<!-- composed-from: ${sourceLabel} -->`,
-  ];
+  const lines = [phaseTitle(phase), `<!-- composed-from: ${sourceLabel} -->`];
   for (const context of phase.contextBlocks) {
     lines.push('', phaseHeading(context.blockType), context.text);
   }
@@ -185,7 +200,11 @@ export function blockContentText(content: BlockContent): string | undefined {
   return text?.trim() ? `${text.trimEnd()}\n\n${list}` : list;
 }
 
-/** The resolved content of a phase with the places it was written at. */
+/**
+ * The resolved content of a phase with the places it was written at.
+ *
+ * @internal Shared by the resolvers.
+ */
 export interface PlacedSkillPhase extends SkillPhaseContent {
   /** The inline `@use` of the phase. */
   readonly loc: SourceLocation;
@@ -214,17 +233,16 @@ function valueParts(
   });
 }
 
-/** The value of a field. The last one counts when a name is written twice. */
-function writtenValue(
-  fields: readonly (FieldEntry | ObjectFieldNode)[],
-  name: string
-): ValueNode | undefined {
-  return [...fields].reverse().find((field) => field.name === name)?.value;
+/** The values of fields by name. The last one counts when a name is written twice. */
+function valuesByName(
+  fields: readonly (FieldEntry | ObjectFieldNode)[]
+): ReadonlyMap<string, ValueNode> {
+  return new Map(fields.map(({ name, value }) => [name, value]));
 }
 
-/** The written fields of a block. */
-function fieldEntries(body: BlockBody | undefined): FieldEntry[] {
-  return body?.entries.filter((entry) => entry.type === 'FieldEntry') ?? [];
+/** The written values of the fields of a block. */
+function writtenValues(body: BlockBody | undefined): ReadonlyMap<string, ValueNode> {
+  return valuesByName(body?.entries.filter((entry) => entry.type === 'FieldEntry') ?? []);
 }
 
 /**
@@ -245,9 +263,9 @@ export function blockTextParts({ content, canonicalBody, loc }: Block): readonly
     });
   }
   const text = content.type === 'MixedContent' ? content.text : undefined;
-  const written = fieldEntries(canonicalBody);
+  const written = writtenValues(canonicalBody);
   const fields = Object.entries(printedFields(content)).flatMap(([name, value]) => {
-    const node = writtenValue(written, name);
+    const node = written.get(name);
     const at = node?.loc ?? (name === 'items' ? dashes[0] : undefined) ?? loc;
     const own = node?.type === 'ArrayValueNode' ? node.elements.map((item) => item.loc) : [at];
     const locs = name === 'items' ? [...dashes, ...own] : own;
@@ -268,9 +286,9 @@ export function skillContentParts(
 ): readonly TextPart[] {
   const content = skill['content'];
   if (content === undefined || ownText(content) === undefined) return [];
-  const written = writtenValue(fieldEntries(canonicalBody), name);
+  const written = writtenValues(canonicalBody).get(name);
   const field =
-    written?.type === 'ObjectValueNode' ? writtenValue(written.fields, 'content') : undefined;
+    written?.type === 'ObjectValueNode' ? valuesByName(written.fields).get('content') : undefined;
   return valueParts(content, field?.loc ?? loc);
 }
 
@@ -285,10 +303,11 @@ export function composedLocation(
   skillParts: readonly TextPart[],
   phases: readonly PlacedSkillPhase[]
 ): SourceLocation {
-  const parts = phases.flatMap(({ loc, phaseNumber, name, contextBlocks, skillParts: text }) => {
+  const parts = phases.flatMap((phase) => {
+    const { loc, contextBlocks, skillParts: text } = phase;
     const heading = (written: string): TextPart => reshapedPart(written, loc);
     return [
-      heading(`## Phase ${phaseNumber}: ${name}`),
+      heading(phaseTitle(phase)),
       ...contextBlocks.flatMap((block) => [heading(phaseHeading(block.blockType)), ...block.parts]),
       ...(text.length > 0 ? [heading(phaseHeading('instructions')), ...text] : []),
     ];
