@@ -40,7 +40,7 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { nodeContent, nodeText } from './node-text.js';
+import { joinValues, labelled, nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
@@ -428,7 +428,7 @@ export abstract class BaseFormatter implements Formatter {
       return String(value);
     }
     if (Array.isArray(value)) {
-      return value.map((v) => this.valueToString(v)).join(', ');
+      return joinValues(value.map((v) => this.valueToString(v)));
     }
     if (typeof value === 'object' && 'type' in value) {
       if (value.type === 'TextContent' && typeof value.value === 'string') {
@@ -536,7 +536,7 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
       const rendered = this.standardsExtractor.stringify(value);
-      if (rendered) items.push(`${this.humanizeLabel(key)}: ${rendered}`);
+      if (rendered) items.push(labelled(this.humanizeLabel(key), rendered));
     }
     return items;
   }
@@ -612,7 +612,7 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
       const rendered = this.standardsExtractor.stringify(value);
-      if (rendered) items.push(`${this.humanizeLabel(key)}: ${rendered}`);
+      if (rendered) items.push(labelled(this.humanizeLabel(key), rendered));
     }
   }
 

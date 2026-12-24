@@ -78,3 +78,23 @@ export function nodeContent(value: Value): Value | undefined {
   const { text: first, ...rest } = Object.fromEntries(entries);
   return { text: first!, ...rest };
 }
+
+const OPENS_WITH_FENCE = /^(?:`{3,}|~{3,})[^\n]*\n/;
+const ENDS_WITH_FENCE = /\n[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
+
+/**
+ * Join values with `, `. A fence is only one on a line of its own, so no value
+ * goes behind its closer and no opener goes behind other text.
+ */
+export function joinValues(values: readonly string[]): string {
+  return values.reduce((joined, value, index) => {
+    if (index === 0) return value;
+    if (ENDS_WITH_FENCE.test(joined)) return `${joined}\n${value}`;
+    return `${joined}${OPENS_WITH_FENCE.test(value) ? ',\n' : ', '}${value}`;
+  }, '');
+}
+
+/** `label: text`, with a fence which starts the text below the label. */
+export function labelled(label: string, text: string): string {
+  return `${label}:${OPENS_WITH_FENCE.test(text) ? '\n' : ' '}${text}`;
+}
