@@ -584,7 +584,8 @@ function refusedSource(source: string): string {
   const address =
     /^(?:https?:\/\/)?[^/@:]*:\d[^@]*@/i.test(source) ||
     (/^https?:\/\//i.test(source) && /@[^@]*\//.test(source));
-  const userPart = /(?<!\/)@[^@]*\//.test(source);
+  const userPart =
+    /(?<!\/)@[^@]*\//.test(source) || /\/@(?:localhost(?![^/:])|\[|[^/@]*(?:\.|:\d))/i.test(source);
   return host?.includes('.') && !address && !userPart
     ? redactRepoUrl(source)
     : shownRefusedUrl(source);
