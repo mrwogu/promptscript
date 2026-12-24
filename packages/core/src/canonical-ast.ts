@@ -1564,8 +1564,9 @@ export function listContentOverList(
 }
 
 /**
- * The dash entries of a block without a field `items` are this field. This adds the entries which a path writes to
- * this field, each with its own place. An entry which is there already gets the new place.
+ * Without an `items` field, the dash entries of a block are read as `items`.
+ * This adds the entries which a path writes to them, each with its own place.
+ * An entry which is there already gets the new place.
  */
 function withRootEntries(
   base: BlockBody,
