@@ -48,6 +48,7 @@ import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone, itemsPartIndex } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
+import { hasPhaseParts } from './skill-phase.js';
 
 export { isSourceLocation };
 
@@ -602,10 +603,11 @@ function holdsSkillFileText(node: ValueNode): boolean {
   if (node.type === 'ArrayValueNode') {
     return node.elements.some((element) => holdsSkillFileText(element.value));
   }
-  return (
-    node.loc[TEXT_PARTS]?.some(
-      (part) => part.loc.file !== node.loc.file && /(?:^|[/\\])SKILL\.md$/.test(part.loc.file)
-    ) ?? false
+  const parts = node.loc[TEXT_PARTS] ?? [];
+  // A text composed of phases belongs to the skill which has them
+  if (hasPhaseParts(parts)) return false;
+  return parts.some(
+    (part) => part.loc.file !== node.loc.file && /(?:^|[/\\])SKILL\.md$/.test(part.loc.file)
   );
 }
 
