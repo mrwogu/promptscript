@@ -7,6 +7,7 @@ import { Compiler } from '../compiler.js';
 type CompilerOptions = ConstructorParameters<typeof Compiler>[0];
 
 const directories: string[] = [];
+const shared = new Map<string, string>();
 
 /** Write the files into a new temporary project and return its root. */
 export function createTempProject(files: Record<string, string>): string {
@@ -19,7 +20,19 @@ export function createTempProject(files: Record<string, string>): string {
   return root;
 }
 
+/**
+ * The same project for the same files. Writing and removing one for every case of a large
+ * matrix is slow. For specs which only read it.
+ */
+export function sharedTempProject(files: Record<string, string>): string {
+  const key = JSON.stringify(files);
+  const root = shared.get(key) ?? createTempProject(files);
+  shared.set(key, root);
+  return root;
+}
+
 export function removeTempProjects(): void {
+  shared.clear();
   for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
-import { createTempProject, removeTempProjects } from './temp-project.js';
+import { removeTempProjects, sharedTempProject } from './temp-project.js';
 
 afterAll(removeTempProjects);
 
@@ -14,7 +14,7 @@ const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 async function compile(base: string, project: string, target: string): Promise<string> {
   const identity = base.includes('@identity') ? '' : '@identity { """Dev.""" }\n';
   const meta = `@meta { id: "p" syntax: "1.6.0" }\n\n${identity}`;
-  const directory = createTempProject({
+  const directory = sharedTempProject({
     'base.prs': `${meta}${base}\n`,
     'project.prs': `@meta { id: "t" syntax: "1.6.0" }\n@inherit ./base\n${project}\n`,
   });
@@ -114,6 +114,8 @@ describe.each(PROMPT_TARGETS)('%s', (target) => {
       const output = await composed(block);
 
       expect(output).toMatch(/- y:\s*(?:\\n)?\s*- text: TXT\s*(?:\\n)?\s*- z: 2/);
+      // Without the shared project the second compile gets a new directory
+      removeTempProjects();
       const again = await composed(block);
       // The preview page has the time of the compile in its header
       const undated = (text: string): string => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '');
