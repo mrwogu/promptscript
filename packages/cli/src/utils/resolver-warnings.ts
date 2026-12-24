@@ -1,4 +1,5 @@
 import { createLogger, type Logger } from '@promptscript/core';
+import { stripControlCharacters } from '../commands/release/git.js';
 import { ConsoleOutput, isQuiet } from '../output/console.js';
 
 export interface ResolverWarnings {
@@ -20,7 +21,8 @@ export function collectResolverWarnings(): ResolverWarnings {
 
 /**
  * Print the warnings of the resolver. They have no rule, and they never fail a
- * command.
+ * command. A warning quotes names of the project files, so the characters that
+ * could rewrite terminal output are removed from it.
  * @param options.blankBefore - For output which does not end with an empty line.
  * @param options.stderr - For commands whose stdout is data.
  */
@@ -31,16 +33,20 @@ export function printResolverWarnings(
   // --quiet hides the warnings, so it hides their heading too
   if (warnings.length === 0 || isQuiet()) return;
 
+  const lines = warnings.map((warning) =>
+    warning.split('\n').map(stripControlCharacters).join('\n')
+  );
+
   if (options.stderr) {
-    console.error(`Resolver warnings (${warnings.length}):`);
-    for (const warning of warnings) {
+    console.error(`Resolver warnings (${lines.length}):`);
+    for (const warning of lines) {
       console.error(`  ⚠ ${warning}`);
     }
     return;
   }
   if (options.blankBefore) ConsoleOutput.newline();
-  console.log(`Resolver warnings (${warnings.length}):`);
-  for (const warning of warnings) {
+  console.log(`Resolver warnings (${lines.length}):`);
+  for (const warning of lines) {
     ConsoleOutput.warning(warning);
   }
   ConsoleOutput.newline();

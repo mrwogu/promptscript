@@ -29,6 +29,15 @@ vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 vi.spyOn(console, 'warn').mockImplementation(() => {});
 
+// The project of these specs has no lockfile and no generated skills
+vi.mock('../utils/skill-sources', () => ({
+  trackSkillSources: () => Promise.resolve({ hooks: {} }),
+}));
+vi.mock('../utils/project-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../utils/project-config.js')>()),
+  loadProjectLockfile: () => Promise.resolve(undefined),
+}));
+
 // Mock config loader
 const mockLoadConfig = vi.fn();
 vi.mock('../config/loader', () => ({

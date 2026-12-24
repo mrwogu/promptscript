@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { checkCommand } from '../commands/check.js';
 import { explainCommand } from '../commands/explain.js';
 import { validateCommand } from '../commands/validate.js';
+import { printResolverWarnings } from '../utils/resolver-warnings.js';
 
 describe('an overlay of a missing target', () => {
   const originalCwd = process.cwd();
@@ -143,5 +144,16 @@ describe('an overlay of a missing target', () => {
     const stderr = errors.mock.calls.flat().join('\n');
     expect(stderr).toContain('replaces the "examples"');
     expect(stderr).not.toContain(dir);
+  });
+
+  it.each([false, true])('is printed without control characters (stderr: %s)', (stderr) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    printResolverWarnings(['a \u001b[2Jname\u202e\nsecond\u0007 line'], { stderr });
+
+    const printed = (stderr ? errors : log).mock.calls.flat().join('\n');
+    expect(printed).toContain('a [2Jname\nsecond line');
+    expect(printed).not.toMatch(/[\u001b\u0007\u202e]/);
   });
 });

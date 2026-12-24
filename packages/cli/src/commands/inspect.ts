@@ -6,6 +6,12 @@ import type { InspectOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import {
+  loadProjectLockfile,
+  outputRoot,
+  projectResolverOptions,
+} from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 
 interface LayerTraceEntry {
   property: string;
@@ -33,16 +39,19 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const localPath = resolve(projectRoot, '.promptscript');
-
+    const lockfile = await loadProjectLockfile(projectRoot, config);
+    const vendorDir = resolve(projectRoot, '.promptscript/vendor');
+    const registry = await resolveRegistryPath(config, { vendorDir, lockfile });
+    const skills = await trackSkillSources(outputRoot(config, projectRoot), projectRoot);
     const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath,
-      projectRoot,
-      registries: config.registries,
+      ...projectResolverOptions(config, {
+        projectRoot,
+        registry,
+        vendorDir,
+        lockfile,
+        skillHooks: skills.hooks,
+      }),
     });
-
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
     if (!existsSync(entryPath)) {
       spinner.stop();

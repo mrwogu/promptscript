@@ -35,6 +35,7 @@ import {
   releasePaths,
   type ReleasePaths,
 } from './layout.js';
+import { projectResolverOptions } from '../../utils/project-config.js';
 
 /** Windows device names, which no file system there can hold as `<name>.json`. */
 export const WINDOWS_DEVICE_NAME_RE = /^(con|prn|aux|nul|com\d|lpt\d)$/;
@@ -330,16 +331,8 @@ export async function compileRelease(
   const registry = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
   const compiler = new Compiler({
     resolver: {
-      registryPath: resolveProjectPath(root, registry.path),
-      localPath: resolve(root, '.promptscript'),
-      projectRoot: root,
-      vendorDir,
+      ...projectResolverOptions(config, { projectRoot: root, registry, vendorDir, lockfile }),
       readOnly: true,
-      referenceRoots: registryReferenceRoots(registry),
-      lockfile,
-      registries: config.registries,
-      skillTargets: config.skillTargets,
-      skills: resolveUniversalDir(config.universalDir),
     },
     validator: releaseValidatorConfig(config),
     formatters: [{ name: 'bundle' }],
