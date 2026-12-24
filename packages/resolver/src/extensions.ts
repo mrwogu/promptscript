@@ -21,6 +21,7 @@ import {
   skillListItems,
   warnAboutLostExamples,
   warnAboutLostExamplesAtPath,
+  withoutInternalSkillKeys,
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
@@ -36,6 +37,7 @@ import {
   resolveAgentTargetPath,
   listContentAtPath,
   authoredFields,
+  mergeMixedIntoSkillValue,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -177,11 +179,14 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
     return blocks;
   }
 
+  const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, logger) : ext;
+  if (!extension) return blocks;
+
   if (skillContext) {
-    assertSkillPathCanExtend(target.content, deepPath, ext);
+    assertSkillPathCanExtend(target.content, deepPath, extension);
   }
 
-  const merged = mergeExtension(target, deepPath, ext, replacementKeys, skillContext, logger);
+  const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
   assertEntryTexts(target.name, target.content, merged.content, ext.loc);
 
   return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
@@ -523,7 +528,12 @@ function mergeAtPathValue(
   if (skillContext && extContent.type === 'ObjectContent') {
     return step.write(mergeIntoSkillValue(existing, extContent));
   }
-  return step.write(mergeValue(existing, extContent, replacementKeys, false, logger));
+  const merge = (content: BlockContent): Value =>
+    mergeValue(existing, content, replacementKeys, false, logger);
+  if (skillContext && extContent.type === 'MixedContent') {
+    return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
+  }
+  return step.write(merge(extContent));
 }
 
 /**

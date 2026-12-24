@@ -55,8 +55,8 @@ describe('BrowserResolver: @extend into a text', () => {
     const set = `@override standards.a.x { ${existing} }\n@extend`;
     expect((await resolve(`${set} standards.a.x { m: "1" }`))['x']).toEqual({ m: '1' });
     expect((await resolve(`${set} standards.a { x: { m: "1" } }`))['x']).toEqual({ m: '1' });
-    expect((await resolve(`${set} standards.a.x.other.deep { """x""" }`))['x']).toMatchObject({
-      other: { deep: { value: 'x' } },
+    expect((await resolve(`${set} standards.a.x.other.deep { """x""" }`))['x']).toEqual({
+      other: { deep: 'x' },
     });
   });
 
@@ -81,6 +81,16 @@ describe('BrowserResolver: @extend into a text', () => {
     await expect(step).rejects.toThrow('can only be written with text');
     const body = resolve('@extend agents.r.content { m: "1" }');
     await expect(body).rejects.toThrow('The content of "r" in @agents can only be text');
+  });
+
+  it('should keep the type of a definition which is written with a text', async () => {
+    const { metadata } = await resolve(
+      '@extend skills.s.metadata.nest { """T""" deep: { type: "string" } }'
+    );
+    expect(parts((metadata as Record<string, Value>)['nest'])).toEqual([
+      'T',
+      { deep: { type: 'string' } },
+    ]);
   });
 
   it('should merge below a skill the same by path and by name', async () => {

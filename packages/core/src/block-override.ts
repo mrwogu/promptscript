@@ -1,3 +1,5 @@
+import { withoutInternalSkillKeys } from './skill-internal-keys.js';
+import type { Logger } from './logger.js';
 import type {
   Block,
   BlockBody,
@@ -534,6 +536,8 @@ function replaceNestedContent(
 /** @internal Used by the resolver for @override. */
 export interface ApplyOverrideOptions {
   readonly importMarkerPrefix?: string;
+  /** Gets a warning for each key of a skill which an author cannot write */
+  readonly logger?: Pick<Logger, 'warn'>;
 }
 
 /**
@@ -543,9 +547,10 @@ export interface ApplyOverrideOptions {
  */
 export function applyOverride(
   ast: Program,
-  override: OverrideBlock,
+  statement: OverrideBlock,
   options: ApplyOverrideOptions = {}
 ): Program {
+  let override = statement;
   const markerPrefix = options.importMarkerPrefix ?? DEFAULT_IMPORT_MARKER_PREFIX;
   const parts = override.targetPath.split('.');
   const root = parts[0]!;
@@ -590,6 +595,9 @@ export function applyOverride(
 
   const target = ast.blocks[index]!;
   if (target.name === 'skills') {
+    const cleaned = withoutInternalSkillKeys(statement, path, options.logger);
+    if (!cleaned) return ast;
+    override = cleaned;
     assertSealedSkillReplacement(
       target.content,
       path,

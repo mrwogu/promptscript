@@ -62,12 +62,13 @@ export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pi
 export function appendText(first: TextContent | undefined, second: TextContent): TextContent;
 
 // @internal
-export function applyOverride(ast: Program, override: OverrideBlock, options?: ApplyOverrideOptions): Program;
+export function applyOverride(ast: Program, statement: OverrideBlock, options?: ApplyOverrideOptions): Program;
 
 // @internal
 export interface ApplyOverrideOptions {
     // (undocumented)
     readonly importMarkerPrefix?: string;
+    readonly logger?: Pick<Logger, 'warn'>;
 }
 
 // @public
@@ -692,6 +693,9 @@ export function detectModelDrift(entries: readonly OpenRouterModelEntry[], profi
 
 // @internal
 export function displacedProfile(candidate: ModelDriftCandidate, profiles: readonly ModelProfile[]): ModelProfile | undefined;
+
+// @internal
+export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
 
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
@@ -3126,6 +3130,9 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
+export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
+
+// @internal
 export function mergeNamedFields<T extends Record<string, unknown>>(parent: T, child: Partial<T>, childLoc: SourceLocation): T;
 
 // @internal
@@ -3143,7 +3150,7 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
+export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
 
 // @public
 export interface MetaBlock extends BaseNode {
@@ -5145,6 +5152,9 @@ export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: 
 
 // @internal
 export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;

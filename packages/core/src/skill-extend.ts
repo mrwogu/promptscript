@@ -1,7 +1,7 @@
 import type { Logger } from './logger.js';
 import { normalizePath } from './skill-references.js';
-import type { BlockContent, SourceLocation, Value } from './types/index.js';
-import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
+import type { BlockContent, MixedContent, SourceLocation, Value } from './types/index.js';
+import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
 import { deepClone, mergeNamedFields } from './utils/merge.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,6 +68,22 @@ export function mergeSkillFields(
     if (value !== undefined) merged[name] = value;
   }
   return merged;
+}
+
+/**
+ * Merge a text with fields into a value of a skill. The fields have the rules of
+ * {@link mergeSkillFields}, the same as without the text.
+ *
+ * @param mergeText - Merges the extension without its fields into the value
+ * @internal Shared by the resolvers.
+ */
+export function mergeMixedIntoSkillValue(
+  existing: Value | undefined,
+  ext: MixedContent,
+  mergeText: (ext: MixedContent) => Value
+): Value {
+  const properties = mergeSkillFields(authoredFields(existing) ?? {}, ext.properties, ext.loc);
+  return { ...(mergeText({ ...ext, properties: {} }) as object), properties } as unknown as Value;
 }
 
 /**

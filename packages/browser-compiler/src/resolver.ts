@@ -23,6 +23,8 @@ import {
   appendSkillList,
   warnAboutLostExamples,
   warnAboutLostExamplesAtPath,
+  dropInternalSkillKeys,
+  withoutInternalSkillKeys,
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
@@ -60,6 +62,7 @@ import {
   SKILL_REPLACE_PROPERTY_NAMES,
   type TemplateContext,
   authoredFields,
+  mergeMixedIntoSkillValue,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -505,7 +508,7 @@ export class BrowserResolver {
       };
     }
 
-    let ast = parseData.ast;
+    let ast = dropInternalSkillKeys(parseData.ast, this.logger);
     const sequentialOperations = this.usesSequentialOperationsAfterComposition(ast, absPath);
     ast = normalizeBlockAliases(ast, {
       preserveDeclarationOrder: sequentialOperations,
@@ -770,6 +773,7 @@ export class BrowserResolver {
           try {
             result = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
+              logger: this.logger,
             });
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
@@ -1286,11 +1290,14 @@ export class BrowserResolver {
       return blocks;
     }
 
+    const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, this.logger) : ext;
+    if (!extension) return blocks;
+
     if (skillContext) {
-      this.assertSkillPathCanExtend(target.content, deepPath, ext);
+      this.assertSkillPathCanExtend(target.content, deepPath, extension);
     }
 
-    const merged = this.mergeExtension(target, deepPath, ext, replacementKeys, skillContext);
+    const merged = this.mergeExtension(target, deepPath, extension, replacementKeys, skillContext);
     assertEntryTexts(target.name, target.content, merged.content, ext.loc);
 
     return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
@@ -1582,7 +1589,12 @@ export class BrowserResolver {
     if (skillContext && extContent.type === 'ObjectContent') {
       return step.write(this.mergeIntoSkillValue(existing, extContent));
     }
-    return step.write(this.mergeExtendValue(existing, extContent, replacementKeys));
+    const merge = (content: BlockContent): Value =>
+      this.mergeExtendValue(existing, content, replacementKeys);
+    if (skillContext && extContent.type === 'MixedContent') {
+      return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
+    }
+    return step.write(merge(extContent));
   }
 
   /** Merge an object into a value below a skill. Its keys are names of the author. */

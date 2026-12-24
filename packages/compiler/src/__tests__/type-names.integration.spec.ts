@@ -68,4 +68,14 @@ describe('type names as values', () => {
     expect(output).toContain('- deep: v: v, er: enum("p", "q")');
     expect(output).toMatch(/- [Rr]: range\(-1\.\.5\)/);
   });
+
+  it.each(['bundle', 'prompt-text'])('%s has the same text in the system message', async (name) => {
+    const { output } = await compile(name, {});
+    const text = output.replaceAll(String.raw`\"`, '"').replaceAll(String.raw`\n`, '\n');
+
+    expect(text).toContain('- x: string\n- runtime: number\n');
+    expect(text).toContain('    - r: range(1..5)\n');
+    expect(text).toContain('- code:\n  - z: range(1..5)\n  - e: enum("p", "q")\n');
+    expect(text).toContain('- k: string\n');
+  });
 });

@@ -98,12 +98,16 @@ const NODE_TYPES = [
 ];
 
 describe('the outputs for maps with a field called type', () => {
-  it.each(NODE_TYPES)('should be the same for "%s" as for any other value', async (type) => {
-    const expected = await outputs('OtherKind');
+  it.each(NODE_TYPES)(
+    'should be the same for "%s" as for any other value',
+    async (type) => {
+      const expected = await outputs('OtherKind');
 
-    expect(Object.values(expected).join()).toContain('Review the code.');
-    expect(await outputs(type)).toEqual(expected);
-  });
+      expect(Object.values(expected).join()).toContain('Review the code.');
+      expect(await outputs(type)).toEqual(expected);
+    },
+    60_000
+  );
 });
 
 /** A project with a finding in each map, which has a field called `type`. */

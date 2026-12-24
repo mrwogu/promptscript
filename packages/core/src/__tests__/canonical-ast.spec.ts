@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockBody, BlockEntry, Program } from '../types/ast.js';
-import type { SourceLocation } from '../types/index.js';
+import type { SourceLocation, Value } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
 import {
   composeBlockBodies,
@@ -1565,6 +1565,28 @@ describe('canonical AST compatibility', () => {
     expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
     expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
     expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
+  });
+
+  it.each([
+    ['an object', { n: 'new' }, { n: 'new' }, undefined],
+    ['a field next to the properties', { m: 'new' }, {}, 'new'],
+  ])('places %s written into a text with fields', (_name, written, properties, beside) => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (fields: Record<string, Value>, rest: Record<string, Value> = {}): Value => ({
+      type: 'MixedContent',
+      properties: fields,
+      loc: baseLoc,
+      ...rest,
+    });
+    const base = createValueNode(mixed({ n: 'old' }), baseLoc);
+    const incoming = createValueNode(written, incomingLoc);
+    const value = mixed({ n: 'old', ...properties }, beside ? { m: beside } : {});
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+
+    expect(valueNodeToValue(merged)).toEqual(value);
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
   });
 
   it('merges array and scalar locations by precedence and value match', () => {

@@ -5,9 +5,9 @@ import {
   blockContentToBody,
   reconcileBlockBodyAtPath,
 } from '../canonical-ast.js';
-import { mergeSkillFields } from '../skill-extend.js';
+import { mergeMixedIntoSkillValue, mergeSkillFields } from '../skill-extend.js';
 import type { ObjectContent, Program, Value } from '../types/index.js';
-import { addFieldsToText, deepMerge } from '../utils/merge.js';
+import { deepMerge } from '../utils/merge.js';
 import { assertEntryTexts, mergeExtendFields, stepIntoValue } from '../value-fields.js';
 
 const loc = { file: 'base.prs', line: 1, column: 1 };
@@ -30,8 +30,8 @@ describe('deepMerge with a text and fields', () => {
   });
 
   it('should take a text block written as the value as the text', () => {
-    const nested = { ...text('T'), value: text('U') };
-    expect(addFieldsToText(nested as never, { b: '1' }, source).text).toEqual(text('U'));
+    const written = { value: text('U'), b: '1' };
+    expect(merge(text('T'), written)).toMatchObject({ text: text('U'), properties: { b: '1' } });
   });
 
   it('should keep the fields of an object, and none of another node', () => {
@@ -152,6 +152,19 @@ describe('mergeSkillFields', () => {
     expect(mergeSkillFields(fields, { a: { b: { c: '1' } } }, source)).toEqual({
       a: { b: { c: '1' } },
     });
+  });
+});
+
+describe('mergeMixedIntoSkillValue', () => {
+  it('should replace a text with an object, and keep the merged text', () => {
+    const ext = mixed('D', { n: { type: 'x' } });
+    const existing = { n: text('T') as unknown as Value, k: '1' };
+    const merge = (without: unknown): Value => without as Value;
+
+    expect(mergeMixedIntoSkillValue(existing, ext, merge)).toEqual(
+      mixed('D', { n: { type: 'x' }, k: '1' })
+    );
+    expect(mergeMixedIntoSkillValue(undefined, ext, merge)).toEqual(ext);
   });
 });
 

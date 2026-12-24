@@ -665,15 +665,31 @@ function selectObjectNode(
   return precedence === 'incoming' && !isUnchanged ? incoming : base;
 }
 
+/**
+ * What an object or a text writes into a text which also has fields is moved to
+ * the place which it has there: the fields of an object are fields of `properties`.
+ */
+function alignWithMixedContent(
+  base: ValueNode | undefined,
+  incoming: ValueNode | undefined,
+  value: Value
+): ValueNode | undefined {
+  if (base?.type !== 'ObjectValueNode' || !incoming || !isNodeOfType(value, 'MixedContent')) {
+    return incoming;
+  }
+  return mixedContentNode(incoming, value.text);
+}
+
 /** @internal Used by the resolver for block composition. */
 export function mergeValueNodeLocations(
   base: ValueNode | undefined,
-  incoming: ValueNode | undefined,
+  written: ValueNode | undefined,
   value: Value,
   precedence: 'base' | 'incoming',
   fallback: ValueNode
 ): ValueNode {
   const selectedFallback = fallback;
+  const incoming = alignWithMixedContent(base, written, value);
 
   if (
     base?.type === 'ArrayValueNode' &&
@@ -1299,11 +1315,6 @@ function mergeValueNodeAtPath(
     path[0] && isNodeOfType(value, 'MixedContent') && Object.hasOwn(value.properties, path[0]);
   const steps = isMixedField ? ['properties', ...path] : path;
   const current = steps[0];
-  if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
-    const incomingNode = mixedContentNode(incoming, value.text);
-    // The reconciled base has the form of mixed content already
-    return mergeValueNodeLocations(base, incomingNode, value, 'incoming', incomingNode);
-  }
   if (!current || base.type !== 'ObjectValueNode' || typeof value !== 'object' || value === null) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
   }
