@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -1680,6 +1681,25 @@ export abstract class BaseFormatter implements Formatter {
       /\p{Cc}/gu,
       (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
     );
+  }
+
+  /**
+   * `written` when it reads back as `value` in frontmatter, else `value` double quoted.
+   */
+  protected yamlKeptIfExact(written: string, value: string): string {
+    try {
+      const parsed = parseYaml(`key: ${written}`, { logLevel: 'error' }) as { key?: unknown };
+      if (parsed.key === value) return written;
+    } catch {
+      // Not valid YAML as written
+    }
+    return this.yamlDoubleQuoted(value);
+  }
+
+  /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */
+  protected yamlPreferredQuoted(value: string): string {
+    const quote = value.includes("'") ? '"' : "'";
+    return this.yamlKeptIfExact(`${quote}${value}${quote}`, value);
   }
 
   /**
