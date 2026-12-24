@@ -61,12 +61,40 @@ function blockProperties(block: Block): SkillFields | undefined {
     : undefined;
 }
 
-/** The files of each reference path of the skill. */
-function referenceFiles(skill: PlacedSkill | undefined): Map<string, string[]> {
-  const paths = skill ? textList(skill.fields['references']) : [];
+/**
+ * The files which each path in `references` of the skill is relative to.
+ *
+ * @param skill - Skill properties
+ * @param blockFile - File of the `@skills` block
+ *
+ * @internal Shared by the resolvers.
+ */
+export function skillReferenceFiles(skill: SkillFields, blockFile: string): Map<string, string[]> {
   return new Map(
-    paths.map((path) => [path, skillReferenceSources(skill!.fields, skill!.blockFile, path)])
+    textList(skill['references']).map((path) => [
+      path,
+      skillReferenceSources(skill, blockFile, path),
+    ])
   );
+}
+
+function referenceFiles(skill: PlacedSkill | undefined): Map<string, string[]> {
+  return skill ? skillReferenceFiles(skill.fields, skill.blockFile) : new Map();
+}
+
+/**
+ * The files of the paths of several skills. The files of the first one come first.
+ *
+ * @internal
+ */
+export function joinReferenceFiles(
+  ...all: readonly ReadonlyMap<string, string[]>[]
+): Map<string, string[]> {
+  const joined = new Map<string, string[]>();
+  for (const [path, files] of all.flatMap((map) => [...map])) {
+    joined.set(path, fileNames([...(joined.get(path) ?? []), ...files]));
+  }
+  return joined;
 }
 
 /** The blocks with the files of the paths which `filesOf` gives for a skill. */
@@ -105,11 +133,7 @@ export function keepMergedReferenceSources(
     const lower = placedSkill(inherited, name);
     const upper = placedSkill(local, name);
     if (!lower || !upper) return undefined;
-    const files = referenceFiles(lower);
-    for (const [path, own] of referenceFiles(upper)) {
-      files.set(path, fileNames([...(files.get(path) ?? []), ...own]));
-    }
-    return files;
+    return joinReferenceFiles(referenceFiles(lower), referenceFiles(upper));
   });
 }
 
@@ -137,6 +161,21 @@ export function recordOverrideReferenceSources(
       paths.map((path) => [path, kept.get(path) ?? fileNames([file, base, replaced?.blockFile])])
     );
   });
+}
+
+/**
+ * Record the file of an `@extend` for the reference paths of the skills which it creates. The
+ * `@skills` block can be of another file.
+ *
+ * @internal Used by the resolver.
+ */
+export function recordCreatedReferenceSources(before: Block, after: Block, file: string): Block {
+  const [block] = withReferenceFiles([after], (name, skill) =>
+    placedSkill([before], name)
+      ? undefined
+      : new Map(textList(skill.fields['references']).map((path) => [path, fileNames([file])]))
+  );
+  return block!;
 }
 
 /**

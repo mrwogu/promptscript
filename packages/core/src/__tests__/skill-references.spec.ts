@@ -3,6 +3,7 @@ import type { Block, Value } from '../types/index.js';
 import {
   keepMergedReferenceSources,
   listSkillReferences,
+  recordCreatedReferenceSources,
   recordOverrideReferenceSources,
   skillReferenceSources,
 } from '../skill-references.js';
@@ -173,5 +174,34 @@ describe('listSkillReferences', () => {
       { reference: 'a.md', skill: a, block: skills },
       { reference: 'b.md', skill: a, block: skills },
     ]);
+  });
+});
+
+describe('recordCreatedReferenceSources', () => {
+  const loc = { file: '/r/b.prs', line: 1, column: 1 };
+  const block = (properties: Record<string, Value>): Block => ({
+    type: 'Block',
+    name: 'skills',
+    content: { type: 'ObjectContent', properties, loc },
+    loc,
+  });
+
+  it('should record the file of the @extend for a skill which it creates only', () => {
+    const s = { references: ['s.md'] };
+
+    const result = recordCreatedReferenceSources(
+      block({ s }),
+      block({ s, z: { references: ['z.md'] }, plain: { description: 'd' } }),
+      '/p.prs'
+    );
+
+    expect(result.content).toMatchObject({
+      properties: {
+        s,
+        z: { references: ['z.md'], __referenceSources: { 'z.md': ['/p.prs'] } },
+        plain: { description: 'd' },
+      },
+    });
+    expect(result.content).not.toHaveProperty('properties.s.__referenceSources');
   });
 });

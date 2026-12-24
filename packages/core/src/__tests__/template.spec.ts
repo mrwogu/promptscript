@@ -268,6 +268,19 @@ describe('template', () => {
       });
     });
 
+    it.each([
+      [{ '{{p}}.md': ['/r/b.prs'], 'a.md': ['/p.prs', '/r/b.prs'] }, ['/r/b.prs', '/p.prs']],
+      [{ 'a.md': ['/p.prs'], '{{p}}.md': '/r/b.prs' }, ['/p.prs', '/r/b.prs']],
+    ])('should join the files of reference paths which become equal: %j', (sources, files) => {
+      const ctx: TemplateContext = { params: new Map([['p', 'a']]), sourceFile: 'test.prs' };
+      const skill = { __referenceSources: sources };
+      const content: ObjectContent = { type: 'ObjectContent', properties: { s: skill }, loc };
+
+      const result = interpolateContent(content, ctx) as ObjectContent;
+
+      expect(result.properties['s']).toEqual({ __referenceSources: { 'a.md': files } });
+    });
+
     it('should interpolate nested objects', () => {
       const ctx: TemplateContext = {
         params: new Map([['value', 'interpolated']]),
