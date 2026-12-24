@@ -9,7 +9,7 @@ import type {
   StandardsEntry,
   StandardsExtractionOptions,
 } from './types.js';
-import { nodeText } from '../node-text.js';
+import { joinValues, labelled, nodeText } from '../node-text.js';
 import { getSectionTitle, NON_CODE_KEYS, normalizeSectionName } from './types.js';
 
 /**
@@ -331,14 +331,14 @@ export class StandardsExtractor {
       return String(value);
     }
     if (Array.isArray(value)) {
-      return value.map((v) => this.valueToString(v)).join(', ');
+      return joinValues(value.map((v) => this.valueToString(v)));
     }
     if (isTextContent(value)) return value.value.trim();
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {
       const entries = Object.entries(value as Record<string, Value>);
       if (entries.length > 0) {
-        return entries.map(([k, v]) => `${k}: ${this.valueToString(v)}`).join(', ');
+        return joinValues(entries.map(([k, v]) => labelled(k, this.valueToString(v))));
       }
     }
     return '';
