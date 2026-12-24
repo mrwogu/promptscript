@@ -311,6 +311,9 @@ export interface BlockCollectionMergePolicy {
 // @public
 export type BlockContent = TextContent | ObjectContent | ArrayContent | MixedContent;
 
+// @internal
+export function blockContentText(content: BlockContent): string | undefined;
+
 // @public (undocumented)
 export function blockContentToBody(content: BlockContent): BlockBody;
 
@@ -708,6 +711,9 @@ export function emptyProvenance(entry?: string): ProvenanceTrace;
 
 // @internal
 export function ensureAgentProvenance(program: Program, source: string, action?: AgentProvenance['action']): Program;
+
+// @internal
+export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
@@ -3016,6 +3022,9 @@ export function joinedLocation(own: SourceLocation, first: TextContent, second: 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
 
+// @internal
+export function keepStringAtPath(blockName: string, path: readonly string[], before: BlockContent, after: BlockContent): BlockContent;
+
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
 
@@ -3372,6 +3381,12 @@ export interface NamespaceDefinition {
     subcategories?: Record<string, string>;
 }
 
+// @internal
+export function nodeContent(value: Value): Value | undefined;
+
+// @internal
+export function nodeText(value: Value): string | undefined;
+
 // @public
 export const noopLogger: Logger;
 
@@ -3669,7 +3684,13 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
+
+// @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
+
+// @internal
+export function plainValue(value: Value): Value;
 
 // @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
@@ -4575,6 +4596,27 @@ export interface SkillPhaseContent {
     skillContent?: string;
 }
 
+// @internal
+export interface SkillPhaseFields {
+    // (undocumented)
+    allowedTools: string[];
+    // (undocumented)
+    content?: string;
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    inputs?: Record<string, Value>;
+    // (undocumented)
+    outputs?: Record<string, Value>;
+    // (undocumented)
+    references: string[];
+    // (undocumented)
+    requires: string[];
+}
+
+// @internal
+export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
+
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
 
@@ -5206,6 +5248,9 @@ export interface ValueStep {
     readonly existing: Value | undefined;
     readonly write: (next: Value) => Value;
 }
+
+// @internal
+export function valueText(value: Value): string;
 
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
