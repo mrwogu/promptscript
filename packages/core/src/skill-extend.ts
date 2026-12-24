@@ -8,11 +8,11 @@ import type {
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
+import { listElements, objectFields } from './utils/items-list.js';
 import {
-  asJoinedPart,
   deepClone,
-  joinedPartFor,
-  joinedPartIndex,
+  itemsPartFor,
+  itemsPartIndex,
   keepsText,
   mergeNamedFields,
   uniqueConcat,
@@ -20,19 +20,6 @@ import {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The elements of a list or of a list node of the parser. */
-function listElements(value: unknown): unknown[] | undefined {
-  if (Array.isArray(value)) return value;
-  return isNodeOfType(value, 'ArrayContent') ? value.elements : undefined;
-}
-
-/** The fields of an object, undefined for a list, a text or another node. */
-function objectFields(value: unknown): Record<string, unknown> | undefined {
-  if (!isRecord(value) || listElements(value)) return undefined;
-  if (isNodeOfType(value, 'ObjectContent')) return value.properties;
-  return isParserNode(value) ? undefined : value;
 }
 
 /**
@@ -43,9 +30,7 @@ function objectFields(value: unknown): Record<string, unknown> | undefined {
  */
 export function plainFields({ listItems, properties }: ObjectContent): Record<string, Value> {
   if (!listItems) return properties;
-  const written = [properties['items'] ?? []].flat();
-  const rest = Array.isArray(properties['items']) ? written : written.map(asJoinedPart);
-  return { ...properties, items: [...listItems, ...rest] };
+  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
 }
 
 /**
@@ -64,41 +49,40 @@ export function mergeWithEntries<T extends Value | undefined>(
   const items = isRecord(target) ? target['items'] : undefined;
   const written = ext.properties['items'];
   const isBeside = ext.listItems && written !== undefined && !Array.isArray(written);
-  // Over a list the entries are appended, but a joined list takes a map or text into its part
-  const isInPlace = Array.isArray(items) ? joinedPartFor(items, written) >= 0 : items !== undefined;
+  // Over a list the entries are appended, unless the list has an element which takes `written`
+  const isInPlace = Array.isArray(items) ? itemsPartFor(items, written) >= 0 : items !== undefined;
   if (!isBeside || !isInPlace) return merge(plainFields(ext));
   const properties = merge(ext.properties) as Record<string, Value>;
   const merged = properties['items'];
-  const joined = joinedPartIndex(merged);
-  if (joined < 0) return plainFields({ ...ext, properties }) as T;
+  const part = itemsPartIndex(merged);
+  if (part < 0) return plainFields({ ...ext, properties }) as T;
   const list = merged as Value[];
-  const before = list.filter((_, index) => index !== joined);
+  const before = list.slice(0, part);
   const entries = uniqueConcat(before, ext.listItems!);
-  return { ...properties, items: [...entries, list[joined]!] } as unknown as T;
+  return { ...properties, items: [...entries, list[part]!] } as unknown as T;
 }
 
 /**
- * Merge a map or a text into the part of a joined list.
- */
-function mergeIntoJoinedList(list: Value, written: Value, loc: SourceLocation): Value {
-  return mergeNamedFields<Record<string, Value>>({ items: list }, { items: written }, loc)[
-    'items'
-  ]!;
-}
-
-/**
- * What an `@extend` with a path writes into a list: a list is appended, and an object merges
- * into the part of a joined list.
+ * What an `@extend` with a path writes into a list `items`: a list joins it, and a map goes
+ * into the element which takes it.
  *
- * @returns undefined when neither applies, so the caller goes on
+ * @returns undefined when neither applies, so the caller merges as into any value
  * @internal Shared by the resolvers.
  */
-export function mergeIntoList(existing: Value, ext: BlockContent): Value | undefined {
-  if (Array.isArray(existing) && ext.type === 'ArrayContent') {
-    return uniqueConcat(existing, ext.elements);
-  }
-  if (ext.type !== 'ObjectContent' || joinedPartIndex(existing) < 0) return undefined;
-  return mergeIntoJoinedList(existing, plainFields(ext), ext.loc);
+export function mergeIntoItems(
+  name: string,
+  list: Value | undefined,
+  ext: BlockContent
+): Value | undefined {
+  if (name !== 'items' || !Array.isArray(list)) return undefined;
+  let written: Value;
+  if (ext.type === 'ArrayContent') written = ext.elements;
+  else if (ext.type === 'ObjectContent' && itemsPartFor(list, plainFields(ext)) >= 0) {
+    written = plainFields(ext);
+  } else return undefined;
+  return mergeNamedFields<Record<string, Value>>({ items: list }, { items: written }, ext.loc)[
+    'items'
+  ];
 }
 
 /**
@@ -116,9 +100,6 @@ export function mergeSkillField(
 ): Value | undefined {
   const fields = objectFields(ext) as Record<string, Value> | undefined;
   if (base !== undefined && keepsText(base, ext)) return base;
-  if (joinedPartFor(base, ext) >= 0) {
-    return mergeIntoJoinedList(base!, ext, loc);
-  }
   if (!isRecord(base) || !fields) return undefined;
   if (!isParserNode(base)) return mergeSkillFields(base, fields, loc);
   if (!isNodeOfType(base, 'MixedContent') && !isNodeOfType(base, 'ObjectContent')) {

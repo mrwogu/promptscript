@@ -38,7 +38,6 @@ import {
   updateCanonicalBlockBody,
   valueNodeToValue,
 } from '../canonical-ast.js';
-import { asJoinedPart } from '../utils/merge.js';
 
 const LOC = { file: 'legacy.prs', line: 1, column: 1, offset: 0 };
 
@@ -2627,10 +2626,7 @@ describe('the places in a joined `items` list', () => {
   it('merges a written map into the map of the list', () => {
     const base = list(['e', 2], [{ q: 'Q' }, 3]);
 
-    const result = merge(base, createValueNode({ j: 'J' }, at(9)), [
-      'e',
-      asJoinedPart({ q: 'Q', j: 'J' }),
-    ]);
+    const result = merge(base, createValueNode({ j: 'J' }, at(9)), ['e', { q: 'Q', j: 'J' }]);
 
     expect(result).toEqual([2, { q: 3, j: 9 }]);
   });
@@ -2641,7 +2637,7 @@ describe('the places in a joined `items` list', () => {
     const result = merge(
       base,
       list(['f', 8], [{ j: 'J' }, 9]),
-      ['e', 'f', 'new', asJoinedPart({ q: 'Q', j: 'J' })],
+      ['e', 'f', 'new', { q: 'Q', j: 'J' }],
       'base'
     );
 
@@ -2652,13 +2648,13 @@ describe('the places in a joined `items` list', () => {
   it('keeps the map of the base when the statement writes none', () => {
     const base = list(['e', 2], [{ q: 'Q' }, 3]);
 
-    const result = merge(base, list(['f', 8]), ['e', 'f', asJoinedPart({ q: 'Q' })]);
+    const result = merge(base, list(['f', 8]), ['e', 'f', { q: 'Q' }]);
 
     expect(result).toEqual([2, 8, { q: 3 }]);
   });
 
   it('leaves the list as written when the base has no such part', () => {
-    const result = merge(list(['e', 2]), list(['f', 8]), ['f', asJoinedPart({ q: 'Q' })]);
+    const result = merge(list(['e', 2]), list(['f', 8]), ['f', { q: 'Q' }]);
 
     expect(result[0]).toBe(8);
   });
@@ -2666,10 +2662,7 @@ describe('the places in a joined `items` list', () => {
   it('keeps the place of a text entry', () => {
     const base = list([text('entry', 2), 2], [{ q: 'Q' }, 3]);
 
-    const result = merge(base, list([{ j: 'J' }, 9]), [
-      text('entry', 2),
-      asJoinedPart({ q: 'Q', j: 'J' }),
-    ]);
+    const result = merge(base, list([{ j: 'J' }, 9]), [text('entry', 2), { q: 'Q', j: 'J' }]);
 
     expect(result[0]).toBe(2);
   });
@@ -2681,7 +2674,7 @@ describe('the places in a joined `items` list', () => {
     const node = mergeValueNodeLocations(
       base,
       createValueNode({ k: 'K' }, at(9)),
-      ['e', asJoinedPart(value)],
+      ['e', value],
       'incoming',
       base
     );
@@ -2700,7 +2693,7 @@ describe('the places in a joined `items` list', () => {
     const node = mergeValueNodeLocations(
       base,
       createValueNode({ j: 'J' }, at(9)),
-      ['e', asJoinedPart(value)],
+      ['e', value],
       'incoming',
       base
     );
@@ -2774,7 +2767,7 @@ describe('the places in a joined `items` list', () => {
       [{ type: 'FieldEntry', name: 'items', value: map({ j: 'J' }), loc: at(9) }],
       at(8)
     );
-    const merged = ['e', asJoinedPart({ q: 'Q', j: 'J' })];
+    const merged = ['e', { q: 'Q', j: 'J' }];
 
     const body = reconcileBlockBodyAtPath(
       base,
@@ -2788,5 +2781,45 @@ describe('the places in a joined `items` list', () => {
     const value = (body.entries[0] as { value: ValueNode }).value;
     const node = value.type === 'ObjectValueNode' ? value.fields[0]!.value : value;
     expect(lines(node)).toEqual([2, { q: 3, j: 1 }]);
+  });
+
+  it('keeps the places of a joined list at a path which ends at the list', () => {
+    const items = list(['e', 2], [{ q: 'Q' }, 3]);
+    const base = createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 'a',
+          value: {
+            type: 'ObjectValueNode',
+            fields: [{ type: 'ObjectFieldNode', name: 'items', value: items, loc: at(2) }],
+            loc: at(1),
+          },
+          loc: at(1),
+        },
+      ],
+      at(1)
+    );
+    const written = createBlockBody(
+      [{ type: 'FieldEntry', name: 'j', value: createValueNode('J', at(9)), loc: at(9) }],
+      at(8)
+    );
+
+    const body = reconcileBlockBodyAtPath(
+      base,
+      written,
+      blockBodyToContent(base),
+      blockBodyToContent(written),
+      {
+        type: 'ObjectContent',
+        properties: { a: { items: ['e', { q: 'Q', j: 'J' }] } },
+        loc: at(1),
+      },
+      ['a', 'items']
+    );
+
+    const value = (body.entries[0] as { value: ValueNode }).value;
+    const node = value.type === 'ObjectValueNode' ? value.fields[0]!.value : value;
+    expect(lines(node)).toEqual([2, { q: 3, j: 9 }]);
   });
 });

@@ -16,7 +16,7 @@ import {
   CircularDependencyError,
   deepMerge,
   mergeSkillField,
-  mergeIntoList,
+  mergeIntoItems,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -1479,12 +1479,9 @@ export class BrowserResolver {
           ...content,
           properties: {
             ...content.properties,
-            [currentKey]: this.mergeExtendValue(
-              existing,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
+            [currentKey]:
+              mergeIntoItems(currentKey, existing, extContent) ??
+              this.mergeExtendValue(existing, extContent, replacementKeys, skillContext),
           },
         };
       }
@@ -1522,12 +1519,9 @@ export class BrowserResolver {
           ...content,
           properties: {
             ...content.properties,
-            [currentKey]: this.mergeExtendValue(
-              existing,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
+            [currentKey]:
+              mergeIntoItems(currentKey, existing, extContent) ??
+              this.mergeExtendValue(existing, extContent, replacementKeys, skillContext),
           },
         };
       }
@@ -1591,9 +1585,13 @@ export class BrowserResolver {
       );
     }
     if (skillContext && extContent.type === 'ObjectContent') {
-      return step.write(this.mergeIntoSkillValue(existing, extContent));
+      return step.write(
+        mergeIntoItems(currentKey, existing, extContent) ??
+          this.mergeIntoSkillValue(existing, extContent)
+      );
     }
     const merge = (content: BlockContent): Value =>
+      mergeIntoItems(currentKey, existing, content) ??
       this.mergeExtendValue(existing, content, replacementKeys);
     if (skillContext && extContent.type === 'MixedContent') {
       return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
@@ -1705,8 +1703,9 @@ export class BrowserResolver {
       } as unknown as Value;
     }
 
-    const list = mergeIntoList(existing, extContent);
-    if (list !== undefined) return list;
+    if (Array.isArray(existing) && extContent.type === 'ArrayContent') {
+      return uniqueConcat(existing, extContent.elements);
+    }
 
     if (
       typeof existing === 'object' &&

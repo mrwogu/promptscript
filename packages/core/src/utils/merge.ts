@@ -2,6 +2,7 @@ import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
 import { authoredFields, isNodeOfType, isParserNode, isReplacedByFields } from './content-nodes.js';
+import { isFilledMap, joinItems, objectFields } from './items-list.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -11,48 +12,53 @@ import { isSourceLocation, joinedLocation } from './source-location.js';
  */
 const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** Marks the map or text of an `items` list which is joined from it and dash entries. */
-const JOINED_PART = Symbol.for('promptscript.joinedItemsPart');
-
-/**
- * The map or text of a list which is joined from it and dash entries. A list which the
- * author wrote has none.
- *
- * @internal Shared by the merges, not part of the API.
- */
-export function joinedPartIndex(list: unknown): number {
-  if (!Array.isArray(list)) return -1;
-  const isPart = (item: unknown): boolean =>
-    isPlainObject(item) && Object.hasOwn(item, JOINED_PART);
-  // A text can be appended next to the map of the list, and a later map goes into the map
-  const map = list.findIndex((item) => isPart(item) && !isTextContent(item));
-  return map >= 0 ? map : list.findIndex(isPart);
+/** A text, or a text with fields. */
+function holdsText(value: unknown): boolean {
+  return isTextContent(value) || isNodeOfType(value, 'MixedContent');
 }
 
 /**
- * The part of a joined list which this write merges into: a map goes into each part, and a
+ * The element of a list `items` which the next map or text of an `@extend` goes into. This is
+ * the map at the end of a list, when it is the only map there, or the text at the end of a list
+ * without a map. Only the value counts, as in `joinItems`.
+ *
+ * @returns -1 when the list has no such element
+ * @internal Shared by the merges, not part of the API.
+ */
+export function itemsPartIndex(list: unknown): number {
+  if (!Array.isArray(list)) return -1;
+  const last: unknown = list.at(-1);
+  const maps = list.filter(objectFields).length;
+  const isPart = maps === 0 ? holdsText(last) : maps === 1 && isFilledMap(last);
+  return isPart ? list.length - 1 : -1;
+}
+
+/**
+ * The index of the element which this write goes into: a map goes into a map or a text, and a
  * text only into a text, since over a map it would replace the map.
  *
  * @internal Shared by the merges, not part of the API.
  */
-export function joinedPartFor(list: unknown, written: unknown): number {
-  const index = joinedPartIndex(list);
-  if (index < 0 || !isPlainObject(written)) return -1;
-  const part = (list as unknown[])[index];
-  const hasText = isTextContent(part) || isNodeOfType(part, 'MixedContent');
-  return isTextContent(written) && !hasText ? -1 : index;
+export function itemsPartFor(list: unknown, written: unknown): number {
+  const index = itemsPartIndex(list);
+  if (index < 0 || !(objectFields(written) || holdsText(written))) return -1;
+  return isTextContent(written) && !holdsText((list as unknown[])[index]) ? -1 : index;
 }
 
-/**
- * The value as the part of a joined list which a later write of `items` merges into.
- *
- * @internal Shared by the merges, not part of the API.
- */
-export function asJoinedPart<T>(value: T): T {
-  // Not enumerable, so the mark is no part of the value
-  return isPlainObject(value)
-    ? Object.defineProperty({ ...value }, JOINED_PART, { value: true })
-    : value;
+/** `joinItems`, also in front of the text at the end of a list without a map. */
+function joinList(base: readonly unknown[], added: readonly unknown[]): unknown[] {
+  const isText = holdsText(base[itemsPartIndex(base)]);
+  return isText && !added.some((item) => objectFields(item) || holdsText(item))
+    ? [...base.slice(0, -1), ...added, base.at(-1)]
+    : joinItems(base, added);
+}
+
+/** A list `items` with what an `@extend` writes to it. */
+function mergeItems(base: unknown[], written: unknown, opts: MergeOptions, path: string): unknown {
+  if (Array.isArray(written)) return deduplicateArray(joinList(base, written));
+  const part = itemsPartFor(base, written);
+  if (part < 0) return mergeValue(base, written, opts, path);
+  return base.map((item, index) => (index === part ? mergeValue(item, written, opts, path) : item));
 }
 
 /** The one key which cannot be a name of the author, see `mergeNamedFields`. */
@@ -171,7 +177,12 @@ function mergeObjects(
 
     const parentVal = Object.hasOwn(parent, key) ? parent[key] : undefined;
     const keyPath = path === '' ? key : `${path}.${key}`;
-    result[key] = mergeValue(parentVal, childVal, opts, keyPath);
+    // Only an `@extend` has the place of its statement
+    const isItems = key === 'items' && opts.childLoc && opts.arrayStrategy === 'unique';
+    result[key] =
+      isItems && Array.isArray(parentVal)
+        ? mergeItems(parentVal, childVal, opts, keyPath)
+        : mergeValue(parentVal, childVal, opts, keyPath);
   }
 
   return repositionNode(parent, result, opts.childLoc);
@@ -354,14 +365,6 @@ function mergeValue(
     return null;
   }
 
-  // A map or a text written over a joined list goes into its part, as without the entries
-  const joined = joinedPartFor(parentVal, childVal);
-  if (joined >= 0) {
-    return (parentVal as unknown[]).map((item, index) =>
-      index === joined ? asJoinedPart(mergeValue(item, childVal, opts, path)) : item
-    );
-  }
-
   // Arrays
   if (Array.isArray(childVal)) {
     return mergeArrays(Array.isArray(parentVal) ? parentVal : [], childVal, opts.arrayStrategy);
@@ -516,12 +519,7 @@ export function deepClone<T>(value: T): T {
   }
   // Symbol keys hold what outputs must not print, such as the parts of a text.
   for (const key of Object.getOwnPropertySymbols(value)) {
-    Object.defineProperty(result, key, {
-      value: deepClone((value as Record<symbol, unknown>)[key]),
-      enumerable: Object.getOwnPropertyDescriptor(value, key)!.enumerable,
-      writable: true,
-      configurable: true,
-    });
+    Object.assign(result, { [key]: deepClone((value as Record<symbol, unknown>)[key]) });
   }
   return result as T;
 }

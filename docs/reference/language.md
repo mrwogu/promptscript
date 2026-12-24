@@ -1896,9 +1896,11 @@ fields already keeps its text and gets the new fields.
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.
 
-A list `items` which dash entries of an `@extend` joined with a map or a text keeps that part.
-A later map or text written to `items` merges into it, and the entries stay. A list which you wrote
-yourself, such as `items: ["a"]`, is replaced by a map as usual, and `items!` replaces the whole value.
+An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
+it is the only map there. In a list without a map, a `"""` text at the end takes the next map or text.
+This also holds for a list which you wrote yourself, such as `items: ["a", { b: "1" }]`. Dash entries
+and a list without maps go in front of that map or text. Any other list is replaced by a map as usual,
+and `items!` replaces the whole value.
 
 ### Replacing Regular Block Fields
 

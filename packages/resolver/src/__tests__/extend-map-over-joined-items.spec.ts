@@ -24,6 +24,10 @@ const STATEMENTS = {
   entryText: '  - "e6"\n  items: """O"""',
   list: '  items: ["y"]',
   replace: '  items!: { r: "R" }',
+  replaceText: '  items!: """R"""',
+  newBase: '  items: { base: "NEW" }',
+  pathMap: '  p: "P"',
+  pathList: '  - "y"',
   entryAlone: '  - "e3"',
   otherMap: '  items: { m: "M" }',
   newEntry: '  - "e5"\n  items: { q: "NEW" }',
@@ -52,7 +56,10 @@ function project(
 ): Record<string, string> {
   const { base: declare, path } = BLOCKS[block];
   const target = mode === '@use with an alias' ? `al.${path}` : path;
-  const statements = chain.map((name) => `@extend ${target} {\n${STATEMENTS[name]}\n}\n`);
+  const statements = chain.map((name) => {
+    const at = name.startsWith('path') ? `${target}.items` : target;
+    return `@extend ${at} {\n${STATEMENTS[name]}\n}\n`;
+  });
   if (mode === 'one file') return { 'project.prs': META + declare(base) + statements.join('') };
   if (mode === 'a file in the middle') {
     return {
@@ -123,12 +130,12 @@ const CASES: [string, string, Statement[], unknown][] = [
     ['e1', 'e2', { q: 'Q', k: 'K', m: 'M', j: 'J' }],
   ],
   ['an empty map', '{ items: { q: "Q" } }', ['entry', 'emptyMap'], ['e1', { q: 'Q', k: 'K' }]],
-  ['a list after it', '{ items: { q: "Q" } }', ['entry', 'list'], ['e1', { q: 'Q', k: 'K' }, 'y']],
+  ['a list after it', '{ items: { q: "Q" } }', ['entry', 'list'], ['e1', 'y', { q: 'Q', k: 'K' }]],
   [
     'a map after a text entry',
     '{ items: { q: "Q" } }',
     ['entry', 'entryText', 'map'],
-    ['e1', { q: 'Q', k: 'K', j: 'J' }, 'e6', text('O')],
+    ['e1', 'e6', text('O'), { q: 'Q', k: 'K', j: 'J' }],
   ],
   ['an entry alone, then a map', '{ items: { q: "Q" } }', ['entryAlone', 'map'], { j: 'J' }],
   [
@@ -144,13 +151,48 @@ const CASES: [string, string, Statement[], unknown][] = [
     ['e3', 'e5', { q: 'NEW' }],
   ],
   ['a list of the author', '{ items: ["L"] }', ['map'], { j: 'J' }],
-  ['a list of entries only', '{ b: "B" }', ['entryEmptyMap', 'map'], ['e4', { j: 'J' }]],
+  [
+    'a list of the author with a map at its end',
+    '{ items: ["L", { m: "M" }] }',
+    ['map'],
+    ['L', { m: 'M', j: 'J' }],
+  ],
+  [
+    'a list of the author with a string at its end',
+    '{ items: [{ m: "M" }, "L"] }',
+    ['map'],
+    { j: 'J' },
+  ],
+  [
+    'a list of the author with two maps',
+    '{ items: [{ m: "M" }, { n: "N" }] }',
+    ['map'],
+    { j: 'J' },
+  ],
+  [
+    'an entry alone over a list which ends with a map',
+    '{ items: ["A", { base: "OLD" }] }',
+    ['entryAlone', 'newBase'],
+    ['A', 'e3', { base: 'NEW' }],
+  ],
+  [
+    'a map by the path of `items`',
+    '{ items: { q: "Q" } }',
+    ['entry', 'pathMap'],
+    ['e1', { q: 'Q', k: 'K', p: 'P' }],
+  ],
+  ['a list of entries only', '{ b: "B" }', ['entryEmptyMap', 'map'], { j: 'J' }],
 ];
 
 const TEXT_CASES: [string, Statement[], unknown][] = [
   ['an empty map', ['entryEmptyMap'], ['e4', text('T')]],
   ['a text', ['entryText'], ['e6', text('T\n\nO')]],
   ['a text and a later text', ['entryText', 'text'], ['e6', text('T\n\nO\n\nN')]],
+  [
+    'an entry alone and a later text',
+    ['entryText', 'entryAlone', 'text'],
+    ['e6', 'e3', text('T\n\nO\n\nN')],
+  ],
 ];
 
 /** A skill map replaces a text, so only a standards map keeps it next to its fields. */
@@ -200,11 +242,61 @@ describe.each(Object.keys(BLOCKS) as Block[])('a map over a joined `items` list:
 });
 
 describe('a replacement of a joined `items` list', () => {
+  const base = '{ items: { q: "Q" } }';
+
   it.each(MODES)('takes its place in %s', async (mode) => {
-    const files = project('standards', mode, '{ items: { q: "Q" } }', ['entry', 'replace']);
+    const files = project('standards', mode, base, ['entry', 'replace']);
 
     const { value } = await resolve('standards', files);
 
     expect((value as { items: unknown }).items).toEqual({ r: 'R' });
+  });
+
+  it.each([
+    ['a text with `!`', '@extend standards.n {\n  items!: """R"""\n}\n', text('R')],
+    ['an override of the value', '@override standards.n.items {\n  r: "R"\n}\n', { r: 'R' }],
+  ])('takes the place with %s', async (_name, statement, expected) => {
+    const files = project('standards', 'one file', base, ['entry']);
+    files['project.prs'] += statement;
+
+    const { value } = await resolve('standards', files);
+
+    expect((value as { items: unknown }).items).toEqual(expected);
+  });
+});
+
+describe('a joined `items` list after other statements', () => {
+  it('takes a map after a root @extend with a list', async () => {
+    const files = project('standards', '@inherit', '{ items: { q: "Q" } }', ['entry']);
+    files['project.prs'] +=
+      '@extend standards {\n  n: { items: ["x"] }\n}\n@extend standards {\n  n: { items: { j: "J" } }\n}\n';
+
+    const { value } = await resolve('standards', files);
+
+    expect((value as { items: unknown }).items).toEqual(['e1', 'x', { q: 'Q', k: 'K', j: 'J' }]);
+  });
+
+  it('takes a list by the path of `items` of a skill in front of its map', async () => {
+    const files = project('skills', '@inherit', '{ items: { q: "Q" } }', [
+      'entry',
+      'pathList',
+      'map',
+    ]);
+
+    const { value } = await resolve('skills', files);
+
+    expect((value as { items: unknown }).items).toEqual(['e1', 'y', { q: 'Q', k: 'K', j: 'J' }]);
+  });
+
+  it('takes a map over @inherit with params', async () => {
+    const files = {
+      'project.prs': `${META}@inherit ./b(p: "P")\n@extend standards.n {\n  items: { j: "J" }\n}\n`,
+      'b.prs':
+        '@meta { id: "b" syntax: "1.6.0" params: { p: string } }\n@standards {\n  n: { items: ["A", { q: {{p}} }] }\n}\n',
+    };
+
+    const { value } = await resolve('standards', files);
+
+    expect((value as { items: unknown }).items).toEqual(['A', { q: 'P', j: 'J' }]);
   });
 });

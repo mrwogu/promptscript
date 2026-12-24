@@ -13,7 +13,7 @@ import type {
 } from '@promptscript/core';
 import {
   mergeSkillField,
-  mergeIntoList,
+  mergeIntoItems,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -412,7 +412,9 @@ function mergeAtPath(
         ...content,
         properties: {
           ...content.properties,
-          [currentKey]: mergeValue(existing, extContent, replacementKeys, skillContext, logger),
+          [currentKey]:
+            mergeIntoItems(currentKey, existing, extContent) ??
+            mergeValue(existing, extContent, replacementKeys, skillContext, logger),
         },
       };
     }
@@ -459,7 +461,9 @@ function mergeAtPath(
         ...content,
         properties: {
           ...content.properties,
-          [currentKey]: mergeValue(existing, extContent, replacementKeys, skillContext, logger),
+          [currentKey]:
+            mergeIntoItems(currentKey, existing, extContent) ??
+            mergeValue(existing, extContent, replacementKeys, skillContext, logger),
         },
       };
     }
@@ -530,9 +534,12 @@ function mergeAtPathValue(
   }
   // The value of a skill property has no trace of its own, the skill has it
   if (skillContext && extContent.type === 'ObjectContent') {
-    return step.write(mergeIntoSkillValue(existing, extContent));
+    return step.write(
+      mergeIntoItems(currentKey, existing, extContent) ?? mergeIntoSkillValue(existing, extContent)
+    );
   }
   const merge = (content: BlockContent): Value =>
+    mergeIntoItems(currentKey, existing, content) ??
     mergeValue(existing, content, replacementKeys, false, logger);
   if (skillContext && extContent.type === 'MixedContent') {
     return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
@@ -634,8 +641,9 @@ function mergeValue(
   }
 
   // Array merging
-  const list = mergeIntoList(existing, extContent);
-  if (list !== undefined) return list;
+  if (Array.isArray(existing) && extContent.type === 'ArrayContent') {
+    return uniqueConcat(existing, extContent.elements);
+  }
 
   // Object merging
   if (

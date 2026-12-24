@@ -122,9 +122,6 @@ export interface ArrayValueNode extends CanonicalNode {
 }
 
 // @internal
-export function asJoinedPart<T>(value: T): T;
-
-// @internal
 export function assertEntryTexts(blockName: string, before: BlockContent, after: BlockContent, source: SourceLocation): void;
 
 // @internal
@@ -2996,13 +2993,13 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 export function isValidVersion(version: string): boolean;
 
 // @internal
+export function itemsPartFor(list: unknown, written: unknown): number;
+
+// @internal
+export function itemsPartIndex(list: unknown): number;
+
+// @internal
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
-
-// @internal
-export function joinedPartFor(list: unknown, written: unknown): number;
-
-// @internal
-export function joinedPartIndex(list: unknown): number;
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
@@ -3150,7 +3147,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeIntoList(existing: Value, ext: BlockContent): Value | undefined;
+export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent): Value | undefined;
 
 // @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;

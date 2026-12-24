@@ -45,7 +45,7 @@ import type {
 } from './types/index.js';
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
-import { deepClone, joinedPartIndex } from './utils/index.js';
+import { deepClone, itemsPartIndex } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
 
@@ -688,7 +688,7 @@ function alignJoinedList(
   value: Value,
   precedence: 'base' | 'incoming'
 ): ValueNode | undefined {
-  if (base?.type !== 'ArrayValueNode' || !incoming || joinedPartIndex(value) < 0) return incoming;
+  if (base?.type !== 'ArrayValueNode' || !incoming || itemsPartIndex(value) < 0) return incoming;
   return joinedListNode(base, incoming, value as Value[], precedence);
 }
 
@@ -1432,7 +1432,7 @@ function joinedListNode(
   value: readonly Value[],
   precedence: 'base' | 'incoming'
 ): ValueNode {
-  const partIndex = joinedPartIndex(value);
+  const partIndex = itemsPartIndex(value);
   const merged = value[partIndex]!;
   const isPart = (element: ArrayElementNode): boolean => canHold(merged, element.value);
   const basePart = [...base.elements].reverse().find(isPart);
@@ -1507,6 +1507,10 @@ function withBaseMap(
   original: ValueNode | undefined,
   value: Value
 ): ValueNode {
+  // A path which ends at the list writes it with no field around it
+  if (original?.type === 'ArrayValueNode' && itemsPartIndex(value) >= 0) {
+    return joinedListNode(original, incoming, value as Value[], 'incoming');
+  }
   const map = fieldValue(original, 'items');
   const list = fieldValue(incoming, 'items');
   const merged = isRecord(value) ? value['items'] : undefined;
@@ -1514,7 +1518,7 @@ function withBaseMap(
     return incoming;
   }
   if (map.type === 'ArrayValueNode') {
-    if (joinedPartIndex(merged) < 0) return incoming;
+    if (itemsPartIndex(merged) < 0) return incoming;
     const joined = joinedListNode(map, list, merged, 'incoming');
     return replaceFields(incoming, 'items', () => joined);
   }
