@@ -996,7 +996,7 @@ describe('block merge policies', () => {
     expect(fields.get('incomingOnly')!.loc).toEqual(incomingLoc);
   });
 
-  describe('a list entry which both layers have', () => {
+  describe('a value which both layers have', () => {
     const at = (file: string, line: number): typeof LOC => ({ ...LOC, file, line });
     const listEntry = (text: string, loc: typeof LOC): BlockEntry => ({
       type: 'ListEntry',
@@ -1019,6 +1019,9 @@ describe('block merge policies', () => {
           field('map', { list: ['both'], [own]: ['x'] }, at(file, 6)),
           field(own, ['x'], at(file, 7)),
           field('text', 'both', at(file, 8)),
+          field('scalar', own, at(file, 9)),
+          field('block', { type: 'TextContent', value: 'both', loc: at(file, 10) }, at(file, 10)),
+          field('kind', own === 'ours' ? 'both' : ['theirs'], at(file, 11)),
         ],
         at(file, 1)
       );
@@ -1028,7 +1031,10 @@ describe('block merge policies', () => {
         if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
         else if (node.type === 'ObjectValueNode')
           node.fields.forEach(({ value }) => collect(value));
-        else places.push(`${String(valueNodeToValue(node))} ${node.loc.file}:${node.loc.line}`);
+        else {
+          const text = node.type === 'TextValueNode' ? node.value : String(valueNodeToValue(node));
+          places.push(`${text} ${node.loc.file}:${node.loc.line}`);
+        }
       };
       for (const entry of body.entries) {
         if (entry.type === 'ListEntry' || entry.type === 'FieldEntry') collect(entry.value);
@@ -1053,13 +1059,13 @@ describe('block merge policies', () => {
           return placesOf(merged!.canonicalBody!);
         };
         const joined = (places: string[], file: string): string[] =>
-          places.filter((place) => place.startsWith(`both ${file}:`) && !place.endsWith(':8'));
+          places.filter((place) => place.startsWith(`both ${file}:`) && !place.endsWith(':11'));
 
-        expect(joined(merge('local'), 'local')).toHaveLength(3);
-        expect(joined(merge('import'), 'import')).toHaveLength(3);
+        expect(joined(merge('local'), 'local')).toHaveLength(5);
+        expect(joined(merge('import'), 'import')).toHaveLength(5);
         expect(joined(merge('local'), 'import')).toEqual([]);
         expect(joined(merge(), content === IMPORT_MERGE_POLICY ? 'import' : 'local')).toHaveLength(
-          3
+          5
         );
         expect(merge('local')).toEqual(
           expect.arrayContaining(['theirs import:4', 'theirs import:5', 'ours local:4'])
@@ -1076,6 +1082,65 @@ describe('block merge policies', () => {
 
       expect(places).toEqual(expect.arrayContaining(['both local:3', 'theirs import:4']));
       expect(places).not.toContain('both import:3');
+    });
+
+    it('keeps the line of a text of the block and of each object which is local', () => {
+      const write = (file: string, title: string): BlockBody =>
+        createBlockBody(
+          [
+            { type: 'TextEntry', text: 'Shared text', loc: at(file, 2) },
+            field('same', { a: 1, b: [2] }, at(file, 3)),
+            field('other', { a: 1, title }, at(file, 4)),
+            field('empty', [], at(file, 5)),
+          ],
+          at(file, 1),
+          {
+            projection: 'MixedContent',
+            text: { type: 'TextContent', value: 'Shared text', loc: at(file, 2) },
+          }
+        );
+
+      const [merged] = mergeBlockCollections(
+        [block(write('import', 'theirs'))],
+        [block(write('local', 'ours'))],
+        { content: IMPORT_MERGE_POLICY, outputOrder: 'incoming', localFile: 'local' }
+      );
+
+      expect(merged!.content).toMatchObject({ text: { loc: at('local', 2) } });
+      expect(merged!.canonicalBody!.entries).toMatchObject([
+        { name: 'same', loc: at('local', 3), value: { loc: at('local', 3) } },
+        { name: 'other', loc: at('import', 4), value: { loc: at('import', 4) } },
+        { name: 'empty', loc: at('local', 5), value: { loc: at('local', 5) } },
+        { type: 'TextEntry', loc: at('local', 2) },
+      ]);
+      expect(placesOf(merged!.canonicalBody!)).toEqual([
+        '1 local:3',
+        '2 local:3',
+        '1 local:4',
+        'theirs import:4',
+      ]);
+    });
+
+    it('keeps the line of a block which is only a text', () => {
+      const text = (file: string, value: string): Block => ({
+        type: 'Block',
+        name: 'identity',
+        content: { type: 'TextContent', value, loc: at(file, 2) },
+        loc: at(file, 1),
+      });
+      const merge = (base: Block, incoming: Block): Block =>
+        mergeBlockCollections([base], [incoming], {
+          content: INHERITANCE_MERGE_POLICY,
+          outputOrder: 'base',
+          localFile: 'local',
+        })[0]!;
+
+      expect(merge(text('local', 'Same'), text('import', 'Same')).content.loc).toEqual(
+        at('local', 2)
+      );
+      expect(merge(text('local', 'One'), text('import', 'Two')).content).toMatchObject({
+        value: 'One\n\nTwo',
+      });
     });
 
     it('keeps its first line when the local file has it twice', () => {

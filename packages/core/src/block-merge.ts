@@ -21,7 +21,7 @@ import {
   mergeValueNodeLocations,
   reconcileBlockBody,
   valueNodeToValue,
-  withLocalEntries,
+  withLocalPlaces,
 } from './canonical-ast.js';
 import { selectPresentationEntries } from './presentation.js';
 
@@ -35,7 +35,7 @@ export interface BlockMergePolicy {
 export interface BlockCollectionMergePolicy {
   readonly content: BlockMergePolicy;
   readonly outputOrder: 'base' | 'incoming';
-  /** A list entry of both layers keeps its line in this file */
+  /** A value of both layers keeps its line in this file */
   readonly localFile?: string;
 }
 
@@ -281,6 +281,18 @@ function contentText(content: BlockContent): TextContent | undefined {
   return undefined;
 }
 
+/** The content, where a text which the local file has too is in the place it has there. */
+function withLocalText(
+  content: BlockContent,
+  other: BlockContent,
+  localFile: string | undefined
+): BlockContent {
+  const text = contentText(content);
+  const local = contentText(other);
+  if (!local || text?.value !== local.value || local.loc?.file !== localFile) return content;
+  return content.type === 'MixedContent' ? { ...content, text: local } : local;
+}
+
 function bodyProperties(body: BlockBody): Record<string, Value> {
   const properties: Record<string, Value> = {};
   for (const entry of body.entries) {
@@ -375,11 +387,11 @@ function mergeCanonicalBodies(
   const baseBody =
     localFile === undefined
       ? writtenBase
-      : withLocalEntries(writtenBase, writtenIncoming, localFile);
+      : withLocalPlaces(writtenBase, writtenIncoming, localFile);
   const incomingBody =
     localFile === undefined
       ? writtenIncoming
-      : withLocalEntries(writtenIncoming, writtenBase, localFile);
+      : withLocalPlaces(writtenIncoming, writtenBase, localFile);
   const presentation = selectPresentationEntries(
     baseBody.entries,
     incomingBody.entries,
@@ -624,8 +636,8 @@ export function mergeBlockCollections(
     const baseBlock = policy.outputOrder === 'base' ? primaryBlock : secondaryBlock;
     const incomingBlock = policy.outputOrder === 'base' ? secondaryBlock : primaryBlock;
     const mergedContent = mergeBlockContent(
-      baseBlock.content,
-      incomingBlock.content,
+      withLocalText(baseBlock.content, incomingBlock.content, policy.localFile),
+      withLocalText(incomingBlock.content, baseBlock.content, policy.localFile),
       policy.content
     );
     const canonicalBody = mergeCanonicalBodies(

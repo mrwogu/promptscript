@@ -1088,7 +1088,7 @@ interface EntryNode {
   readonly value: ValueNode;
 }
 
-/** Entries with an equal value in the local file take the place of their entry. */
+/** A list entry with an equal value in the local file takes the place of that entry. */
 function withLocalElements<T extends EntryNode>(
   entries: readonly T[],
   others: readonly T[],
@@ -1106,50 +1106,85 @@ function withLocalElements<T extends EntryNode>(
   });
 }
 
-function withLocalNodes(node: ValueNode, other: ValueNode | undefined, file: string): ValueNode {
-  if (node.type === 'ArrayValueNode' && other?.type === 'ArrayValueNode') {
-    return { ...node, elements: withLocalElements(node.elements, other.elements, file) };
+function withLocalListEntries(
+  entries: readonly BlockEntry[],
+  others: readonly BlockEntry[],
+  file: string
+): BlockEntry[] {
+  const isListEntry = (entry: BlockEntry): entry is ListEntry => entry.type === 'ListEntry';
+  const placed = withLocalElements(entries.filter(isListEntry), others.filter(isListEntry), file);
+  let next = 0;
+  return entries.map((entry) => (isListEntry(entry) ? placed[next++]! : entry));
+}
+
+/** The fields, where a value which the local file has too is in the place it has there. */
+function withLocalFields<T extends FieldEntry | ObjectFieldNode>(
+  fields: readonly T[],
+  others: readonly T[],
+  file: string
+): T[] {
+  const byName = new Map(others.map((field) => [field.name, field]));
+  return fields.map((field) => {
+    const other = byName.get(field.name);
+    if (!other) return field;
+    const value = withLocalNode(field.value, other.value, file);
+    return { ...field, value, loc: value.loc === other.value.loc ? other.loc : field.loc };
+  });
+}
+
+/** Whether the local file has the second value and not the first one. */
+function isPlacedBy(node: ValueNode, other: ValueNode, file: string): boolean {
+  return node.loc.file !== file && other.loc.file === file;
+}
+
+/** A list or map is in the local place when all it holds is in the local file. */
+function containerPlace(
+  node: ValueNode,
+  other: ValueNode,
+  held: readonly EntryNode[],
+  file: string
+): SourceLocation {
+  const isLocal = held.every(({ value }) => value.loc.file === file);
+  return isLocal && isPlacedBy(node, other, file) ? other.loc : node.loc;
+}
+
+/** Only places change here. The value and the order of its fields and entries stay. */
+function withLocalNode(node: ValueNode, other: ValueNode, file: string): ValueNode {
+  if (node.type === 'ArrayValueNode' && other.type === 'ArrayValueNode') {
+    const elements = withLocalElements(node.elements, other.elements, file);
+    return { ...node, elements, loc: containerPlace(node, other, elements, file) };
   }
-  if (node.type === 'ObjectValueNode' && other?.type === 'ObjectValueNode') {
-    const values = new Map(other.fields.map((field) => [field.name, field.value]));
-    return {
-      ...node,
-      fields: node.fields.map((field) => ({
-        ...field,
-        value: withLocalNodes(field.value, values.get(field.name), file),
-      })),
-    };
+  if (node.type === 'ObjectValueNode' && other.type === 'ObjectValueNode') {
+    const fields = withLocalFields(node.fields, other.fields, file);
+    return { ...node, fields, loc: containerPlace(node, other, fields, file) };
   }
-  return node;
+  const isEqual =
+    (node.type === 'ScalarValueNode' || node.type === 'TextValueNode') &&
+    node.type === other.type &&
+    node.value === other.value;
+  return isEqual && isPlacedBy(node, other, file) ? other : node;
 }
 
 /**
- * A list entry which two files have is one entry after the merge. It keeps the line of the local
- * file. This gives the entries of a body the places of the equal entries of the other body, when
- * those are in the local file.
+ * A value which the local file and an import both have is one value after the merge, and keeps the
+ * line of the local file. This gives the values of a body the places of the equal values of the
+ * other body, when those are in the local file.
  *
  * @internal Used by the block merge.
  */
-export function withLocalEntries(body: BlockBody, other: BlockBody, file: string): BlockBody {
-  const isListEntry = (entry: BlockEntry): entry is ListEntry => entry.type === 'ListEntry';
-  const listEntries = withLocalElements(
-    body.entries.filter(isListEntry),
-    other.entries.filter(isListEntry),
-    file
+export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody {
+  const isField = (entry: BlockEntry): entry is FieldEntry => entry.type === 'FieldEntry';
+  const fields = withLocalFields(body.entries.filter(isField), other.entries.filter(isField), file);
+  const localText = other.entries.find(
+    (entry): entry is TextEntry => entry.type === 'TextEntry' && entry.loc.file === file
   );
-  const values = new Map<string, ValueNode>();
-  for (const entry of other.entries) {
-    if (entry.type === 'FieldEntry') values.set(entry.name, entry.value);
-  }
-  let nextListEntry = 0;
-  return {
-    ...body,
-    entries: body.entries.map((entry) => {
-      if (entry.type === 'ListEntry') return listEntries[nextListEntry++]!;
-      if (entry.type !== 'FieldEntry') return entry;
-      return { ...entry, value: withLocalNodes(entry.value, values.get(entry.name), file) };
-    }),
-  };
+  let next = 0;
+  const entries = body.entries.map((entry) => {
+    if (isField(entry)) return fields[next++]!;
+    const isLocalText = entry.type === 'TextEntry' && entry.text === localText?.text;
+    return isLocalText && entry.loc.file !== file ? { ...entry, loc: localText!.loc } : entry;
+  });
+  return { ...body, entries: withLocalListEntries(entries, other.entries, file) };
 }
 
 /** @internal Used by the resolver for block composition. */
@@ -1162,11 +1197,11 @@ export function composeBlockBodies(
   blockName?: string
 ): BlockBody {
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
-  const base = withLocalEntries(
-    baseBody ?? blockContentToBody(baseContent),
-    incoming,
-    incoming.loc.file
-  );
+  const writtenBase = baseBody ?? blockContentToBody(baseContent);
+  const base = {
+    ...writtenBase,
+    entries: withLocalListEntries(writtenBase.entries, incoming.entries, incoming.loc.file),
+  };
   const text = contentText(mergedContent);
   const incomingFieldNames = new Set(
     incoming.entries

@@ -5289,7 +5289,7 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 export function widthOf(text: string, start?: number): number;
 
 // @internal
-export function withLocalEntries(body: BlockBody, other: BlockBody, file: string): BlockBody;
+export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

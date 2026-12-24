@@ -28,7 +28,7 @@ async function places(files: Record<string, string>, syntax: string): Promise<st
   const collect = (node: ValueNode): void => {
     if (node.type === 'ObjectValueNode') node.fields.forEach((field) => collect(field.value));
     else if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
-    else if (node.type === 'ScalarValueNode') {
+    else if (node.type === 'ScalarValueNode' || node.type === 'TextValueNode') {
       found.push(`${String(node.value)} ${basename(node.loc.file)}:${node.loc.line}`);
     }
   };
@@ -48,7 +48,7 @@ const FORMS: [string, (entries: string) => string][] = [
 ];
 const SYNTAXES = ['1.4.0', '1.6.0'];
 
-describe('a joined entry keeps the line of the local file', () => {
+describe('a value which both files have keeps the line of the local file', () => {
   it.each(FORMS)('in %s', async (_name, form) => {
     const local = `@standards {\n${form('- "both"\n- "local"')}\n}\n`;
     const imported = `@standards {\n${form('- "imported"\n- "both"')}\n}\n`;
@@ -68,6 +68,43 @@ describe('a joined entry keeps the line of the local file', () => {
         expect(before.find((place) => place.startsWith('both'))).toBe('both project.prs:4');
         expect(after.filter((place) => place.startsWith('imported base.prs'))).toHaveLength(1);
       }
+    }
+  });
+
+  it.each([
+    ['a plain value', 'k: "both"'],
+    ['a text', 'k: """both"""'],
+    ['a nested value', 'k: { deep: { k: "both" } }'],
+    ['a nested text', 'k: { deep: { k: """both""" } }'],
+  ])('in %s', async (_name, field) => {
+    const local = `@standards {\n${field}\n}\n`;
+    const imported = `@standards {\nother: "imported"\n${field}\n}\n`;
+
+    for (const syntax of SYNTAXES) {
+      for (const statement of ['@use ./base', '@inherit ./base', '@use ./base\n@use ./more']) {
+        const files = { 'base.prs': imported, 'more.prs': imported };
+        const after = await places({ ...files, 'project.prs': `${local}${statement}\n` }, syntax);
+        const before = await places({ ...files, 'project.prs': `${statement}\n${local}` }, syntax);
+
+        const line = statement.includes('\n') ? 5 : 4;
+        expect(after.filter((place) => place.startsWith('both'))).toEqual(['both project.prs:3']);
+        expect(before.filter((place) => place.startsWith('both'))).toEqual([
+          `both project.prs:${line}`,
+        ]);
+      }
+    }
+  });
+
+  it('in the fields of a skill', async () => {
+    const skill = '@skills {\naudit: {\ndescription: "Audits"\ncontent: "Audit."\n}\n}\n';
+
+    for (const project of [`${skill}@inherit ./base\n`, `@inherit ./base\n${skill}`]) {
+      const first = project.startsWith('@skills') ? 4 : 5;
+      const found = await places({ 'project.prs': project, 'base.prs': `\n\n${skill}` }, '1.6.0');
+
+      expect(found).toEqual(
+        expect.arrayContaining([`Audits project.prs:${first}`, `Audit. project.prs:${first + 1}`])
+      );
     }
   });
 
