@@ -37,7 +37,6 @@ import {
   resolveAgentTargetPath,
   listContentAtPath,
   isNodeOfType,
-  isContentNode,
   isParserNode,
 } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
@@ -706,8 +705,8 @@ function isSkillRecordCandidate(v: unknown): v is ObjectContent | Record<string,
   if (isObjectContent(v)) {
     return true;
   }
-  // Reject other AST content nodes (TextContent, ArrayContent, MixedContent).
-  return !isContentNode(v);
+  // Reject the other nodes of the parser, such as a text or a type name.
+  return !isParserNode(v);
 }
 
 /** The fields of an object, undefined for a list, a text or any other parsed node. */
