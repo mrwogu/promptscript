@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BLOCK_SHAPE_CONTRACTS,
   createBlockBody,
+  createValueNode,
   type Block,
   type BlockContent,
   type BlockShape,
@@ -419,6 +420,51 @@ describe('PS038: an agent which is not an object', () => {
         severity: 'error',
       }),
     ]);
+  });
+
+  it.each([
+    ['agents', 'object'],
+    ['shortcuts', 'string or object'],
+    ['commands', 'string or object'],
+  ])('reports a text and fields in an entry of @%s, at the place of the value', (name, shape) => {
+    const written = { file: 'overlay.prs', line: 9, column: 3, offset: 120 };
+    const mixed: Value = {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'Reviews.', loc: written },
+      properties: { content: 'Review.' },
+      loc: written,
+    };
+    const extended = entries(name, mixed);
+    extended.canonicalBody = createBlockBody(
+      [
+        { type: 'TextEntry', text: 'Free text', loc: LOC },
+        {
+          type: 'FieldEntry',
+          name: 'reviewer',
+          value: createValueNode(mixed, written),
+          loc: written,
+        },
+      ],
+      LOC
+    );
+
+    expect(run([extended])).toContainEqual(
+      expect.objectContaining({
+        message: `@${name} entry "reviewer" uses unsupported mixed content; expected ${shape}.`,
+        location: written,
+        severity: 'error',
+      })
+    );
+  });
+
+  it('skips a key which the resolver writes', () => {
+    const content: BlockContent = {
+      type: 'ObjectContent',
+      properties: { __origin: 'x' },
+      loc: LOC,
+    };
+
+    expect(run([block('agents', content)])).toEqual([]);
   });
 
   it.each([
