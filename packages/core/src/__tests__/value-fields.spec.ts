@@ -7,7 +7,7 @@ import {
 } from '../canonical-ast.js';
 import { mergeMixedIntoSkillValue, mergeSkillFields } from '../skill-extend.js';
 import type { ObjectContent, Program, Value } from '../types/index.js';
-import { deepMerge } from '../utils/merge.js';
+import { deepMerge, keepsText } from '../utils/merge.js';
 import { assertEntryTexts, mergeExtendFields, stepIntoValue } from '../value-fields.js';
 
 const loc = { file: 'base.prs', line: 1, column: 1 };
@@ -337,9 +337,33 @@ describe('assertEntryTexts', () => {
     expect(change(name, path, text('T'), text('U'))).not.toThrow();
   });
 
+  it('should ignore a block without such fields', () => {
+    const before = block({ content: text('T') });
+    const after = block({ content: mixed('T', { a: '1' }) });
+    expect(() => assertEntryTexts('identity', before, after, source)).not.toThrow();
+  });
+
   it('should ignore a block which is no map', () => {
     const list = { type: 'ArrayContent' as const, elements: [], loc };
     expect(() => assertEntryTexts('guards', list, block('x'), source)).not.toThrow();
     expect(() => assertEntryTexts('guards', block({ content: 'x' }), list, source)).not.toThrow();
+  });
+});
+
+describe('an object without fields', () => {
+  it('should leave a text and a string as they are', () => {
+    for (const before of ['T', text('T')]) {
+      expect(keepsText(before, {})).toBe(true);
+      expect(keepsText(before, { a: '1' })).toBe(false);
+      expect(keepsText(before, mixed('U', {}))).toBe(false);
+      expect(deepMerge({ x: before as Value }, { x: {} }, { childLoc: source })).toEqual({
+        x: before,
+      });
+    }
+  });
+
+  it('should leave a placeholder in a skill as it is', () => {
+    const template = { type: 'TemplateExpression', name: 'who', loc } as unknown as Value;
+    expect(mergeSkillFields({ x: template }, { x: {} }, source)).toEqual({ x: template });
   });
 });

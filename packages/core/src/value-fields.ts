@@ -40,7 +40,7 @@ function textStep(
   write: (next: TextContent) => Value
 ): ValueStep {
   return {
-    existing: text as unknown as Value,
+    existing: text,
     write: (next) => {
       if (typeof next === 'string') return write({ type: 'TextContent', value: next, loc: source });
       if (isTextContent(next)) return write(next);
@@ -85,7 +85,7 @@ export function stepIntoValue(
   }
 
   if (isNodeOfType(target, 'TextContent') && key !== 'value') {
-    if (key === 'text') return textStep(target, source, (text) => text as unknown as Value);
+    if (key === 'text') return textStep(target, source, (text) => text);
     return {
       existing: undefined,
       write: (next) =>

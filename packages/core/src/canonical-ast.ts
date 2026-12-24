@@ -1309,6 +1309,24 @@ function mixedContentNode(incoming: ValueNode, text: TextContent | undefined): V
   return { type: 'ObjectValueNode', fields: [field], loc: deepClone(incoming.loc) };
 }
 
+/** The steps to a field in the tree. The fields of a value with a text are below `properties`. */
+function treeSteps(path: readonly string[], value: Value): readonly string[] {
+  const isMixedField =
+    path[0] && isNodeOfType(value, 'MixedContent') && Object.hasOwn(value.properties, path[0]);
+  return isMixedField ? ['properties', ...path] : path;
+}
+
+/** Merges the node of a statement into the node which it names. */
+function mergeNamedNode(base: ValueNode, incoming: ValueNode, value: Value): ValueNode {
+  if (base.type !== 'ObjectValueNode' || !isNodeOfType(value, 'MixedContent')) {
+    return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+  }
+  // A statement which names the value by path writes all its fields into `properties`
+  const node = mixedContentNode(incoming, value.text);
+  // Its node has that form already, so nothing in it is moved
+  return mergeValueNodeLocations(base, node, value, 'incoming', node, (_, aligned) => aligned);
+}
+
 function mergeValueNodeAtPath(
   base: ValueNode,
   incoming: ValueNode,
@@ -1316,28 +1334,11 @@ function mergeValueNodeAtPath(
   value: Value,
   original?: ValueNode
 ): ValueNode {
-  // The fields of a value with a text are below `properties`
-  const isMixedField =
-    path[0] && isNodeOfType(value, 'MixedContent') && Object.hasOwn(value.properties, path[0]);
-  const steps = isMixedField ? ['properties', ...path] : path;
+  const steps = treeSteps(path, value);
   const current = steps[0];
-  if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
-    // A statement which names the value by path writes all its fields into `properties`
-    const incomingNode = mixedContentNode(incoming, value.text);
-    // Its node has that form already, so nothing in it is moved
-    return mergeValueNodeLocations(
-      base,
-      incomingNode,
-      value,
-      'incoming',
-      incomingNode,
-      (_, node) => node
-    );
-  }
-  if (!current || base.type !== 'ObjectValueNode' || typeof value !== 'object' || value === null) {
-    return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
-  }
-  if (Array.isArray(value)) {
+  if (!current) return mergeNamedNode(base, incoming, value);
+  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (base.type !== 'ObjectValueNode' || !isObject) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
   }
 

@@ -360,6 +360,58 @@ describe('a field of a text with fields', () => {
   });
 });
 
+describe('a text with a `loc` field of the author', () => {
+  const writes = [
+    `@extend standards.c.n.value { """${PHRASE}""" }`,
+    `@extend standards.c.n.text { """${PHRASE}""" }`,
+    `@extend standards.c.n { """${PHRASE}""" }`,
+    `@extend standards.c.n { value: "${PHRASE}" }`,
+    `@extend standards.c { n: { value: "${PHRASE}" } }`,
+  ];
+
+  it.each(
+    ['"city"', '{ note: "x" }'].flatMap((loc) => writes.map((write) => [loc, write] as const))
+  )('names the statement of a newer text, loc: %s, %s', async (loc, write) => {
+    const base = ['@standards { c: { n: """old""" } }', `@extend standards.c.n { loc: ${loc} }`];
+    const alone = await compile({ 'project.prs': file(...base, write) });
+    const imported = await compile({
+      'base.prs': file(...base),
+      'project.prs': file('@inherit ./base', '', '', '', write),
+    });
+
+    expect(alone.hits).toEqual([['project.prs', 4]]);
+    expect(imported.hits).toEqual([['project.prs', 6]]);
+  });
+});
+
+describe('the outputs of a field written below a text with fields', () => {
+  it.each([
+    '@extend standards.a.y.sub { added: "DEEPVALUE" }',
+    '@extend standards.a.y.sub.deep { added: "DEEPVALUE" }',
+    '@extend standards.a { y: { sub: { added: "DEEPVALUE" } } }',
+  ])('should have the text and the field of %s', async (write) => {
+    for (const before of ['"""old"""', '{ z: "1" }']) {
+      const root = createTempProject({
+        'project.prs': file(
+          `@standards { a: { y: ${before} } }`,
+          '@extend standards.a.y { """BODY""" sub: { k: "KEPT" } }',
+          write
+        ),
+      });
+      const targets = ['claude', 'github', 'cursor'];
+
+      const result = await createProjectCompiler(root, targets).compile(join(root, 'project.prs'));
+      const outputs = [...result.outputs.values()].map((output) => output.content);
+
+      expect(result.errors).toEqual([]);
+      expect(outputs.length).toBeGreaterThanOrEqual(targets.length);
+      for (const content of outputs) {
+        for (const text of ['BODY', 'KEPT', 'DEEPVALUE']) expect(content).toContain(text);
+      }
+    }
+  });
+});
+
 describe('a text block written as the value of a text', () => {
   const extend = (...lines: string[]): string[] => ['@extend standards.c {', ...lines, '}'];
   const block = (text: string, after = ''): string[] => [

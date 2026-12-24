@@ -84,7 +84,7 @@ export function mergeMixedIntoSkillValue(
   mergeText: (ext: MixedContent) => Value
 ): Value {
   const properties = mergeSkillFields(authoredFields(existing) ?? {}, ext.properties, ext.loc);
-  return { ...(mergeText({ ...ext, properties: {} }) as object), properties } as unknown as Value;
+  return { ...(mergeText({ ...ext, properties: {} }) as object), properties };
 }
 
 /**

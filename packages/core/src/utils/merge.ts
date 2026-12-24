@@ -278,6 +278,24 @@ export function keepsText(existing: unknown, written: unknown): boolean {
   return fields !== undefined && Object.keys(fields).length === 0;
 }
 
+/** Merge an object into any value. */
+function mergeObjectInto(
+  parentVal: unknown,
+  childVal: Record<string, unknown>,
+  opts: MergeOptions,
+  path: string
+): unknown {
+  if (opts.childLoc && keepsText(parentVal, childVal)) return parentVal;
+  const isNode = isParserNode(childVal);
+  // Fields take the place of a placeholder or a type name
+  if (isReplacedByFields(parentVal, Object.keys(childVal))) {
+    return isNode ? childVal : mergeObjects({}, childVal, opts, path);
+  }
+  const isWithText = isTextContent(parentVal) || isNodeOfType(parentVal, 'MixedContent');
+  if (!isPlainObject(parentVal) || (isWithText && isNode)) return childVal;
+  return mergeObjects(parentVal, childVal, opts, path);
+}
+
 /**
  * Merge a single value based on its type.
  */
@@ -308,19 +326,7 @@ function mergeValue(
 
   // Objects (recursive merge)
   if (isPlainObject(childVal)) {
-    if (opts.childLoc && keepsText(parentVal, childVal)) return parentVal;
-    if (isParserNode(childVal) && isReplacedByFields(parentVal, Object.keys(childVal))) {
-      return childVal;
-    }
-    // Fields take the place of a placeholder or a type name
-    if (isReplacedByFields(parentVal, Object.keys(childVal))) {
-      return mergeObjects({}, childVal, opts, path);
-    }
-    const isWithText = isTextContent(parentVal) || isNodeOfType(parentVal, 'MixedContent');
-    if (isPlainObject(parentVal) && !(isWithText && isParserNode(childVal))) {
-      return mergeObjects(parentVal, childVal, opts, path);
-    }
-    return childVal;
+    return mergeObjectInto(parentVal, childVal, opts, path);
   }
 
   // Primitives - child wins
