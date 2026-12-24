@@ -687,7 +687,7 @@ export abstract class BaseFormatter implements Formatter {
     }
     items.push('Format: `<type>(<scope>): <description>`');
     if (Array.isArray(types)) items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
     if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
 
     const known = ['format', 'maxSubjectLength', 'scope', 'example'];
@@ -704,9 +704,9 @@ export abstract class BaseFormatter implements Formatter {
   protected gitFieldItems(git: Record<string, Value>): string[] {
     const items: string[] = [];
     const { format, types, scope, example } = git;
-    if (format) items.push(`Format: ${this.valueToString(format)}`);
-    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
-    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (format) items.push(labelled('Format', this.valueToString(format)));
+    if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
+    if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
     if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
 
     const known = ['format', 'scope', 'example'];
@@ -727,7 +727,7 @@ export abstract class BaseFormatter implements Formatter {
       );
     }
     if (Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
+      items.push(labelled('Supported diagram types', joinValues([...types.map(String), 'etc.'])));
     }
 
     const known = ['format', 'example'];
@@ -747,7 +747,7 @@ export abstract class BaseFormatter implements Formatter {
     const items: string[] = [];
     const { format, types } = diagrams;
     if (format) items.push(`Use ${this.valueToString(format)} for diagrams`);
-    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+    if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
 
     const known = ['format'];
     if (Array.isArray(types)) known.push('types');
