@@ -44,10 +44,16 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { nodeText } from './node-text.js';
+import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
-import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
+import type {
+  FormatOptions,
+  Formatter,
+  FormatterOutput,
+  SkillFileConfig,
+  SkillExample,
+} from './types.js';
 
 /** Link and diagram example used when `@standards` declares none. */
 export const CONVENTIONAL_COMMITS_URL = 'https://www.conventionalcommits.org/';
@@ -125,6 +131,13 @@ export abstract class BaseFormatter implements Formatter {
     'standards',
   ]);
 
+  /** Blocks which print their dash entries and `items` as one list. */
+  private static readonly LIST_BLOCKS: ReadonlySet<string> = new Set([
+    'context',
+    'knowledge',
+    'standards',
+  ]);
+
   /**
    * Replace AST nodes in block values with their text, so no section ever
    * prints a node. Type names and placeholders are replaced in every block,
@@ -139,7 +152,15 @@ export abstract class BaseFormatter implements Formatter {
       const isData = BaseFormatter.DATA_BLOCKS.has(block.name);
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
       const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
-      return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
+      const resolved = { ...content, properties, ...(listItems && { listItems }) };
+      // Dash entries are apart from `items` only when a field has that name. In a
+      // block which prints a list both are that list, the entries first. In other
+      // blocks `items` is a name like any other, and @restrictions reads the two.
+      if (listItems && BaseFormatter.LIST_BLOCKS.has(block.name)) {
+        properties['items'] = entriesFirst(listItems, properties['items']);
+        delete resolved.listItems;
+      }
+      return { ...block, content: resolved };
     });
     return { ...ast, blocks };
   }
@@ -150,6 +171,8 @@ export abstract class BaseFormatter implements Formatter {
     if (isTextContent(value)) return isData ? value.value.trim() : value;
     const node = nodeText(value);
     if (node !== undefined) return node;
+    const content = nodeContent(value);
+    if (content !== undefined) return this.plainValue(content, isData);
     const entries = Object.entries(value as Record<string, Value>);
     return Object.fromEntries(entries.map(([key, item]) => [key, this.plainValue(item, isData)]));
   }
@@ -428,7 +451,7 @@ export abstract class BaseFormatter implements Formatter {
       return String(value);
     }
     if (Array.isArray(value)) {
-      return value.map((v) => this.valueToString(v)).join(', ');
+      return joinValues(value.map((v) => this.valueToString(v)));
     }
     return isTextContent(value) ? value.value.trim() : '';
   }
@@ -526,7 +549,7 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
       const rendered = this.standardsExtractor.stringify(value);
-      if (rendered) items.push(`${this.humanizeLabel(key)}: ${rendered}`);
+      if (rendered) items.push(labelled(this.humanizeLabel(key), rendered));
     }
     return items;
   }
@@ -602,7 +625,7 @@ export abstract class BaseFormatter implements Formatter {
         continue;
       }
       const rendered = this.standardsExtractor.stringify(value);
-      if (rendered) items.push(`${this.humanizeLabel(key)}: ${rendered}`);
+      if (rendered) items.push(labelled(this.humanizeLabel(key), rendered));
     }
   }
 
@@ -1408,11 +1431,8 @@ export abstract class BaseFormatter implements Formatter {
    * Extract example entries from a properties object.
    * Shared iteration logic used by both extractExamples and extractSkillExamples.
    */
-  private extractExamplesFromProps(
-    props: Record<string, Value>
-  ): Array<{ name: string; input: string; output: string; description?: string }> {
-    const examples: Array<{ name: string; input: string; output: string; description?: string }> =
-      [];
+  private extractExamplesFromProps(props: Record<string, Value>): SkillExample[] {
+    const examples: SkillExample[] = [];
 
     for (const [name, value] of Object.entries(props)) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
@@ -1434,9 +1454,7 @@ export abstract class BaseFormatter implements Formatter {
    * Extract examples from the @examples block.
    * Returns an array of example definitions with name, input, output, and optional description.
    */
-  protected extractExamples(
-    ast: Program
-  ): Array<{ name: string; input: string; output: string; description?: string }> {
+  protected extractExamples(ast: Program): SkillExample[] {
     const block = this.findBlock(ast, 'examples');
     if (!block) return [];
 
@@ -1447,9 +1465,7 @@ export abstract class BaseFormatter implements Formatter {
    * Extract examples from a skill's nested examples property.
    * Returns the same shape as extractExamples.
    */
-  protected extractSkillExamples(
-    skillProps: Record<string, Value>
-  ): Array<{ name: string; input: string; output: string; description?: string }> {
+  protected extractSkillExamples(skillProps: Record<string, Value>): SkillExample[] {
     const examplesValue = skillProps['examples'];
     if (!examplesValue || typeof examplesValue !== 'object' || Array.isArray(examplesValue))
       return [];
@@ -1471,29 +1487,36 @@ export abstract class BaseFormatter implements Formatter {
     const examples = this.extractExamples(ast);
     if (examples.length === 0) return null;
 
-    const parts: string[] = [];
-
-    for (const example of examples) {
-      parts.push(`### Example: ${example.name}`);
-      if (example.description) {
-        const safeDescription = example.description.replace(/[\r\n]+/g, ' ').trim();
-        parts.push('');
-        parts.push(safeDescription);
-      }
-      parts.push(
-        '',
-        '**Input:**',
-        '',
-        this.renderCodeFence(example.input.trim()),
-        '',
-        '**Output:**',
-        '',
-        this.renderCodeFence(example.output.trim())
-      );
-    }
+    const parts = examples.flatMap((example) => this.renderExampleEntry(example));
 
     const content = parts.join('\n');
     return renderer.renderSection(sectionName, content) + '\n';
+  }
+
+  private renderExampleEntry(example: SkillExample): string[] {
+    const lines = [`### Example: ${example.name}`];
+    if (example.description) {
+      lines.push('', example.description.replace(/[\r\n]+/g, ' ').trim());
+    }
+    lines.push(
+      '',
+      '**Input:**',
+      '',
+      this.renderCodeFence(example.input.trim()),
+      '',
+      '**Output:**',
+      '',
+      this.renderCodeFence(example.output.trim())
+    );
+    return lines;
+  }
+
+  /** Add the examples of a skill to the end of the body of its skill file. */
+  protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
+    if (!examples?.length) return body;
+
+    const entries = examples.map((example) => this.renderExampleEntry(example).join('\n'));
+    return [...(body ? [body.trimEnd()] : []), '## Examples', ...entries].join('\n\n');
   }
 
   /** Base path for skills, or null if formatter has no skill support. */
@@ -1776,33 +1799,12 @@ export abstract class BaseFormatter implements Formatter {
     lines.push('---');
     lines.push('');
 
-    if (config.content) {
-      lines.push(this.dedent(config.content));
-    }
-
-    // Append examples section if the skill has examples
-    if (config.examples && config.examples.length > 0) {
-      lines.push('');
-      lines.push('## Examples');
-      for (const example of config.examples) {
-        lines.push('');
-        lines.push(`### Example: ${example.name}`);
-        if (example.description) {
-          const safeDescription = example.description.replace(/[\r\n]+/g, ' ').trim();
-          lines.push('');
-          lines.push(safeDescription);
-        }
-        lines.push(
-          '',
-          '**Input:**',
-          '',
-          this.renderCodeFence(example.input.trim()),
-          '',
-          '**Output:**',
-          '',
-          this.renderCodeFence(example.output.trim())
-        );
-      }
+    const body = this.withSkillExamples(
+      config.content ? this.dedent(config.content) : '',
+      config.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     const skillDirPath = this.resolveSkillDir(
@@ -1825,7 +1827,11 @@ export abstract class BaseFormatter implements Formatter {
    * itself contains triple backticks (prevents code fence injection).
    */
   protected renderCodeFence(content: string, lang = ''): string {
-    const fence = content.includes('```') ? '````' : '```';
+    const longest = (content.match(/`{3,}/g) ?? []).reduce(
+      (length, run) => Math.max(length, run.length),
+      2
+    );
+    const fence = '`'.repeat(longest + 1);
     return `${fence}${lang}\n${content}\n${fence}`;
   }
 }
