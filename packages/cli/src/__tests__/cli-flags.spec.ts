@@ -13,10 +13,12 @@ import { join } from 'node:path';
 describe('cli module wiring', () => {
   let home: string;
 
-  // A command which runs writes its usage data under the home folder
+  // A command which runs writes under the home folder
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'prs-flags-home-'));
     vi.stubEnv('HOME', home);
+    // The update check ends after the test, when the real home folder is back
+    vi.stubEnv('PROMPTSCRIPT_NO_UPDATE_CHECK', '1');
   });
 
   afterAll(async () => {
