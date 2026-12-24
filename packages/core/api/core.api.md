@@ -369,6 +369,9 @@ export interface BlockShapeContract {
     readonly supportedShapes: readonly BlockShape[];
 }
 
+// @internal
+export function blockTextParts(input: Block): readonly TextPart[];
+
 // @public
 export type BlockTypeName = (typeof BLOCK_TYPES)[number];
 
@@ -564,6 +567,9 @@ export type ComposableBlock = 'identity' | 'context' | 'knowledge' | 'standards'
 // @internal
 export function composeBlockBodies(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, blockName?: string): BlockBody;
 
+// @internal
+export function composedLocation(own: SourceLocation, skillParts: readonly TextPart[], phases: readonly PlacedSkillPhase[]): SourceLocation;
+
 // @public
 export interface ComposedPhase {
     alias?: string;
@@ -576,6 +582,12 @@ export interface ComposedPhase {
     provenance?: ProvenanceTrace;
     source: string;
 }
+
+// @internal
+export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: {
+    readonly name: string;
+    readonly block: Block;
+}): Record<string, Value>;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -1538,6 +1550,9 @@ export interface GuardRequiresOptions {
 
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasPhaseParts(parts: readonly TextPart[]): boolean;
 
 // @public
 export const HOOK_CAPABILITIES: {
@@ -3700,7 +3715,22 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'];
+
+// @internal
 export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
+
+// @internal
+export interface PlacedSkillPhase extends SkillPhaseContent {
+    // (undocumented)
+    readonly contextBlocks: {
+        blockType: string;
+        text: string;
+        parts: readonly TextPart[];
+    }[];
+    readonly loc: SourceLocation;
+    readonly skillParts: readonly TextPart[];
+}
 
 // @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
@@ -4424,6 +4454,16 @@ export function reshapedLocation(text: string, loc: SourceLocation): SourceLocat
 // @internal
 export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex: number, namespace: string, agentProperties: Readonly<Record<string, Value>>): string[] | undefined;
 
+// @internal
+export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 'content'> {
+    alias?: string;
+    definitionLoc?: SourceLocation;
+    label: string;
+    provenance?: ProvenanceTrace;
+    source: string;
+    syntaxFeatures: SyntaxFeatureUsage[];
+}
+
 // @public
 export class ResolveError extends PSError {
     constructor(message: string, location?: SourceLocation, code?: ErrorCode, cause?: Error);
@@ -4568,6 +4608,9 @@ export function sha256Hex(text: string): string;
 
 // @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
+
+// @internal
+export function skillContentParts(skill: Readonly<Record<string, Value>>, name: string, input: Block): readonly TextPart[];
 
 // @public
 export interface SkillContractField {
