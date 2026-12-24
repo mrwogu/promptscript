@@ -26,9 +26,9 @@ const home = await vi.hoisted(async () => {
   const { mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const real = process.env['HOME'];
   const temporary = await mkdtemp(join(tmpdir(), 'prs-paths-home-'));
-  process.env['HOME'] = temporary;
+  const real = ['HOME', 'USERPROFILE'].map((name) => [name, process.env[name]] as const);
+  for (const [name] of real) process.env[name] = temporary;
   return { real, temporary };
 });
 
@@ -90,7 +90,10 @@ describe.skipIf(process.platform === 'win32')('registry paths of prs lock', () =
     server.close();
     await rm(served, { recursive: true, force: true });
     await rm(home.temporary, { recursive: true, force: true });
-    process.env['HOME'] = home.real;
+    for (const [name, value] of home.real) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
   beforeEach(async () => {

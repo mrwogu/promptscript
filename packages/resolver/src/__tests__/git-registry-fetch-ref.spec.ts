@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getGitCommand } from '../git-executable.js';
 import {
+  assertGitRef,
   GitRefNameError,
   GitRefNotFoundError,
   GitRegistry,
@@ -76,6 +77,18 @@ describe.each(['sha1', 'sha256'])('GitRegistry refs of a %s repository', (format
     await expect(fetchAt(ref)).resolves.toBe(content);
   });
 
+  it.runIf(format === 'sha1')(
+    'reports a missing full hash as not found before a lock',
+    async () => {
+      const missing = 'a'.repeat(40);
+
+      await expect(validateRemoteAccess(url, missing)).resolves.toEqual({
+        accessible: false,
+        error: `Git ref not found: ${missing} in ${url}`,
+      });
+    }
+  );
+
   it.each(['HEAD', 'refs/heads/main'])('reads %s', async (ref) => {
     await expect(fetchAt(ref)).resolves.toBe('main');
   });
@@ -105,6 +118,14 @@ describe('GitRegistry refs which are not a name', () => {
 
   afterAll(async () => {
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it.each(['^1.0.0', '~1.0.0', '>=1.0.0 <2.0.0'])('names prs lock for the range %s', (ref) => {
+    expect(() => assertGitRef(ref, url)).toThrow('Run `prs lock` to resolve a version range.');
+  });
+
+  it.each(['', '-n', 'a..b'])('does not name prs lock for %j', (ref) => {
+    expect(() => assertGitRef(ref, url)).toThrow(/commit hash\.$/);
   });
 
   it.each([

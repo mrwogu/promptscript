@@ -203,6 +203,20 @@ export class GitRefNotFoundError extends Error {
   }
 }
 
+/** Check if an error is a ref not found error. */
+function isRefError(error: Error): boolean {
+  const message = error.message.toLowerCase();
+  return (
+    message.includes('could not find remote branch') ||
+    message.includes("couldn't find remote ref") ||
+    // The answer for a commit hash which the remote does not have
+    message.includes('not our ref') ||
+    message.includes('pathspec') ||
+    message.includes('did not match any') ||
+    message.includes('not found in upstream')
+  );
+}
+
 /**
  * A ref which cannot be the name of a branch, a tag or a commit.
  *
@@ -213,7 +227,8 @@ export class GitRefNameError extends GitRefNotFoundError {
     super(ref, url);
     this.message = redactAbout(
       `Invalid Git ref ${JSON.stringify(ref)} for ${redactRepoUrl(url)}. ` +
-        'Use a branch, a tag or a commit hash.',
+        'Use a branch, a tag or a commit hash.' +
+        (ref && isSemverRange(ref) ? ' Run `prs lock` to resolve a version range.' : ''),
       url
     );
     this.name = 'GitRefNameError';
@@ -574,7 +589,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(repoUrl, this.timeout, error);
       }
-      if (tag && this.isRefError(error)) {
+      if (tag && isRefError(error)) {
         throw new GitRefNotFoundError(tag, repoUrl);
       }
       if (this.isAccessError(error)) {
@@ -857,7 +872,7 @@ export class GitRegistry implements Registry {
           );
         }
       }
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         throw new GitRefNotFoundError(ref, repoUrl);
       }
       if (this.isAuthError(error)) {
@@ -1000,7 +1015,7 @@ export class GitRegistry implements Registry {
 
       // Check if ref doesn't exist first (more specific than auth errors)
       // A "branch not found" can sometimes look like an auth error to git
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         // --branch cannot name a commit hash, so fetch the ref itself
         try {
           await this.atRemote(cloneUrl, (url) => this.fetchRef(url, targetPath, ref));
@@ -1009,7 +1024,7 @@ export class GitRegistry implements Registry {
           if (isGitTimeoutError(fetchError)) {
             throw createGitTimeoutError(this.url, this.timeout, fetchError);
           }
-          if (this.isRefError(fetchError)) {
+          if (isRefError(fetchError)) {
             throw new GitRefNotFoundError(ref, this.url);
           }
           throw new GitCloneError(
@@ -1080,7 +1095,7 @@ export class GitRegistry implements Registry {
       if (isGitTimeoutError(error)) {
         throw createGitTimeoutError(url, this.timeout, error);
       }
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         try {
           await this.fetchRef(url, targetPath, ref);
         } catch (fetchErr) {
@@ -1088,7 +1103,7 @@ export class GitRegistry implements Registry {
           if (isGitTimeoutError(fetchError)) {
             throw createGitTimeoutError(url, this.timeout, fetchError);
           }
-          if (this.isRefError(fetchError)) {
+          if (isRefError(fetchError)) {
             throw new GitRefNotFoundError(ref, url);
           }
           throw new GitCloneError(
@@ -1156,7 +1171,7 @@ export class GitRegistry implements Registry {
       }
 
       // If ref is a tag or commit, try direct checkout
-      if (this.isRefError(error)) {
+      if (isRefError(error)) {
         try {
           await git.fetch(['origin', '--tags', '--depth=1']);
           await git.checkout(ref);
@@ -1237,7 +1252,7 @@ export class GitRegistry implements Registry {
     }
 
     // Git stays in the folder: without a repository there it would use one above.
-    // It compares real paths.
+    // It compares real paths. A `:` in the parent path would split the value on POSIX.
     if (baseDir) {
       const folder = existsSync(baseDir) ? realpathSync(baseDir) : resolve(baseDir);
       overrides['GIT_CEILING_DIRECTORIES'] = dirname(folder);
@@ -1386,22 +1401,6 @@ export class GitRegistry implements Registry {
       this.isAuthError(error) ||
       message.includes('repository not found') ||
       message.includes('project not found')
-    );
-  }
-
-  /**
-   * Check if an error is a ref not found error.
-   */
-  private isRefError(error: Error): boolean {
-    const message = error.message.toLowerCase();
-    return (
-      message.includes('could not find remote branch') ||
-      message.includes("couldn't find remote ref") ||
-      // The answer for a commit hash which the remote does not have
-      message.includes('not our ref') ||
-      message.includes('pathspec') ||
-      message.includes('did not match any') ||
-      message.includes('not found in upstream')
     );
   }
 }
@@ -1722,25 +1721,39 @@ async function probeRemote(
       headCommit: /^[0-9a-f]{40}$/.exec(commitHash ?? '')?.[0],
     };
   } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err));
+    return probeFailure(err, repoUrl, ref, timeout);
+  }
+}
 
-    if (isGitTimeoutError(error)) {
-      return {
-        accessible: false,
-        error: `Timed out after ${timeout}ms while contacting ${redactRepoUrl(repoUrl)}. Check your network connection and VPN settings.`,
-      };
-    }
+/** Tell why the remote did not answer for the ref. */
+function probeFailure(
+  err: unknown,
+  repoUrl: string,
+  ref: string | undefined,
+  timeout: number
+): RemoteValidation {
+  const error = err instanceof Error ? err : new Error(String(err));
 
-    if (isAuthFailure(error)) {
-      return {
-        accessible: false,
-        error: `Authentication failed for ${redactRepoUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
-      };
-    }
-
+  if (isGitTimeoutError(error)) {
     return {
       accessible: false,
-      error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
+      error: `Timed out after ${timeout}ms while contacting ${redactRepoUrl(repoUrl)}. Check your network connection and VPN settings.`,
     };
   }
+
+  if (isAuthFailure(error)) {
+    return {
+      accessible: false,
+      error: `Authentication failed for ${redactRepoUrl(repoUrl)}. If behind a firewall/VPN, configure a GitHub personal access token.`,
+    };
+  }
+
+  if (ref !== undefined && isRefError(error)) {
+    return { accessible: false, error: new GitRefNotFoundError(ref, repoUrl).message };
+  }
+
+  return {
+    accessible: false,
+    error: `Failed to reach ${redactRepoUrl(repoUrl)}: ${redactAbout(error.message, repoUrl)}. Check your network connection and VPN settings.`,
+  };
 }
