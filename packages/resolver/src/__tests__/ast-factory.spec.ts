@@ -236,6 +236,16 @@ describe('bodyLoc', () => {
       ],
     ],
     [
+      'a zero width no-break space at the start of the text',
+      '  \uFEFF- a\n  - b',
+      '- a\n- b',
+      3,
+      [
+        [0, 0, 2],
+        [4, 0, 2],
+      ],
+    ],
+    [
       'a zero width no-break space behind a tab',
       '  -\t\uFEFFx',
       '- \uFEFFx',

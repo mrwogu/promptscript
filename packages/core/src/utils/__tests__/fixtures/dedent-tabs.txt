@@ -30,3 +30,11 @@ indented code below a list which ends with indented code |   - a¶¶        code
 all lines of indented code |   a¶¶  →b¶  →c | a¶¶→b¶→c
 a marker in a fence, which is too short to end it |   ````¶  →```¶  ```` | ````¶→```¶````
 a marker of the other kind in a fence |   ```¶  →~~~¶  ``` | ```¶→~~~¶```
+a dash behind a no-break space, which is no list |   p¶¶  ␣- a¶¶  →b | p¶¶␣- a¶¶→b
+a closing tag, which goes on with the paragraph |   - a¶  </script>¶¶  →b | - a¶</script>¶¶  b
+a tag which holds code and ends a paragraph |   - a¶  <pre>¶¶  →b | - a¶<pre>¶¶→b
+text which looks like a declaration |   - a¶  <!>¶¶  →b | - a¶<!>¶¶  b
+a comment, which ends a paragraph |   - a¶  <!-- c -->¶¶  →b | - a¶<!-- c -->¶¶→b
+a fence marker in indented code, which opens no fence |   - a¶¶          ```js¶  →b | - a¶¶        ```js¶  b
+a fence marker too deep below a paragraph |   - a¶        ```js¶¶  →b | - a¶      ```js¶¶  b
+a list marker too deep below a paragraph |   a¶      - b¶¶  →c | a¶    - b¶¶→c
