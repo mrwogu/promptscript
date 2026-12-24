@@ -1,19 +1,6 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
-
-const AST_NODE_TYPES = new Set([
-  'TextContent',
-  'ObjectContent',
-  'TemplateExpression',
-  'TypeExpression',
-  'Block',
-]);
-
-function isAstNode(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const typed = value as Record<string, unknown>;
-  return typeof typed['type'] === 'string' && AST_NODE_TYPES.has(typed['type'] as string);
-}
+import { isParserNode } from '@promptscript/core';
+import { blockEntries, skillEntry } from './skill-fields.js';
 
 /**
  * PS016: Skill dependency validation
@@ -30,24 +17,25 @@ export const skillDependencies: ValidationRule = {
   defaultSeverity: 'error',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) {
       return;
     }
 
-    const allSkillNames = new Set(Object.keys(skillsBlock.content.properties));
+    const allSkillNames = new Set(Object.keys(skills));
 
     // Build dependency graph
     const deps = new Map<string, string[]>();
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isAstNode(skillValue)) continue;
-
-      const skillObj = skillValue as Record<string, Value>;
-      const requiresVal = skillObj['requires'];
+    for (const [skillName, skillValue] of Object.entries(skills)) {
+      const requiresVal = skillEntry(skillValue)?.['requires'];
       if (!requiresVal || !Array.isArray(requiresVal)) continue;
 
-      const requires = requiresVal.filter((r): r is string => typeof r === 'string');
+      // A merge of a text does not apply `!name`, so the entry stays. PS028 reports it.
+      const isText = isParserNode(skillValue);
+      const requires = requiresVal.filter(
+        (r): r is string => typeof r === 'string' && !(isText && r.startsWith('!'))
+      );
 
       // Check self-reference
       if (requires.includes(skillName)) {

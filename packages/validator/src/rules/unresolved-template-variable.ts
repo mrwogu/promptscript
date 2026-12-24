@@ -8,6 +8,7 @@ import {
   type BlockContent,
   type Program,
   type Value,
+  isParserNode,
 } from '@promptscript/core';
 import type { RuleContext, ValidationRule } from '../types.js';
 import { offsetLocation, walkText } from '../walker.js';
@@ -37,10 +38,7 @@ function maskFencedCode(text: string): string {
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === undefined
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
   );
 }
 

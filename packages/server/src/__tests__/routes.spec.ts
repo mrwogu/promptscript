@@ -48,22 +48,144 @@ describe('server routes', () => {
     });
   });
 
-  describe('GET /api/config of a project with registries', () => {
-    it('leaves the registry settings out, which may hold credentials', async () => {
+  describe('GET /api/config of a project with other keys', () => {
+    it('sends only what the playground reads, also when an alias copies a token', async () => {
       await writeFile(
         join(workspace, 'promptscript.yaml'),
         [
           'targets: [claude]',
-          'registry:',
-          '  git: { url: "http://bot:pwsecret@host.example/r", auth: { token: dummytoken } }',
-          'registries:',
-          '  "@x": bot:pwsecret@gitlab/org/r',
+          'formatting: { tabWidth: 4 }',
+          'x-auth: &a { type: bearer, token: dummytoken }',
+          'registry: { auth: *a }',
+          'x-token: &t dummytoken',
+          'token: *t',
         ].join('\n')
       );
 
       const res = await app.inject({ method: 'GET', url: '/api/config' });
 
-      expect(res.json().project).toEqual({ targets: ['claude'] });
+      expect(res.json().project).toEqual({ targets: ['claude'], formatting: { tabWidth: 4 } });
+    });
+
+    it('leaves out a key the playground reads when it holds a credential', async () => {
+      await writeFile(
+        join(workspace, 'promptscript.yaml'),
+        'targets: [{ claude: { token: dummytoken } }]\nformatting: { tabWidth: 4 }'
+      );
+
+      const res = await app.inject({ method: 'GET', url: '/api/config' });
+
+      expect(res.json().project).toEqual({ formatting: { tabWidth: 4 } });
+    });
+  });
+
+  describe('a config file that holds a credential', () => {
+    const secret = 'registry: { git: { auth: { token: dummytoken } } }';
+
+    beforeEach(async () => {
+      await writeFile(join(workspace, 'promptscript.yaml'), secret);
+    });
+
+    it.each([
+      '/api/files/promptscript.yaml',
+      '/api/files/./promptscript.yaml',
+      '/api/files/.promptscript/..%2Fpromptscript.yaml',
+      '/api/files/promptscript%252Eyaml',
+      '/api/files/PromptScript.yaml',
+    ])('is not read through %s', async (url) => {
+      const res = await app.inject({ method: 'GET', url });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain('dummytoken');
+    });
+
+    it('says what to do', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/files/promptscript.yaml' });
+
+      expect(res.json().error).toContain('tokenEnvVar');
+    });
+
+    it.each(['PUT', 'POST', 'DELETE'] as const)('is not changed by %s', async (method) => {
+      const res = await app.inject({
+        method,
+        url: '/api/files/promptscript.yaml',
+        ...(method !== 'DELETE' && { payload: { content: 'targets: [claude]' } }),
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body).toContain('tokenEnvVar');
+      expect(await readFile(join(workspace, 'promptscript.yaml'), 'utf-8')).toBe(secret);
+    });
+
+    it.each(['GET', 'PUT', 'DELETE'] as const)('is not reached by %s of a link', async (method) => {
+      await symlink('../promptscript.yaml', join(workspace, '.promptscript/link.prs'));
+
+      const res = await app.inject({
+        method,
+        url: '/api/files/.promptscript/link.prs',
+        ...(method === 'PUT' && { payload: { content: 'x' } }),
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain('dummytoken');
+      expect(existsSync(join(workspace, '.promptscript/link.prs'))).toBe(true);
+      expect(await readFile(join(workspace, 'promptscript.yaml'), 'utf-8')).toBe(secret);
+    });
+
+    it('is still listed, and the other files are read', async () => {
+      const list = await app.inject({ method: 'GET', url: '/api/files' });
+      const prs = await app.inject({ method: 'GET', url: '/api/files/.promptscript/team.prs' });
+
+      expect(list.json().files).toHaveLength(2);
+      expect(prs.statusCode).toBe(200);
+    });
+
+    it('does not lock the other config name, which holds none', async () => {
+      await writeFile(join(workspace, 'promptscript.yml'), 'targets: [claude]');
+
+      const clean = await app.inject({ method: 'GET', url: '/api/files/promptscript.yml' });
+      const held = await app.inject({ method: 'GET', url: '/api/files/promptscript.yaml' });
+
+      expect(clean.statusCode).toBe(200);
+      expect(held.statusCode).toBe(403);
+    });
+  });
+
+  describe('a config file without a credential', () => {
+    it('is read, written, deleted and created', async () => {
+      const url = '/api/files/promptscript.yaml';
+      const payload = { content: 'registry: { auth: { tokenEnvVar: TOKEN } }' };
+
+      const read = await app.inject({ method: 'GET', url });
+      const written = await app.inject({ method: 'PUT', url, payload });
+      const deleted = await app.inject({ method: 'DELETE', url });
+      const created = await app.inject({ method: 'POST', url, payload });
+
+      expect([read, written, deleted, created].map((res) => res.statusCode)).toEqual([
+        200, 200, 200, 201,
+      ]);
+    });
+
+    it('answers 404 when it is deleted twice', async () => {
+      const url = '/api/files/promptscript.yaml';
+      await app.inject({ method: 'DELETE', url });
+
+      const res = await app.inject({ method: 'DELETE', url });
+
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('answers 500 when the file cannot be read before a write', async () => {
+      await rm(join(workspace, 'promptscript.yaml'));
+      await mkdir(join(workspace, 'promptscript.yaml'));
+
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/api/files/promptscript.yaml',
+        payload: { content: 'x' },
+      });
+
+      expect(res.statusCode).toBe(500);
     });
   });
 

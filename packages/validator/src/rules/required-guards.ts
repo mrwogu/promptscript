@@ -58,7 +58,10 @@ function extractGuardReferences(content: {
         guards.push(element);
       }
     }
-  } else if (content.type === 'ObjectContent' && content.properties) {
+  } else if (
+    (content.type === 'ObjectContent' || content.type === 'MixedContent') &&
+    content.properties
+  ) {
     // Guards might be specified as keys in an object
     for (const key of Object.keys(content.properties)) {
       guards.push(key);

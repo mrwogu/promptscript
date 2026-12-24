@@ -7,12 +7,14 @@
 import { bindParams } from '@promptscript/core';
 import type { Block } from '@promptscript/core';
 import { CanonicalProgram } from '@promptscript/core';
+import { GuardRequiresOptions } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX } from '@promptscript/core';
 import { interpolateAST } from '@promptscript/core';
 import { interpolateContent } from '@promptscript/core';
 import { interpolateText } from '@promptscript/core';
 import { isTemplateExpression } from '@promptscript/core';
 import { Lockfile } from '@promptscript/core';
+import { LockfileDependency } from '@promptscript/core';
 import { Logger } from '@promptscript/core';
 import { normalizeBlockAliases } from '@promptscript/core';
 import type { ObjectContent } from '@promptscript/core';
@@ -21,14 +23,16 @@ import type { ParamDefinition } from '@promptscript/core';
 import type { PathReference } from '@promptscript/core';
 import { Program } from '@promptscript/core';
 import { ProvenanceTrace } from '@promptscript/core';
-import type { RegistriesConfig } from '@promptscript/core';
+import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
+import { resolveGuardRequires } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
 import type { SkillContractField } from '@promptscript/core';
 import type { SourceLocation } from '@promptscript/core';
 import { TemplateContext } from '@promptscript/core';
 import type { TextContent } from '@promptscript/core';
+import type { TextPart } from '@promptscript/core';
 import type { Value } from '@promptscript/core';
 
 // @public
@@ -206,11 +210,24 @@ export function filterSkillsBlock(program: Program, options: SkillFilterOptions)
 // @internal
 export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): string | undefined;
 
+// @public
+export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
+
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
 
 // @public
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
+
+// @internal
+export interface FrontmatterString {
+    exact: boolean;
+    // (undocumented)
+    loc: SourceLocation;
+    part?: TextPart;
+    // (undocumented)
+    value: string;
+}
 
 // @public
 export function getCacheKey(url: string, ref?: string): string;
@@ -326,16 +343,16 @@ export interface GitRegistryOptions {
     url: string;
 }
 
-// @public
-export interface GuardRequiresOptions {
-    maxDepth: number;
-}
+export { GuardRequiresOptions }
 
 // @public
 export function hashContent(content: Buffer): string;
 
 // @public (undocumented)
 export function hashVendorRepository(directory: string): Promise<string>;
+
+// @public
+export function hasLockfileCredentials(lockfile: Lockfile): boolean;
 
 // @public
 export class HttpRegistry implements Registry {
@@ -360,6 +377,7 @@ export interface HttpRegistryOptions {
         enabled: boolean;
         ttl: number;
     };
+    onWarning?: (message: string) => void;
     retry?: {
         maxRetries: number;
         initialDelay: number;
@@ -414,6 +432,19 @@ export interface LoaderOptions {
 // @public (undocumented)
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
 
+// @public
+export type LockConflictHandler = (message: string) => void;
+
+// @public
+export interface LockLookupOptions {
+    gitUrl?: boolean;
+    onConflict?: LockConflictHandler;
+    path?: string;
+}
+
+// @public
+export function lockRepositoryUrl(url: string): string;
+
 // @internal
 export function makeBlock(name: string, content: ObjectContent | TextContent, file?: string): Block;
 
@@ -426,8 +457,11 @@ export function makeTextContent(value: string, file?: string, source?: string): 
 // @public
 export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
+    isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
+    onInlineSkill?: (skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string) => void;
     projectRoot?: string;
     universalDir?: string;
 }
@@ -556,6 +590,9 @@ export interface RemoteValidationOptions {
 }
 
 // @public
+export function repositoryKey(url: string): string;
+
+// @public
 export interface ReservedParamsResult {
     exclude?: string[];
     excludes?: string[];
@@ -584,8 +621,7 @@ interface ResolvedCompositionFile {
     readonly provenance?: ProvenanceTrace;
 }
 
-// @public
-export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program;
+export { resolveGuardRequires }
 
 // @public
 export function resolveInheritance(parent: Program, child: Program): Program;
@@ -643,6 +679,12 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
+// @public
+export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
+
+// @public
+export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[];
+
 // @internal
 export interface SkillFilterOptions {
     excludes?: string[];
@@ -663,12 +705,14 @@ export interface SkillFrontmatterBlock {
 
 // @internal
 export interface SkillFrontmatterLocations {
+    blocks: ReadonlyMap<string, SourceLocation>;
     // (undocumented)
     fields: ReadonlyMap<string, SourceLocation>;
     // (undocumented)
     frontmatter: SourceLocation;
     // (undocumented)
     items: ReadonlyMap<string, readonly SourceLocation[]>;
+    strings: ReadonlyMap<string, readonly FrontmatterString[]>;
 }
 
 // @internal
@@ -709,6 +753,9 @@ export interface SkillValidationResult {
 
 // @public
 export type SkillValidationSeverity = 'error' | 'warning';
+
+// @public
+export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
 
 export { TemplateContext }
 

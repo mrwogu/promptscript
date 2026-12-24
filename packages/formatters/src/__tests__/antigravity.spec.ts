@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
-import type { Program, SourceLocation } from '@promptscript/core';
+import { TARGET_DEFINITIONS, type Program, type SourceLocation } from '@promptscript/core';
 import { AntigravityFormatter, ANTIGRAVITY_VERSIONS } from '../formatters/antigravity.js';
 
 const createLoc = (): SourceLocation => ({
@@ -65,6 +65,19 @@ describe('AntigravityFormatter', () => {
   });
 
   describe('format', () => {
+    it('should use the catalog default version when no version is set', () => {
+      // Arrange
+      const ast = createMinimalProgram();
+      const version = TARGET_DEFINITIONS.antigravity.features.defaultVersion;
+
+      // Act
+      const implicit = formatter.format(ast);
+      const explicit = formatter.format(ast, { version });
+
+      // Assert
+      expect(implicit).toEqual(explicit);
+    });
+
     it('should generate header with title', () => {
       const ast = createMinimalProgram();
       const result = formatter.format(ast);
@@ -1600,7 +1613,7 @@ flowchart TB
   });
 
   describe('restrictions edge cases', () => {
-    it('should return empty list when restrictions has ObjectContent without items', () => {
+    it('should print the fields when restrictions has ObjectContent without items', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1621,8 +1634,7 @@ flowchart TB
       };
 
       const result = formatter.format(ast);
-      // Should not crash and restrictions section should not appear
-      expect(result.content).not.toContain("## Don'ts");
+      expect(result.content).toContain("## Don'ts\n\n- Severity: high\n- Category: security");
     });
   });
 

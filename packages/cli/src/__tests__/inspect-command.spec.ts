@@ -93,7 +93,7 @@ describe('commands/inspect', () => {
     process.exitCode = undefined;
     mockLoadConfig.mockResolvedValue({ registries: {} });
     mockResolveRegistryPath.mockResolvedValue({ path: '/registry' });
-    mockExistsSync.mockReturnValue(true);
+    mockExistsSync.mockImplementation((path: string) => !path.endsWith('.lock'));
   });
 
   afterEach(() => {
@@ -121,6 +121,44 @@ describe('commands/inspect', () => {
     expect(output).toContain('description');
   });
 
+  it.each([{}, { layers: true }, { format: 'json' }])(
+    'should not show resolver data as a property (%o)',
+    async (options) => {
+      mockResolve.mockResolvedValue(
+        makeResolvedAst({
+          'code-review': {
+            description: 'Review code',
+            __rawFrontmatter: 'description: Review code',
+            __resolvedRequires: [],
+          },
+        })
+      );
+
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand('code-review', options as InspectOptions);
+
+      const output = vi
+        .mocked(console.log)
+        .mock.calls.map(([line]) => String(line))
+        .join('\n');
+      expect(output).toContain('description');
+      expect(output).not.toContain('__');
+    }
+  );
+
+  it('should take a map with the field type for a map', async () => {
+    const text = { type: 'TextContent', value: 'one\ntwo', loc: LOC };
+    const map = { type: 'TextContent', value: 'one', owner: 'docs' };
+    mockResolve.mockResolvedValue(makeResolvedAst({ s: { content: text, custom: map } }));
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('s', {} as InspectOptions);
+
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toMatch(/content.*\(2 lines\)/);
+    expect(output).toMatch(/custom.*\{3 keys\}/);
+  });
+
   it('should use the defining file as the base layer', async () => {
     mockResolve.mockResolvedValue(
       makeResolvedAst({
@@ -145,6 +183,25 @@ describe('commands/inspect', () => {
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');
     expect(output).toContain('Layer 1 -- skills.prs (base)');
     expect(output).not.toContain('__baseSource');
+  });
+
+  it('should use the file of a skill which is a text as the base layer', async () => {
+    const at = (file: string) => ({ file: `/registry/@core/${file}`, line: 2, column: 1 });
+    const text = { type: 'TextContent', value: 'body', loc: at('extension.prs') };
+    const entry = { path: 'skills.code-review', source: at('skills.prs') };
+    const { inspectCommand } = await import('../commands/inspect.js');
+    for (const [entries, file] of [
+      [[entry], 'skills.prs'],
+      [[], 'extension.prs'],
+    ] as const) {
+      const result = { ...makeResolvedAst({ 'code-review': text }), provenance: { entries } };
+      mockResolve.mockResolvedValue(result);
+
+      await inspectCommand('code-review', { layers: true } as InspectOptions);
+
+      const { calls } = vi.mocked(console.log).mock;
+      expect(calls.map(([line]) => String(line)).join('\n')).toContain(`Layer 1 -- ${file} (base)`);
+    }
   });
 
   it('should show layer-level view with --layers', async () => {

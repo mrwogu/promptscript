@@ -24,6 +24,8 @@ above explain decisions and show resolved results step by step.
 
 ## File Structure
 
+Files are UTF-8. A byte order mark at the start is ignored.
+
 A PromptScript file (`.prs`) consists of:
 
 ```promptscript
@@ -280,7 +282,7 @@ When you use `@use`, all blocks from the imported file are merged into your file
 
 - **TextContent**: Concatenated (source + target), with automatic deduplication of identical content
 - **ObjectContent**: Deep merged (the imported source wins same-shape key conflicts)
-- **ArrayContent**: Unique concatenation (preserves order, removes duplicates)
+- **ArrayContent**: Unique concatenation (preserves order, removes duplicates; the number `1` and the text `"1"` are two values)
 
 For incompatible block shapes, the existing target body wins. Under syntax
 `1.5.0`, later declarations can modify the merged result, so a local block,
@@ -448,8 +450,11 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented: the indentation that all lines share is removed. A line
-that is deeper keeps the rest, also the first one, so four more spaces make an indented code block.
+Multiline strings are automatically dedented: the indentation that all lines share is removed. A line that is deeper keeps the rest, also the first one, so four
+more spaces make an indented code block, and a nested list keeps its levels. Text that starts on the
+line of the opening `"""` is not measured: the common indentation of the lines below it is removed.
+Nested lists and code get flat this way, for example `"""- parent` with its children below. Start them
+on a new line, so the first line counts and the nesting is kept.
 :::
 
 ### @context
@@ -517,7 +522,7 @@ The `errors` key is automatically mapped to `error-handling` in the output for b
 
 #### Structured Keys: git, config, documentation, diagrams
 
-Four keys render as dedicated sections instead of code-standard subsections: `git` (commit conventions), `config` (tool configuration), `documentation` (doc standards), and `diagrams` (diagram preferences). Each known field gets specialized rendering (e.g. `git.format`, `git.types`, `diagrams.format`).
+Four keys render as dedicated sections instead of code-standard subsections: `git` (commit conventions), `config` (tool configuration), `documentation` (doc standards), and `diagrams` (diagram preferences). Each known field gets specialized rendering (e.g. `git.format`, `git.types`, `diagrams.format`). GitHub and Antigravity link the commit format to `git.reference` when it is a URL or a path; other text is listed as `Reference:`.
 
 **Custom fields are kept.** Any extra key inside these objects renders as a generic `Label: value` list item - `true` renders as a bare label, `false`/`null` are dropped, nested objects render inline as `key: value` pairs. Known fields accept the same shapes: `true` emits the built-in wording, while a string replaces it with your own text:
 
@@ -576,7 +581,7 @@ Free-form text is also supported via a triple-quoted string:
 <!-- playground-link-end -->
 
 :::note[Per-target support]
-Free-form text `@standards` currently renders only for the Factory target. Other targets render property-style `@standards` content only.
+Free-form text renders under the code standards heading on every target, above any keys declared in the same block. Headings in the text are shifted to nest under that heading.
 :::
 
 ### @restrictions
@@ -599,6 +604,10 @@ Things the AI should never do:
 <!-- playground-link-end -->
 
 Restrictions are concatenated during inheritance.
+
+A named field in this block is printed as one more list item, after the list and with its name as a
+label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
+Fields that are `false`, `null` or empty are not printed.
 
 ### @shortcuts
 
@@ -1160,6 +1169,18 @@ Define specialized AI agents for target platforms with native agent support:
 | `isolation`           | string   | No       | Isolation mode: `worktree` (Claude, grok only)                                       |
 | `targets`             | object   | No       | Per-target field overrides, e.g. `targets: { claude: { tools: [...] } }`             |
 
+`tools` and `disallowedTools` may also be one string or text block, with names
+separated by commas or line breaks. A name may start with `- `. A value that
+names no tool, such as `""`, a number or an unbound `{{name}}`, is an error
+(PS033), because a target would leave every tool open. An item of a list names
+one tool.
+
+GitHub Copilot reads `tools: []` as no tools. Claude, grok and factory have no
+documented way to write it: the key is left out, the agent gets every tool, and
+the compile warns (PS4003). The warning does not fail the build, so name the
+tools instead. `tools: []` in `targets.claude`, `targets.grok` or
+`targets.factory` is an error (PS033).
+
 See [Per-Target Overrides](../features/agents.md#per-target-overrides) for
 `targets`, the Factory and Claude Code tool name mapping, and `includeAgents` /
 `excludeAgents`.
@@ -1316,6 +1337,20 @@ A file may declare either block once. Before syntax `1.5.0`, `@shortcuts` and `@
 
 Reference documentation and knowledge:
 
+The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
+Every target renders them as a `Label: value` list under a Knowledge heading.
+
+Targets with their own command sections print `## Development Commands` and `## Post-Work
+Verification` there when the section holds a fenced code block. A section ends at the next `## `
+heading which is outside code blocks, indented code and list items. A section without a code block
+stays with the rest of the text.
+
+In every block, a line that is indented by four columns or more after a blank line is indented code
+and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+indented code. A fence indented by four columns or more without a closing fence opens no block. Its
+closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
+Cursor prints most text as written.
+
 ```promptscript
 @knowledge {
   """
@@ -1386,6 +1421,10 @@ Structured few-shot examples for AI assistants (requires syntax `1.2.0`):
 | `input`       | Yes      | The input the AI receives                 |
 | `output`      | Yes      | The expected output the AI should produce |
 | `description` | No       | Human-readable label for the example      |
+
+`input` and `output` are text: a string or a text block in triple quotes. A number, `true` or
+`false` is printed as text too. The warning PS023 reports an object, a list, `null` or an empty text, an
+entry that is not an object, and `examples` of a skill that is not an object.
 
 Examples can also be defined inline within a `@skills` entry via the `examples` property, scoping them to that specific skill.
 
@@ -1793,6 +1832,71 @@ Modify inherited or existing blocks:
 }
 ```
 
+### Extending a Text Value
+
+Fields written into a text value stay next to the text:
+
+```promptscript
+@standards {
+  naming: """
+    Use clear names.
+  """
+}
+
+@extend standards.naming { cases: { files: "kebab-case" } }
+@extend standards.naming.cases { folders: "kebab-case" }
+@extend standards.naming.text { """Avoid abbreviations.""" }
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344EU8ManFlQKteVlIIVnUUkFjW2uCAVTg7RlgKutJ4Cji2vMLWYqIOT1ky8QqqinqSRvVeYB0MHrgwzchYXfCQAGsYACMMc4BaRm2YCN58p6nCGZlSjHLKuGWGpoodx2GxUzCgUloLTOlxuQIeIBevmmnA+80WvxWawoHDeILGIAAggA3ZgQGRXc7UGBEiDYCBsX74p4gfIAXQYnCw1Ec+CIpHIMCotBADCJMFo9NY+FSLKAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+In a path, the names after such a value are its fields. `text` is the text itself, unless a field
+has this name. `@extend` appends to the text and `@override` replaces it. Writing fields to `text`
+is an error.
+
+The field `value` is special for a text without fields: `@extend standards.naming { value: "NEW" }`
+makes `NEW` the text. Next to a text with fields, `value` is a field like any other.
+
+This is for `"""` texts. Fields written into a plain string such as `"Use clear names."` replace it.
+An object without fields changes neither of them.
+
+Some fields can only be text, because an output reads them as one text. Fields written into them are
+an error. This is also so for an entry of these blocks which is a text, such as a skill without
+fields:
+
+| Block                        | Fields which can only be text                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@agents`, also `targets`    | `description`, `content`, `prompt`, `model`, `specModel`, `permissionMode`, `memory`, `reasoningEffort`, `specReasoningEffort`, `sandboxMode` |
+| `@skills`                    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                                          |
+| `@shortcuts`, `@commands`    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                                          |
+| `@guards`                    | `description`, `content`, `prompt`, `excludeAgent`                                                                                            |
+| `@workflows`                 | `description`, `content`, `prompt`                                                                                                            |
+| `@examples`, also in a skill | `input`, `output`, `description`                                                                                                              |
+| `@prompts`                   | `description`, `system`, `user`, `owner`, `domain`, `risk`                                                                                    |
+
+These fields can be a text or an object, but not both. Here only fields next to a `"""` text are an
+error:
+
+- `@agents`: `tools`, `disallowedTools`, `skills` and `mcpServers`
+- `@context`: `techStack` and its fields, `monorepo`, `languages`, `frameworks`, `runtime`, `architecture`, `diagrams.tool`, and
+  `tool` and `packageManager` of `monorepo`
+- `@standards`: `format`, `reference` and `maxSubjectLength` of `git`, `format` and `example` of
+  `diagrams`, `framework`, `coverage` and `pattern` of `testing`, `languages`, `frameworks` and
+  `testing` of `code`, `naming.files`, and `verifyBefore`, `verifyAfter` and `codeExamples` of
+  `documentation`
+
+Write such a field with a `!` in `@extend` to replace the text with an object.
+
+In other values of a skill, an object replaces a text, unless the object is empty. A text which has
+fields already keeps its text and gets the new fields.
+
+A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
+take its place.
+
 ### Replacing Regular Block Fields
 
 Syntax `1.3.0` adds explicit replacement for regular block fields. Add `!` after a field name
@@ -1887,9 +1991,15 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
 
+### Internal Keys
+
+Keys with `__` in front on a skill, such as `__outputDir`, belong to the resolver. It ignores such a
+key in a file. You get a warning with the key and its line from `prs compile` and `prs validate`. This
+applies to `@skills`, `@extend` and `@override`. Keys below a property, such as `metadata: { __x: "1" }`, stay as written.
+
 ### Overlay Consistency Warnings
 
-The resolver emits warnings during compile when an `@extend` overlay drifts from its base.
+The resolver emits warnings when an `@extend` overlay drifts from its base.
 These warnings are always shown (not gated by `--verbose` or `--strict`):
 
 | Warning            | Trigger                                                                     |
@@ -1898,8 +2008,8 @@ These warnings are always shown (not gated by `--verbose` or `--strict`):
 | Stale skill target | `@extend` inside `@skills` would create a new skill not defined by the base |
 | Negation orphan    | `!entry` in `references`/`requires` doesn't match any base element          |
 
-These come from the resolver, not the validator (`PS0XX` rules). They appear during
-`prs compile`, not `prs validate`. See the [Skill Overlays Guide](../guides/skill-overlays.md)
+These come from the resolver, not the validator (`PS0XX` rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them. See the [Skill Overlays Guide](../guides/skill-overlays.md)
 for examples and remediation.
 
 ## Values

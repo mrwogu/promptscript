@@ -13,8 +13,18 @@ import type {
   ValueNode,
   SourceLocation,
   UseDeclaration,
+  TextEdit,
+  TextPart,
 } from '@promptscript/core';
-import { blockBodyToContent, isSourceLocation, valueNodeToValue } from '@promptscript/core';
+import {
+  TEXT_PARTS,
+  blockBodyToContent,
+  findTextPart,
+  isPositionKey,
+  isSourceLocation,
+  isTextContent,
+  valueNodeToValue,
+} from '@promptscript/core';
 
 /**
  * Callback function for text content.
@@ -93,7 +103,12 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
  * `__composedFrom` each composed phase. A path there is not prompt text, and a
  * random path segment would read as Base64 to the obfuscation scan.
  */
-const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom'];
+const RESOLVER_SKILL_METADATA = [
+  '__baseSource',
+  '__referenceSources',
+  '__layerTrace',
+  '__composedFrom',
+];
 
 /**
  * Drop the resolver metadata from each skill. Only these keys on skill records
@@ -101,7 +116,7 @@ const RESOLVER_SKILL_METADATA = ['__baseSource', '__layerTrace', '__composedFrom
  * (`__rawFrontmatter` included, it is shipped text), are still scanned.
  */
 function withoutSkillMetadata(content: BlockContent): BlockContent {
-  if (content.type !== 'ObjectContent') return content;
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
   const properties: Record<string, Value> = {};
   for (const [name, skill] of Object.entries(content.properties)) {
     if (skill !== null && typeof skill === 'object' && !Array.isArray(skill)) {
@@ -171,14 +186,16 @@ function walkOverrideReplacement(
     value !== null &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
-    (value as { type?: unknown }).type !== 'TextContent'
+    !isTextContent(value) &&
+    !isParserNode(value as Record<string, Value>)
   ) {
     const scoped = withoutSkillResources(override.targetPath.split('.'), {
       type: 'ObjectContent',
       properties: value as Record<string, Value>,
       loc,
     });
-    walkBlockContent(scoped, loc, callback, exclude);
+    const { properties } = scoped as ObjectContent;
+    walkObjectFields(properties, loc, callback, exclude, replacement.value);
     return;
   }
   if (skipResources && isSkillResourcesPath(override.targetPath)) return;
@@ -342,10 +359,45 @@ function walkValue(
       node?.type === 'ArrayValueNode' ? node.elements : undefined
     );
   } else if (value !== null && typeof value === 'object') {
-    const fields = walkTextContent(value as Record<string, Value>, valueLoc, callback, node);
+    const record = value as Record<string, Value>;
+    const fields = isParserNode(record)
+      ? withoutPosition(record)
+      : walkTextContent(record, valueLoc, callback, node);
     // Regular object or non-TextContent AST node - recurse into properties
     walkObjectFields(fields, valueLoc, callback, exclude, node);
   }
+}
+
+/** Values for which the parser keeps a source position under `loc`. */
+const POSITIONED_VALUES: ReadonlySet<unknown> = new Set([
+  'TypeExpression',
+  'TemplateExpression',
+  'ParamDefinition',
+  'ObjectContent',
+  'ArrayContent',
+  'MixedContent',
+  'InlineUseDeclaration',
+  'PathReference',
+  'ParamArgument',
+]);
+
+/**
+ * Whether a value is one which the parser made and placed. An author cannot
+ * write a location under `loc`, so a `loc` of an author does not match.
+ */
+function isParserNode(value: Record<string, Value>): boolean {
+  return POSITIONED_VALUES.has(value['type']) && isSourceLocation(value['loc']);
+}
+
+/**
+ * A source position is not text, and its file path must not be read as one.
+ * `@extend` can merge the keys of an author into a position, so the other keys
+ * of `loc` are left to walk.
+ */
+function withoutPosition(value: Record<string, Value>): Record<string, Value> {
+  const { loc, ...rest } = value;
+  const others = Object.entries(loc as object).filter(([key]) => !isPositionKey(key));
+  return others.length > 0 ? { ...rest, loc: Object.fromEntries(others) } : rest;
 }
 
 /**
@@ -363,7 +415,7 @@ function walkTextContent(
   if (type !== 'TextContent' || typeof text !== 'string') return value;
   if (isSourceLocation(textLoc)) {
     callback(text, textLoc);
-    return rest;
+    return withoutPosition({ ...rest, loc: textLoc });
   }
   const written =
     node?.type === 'ObjectValueNode'
@@ -405,6 +457,10 @@ export function offsetLocation(
   text: string,
   charIndex: number
 ): SourceLocation {
+  const parts = baseLoc[TEXT_PARTS];
+  const found = parts && findTextPart(parts, text, charIndex);
+  if (found) return partOffset(found.part, found.index);
+
   let line = baseLoc.line;
   let column = baseLoc.column;
 
@@ -423,6 +479,38 @@ export function offsetLocation(
     column,
     offset: baseLoc.offset !== undefined ? baseLoc.offset + charIndex : undefined,
   };
+}
+
+/** Where the character at `index` of a part is written. */
+function partOffset(part: TextPart, index: number): SourceLocation {
+  // A part whose lines are not those of the file can only name its start
+  if (part.reshaped) return part.loc;
+  if (part.from) return partOffset(part.from.part, sourceIndex(part.from.edits, index));
+  return offsetLocation(part.loc, part.text, index);
+}
+
+/**
+ * The index in the source text of the character at `index` of the new one. A
+ * position inside a replacement is the start of what was replaced.
+ */
+function sourceIndex(edits: readonly TextEdit[], index: number): number {
+  let grown = 0;
+  for (const edit of edits) {
+    if (index < edit.at) break;
+    if (index < edit.at + edit.length) return edit.at - grown;
+    grown += edit.length - edit.sourceLength;
+  }
+  return index - grown;
+}
+
+/**
+ * The location of a finding for a rule which reports the start of a text. A
+ * joined text has a part for each file, so the finding is placed in its part.
+ *
+ * @internal
+ */
+export function partLocation(loc: SourceLocation, text: string, charIndex: number): SourceLocation {
+  return loc[TEXT_PARTS] ? offsetLocation(loc, text, charIndex) : loc;
 }
 
 /**

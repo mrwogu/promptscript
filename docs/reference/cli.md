@@ -454,12 +454,15 @@ has no executable bit, so the mode is not checked there.
 `skills`, `commands`, `mcp`, `hooks`, `plugins`, and `main`. Multiple kinds are
 comma-separated and the flag overrides `output.resources` in the config. A
 selection without `main` omits root instruction files (and rule, workflow, and
-local-memory outputs), so a global install can generate only
-`.claude/agents/`, `.factory/droids/`, or skill directories. Resource-only
-runs skip managed cleanup, because cleanup would classify every unselected
-file as obsolete; run a full compile to prune stale generated files. Writing
-into the home directory without a resource selection prints a warning, and
-protected personal files such as `~/.factory/AGENTS.md` are refused outright.
+local-memory outputs), so a global install can generate only `.claude/agents/`,
+`.factory/droids/`, or skill directories. Resource-only runs skip managed
+cleanup, because cleanup would classify every unselected file as obsolete; run a
+full compile to prune stale generated files. With the generated files manifest,
+they record the files they write and keep every other entry. Hook files and
+merged outputs, for example `.claude/settings.json`, are never in the manifest,
+so it does not list every written file. Writing into the home directory without
+a resource selection prints a warning, and protected personal files such as
+`~/.factory/AGENTS.md` are refused outright.
 
 **Examples:**
 
@@ -572,7 +575,7 @@ prs validate [options] [files...]
 
 | Option              | Description                                |
 | ------------------- | ------------------------------------------ |
-| `--strict`          | Treat warnings as errors                   |
+| `--strict`          | Treat warnings as errors (see below)       |
 | `--format <format>` | Output format (text, json)                 |
 | `--fix`             | Auto-fix syntax version issues             |
 | `--skip-policies`   | Skip policy evaluation                     |
@@ -594,6 +597,17 @@ prs validate .promptscript/project.prs
 prs validate --format json
 ```
 
+`prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
+exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
+rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
+those of the files it reads.
+
+`prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
+agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
+`prs compile` rejects is an error here too, and the rules and policies check what it holds. When
+`prs validate --fix` cannot read that directory, it fixes the entry file without it and says so. Only
+entry files, of the project and of its `builds`, are raised for what the directory holds.
+
 **Exit Codes:**
 
 | Code | Meaning                                              |
@@ -604,6 +618,8 @@ prs validate --format json
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](json-output.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
+Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file or a
 registry clone failure. A parse error carries the resolve code `PS2000`, and the parser code, such
@@ -805,12 +821,15 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
-| `chain`     | Import links traversed to reach the source, outermost first                                 |
+| `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,
 resolution failure, or any fatal partial-resolution diagnostic.
+
+The warnings of the resolver are printed on stderr, each one once. They do not change the exit
+status.
 
 ---
 
@@ -869,8 +888,8 @@ direct automation. `success: false` with `errors` means compilation or report ge
 for errors and 0 for valid reports, including reports with changes.
 
 `ownership` and the `user-owned` kind follow the overwrite rule of `prs compile`: a file is managed
-by PromptScript when it has a marker, the generated files manifest lists it unchanged, or it is a
-resource of a generated skill.
+by PromptScript when it has a marker, or the generated files manifest lists it unchanged. In a
+project that does not keep a manifest, a resource next to a generated `SKILL.md` is managed too.
 
 With `--check` the command also exits 1 when a generated file is out of date: a file is missing,
 differs (content or executable bit), should be removed, or is in the way and is not managed by
@@ -881,14 +900,17 @@ each file as `kind: path`. For `user-owned` files the command also says on stder
 keeps them and names `--force`, also with `--format json`. The JSON document is the same as without
 `--check`, only the exit code differs.
 
-`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only the
-time in the header marker is ignored, and skill resource files and the `static` and `none` modes are
-compared byte for byte. So `prs diff --check` also fails for an edited marker and for text that only
-looks like a marker. The command names a file that differs only in such text as `marker differs:
-path` on stderr, also with `--format json`. The common case is a renamed entry file, which changes
-the marker source. Run `prs compile`. A file whose marker was removed is not overwritten: delete it
-or run `prs compile --force`. Unlike `prs compile --check`, `prs diff --check` does not look at
-`output.manifest`.
+`prs diff` and `prs compile` share one comparison rule: with `output.markers: timestamp` only
+the time in the header marker is ignored, and skill resource files and the `static` and `none`
+modes are compared byte for byte. So `prs diff --check` also fails for an edited marker and for
+text that only looks like a marker. The command names a file that differs only in such text as
+`marker differs: path` on stderr, also with `--format json`. The common case is a renamed entry
+file, which changes the marker source. Run `prs compile`. A file whose marker was removed is not
+overwritten: delete it or run `prs compile --force`. With the generated files manifest, `prs
+diff` lists the files that `prs compile` would remove, so it lists none when `output.resources`
+selects a part of the outputs. It then compares only the files of the selected kinds, as `prs
+compile` does. Unlike `prs compile --check`, `prs diff --check` does not fail when only the
+manifest itself is out of date.
 
 Generated output paths use `builds.<name>.output` for `--build`, with `output.baseDir` as the
 fallback. The JSON report uses the same formatter output, configured header, and Prettier
@@ -957,7 +979,8 @@ For local or HTTP registries, these options are ignored.
 Check the effective configuration, every top-level or build-profile entry file, lockfile, registry,
 imports, inheritance, and PromptScript validation without generating output. Configuration and
 validation warnings do not fail the command, while health-check errors exit
-with status 1.
+with status 1. It also prints the warnings of the resolver, which do not change
+the result of a check.
 
 ```bash
 prs check [options]
@@ -1017,13 +1040,13 @@ prs serve --read-only
 
 **API endpoints** (used by the playground):
 
-| Endpoint       | Method              | Description                                                                                    |
-| -------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
-| `/api/health`  | GET                 | Health check                                                                                   |
-| `/api/config`  | GET                 | Server config and project settings from promptscript.yaml, without `registry` and `registries` |
-| `/api/files`   | GET                 | List `.prs` and config files                                                                   |
-| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                                           |
-| `/ws`          | WebSocket           | Real-time file change events                                                                   |
+| Endpoint       | Method              | Description                                                          |
+| -------------- | ------------------- | -------------------------------------------------------------------- |
+| `/api/health`  | GET                 | Health check                                                         |
+| `/api/config`  | GET                 | Server config, and `targets` and `formatting` from promptscript.yaml |
+| `/api/files`   | GET                 | List `.prs` and config files                                         |
+| `/api/files/*` | GET/PUT/POST/DELETE | Read, update, create, delete `.prs` and config files                 |
+| `/ws`          | WebSocket           | Real-time file change events                                         |
 
 :::note[Privacy]
 All compilation happens locally in your browser - no data is sent to any external server. The `prs serve` command only serves files to the playground running in your browser.
@@ -1036,7 +1059,8 @@ The server has no authentication. Anyone who can connect to it can read your sou
 
 **Host header:** to block DNS rebinding, the server answers `403` unless the request names a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) or the value of `--host`. When `--host` is not a loopback host, it also accepts any IP address. Other DNS names are refused, so a reverse proxy must send one of the accepted values as `Host`. The server logs each refused name once, up to 20 names.
 
-The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files. The source files include `promptscript.yaml`, so set a token with `tokenEnvVar` and do not put a password in a registry URL.
+The file routes reach only the files the listing shows: `.prs` files in the source directory and `promptscript.yaml` / `promptscript.yml`. Other workspace files, such as `.env`, return 403, and so does a symlink that points outside the source files.
+**Credentials:** the file routes answer `403` for `promptscript.yaml` or `promptscript.yml` while that file holds a token or a password as plain text: a literal value under a `token` key, a password in a URL, or a user name alone in a URL. An SSH user name such as `git@host` is fine, and so is a user name which is also the first path segment, as in the Azure DevOps clone URL `https://org@dev.azure.com/org/project/_git/repo`. This covers reading, writing and deleting. Set the token with `tokenEnvVar` to open the file in the playground; `${VAR}` placeholders are fine too, but a literal default such as `${VAR:-secret}` is not. A file that is not valid YAML is refused when it has a `token` key or such a URL. `/api/config` sends only `targets` and `formatting` of the project config, and leaves out one of them when it holds such a value. Comments are checked too: a commented-out `token:` with a one-word value, or a URL with a credential, locks the file the same way.
 :::
 
 ---
@@ -1870,6 +1894,10 @@ written or current, 1 an error or an outdated file with `--check`, 2 a file that
 (`PS5106`). With `--check`, `PS5106` exits with code 1 like every other failure. Other errors are `PS5101` (governance config), `PS5107` (owner or path refused) and
 `PS5108` (Git).
 
+The warnings of the resolver, such as an `@extend` whose target does not exist, are printed on
+stderr, each one once. They do not change the exit code, and they are not in the JSON report. With
+`codeowners.prompts: false` nothing is resolved, so there are no warnings.
+
 ```bash
 prs governance codeowners
 prs governance codeowners --check
@@ -1948,6 +1976,29 @@ prs lock --dry-run
 
 `prs lock` fails without writing when a remote dependency cannot be resolved. Commit
 `promptscript.lock` to version control.
+
+Earlier versions could miss the hash of a registry skill reference in a project that has its own
+`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
+
+**URLs in the lockfile:** `promptscript.lock` and the vendor manifest store repository URLs
+without the user name, password or token before the host, and with `***` for the value of a query
+parameter whose name ends in `token`, `password`, `secret`, `key` or `auth`. Only the SSH user `git`
+stays. A secret anywhere else in a URL is stored as it is. The other commands take the full URL
+from your config.
+
+URLs that differ only in credentials are one repository with one pin, so all of them have to ask
+for versions that fit together. Entries that write one repository another way (SSH, `https`, a
+`.git` suffix) keep their own pins, and each URL uses its own. A URL without an entry uses the
+others when their pins agree, else the command stops.
+
+Earlier versions wrote the URL as it was in the config. `prs` reads such a file and prints a
+warning. When the file has two different pins for URLs that differ only in credentials, the commands stop
+and ask for `prs lock`, which pins it again. When one of the two entries holds skills of
+`prs skills`, `prs skills update` does that. Run `prs lock` (and `prs vendor sync` if you use a
+vendor directory) to clean the files. If a stored value is a password or token, change it, because
+it can be in your Git history. Earlier versions of `prs` cannot find a pin whose URL was cleaned,
+so update `prs` everywhere together.
 
 ---
 

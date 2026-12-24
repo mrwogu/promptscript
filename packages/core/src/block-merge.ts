@@ -7,9 +7,12 @@ import type {
   MixedContent,
   ObjectContent,
   TextContent,
+  SourceLocation,
   Value,
 } from './types/index.js';
-import { deepClone, isPlainObject, trimText } from './utils/index.js';
+import { deepClone, isPlainObject } from './utils/index.js';
+import { isFixedNodeField, repositionNode, uniqueConcat } from './utils/merge.js';
+import { heldLocation, joinedLocation } from './utils/source-location.js';
 import {
   blockBodyToContent,
   blockContentToBody,
@@ -45,37 +48,32 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy = {
   typeMismatchPrecedence: 'incoming',
 };
 
+/**
+ * Remove the blank lines around a text. The indentation of its first line stays:
+ * the first line can be a fence or code, and the lines below it depend on it.
+ */
+function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t\r]*\n)+/, '').trimEnd();
+}
+
 function mergeTextContent(base: TextContent, incoming: TextContent): TextContent {
-  const baseValue = trimText(base.value);
-  const incomingValue = trimText(incoming.value);
+  const baseText = base.value.trim();
+  const incomingText = incoming.value.trim();
 
-  if (baseValue === incomingValue || incomingValue.includes(baseValue)) {
-    return { ...deepClone(incoming), value: incomingValue };
+  if (baseText === incomingText || incomingText.includes(baseText)) {
+    return { ...deepClone(incoming), value: trimBlankLines(incoming.value) };
   }
-  if (baseValue.includes(incomingValue)) {
-    return { ...deepClone(incoming), value: baseValue };
+  if (baseText.includes(incomingText)) {
+    const kept = { ...deepClone(base), value: trimBlankLines(base.value) };
+    if (incoming.loc) kept.loc = heldLocation(deepClone(incoming.loc), base);
+    return kept;
   }
-  return {
-    ...deepClone(incoming),
-    value: `${baseValue}\n\n${incomingValue}`,
-  };
-}
-
-function trimmedText(text: TextContent | undefined): string | undefined {
-  return text && trimText(text.value);
-}
-
-function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-  for (const item of [...base, ...incoming]) {
-    const key = `${typeof item}:${JSON.stringify(item)}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(deepClone(item));
-    }
+  const value = `${trimBlankLines(base.value)}\n\n${trimBlankLines(incoming.value)}`;
+  const joined = { ...deepClone(incoming), value };
+  if (incoming.loc) {
+    joined.loc = joinedLocation(deepClone(incoming.loc), base, incoming);
   }
-  return result;
+  return joined;
 }
 
 function hasSourceLocation(value: Record<string, unknown>): boolean {
@@ -150,10 +148,13 @@ function mergeOptionalArrays<T>(
 function mergeProperties(
   base: Record<string, Value>,
   incoming: Record<string, Value>,
-  policy: BlockMergePolicy
+  policy: BlockMergePolicy,
+  source: SourceLocation
 ): Record<string, Value> {
   const result = deepClone(base);
+  const before = { ...result };
   for (const [key, incomingValue] of Object.entries(incoming)) {
+    if (isFixedNodeField(base, key)) continue;
     const baseValue = result[key];
     if (baseValue === undefined) {
       result[key] = deepClone(incomingValue);
@@ -163,12 +164,12 @@ function mergeProperties(
       result[key] =
         policy.valuePrecedence === 'incoming' ? deepClone(incomingValue) : deepClone(baseValue);
     } else if (isMergeableRecord(baseValue) && isMergeableRecord(incomingValue)) {
-      result[key] = mergeProperties(baseValue, incomingValue, policy);
+      result[key] = mergeProperties(baseValue, incomingValue, policy, source);
     } else if (policy.valuePrecedence === 'incoming') {
       result[key] = deepClone(incomingValue);
     }
   }
-  return result;
+  return repositionNode(before, result, source);
 }
 
 function mergeObjectContent(
@@ -180,7 +181,7 @@ function mergeObjectContent(
   const inlineUses = mergeOptionalArrays(base.inlineUses, incoming.inlineUses);
   return {
     ...deepClone(incoming),
-    properties: mergeProperties(base.properties, incoming.properties, policy),
+    properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
     ...(listItems ? { listItems } : {}),
     ...(inlineUses ? { inlineUses } : {}),
   };
@@ -206,7 +207,7 @@ function mergeMixedContent(
       base.text && incoming.text
         ? mergeTextContent(base.text, incoming.text)
         : deepClone(incoming.text ?? base.text),
-    properties: mergeProperties(base.properties, incoming.properties, policy),
+    properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
     ...(listItems ? { listItems } : {}),
     ...(inlineUses ? { inlineUses } : {}),
   };
@@ -252,7 +253,7 @@ export function mergeBlockContent(
     const inlineUses = mergeOptionalArrays(base.inlineUses, incoming.inlineUses);
     return {
       ...deepClone(base),
-      properties: mergeProperties(base.properties, incoming.properties, policy),
+      properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
       ...(listItems ? { listItems } : {}),
       ...(inlineUses ? { inlineUses } : {}),
     };
@@ -262,7 +263,7 @@ export function mergeBlockContent(
     const inlineUses = mergeOptionalArrays(base.inlineUses, incoming.inlineUses);
     return {
       ...deepClone(incoming),
-      properties: mergeProperties(base.properties, incoming.properties, policy),
+      properties: mergeProperties(base.properties, incoming.properties, policy, incoming.loc),
       ...(listItems ? { listItems } : {}),
       ...(inlineUses ? { inlineUses } : {}),
     };
@@ -385,7 +386,7 @@ function mergeCanonicalBodies(
     listValues = content.elements;
   } else if (hasStructuredContent(content)) {
     if (hasStructuredContent(baseContent) && hasStructuredContent(incomingContent)) {
-      properties = mergeProperties(baseProperties, incomingProperties, policy);
+      properties = mergeProperties(baseProperties, incomingProperties, policy, incomingContent.loc);
       listValues = uniqueConcat(baseListValues, incomingListValues);
     } else if (baseContent.type === 'MixedContent' && incomingContent.type === 'TextContent') {
       properties = baseProperties;
@@ -409,9 +410,9 @@ function mergeCanonicalBodies(
       ? (content.inlineUses ?? [])
       : [];
   const text = contentText(content);
-  const mergedTextValue = trimmedText(text);
-  const baseTextValue = trimmedText(contentText(baseContent));
-  const incomingTextValue = trimmedText(contentText(incomingContent));
+  const mergedTextValue = text?.value.trim();
+  const baseTextValue = contentText(baseContent)?.value.trim();
+  const incomingTextValue = contentText(incomingContent)?.value.trim();
   const selectedTextLayer =
     mergedTextValue !== undefined && mergedTextValue === incomingTextValue
       ? 'incoming'

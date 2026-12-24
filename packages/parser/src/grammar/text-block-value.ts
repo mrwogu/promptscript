@@ -25,12 +25,9 @@ function commonIndent(lines: string[]): string {
  * stands behind the quotes, or when tabs and spaces are mixed, so that nothing says how deep it is.
  */
 export function readTextBlockValue(body: string): TextBlockValue {
-  const lines = body.split('\n');
-  const indent = commonIndent(lines);
-  const value = lines
-    .map((line) => line.slice(indent.length))
-    .join('\n')
-    .trim();
+  const [first = '', ...rest] = body.split('\n');
+  const indent = commonIndent(rest);
+  const value = [first, ...rest.map((line) => line.slice(indent.length))].join('\n').trim();
   const textStart = body.length - body.trimStart().length;
   const lineStart = body.lastIndexOf('\n', textStart - 1) + 1;
   const space = body.slice(lineStart, textStart);

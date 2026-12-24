@@ -579,6 +579,7 @@ ${directive}`
     expect(skills['review']).toEqual({
       description: 'Review code',
       type: 'TextContent',
+      __layerTrace: [expect.objectContaining({ property: 'description', action: 'replaced' })],
     });
   });
 

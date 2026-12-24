@@ -1,4 +1,6 @@
+import { skillReferenceSources } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
+import { blockEntries } from './skill-fields.js';
 
 /**
  * PS031: Reference integrity.
@@ -23,11 +25,11 @@ export const referenceIntegrity: ValidationRule = {
 
     // Walk @skills blocks looking for references arrays
     for (const block of ctx.ast.blocks) {
-      if (block.name !== 'skills' || block.content.type !== 'ObjectContent') {
+      if (block.name !== 'skills') {
         continue;
       }
 
-      for (const [, skillValue] of Object.entries(block.content.properties)) {
+      for (const skillValue of Object.values(blockEntries(block))) {
         if (
           typeof skillValue !== 'object' ||
           skillValue === null ||
@@ -42,9 +44,9 @@ export const referenceIntegrity: ValidationRule = {
         for (const ref of refs) {
           if (typeof ref !== 'string') continue;
 
-          const canonicalKey = block.loc.file
-            ? registryReferencePaths?.get(block.loc.file)?.get(ref)
-            : undefined;
+          const canonicalKey = skillReferenceSources(skillValue, block.loc.file, ref)
+            .map((source) => registryReferencePaths?.get(source)?.get(ref))
+            .find((key) => key !== undefined);
           if (registryReferencePaths ? !canonicalKey : !registryReferences?.has(ref)) {
             continue;
           }

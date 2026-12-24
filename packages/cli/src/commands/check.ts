@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parseYaml } from '../utils/yaml.js';
 import { Compiler } from '@promptscript/compiler';
 import {
   isKnownSyntaxVersion,
@@ -9,13 +9,17 @@ import {
   isValidLockfile,
   type Lockfile,
 } from '@promptscript/core';
+import { openLockfile } from '../utils/lock-credentials.js';
 import type { CheckOptions } from '../types.js';
 import { findConfigFile, loadEffectiveConfig, CONFIG_FILES } from '../config/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose } from '../output/console.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { isTargetConfig } from '../utils/target-config.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
+import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 
 /**
  * Check result for a single item.
@@ -89,6 +93,7 @@ function analyzeTargetEntries(entries: readonly unknown[]): TargetEntryAnalysis 
  * - PromptScript syntax, imports, and inheritance resolve
  */
 export async function checkCommand(_options: CheckOptions): Promise<void> {
+  const collected = collectResolverWarnings();
   const spinner = createSpinner('Checking project health...').start();
   const results: CheckResult[] = [];
   let hasErrors = false;
@@ -388,7 +393,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
           if (!isValidLockfile(parsed)) {
             throw new Error(`Invalid lockfile: ${lockfilePath}`);
           }
-          lockfile = parsed;
+          lockfile = openLockfile(parsed, config);
           results.push({
             name: 'Lockfile',
             status: 'ok',
@@ -398,21 +403,20 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
 
         const vendorDir = resolve('.promptscript/vendor');
         const registry = await resolveRegistryPath(config, { vendorDir, lockfile });
+        const root = process.cwd();
+        const skills = await trackSkillSources(outputRoot(config, root), root);
         const compiler = new Compiler({
-          resolver: {
-            registryPath: resolve(registry.path),
-            localPath: resolve('.promptscript'),
+          resolver: projectResolverOptions(config, {
+            projectRoot: root,
+            registry,
             vendorDir,
-            referenceRoots:
-              registry.repositoryUrl && registry.repositoryPath
-                ? { [registry.repositoryUrl]: [registry.repositoryPath] }
-                : undefined,
             lockfile,
-            registries: config.registries,
-          },
+            skillHooks: skills.hooks,
+          }),
           validator: buildValidatorConfig(config),
           models: config.models,
           formatters: [],
+          logger: collected.logger,
         });
 
         for (const entry of existingEntries) {
@@ -473,6 +477,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
     }
 
     printResults(results);
+    printResolverWarnings(collected.list(), { blankBefore: true });
 
     // Verbose: show additional details
     if (isVerbose()) {

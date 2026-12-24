@@ -1,8 +1,18 @@
 import { sectionText, type ScoredSection } from './confidence.js';
-import { indentOf, scanLines } from './markdown-fence.js';
-import { splitMarkdownItems } from './markdown-items.js';
 import { oneLine } from './one-line.js';
-import { headingLevel } from './parsers/markdown.js';
+import { readHeadings } from './parsers/markdown.js';
+import {
+  createScopeIds,
+  itemTexts,
+  joinTextUnits,
+  LeadWriter,
+  leadsOf,
+  splitItemUnits,
+  splitTextUnits,
+  type Lead,
+  type ScopeIds,
+  type TextUnit,
+} from './text-units.js';
 
 export interface SourcedSection extends ScoredSection {
   /** File name for comments and warnings. */
@@ -75,20 +85,19 @@ function rankIdentity(sections: SourcedSection[]): SourcedSection[] {
 function losingIdentityText(sections: SourcedSection[]): SourcedSection[] {
   const identities = sections.filter((s) => s.targetBlock === 'identity');
   const winner = rankIdentity(identities)[0];
-  const kept = new Set(winner ? splitParagraphs(winner.content).map((p) => keyOf(winner, p)) : []);
+  const ids = createScopeIds();
+  // The same text under another heading is another statement
+  const unitsOf = (s: SourcedSection): TextUnit[] =>
+    splitTextUnits(s.content, s.headingLine ?? '', ids);
+  const kept = new Set<string | undefined>((winner ? unitsOf(winner) : []).flatMap(keysOf));
   return identities
     .filter((s) => s !== winner)
     .flatMap((s) => {
       // Subsections stay with their section, so such a text is not split up
-      const paragraphs = headingSegments(s).length > 1 ? [s.content] : splitParagraphs(s.content);
-      const own = paragraphs.filter((p) => !kept.has(keyOf(s, p)));
-      return own.length > 0 ? [{ ...s, targetBlock: 'context', content: own.join('\n\n') }] : [];
+      if (headingSegments(s).length > 1) return [{ ...s, targetBlock: 'context' }];
+      const own = unitsOf(s).filter((unit) => !kept.has(unit.key));
+      return own.length > 0 ? [{ ...s, targetBlock: 'context', content: joinTextUnits(own) }] : [];
     });
-}
-
-/** The same text under another heading is another statement. */
-function keyOf(section: ScoredSection, paragraph: string): string {
-  return `${section.headingLine ?? ''}\n${paragraph.trim()}`;
 }
 
 function mergeIdentity(sections: SourcedSection[]): MergedBlock {
@@ -130,11 +139,18 @@ interface Unit<T> {
   value: T;
   key?: string;
   lines: number;
+  lead?: Lead;
+  isComment?: boolean;
+  covers?: string[];
 }
 
-/** Indentation matters inside a multi-line unit. */
-function textKey(text: string): string {
-  return text.includes('\n') ? text : text.replaceAll(/\s+/g, ' ');
+function keysOf({ key, covers = [] }: Pick<Unit<unknown>, 'key' | 'covers'>): string[] {
+  return key === undefined ? covers : [key, ...covers];
+}
+
+/** The lines of the units and of their lead lines. */
+function countLines(units: Unit<unknown>[]): number {
+  return [...units, ...leadsOf(units)].reduce((sum, { lines }) => sum + lines, 0);
 }
 
 /**
@@ -143,7 +159,7 @@ function textKey(text: string): string {
  */
 function dropSeenInOtherFiles<T>(
   sections: SourcedSection[],
-  split: (sections: SourcedSection[]) => Unit<T>[]
+  split: (sections: SourcedSection[], ids: ScopeIds) => Unit<T>[]
 ): { values: T[]; deduped: number } {
   const byFile = new Map<string, SourcedSection[]>();
   for (const s of sections) {
@@ -151,32 +167,25 @@ function dropSeenInOtherFiles<T>(
     byFile.set(file, [...(byFile.get(file) ?? []), s]);
   }
 
+  const ids = createScopeIds();
   const seen = new Set<string>();
   const values: T[] = [];
   let deduped = 0;
   for (const own of byFile.values()) {
-    const units = split(own);
-    for (const { value, key, lines } of units) {
-      if (key !== undefined && seen.has(key)) deduped += lines;
-      else values.push(value);
-    }
-    for (const { key } of units) {
-      if (key !== undefined) seen.add(key);
-    }
+    const units = split(own, ids);
+    const kept = units.filter(({ key }) => key === undefined || !seen.has(key));
+    deduped += countLines(units) - countLines(kept);
+    values.push(...kept.map(({ value }) => value));
+    for (const key of units.flatMap(keysOf)) seen.add(key);
   }
 
   return { values, deduped };
 }
 
-/** A thematic break has no key, so it is never a copy. */
-function itemUnits(sections: SourcedSection[]): Unit<string | null>[] {
+function itemUnits(sections: SourcedSection[], ids: ScopeIds): Unit<TextUnit>[] {
   return sections
-    .flatMap((s) => splitMarkdownItems(s.content))
-    .map((item) => ({
-      value: item,
-      key: item === null ? undefined : textKey(item),
-      lines: item === null ? 1 : item.split('\n').length,
-    }));
+    .flatMap(({ content }) => splitItemUnits(content, ids))
+    .map((unit) => ({ ...unit, value: unit }));
 }
 
 interface Heading {
@@ -195,6 +204,8 @@ interface Paragraph {
   section: SourcedSection;
   path: Heading[];
   text: string;
+  /** Not set for a heading without text. */
+  unit?: TextUnit;
 }
 
 /** Split a section at the headings of its subsections. */
@@ -209,16 +220,15 @@ function headingSegments(section: SourcedSection): Segment[] {
   };
 
   const lines = section.content.split('\n');
-  const states = scanLines(lines);
+  const headings = readHeadings(lines);
   for (const [index, line] of lines.entries()) {
-    const { inside, open } = states[index]!;
-    const level = inside || open ? undefined : headingLevel(line);
+    const level = headings[index]?.level;
     if (level === undefined) {
       text.push(line);
       continue;
     }
     close();
-    path = [...path.filter((heading) => heading.level < level), { line, level }];
+    path = [...path.filter((heading) => heading.level < level), { line: line.trimStart(), level }];
   }
   close();
   return segments;
@@ -228,12 +238,12 @@ function headingSegments(section: SourcedSection): Segment[] {
  * Paragraphs are compared together with the headings above them. A heading without text is
  * compared with the heading that follows it, so a subsection does not lose its parent.
  */
-function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
+function paragraphUnits(sections: SourcedSection[], ids: ScopeIds): Unit<Paragraph>[] {
   const segments = sections.flatMap(headingSegments);
-  return segments.flatMap(({ section, path, text }, index) => {
+  return segments.flatMap(({ section, path, text }, index): Unit<Paragraph>[] => {
     const under = path.map((heading) => heading.line).join('\n');
-    const paragraphs = splitParagraphs(text);
-    if (paragraphs.length === 0) {
+    const units = splitTextUnits(text, under, ids);
+    if (units.length === 0) {
       const next = segments[index + 1];
       // A subsection writes this heading above itself
       const isParent = next?.section === section && next.path.length > path.length;
@@ -241,10 +251,9 @@ function paragraphUnits(sections: SourcedSection[]): Unit<Paragraph>[] {
       const key = `${under}\n\n${next?.path.at(-1)?.line ?? ''}`;
       return [{ value: { section, path, text: '' }, key, lines: 1 }];
     }
-    return paragraphs.map((paragraph) => ({
-      value: { section, path, text: paragraph },
-      key: `${under}\n${textKey(paragraph)}`,
-      lines: paragraph.split('\n').length,
+    return units.map((unit) => ({
+      ...unit,
+      value: { section, path, text: unit.text, unit },
     }));
   });
 }
@@ -277,56 +286,31 @@ function withRaise(
   });
 }
 
-/** Each heading comes once, above the first paragraph that is left under it. */
+/** Each heading and lead line comes once, above the first paragraph that is left under it. */
 function joinParagraphs(paragraphs: Paragraph[], titles: TitleByPath): string {
+  const leads = new LeadWriter(paragraphs.flatMap(({ unit }) => unit ?? []));
   return withRaise(paragraphs, titles)
-    .flatMap(({ path, text, raise }, index) => {
+    .flatMap(({ path, text, unit, raise }, index) => {
       const above = paragraphs[index - 1]?.path ?? [];
       const headings = path.filter((heading, depth) => above[depth] !== heading);
-      return [...headings.map((heading) => heading.line.slice(raise)), text].filter(Boolean);
+      return [
+        ...headings.map((heading) => heading.line.slice(raise)),
+        ...(unit ? leads.above(unit) : []),
+        text,
+      ].filter(Boolean);
     })
     .join('\n\n');
 }
 
-/** One stray space does not nest a list item. */
-const NESTED_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])\s/;
-
-/** Whether the first line after a blank line still belongs to the text before it. */
-function continuesText(line: string, indent: number): boolean {
-  const deeper = indentOf(line) - indent;
-  return deeper > (NESTED_ITEM.test(line) ? 1 : 0);
-}
-
 /**
- * Split at blank lines, but never inside a code fence. A part that is indented deeper than the
- * text before it stays with it, or a list item would lose its code block to another item.
+ * Text without a heading comes first, or it would be read as part of the section above it. A list
+ * without a lead line comes before every lead line, for the same reason, and code or indented text
+ * before the lists.
  */
-function splitParagraphs(content: string): string[] {
-  const paragraphs: string[][] = [];
-  const lines = content.split('\n');
-  const states = scanLines(lines);
-  let isAfterBlank = true;
-  // The smallest indent of the last paragraph
-  let indent = Infinity;
-  for (const [index, line] of lines.entries()) {
-    const { inside } = states[index]!;
-    if (!inside && line.trim() === '') {
-      isAfterBlank = true;
-      continue;
-    }
-    if (isAfterBlank) {
-      if (continuesText(line, indent)) {
-        paragraphs.at(-1)!.push('');
-      } else {
-        paragraphs.push([]);
-        indent = Infinity;
-      }
-    }
-    isAfterBlank = false;
-    paragraphs.at(-1)!.push(line);
-    if (!inside) indent = Math.min(indent, indentOf(line));
-  }
-  return paragraphs.map((paragraph) => paragraph.join('\n'));
+function rankParagraph({ path, unit }: Paragraph): number {
+  if (path.length > 0) return 3;
+  if (!unit?.start) return 2;
+  return unit.start === 'beforeLists' ? 0 : 1;
 }
 
 function uniqueContent(
@@ -335,14 +319,16 @@ function uniqueContent(
 ): { content: string; deduped: number } {
   if (LIST_BLOCKS.has(targetBlock)) {
     const { values, deduped } = dropSeenInOtherFiles(sections, itemUnits);
-    const lines = values.map((item) => (item === null ? '---' : `- ${item}`));
+    // The emitter splits the text again, so further lines need the indent of the bullet.
+    const lines = itemTexts(values).map((text) =>
+      text === null ? '---' : `- ${text.replaceAll(/\n(?=[^\n])/g, '\n  ')}`
+    );
     return { content: lines.join('\n'), deduped };
   }
   // Text without a heading goes first, or it would be read as part of the section above
   const ordered = [...sections].sort((a, b) => Number(!!a.headingLine) - Number(!!b.headingLine));
   const { values, deduped } = dropSeenInOtherFiles(ordered, paragraphUnits);
-  // Text of another file without a heading must not come after a heading
-  values.sort((a, b) => Number(a.path.length > 0) - Number(b.path.length > 0));
+  values.sort((a, b) => rankParagraph(a) - rankParagraph(b));
   // Files may share a title, and then only the first one of them is left
   const titles: TitleByPath = new Map(
     sections.filter((s) => s.isTitle).map((s) => [s.path, s.headingLine])

@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { mergeSections, type SourcedSection } from '../merger.js';
 import { classifyConfidence } from '../confidence.js';
-import { splitMarkdownItems } from '../markdown-items.js';
+import { splitTypedItems } from '../markdown-items.js';
+
+const splitMarkdownItems = (content: string): (string | null)[] =>
+  splitTypedItems(content).map((item) => item?.text ?? null);
 
 function section(
   targetBlock: string,
@@ -212,13 +215,18 @@ describe('mergeSections', () => {
     ]);
 
     const merged = result.merged.get(block)!.content;
+    const items = splitMarkdownItems(first);
+    const divider = items.indexOf(null);
+    // The code after the divider is not for "Run:", and "Lint" is under another line in each file
     expect(splitMarkdownItems(merged)).toEqual([
-      ...splitMarkdownItems(first),
+      ...items.slice(divider),
+      ...items.slice(0, divider),
       'Then:',
-      '```bash\n  if y; then\n    go\n  fi\n  ```',
-      'Never:\n  - pull',
+      '```bash\nif y; then\n  go\nfi\n```',
+      'Never:\n- pull',
+      '1. Lint\n   - all',
     ]);
-    expect(result.deduplicatedCount).toBe(2);
+    expect(result.deduplicatedCount).toBe(0);
   });
 
   it('unions whole paragraphs and code blocks of text blocks', () => {
