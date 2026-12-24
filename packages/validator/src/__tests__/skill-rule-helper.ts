@@ -28,10 +28,12 @@ export function makeAST(blocks: Block[]): Program {
 }
 
 /** Runs one rule over a program and returns what it reported. */
-export function ruleRunner(rule: ValidationRule): (ast: Program) => ValidationMessage[] {
+export function ruleRunner(
+  rule: ValidationRule,
+  config: ValidatorConfig = {}
+): (ast: Program) => ValidationMessage[] {
   return (ast) => {
     const messages: ValidationMessage[] = [];
-    const config: ValidatorConfig = {};
     const ctx: RuleContext = {
       ast,
       config,
@@ -56,6 +58,11 @@ export function mixed(properties: Record<string, unknown>): Record<string, unkno
     properties,
     loc,
   };
+}
+
+/** A skill which is a text and has fields next to its text, as a merge of the two leaves it. */
+export function textSkill(fields: Record<string, unknown>): Record<string, unknown> {
+  return { type: 'TextContent', value: 'T', loc, ...fields };
 }
 
 /**
@@ -88,6 +95,14 @@ export function describeTextWithFields(
           (skill) => `Skill "${skill}": ${kind} "n" has unknown type "bogus"`
         )
       );
+    });
+
+    it('should check the fields of a skill which is a text with fields next to it', () => {
+      const msgs = runRule(makeAST([makeSkillsBlock({ y: textSkill({ [first]: { n: bogus } }) })]));
+
+      expect(msgs.map((msg) => msg.message)).toEqual([
+        `Skill "y": ${maps[0]![1]} "n" has unknown type "bogus"`,
+      ]);
     });
 
     it('should check a block which is such a value', () => {
