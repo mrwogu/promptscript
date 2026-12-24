@@ -1540,6 +1540,11 @@ function withBaseMap(
   return replaceFields(incoming, 'items', () => ({ ...list, elements }));
 }
 
+/** Whether the path goes on below a list, which the value still is. */
+function isBelowList(original: ValueNode | undefined, value: Value): original is ArrayValueNode {
+  return original?.type === 'ArrayValueNode' && Array.isArray(value);
+}
+
 /** A path below a list `items` writes into one element, the others stay as they were. */
 function mergeBelowList(
   base: ArrayValueNode,
@@ -1573,11 +1578,11 @@ function mergeValueNodeAtPath(
   if (!current) {
     return mergeNamedNode(base, withBaseMap(incoming, original, value), value, listItems);
   }
-  if (original?.type === 'ArrayValueNode' && Array.isArray(value)) {
-    return mergeBelowList(base as ArrayValueNode, incoming, path, value, original, listItems);
+  if (isBelowList(original, value)) {
+    const list = base as ArrayValueNode;
+    return mergeBelowList(list, incoming, path, value as Value[], original, listItems);
   }
-  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
-  if (base.type !== 'ObjectValueNode' || !isObject) {
+  if (base.type !== 'ObjectValueNode' || !isRecord(value)) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
   }
 
