@@ -8,33 +8,36 @@ export interface DeclaredExtension {
   extension: ExtendBlock | undefined;
 }
 
-/** Prepares one `@extend`, whose path below the blocks is `targetPath`. */
-export type SkillDeclarer = (
-  blocks: Block[],
-  extension: ExtendBlock,
-  targetPath: string
-) => DeclaredExtension;
+export interface SkillDeclarer {
+  /** Prepares one `@extend`, whose path below the blocks is `targetPath`. */
+  declare(blocks: Block[], extension: ExtendBlock, targetPath: string): DeclaredExtension;
+  /** A `@skills` block of the file, a `@use` or an `@inherit` has merged into the blocks. */
+  merged(): void;
+}
 
 /**
  * An `@extend` runs before the discovery of the skills on disk. The declarer adds an empty
  * entry for each found skill an `@extend` targets, so that it applies as to a declared one.
  *
- * A block which is there only for found skills does not take other names: without them the
- * file has no block, and an `@extend` of such a name is ignored in any order.
+ * A block which is there only for found skills does not take other names: without them there
+ * is no `skills` block at that point, so an `@extend` of such a name is ignored.
  *
  * @param found - The skills which are only found on disk
- * @param writesSkills - Whether the file writes a `@skills` block of its own
  * @param file - The file of the added entries
  */
 export function createSkillDeclarer(
   found: ReadonlySet<string>,
-  writesSkills: boolean,
   file: string,
   logger: Logger
 ): SkillDeclarer {
-  let onlyFound = false;
+  /** Whether the `skills` block is only the one which holds the found skills. */
+  let placeholder = false;
 
-  return (blocks, extension, targetPath) => {
+  const declare = (
+    blocks: Block[],
+    extension: ExtendBlock,
+    targetPath: string
+  ): DeclaredExtension => {
     const [root, name] = targetPath.split('.');
     if (root !== 'skills' || found.size === 0) return { blocks, extension };
 
@@ -45,9 +48,9 @@ export function createSkillDeclarer(
     const current = skills && skillEntriesContent(skills.content);
     const declared = current?.properties ?? {};
     const added = names.filter((skill) => found.has(skill) && !Object.hasOwn(declared, skill));
-    onlyFound ||= !current && !writesSkills && added.length > 0;
+    placeholder ||= !current && added.length > 0;
 
-    const unknown = onlyFound
+    const unknown = placeholder
       ? names.filter((skill) => !found.has(skill) && !Object.hasOwn(declared, skill))
       : [];
     for (const skill of unknown) {
@@ -74,6 +77,8 @@ export function createSkillDeclarer(
       extension: applied,
     };
   };
+
+  return { declare, merged: () => (placeholder = false) };
 }
 
 /** The extension without the given skills, undefined when nothing of it is left. */
