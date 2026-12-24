@@ -21,6 +21,8 @@ import {
   appendSkillList,
   warnAboutLostExamples,
   warnAboutLostExamplesAtPath,
+  dropInternalSkillKeys,
+  withoutInternalSkillKeys,
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
@@ -504,7 +506,7 @@ export class BrowserResolver {
       };
     }
 
-    let ast = parseData.ast;
+    let ast = dropInternalSkillKeys(parseData.ast, this.logger);
     const sequentialOperations = this.usesSequentialOperationsAfterComposition(ast, absPath);
     ast = normalizeBlockAliases(ast, {
       preserveDeclarationOrder: sequentialOperations,
@@ -769,6 +771,7 @@ export class BrowserResolver {
           try {
             result = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
+              logger: this.logger,
             });
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
@@ -1285,11 +1288,14 @@ export class BrowserResolver {
       return blocks;
     }
 
+    const extension = skillContext ? withoutInternalSkillKeys(ext, deepPath, this.logger) : ext;
+    if (!extension) return blocks;
+
     if (skillContext) {
-      this.assertSkillPathCanExtend(target.content, deepPath, ext);
+      this.assertSkillPathCanExtend(target.content, deepPath, extension);
     }
 
-    const merged = this.mergeExtension(target, deepPath, ext, replacementKeys, skillContext);
+    const merged = this.mergeExtension(target, deepPath, extension, replacementKeys, skillContext);
 
     return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
   }
