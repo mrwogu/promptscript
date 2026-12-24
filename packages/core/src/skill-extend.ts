@@ -1,8 +1,15 @@
 import type { Logger } from './logger.js';
 import { normalizePath } from './skill-references.js';
-import type { BlockContent, MixedContent, SourceLocation, Value } from './types/index.js';
+import type {
+  BlockContent,
+  MixedContent,
+  ObjectContent,
+  SourceLocation,
+  Value,
+} from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
+import { deepClone, keepsText, mergeNamedFields, uniqueConcat } from './utils/merge.js';
+import { retainedLists } from './utils/retained-lists.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -19,6 +26,58 @@ function objectFields(value: unknown): Record<string, unknown> | undefined {
   if (!isRecord(value) || listElements(value)) return undefined;
   if (isNodeOfType(value, 'ObjectContent')) return value.properties;
   return isParserNode(value) ? undefined : value;
+}
+
+/**
+ * The fields of an object as a plain value. Dash entries are apart from `items` when a field
+ * has that name. A plain value has no place for them, so both are its list, the entries first.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function plainFields({ listItems, properties }: ObjectContent): Record<string, Value> {
+  if (!listItems) return properties;
+  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
+}
+
+const retainedMap = (v: unknown): Record<string, Value> | undefined =>
+  authoredFields(Array.isArray(v) && retainedLists.has(v) ? v.at(-1) : v);
+
+/**
+ * Merge the object of an `@extend` into a plain value, its dash entries included. Two `items`
+ * maps are merged as always, and the entries go in front of the result. A list over an
+ * inherited `items` map keeps the map last.
+ *
+ * @param merge - Merges the fields into the target
+ * @param replaced - The names with a `!`
+ * @returns what `merge` returns, or the map with the entries
+ * @internal Shared by the resolvers.
+ */
+export function mergeWithEntries<T extends Value | undefined>(
+  target: Value | undefined,
+  ext: ObjectContent,
+  merge: (fields: Record<string, Value>) => T,
+  replaced?: ReadonlySet<string>
+): T {
+  const targetItems = isRecord(target) ? target['items'] : undefined;
+  if (ext.listItems && objectFields(targetItems) && objectFields(ext.properties['items'])) {
+    const properties = merge(ext.properties) as Record<string, Value>;
+    const out = plainFields({ ...ext, properties });
+    if (Array.isArray(out['items'])) retainedLists.add(out['items']);
+    return out as T;
+  }
+  const fields = plainFields(ext);
+  const retained = retainedMap(targetItems);
+  const keep =
+    retained &&
+    Array.isArray(fields['items']) &&
+    !replaced?.has('items') &&
+    (Array.isArray(targetItems) || (ext.listItems && !Array.isArray(ext.properties['items'])));
+  if (!keep) return merge(fields);
+  const { items, ...rest } = fields;
+  const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
+  const merged = uniqueConcat([...prev, ...(items as Value[])], [deepClone(retained)]);
+  retainedLists.add(merged);
+  return { ...(merge(rest) as Record<string, Value>), items: merged } as unknown as T;
 }
 
 /**

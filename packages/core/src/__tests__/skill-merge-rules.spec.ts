@@ -4,6 +4,8 @@ import {
   deepMerge,
   isResolverSkillKey,
   mergeSkillField,
+  mergeWithEntries,
+  plainFields,
   mergeSkillFields,
   normalizePath,
   skillListItems,
@@ -12,6 +14,7 @@ import {
   warnAboutLostExamplesAtPath,
   withoutResolverKeys,
   type BlockContent,
+  type ObjectContent,
   type Value,
 } from '../index.js';
 
@@ -139,5 +142,49 @@ describe('the lists of a skill', () => {
       kept
     );
     expect(withoutResolverKeys(text as unknown as BlockContent)).toBe(text);
+  });
+});
+
+describe('the dash entries of an @extend in a plain value', () => {
+  const content = (properties: Record<string, Value>, listItems?: Value[]): ObjectContent => ({
+    type: 'ObjectContent',
+    properties,
+    listItems,
+    loc,
+  });
+  const merge =
+    (target: Value) =>
+    (fields: Record<string, Value>): Value => {
+      const base = (Array.isArray(target) ? {} : target) as Record<string, Value>;
+      const items = fields['items'];
+      const isMap = (value: Value | undefined): boolean =>
+        typeof value === 'object' && value !== null && !Array.isArray(value);
+      return {
+        ...base,
+        ...fields,
+        ...(isMap(items) && isMap(base['items'])
+          ? { items: { ...(base['items'] as object), ...(items as object) } }
+          : {}),
+      };
+    };
+
+  it.each([
+    ['without entries', content({ a: '1' }), { a: '1' }],
+    ['before a field', content({ items: 'f' }, ['e']), { items: ['e', 'f'] }],
+    ['before a list', content({ items: ['f'] }, ['e']), { items: ['e', 'f'] }],
+    ['alone', content({}, ['e']), { items: ['e'] }],
+  ])('are part of the fields %s', (_name, ext, expected) => {
+    expect(plainFields(ext)).toEqual(expected);
+  });
+
+  it.each([
+    ['two maps', { items: { a: '1' } }, { items: ['e', { a: '1', b: '2' }] }],
+    ['a list in the base', { items: ['x'] }, { items: ['e', { b: '2' }] }],
+    ['no items in the base', {}, { items: ['e', { b: '2' }] }],
+    ['a list as the target', ['x'], { items: ['e', { b: '2' }] }],
+  ])('go in front of the items for %s', (_name, target: Value, expected) => {
+    const ext = content({ items: { b: '2' } }, ['e']);
+
+    expect(mergeWithEntries(target, ext, merge(target))).toEqual(expected);
   });
 });

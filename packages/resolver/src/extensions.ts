@@ -13,6 +13,8 @@ import type {
 } from '@promptscript/core';
 import {
   mergeSkillField,
+  mergeWithEntries,
+  plainFields,
   mergeExtendFields,
   stepIntoValue,
   assertEntryTexts,
@@ -42,7 +44,6 @@ import {
   keepsText,
   isNodeOfType,
   isParserNode,
-  mergeExtendedObject,
 } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
@@ -571,16 +572,6 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 }
 
 /**
- * The fields of an object as a plain value. Dash entries are apart from `items`
- * when a field has that name. A plain value has no place for them, so both are
- * its list, the entries first.
- */
-function plainProperties({ listItems, properties }: ObjectContent): Record<string, Value> {
-  if (!listItems) return properties;
-  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
-}
-
-/**
  * Extract a Value from BlockContent.
  */
 function extractValue(content: BlockContent): Value {
@@ -588,7 +579,7 @@ function extractValue(content: BlockContent): Value {
     case 'TextContent':
       return content.value;
     case 'ObjectContent':
-      return deepClone(plainProperties(content));
+      return deepClone(plainFields(content));
     case 'ArrayContent':
       return deepClone(content.elements);
     case 'MixedContent':
@@ -658,7 +649,12 @@ function mergeValue(
     extContent.type === 'ObjectContent'
   ) {
     const target = existing as Record<string, Value>;
-    return mergeExtendedObject(target, extContent, replacementKeys);
+    return mergeWithEntries(
+      target,
+      extContent,
+      (fields) => mergeExtendFields(target, fields, replacementKeys, extContent.loc),
+      replacementKeys
+    );
   }
 
   if (
@@ -859,7 +855,12 @@ function mergeSkillValue(
  * of the skill. The skill has the trace.
  */
 function mergeIntoSkillValue(existing: Value | undefined, ext: ObjectContent): Value {
-  const merged = mergeSkillField(existing, ext.properties, ext.loc);
+  const mergeFieldsOf = (fields: Record<string, Value>): Value | undefined =>
+    mergeSkillField(existing, fields, ext.loc);
+  // A value with a text keeps its dash entries apart from its fields
+  const merged = isNodeOfType(existing, 'MixedContent')
+    ? mergeFieldsOf(ext.properties)
+    : mergeWithEntries(existing, ext, mergeFieldsOf);
   if (merged === undefined) return extractValue(ext);
   if (!isNodeOfType(existing, 'MixedContent')) return merged;
   return {
