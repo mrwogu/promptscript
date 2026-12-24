@@ -87,11 +87,37 @@ describe('@extend into a text', () => {
     ['standards.a.x.text { """ADDED""" }', 'OLD\n\nADDED'],
     ['standards.a.x.text { }', 'OLD'],
     ['standards.a.x { }', 'OLD'],
+    ['standards.a.x { value: """NEW""" m: "1" }', { $: 'NEW', m: '1' }],
+    ['standards.a { x: { value: """NEW""" m: "1" } }', { $: 'NEW', m: '1' }],
     ['standards.a.x.type { """other""" }', 'OLD'],
     ['standards.a { x: { } }', 'OLD'],
   ])('should keep the text and add the fields of @extend %s', async (extend, expected) => {
     expect(await resolve(`${BASE}\n@extend ${extend}`, 'standards.a.x')).toEqual(expected);
   });
+
+  it('should join later texts to a text which was written as a value', async () => {
+    const first = '@extend standards.a.x { value: """NEW""" m: "1" }';
+    const second = '@extend standards.a.x { """B""" n: "2" }';
+    const third = '@extend standards.a.x.text { """C""" }';
+
+    expect(await resolve([BASE, first, second, third].join('\n'), 'standards.a.x')).toEqual({
+      $: 'NEW\n\nB\n\nC',
+      m: '1',
+      n: '2',
+    });
+  });
+
+  it.each(['{{who}}', 'string'])(
+    'should put a text with fields in the place of %s',
+    async (existing) => {
+      const source = `@standards { n: ${existing} }\n@extend standards.n`;
+
+      expect(await resolve(`${source} { """MORE""" m: "1" }`, 'standards.n')).toEqual({
+        $: 'MORE',
+        m: '1',
+      });
+    }
+  );
 
   it.each([
     ['@extend standards.a.y.z { m: "1" }', { $: 'TEXT', z: { q: '1', m: '1' } }],

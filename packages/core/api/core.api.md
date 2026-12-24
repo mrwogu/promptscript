@@ -129,6 +129,9 @@ export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<
 // @internal
 export function assertValidTargetCapabilities(capabilities: Readonly<Partial<Record<KnownTarget, TargetCapability>>>): void;
 
+// @internal
+export function authoredFields(value: unknown): Record<string, Value> | undefined;
+
 // @public
 export interface BaseNode {
     loc: SourceLocation;

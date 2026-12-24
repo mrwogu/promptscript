@@ -1,7 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
-import { isNodeOfType, isParserNode } from './content-nodes.js';
+import { authoredFields, isNodeOfType, isParserNode } from './content-nodes.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -164,9 +164,11 @@ export function addFieldsToText(
   fields: Record<string, unknown>,
   source: SourceLocation | undefined
 ): MixedContent {
+  // A text block written as the value of the text is the text itself
+  const inner: unknown = text.value;
   return {
     type: 'MixedContent',
-    text,
+    text: isTextContent(inner) ? inner : text,
     properties: deepClone(fields) as Record<string, Value>,
     loc: source ?? text.loc,
   };
@@ -185,8 +187,7 @@ function mergeMixedValue(
   }
   if (isNodeOfType(childVal, 'MixedContent')) {
     const text = parent?.text ?? (isTextContent(parentVal) ? parentVal : undefined);
-    const isMap = isPlainObject(parentVal) && !isParserNode(parentVal);
-    const fields = parent?.properties ?? (isMap ? parentVal : {});
+    const fields = authoredFields(parentVal) ?? {};
     return {
       ...childVal,
       ...(childVal.text || text

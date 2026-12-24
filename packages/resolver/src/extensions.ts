@@ -35,6 +35,7 @@ import {
   SKILL_REPLACE_PROPERTY_NAMES,
   resolveAgentTargetPath,
   listContentAtPath,
+  authoredFields,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -641,10 +642,9 @@ function mergeValue(
     !Array.isArray(existing) &&
     extContent.type === 'MixedContent'
   ) {
-    const isText = isTextContent(existing);
-    const targetProperties =
-      existingMixed?.properties ?? (isText ? {} : (existing as Record<string, Value>));
-    const targetText = existingMixed?.text ?? (isText ? existing : undefined);
+    // A text, a placeholder or a type name has no fields of an author
+    const targetProperties = authoredFields(existing) ?? {};
+    const targetText = existingMixed?.text ?? (isTextContent(existing) ? existing : undefined);
     const text = extContent.text ? appendText(targetText, extContent.text) : targetText;
     const properties = mergeExtendFields(
       targetProperties,

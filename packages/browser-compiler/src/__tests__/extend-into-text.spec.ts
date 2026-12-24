@@ -38,6 +38,19 @@ describe('BrowserResolver: @extend into a text', () => {
     expect(await add('standards.a.x { """NEW""" m: "1" }')).toEqual(['OLD\n\nNEW', { m: '1' }]);
   });
 
+  it('should take a text block written as the value as the text', async () => {
+    const first = '@extend standards.a.x { value: """NEW""" m: "1" }';
+    const { x } = await resolve(`${first}\n@extend standards.a.x { """B""" n: "2" }`);
+    expect(parts(x)).toEqual(['NEW\n\nB', { m: '1', n: '2' }]);
+  });
+
+  it.each(['{{who}}', 'string'])('should replace %s with a text with fields', async (existing) => {
+    const { x } = await resolve(
+      `@override standards.a.x { ${existing} }\n@extend standards.a.x { """MORE""" m: "1" }`
+    );
+    expect(parts(x)).toEqual(['MORE', { m: '1' }]);
+  });
+
   it('should not write the type of a text', async () => {
     const { x } = await resolve('@extend standards.a.x.type { """other""" }');
     expect(x).toMatchObject({ type: 'TextContent', value: 'OLD' });

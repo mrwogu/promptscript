@@ -7,8 +7,8 @@ import {
 } from '../canonical-ast.js';
 import { mergeSkillFields } from '../skill-extend.js';
 import type { ObjectContent, Program, Value } from '../types/index.js';
-import { deepMerge } from '../utils/merge.js';
-import { assertEntryTexts, stepIntoValue } from '../value-fields.js';
+import { addFieldsToText, deepMerge } from '../utils/merge.js';
+import { assertEntryTexts, mergeExtendFields, stepIntoValue } from '../value-fields.js';
 
 const loc = { file: 'base.prs', line: 1, column: 1 };
 const source = { file: 'project.prs', line: 9, column: 1 };
@@ -27,6 +27,19 @@ describe('deepMerge with a text and fields', () => {
     expect(merge(text('T'), { b: '1' })).toEqual({ ...mixed('T', { b: '1' }), loc: source });
     const noPlace = deepMerge<Record<string, unknown>>({ a: text('T') }, { a: { b: '1' } });
     expect(noPlace['a']).toEqual(mixed('T', { b: '1' }));
+  });
+
+  it('should take a text block written as the value as the text', () => {
+    const nested = { ...text('T'), value: text('U') };
+    expect(addFieldsToText(nested as never, { b: '1' }, source).text).toEqual(text('U'));
+  });
+
+  it('should keep the fields of an object, and none of another node', () => {
+    const object = { type: 'ObjectContent', properties: { b: '1' }, loc };
+    const placeholder = { type: 'TemplateExpression', name: 'who', loc };
+    expect(merge(object, mixed('U', { c: '2' }))).toEqual(mixed('U', { b: '1', c: '2' }));
+    expect(merge(placeholder, mixed('U', { c: '2' }))).toEqual(mixed('U', { c: '2' }));
+    expect(merge(['x'], mixed('U', { c: '2' }))).toEqual(mixed('U', { c: '2' }));
   });
 
   it('should merge into and from a value with both', () => {
@@ -60,6 +73,27 @@ describe('stepIntoValue', () => {
     const { existing, write } = step(mixed(undefined, {}), 'text')!;
     expect(existing).toBeUndefined();
     expect(write('x')).toEqual(mixed(undefined, { text: 'x' }));
+  });
+
+  it.each([
+    ['a text', text('T'), text('U')],
+    ['a text with fields', mixed('T', { a: '1' }), { ...mixed('T', { a: '1' }), text: text('U') }],
+  ])('should write only text into the text of %s', (_name, target, expected) => {
+    const { existing, write } = step(target, 'text')!;
+    const written = { ...text('U'), loc: source };
+
+    expect(existing).toEqual(text('T'));
+    expect(write(text('U') as unknown as Value)).toEqual(expected);
+    expect(write('U')).toEqual('text' in expected ? { ...expected, text: written } : written);
+    expect(() => write({ a: '1' })).toThrow('The step "text" is the text of the value');
+  });
+
+  it('should add a new field next to a text or in its place', () => {
+    const { existing, write } = step(text('T'), 'a')!;
+    expect(existing).toBeUndefined();
+    expect(write('1')).toEqual({ ...mixed('T', { a: '1' }), loc: source });
+    const replace = stepIntoValue(text('T') as unknown as Value, 'a', source, 'replace-text');
+    expect(replace!.write('1')).toEqual({ a: '1' });
   });
 
   it('should only find own fields of a map', () => {
@@ -112,6 +146,27 @@ describe('mergeSkillFields', () => {
     expect(mergeSkillFields(fields, { a: { b: { c: '1' } } }, source)).toEqual({
       a: { b: { c: '1' } },
     });
+  });
+});
+
+describe('mergeExtendFields', () => {
+  const extend = (target: unknown, ext: Record<string, Value>, ...replaced: string[]): unknown =>
+    mergeExtendFields(target as Record<string, Value>, ext, new Set(replaced), source);
+
+  it('should merge a field, and replace a field with a mark', () => {
+    const target = { a: { x: '1' }, b: { x: '1' } };
+    const ext = { a: { y: '2' }, b: { y: '2' } };
+
+    expect(extend(target, ext, 'b', 'c')).toEqual({ a: { x: '1', y: '2' }, b: { y: '2' } });
+    expect(extend(target, { d: '3' }, 'd')).toEqual({ ...target, d: '3' });
+  });
+
+  it('should keep the text and its type when fields are written into it', () => {
+    expect(extend(text('T'), { a: '1', type: 'x' }, 'a', 'type')).toEqual({
+      ...mixed('T', { a: '1' }),
+      loc: source,
+    });
+    expect(extend(text('T'), { value: 'U' }, 'value')).toEqual({ ...text('U'), loc: source });
   });
 });
 

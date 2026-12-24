@@ -446,8 +446,12 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
   return content;
 }
 
-/** The canonical form of mixed content. A map of the author has no position as a field. */
-/** @internal Used by `@override`. */
+/**
+ * Whether a node has the canonical form of mixed content. A map of the author has no position
+ * as a field.
+ *
+ * @internal Used by `@override`.
+ */
 export function isMixedContentNode(node: ObjectValueNode): boolean {
   const field = (name: string): ValueNode | undefined =>
     node.fields.find((candidate) => candidate.name === name)?.value;

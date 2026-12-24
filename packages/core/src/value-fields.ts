@@ -7,7 +7,7 @@ import type {
   TextContent,
   Value,
 } from './types/index.js';
-import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
+import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 import {
   addFieldsToText,
   deepClone,
@@ -154,14 +154,6 @@ const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map<
   ['examples', ['input', 'output', 'description']],
 ]);
 
-function fieldsOf(value: Value | undefined): Record<string, Value> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
-    return value.properties;
-  }
-  return isParserNode(value) ? undefined : value;
-}
-
 /**
  * Refuse an `@extend` which writes fields where an output has only a text, such as
  * `agents.reviewer.content` or a shortcut which is a text. The fields would be lost.
@@ -177,8 +169,8 @@ export function assertEntryTexts(
 ): void {
   const names = TEXT_ENTRY_FIELDS.get(blockName);
   if (!names) return;
-  const entries = fieldsOf(before as unknown as Value) ?? {};
-  const written = fieldsOf(after as unknown as Value) ?? {};
+  const entries = authoredFields(before) ?? {};
+  const written = authoredFields(after) ?? {};
   const refuse = (what: string, hint: string): never => {
     const message = `${what} in @${blockName} can only be text, so it cannot have fields. ${hint}`;
     throw new ResolveError(message, source);
@@ -189,9 +181,9 @@ export function assertEntryTexts(
     if (isTextContent(entry) && isNodeOfType(next, 'MixedContent')) {
       refuse(`The entry "${name}"`, 'Write the entry as an object, with the text as a field.');
     }
-    const [base, fields] = [fieldsOf(entry), fieldsOf(next)];
+    const [base, fields] = [authoredFields(entry), authoredFields(next)];
     const field = names.find(
-      (key) => textField(base?.[key]) !== undefined && fieldsOf(fields?.[key]) !== undefined
+      (key) => textField(base?.[key]) !== undefined && authoredFields(fields?.[key]) !== undefined
     );
     if (field) refuse(`The ${field} of "${name}"`, `Write the fields to "${name}" itself.`);
   }
