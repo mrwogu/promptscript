@@ -19,7 +19,8 @@ const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 async function compile(base: string, project: string, target: string): Promise<string> {
   const directory = mkdtempSync(join(tmpdir(), 'node-leak-'));
   directories.push(directory);
-  const meta = '@meta { id: "p" syntax: "1.6.0" }\n\n@identity { """Dev.""" }\n';
+  const identity = base.includes('@identity') ? '' : '@identity { """Dev.""" }\n';
+  const meta = `@meta { id: "p" syntax: "1.6.0" }\n\n${identity}`;
   writeFileSync(join(directory, 'base.prs'), `${meta}${base}\n`);
   writeFileSync(
     join(directory, 'project.prs'),
@@ -94,4 +95,33 @@ describe.each(['claude', 'github'])('%s', (target) => {
 
     expect(output).toMatch(/y: text: TXT, z: 2|y: z: 2, text: TXT/);
   });
+});
+
+/** A prompt which composes every block that a nested value can be in. */
+describe.each(['bundle', 'prompt-text'])('%s', (target) => {
+  const composed = async (block: string): Promise<string> => {
+    const prompts = `@prompts {\n  reply: { description: "R" compose: [${block}] user: "Hi" }\n}`;
+    const text = block === 'identity' ? '  """Dev."""\n' : '';
+    const base = `@${block} {\n${text}  a: { y: { z: "1" } }\n}\n${prompts}`;
+    return compile(base, `@extend ${block}.a.y ${EXTENSION}`, target);
+  };
+
+  it.each(['identity', 'context', 'standards', 'knowledge', 'restrictions'])(
+    'prints the values of a nested node of a composed @%s',
+    async (block) => {
+      // Two project directories give the same files, the content hash included
+      const output = await composed(block);
+
+      expect(output).toMatch(/- y:\s*(?:\\n)?\s*- text: TXT\s*(?:\\n)?\s*- z: 2/);
+      const again = await composed(block);
+      // The preview page has the time of the compile in its header
+      const undated = (text: string): string => text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '');
+      expect(undated(again)).toBe(undated(output));
+      if (target === 'bundle') {
+        const hash = /"contentHash": "[^"]+"/.exec(output)?.[0];
+        expect(hash).toBeDefined();
+        expect(again).toContain(hash);
+      }
+    }
+  );
 });

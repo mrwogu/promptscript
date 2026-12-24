@@ -8,7 +8,7 @@ import {
   type TextContent,
   type Value,
 } from '@promptscript/core';
-import { nodeText } from '../node-text.js';
+import { nodeContent, nodeText } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
 
 /*
@@ -102,7 +102,13 @@ function isTextContent(value: Value): value is TextContent {
   return isNode(value, 'TextContent');
 }
 
-function scalarText(value: Value): string | undefined {
+/** The values of a content node, which is no map of the author, or the value. */
+function plain(value: Value): Value {
+  return nodeContent(value) ?? value;
+}
+
+function scalarText(source: Value): string | undefined {
+  const value = plain(source);
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (isTextContent(value)) return dedent(value.value);
@@ -124,7 +130,8 @@ function indented(pad: string, text: string, label: string): string[] {
   return [`${pad}- ${label}${first}`, ...rest.map((line) => `${pad}  ${line}`)];
 }
 
-function itemLines(item: Value, depth: number): string[] {
+function itemLines(source: Value, depth: number): string[] {
+  const item = plain(source);
   const pad = '  '.repeat(depth);
   const text = scalarText(item);
   if (text !== undefined) return text === '' ? [] : indented(pad, text, '');
@@ -135,8 +142,9 @@ function itemLines(item: Value, depth: number): string[] {
   return [];
 }
 
-function propertyLines(key: string, value: Value, depth: number): string[] {
-  if (isInternal(key) || value === null || value === undefined) return [];
+function propertyLines(key: string, source: Value, depth: number): string[] {
+  if (isInternal(key) || source === null || source === undefined) return [];
+  const value = plain(source);
   const pad = '  '.repeat(depth);
   const text = scalarText(value);
   if (text !== undefined) return indented(pad, text, `${key}: `);
@@ -215,7 +223,8 @@ function examplesBody(content: BlockContent): string[] {
   const properties =
     content.type === 'ObjectContent' || content.type === 'MixedContent' ? content.properties : {};
   const parts: string[] = [];
-  for (const [name, value] of Object.entries(properties)) {
+  for (const [name, source] of Object.entries(properties)) {
+    const value = plain(source);
     if (isInternal(name) || !isPlainObject(value)) continue;
     const input = field(value, 'input');
     const output = field(value, 'output');
