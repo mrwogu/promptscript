@@ -338,9 +338,29 @@ export function removeCodeColumns(line: string, count: number): string {
   const limit = indentOf(line);
   let index = 0;
   while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
-  if (index === limit || widthOf(line.slice(0, index)) === count) return line.slice(index);
-  // Only a tab can reach over the count, what is left of it becomes spaces
-  return ' '.repeat(widthOf(line.slice(0, index + 1)) - count) + line.slice(index + 1);
+  const rest = index < limit ? count - widthOf(line.slice(0, index)) : 0;
+  return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
+}
+
+/**
+ * Move a code line of a fence at `column` left by `count` columns. Tabs behind the
+ * column are code. Moved by no whole tab stops they would stand elsewhere, so the
+ * line is split at the column, and what is left of a tab there becomes spaces.
+ * The markers of the fence only move.
+ */
+export function removeFencedColumns(
+  line: string,
+  count: number,
+  column: number,
+  kind: FenceLine = 'code'
+): string {
+  if (kind !== 'code' || count % 4 === 0 || column < count || indentWidth(line) < column) {
+    return removeCodeColumns(line, count);
+  }
+  let index = 0;
+  while (widthOf(line.slice(0, index)) < column) index++;
+  const spare = widthOf(line.slice(0, index)) - column;
+  return ' '.repeat(column - count + spare) + line.slice(index);
 }
 
 /** Number of leading white space characters of a line. */
@@ -398,6 +418,7 @@ export function createIndentCleaner(
   let items: ListItem[] = [];
   let afterBlank = false;
   let fenceExcess = 0;
+  let fenceColumn = 0;
   let fenced = false;
   // A lifted heading leaves indented code first, with the margin only further down
   const opening = lines ? openingCodeMargin(lines) : undefined;
@@ -454,7 +475,7 @@ export function createIndentCleaner(
     if (kind === 'code' || kind === 'close') {
       // Only a paragraph goes on without a blank line, a code block does not.
       afterBlank = true;
-      const text = removeCodeColumns(line, fenceExcess).trimEnd();
+      const text = removeFencedColumns(line, fenceExcess, fenceColumn, kind).trimEnd();
       return { kind, text, inList: items.length > 0 };
     }
     const isBlank = !line.trim();
@@ -465,7 +486,10 @@ export function createIndentCleaner(
     // A fence without a closer keeps its indentation, moved to the margin it would open
     const isLoneFence = kind === 'text' && fenceMarker(line) !== undefined;
     const excess = isBlank || isLoneFence ? 0 : excessOf(line, kind);
-    if (kind === 'open') fenceExcess = excess;
+    if (kind === 'open') {
+      fenceExcess = excess;
+      fenceColumn = indentWidth(line);
+    }
     afterBlank = isBlank;
     return { kind, text: removeColumns(line, excess).trimEnd(), inList: items.length > 0 };
   };
@@ -562,6 +586,10 @@ export function trimText(text: string): string {
 
 /** Move the lines up to the closer of the first fence left by `indent` columns. */
 function dedentBlock(lines: readonly string[], close: number, indent: number): string {
-  const block = lines.slice(0, close + 1).map((line) => removeCodeColumns(line, indent));
+  // The first and the last line are the markers of the fence
+  const block = lines.slice(0, close + 1).map((line, index) => {
+    const kind = index > 0 && index < close ? 'code' : 'open';
+    return removeFencedColumns(line, indent, indent, kind);
+  });
   return [...block, ...lines.slice(close + 1)].join('\n').trim();
 }

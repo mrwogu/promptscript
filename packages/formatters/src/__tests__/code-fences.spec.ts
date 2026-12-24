@@ -5,7 +5,7 @@ import {
   createIndentCleaner,
   createLineTracker,
   indentWidth,
-  removeCodeColumns,
+  removeFencedColumns,
   trimOutsideCodeFences,
   trimText,
 } from '../code-fences.js';
@@ -450,23 +450,58 @@ describe('indented code behind a list with a wide marker', () => {
   });
 });
 
-describe('the columns removed from a code line', () => {
+describe('the columns removed from a code line of a fence', () => {
   it.each([
-    ['nothing', '\t\tx', 0, '\t\tx'],
-    ['whole tabs', '\t\tx', 4, '\tx'],
-    ['a part of a tab', '\t\t\tx', 6, '  \tx'],
-    ['spaces and a part of a tab', '  \t\tx', 3, ' \tx'],
-    ['more than there is', '\tx', 6, 'x'],
-  ])('are %s', (_name, line, count, expected) => {
-    expect(removeCodeColumns(line, count)).toBe(expected);
+    ['nothing', '\t\tx', 0, 0, '\t\tx'],
+    ['whole tab stops', '\t\t\tx', 4, 6, '\t\tx'],
+    ['a part of a tab', '\t\t\tx', 6, 8, '  \tx'],
+    ['spaces and a part of a tab', '  \t\tx', 3, 3, ' \tx'],
+    ['no whole tab stop before spaces', '\t\t  a', 7, 10, '   a'],
+    ['no whole tab stop before a tab', '\t\t\tb', 7, 10, '     b'],
+    ['more than the line has', '  x', 6, 8, 'x'],
+    ['more than the fence has', '\t\tx', 6, 4, '  x'],
+  ])('are %s', (_name, line, count, column, expected) => {
+    expect(removeFencedColumns(line, count, column)).toBe(expected);
   });
 
-  it('keep the tab of code in a list with tabs and spaces', () => {
+  it.each([
+    [
+      'keep the tab of code in a list with tabs and spaces',
+      '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```',
+      '- a\n  ```make\n  \tcc\n  ```',
+    ],
+    [
+      'keep text and items in their list',
+      '\t  - a\n\t\t- b\n\t\t  - c\n\t\t\t- d',
+      '- a\n  - b\n    - c\n      - d',
+    ],
+    [
+      'keep the code line in its list item',
+      '      1. i0\n\n\t\t text\n\n\t\t 1. i1\n\n            ```make\n\t\t\tx\n            ```',
+      '1. i0\n\n   text\n\n   1. i1\n\n      ```make\n      x\n      ```',
+    ],
+    [
+      'keep the distance of two code lines',
+      '\t   1. i0\n\n\t\t  ```make\n\t\t  a\n\t\t\tb\n\t\t  ```',
+      '1. i0\n\n   ```make\n   a\n     b\n   ```',
+    ],
+  ])('%s', (_name, list, expected) => {
+    const output = renderTarget('claude', program('context', `Build:\n\n${list}`));
+
+    expect(output).toContain(expected);
+  });
+
+  it.each([
+    ['of an indented text', '  ```make\n\t\tx\n  ```', '```make\n  \tx\n```'],
+    ['closed deeper than it opens', '```make\n\t\t\tx\n      ```', '```make\n  \tx\n```'],
+  ])('keep the tabs of code %s', (_name, text, expected) => {
+    expect(trimText(text)).toBe(expected);
+  });
+
+  it('keep the tabs of code in a cleaned list', () => {
     const list = '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```';
 
-    const output = renderTarget('github', program('knowledge', `Build:\n\n${list}`));
-
-    expect(output).toMatch(/^ {2}\tcc$/m);
+    expect(trimOutsideCodeFences(list)).toBe('- a\n  ```make\n  \tcc\n  ```');
   });
 });
 

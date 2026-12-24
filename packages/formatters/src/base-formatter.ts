@@ -28,6 +28,7 @@ import {
   indentOf,
   indentWidth,
   removeCodeColumns,
+  removeFencedColumns,
   isListLine,
   createIndentCleaner,
   trimBlankLines,
@@ -974,6 +975,7 @@ export abstract class BaseFormatter implements Formatter {
     let fenceIndent = 0;
     // A list indented by four columns or more would be code, so it moves to the margin
     let listIndent = 0;
+    let fenceColumn = 0;
     const outdent = (text: string): string => removeCodeColumns(text, listIndent);
 
     const flushTable = (): void => {
@@ -1003,10 +1005,13 @@ export abstract class BaseFormatter implements Formatter {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
+          fenceColumn = indentWidth(unindentedLine);
           ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
           if (!inList) listIndent = 0;
         }
-        result.push(outdent(removeCodeColumns(unindentedLine, fenceIndent)));
+        // Only one of the two indents is set
+        const count = fenceIndent + listIndent;
+        result.push(removeFencedColumns(unindentedLine, count, fenceColumn, kind));
         continue;
       }
 
