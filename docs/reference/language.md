@@ -1339,6 +1339,17 @@ Reference documentation and knowledge:
 The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
 Every target renders them as a `Label: value` list under a Knowledge heading.
 
+Targets with their own command sections print `## Development Commands` and `## Post-Work
+Verification` there when the section holds a fenced code block. A section ends at the next `## `
+heading which is outside code blocks, indented code and list items. A section without a code block
+stays with the rest of the text.
+
+In every block, a line that is indented by four columns or more after a blank line is indented code
+and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+indented code. A fence indented by four columns or more without a closing fence opens no block. Its
+closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
+Cursor prints most text as written.
+
 ```promptscript
 @knowledge {
   """
@@ -1917,12 +1928,12 @@ property is a compilation error. Append-strategy properties are not affected.
 ### Internal Keys
 
 Keys with `__` in front on a skill, such as `__outputDir`, belong to the resolver. It ignores such a
-key in a file. You get a warning with the key and its line when you compile. This applies to `@skills`, `@extend`
-and `@override`. Keys below a property, such as `metadata: { __x: "1" }`, stay as written.
+key in a file. You get a warning with the key and its line from `prs compile` and `prs validate`. This
+applies to `@skills`, `@extend` and `@override`. Keys below a property, such as `metadata: { __x: "1" }`, stay as written.
 
 ### Overlay Consistency Warnings
 
-The resolver emits warnings during compile when an `@extend` overlay drifts from its base.
+The resolver emits warnings when an `@extend` overlay drifts from its base.
 These warnings are always shown (not gated by `--verbose` or `--strict`):
 
 | Warning            | Trigger                                                                     |
@@ -1931,8 +1942,8 @@ These warnings are always shown (not gated by `--verbose` or `--strict`):
 | Stale skill target | `@extend` inside `@skills` would create a new skill not defined by the base |
 | Negation orphan    | `!entry` in `references`/`requires` doesn't match any base element          |
 
-These come from the resolver, not the validator (`PS0XX` rules). They appear during
-`prs compile`, not `prs validate`. See the [Skill Overlays Guide](../guides/skill-overlays.md)
+These come from the resolver, not the validator (`PS0XX` rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them. See the [Skill Overlays Guide](../guides/skill-overlays.md)
 for examples and remediation.
 
 ## Values

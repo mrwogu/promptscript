@@ -182,7 +182,7 @@ program
 program
   .command('validate [files...]')
   .description('Validate PromptScript files')
-  .option('--strict', 'Treat warnings as errors')
+  .option('--strict', 'Treat warnings as errors (resolver warnings never fail)')
   .option('--format <format>', 'Output format (text, json)', 'text')
   .option('--fix', 'Auto-fix syntax version issues')
   .option('--skip-policies', 'Skip extension compliance policy evaluation')
