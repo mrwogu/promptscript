@@ -1,4 +1,9 @@
-import { skillReferenceSources, type LockfileReference, type Program } from '@promptscript/core';
+import {
+  listSkillReferences,
+  skillReferenceSources,
+  type LockfileReference,
+  type Program,
+} from '@promptscript/core';
 import {
   buildReferenceKey,
   hashContent,
@@ -29,56 +34,39 @@ export async function collectRegistryReferences(
     (left, right) => resolve(right.cachePath).length - resolve(left.cachePath).length
   );
 
-  for (const block of ast.blocks) {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') {
-      continue;
+  for (const { reference: ref, skill, block } of listSkillReferences(ast.blocks)) {
+    const sources = skillReferenceSources(skill, block.loc.file, ref);
+    const candidates = sources.map((source) => resolve(dirname(source), ref));
+    // The first source whose file exists, else the best one
+    const found = Math.max(
+      0,
+      candidates.findIndex((path) => existsSync(path))
+    );
+    const referencePath = isAbsolute(ref) ? resolve(ref) : candidates[found]!;
+    const root = sortedRoots.find((candidate) =>
+      isInsideCachePath(referencePath, candidate.cachePath)
+    );
+    // As `prs compile` does: a registry file cannot name a file outside its repository
+    const source = sources[found]!;
+    const sourceRoot = sortedRoots.find((candidate) =>
+      isInsideCachePath(source, candidate.cachePath)
+    );
+    if (sourceRoot && !isInsideCachePath(referencePath, sourceRoot.cachePath)) {
+      throw new Error(`Reference path escapes its repository: ${ref}`);
+    }
+    if (!root) continue;
+    if (!(await isRealPathInside(referencePath, root.cachePath))) {
+      throw new Error(`Registry reference is missing or escapes its repository: ${ref}`);
     }
 
-    for (const [, skillValue] of Object.entries(block.content.properties)) {
-      if (typeof skillValue !== 'object' || skillValue === null || !('references' in skillValue)) {
-        continue;
-      }
-
-      const refs = (skillValue as Record<string, unknown>)['references'];
-      if (!Array.isArray(refs)) continue;
-
-      for (const ref of refs) {
-        if (typeof ref !== 'string') continue;
-
-        const sources = skillReferenceSources(skillValue, block.loc.file, ref);
-        const candidates = sources.map((source) => resolve(dirname(source), ref));
-        // The first source whose file exists, else the best one
-        const found = Math.max(
-          0,
-          candidates.findIndex((path) => existsSync(path))
-        );
-        const referencePath = isAbsolute(ref) ? resolve(ref) : candidates[found]!;
-        const root = sortedRoots.find((candidate) =>
-          isInsideCachePath(referencePath, candidate.cachePath)
-        );
-        // As `prs compile` does: a registry file cannot name a file outside its repository
-        const source = sources[found]!;
-        const sourceRoot = sortedRoots.find((candidate) =>
-          isInsideCachePath(source, candidate.cachePath)
-        );
-        if (sourceRoot && !isInsideCachePath(referencePath, sourceRoot.cachePath)) {
-          throw new Error(`Reference path escapes its repository: ${ref}`);
-        }
-        if (!root) continue;
-        if (!(await isRealPathInside(referencePath, root.cachePath))) {
-          throw new Error(`Registry reference is missing or escapes its repository: ${ref}`);
-        }
-
-        const relativePath = relative(resolve(root.cachePath), referencePath).split(sep).join('/');
-        const key = buildReferenceKey(root.repoUrl, relativePath, root.version);
-        const hash = hashContent(await readFile(referencePath));
-        const previous = existing[key];
-        references[key] = {
-          hash,
-          lockedAt: previous?.hash === hash ? previous.lockedAt : lockedAt,
-        };
-      }
-    }
+    const relativePath = relative(resolve(root.cachePath), referencePath).split(sep).join('/');
+    const key = buildReferenceKey(root.repoUrl, relativePath, root.version);
+    const hash = hashContent(await readFile(referencePath));
+    const previous = existing[key];
+    references[key] = {
+      hash,
+      lockedAt: previous?.hash === hash ? previous.lockedAt : lockedAt,
+    };
   }
 
   return references;
