@@ -91,6 +91,16 @@ describe('entries of a block which also has a text', () => {
     expect(texts).not.toContain('/path/of/a.prs');
   });
 
+  it('are walked as written in a skills block which is a text', () => {
+    const skills = block('skills', {});
+    skills.content = { type: 'TextContent', value: 'T', loc };
+    const texts: string[] = [];
+
+    walkText(makeAST([skills]), (text) => texts.push(text));
+
+    expect(texts).toContain('T');
+  });
+
   it('are none in a block which is a text', () => {
     const skills = block('skills', {});
     skills.content = { type: 'TextContent', value: 'T', loc };
