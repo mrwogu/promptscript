@@ -663,7 +663,15 @@ function mergeValue(
       const merged = mergeRegularProperties(target, properties, replacementKeys, loc);
       return plainProperties({ ...extContent, properties: merged });
     }
-    return mergeRegularProperties(target, plainProperties(extContent), replacementKeys, loc);
+    const extProperties = plainProperties(extContent);
+    const inheritedItems = objectFields(target['items']);
+    if (inheritedItems && Array.isArray(extProperties['items']) && !replacementKeys.has('items')) {
+      // A list over a map keeps the map after the entries
+      const { items: entries, ...fields } = extProperties;
+      const merged = mergeRegularProperties(target, fields, replacementKeys, loc);
+      return { ...merged, items: [...(entries as Value[]), cloneValue(inheritedItems)] };
+    }
+    return mergeRegularProperties(target, extProperties, replacementKeys, loc);
   }
 
   if (

@@ -1717,12 +1717,22 @@ export class BrowserResolver {
         const merged = this.mergeRegularProperties(target, properties, replacementKeys, loc);
         return this.plainProperties({ ...extContent, properties: merged });
       }
-      return this.mergeRegularProperties(
-        target,
-        this.plainProperties(extContent),
-        replacementKeys,
-        loc
-      );
+      const extProperties = this.plainProperties(extContent);
+      const inheritedItems = objectFields(target['items']);
+      if (
+        inheritedItems &&
+        Array.isArray(extProperties['items']) &&
+        !replacementKeys.has('items')
+      ) {
+        // A list over a map keeps the map after the entries
+        const { items: entries, ...fields } = extProperties;
+        const merged = this.mergeRegularProperties(target, fields, replacementKeys, loc);
+        return {
+          ...merged,
+          items: [...(entries as Value[]), deepClone(inheritedItems) as Value],
+        };
+      }
+      return this.mergeRegularProperties(target, extProperties, replacementKeys, loc);
     }
 
     if (

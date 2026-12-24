@@ -34,4 +34,23 @@ describe('dash entries next to a field called items', () => {
     const output = [...result.outputs.values()].map((file) => file.content).join('\n');
     expect(output).toContain(expected);
   });
+
+  it('keeps the map of an inherited items field below a dash entry', async () => {
+    const source = `@meta { id: "p" syntax: "1.6.0" }
+@identity { """Dev.""" }
+@standards {
+  a: { items: { base: "BASE" } }
+}
+@extend standards.a {
+  - "ITEM"
+}`;
+
+    const result = await compile({ 'project.prs': source }, 'project.prs', {
+      formatters: [{ name: 'claude', config: { version: 'full' } }],
+    });
+
+    expect(result.errors).toEqual([]);
+    const output = [...result.outputs.values()].map((file) => file.content).join('\n');
+    expect(output).toContain('items: ITEM, base: BASE');
+  });
 });
