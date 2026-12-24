@@ -206,11 +206,14 @@ const PARSED_TYPES: ReadonlySet<unknown> = new Set([
   'TemplateExpression',
 ]);
 
+/**
+ * Whether `value` was built by the parser. A merge can leave a node with other content than the
+ * parser gives it, so only the type and the position count here, unlike in `isParserNode`.
+ */
 function isParsedNode(value: unknown): value is { type: string; loc: SourceLocation } {
-  if (isParserNode(value)) return PARSED_TYPES.has(value.type);
-  // A text block written as the value of a text stays in the outer node, see `repositionNode`
-  const { type, value: text, loc } = (value ?? {}) as Record<string, unknown>;
-  return type === 'TextContent' && isSourceLocation(loc) && isNodeOfType(text, 'TextContent');
+  if (typeof value !== 'object' || value === null) return false;
+  const node = value as { type?: unknown; loc?: unknown };
+  return PARSED_TYPES.has(node.type) && isSourceLocation(node.loc);
 }
 
 /**
