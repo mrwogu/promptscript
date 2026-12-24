@@ -62,6 +62,22 @@ describe('PS035: valid-mcp-servers', () => {
     expect(messages).toHaveLength(0);
   });
 
+  it('should report a header or a tool name which is not a string', () => {
+    const text: Value = { type: 'TextContent', value: 'v', loc };
+    const server = { transport: 'http', url: 'https://api.example.com/mcp' };
+
+    const messages = validate({
+      ok: { ...server, headers: { A: 'v' }, enabledTools: ['t'], disabledTools: ['t'] },
+      bad: { ...server, headers: { A: text }, enabledTools: [text], disabledTools: [text] },
+    });
+
+    expect(messages.map(({ message, severity }) => `${severity} ${message}`)).toEqual([
+      'error MCP server "bad": header "A" must be a string',
+      'error MCP server "bad": enabledTools must be strings',
+      'error MCP server "bad": disabledTools must be strings',
+    ]);
+  });
+
   it('should accept a valid http server', () => {
     const messages = validate({
       'remote-api': {

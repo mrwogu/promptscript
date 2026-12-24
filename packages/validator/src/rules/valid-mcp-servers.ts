@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { authoredFields, type Value } from '@promptscript/core';
 
 /** Valid transport types. */
 const VALID_TRANSPORTS = new Set(['stdio', 'http', 'sse']);
@@ -14,6 +14,18 @@ const SECRET_FIELD_PATTERNS = [
   /private[_-]?key/i,
 ];
 
+/** The headers and the tool names of a server which are not strings, so no output has them. */
+function nonStringMessages(server: Record<string, Value>): string[] {
+  const headers = Object.entries(authoredFields(server['headers']) ?? {})
+    .filter(([, value]) => typeof value !== 'string')
+    .map(([name]) => `header "${name}" must be a string`);
+  const lists = ['enabledTools', 'disabledTools'].filter((name) => {
+    const tools = server[name];
+    return Array.isArray(tools) && tools.some((tool) => typeof tool !== 'string');
+  });
+  return [...headers, ...lists.map((name) => `${name} must be strings`)];
+}
+
 /**
  * PS035: Valid MCP server definitions.
  *
@@ -23,6 +35,7 @@ const SECRET_FIELD_PATTERNS = [
  * - stdio: `command` must be a non-empty string array (no shell strings)
  * - http/sse: `url` must be a valid http(s) URL
  * - `env` values must use `fromEnv` references, not plaintext secrets
+ * - `headers` values, `enabledTools` and `disabledTools` must be strings
  * - Rejects plaintext values in secret-bearing fields
  */
 export const validMcpServers: ValidationRule = {
@@ -135,6 +148,14 @@ export const validMcpServers: ValidationRule = {
             severity: 'error',
           });
         }
+      }
+
+      for (const message of nonStringMessages(server)) {
+        ctx.report({
+          message: `MCP server "${serverName}": ${message}`,
+          location: mcpBlock.loc,
+          severity: 'error',
+        });
       }
 
       // Validate env values - reject plaintext secrets
