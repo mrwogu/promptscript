@@ -226,6 +226,14 @@ describe('git-url-utils', () => {
       });
     });
 
+    it.each([
+      ['team/@2024-x.prs', 'team/@2024-x.prs', undefined],
+      ['@company/@2024', '@company/@2024', undefined],
+      ['@company/base@feature/x', '@company/base', 'feature/x'],
+    ])('should split %s by the rule of imports', (path, base, version) => {
+      expect(parseVersionedPath(path)).toEqual({ path: base, version });
+    });
+
     it('should handle path without version', () => {
       expect(parseVersionedPath('@company/base')).toEqual({
         path: '@company/base',

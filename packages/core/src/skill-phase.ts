@@ -1,3 +1,8 @@
+import type { BlockContent, SkillContractField, Value } from './types/index.js';
+import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
+import { valueText } from './utils/plain-value.js';
+import { textField } from './utils/text-field.js';
+
 /** The resolved content needed to render one composed skill phase. */
 export interface SkillPhaseContent {
   /** One-based phase position in the composed skill. */
@@ -74,4 +79,88 @@ export function buildSkillPhaseSection(phase: SkillPhaseContent, sourceLabel: st
     lines.push('', '### Instructions', phase.skillContent);
   }
   return lines.join('\n');
+}
+
+/**
+ * The fields of a skill which a composition merges.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillPhaseFields {
+  description?: string;
+  content?: string;
+  allowedTools: string[];
+  references: string[];
+  requires: string[];
+  inputs?: Record<string, Value>;
+  outputs?: Record<string, Value>;
+}
+
+/** The text of a field with its own white space. */
+function ownText(value: Value | undefined): string | undefined {
+  if (isNodeOfType(value, 'TextContent')) return value.value;
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** The strings and text blocks of a list. Any other value gives an empty list. */
+function textList(value: Value | undefined): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => textField(item)).filter((text) => text !== undefined);
+}
+
+/**
+ * Read the fields of a skill for a composition.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields {
+  return {
+    description: textField(skill['description']),
+    content: ownText(skill['content']),
+    allowedTools: textList(skill['allowedTools']),
+    references: textList(skill['references']),
+    requires: textList(skill['requires']),
+    inputs: authoredFields(skill['inputs']),
+    outputs: authoredFields(skill['outputs']),
+  };
+}
+
+/**
+ * The inputs or outputs of a phase as contract fields. A value without fields is left out.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField> {
+  const contract: Record<string, SkillContractField> = {};
+  for (const [name, value] of Object.entries(fields)) {
+    const field = authoredFields(value);
+    if (field) {
+      contract[name] = {
+        description: textField(field['description']) ?? '',
+        type: (textField(field['type']) ?? 'string') as SkillContractField['type'],
+      };
+    }
+  }
+  return contract;
+}
+
+/**
+ * The content of a block as text for a composed phase. Undefined for an empty block.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function blockContentText(content: BlockContent): string | undefined {
+  const line = (value: Value): string => ownText(value) ?? valueText(value);
+  switch (content.type) {
+    case 'TextContent':
+      return content.value;
+    case 'ArrayContent':
+      return content.elements.map((element) => `- ${line(element)}`).join('\n') || undefined;
+    case 'ObjectContent': {
+      const fields = Object.entries(content.properties);
+      return fields.map(([name, value]) => `- ${name}: ${line(value)}`).join('\n') || undefined;
+    }
+    case 'MixedContent':
+      return content.text?.value;
+  }
 }

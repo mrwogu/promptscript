@@ -16,6 +16,14 @@ const originalCwd = process.cwd();
 const originalHome = process.env['HOME'];
 let output: string[] = [];
 
+/** A runner has no Git user, so the specs name one. */
+Object.assign(process.env, {
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@t.invalid',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@t.invalid',
+});
+
 export const gitIn =
   (cwd: string) =>
   (...args: string[]): string =>
