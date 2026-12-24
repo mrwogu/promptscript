@@ -3,6 +3,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from '@promptscript/parser';
 import {
+  dropInternalSkillKeys,
   noopLogger,
   type Logger,
   type BlockContent,
@@ -1325,7 +1326,7 @@ export class Resolver {
 
     const parseErrors = parseResult.errors.map((err) => fromParseError(err));
     errors.push(...parseErrors);
-    const ast = stampSkillBaseSource(parseResult.ast, absPath);
+    const ast = stampSkillBaseSource(dropInternalSkillKeys(parseResult.ast, this.logger), absPath);
     context.parsedFiles.set(absPath, {
       ast,
       errors: parseErrors,
@@ -1364,7 +1365,7 @@ export class Resolver {
       for (const err of parseResult.errors) {
         errors.push(fromParseError(err));
       }
-      return { ast: parseResult.ast };
+      return { ast: dropInternalSkillKeys(parseResult.ast, this.logger) };
     }
 
     // skill or raw -> synthesize Program with @skills block

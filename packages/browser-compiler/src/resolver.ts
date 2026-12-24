@@ -21,6 +21,7 @@ import {
   appendSkillList,
   warnAboutLostExamples,
   warnAboutLostExamplesAtPath,
+  dropInternalSkillKeys,
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
@@ -864,7 +865,7 @@ export class BrowserResolver {
       errors.push(new ResolveError(err.message, err.location));
     }
 
-    return { ast: parseResult.ast };
+    return { ast: dropInternalSkillKeys(parseResult.ast, this.logger) };
   }
 
   /**
