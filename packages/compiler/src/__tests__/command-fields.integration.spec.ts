@@ -293,3 +293,44 @@ describe('unquoted fields in frontmatter', () => {
     expect(factory('.factory/commands/ask.md')).toContain(`\nargument-hint: '${text}'\n`);
   });
 });
+
+describe('MCP servers and handoffs of github files', () => {
+  it('keeps the values of the servers strings', async () => {
+    const read = await compile(
+      'github',
+      `@agents { a: { description: "A" mcpServers: ["docs"] content: "B." } }
+@mcpServers { docs: { transport: "stdio" command: ["true", "8080", "-y", "a\\nb"]
+  env: { "1": "1" "MY KEY": "yes" DAY: "2024-01-01" NAME: "plain" } } }`
+    );
+    const content = read('.github/agents/a.md');
+
+    expectFrontmatter(content, {
+      'mcp-servers': {
+        docs: {
+          command: 'true',
+          args: ['8080', '-y', 'a\nb'],
+          env: { '1': '1', 'MY KEY': 'yes', DAY: '2024-01-01', NAME: 'plain' },
+        },
+      },
+    });
+    expect(content).toContain('\n      NAME: plain\n');
+    expect(content).toContain('\n      - -y\n');
+  });
+
+  it.each(['It\'s "x"', String.raw`It's C:\new`, 'one\ntwo', 'a\n---\nb', 'Go', "it's"])(
+    'keeps the handoff text %j',
+    async (text) => {
+      const value = quoted(text);
+
+      const read = await compile(
+        'github',
+        `@shortcuts { "/ask": { prompt: true description: "D" content: "Ask."
+  handoffs: [{ label: ${value} agent: "helper" prompt: ${value} }] } }`
+      );
+
+      expectFrontmatter(read('.github/prompts/ask.prompt.md'), {
+        handoffs: [{ label: text, prompt: text }],
+      });
+    }
+  );
+});

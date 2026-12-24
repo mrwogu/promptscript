@@ -1,5 +1,4 @@
 import { posix } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -27,6 +26,7 @@ import {
   trimText as trimRawText,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 import {
   createFenceTracker,
   fenceMarker,
@@ -1687,31 +1687,12 @@ export abstract class BaseFormatter implements Formatter {
 
   /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
   protected yamlDoubleQuoted(value: string): string {
-    return JSON.stringify(value).replaceAll(
-      /\p{Cc}/gu,
-      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
-    );
+    return yamlDoubleQuotedScalar(value);
   }
 
-  /**
-   * `written` when YAML 1.1 and 1.2 readers both read it back as `value`, else `value`
-   * double quoted. A raw control character is never kept: `yaml` reads a lone CR as
-   * text, but it is a line break. A plain `=`, `<<` or tab fails in PyYAML, not in `yaml`.
-   */
+  /** `written` when it reads back as `value`, else `value` double quoted. */
   protected yamlKeptIfExact(written: string, value: string): string {
-    const unsafe = written === value ? /^(?:=|<<)$|\p{Cc}/u : /(?!\t)\p{Cc}/u;
-    const exact =
-      !unsafe.test(value) &&
-      (['1.1', '1.2'] as const).every((version) => {
-        try {
-          const options = { version, logLevel: 'error' } as const;
-          const parsed = parseYaml(`key: ${written}`, options) as { key?: unknown };
-          return parsed.key === value;
-        } catch {
-          return false;
-        }
-      });
-    return exact ? written : this.yamlDoubleQuoted(value);
+    return yamlScalarKeptIfExact(written, value);
   }
 
   /** Unquoted, or double quoted when it does not read back as written. */

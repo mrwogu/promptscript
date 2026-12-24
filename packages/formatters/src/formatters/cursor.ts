@@ -783,7 +783,7 @@ ${fullText}`;
     const description = this.extractProjectDescription(ast);
     const lines = [
       '---',
-      `description: ${JSON.stringify(description)}`,
+      `description: ${this.yamlDoubleQuoted(description)}`,
       'alwaysApply: true',
       '---',
     ];

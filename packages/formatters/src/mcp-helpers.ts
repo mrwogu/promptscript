@@ -1,5 +1,6 @@
 import type { Program, Value, Block } from '@promptscript/core';
 import { escapeTomlString, tomlKey } from './toml.js';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 
 /**
  * MCP server transport type.
@@ -270,11 +271,14 @@ export function serializeMcpServersToToml(
 export function serializeMcpServerNamesToYaml(servers: McpServerDefinition[]): string {
   const names = getMcpServerNames(servers);
   if (names.length === 0) return '[]';
-  return `[${names.map((n) => `"${n}"`).join(', ')}]`;
+  return `[${names.map(yamlDoubleQuotedScalar).join(', ')}]`;
 }
 
 function serializeYamlScalar(value: string): string {
-  return /^[a-zA-Z0-9_./-]+$/.test(value) ? value : JSON.stringify(value);
+  // Bare text such as `8080` or `true` is not a string for a YAML reader
+  return /^[a-zA-Z0-9_./-]+$/.test(value)
+    ? yamlScalarKeptIfExact(value, value)
+    : yamlDoubleQuotedScalar(value);
 }
 
 /**
