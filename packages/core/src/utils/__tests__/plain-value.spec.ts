@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Value } from '../../types/index.js';
-import { plainValue, valueText } from '../plain-value.js';
+import { entriesFirst, plainValue, valueText } from '../plain-value.js';
 
 const loc = { file: '/home/me/project.prs', line: 1, column: 1 };
 const node = (fields: Record<string, unknown>): Value => ({ loc, ...fields }) as unknown as Value;
@@ -21,6 +21,19 @@ const CASES: [string, Value, Value, string][] = [
     'range(1..5)',
     'range(1..5)',
   ],
+  [
+    'a type name with options',
+    node({ type: 'TypeExpression', kind: 'enum', constraints: { options: ['a', 'b'] } }),
+    'enum("a", "b")',
+    'enum("a", "b")',
+  ],
+  [
+    'a type name with parameters',
+    node({ type: 'TypeExpression', kind: 'list', params: ['string'] }),
+    'list(string)',
+    'list(string)',
+  ],
+  ['a plain type name', node({ type: 'TypeExpression', kind: 'enum' }), 'enum', 'enum'],
   ['a list', [text('a'), 1, { b: text('c') }], ['a', 1, { b: 'c' }], '["a",1,{"b":"c"}]'],
   [
     'an object',
@@ -33,6 +46,23 @@ const CASES: [string, Value, Value, string][] = [
     { a: mixed('T', { b: mixed('U', { c: text('V') }) }) },
     { a: { text: 'T', b: { text: 'U', c: 'V' } } },
     '{"a":{"text":"T","b":{"text":"U","c":"V"}}}',
+  ],
+  [
+    'a text with a field "text" and dash entries next to a field "items"',
+    node({
+      type: 'MixedContent',
+      text: text('T'),
+      properties: { text: 'F', items: ['I'] },
+      listItems: ['D'],
+    }),
+    { text: ['T', 'F'], items: ['D', 'I'] },
+    '{"text":["T","F"],"items":["D","I"]}',
+  ],
+  [
+    'only dash entries',
+    node({ type: 'ObjectContent', properties: {}, listItems: ['D'] }),
+    ['D'],
+    '["D"]',
   ],
   ['a text without its fields', mixed('T', {}), 'T', 'T'],
   [
@@ -52,5 +82,16 @@ describe('plainValue', () => {
 describe('valueText', () => {
   it.each(CASES)('should print the plain value: %s', (_name, value, _plain, printed) => {
     expect(valueText(value)).toBe(printed);
+  });
+});
+
+describe('entriesFirst', () => {
+  it.each<[string, Value | undefined, Value[]]>([
+    ['no field', undefined, ['a']],
+    ['an empty field', null, ['a']],
+    ['a list', ['b', 'c'], ['a', 'b', 'c']],
+    ['one value', 'b', ['a', 'b']],
+  ])('should put the entries before %s', (_name, field, items) => {
+    expect(entriesFirst(['a'], field)).toEqual(items);
   });
 });

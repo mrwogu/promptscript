@@ -93,7 +93,7 @@ describe('a text which a skill with a SKILL.md reads', () => {
       '@skills { demo: { params: { lang: """go""" } } }\n@extend skills.demo.params.lang.description { """D""" }',
     ],
   ])('should print an argument with a description as plain data: %s', async (_name, source) => {
-    await expectPrinted(source, ['"description":"D"'], native);
+    await expectPrinted(source, ['Body {"description":"D"} '], native);
   });
 
   it.each([
