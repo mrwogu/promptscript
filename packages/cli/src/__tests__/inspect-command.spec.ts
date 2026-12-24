@@ -425,6 +425,35 @@ describe('commands/inspect', () => {
       expect(printed('error')).toContain('No place');
     });
 
+    it.each(['text', 'json'] as const)(
+      'should print the place of an error which stops the resolver: %s',
+      async (format) => {
+        mockResolve.mockRejectedValue(Object.assign(new Error(errors[0]!.message), errors[0]));
+
+        const { inspectCommand } = await import('../commands/inspect.js');
+        await inspectCommand('a', { cwd: '/project', format });
+
+        expect(process.exitCode).toBe(1);
+        expect(printed('log')).toBe('');
+        expect(printed('error')).toMatch(
+          /Inspect failed: Bad .*extension\n +at \/project\/a\.prs:3:1$/
+        );
+      }
+    );
+
+    it('should print the errors when nothing is resolved', async () => {
+      mockResolve.mockResolvedValue({ canonicalAst: null, sources: [], errors });
+
+      const { inspectCommand } = await import('../commands/inspect.js');
+      await inspectCommand('a', { format: 'json' });
+
+      expect(process.exitCode).toBe(1);
+      expect(printed('log')).toBe('');
+      expect(printed('error')).toMatch(
+        /Resolution failed\n.*\n +at \/project\/a\.prs:3:1\n.*No place/
+      );
+    });
+
     it.each(['text', 'json'] as const)('should print warnings on stderr: %s', async (format) => {
       const result = makeResolvedAst({ a: { description: 'D' } });
       mockResolve.mockImplementation(() => {
@@ -459,6 +488,18 @@ describe('commands/inspect', () => {
     expect(process.exitCode).toBeUndefined();
     const output = (console.log as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).join('\n');
     expect(output).toContain('sealed');
+  });
+
+  it('should say that every replaced property of a sealed skill is sealed', async () => {
+    mockResolve.mockResolvedValue(
+      makeResolvedAst({ 'code-review': { description: 'Review', sealed: true } })
+    );
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('code-review', { format: 'json' });
+
+    const [[output]] = vi.mocked(console.log).mock.calls as [[string]];
+    expect(JSON.parse(output)).toMatchObject({ sealed: ['(all replace)'] });
   });
 
   it('should handle skill with __layerTrace and __composedFrom metadata', async () => {

@@ -12,11 +12,8 @@ import {
 import type { InspectOptions } from '../types.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { openProject } from '../utils/open-project.js';
-import {
-  collectResolverWarnings,
-  printableWarning,
-  printResolverWarnings,
-} from '../utils/resolver-warnings.js';
+import { printError, printErrors } from '../utils/located-errors.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 
 /** An error of the resolver, as the JSON output has it. */
 interface Diagnostic {
@@ -44,14 +41,6 @@ function declaringFile(
   }
   const { __baseSource: source } = skill as Record<string, unknown>;
   return typeof source === 'string' ? source : (block.loc?.file ?? '<unknown>');
-}
-
-/** Print the errors of the resolver on stderr, each one with its place. */
-function printErrors(errors: readonly Diagnostic[]): void {
-  for (const { message, location } of errors) {
-    ConsoleOutput.error(printableWarning(message));
-    if (location) console.error(`    at ${location.file}:${location.line}:${location.column}`);
-  }
 }
 
 /**
@@ -156,9 +145,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
     if (!isShown || !isJson) printErrors(result.errors);
   } catch (error) {
     spinner.stop();
-    ConsoleOutput.error(
-      `Inspect failed: ${error instanceof Error ? error.message : String(error)}`
-    );
+    printError(error, { prefix: 'Inspect failed: ' });
     process.exitCode = 1;
   } finally {
     printResolverWarnings(collected.list(), { stderr: true });

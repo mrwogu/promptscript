@@ -12,6 +12,7 @@ import {
 import type { ExplainOptions } from '../types.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import { printError, printErrors } from '../utils/located-errors.js';
 import { openProject } from '../utils/open-project.js';
 
 interface ExplainMatch {
@@ -290,6 +291,10 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     absolutePaths: options.absolutePaths === true,
   };
   const collected = collectResolverWarnings();
+  const printOptions = {
+    cleanText: (text: string): string => sanitizeText(text, outputOptions),
+    cleanPath: (path: string): string => sanitizePath(path, outputOptions),
+  };
 
   try {
     const projectRoot = outputOptions.projectRoot;
@@ -306,9 +311,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     if (!result.ast) {
       spinner.stop();
       ConsoleOutput.error('Resolution failed');
-      for (const error of result.errors) {
-        ConsoleOutput.error(`  ${sanitizeText(error.message, outputOptions)}`);
-      }
+      printErrors(result.errors, printOptions);
       process.exitCode = 1;
       return;
     }
@@ -334,6 +337,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
 
     if (matches.length === 0) {
       ConsoleOutput.error(`Path '${targetPath}' not found in resolved output`);
+      printErrors(result.errors, printOptions);
       process.exitCode = 1;
       return;
     }
@@ -345,12 +349,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
   } catch (error) {
     spinner.stop();
-    ConsoleOutput.error(
-      `Explain failed: ${sanitizeText(
-        error instanceof Error ? error.message : String(error),
-        outputOptions
-      )}`
-    );
+    printError(error, { ...printOptions, prefix: 'Explain failed: ' });
     process.exitCode = 1;
   } finally {
     printResolverWarnings(
