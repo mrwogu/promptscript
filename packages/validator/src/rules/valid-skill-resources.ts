@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillObjects } from './skill-fields.js';
+import { skillObjects, textsOf } from './skill-fields.js';
 
 /** Browser-safe path traversal check (no node:path dependency) */
 function hasPathTraversal(path: string): boolean {
@@ -29,9 +29,7 @@ export const validSkillResources: ValidationRule = {
       const scripts = skill['scripts'];
       if (scripts && Array.isArray(scripts)) {
         const seenBasenames = new Set<string>();
-        for (const script of scripts) {
-          if (typeof script !== 'string') continue;
-
+        for (const script of textsOf(scripts)) {
           if (hasPathTraversal(script)) {
             ctx.report({
               message: `Unsafe script path in skill "${skillName}": "${script}" — path traversal not allowed`,
@@ -57,9 +55,7 @@ export const validSkillResources: ValidationRule = {
       const refs = skill['references'];
       if (refs && Array.isArray(refs)) {
         const seen = new Set<string>();
-        for (const ref of refs) {
-          if (typeof ref !== 'string') continue;
-
+        for (const ref of textsOf(refs)) {
           if (hasPathTraversal(ref)) {
             ctx.report({
               message: `Unsafe reference path in skill "${skillName}": "${ref}" — path traversal not allowed`,

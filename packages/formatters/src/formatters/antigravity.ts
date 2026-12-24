@@ -4,6 +4,7 @@ import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
+import { textField } from '../text-field.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import {
   findMcpServersBlock,
@@ -278,7 +279,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const props = this.getProps(guards.content);
 
       // Check for explicit activation property first
-      const explicitActivation = props['activation'];
+      const explicitActivation = textField(props['activation']);
       if (explicitActivation === 'model') return 'model';
       if (explicitActivation === 'manual') return 'manual';
 
@@ -307,7 +308,9 @@ export class AntigravityFormatter extends BaseFormatter {
       if (guards) {
         const props = this.getProps(guards.content);
         const raw = props['globs'] ?? props['glob'] ?? props['files'];
-        const globArray = Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : [];
+        const globArray = (Array.isArray(raw) ? raw : [raw ?? ''])
+          .map((glob) => this.valueToString(glob))
+          .filter((glob) => glob !== '');
         if (globArray.length > 0) {
           lines.push(`globs: [${globArray.map((g) => `"${this.yamlQuoted(g)}"`).join(', ')}]`);
         }
@@ -548,9 +551,9 @@ export class AntigravityFormatter extends BaseFormatter {
       steps.forEach((step, index) => {
         lines.push(`${index + 1}. ${this.valueToString(step)}`);
       });
-    } else if (typeof steps === 'string') {
+    } else {
       // Parse steps from string format
-      const stepLines = steps
+      const stepLines = (textField(steps) ?? '')
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line.length > 0);

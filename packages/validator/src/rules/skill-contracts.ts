@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { blockEntries, skillEntry, skillFields } from './skill-fields.js';
+import { blockEntries, skillEntry, skillFields, textOf } from './skill-fields.js';
 
 const VALID_CONTRACT_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
 
@@ -13,7 +13,7 @@ function validateContractFields(
     const defObj = skillFields(fieldDef);
     if (!defObj) continue;
 
-    const typeVal = defObj['type'];
+    const typeVal = textOf(defObj['type']);
 
     if (typeof typeVal === 'string' && !VALID_CONTRACT_TYPES.has(typeVal)) {
       report({

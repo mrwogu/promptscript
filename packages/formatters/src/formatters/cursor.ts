@@ -11,7 +11,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { nameList, textField } from '../text-field.js';
+import { nameList, textField, textList } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import {
@@ -549,7 +549,7 @@ export class CursorFormatter extends BaseFormatter {
       const standards = this.findBlock(ast, 'standards');
       const categorizer = new GlobCategorizer(this.standardsExtractor);
       const categorized = categorizer.categorize(
-        globPatterns.filter((p): p is string => typeof p === 'string'),
+        textList(globPatterns),
         standards?.content ?? null
       );
 

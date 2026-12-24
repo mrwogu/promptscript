@@ -3078,6 +3078,9 @@ export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentF
 // @internal
 export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
 
+// @internal
+export function listContentOverList(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation): ArrayContent | undefined;
+
 // @public
 export interface ListEntry extends CanonicalNode {
     // (undocumented)
@@ -4981,6 +4984,9 @@ export interface TextEntry extends CanonicalNode {
 
 // @internal
 export function textField(value: Value | undefined): string | undefined;
+
+// @internal
+export function textList(value: Value | undefined): string[];
 
 // @public
 export interface TextPart {

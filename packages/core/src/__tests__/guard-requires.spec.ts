@@ -52,6 +52,17 @@ describe('resolveGuardRequires', () => {
     ]);
   });
 
+  it('should read a required name which is a text block', () => {
+    const ast = guardsProgram({
+      a: { requires: [createTextContent(' b ') as unknown as Value] },
+      b: { content: 'Guard B' },
+    });
+
+    const a = propertiesOf(resolveGuardRequires(ast, { maxDepth: 3 }))['a'];
+
+    expect(a).toMatchObject({ __resolvedRequires: [{ name: 'b', content: 'Guard B' }] });
+  });
+
   it('should resolve transitive dependencies (a->b->c)', () => {
     const ast = guardsProgram({
       a: {

@@ -55,7 +55,22 @@ describe('blockContentText', () => {
       '- a: A\n- b: B\n- c: {"d":"D"}',
     ],
     ['a list', block({ type: 'ArrayContent', elements: ['a', { b: 1 }] }), '- a\n- {"b":1}'],
-    ['a text with fields', block({ type: 'MixedContent', text: text('T'), properties: {} }), 'T'],
+    [
+      'a text with fields',
+      block({ type: 'MixedContent', text: text('T\n'), properties: { a: 'A' } }),
+      'T\n\n- a: A',
+    ],
+    [
+      'an empty text with fields',
+      block({ type: 'MixedContent', text: text(' '), properties: { a: 'A' } }),
+      '- a: A',
+    ],
+    [
+      'dash entries next to a field "items"',
+      block({ type: 'ObjectContent', properties: { items: ['I'] }, listItems: [text('D')] }),
+      '- items: ["D","I"]',
+    ],
+    ['a text alone', block({ type: 'MixedContent', text: text('T'), properties: {} }), 'T'],
     ['fields without a text', block({ type: 'MixedContent', properties: {} }), undefined],
     ['an empty object', block({ type: 'ObjectContent', properties: {} }), undefined],
     ['an empty list', block({ type: 'ArrayContent', elements: [] }), undefined],

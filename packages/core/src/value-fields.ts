@@ -244,7 +244,7 @@ const TEXT_PLACES: ReadonlyMap<string, TextPlaces> = new Map<string, TextPlaces>
 ]);
 
 /**
- * By block: the places which a formatter or a rule reads only as a string. `*` is any name, and
+ * By block: the places which a formatter or a rule reads as one string. `*` is any name, and
  * `**` is any path. A text written there by path is a string, so it is read.
  */
 const STRING_PLACES: ReadonlyMap<string, readonly string[]> = new Map([
