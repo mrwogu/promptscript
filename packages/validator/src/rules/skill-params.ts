@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { isParserNode, type Value } from '@promptscript/core';
+import { blockEntries, skillEntry, skillFields } from './skill-fields.js';
 
 const VALID_PARAM_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
 
@@ -18,20 +18,15 @@ export const skillParams: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) {
       return;
     }
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isParserNode(skillValue)) continue;
+    for (const [skillName, skillValue] of Object.entries(skills)) {
+      const paramsObj = skillFields(skillEntry(skillValue)?.['params']);
+      if (!paramsObj) continue;
 
-      const skillObj = skillValue as Record<string, Value>;
-      const paramsVal = skillObj['params'];
-      if (!paramsVal || typeof paramsVal !== 'object' || Array.isArray(paramsVal)) continue;
-      if (isParserNode(paramsVal)) continue;
-
-      const paramsObj = paramsVal as Record<string, Value>;
       const seenNames = new Set<string>();
 
       for (const [paramName, paramDef] of Object.entries(paramsObj)) {
@@ -46,13 +41,8 @@ export const skillParams: ValidationRule = {
         seenNames.add(paramName);
 
         // If param definition is an object with type, validate it
-        if (
-          paramDef &&
-          typeof paramDef === 'object' &&
-          !Array.isArray(paramDef) &&
-          !isParserNode(paramDef)
-        ) {
-          const defObj = paramDef as Record<string, Value>;
+        const defObj = skillFields(paramDef);
+        if (defObj) {
           const typeVal = defObj['type'];
 
           if (typeof typeVal === 'string' && !VALID_PARAM_TYPES.has(typeVal)) {

@@ -10,14 +10,14 @@ import {
   type PromptScriptConfig,
   type ProvenanceTrace,
   type Value,
+  type Logger,
 } from '@promptscript/core';
 import { Resolver } from '@promptscript/resolver';
 import { isGitHostIdentity } from '@promptscript/validator';
 import {
   loadProjectLockfile,
-  registryReferenceRoots,
-  resolveProjectPath,
-  resolveUniversalDir,
+  outputRoot,
+  projectResolverOptions,
 } from '../../utils/project-config.js';
 import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 import {
@@ -28,6 +28,7 @@ import {
   type OwnerLine,
   type Repository,
 } from './codeowners-paths.js';
+import { trackSkillSources } from '../../utils/skill-sources.js';
 
 interface ResolvedProject {
   program: CanonicalProgram;
@@ -53,7 +54,8 @@ interface GovernedPrompt {
 async function resolveProject(
   repo: Repository,
   config: PromptScriptConfig,
-  configPath: string
+  configPath: string,
+  logger?: Logger
 ): Promise<ResolvedProject> {
   const { root } = repo;
   const entry = resolve(root, config.input?.entry ?? './.promptscript/project.prs');
@@ -67,16 +69,17 @@ async function resolveProject(
   const lockfile = await loadProjectLockfile(root, config);
   const vendorDir = resolve(root, '.promptscript/vendor');
   const registry = await resolveRegistryPath(config, { vendorDir, lockfile, readOnly: true });
+  const skills = await trackSkillSources(outputRoot(config, root), root);
   const resolver = new Resolver({
-    registryPath: resolveProjectPath(root, registry.path),
-    localPath: resolve(root, '.promptscript'),
-    projectRoot: root,
-    vendorDir,
+    ...projectResolverOptions(config, {
+      projectRoot: root,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    }),
     readOnly: true,
-    referenceRoots: registryReferenceRoots(registry),
-    lockfile,
-    registries: config.registries,
-    skills: resolveUniversalDir(config.universalDir),
+    logger,
   });
   const resolved = await resolver.resolve(entry);
   if (resolved.errors.length > 0 || !resolved.canonicalAst) {
@@ -249,9 +252,10 @@ export async function sourceLines(
   config: PromptScriptConfig,
   configPath: string,
   admins: string[],
-  findings: Findings
+  findings: Findings,
+  logger?: Logger
 ): Promise<{ prompts: OwnerLine[]; sources: OwnerLine[] }> {
-  const project = await resolveProject(repo, config, configPath);
+  const project = await resolveProject(repo, config, configPath, logger);
   const prompts = governedPrompts(project, repo);
   const owners = fileOwners(prompts, admins, findings);
   demote(owners, prompts, admins, findings);

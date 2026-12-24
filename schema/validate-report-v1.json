@@ -32,6 +32,13 @@
       },
       "description": "Warnings of all validated files, in file order"
     },
+    "resolverWarnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Warnings of the resolver, each one once. They have no rule and no location, are not in the counts, and do not change `success`. Absent when there are none."
+    },
     "summary": {
       "$ref": "#/definitions/ValidateSummaryV1",
       "description": "Counts of errors and warnings"

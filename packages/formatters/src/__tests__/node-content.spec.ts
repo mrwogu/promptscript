@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Value } from '@promptscript/core';
-import { nodeContent } from '../node-text.js';
+import { joinValues, nodeContent } from '../node-text.js';
 
 const loc = { file: '/home/me/project.prs', line: 1, column: 1 };
 const text = { type: 'TextContent', value: ' TXT ', loc };
@@ -19,6 +19,14 @@ describe('nodeContent', () => {
       { z: '2', items: ['a'] },
     ],
     [{ type: 'ObjectContent', properties: { z: '2' } }, { z: '2' }],
+    [
+      { type: 'ObjectContent', properties: { items: 'own' }, listItems: ['a'] },
+      { items: ['a', 'own'] },
+    ],
+    [
+      { type: 'ObjectContent', properties: { items: ['b', 'c'] }, listItems: ['a'] },
+      { items: ['a', 'b', 'c'] },
+    ],
     [{ type: 'ObjectContent', properties: {}, listItems: ['a'] }, ['a']],
     [{ type: 'ArrayContent', elements: ['a'] }, ['a']],
   ])('returns the values of %j', (fields, expected) => {
@@ -34,5 +42,15 @@ describe('nodeContent', () => {
     { type: 'other', properties: {} },
   ])('leaves the map %j of the author', (value) => {
     expect(nodeContent(value as unknown as Value)).toBeUndefined();
+  });
+});
+
+describe('joinValues', () => {
+  it.each([
+    [['a', 'b'], 'a, b'],
+    [['a\n```', 'b'], 'a\n```\nb'],
+    [['a', '```\nx\n```'], 'a,\n```\nx\n```'],
+  ])('joins %j with every fence on its own line', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
   });
 });

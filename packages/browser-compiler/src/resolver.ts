@@ -20,6 +20,7 @@ import {
   uniqueConcat,
   appendSkillList,
   warnAboutLostExamples,
+  warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
   dropInternalSkillKeys,
   withoutInternalSkillKeys,
@@ -1296,6 +1297,7 @@ export class BrowserResolver {
     }
 
     const merged = this.mergeExtension(target, deepPath, extension, replacementKeys, skillContext);
+    warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
     return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
   }
@@ -1708,11 +1710,18 @@ export class BrowserResolver {
       !Array.isArray(existing) &&
       extContent.type === 'ObjectContent'
     ) {
+      const target = existing as Record<string, Value>;
+      const { listItems, properties, loc } = extContent;
+      if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
+        // Two maps are merged as always, the entries go in front of the result
+        const merged = this.mergeRegularProperties(target, properties, replacementKeys, loc);
+        return this.plainProperties({ ...extContent, properties: merged });
+      }
       return this.mergeRegularProperties(
-        existing as Record<string, Value>,
+        target,
         this.plainProperties(extContent),
         replacementKeys,
-        extContent.loc
+        loc
       );
     }
 

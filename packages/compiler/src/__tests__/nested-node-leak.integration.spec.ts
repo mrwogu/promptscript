@@ -39,6 +39,10 @@ async function compile(base: string, project: string, target: string): Promise<s
 
 const EXTENSION = '{\n  """\n  TXT\n  """\n  z: "2"\n}';
 
+/** The blocks which every target prints with all their fields. */
+const PRINTED = new Set(['standards', 'context', 'knowledge', 'restrictions']);
+const PROMPT_TARGETS = ['bundle', 'prompt-text'];
+
 const BLOCKS: [string, string][] = [
   ['standards', 'a: { y: { z: "1" } }'],
   ['standards', 'git: { y: { z: "1" } }'],
@@ -60,11 +64,16 @@ const BLOCKS: [string, string][] = [
 
 describe.each(TARGETS)('%s', (target) => {
   it.each(BLOCKS)('prints no node of a nested value of @%s { %s }', async (block, body) => {
-    const path = block === 'agents' || block === 'skills' ? `${block}.a.y` : `${block}.a.y`;
     const key = body.slice(0, body.indexOf(':'));
-    const extend = `@extend ${path.replace('.a.', `.${key}.`)} ${EXTENSION}`;
+    const extend = `@extend ${block}.${key}.y ${EXTENSION}`;
 
-    await compile(`@${block} {\n  ${body}\n}`, extend, target);
+    const output = await compile(`@${block} {\n  ${body}\n}`, extend, target);
+
+    // The prompt targets print only composed blocks, they have their own test below
+    if (PRINTED.has(block) && key === 'a' && !PROMPT_TARGETS.includes(target)) {
+      expect(output).toContain('TXT');
+      expect(output).toContain('z: 2');
+    }
   });
 
   it.each(['diagrams', 'git', 'config', 'documentation', 'code', 'naming', 'custom'])(
@@ -90,7 +99,7 @@ describe.each(['claude', 'github'])('%s', (target) => {
 });
 
 /** A prompt which composes every block that a nested value can be in. */
-describe.each(['bundle', 'prompt-text'])('%s', (target) => {
+describe.each(PROMPT_TARGETS)('%s', (target) => {
   const composed = async (block: string): Promise<string> => {
     const prompts = `@prompts {\n  reply: { description: "R" compose: [${block}] user: "Hi" }\n}`;
     const text = block === 'identity' ? '  """Dev."""\n' : '';

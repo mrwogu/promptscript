@@ -18,11 +18,15 @@ import {
   type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
+  type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
-import { Resolver } from '@promptscript/resolver';
+import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
+import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 
 const PS_CODE = /^PS\d{3,4}$/;
 
@@ -117,6 +121,7 @@ function outputTextResult(
   result: ValidationResult,
   failed: boolean,
   strict: boolean,
+  resolverWarnings: readonly string[],
   spinner: ReturnType<typeof createSpinner>
 ): void {
   if (failed) {
@@ -129,9 +134,11 @@ function outputTextResult(
 
   printValidationErrors(result.errors);
   printValidationWarnings(result.warnings, strict);
+  printResolverWarnings(resolverWarnings);
 
   // Summary
-  if (result.errors.length === 0 && result.warnings.length === 0) {
+  const issues = result.errors.length + result.warnings.length + resolverWarnings.length;
+  if (issues === 0) {
     ConsoleOutput.success('No issues found');
   }
 }
@@ -142,7 +149,8 @@ function outputTextResult(
 function createValidateReport(
   success: boolean,
   errors: ValidateReportV1['errors'],
-  warnings: ValidateReportV1['warnings'] = []
+  warnings: ValidateReportV1['warnings'] = [],
+  resolverWarnings: readonly string[] = []
 ): ValidateReportV1 {
   return {
     $schema: 'https://getpromptscript.dev/schema/validate-report/v1.json',
@@ -150,6 +158,7 @@ function createValidateReport(
     success,
     errors,
     warnings,
+    ...(resolverWarnings.length > 0 ? { resolverWarnings: [...resolverWarnings] } : {}),
     summary: { errorCount: errors.length, warningCount: warnings.length },
   };
 }
@@ -170,7 +179,11 @@ function toLocation(location?: ValidateLocationV1): ValidateLocationV1 | undefin
 /**
  * Convert compile result to the validate report.
  */
-function toJsonOutput(result: ValidationResult, success: boolean): ValidateReportV1 {
+function toJsonOutput(
+  result: ValidationResult,
+  success: boolean,
+  resolverWarnings: readonly string[]
+): ValidateReportV1 {
   return createValidateReport(
     success,
     result.errors.map((e) => ({
@@ -184,7 +197,8 @@ function toJsonOutput(result: ValidationResult, success: boolean): ValidateRepor
       message: w.message,
       suggestion: w.suggestion,
       location: toLocation(w.location),
-    }))
+    })),
+    resolverWarnings
   );
 }
 
@@ -356,6 +370,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
   const spinner = isJsonFormat
     ? createSpinner('').stop()
     : createSpinner('Loading configuration...').start();
+  const collected = collectResolverWarnings();
 
   try {
     const config = await loadEffectiveConfig();
@@ -368,18 +383,16 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
     if (!isJsonFormat) spinner.text = 'Validating...';
 
+    const root = process.cwd();
+    const skills = await trackSkillSources(outputRoot(config, root), root);
     const compiler = new Compiler({
-      resolver: {
-        registryPath: registry.path,
-        localPath: './.promptscript',
+      resolver: projectResolverOptions(config, {
+        projectRoot: root,
+        registry,
         vendorDir,
-        referenceRoots:
-          registry.repositoryUrl && registry.repositoryPath
-            ? { [registry.repositoryUrl]: [registry.repositoryPath] }
-            : undefined,
         lockfile,
-        registries: config.registries,
-      },
+        skillHooks: skills.hooks,
+      }),
       validator: {
         ...buildValidatorConfig(config),
         policies: options.skipPolicies ? undefined : config.policies,
@@ -388,6 +401,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
       models: config.models,
       ignoreHashes: options.ignoreHashes,
       formatters: [], // No formatters needed for validation only
+      logger: collected.logger,
     });
 
     const entryPaths =
@@ -417,9 +431,9 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     const failed = hasErrors || treatWarningsAsErrors;
 
     if (isJsonFormat) {
-      outputJsonResult(toJsonOutput(result, !failed));
+      outputJsonResult(toJsonOutput(result, !failed, collected.list()));
     } else {
-      outputTextResult(result, failed, options.strict === true, spinner);
+      outputTextResult(result, failed, options.strict === true, collected.list(), spinner);
     }
 
     if (failed) {
@@ -429,6 +443,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     handleValidationError(
       error instanceof Error ? error : new Error(String(error)),
       isJsonFormat,
+      collected.list(),
       spinner
     );
   }
@@ -445,6 +460,7 @@ function causeCodeOf(error: PSError): string | undefined {
 function handleValidationError(
   error: Error,
   isJsonFormat: boolean,
+  resolverWarnings: readonly string[],
   spinner: ReturnType<typeof createSpinner>
 ): void {
   if (isJsonFormat) {
@@ -458,10 +474,11 @@ function handleValidationError(
             location: toLocation(error.location),
           }
         : { message: error.message };
-    outputJsonResult(createValidateReport(false, [entry]));
+    outputJsonResult(createValidateReport(false, [entry], [], resolverWarnings));
   } else {
     spinner.fail('Error');
     ConsoleOutput.error(error.message);
+    printResolverWarnings(resolverWarnings);
   }
   process.exitCode = 1;
 }
@@ -471,6 +488,35 @@ function handleValidationError(
  */
 function outputJsonResult(result: ValidateReportV1): void {
   console.log(JSON.stringify(result, null, 2));
+}
+
+/**
+ * The resolvers to try on each file of `--fix`, in order. Only the entry file reads the
+ * universal directory. When that fails, the entry is resolved without it.
+ */
+function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver[] {
+  const entryResolver = new Resolver(options);
+  const fileResolver = new Resolver({ ...options, skills: undefined });
+  return (path) => (path === entry ? [entryResolver, fileResolver] : [fileResolver]);
+}
+
+/** The resolved program of a file, or the parsed one when no resolver gives one. */
+async function resolveForFix(
+  path: string,
+  resolvers: Resolver[],
+  parsed: Program
+): Promise<Program> {
+  let ast = parsed;
+  for (const resolver of resolvers) {
+    if (ast !== parsed) break;
+    try {
+      const resolved = await resolver.resolve(path);
+      ast = resolved.ast ?? ast;
+    } catch {
+      // Preserve direct fixes when unrelated imports cannot be resolved.
+    }
+  }
+  return ast;
 }
 
 /**
@@ -487,17 +533,27 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
   const lockfile = loadValidationLockfile(config);
   const vendorDir = resolve('.promptscript/vendor');
-  const registryPath = config
-    ? (await resolveRegistryPath(config, { vendorDir, lockfile })).path
-    : resolve('./registry');
-  const resolver = new Resolver({
-    registryPath,
-    localPath: resolve('./.promptscript'),
-    vendorDir,
-    lockfile,
-    registries: config?.registries,
+  const registry = config
+    ? await resolveRegistryPath(config, { vendorDir, lockfile })
+    : { path: './registry' };
+  const root = process.cwd();
+  const skills = await trackSkillSources(outputRoot(config, root), root);
+  const collected = collectResolverWarnings();
+  const resolverOptions = {
+    ...projectResolverOptions(config, {
+      projectRoot: root,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    }),
+    logger: collected.logger,
     cache: false,
-  });
+  };
+  // The universal directory belongs to the entry file. Added to any other file,
+  // its blocks would raise the version that file needs.
+  const entry = resolve(config?.input?.entry ?? './.promptscript/project.prs');
+  const resolverFor = fileResolvers(resolverOptions, entry);
 
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
@@ -507,13 +563,8 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     const declaredVersion = parseResult.ast.meta.fields['syntax'];
     if (typeof declaredVersion !== 'string') continue;
 
-    let ast = parseResult.ast;
-    try {
-      const resolved = await resolver.resolve(resolve(filePath));
-      ast = resolved.ast ?? ast;
-    } catch {
-      // Preserve direct fixes when unrelated imports cannot be resolved.
-    }
+    const path = resolve(filePath);
+    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast);
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {
@@ -561,4 +612,5 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   } else {
     console.log(`\n${fixedCount} file(s) fixed.`);
   }
+  printResolverWarnings(collected.list());
 }
