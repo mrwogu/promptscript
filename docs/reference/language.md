@@ -1850,13 +1850,14 @@ This is for `"""` texts. Fields written into a plain string such as `"Use clear 
 An object without fields changes neither of them.
 
 Some fields can only be text, because an output reads them as one text. Fields written into them are
-an error:
+an error. This is also so for an entry of these blocks which is a text, such as a skill without
+fields:
 
 | Block                        | Fields which can only be text                                                                                                                 |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@agents`, also `targets`    | `description`, `content`, `prompt`, `model`, `specModel`, `permissionMode`, `memory`, `reasoningEffort`, `specReasoningEffort`, `sandboxMode` |
-| `@skills`                    | An entry which is a text, `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                |
-| `@shortcuts`, `@commands`    | An entry which is a text, `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                |
+| `@skills`                    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                                          |
+| `@shortcuts`, `@commands`    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                                          |
 | `@guards`                    | `description`, `content`, `prompt`, `excludeAgent`                                                                                            |
 | `@workflows`                 | `description`, `content`, `prompt`                                                                                                            |
 | `@examples`, also in a skill | `input`, `output`, `description`                                                                                                              |

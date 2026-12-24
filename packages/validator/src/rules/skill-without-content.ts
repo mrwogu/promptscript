@@ -1,5 +1,6 @@
 import type { Value } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
+import { blockEntries } from './skill-fields.js';
 
 function hasText(content: Value | undefined): boolean {
   if (typeof content === 'string') return content.trim().length > 0;
@@ -22,9 +23,10 @@ export const skillWithoutContent: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((block) => block.name === 'skills');
-    if (skillsBlock?.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) return;
 
-    for (const [name, skill] of Object.entries(skillsBlock.content.properties)) {
+    for (const [name, skill] of Object.entries(skills)) {
       if (name.startsWith('__')) continue;
       if (typeof skill !== 'object' || skill === null || Array.isArray(skill)) continue;
       if (hasText((skill as Record<string, Value>)['content'])) continue;

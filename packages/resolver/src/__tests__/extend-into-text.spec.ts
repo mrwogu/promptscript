@@ -231,8 +231,25 @@ describe('@extend into a text', () => {
     for (const how of ['@inherit', '@use']) {
       await write('a.prs', base);
       expect(await failure(`${how} ./a\n@extend ${extend}`)).toContain(message);
-      await write('m.prs', `${how} ./a\n@skills { a: { description: "m" requires: ["b"] } }`);
+      await write('m.prs', `${how} ./a`);
       expect(await failure(`${how} ./m\n@extend ${extend}`)).toContain(message);
+    }
+  });
+
+  it.each([
+    ['skills.a { metadata: { x: "1" } }'],
+    ['skills { a: { metadata: { x: "1" } } }'],
+    ['skills.a.metadata { x: "1" }'],
+    ['skills.a.metadata.x { """1""" }'],
+  ])('should write to a skill when an object replaced its text: %s', async (extend) => {
+    const object = '@skills { a: { description: "D" content: "C" requires: ["b"] } }';
+    const skill = { description: 'D', content: 'C', requires: ['b'], metadata: { x: '1' } };
+    await write('a.prs', '@skills { a: """body""" b: { description: "b" content: "c" } }');
+    for (const how of ['@inherit', '@use']) {
+      await write('m.prs', `${how} ./a\n${object}`);
+      expect(await resolve(`${how} ./m\n@extend ${extend}`, 'skills.a')).toMatchObject(skill);
+      const project = `${how} ./a\n${object}\n@extend ${extend}`;
+      expect(await resolve(project, 'skills.a')).toMatchObject(skill);
     }
   });
 

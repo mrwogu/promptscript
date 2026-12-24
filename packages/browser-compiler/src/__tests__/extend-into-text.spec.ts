@@ -121,6 +121,32 @@ describe('BrowserResolver: @extend into a text', () => {
     }
   );
 
+  it.each([
+    ['skills.a { metadata: { x: "1" } }'],
+    ['skills { a: { metadata: { x: "1" } } }'],
+    ['skills.a.metadata { x: "1" }'],
+    ['skills.a.metadata.x { """1""" }'],
+  ])('should write to a skill when an object replaced its text: %s', async (extend) => {
+    const header = '@meta { id: "t" syntax: "1.6.0" }\n';
+    const object = '@skills { a: { description: "D" content: "C" requires: ["b"] } }\n';
+    const base = `${header}@skills { a: """body""" b: { description: "b" content: "c" } }\n`;
+    const skill = { description: 'D', content: 'C', requires: ['b'], metadata: { x: '1' } };
+    for (const how of ['@inherit', '@use']) {
+      const fs = new VirtualFileSystem({
+        'a.prs': base,
+        'm.prs': `${header}${how} ./a\n${object}`,
+        'layers.prs': `${header}${how} ./m\n@extend ${extend}\n`,
+        'project.prs': `${header}${how} ./a\n${object}@extend ${extend}\n`,
+      });
+      for (const file of ['layers.prs', 'project.prs']) {
+        const { ast, errors } = await new BrowserResolver({ fs }).resolve(file);
+        expect(errors).toEqual([]);
+        const skills = ast?.blocks.find(({ name }) => name === 'skills');
+        expect(skills).toMatchObject({ content: { properties: { a: skill } } });
+      }
+    }
+  });
+
   it('should keep the type of a definition which is written with a text', async () => {
     const { metadata } = await resolve(
       '@extend skills.s.metadata.nest { """T""" deep: { type: "string" } }'
