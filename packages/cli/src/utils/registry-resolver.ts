@@ -84,7 +84,7 @@ export async function resolveRegistryPath(
   // Priority 1: Git registry
   if (config.registry?.git) {
     const gitConfig = config.registry.git;
-    const ref = gitConfig.ref ?? 'main';
+    const configuredRef = gitConfig.ref ?? 'main';
     const normalizedUrl = normalizeGitUrl(gitConfig.url);
     const lockedRepository = findLockedDependency(
       options.lockfile?.dependencies ?? {},
@@ -94,11 +94,14 @@ export async function resolveRegistryPath(
     );
     if (
       lockedRepository &&
-      lockedRepository[1].version !== ref &&
-      !(isSemverRange(ref) && versionSatisfiesRange(lockedRepository[1].version, ref))
+      lockedRepository[1].version !== configuredRef &&
+      !(
+        isSemverRange(configuredRef) &&
+        versionSatisfiesRange(lockedRepository[1].version, configuredRef)
+      )
     ) {
       throw new Error(
-        `Locked registry version ${lockedRepository[1].version} does not match configured ref ${ref}`
+        `Locked registry version ${lockedRepository[1].version} does not match configured ref ${configuredRef}`
       );
     }
     const vendorManifest = options.vendorDir ? await loadVendorManifest(options.vendorDir) : null;
@@ -141,6 +144,23 @@ export async function resolveRegistryPath(
     const cacheManager = new GitCacheManager({
       ttl: config.registry.cache?.ttl,
     });
+
+    // A lockfile holds the name which was found. Without one, a version is looked up,
+    // unless the cache already has a folder for it.
+    let ref = lockedRepository?.[1].version ?? configuredRef;
+    if (
+      !lockedRepository &&
+      !options.readOnly &&
+      isSemverRange(ref) &&
+      !(await cacheManager.isValid(normalizedUrl, ref))
+    ) {
+      ref = await createGitRegistry({
+        url: gitConfig.url,
+        fallbackUrl: gitConfig.fallbackUrl,
+        auth: gitConfig.auth,
+        timeout: gitConfig.timeout,
+      }).findVersion(ref);
+    }
 
     const cachePath = cacheManager.getCachePath(normalizedUrl, ref);
 

@@ -349,7 +349,7 @@ registry:
 | `url`                  | string  | -         | HTTP registry URL                    |
 | `git.url`              | string  | -         | Git repository URL                   |
 | `git.fallbackUrl`      | string  | -         | Fallback URL (tried on auth failure) |
-| `git.ref`              | string  | `main`    | Branch, tag, or commit               |
+| `git.ref`              | string  | `main`    | Branch, tag, commit or version range |
 | `git.path`             | string  | -         | Subdirectory within the repo         |
 | `git.timeout`          | number  | `60000`   | Git operation timeout (ms)           |
 | `git.auth.type`        | string  | -         | Auth type: `token` or `ssh`          |

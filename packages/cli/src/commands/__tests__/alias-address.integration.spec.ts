@@ -22,6 +22,7 @@ import {
   readLockfile,
   redirectToHost,
   succeeds,
+  writeConfig,
   writeEntry,
 } from './lock-test-project.js';
 
@@ -114,6 +115,43 @@ describe('a version of an alias import', () => {
       expect(process.exitCode).toBe(1);
       expect(printed()).toContain(`Git ref not found: ${version} in file://`);
     }
+  });
+});
+
+describe('a version of the default registry', () => {
+  let project: string;
+
+  beforeEach(async () => {
+    project = await enterProject('prs-address-ref-');
+  });
+
+  afterEach(async () => {
+    await leaveProject(project);
+  });
+
+  const registry = (ref: string): Promise<void> =>
+    writeConfig(
+      'registry:',
+      '  git:',
+      `    url: ${pathToFileURL(join(served, 'org/repo.git')).href}`,
+      `    ref: '${ref}'`
+    );
+
+  it.each([
+    ['^1.0.0', 'v1.2.0'],
+    ['~1.0.0', 'v1.0.1'],
+    ['1.0.0', 'v1.0.0'],
+  ])('should build the ref %s from the tag %s', async (ref, tag) => {
+    await registry(ref);
+    await writeEntry('@use ./local');
+    await writeFile('.promptscript/local.prs', context('LOCAL'));
+
+    await compile();
+    await lock();
+    await compile();
+
+    const pins = Object.values((await readLockfile()).dependencies);
+    expect(pins).toMatchObject([{ version: tag, commit: commits.get(tag) }]);
   });
 });
 
