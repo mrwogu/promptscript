@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  SKILL_REPLACE_PROPERTY_NAMES,
   appendSkillList,
   deepMerge,
   isResolverSkillKey,
   mergeSkillField,
   mergeWithEntries,
   plainFields,
+  sealedNames,
+  sealedProperties,
   mergeSkillFields,
   normalizePath,
   skillListItems,
@@ -64,6 +67,32 @@ describe('the lists of a skill', () => {
     expect(skillListItems({ type: 'ArrayContent', elements, loc })).toEqual(['a', 'b']);
     expect(skillListItems({ a: '1' })).toBeUndefined();
     expect(skillListItems({ type: 'ArrayContent', elements })).toBeUndefined();
+  });
+
+  it('reads a text block as its text', () => {
+    const block = (value: string): Value => ({ type: 'TextContent', value: ` ${value}\n`, loc });
+
+    expect(appendSkillList([block('a.md'), 'b.md'], [block('!b.md'), block('c.md')])).toEqual([
+      'a.md',
+      'c.md',
+    ]);
+  });
+
+  it.each<[Value | undefined, string[], string[]]>([
+    [['content', 'references'], ['content', 'references'], ['content']],
+    [[{ type: 'TextContent', value: ' content\n', loc }], ['content'], ['content']],
+    ['content', ['content'], ['content']],
+    [{ type: 'TextContent', value: 'content', loc }, ['content'], ['content']],
+    [false, [], []],
+    [undefined, [], []],
+  ])('reads the names of a seal: %j', (value, names, properties) => {
+    expect(sealedNames(value)).toEqual(names);
+    expect([...sealedProperties(value)]).toEqual(properties);
+  });
+
+  it('seals each property with a replace strategy', () => {
+    expect(sealedNames(true)).toEqual([]);
+    expect([...sealedProperties(true)]).toEqual([...SKILL_REPLACE_PROPERTY_NAMES]);
   });
 
   it('appends, removes and warns', () => {
