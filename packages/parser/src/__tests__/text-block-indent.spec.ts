@@ -33,6 +33,7 @@ describe('indent of a text block', () => {
     ['a nested first item', '\n      - a\n    - b\n  ', '  - a\n- b'],
     ['tabs', '\n\t\t\tlet c;\n\n\t\tText.\n\t', '\tlet c;\n\nText.'],
     ['a tab after common spaces', '\n    \tlet c;\n\n    Text.\n  ', '\tlet c;\n\nText.'],
+    ['a list behind a whole tab, which is code', '\n  \t- a\n\n  Text.\n', '\t- a\n\nText.'],
     ['a tab above spaces', '\n\t\tFirst\n Second\n', '       First\nSecond'],
     ['spaces above a tab', '\n        First\n\tSecond\n', '    First\nSecond'],
     ['text below an item', '\n  - a\n\n\tb\n', '- a\n\n  b'],
@@ -119,7 +120,7 @@ describe('indent of a text block', () => {
 
   it.each([
     ['tabs above spaces', '\n\t\tFirst line\n Second\n', 3],
-    ['spaces before a tab', '\n  \t- First line\n  Second\n', 6],
+    ['a space behind a cut tab', '\n\t - First line\n  Second\n', 5],
     ['a tab behind the marker', '\n\t   *\tFirst line\n\t\tSecond\n', 7],
     ['CRLF endings', '\r\n\t- First line\r\n  Second\r\n', 4],
   ])('keeps the way back to the source for %s', (_name, body, column) => {
