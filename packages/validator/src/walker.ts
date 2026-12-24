@@ -74,6 +74,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   // Walk blocks
   for (const block of ast.blocks) {
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
+    if (block.name === 'guards') content = withoutGuardCopies(content);
     if (skipResources) content = withoutSkillResources([block.name], content);
     walkBlockContent(content, block.loc, callback, exclude, block.canonicalBody);
     walkPresentationTitles(block.canonicalBody, callback);
@@ -128,6 +129,42 @@ function withoutSkillMetadata(content: BlockContent): BlockContent {
     }
   }
   return { ...content, properties };
+}
+
+/**
+ * Drop from `__resolvedRequires` the copies of required guards, so a text is
+ * scanned once, in the guard which has it. An item which is not the text of the
+ * guard it names is still scanned, since formatters print it.
+ */
+function withoutGuardCopies(content: BlockContent): BlockContent {
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
+  const guards = content.properties;
+  const properties: Record<string, Value> = {};
+  for (const [name, guard] of Object.entries(guards)) {
+    const items = asRecord(guard)?.['__resolvedRequires'];
+    properties[name] = Array.isArray(items)
+      ? {
+          ...(guard as Record<string, Value>),
+          __resolvedRequires: items.filter((item) => !isGuardCopy(item, guards)),
+        }
+      : guard;
+  }
+  return { ...content, properties };
+}
+
+/** Whether an item holds only the name and the text of a guard of the block. */
+function isGuardCopy(item: Value, guards: Record<string, Value>): boolean {
+  const { name, content, ...rest } = asRecord(item) ?? {};
+  if (typeof name !== 'string' || typeof content !== 'string') return false;
+  if (Object.keys(rest).length > 0 || !Object.hasOwn(guards, name)) return false;
+  const source = asRecord(guards[name])?.['content'] ?? '';
+  return content === (isTextContent(source) ? source.value : source);
+}
+
+function asRecord(value: Value | undefined): Record<string, Value> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, Value>)
+    : undefined;
 }
 
 /**

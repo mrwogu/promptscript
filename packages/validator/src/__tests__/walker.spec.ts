@@ -1285,4 +1285,49 @@ describe('a part made by filling another one', () => {
 
     expect(offsetLocation(loc, later.text, 0)).toMatchObject({ line: 3, column: 1 });
   });
+
+  describe('walkText on the copies of required guards', () => {
+    const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
+
+    const textsOfA = (items: unknown): string[] => {
+      const properties = {
+        a: { content: 'A', __resolvedRequires: items },
+        b: { content: { type: 'TextContent', value: 'B', loc: defaultLoc } },
+        c: {},
+      };
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'guards',
+            loc: defaultLoc,
+            content: { type: 'ObjectContent', properties, loc: defaultLoc },
+          },
+        ],
+      } as unknown as Partial<Program>);
+      walkText(ast, (text) => texts.push(text));
+      return texts;
+    };
+    const without = textsOfA([]);
+
+    it.each([
+      ['the text of a guard', { name: 'b', content: 'B' }],
+      ['the empty text of a guard without content', { name: 'c', content: '' }],
+    ])('skips a copy of %s', (_case, item) => {
+      expect(textsOfA([item])).toEqual(without);
+    });
+
+    it.each([
+      ['another text than the guard has', { name: 'b', content: 'other' }],
+      ['the name of no guard', { name: 'constructor', content: 'other' }],
+      ['another field', { name: 'b', content: 'B', note: 'other' }],
+    ])('walks an item with %s', (_case, item) => {
+      expect(textsOfA([item]).length).toBeGreaterThan(without.length);
+    });
+
+    it('walks an item which is a text', () => {
+      expect(textsOfA(['other'])).toContain('other');
+    });
+  });
 });
