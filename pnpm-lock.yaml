@@ -353,6 +353,9 @@ importers:
 
   packages/importer:
     dependencies:
+      '@promptscript/core':
+        specifier: workspace:*
+        version: link:../core
       '@promptscript/parser':
         specifier: workspace:*
         version: link:../parser

@@ -25,6 +25,13 @@ export function removeTempProjects(): void {
   }
 }
 
+/** The outputs which print the marker. Fails when none does. */
+export function printing(outputs: string[], marker: string): string[] {
+  const found = outputs.filter((output) => output.includes(marker));
+  expect(found, `no output prints ${marker}`).not.toEqual([]);
+  return found;
+}
+
 /** A compiler that reads `.promptscript` of the project, with the root as registry. */
 export function createProjectCompiler(
   root: string,

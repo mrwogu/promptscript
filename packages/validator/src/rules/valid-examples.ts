@@ -9,6 +9,7 @@ import {
   type ValueNode,
 } from '@promptscript/core';
 import { walkBlocks, getBlockName } from '../walker.js';
+import { blockEntries, skillEntry } from './skill-fields.js';
 
 const REQUIRED_FIELDS = ['input', 'output'] as const;
 
@@ -37,12 +38,11 @@ export const validExamples: ValidationRule = {
 
     // (b) examples nested inside @skills entries
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) return;
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!isRecord(skillValue)) continue;
-
-      const examples = skillValue['examples'];
+    for (const [skillName, skillValue] of Object.entries(skills)) {
+      const examples = skillEntry(skillValue)?.['examples'];
       if (examples === undefined) continue;
 
       const path = [skillName, 'examples'];

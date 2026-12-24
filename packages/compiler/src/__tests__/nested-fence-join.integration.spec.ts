@@ -6,11 +6,11 @@ import { createTempProject, removeTempProjects } from './temp-project.js';
 
 afterAll(removeTempProjects);
 
-/** Compile one project through the parser, for one target and all its versions. */
-async function compile(body: string, target: string): Promise<string[]> {
+/** Compile one project through the parser, for one target. The files of each version. */
+async function compile(body: string, target: string): Promise<string[][]> {
   const source = `@meta { id: "p" syntax: "1.6.0" }\n@identity { """Dev.""" }\n${body}\n`;
   const directory = createTempProject({ 'project.prs': source });
-  const outputs: string[] = [];
+  const versions: string[][] = [];
   for (const version of ['simple', 'multifile', 'full']) {
     const compiler = new Compiler({
       resolver: { registryPath: directory, projectRoot: directory, cache: false },
@@ -18,9 +18,9 @@ async function compile(body: string, target: string): Promise<string[]> {
     });
     const result = await compiler.compile(join(directory, 'project.prs'));
     expect(result.errors).toEqual([]);
-    outputs.push(...[...result.outputs.values()].map((output) => output.content));
+    versions.push([...result.outputs.values()].map((output) => output.content));
   }
-  return outputs;
+  return versions;
 }
 
 /** A marker is on a line of its own, and every fence is closed before `End.`. */
@@ -51,25 +51,23 @@ const VALUES: [string, string][] = [
 
 const BLOCKS = ['standards', 'context', 'knowledge', 'restrictions'];
 
-describe.each(Object.keys(BUILTIN_FORMATTERS))('%s', (target) => {
+/** Every version prints the fence and the next field, and no file has it broken. */
+async function checkFences(block: string, value: string, target: string): Promise<void> {
+  const prompts = `@prompts {\n  reply: { description: "R" compose: [${block}] user: "Hi" }\n}`;
+  const source = `@${block} {\n  a: ${value}\n  b: "End."\n}\n${target === 'prompt-text' ? prompts : ''}`;
+  for (const files of await compile(source, target)) {
+    const all = files.join('\n');
+    expect(all, `@${block}`).toMatch(/```sh\n\s*ls\n\s*```/);
+    expect(all, `@${block}`).toContain('End.');
+    for (const file of files) expect(broken(file), `@${block}\n${file}`).toBe(false);
+  }
+}
+
+// `bundle` has the composed text of `prompt-text` as a JSON string, without lines
+const TARGETS = Object.keys(BUILTIN_FORMATTERS).filter((name) => name !== 'bundle');
+
+describe.each(TARGETS)('%s', (target) => {
   it.each(VALUES)('closes the fence of %s', async (_name, value) => {
-    for (const block of BLOCKS) {
-      for (const output of await compile(`@${block} {\n  a: ${value}\n  b: "End."\n}`, target)) {
-        expect(broken(output), `@${block}\n${output}`).toBe(false);
-      }
-    }
-  });
-});
-
-describe('a composed prompt', () => {
-  it.each([...VALUES])('closes the fence of %s', async (_name, value) => {
-    for (const block of BLOCKS) {
-      const prompts = `@prompts {\n  reply: { description: "R" compose: [${block}] user: "Hi" }\n}`;
-      const source = `@${block} {\n  a: ${value}\n  b: "End."\n}\n${prompts}`;
-      const outputs = await compile(source, 'prompt-text');
-
-      expect(outputs.join('\n')).toContain('ls');
-      for (const output of outputs) expect(broken(output), `@${block}\n${output}`).toBe(false);
-    }
+    for (const block of BLOCKS) await checkFences(block, value, target);
   });
 });

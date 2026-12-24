@@ -47,6 +47,7 @@ import { getBuildProfile } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
+import { printableWarning } from '../utils/resolver-warnings.js';
 
 /**
  * Configure chalk color level based on options.
@@ -83,10 +84,11 @@ export function createDiffLogger(machineReadable = false): Logger {
       }
     },
     warn: (message: string) => {
+      const text = printableWarning(message);
       if (machineReadable) {
-        console.error(message);
+        console.error(text);
       } else {
-        ConsoleOutput.warn(message);
+        ConsoleOutput.warn(text);
       }
     },
   };

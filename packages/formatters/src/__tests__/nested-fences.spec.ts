@@ -69,6 +69,7 @@ describe.each(['## Development Commands', '## Post-Work Verification'])('%s', (h
       const knowledge = `${header}\n\n${block}\n\n## Notes\n\nNOTES_MARKER`;
       const output = unindented(renderTarget(name, program({ identity, knowledge }), { version }));
 
+      expect(output).toContain(block);
       const outsideBlocks = output.split(block).join('');
       expect(output).toContain('NOTES_MARKER');
       expect(outsideBlocks).not.toContain('````');

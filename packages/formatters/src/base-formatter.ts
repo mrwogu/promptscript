@@ -887,17 +887,19 @@ export abstract class BaseFormatter implements Formatter {
     header: string
   ): { start: number; end: number; hasBlock: boolean; isEmpty: boolean } | undefined {
     const lines = text.split('\n');
-    const track = createFenceTracker(lines);
+    const track = createLineTracker(lines);
     let start: number | undefined;
     let hasBlock = false;
     let isEmpty = true;
     let offset = 0;
 
     for (const [index, line] of lines.entries()) {
-      const kind = track(line, index);
+      const { kind, content } = track(line, index);
+      // A heading of this level is not part of a list item or of indented code
+      const isHeading = kind === 'text' && content === undefined && indentWidth(line) < 4;
       if (start === undefined) {
-        if (kind === 'text' && this.isSectionHeader(line, header)) start = offset;
-      } else if (kind === 'text' && line.startsWith('## ')) {
+        if (isHeading && this.isSectionHeader(line, header)) start = offset;
+      } else if (isHeading && line.trimStart().startsWith('## ')) {
         break;
       } else {
         hasBlock ||= kind === 'close';
@@ -930,7 +932,7 @@ export abstract class BaseFormatter implements Formatter {
 
   /** Indented code needs a blank line below the text which introduces it. */
   protected introduce(intro: string, content: string): string {
-    return `${intro}${content.startsWith('    ') ? '\n\n' : '\n'}${content}`;
+    return `${intro}${indentWidth(content.split('\n', 1)[0] ?? '') >= 4 ? '\n\n' : '\n'}${content}`;
   }
 
   /**
@@ -995,7 +997,7 @@ export abstract class BaseFormatter implements Formatter {
     let fenceIndent = 0;
     // A list indented by four columns or more would be code, so it moves to the margin
     let listIndent = 0;
-    const outdent = (text: string): string => text.slice(Math.min(indentOf(text), listIndent));
+    const outdent = (text: string): string => removeCodeColumns(text, listIndent);
 
     const flushTable = (): void => {
       if (tableLines.length === 0) return;
@@ -1058,10 +1060,13 @@ export abstract class BaseFormatter implements Formatter {
 
       // A heading, or a paragraph at column 0 after a blank line, ends the list
       const isHeading = /^#{1,6}(\s|$)/.test(trimmedStart);
-      const isBelowList = indentOf(unindentedLine) < Math.max(listIndent, 1);
+      const isBelowList = indentWidth(unindentedLine) < Math.max(listIndent, 1);
       if (isBelowList && (isHeading || (!isListItem && prevIsBlank))) {
         inList = false;
         listIndent = 0;
+      } else if (isBelowList && isListItem) {
+        // Items below a shallower item are nested in it, not in the first one
+        listIndent = indentWidth(unindentedLine);
       }
 
       // Add a blank line before a list that follows a paragraph. Inside a
@@ -1070,8 +1075,8 @@ export abstract class BaseFormatter implements Formatter {
       if (isListItem && !inList && prevLine && !prevIsBlank && !isHeader) {
         result.push('');
       }
-      if (isListItem && !inList && indentOf(unindentedLine) >= 4) {
-        listIndent = indentOf(unindentedLine);
+      if (isListItem && !inList && indentWidth(unindentedLine) >= 4) {
+        listIndent = indentWidth(unindentedLine);
       }
       if (isListItem) inList = true;
 

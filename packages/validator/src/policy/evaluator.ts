@@ -5,8 +5,8 @@ import type {
   PropertyProtectionPolicy,
   RegistryAllowlistPolicy,
   Program,
-  ObjectContent,
 } from '@promptscript/core';
+import { blockEntries } from '../rules/skill-fields.js';
 
 // ============================================================
 // Internal type guards
@@ -220,15 +220,13 @@ export function evaluatePolicies(policies: PolicyDefinition[], ast: Program): Po
   if (policies.length === 0) return [];
 
   const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return [];
-
-  const content = skillsBlock.content as ObjectContent;
+  const skills = blockEntries(skillsBlock);
   const violations: PolicyViolation[] = [];
 
-  for (const [skillName, skillValue] of Object.entries(content.properties)) {
+  for (const [skillName, skillValue] of Object.entries(skills)) {
     if (!isRecord(skillValue)) continue;
 
-    const skill = skillValue as Record<string, unknown>;
+    const skill: Record<string, unknown> = skillValue;
     const baseSource = typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : null;
 
     for (const policy of policies) {
