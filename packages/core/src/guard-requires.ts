@@ -1,16 +1,12 @@
-/**
- * Browser-compatible guard requires resolution.
- *
- * Mirrors `@promptscript/resolver/guard-requires` so the browser compiler
- * injects `__resolvedRequires` into guard entries with `requires` deps,
- * matching CLI output.
- */
-
-import type { Program, Block, Value, SourceLocation } from '@promptscript/core';
-import { CircularGuardRequiresError, isTextContent, isParserNode } from '@promptscript/core';
+import { CircularGuardRequiresError } from './errors/index.js';
+import type { Program, Block, Value, SourceLocation } from './types/index.js';
+import { isTextContent } from './utils/merge.js';
+import { isParserNode } from './utils/content-nodes.js';
 
 /**
  * Options for guard requires resolution.
+ *
+ * @internal Shared by the resolvers.
  */
 export interface GuardRequiresOptions {
   /** Maximum depth for transitive dependency resolution */
@@ -79,12 +75,7 @@ function collectDeps(
     return;
   }
 
-  const requires = extractRequires(guardProps);
-  if (requires.length === 0) {
-    return;
-  }
-
-  for (const depName of requires) {
+  for (const depName of extractRequires(guardProps)) {
     if (result.length >= MAX_GUARD_COUNT) {
       return;
     }
@@ -121,6 +112,19 @@ function collectDeps(
   }
 }
 
+/** The entries of the block which are guards, by name. */
+function mapGuards(properties: Record<string, Value>): Map<string, Record<string, Value>> {
+  const guardsMap = new Map<string, Record<string, Value>>();
+  for (const [name, value] of Object.entries(properties)) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      // Skip AST nodes that are not guard entry objects
+      if (isParserNode(value)) continue;
+      guardsMap.set(name, value);
+    }
+  }
+  return guardsMap;
+}
+
 /**
  * Resolve guard `requires` dependencies by injecting `__resolvedRequires`
  * into guard entries that declare dependencies.
@@ -128,6 +132,7 @@ function collectDeps(
  * @param ast - The program AST
  * @param options - Resolution options including maxDepth
  * @returns The AST with `__resolvedRequires` injected into guard entries
+ * @internal Shared by the resolvers.
  */
 export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program {
   // Find the @guards block
@@ -146,26 +151,8 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
 
   const { properties } = content;
 
-  // Build a map of guard name -> properties for lookup
-  const guardsMap = new Map<string, Record<string, Value>>();
-  for (const [name, value] of Object.entries(properties)) {
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      // Skip AST nodes that are not guard entry objects
-      if (isParserNode(value)) continue;
-      guardsMap.set(name, value as Record<string, Value>);
-    }
-  }
-
-  // Check if any guard has requires
-  let hasRequires = false;
-  for (const props of guardsMap.values()) {
-    if (extractRequires(props).length > 0) {
-      hasRequires = true;
-      break;
-    }
-  }
-
-  if (!hasRequires) {
+  const guardsMap = mapGuards(properties);
+  if (![...guardsMap.values()].some((props) => extractRequires(props).length > 0)) {
     return ast;
   }
 
@@ -194,7 +181,7 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
           name: dep.name,
           content: dep.content,
         })),
-      } as unknown as Value;
+      };
     } else {
       newProperties[name] = value;
     }

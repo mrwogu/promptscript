@@ -1501,6 +1501,11 @@ export type GovernanceRoleName = string & {
 // @public
 export type GovernanceRoleOwners = GovernanceOwner[];
 
+// @internal
+export interface GuardRequiresOptions {
+    maxDepth: number;
+}
+
 // @public
 export function hashPromptBundle(bundle: object): string;
 
@@ -4311,6 +4316,9 @@ export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex
 export class ResolveError extends PSError {
     constructor(message: string, location?: SourceLocation, code?: ErrorCode, cause?: Error);
 }
+
+// @internal
+export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program;
 
 // @public
 export function resolveModelSet(entries: readonly string[], catalog: ModelCatalog): ModelSet;
