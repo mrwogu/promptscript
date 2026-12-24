@@ -11,7 +11,6 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
-import { listItem, textSteps } from '../list-item.js';
 
 /**
  * Supported Antigravity format versions.
@@ -549,10 +548,15 @@ export class AntigravityFormatter extends BaseFormatter {
       steps.forEach((step, index) => {
         lines.push(`${index + 1}. ${this.valueToString(step)}`);
       });
-    } else {
-      const source = typeof steps === 'string' ? steps : this.valueToString(steps ?? '');
-      textSteps(this.dedent(source)).forEach((step, index) => {
-        lines.push(listItem(step, `${index + 1}.`));
+    } else if (typeof steps === 'string') {
+      // Parse steps from string format
+      const stepLines = steps
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      stepLines.forEach((step, index) => {
+        const cleanStep = step.replace(/^\d+\.\s*/, '').replace(/^-\s*/, '');
+        lines.push(`${index + 1}. ${cleanStep}`);
       });
     }
 
