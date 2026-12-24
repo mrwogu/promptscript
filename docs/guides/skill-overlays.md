@@ -160,6 +160,8 @@ An `@extend` with a path to the list does the same, also with [negation](#refere
 Below a property, such as `@extend base.skills.architecture-review.metadata { ... }` or
 `@extend base.skills.architecture-review.inputs.log { ... }`, the names have no strategy of their own.
 Lists and text blocks append, whatever their name, objects merge, and other values are replaced.
+An object also replaces a text, unless the object is empty. A text which has fields already keeps its
+text and gets the new fields.
 
 ### Shallow Merge Example
 

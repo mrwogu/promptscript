@@ -915,10 +915,11 @@ ${fullText}`;
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
     if (!archMatch) return null;
 
-    const content = archMatch.replace('## Architecture', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
-    return `## ${title}\n\n${trimText(normalizedContent)}`;
+    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+      this.normalizeMarkdownForPrettier(part)
+    );
+    return `## ${title}\n\n${content}`;
   }
 
   private contextSection(ast: Program): string | null {
@@ -1100,11 +1101,10 @@ ${body}`;
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const match = this.knowledgeSection(text, '## Development Commands');
     if (!match) return null;
 
-    const content = trimText(match.replace('## Development Commands', ''));
-    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${content}`;
+    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${trimText(match.replace('## Development Commands', ''))}`;
   }
 
   private postWork(ast: Program): string | null {
@@ -1112,11 +1112,10 @@ ${body}`;
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
 
-    const content = trimText(match.replace('## Post-Work Verification', ''));
-    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${content}`;
+    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${trimText(match.replace('## Post-Work Verification', ''))}`;
   }
 
   private documentation(ast: Program): string | null {

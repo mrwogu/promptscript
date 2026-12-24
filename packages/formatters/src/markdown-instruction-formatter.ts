@@ -3,7 +3,7 @@ import { isTextContent } from '@promptscript/core';
 import { trimText } from './code-fences.js';
 import { BaseFormatter } from './base-formatter.js';
 import type { ConventionRenderer } from './convention-renderer.js';
-import type { FormatOptions, FormatterOutput, FormatterWarning } from './types.js';
+import type { FormatOptions, FormatterOutput, FormatterWarning, SkillExample } from './types.js';
 import { extractHooks, type HookTargetOverride } from './hook-adapters.js';
 import {
   appendTargetHookCapabilityWarnings,
@@ -57,7 +57,7 @@ export interface MarkdownSkillConfig {
   /** License identifier from SKILL.md frontmatter */
   license?: string;
   /** Pre-extracted examples from the skill's nested examples property */
-  examples?: Array<{ name: string; input: string; output: string; description?: string }>;
+  examples?: SkillExample[];
   /**
    * Relative output directory underneath the target's skill folder.
    * Overrides the default `<dotDir>/skills/<name>` layout when provided.
@@ -748,12 +748,12 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
       );
     }
 
-    const content = archMatch.replace('## Architecture', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'architecture', renderer),
-        trimText(normalizedContent)
+        this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
@@ -876,11 +876,13 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
     if (knowledge) {
       const text = this.extractText(knowledge.content);
-      const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+      const match = this.knowledgeSection(text, '## Development Commands');
       if (match) {
-        const devCmds = match.replace('## Development Commands', '');
-        const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        contentParts.push(trimText(normalizedDevCmds));
+        contentParts.push(
+          this.sectionBody(match, '## Development Commands', (part) =>
+            this.normalizeMarkdownForPrettier(part)
+          )
+        );
       }
     }
 
@@ -903,15 +905,14 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
-
-    const content = match.replace('## Post-Work Verification', '');
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'postWork', renderer),
-        trimText(normalizedContent)
+        this.sectionBody(match, '## Post-Work Verification', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }

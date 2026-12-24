@@ -1339,6 +1339,17 @@ Reference documentation and knowledge:
 The canonical form is free text. Keys and dash list entries are a legacy form (PS038).
 Every target renders them as a `Label: value` list under a Knowledge heading.
 
+Targets with their own command sections print `## Development Commands` and `## Post-Work
+Verification` there when the section holds a fenced code block. A section ends at the next `## `
+heading which is outside code blocks, indented code and list items. A section without a code block
+stays with the rest of the text.
+
+In every block, a line that is indented by four columns or more after a blank line is indented code
+and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+indented code. A fence indented by four columns or more without a closing fence opens no block. Its
+closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
+Cursor prints most text as written.
+
 ```promptscript
 @knowledge {
   """
@@ -1819,6 +1830,71 @@ Modify inherited or existing blocks:
   coverage: 90
 }
 ```
+
+### Extending a Text Value
+
+Fields written into a text value stay next to the text:
+
+```promptscript
+@standards {
+  naming: """
+    Use clear names.
+  """
+}
+
+@extend standards.naming { cases: { files: "kebab-case" } }
+@extend standards.naming.cases { folders: "kebab-case" }
+@extend standards.naming.text { """Avoid abbreviations.""" }
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344EU8ManFlQKteVlIIVnUUkFjW2uCAVTg7RlgKutJ4Cji2vMLWYqIOT1ky8QqqinqSRvVeYB0MHrgwzchYXfCQAGsYACMMc4BaRm2YCN58p6nCGZlSjHLKuGWGpoodx2GxUzCgUloLTOlxuQIeIBevmmnA+80WvxWawoHDeILGIAAggA3ZgQGRXc7UGBEiDYCBsX74p4gfIAXQYnCw1Ec+CIpHIMCotBADCJMFo9NY+FSLKAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+In a path, the names after such a value are its fields. `text` is the text itself, unless a field
+has this name. `@extend` appends to the text and `@override` replaces it. Writing fields to `text`
+is an error.
+
+The field `value` is special for a text without fields: `@extend standards.naming { value: "NEW" }`
+makes `NEW` the text. Next to a text with fields, `value` is a field like any other.
+
+This is for `"""` texts. Fields written into a plain string such as `"Use clear names."` replace it.
+An object without fields changes neither of them.
+
+Some fields can only be text, because an output reads them as one text. Fields written into them are
+an error. This is also so for an entry of these blocks which is a text, such as a skill without
+fields:
+
+| Block                        | Fields which can only be text                                                                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@agents`, also `targets`    | `description`, `content`, `prompt`, `model`, `specModel`, `permissionMode`, `memory`, `reasoningEffort`, `specReasoningEffort`, `sandboxMode` |
+| `@skills`                    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                                          |
+| `@shortcuts`, `@commands`    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                                          |
+| `@guards`                    | `description`, `content`, `prompt`, `excludeAgent`                                                                                            |
+| `@workflows`                 | `description`, `content`, `prompt`                                                                                                            |
+| `@examples`, also in a skill | `input`, `output`, `description`                                                                                                              |
+| `@prompts`                   | `description`, `system`, `user`, `owner`, `domain`, `risk`                                                                                    |
+
+These fields can be a text or an object, but not both. Here only fields next to a `"""` text are an
+error:
+
+- `@agents`: `tools`, `disallowedTools`, `skills` and `mcpServers`
+- `@context`: `techStack` and its fields, `monorepo`, `languages`, `frameworks`, `runtime`, `architecture`, `diagrams.tool`, and
+  `tool` and `packageManager` of `monorepo`
+- `@standards`: `format`, `reference` and `maxSubjectLength` of `git`, `format` and `example` of
+  `diagrams`, `framework`, `coverage` and `pattern` of `testing`, `languages`, `frameworks` and
+  `testing` of `code`, `naming.files`, and `verifyBefore`, `verifyAfter` and `codeExamples` of
+  `documentation`
+
+Write such a field with a `!` in `@extend` to replace the text with an object.
+
+In other values of a skill, an object replaces a text, unless the object is empty. A text which has
+fields already keeps its text and gets the new fields.
+
+A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
+take its place.
 
 ### Replacing Regular Block Fields
 

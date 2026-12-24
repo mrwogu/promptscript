@@ -4,7 +4,6 @@ import type { ValidateOptions } from '../types.js';
 import type { CompileResult } from '@promptscript/compiler';
 import { findConfigFile, loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
-import type { Logger } from '@promptscript/core';
 import { Compiler } from '@promptscript/compiler';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { buildValidatorConfig } from '../utils/validator-config.js';
@@ -16,6 +15,7 @@ import {
   isValidLockfile,
   PSError,
   type Lockfile,
+  type Logger,
   type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
