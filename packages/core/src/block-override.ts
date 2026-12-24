@@ -1,3 +1,4 @@
+import { skillListItems } from './skill-extend.js';
 import { withoutInternalSkillKeys } from './skill-internal-keys.js';
 import type { Logger } from './logger.js';
 import type {
@@ -28,6 +29,7 @@ import { ResolveError } from './errors/index.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 import { isFixedNodeField } from './utils/merge.js';
+import { textField } from './utils/text-field.js';
 import { stepIntoValue } from './value-fields.js';
 
 /** @internal Used by the resolver for @override. */
@@ -81,14 +83,25 @@ function getProperties(content: BlockContent): Record<string, Value> | undefined
   return undefined;
 }
 
-function resolveSealedKeys(value: Value | undefined): Set<string> {
+/**
+ * The names which `sealed` of a skill lists. One name does not need a list.
+ *
+ * @internal
+ */
+export function sealedNames(value: Value | undefined): string[] {
+  const name = textField(value);
+  return name === undefined ? (skillListItems(value) ?? []) : [name];
+}
+
+/**
+ * The properties which `sealed` of a skill protects. Only a property with a replace strategy can
+ * be sealed, any other name has no effect.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function sealedProperties(value: Value | undefined): Set<string> {
   if (value === true) return new Set(SKILL_REPLACE_PROPERTIES);
-  if (!Array.isArray(value)) return new Set();
-  return new Set(
-    value.filter(
-      (entry): entry is string => typeof entry === 'string' && SKILL_REPLACE_PROPERTIES.has(entry)
-    )
-  );
+  return new Set(sealedNames(value).filter((name) => SKILL_REPLACE_PROPERTIES.has(name)));
 }
 
 function replacementToBlockContent(
@@ -455,7 +468,7 @@ function assertSealedSkillReplacement(
     for (const [skillName, skillValue] of Object.entries(skills)) {
       const skill = getRecord(skillValue);
       if (!skill) continue;
-      const sealed = resolveSealedKeys(skill['sealed']);
+      const sealed = sealedProperties(skill['sealed']);
       const candidateSkill = getRecord(candidate[skillName]);
       if (!candidateSkill) {
         if (sealed.size === 0) continue;
@@ -482,7 +495,7 @@ function assertSealedSkillReplacement(
   const skillName = path[0]!;
   const existingSkill = getRecord(skills[skillName]);
   if (!existingSkill) return;
-  const sealed = resolveSealedKeys(existingSkill['sealed']);
+  const sealed = sealedProperties(existingSkill['sealed']);
 
   if (path.length === 1) {
     const candidateSkill = getRecord(replacementToValue(replacement, location, targetPath));

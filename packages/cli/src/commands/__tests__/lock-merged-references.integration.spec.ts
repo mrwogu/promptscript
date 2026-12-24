@@ -113,6 +113,24 @@ describe('the files of reference paths after a merge or an @override', () => {
     expect(asked).toEqual(['s/refs/base.md']);
   });
 
+  it.each([
+    ['a merge', skill('references: ["""./refs/own.md"""]')],
+    [
+      'an @override',
+      '@override skills.s.references { ["""./refs/base.md""", """./refs/own.md"""] }\n',
+    ],
+  ])('should read paths in text blocks after %s', async (_name, body) => {
+    const text = skill('content: "c" references: ["""./refs/base.md"""]');
+    const { locked, asked } = await lockedAndAsked(`${NEW}@use ./imp/text\n${body}`, {
+      'imp/text.prs': `${NEW}${text}`,
+      'refs/base.md': 'a file of the project',
+      'imp/refs/own.md': 'a file of the registry',
+    });
+
+    expect(locked).toEqual(['refs/base.md']);
+    expect(asked).toEqual(['refs/base.md']);
+  });
+
   it('should ask for the hash of an imported file below two merges', async () => {
     const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./mid\n${LOCAL}`, {
       'mid.prs': `${NEW}@inherit ./imp/base\n${OWN}`,
