@@ -625,6 +625,17 @@ describe('walker', () => {
         expect(collect(ast)).toEqual(['d', 'ok', 'prompt']);
       });
 
+      it('skips resources next to a type with the name of a node', () => {
+        const skill = { type: 'TextContent', value: 'a field', resources: ['hidden'] };
+        const ast = createTestProgram({
+          overrides: [override('skills.review', valueReplacement(skill))],
+        });
+
+        const texts = collect(ast);
+        expect(texts).toContain('a field');
+        expect(texts).not.toContain('hidden');
+      });
+
       it('keeps text of a value override that is a TextContent node', () => {
         const ast = createTestProgram({
           overrides: [

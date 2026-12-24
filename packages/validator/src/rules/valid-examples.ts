@@ -1,7 +1,13 @@
 import type { ValidationRule, RuleContext } from '../types.js';
-import type { Block, SourceLocation, TextContent, Value, ValueNode } from '@promptscript/core';
+import {
+  isParserNode,
+  isTextContent,
+  type Block,
+  type SourceLocation,
+  type Value,
+  type ValueNode,
+} from '@promptscript/core';
 import { walkBlocks, getBlockName } from '../walker.js';
-import { isAstNode } from './guard-utils.js';
 
 const REQUIRED_FIELDS = ['input', 'output'] as const;
 
@@ -54,7 +60,9 @@ export const validExamples: ValidationRule = {
 
 /** Whether the value is an object written by the user, not an AST node. */
 function isRecord(value: Value | undefined): value is Record<string, Value> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !isAstNode(value);
+  return (
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
+  );
 }
 
 /** Name of the kind of a value, for messages. */
@@ -63,7 +71,7 @@ function kindOf(value: Value): string {
   if (Array.isArray(value)) return 'a list';
   if (typeof value === 'string') return 'text';
   if (typeof value !== 'object') return `a ${typeof value}`;
-  switch (value.type) {
+  switch (isParserNode(value) ? value.type : undefined) {
     case 'TextContent':
       return 'text';
     case 'TypeExpression':
@@ -79,7 +87,7 @@ function kindOf(value: Value): string {
 const NOT_TEXT: ReadonlySet<string> = new Set(['null', 'a list', 'an object']);
 
 function isEmptyText(value: Value): boolean {
-  const text = isAstNode(value) ? (value as TextContent).value : value;
+  const text = isTextContent(value) ? value.value : value;
   return typeof text === 'string' && text.trim() === '';
 }
 

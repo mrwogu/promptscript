@@ -60,6 +60,7 @@ describe('the lists of a skill', () => {
     expect(skillListItems(elements)).toEqual(['a', 'b']);
     expect(skillListItems({ type: 'ArrayContent', elements, loc })).toEqual(['a', 'b']);
     expect(skillListItems({ a: '1' })).toBeUndefined();
+    expect(skillListItems({ type: 'ArrayContent', elements })).toBeUndefined();
   });
 
   it('appends, removes and warns', () => {

@@ -1272,6 +1272,16 @@ describe('BaseFormatter', () => {
       expect(formatter.testDocumentationItem(false, 'default')).toBeNull();
       expect(formatter.testDocumentationItem(undefined, 'default')).toBeNull();
     });
+
+    it('should use the default for a map, also with a field called type', () => {
+      const loc = { file: 'x.prs', line: 1, column: 1 };
+      const text = { type: 'TextContent', value: ' authored ', loc };
+
+      expect(formatter.testDocumentationItem({ when: 'always' }, 'default')).toBe('default');
+      expect(formatter.testDocumentationItem({ type: 'always' }, 'default')).toBe('default');
+      expect(formatter.testDocumentationItem({ type: 'TextContent' }, 'default')).toBe('default');
+      expect(formatter.testDocumentationItem(text, 'default')).toBe('authored');
+    });
   });
 
   describe('yamlQuoted', () => {

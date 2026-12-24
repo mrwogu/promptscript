@@ -5,14 +5,12 @@ import {
   textField,
   toolListItem,
   type Value,
+  isParserNode,
 } from '@promptscript/core';
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === undefined
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
   );
 }
 

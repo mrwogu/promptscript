@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import {
   collectProvenance,
+  isNodeOfType,
+  isTextContent,
   type Program,
   type ProvenanceEntry,
   type ProvenanceTrace,
@@ -58,13 +60,12 @@ function readValueAtPath(ast: Program, path: string): unknown {
 
   let value: unknown = block.content;
   for (const token of tokens) {
-    if (token === 'text' && isRecord(value)) {
-      const contentType = value['type'];
-      if (contentType === 'TextContent') {
-        value = value['value'];
-      } else if (contentType === 'MixedContent') {
-        value = value['text'];
-      }
+    if (token === 'text' && isTextContent(value)) {
+      value = value.value;
+      continue;
+    }
+    if (token === 'text' && isNodeOfType(value, 'MixedContent')) {
+      value = value.text;
       continue;
     }
     if (typeof token === 'number') {
@@ -72,22 +73,18 @@ function readValueAtPath(ast: Program, path: string): unknown {
         value = value[token];
       } else if (typeof value === 'string') {
         value = value[token];
-      } else if (isRecord(value) && value['type'] === 'TextContent') {
-        value = value['value'];
+      } else if (isTextContent(value)) {
+        value = value.value;
       } else {
         return undefined;
       }
       continue;
     }
     if (isRecord(value)) {
-      if (value['type'] === 'TextContent' && token === 'value') {
-        value = value['value'];
-      } else if (Object.hasOwn(value, token)) {
+      if (Object.hasOwn(value, token)) {
         value = value[token];
-      } else if (value['type'] === 'ObjectContent' && isRecord(value['properties'])) {
-        value = value['properties'][token];
-      } else if (value['type'] === 'MixedContent' && isRecord(value['properties'])) {
-        value = value['properties'][token];
+      } else if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
+        value = value.properties[token];
       } else {
         return undefined;
       }

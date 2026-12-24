@@ -1,7 +1,7 @@
 import { bulletList } from '../list-item.js';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
-import { splitToolList } from '@promptscript/core';
+import { splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -833,7 +833,7 @@ export class ClaudeFormatter extends BaseFormatter {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
 
     // TextContent from auto-discovered command files or triple-quoted strings
-    if ('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent') {
+    if (isTextContent(value)) {
       const content = this.valueToString(value);
       return content.includes('\n')
         ? { name: commandName, description: commandName, content }

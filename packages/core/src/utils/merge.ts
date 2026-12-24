@@ -1,6 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { SourceLocation, TextContent } from '../types/index.js';
+import { isNodeOfType } from './content-nodes.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -297,15 +298,10 @@ function joinedText(
 }
 
 /**
- * Type guard for TextContent.
+ * Type guard for TextContent. A map of the author with `type: "TextContent"` is none.
  */
 export function isTextContent(val: unknown): val is TextContent {
-  return (
-    typeof val === 'object' &&
-    val !== null &&
-    'type' in val &&
-    (val as { type: string }).type === 'TextContent'
-  );
+  return isNodeOfType(val, 'TextContent');
 }
 
 /**

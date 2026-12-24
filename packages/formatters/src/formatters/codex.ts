@@ -1,4 +1,5 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -125,11 +126,7 @@ function mcpServerTomlConfig(server: McpServerDefinition): Record<string, unknow
  */
 function agentInstructionsLines(content: Value | undefined): string[] {
   // A text block keeps its own white space.
-  const isBlock =
-    content !== null &&
-    typeof content === 'object' &&
-    (content as { type?: string }).type === 'TextContent';
-  const text = isBlock ? ((content as { value?: string }).value ?? '') : textField(content);
+  const text = isTextContent(content) ? content.value : textField(content);
   return text === undefined ? [] : [`developer_instructions = ${serializeTomlValue(text)}`];
 }
 
