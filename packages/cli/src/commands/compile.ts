@@ -611,7 +611,7 @@ async function writeOutputs(
   const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
   const grown = plannedOutputs
     .map((output) => resolve(outputRoot, output.path))
-    .filter((path) => existsSync(path) && appended.has(realpathSync(path)));
+    .filter((path) => appended.size > 0 && existsSync(path) && appended.has(realpathSync(path)));
   if (grown.length > 0) {
     throw new PSError(
       `Refusing to write an appended text into the SKILL.md it was read from:\n${grown.map((path) => `  - ${path}`).join('\n')}\n\nMove the SKILL.md to .promptscript/skills.`,

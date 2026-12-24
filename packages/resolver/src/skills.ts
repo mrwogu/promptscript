@@ -1999,7 +1999,7 @@ export interface NativeSkillOptions {
    * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
    * that an `@extend` appended a text which goes after the body of the file.
    */
-  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText: boolean) => void;
+  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
 }

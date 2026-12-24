@@ -16,6 +16,8 @@ import {
   CircularDependencyError,
   deepMerge,
   mergeSkillField,
+  mergeWithEntries,
+  plainFields,
   mergeExtendFields,
   stepIntoValue,
   assertEntryTexts,
@@ -1610,7 +1612,13 @@ export class BrowserResolver {
 
   /** Merge an object into a value below a skill. Its keys are names of the author. */
   private mergeIntoSkillValue(existing: Value | undefined, ext: ObjectContent): Value {
-    const merged = mergeSkillField(existing, ext.properties, ext.loc) ?? this.extractValue(ext);
+    const mergeFieldsOf = (fields: Record<string, Value>): Value | undefined =>
+      mergeSkillField(existing, fields, ext.loc);
+    // A value with a text keeps its dash entries apart from its fields
+    const merged =
+      (isNodeOfType(existing, 'MixedContent')
+        ? mergeFieldsOf(ext.properties)
+        : mergeWithEntries(existing, ext, mergeFieldsOf)) ?? this.extractValue(ext);
     if (!isNodeOfType(existing, 'MixedContent')) return merged;
     const auxiliary = this.mergeAuxiliaryContent(existing, ext);
     return { ...(merged as Record<string, Value>), ...auxiliary } as unknown as Value;
@@ -1645,16 +1653,6 @@ export class BrowserResolver {
   }
 
   /**
-   * The fields of an object as a plain value. Dash entries are apart from `items`
-   * when a field has that name. A plain value has no place for them, so both are
-   * its list, the entries first.
-   */
-  private plainProperties({ listItems, properties }: ObjectContent): Record<string, Value> {
-    if (!listItems) return properties;
-    return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
-  }
-
-  /**
    * Extract a Value from BlockContent.
    */
   private extractValue(content: BlockContent): Value {
@@ -1662,7 +1660,7 @@ export class BrowserResolver {
       case 'TextContent':
         return content.value;
       case 'ObjectContent':
-        return deepClone(this.plainProperties(content));
+        return deepClone(plainFields(content));
       case 'ArrayContent':
         return deepClone(content.elements);
       case 'MixedContent':
@@ -1727,13 +1725,9 @@ export class BrowserResolver {
       extContent.type === 'ObjectContent'
     ) {
       const target = existing as Record<string, Value>;
-      const { listItems, properties, loc } = extContent;
-      if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
-        // Two maps are merged as always, the entries go in front of the result
-        const merged = mergeExtendFields(target, properties, replacementKeys, loc);
-        return this.plainProperties({ ...extContent, properties: merged });
-      }
-      return mergeExtendFields(target, this.plainProperties(extContent), replacementKeys, loc);
+      return mergeWithEntries(target, extContent, (fields) =>
+        mergeExtendFields(target, fields, replacementKeys, extContent.loc)
+      );
     }
 
     if (
