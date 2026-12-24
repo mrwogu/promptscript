@@ -544,5 +544,5 @@ a new skill rather than extending an existing one.
 | PS029 | valid-sealed-property  | Sealed property names must be replace-strategy properties               |
 
 > **Note:** The overlay consistency warnings above are emitted by the resolver, not the
-> validator. They appear during `prs compile` (always shown, not gated by `--strict`),
-> while validator warnings (`PS0XX`) appear during `prs validate`.
+> validator. `prs compile` and `prs validate` show them, and `prs validate --strict` does
+> not fail because of them.

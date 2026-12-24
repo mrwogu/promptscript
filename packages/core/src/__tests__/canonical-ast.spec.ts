@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { BlockBody, BlockEntry, Program } from '../types/ast.js';
+import type { Block, BlockBody, BlockEntry, Program } from '../types/ast.js';
 import type { SourceLocation, Value } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
+import { IMPORT_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import {
   composeBlockBodies,
   createBlockBody,
@@ -1636,6 +1637,30 @@ describe('canonical AST compatibility', () => {
         : [];
 
     for (const list of names(merged)) expect(list).toEqual([...new Set(list)]);
+  });
+
+  it.each([
+    ['a string', 'new'],
+    ['a list', ['new']],
+    ['a number', 5],
+  ])('keeps a value with fields and no text when %s is not taken', (_kind, written) => {
+    const kept = { type: 'MixedContent', properties: { a: '1' }, loc: LOC };
+    const block = (n: unknown): Block => {
+      const content = {
+        type: 'ObjectContent' as const,
+        properties: { c: { n: n as Value } },
+        loc: LOC,
+      };
+      const canonicalBody = blockContentToBody(content);
+      return { type: 'Block', name: 'standards', content, canonicalBody, loc: LOC };
+    };
+
+    const [merged] = mergeBlockCollections([block(kept)], [block(written)], {
+      content: IMPORT_MERGE_POLICY,
+      outputOrder: 'base',
+    });
+
+    expect(merged!.content).toMatchObject({ properties: { c: { n: kept } } });
   });
 
   it('places a text written into a text with fields', () => {
