@@ -71,8 +71,8 @@ import {
   isNodeOfType,
   isParserNode,
   splitImportVersion,
-  resolveGuardRequires,
   assertVersionPlace,
+  resolveGuardRequires,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
