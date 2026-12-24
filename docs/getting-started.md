@@ -16,6 +16,7 @@ files each AI coding tool reads, such as `CLAUDE.md` or `.github/copilot-instruc
 | You already have `CLAUDE.md`, `AGENTS.md`, Copilot or Cursor rules | [Quick Start: Migrating Existing Projects](#quick-start-migrating-existing-projects) |
 | You want to try it without installing      | [Playground](/playground/)                                                     |
 | You use PromptScript 1.15                  | [Upgrade 1.15 to 1.16](guides/upgrade-1-15-to-1-16.md)                         |
+| You use PromptScript 1.29                  | [Upgrade 1.29 to 2.0](guides/upgrade-1-29-to-2-0.md)                         |
 | You look up syntax                         | [Language Reference](reference/language.md)                                    |
 
 New words like target, block, or registry are explained in the [Glossary](glossary.md).

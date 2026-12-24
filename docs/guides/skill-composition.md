@@ -196,6 +196,9 @@ different comments. A source outside the project root is shown by file name only
 never enter the skill text. Full source paths remain in the internal `composedFrom` metadata for
 diagnostics and provenance.
 
+A finding of `prs validate` in the text of a phase names the file and the line where the text is
+written.
+
 ### Property Merging
 
 | Property       | Strategy    | Details                                           |
@@ -221,6 +224,9 @@ diagnostics and provenance.
 | `@guards`       | Ignored — guards operate at project level      |
 | `@shortcuts`    | Ignored — shortcuts are UI-level               |
 | `@agents`       | Ignored — agents are separate from composition |
+
+A block with a text and fields is appended as its text, followed by a list with its fields. Dash
+entries next to them are listed as `items`.
 
 ## Sub-Skill Selection
 

@@ -184,4 +184,10 @@ ${source}`,
       phase('@standards { p: """P""" }\n@extend standards.p { a: """A""" }')
     );
   });
+
+  it('should keep its text, its fields and its dash entries', async () => {
+    const source = '@standards { """P""" a: "A" }\n@knowledge { b: "B" items: ["I"]\n  - "D"\n}';
+
+    await expectPrinted(PARENT, ['P\n\n- a: A', '- b: B\n- items: ["D","I"]'], phase(source));
+  });
 });
