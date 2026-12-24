@@ -1,4 +1,5 @@
 import type { Program, Value, Block } from '@promptscript/core';
+import { textField, textList } from './text-field.js';
 
 /**
  * A parsed plugin definition from the @plugins block.
@@ -49,36 +50,36 @@ export function extractPlugins(pluginsBlock: {
 
     const plugin: PluginDefinition = { name };
 
-    const version = obj['version'];
-    if (typeof version === 'string') plugin.version = version;
+    const version = textField(obj['version']);
+    if (version !== undefined) plugin.version = version;
 
-    const source = obj['source'];
-    if (typeof source === 'string') plugin.source = source;
+    const source = textField(obj['source']);
+    if (source !== undefined) plugin.source = source;
 
-    const url = obj['url'];
-    if (typeof url === 'string') plugin.url = url;
+    const url = textField(obj['url']);
+    if (url !== undefined) plugin.url = url;
 
-    const description = obj['description'];
-    if (typeof description === 'string') plugin.description = description;
+    const description = textField(obj['description']);
+    if (description !== undefined) plugin.description = description;
 
     const skills = obj['skills'];
     if (Array.isArray(skills)) {
-      plugin.skills = skills.filter((s): s is string => typeof s === 'string');
+      plugin.skills = textList(skills);
     }
 
     const hooks = obj['hooks'];
     if (Array.isArray(hooks)) {
-      plugin.hooks = hooks.filter((h): h is string => typeof h === 'string');
+      plugin.hooks = textList(hooks);
     }
 
     const mcpServers = obj['mcpServers'];
     if (Array.isArray(mcpServers)) {
-      plugin.mcpServers = mcpServers.filter((m): m is string => typeof m === 'string');
+      plugin.mcpServers = textList(mcpServers);
     }
 
     const references = obj['references'];
     if (Array.isArray(references)) {
-      plugin.references = references.filter((r): r is string => typeof r === 'string');
+      plugin.references = textList(references);
     }
 
     plugins.push(plugin);

@@ -52,3 +52,14 @@ export function skillObjects(
       : []
   );
 }
+
+/** The string of a text block. Any other value stays as it is. */
+export function textOf(value: Value | undefined): Value | undefined {
+  return isNodeOfType(value, 'TextContent') ? value.value.trim() : value;
+}
+
+/** The strings and text blocks of a list. Any other value gives an empty list. */
+export function textsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(textOf).filter((text) => typeof text === 'string');
+}
