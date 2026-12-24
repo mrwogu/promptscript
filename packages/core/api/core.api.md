@@ -56,6 +56,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
 export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
 
 // @internal
@@ -1512,6 +1515,11 @@ export type GovernanceRoleName = string & {
 
 // @public
 export type GovernanceRoleOwners = GovernanceOwner[];
+
+// @internal
+export interface GuardRequiresOptions {
+    maxDepth: number;
+}
 
 // @public
 export function hashPromptBundle(bundle: object): string;
@@ -2994,6 +3002,9 @@ export function isValidVersion(version: string): boolean;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function joinSkillText(first: TextContent, second: TextContent): TextContent;
+
+// @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
 
 // @public
@@ -4341,6 +4352,9 @@ export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex
 export class ResolveError extends PSError {
     constructor(message: string, location?: SourceLocation, code?: ErrorCode, cause?: Error);
 }
+
+// @internal
+export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program;
 
 // @public
 export function resolveModelSet(entries: readonly string[], catalog: ModelCatalog): ModelSet;

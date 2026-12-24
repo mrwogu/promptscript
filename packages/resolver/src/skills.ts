@@ -27,7 +27,6 @@ import {
   valueNodeToValue,
   isTextContent,
   isNodeOfType,
-  appendText,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -47,7 +46,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { appendedContent, hasExtendedContent, markExtendedContent } from './extended-content.js';
+import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2839,7 +2838,7 @@ export async function resolveNativeSkills(
 
         // Use native content (with interpolation if params defined). The content of an
         // @extend is an overlay on it, so it stays, and what one appended goes after it.
-        if (parsed.content && !hasExtendedContent(skillObj)) {
+        if (parsed.content && !hasReplacedContent(skillObj)) {
           const interpolated = parsed.params
             ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
             : parsed.content;
@@ -2850,10 +2849,7 @@ export async function resolveNativeSkills(
             value: interpolated,
             loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
           } as TextContent;
-          const appended = appendedContent(skillObj);
-          updatedSkill['content'] = appended ? appendText(body, appended) : body;
-          // The appended text is in place now, so a later layer keeps the whole
-          if (appended) Object.assign(updatedSkill, markExtendedContent(updatedSkill));
+          updatedSkill['content'] = withAppendedContent(body, skillObj);
         }
 
         // Use native description only as fallback when not set in .prs

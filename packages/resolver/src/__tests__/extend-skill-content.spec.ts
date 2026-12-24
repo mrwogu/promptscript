@@ -307,13 +307,14 @@ describe('the content of an @extend beside SKILL.md', () => {
   it.each(['@extend skills.demo { content: "New" }', '@extend skills.demo.content { """New""" }'])(
     'leaves no resolver keys behind: %s',
     async (extend) => {
+      await addSkill('.promptscript/skills/demo');
       for (const source of [`${DECLARED}\n${extend}`, `@inherit ./layer`]) {
         await add('.promptscript/layer.prs', meta('l', '1.0.0') + `${DECLARED}\n${extend}\n`);
 
         const { result } = await resolveEntry(source);
 
         expect(JSON.stringify([result.canonicalAst, result.ast, result.provenance])).not.toMatch(
-          /__(extended|appended)Content/
+          /__(replaced|appended)Content/
         );
       }
     }

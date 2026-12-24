@@ -43,7 +43,7 @@ import {
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
-import { markExtendedSkills } from './extended-content.js';
+import { recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
 // ── Skill-aware merge strategy sets ──────────────────────────────────
@@ -195,7 +195,7 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
   const applied = skillContext
     ? {
         ...merged,
-        content: markExtendedSkills(target, merged.content, deepPath, extension),
+        content: recordContentChanges(target, merged.content, deepPath, extension),
       }
     : merged;
 
