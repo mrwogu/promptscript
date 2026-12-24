@@ -3123,6 +3123,9 @@ export interface MergeOptions {
 }
 
 // @internal
+export function mergeRetainedItems(target: Record<string, Value>, fields: Record<string, Value>, listItems: unknown, replacementKeys: ReadonlySet<string>, merge: (base: Record<string, Value>, ext: Record<string, Value>) => Record<string, Value>): Record<string, Value> | undefined;
+
+// @internal
 export function mergeSkillField(base: Value | undefined, ext: Value, loc: SourceLocation): Value | undefined;
 
 // @internal
@@ -4326,6 +4329,9 @@ export function resolveTargetVersion(capability: TargetCapability, version: stri
 
 // @internal
 export function resolveUseImport(target: Program, declaration: UseDeclaration, imported: Program): Program;
+
+// @internal
+export function retainItemsList<T extends Record<string, Value>>(value: T): T;
 
 // @public
 export const RISK_LEVELS: readonly RiskLevel[];

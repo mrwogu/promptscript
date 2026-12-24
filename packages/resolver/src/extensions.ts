@@ -40,6 +40,8 @@ import {
   listContentAtPath,
   isNodeOfType,
   isParserNode,
+  mergeRetainedItems,
+  retainItemsList,
 } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
@@ -576,7 +578,6 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
   return result;
 }
 
-const retainedLists = new WeakSet<Value[]>(); // maps kept last across list extensions
 /**
  * The fields of an object as a plain value. Dash entries are apart from `items`
  * when a field has that name. A plain value has no place for them, so both are
@@ -666,30 +667,13 @@ function mergeValue(
     if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
       // Two maps are merged as always, the entries go in front of the result
       const merged = mergeRegularProperties(target, properties, replacementKeys, loc);
-      return plainProperties({ ...extContent, properties: merged });
+      return retainItemsList(plainProperties({ ...extContent, properties: merged }));
     }
     const extProperties = plainProperties(extContent);
-    const targetItems = target['items'];
-    const retained =
-      objectFields(targetItems) ??
-      (Array.isArray(targetItems) && retainedLists.has(targetItems)
-        ? objectFields(targetItems.at(-1))
-        : undefined);
-    if (
-      listItems &&
-      retained &&
-      Array.isArray(extProperties['items']) &&
-      !replacementKeys.has('items')
-    ) {
-      // A list over a map keeps the map after the entries
-      const { items: list, ...fields } = extProperties;
-      const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
-      const merged = mergeRegularProperties(target, fields, replacementKeys, loc);
-      const items = uniqueConcat([...prev, ...(list as Value[])], [cloneValue(retained)]);
-      retainedLists.add(items);
-      return { ...merged, items };
-    }
-    return mergeRegularProperties(target, extProperties, replacementKeys, loc);
+    const merged = mergeRetainedItems(target, extProperties, listItems, replacementKeys, (t, f) =>
+      mergeRegularProperties(t, f, replacementKeys, loc)
+    );
+    return merged ?? mergeRegularProperties(target, extProperties, replacementKeys, loc);
   }
 
   if (

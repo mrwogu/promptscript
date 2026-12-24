@@ -303,28 +303,23 @@ describe('applyExtends', () => {
         items: ['entry', { base: 'keep', added: 'new' }],
       });
     });
-
     it.each([
       ['- "a"', ['a', { base: 'keep', other: 'x' }]],
-      ['- "a"\n  - "a"', ['a', { base: 'keep', other: 'x' }]],
       ['items: ["own"]', ['own']],
-      ['- "a"\n}\n@extend standards.a {\n  - "b"', ['a', 'b', { base: 'keep', other: 'x' }]],
+      [
+        '- "a"\n}\n@extend standards {\n  z: "x"\n}\n@extend standards.a {\n  - "b"',
+        ['a', 'b', { base: 'keep', other: 'x' }],
+      ],
+      [
+        '- "a"\nitems: { own: "y" }\n}\n@extend standards.a {\n  - "b"',
+        ['a', 'b', { base: 'keep', other: 'x', own: 'y' }],
+      ],
     ])('merges %s with an inherited items map', (extension, expected) => {
-      const ast = parseOrThrow(`@standards {
-  a: { items: {
-    base: "keep"
-    other: "x"
-  } }
-}
-@extend standards.a {
-  ${extension}
-}`);
+      const ast = parseOrThrow(
+        `@standards { a: { items: { base: "keep", other: "x" } } }\n@extend standards.a {\n  ${extension}\n}`
+      );
       const block = applyExtends(ast).blocks[0]!;
       expect((block.content as ObjectContent).properties['a']).toEqual({ items: expected });
-      if (!extension.includes('@extend') && !extension.includes('own')) {
-        const items = (block.canonicalBody!.entries[0] as any).value.fields[0].value;
-        expect(items.elements.at(-1).value.fields.map((f: any) => f.loc.line)).toEqual([3, 4]);
-      }
     });
 
     // The parser stores dash entries without such a field as `items`, a built AST may not

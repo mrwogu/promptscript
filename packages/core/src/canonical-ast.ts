@@ -582,14 +582,6 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
       loc: deepClone(value.loc),
     });
   }
-  if (node.type === 'ObjectValueNode' && Array.isArray(value)) {
-    const base = JSON.stringify(valueNodeToValue(node));
-    const elements = value.map<ArrayElementNode>((item) => {
-      const itemNode = JSON.stringify(item) === base ? node : createValueNode(item, node.loc);
-      return { type: 'ArrayElementNode', value: itemNode, loc: itemNode.loc };
-    });
-    return deepFreeze<ArrayValueNode>({ type: 'ArrayValueNode', elements, loc: node.loc });
-  }
   return createValueNode(value, node.loc);
 }
 

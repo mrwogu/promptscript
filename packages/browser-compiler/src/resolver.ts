@@ -64,6 +64,8 @@ import {
   type TemplateContext,
   isNodeOfType,
   isParserNode,
+  mergeRetainedItems,
+  retainItemsList,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -324,7 +326,6 @@ function isSkillRecordCandidate(v: unknown): v is Record<string, Value> {
   return isValueRecord(v) && (!isParserNode(v) || isNodeOfType(v, 'ObjectContent'));
 }
 
-const retainedLists = new WeakSet<Value[]>(); // maps kept last across list extensions
 /**
  * The fields of an object, undefined for a list, a text or any other parsed node.
  * Mirrors `objectFields` in `@promptscript/resolver/extensions`.
@@ -1720,30 +1721,13 @@ export class BrowserResolver {
       if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
         // Two maps are merged as always, the entries go in front of the result
         const merged = this.mergeRegularProperties(target, properties, replacementKeys, loc);
-        return this.plainProperties({ ...extContent, properties: merged });
+        return retainItemsList(this.plainProperties({ ...extContent, properties: merged }));
       }
       const extProperties = this.plainProperties(extContent);
-      const targetItems = target['items'];
-      const retained =
-        objectFields(targetItems) ??
-        (Array.isArray(targetItems) && retainedLists.has(targetItems)
-          ? objectFields(targetItems.at(-1))
-          : undefined);
-      if (
-        listItems &&
-        retained &&
-        Array.isArray(extProperties['items']) &&
-        !replacementKeys.has('items')
-      ) {
-        // A list over a map keeps the map after the entries
-        const { items: list, ...fields } = extProperties;
-        const prev = Array.isArray(targetItems) ? targetItems.slice(0, -1) : [];
-        const merged = this.mergeRegularProperties(target, fields, replacementKeys, loc);
-        const items = uniqueConcat([...prev, ...(list as Value[])], [deepClone(retained) as Value]);
-        retainedLists.add(items);
-        return { ...merged, items };
-      }
-      return this.mergeRegularProperties(target, extProperties, replacementKeys, loc);
+      const merged = mergeRetainedItems(target, extProperties, listItems, replacementKeys, (t, f) =>
+        this.mergeRegularProperties(t, f, replacementKeys, loc)
+      );
+      return merged ?? this.mergeRegularProperties(target, extProperties, replacementKeys, loc);
     }
 
     if (
