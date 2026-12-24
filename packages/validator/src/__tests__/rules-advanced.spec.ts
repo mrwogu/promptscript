@@ -652,6 +652,44 @@ describe('valid-path rule (PS006)', () => {
       expect(isValidPath('my-registry.example.com/org/pkg')).toBe(true);
     });
 
+    it.each([
+      '@company/@org/base',
+      '@company/@org/base@1.2.0',
+      '@company/base@^1.0.0',
+      '@company/base@feature/x',
+      '@company/base@dep/@org/x',
+      'github.com/owner/repo/@org/base@main',
+      '@a/b/',
+      '@sk/skills/a/',
+      'git@github.com:acme/skills/@fragments/security@1.2.0',
+      'github.com/acme/r/',
+      'github.com/acme/r/skills/a/',
+      'github.com/acme/r/./skills/a',
+      'github.com/acme/r/./',
+    ])('should accept %s', (path) => {
+      expect(isValidPath(path)).toBe(true);
+    });
+
+    it.each([
+      '@a/../b',
+      '@a//b',
+      '@a/b//',
+      '@company/@1.2.0',
+      'github.com/owner/repo/@^1',
+      '@a/b@',
+      '@a/b@..',
+      '@a/b@x//y',
+      'github.com/a/../b',
+      'git@github.com:a/../b',
+      'github.com/acme/r//',
+      'github.com/acme//r',
+      'github.com/acme/r/../x',
+      'github.com/',
+      '@namespace/./base',
+    ])('should reject %s', (path) => {
+      expect(isValidPath(path)).toBe(false);
+    });
+
     it('should reject invalid paths', () => {
       expect(isValidPath('no-prefix')).toBe(false);
       expect(isValidPath('@')).toBe(false);

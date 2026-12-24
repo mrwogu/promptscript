@@ -914,7 +914,7 @@ describe('applyExtends', () => {
       const result = applyExtends(ast);
       const content = result.blocks[0]?.content as ObjectContent;
 
-      expect(content.properties['value']).toBe('new');
+      expect(content.properties['value']).toEqual(createTextContent('new'));
     });
   });
 
@@ -1138,7 +1138,7 @@ describe('applyExtends', () => {
       const a = content.properties['a'] as Record<string, Value>;
 
       // b was an array; navigating into it should build the new path
-      expect(a['b']).toEqual({ c: 'new' });
+      expect(a['b']).toEqual({ c: createTextContent('new') });
     });
   });
 

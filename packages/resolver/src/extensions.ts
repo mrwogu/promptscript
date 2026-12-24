@@ -43,6 +43,7 @@ import {
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -296,7 +297,7 @@ function mergeExtensionAtPath(
   if (property) warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, logger);
 
   // Deep path merge - navigate into ObjectContent or MixedContent
-  const merged = mergeAtPath(
+  const written = mergeAtPath(
     block.content,
     isSkillList ? path.slice(0, 1) : path,
     extContent,
@@ -304,6 +305,7 @@ function mergeExtensionAtPath(
     skillContext,
     logger
   );
+  const merged = keepStringAtPath(block.name, path, block.content, written);
   const content =
     property && !isSkillList
       ? traceSkillProperty(block.content, merged, path[0]!, property, ext)
@@ -574,7 +576,7 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 function extractValue(content: BlockContent): Value {
   switch (content.type) {
     case 'TextContent':
-      return content.value;
+      return deepClone(content) as unknown as Value;
     case 'ObjectContent':
       return deepClone(plainFields(content));
     case 'ArrayContent':
