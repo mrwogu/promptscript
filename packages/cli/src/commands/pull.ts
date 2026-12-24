@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
+import { assertVersionPlace, splitImportVersion } from '@promptscript/core';
 import type { PullOptions } from '../types.js';
 import { loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -169,18 +170,8 @@ async function createRegistry(
   return createFileSystemRegistry(resolve(registryPath));
 }
 
-/**
- * Where the `@version` of an inherit path starts, or -1. An `@` which starts a
- * path segment is a scope, as in `@company/@org/base`.
- */
-function versionSeparator(inheritPath: string): number {
-  const index = inheritPath.lastIndexOf('@');
-  return index > 0 && inheritPath[index - 1] !== '/' ? index : -1;
-}
-
 function parseInheritVersion(inheritPath: string): string | undefined {
-  const index = versionSeparator(inheritPath);
-  return index === -1 ? undefined : inheritPath.slice(index + 1) || undefined;
+  return splitImportVersion(inheritPath).version || undefined;
 }
 
 /**
@@ -191,8 +182,8 @@ function parseInheritVersion(inheritPath: string): string | undefined {
  */
 function parseInheritPath(inheritPath: string): string {
   // Remove version suffix if present (e.g., @company/base@v1.0.0 -> @company/base)
-  const index = versionSeparator(inheritPath);
-  const pathWithoutVersion = index === -1 ? inheritPath : inheritPath.slice(0, index);
+  assertVersionPlace(inheritPath);
+  const pathWithoutVersion = splitImportVersion(inheritPath).path;
 
   // Remove leading @
   let path = pathWithoutVersion.startsWith('@') ? pathWithoutVersion.slice(1) : pathWithoutVersion;

@@ -124,6 +124,9 @@ export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<
 // @internal
 export function assertValidTargetCapabilities(capabilities: Readonly<Partial<Record<KnownTarget, TargetCapability>>>): void;
 
+// @internal
+export function assertVersionPlace(reference: string): void;
+
 // @public
 export interface BaseNode {
     loc: SourceLocation;
@@ -4520,6 +4523,9 @@ export interface SourceRange {
 }
 
 // @internal
+export function splitImportVersion(reference: string): VersionedImport;
+
+// @internal
 export function splitToolList(value: string): string[];
 
 // @internal
@@ -5107,6 +5113,14 @@ export interface ValueReplacement extends BaseNode {
     readonly type: 'ValueReplacement';
     // (undocumented)
     value: ValueNode;
+}
+
+// @internal
+export interface VersionedImport {
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    version?: string;
 }
 
 // @public (undocumented)

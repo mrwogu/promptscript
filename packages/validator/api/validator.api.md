@@ -207,7 +207,7 @@ export function isRuleExcludedForLocation(rule: {
 }, loc: SourceLocation | undefined, config: ValidatorConfig): boolean;
 
 // @internal
-export function isValidPath(path: string): boolean;
+export function isValidPath(reference: string): boolean;
 
 // @internal
 export function isValidSemver(version: string): boolean;
