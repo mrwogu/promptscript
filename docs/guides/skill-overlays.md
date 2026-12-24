@@ -57,7 +57,10 @@ frontmatter beside `SKILL.md` stay.
 
 Keep these limits in mind:
 
-- An `@override` of `content` needs a declared `content`, or an earlier `@extend` which wrote one.
+- `@override skills.<name>.content` needs a `content` which is there already: a declared one, one
+  an earlier `@extend` wrote, or the body of the `SKILL.md` which an inherited file read.
+  `@override skills.<name> { ... }` and an `@override` of the whole block can write `content` for a
+  skill which had none.
 - When a file declares the skill again with its own `content`, what the layers below it appended
   or replaced is gone.
 - `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
@@ -66,7 +69,7 @@ Keep these limits in mind:
   reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
 - `prs compile` stops with an error, also with `--force`, when it would write an appended text into
   the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
-  move that `SKILL.md` to `.promptscript/skills`.
+  move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`.
 
 ## Resolution Order
 

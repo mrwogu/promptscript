@@ -50,10 +50,8 @@ describe('a skill with an appended text', () => {
       const codes = [await compile(options), await compile(options), await compile(options)];
 
       expect(await read(UNIVERSAL)).toBe(SOURCE);
-      if ('force' in options) {
-        expect(codes).toEqual([1, 1, 1]);
-        expect(error.mock.calls.join('\n')).toContain('No file was written. Move the SKILL.md');
-      }
+      expect(codes).toEqual([1, 1, 1]);
+      expect(error.mock.calls.join('\n')).toContain('No file was written. Move the whole skill');
     }
   );
 
