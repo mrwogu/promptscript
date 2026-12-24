@@ -152,7 +152,15 @@ describe('resolveGuardRequires', () => {
       ],
     });
 
-    expect(() => resolveGuardRequires(ast, { maxDepth: 3 })).toThrow(CircularGuardRequiresError);
+    let thrown: unknown;
+    try {
+      resolveGuardRequires(ast, { maxDepth: 3 });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(CircularGuardRequiresError);
+    expect(thrown).toHaveProperty('location', ast.blocks[0]!.loc);
   });
 
   it('should respect maxDepth limit (depth=2 means a->b->c but NOT c->d)', () => {

@@ -96,7 +96,15 @@ describe('resolveGuardRequires — circular dependency', () => {
         b: makeGuard('Guard B', ['a']) as unknown as Value,
       }),
     ]);
-    expect(() => resolveGuardRequires(ast, { maxDepth: 3 })).toThrow(CircularGuardRequiresError);
+    let thrown: unknown;
+    try {
+      resolveGuardRequires(ast, { maxDepth: 3 });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(CircularGuardRequiresError);
+    expect(thrown).toHaveProperty('location', ast.blocks[0]!.loc);
   });
 
   it('throws CircularGuardRequiresError for self-referencing guard', () => {

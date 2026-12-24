@@ -6,7 +6,7 @@
  * matching CLI output.
  */
 
-import type { Program, Block, Value } from '@promptscript/core';
+import type { Program, Block, Value, SourceLocation } from '@promptscript/core';
 import { CircularGuardRequiresError, isTextContent, isParserNode } from '@promptscript/core';
 
 /**
@@ -15,6 +15,12 @@ import { CircularGuardRequiresError, isTextContent, isParserNode } from '@prompt
 export interface GuardRequiresOptions {
   /** Maximum depth for transitive dependency resolution */
   maxDepth: number;
+}
+
+/** Settings of one resolution run, and where a circle is reported. */
+interface CollectContext {
+  maxDepth: number;
+  location: SourceLocation;
 }
 
 /**
@@ -61,7 +67,7 @@ function collectDeps(
   visited: Set<string>,
   ancestors: Set<string>,
   depth: number,
-  maxDepth: number,
+  context: CollectContext,
   result: ResolvedGuardDep[]
 ): void {
   if (result.length >= MAX_GUARD_COUNT) {
@@ -85,7 +91,7 @@ function collectDeps(
 
     // Cycle detection via ancestor set (O(1))
     if (ancestors.has(depName)) {
-      throw new CircularGuardRequiresError([...ancestors, depName]);
+      throw new CircularGuardRequiresError([...ancestors, depName], context.location);
     }
 
     // Skip already visited (deduplication)
@@ -101,9 +107,9 @@ function collectDeps(
     visited.add(depName);
 
     // Recurse if within depth limit
-    if (depth < maxDepth) {
+    if (depth < context.maxDepth) {
       ancestors.add(depName);
-      collectDeps(depName, guardsMap, visited, ancestors, depth + 1, maxDepth, result);
+      collectDeps(depName, guardsMap, visited, ancestors, depth + 1, context, result);
       ancestors.delete(depName);
     }
 
@@ -164,7 +170,7 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
   }
 
   // Clamp maxDepth to at least 1
-  const effectiveMaxDepth = Math.max(1, options.maxDepth);
+  const context = { maxDepth: Math.max(1, options.maxDepth), location: guardsBlock.loc };
 
   // Resolve requires for each guard entry
   const newProperties: Record<string, Value> = {};
@@ -179,7 +185,7 @@ export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions
     const visited = new Set<string>();
     const ancestors = new Set<string>([name]);
     const resolved: ResolvedGuardDep[] = [];
-    collectDeps(name, guardsMap, visited, ancestors, 1, effectiveMaxDepth, resolved);
+    collectDeps(name, guardsMap, visited, ancestors, 1, context, resolved);
 
     if (resolved.length > 0) {
       newProperties[name] = {
