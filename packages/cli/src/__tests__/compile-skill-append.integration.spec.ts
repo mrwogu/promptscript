@@ -67,4 +67,29 @@ describe('a skill with an appended text', () => {
     expect(occurrences(await read('.claude/skills/alpha/SKILL.md'))).toBe(1);
     expect(await read(UNIVERSAL)).toBe(SOURCE);
   });
+
+  it('warns once about another description in an inherited project', async () => {
+    await createProject('claude');
+    const file = (description: string): string => SOURCE.replace('Alpha skill', description);
+    await write(LOCAL, file('Local'));
+    await write(`base/${LOCAL}`, file('Base'));
+    await write(
+      'base/.promptscript/project.prs',
+      '@meta { id: "b" syntax: "1.0.0" }\n@skills { alpha: { description: "Prs" } }\n'
+    );
+    await write(
+      '.promptscript/project.prs',
+      '@meta { id: "t" syntax: "1.0.0" }\n@inherit ../base/.promptscript/project\n' +
+        '@extend skills.alpha.content { """One""" }\n'
+    );
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    const log = vi.mocked(console.log);
+    log.mockClear();
+
+    await compile();
+
+    const printed = [...warn.mock.calls, ...log.mock.calls].join('\n');
+    expect(printed.split('differs from').length - 1).toBe(1);
+  });
 });
