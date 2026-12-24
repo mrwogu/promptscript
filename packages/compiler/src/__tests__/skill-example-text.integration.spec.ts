@@ -77,4 +77,59 @@ describe('a free text which @extend adds to the examples of a skill', () => {
       expect(printed(result)).not.toContain('NOTE');
     }
   );
+
+  const SOURCE = `@meta { id: "p" syntax: "1.6.0" }
+@identity { """Dev.""" }
+`;
+  const NOTE = '"""NOTE"""';
+
+  it.each([
+    [
+      'an example',
+      `@examples {
+  one: {
+    input: "a"
+    output: ""
+  }
+}
+@extend examples.one {
+  ${NOTE}
+  description: "D"
+}`,
+      [9, 6],
+    ],
+    [
+      'the examples of a skill',
+      `@skills {
+  s: {
+    description: "S"
+    content: "Body"
+    examples: {
+      one: { input: "a" output: "" }
+    }
+  }
+}
+@extend skills.s.examples {
+  ${NOTE}
+  two: { input: "c" output: "d" }
+}`,
+      [12, 8],
+    ],
+    [
+      'the @examples block',
+      `@examples {
+  ${NOTE}
+  one: {
+    input: "a"
+    output: ""
+  }
+}`,
+      [4, 7],
+    ],
+  ])('names the line of the field of %s, next to a text', async (_name, body, lines) => {
+    const result = await compile(`${SOURCE}${body}\n`, 'claude');
+
+    const found = result.warnings.filter((w) => w.ruleId === 'PS023');
+    expect(found.map((w) => w.location?.line)).toEqual(lines);
+  });
 });

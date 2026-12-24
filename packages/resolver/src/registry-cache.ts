@@ -34,13 +34,13 @@ function cacheName(repoUrl: string): string {
   // one, so it gets a folder of its own.
   // Outside the scp form, a `:` is a port, which must not read like a path part.
   const plain = url.startsWith('git@') || address === path;
-  const name =
-    plain && !/^(?:_nested|file)\//i.test(path) && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path)
-      ? path
-      : `_nested/${createHash('sha256')
-          .update(plain ? path : address)
-          .digest('hex')
-          .slice(0, 16)}`;
+  const hostOwnerRepo =
+    plain && !/^(?:_nested|file)\//i.test(path) && /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path);
+  // The address still tells a port from a path part.
+  const hashed = plain ? path : address;
+  const name = hostOwnerRepo
+    ? path
+    : `_nested/${createHash('sha256').update(hashed).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyOverride,
+  blockBodyToContent,
   createBlockBody,
   createValueNode,
   type Block,
@@ -317,6 +318,25 @@ describe('block override', () => {
 
     expect(result.blocks[0]?.content).toMatchObject({
       properties: { a: { value: 'new', loc: at } },
+    });
+  });
+
+  it('gives a replaced field of a map with a type its own line', () => {
+    const at = { ...LOC, line: 9 };
+    const map = { type: 'MixedContent', x: '1', properties: { x: '2' }, loc: { note: 'n' } };
+    const override = valueOverride('standards.a.x', 'new');
+
+    const result = applyOverride(program([block('standards', { a: map })]), {
+      ...override,
+      replacement: { type: 'ValueReplacement', value: createValueNode('new', at), loc: at },
+    });
+
+    const { content, canonicalBody } = result.blocks[0]!;
+    const value = { properties: { a: { ...map, x: 'new' } } };
+    expect(content).toMatchObject(value);
+    expect(blockBodyToContent(canonicalBody!)).toMatchObject(value);
+    expect(canonicalBody!.entries[0]).toMatchObject({
+      value: { fields: expect.arrayContaining([expect.objectContaining({ name: 'x', loc: at })]) },
     });
   });
 

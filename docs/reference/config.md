@@ -1470,7 +1470,8 @@ universalDir: false
 
 These commands use this setting: `prs compile`, `prs validate`,
 `prs check`, `prs diff`, `prs explain`, `prs inspect` and `prs governance codeowners`, and the
-release and eval commands. `prs validate --fix` adds these files to the entry file only.
+release and eval commands. `prs validate --fix` adds these files to the
+entry files only, of the project and of its `builds`.
 
 | Value    | Type    | Default     | Description                          |
 | -------- | ------- | ----------- | ------------------------------------ |
