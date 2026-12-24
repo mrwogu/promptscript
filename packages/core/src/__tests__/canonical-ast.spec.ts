@@ -2532,3 +2532,56 @@ describe('the places of a list entry next to `items`', () => {
     ]);
   });
 });
+
+describe('the places of a list entry next to fields of a text', () => {
+  const at = (line: number): SourceLocation => ({ file: 'p.prs', line, column: 1, offset: 0 });
+  const mixed = (properties: Record<string, Value>, listItems?: Value[]): Value =>
+    ({
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'T', loc: at(1) },
+      properties,
+      ...(listItems ? { listItems } : {}),
+      loc: at(1),
+    }) as unknown as Value;
+  const block = (properties: Record<string, Value>): BlockContent => ({
+    type: 'ObjectContent',
+    properties,
+    loc: at(1),
+  });
+
+  it('are in `listItems`, also below a text with fields', () => {
+    const baseContent = block({ a: mixed({ n: mixed({}) }) });
+    const items = { k: 'v' };
+    const incomingContent: BlockContent = {
+      type: 'ObjectContent',
+      properties: { items },
+      listItems: ['entry'],
+      loc: at(10),
+    };
+    const written = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('entry', at(11)), loc: at(11) },
+        { type: 'FieldEntry', name: 'items', value: createValueNode(items, at(12)), loc: at(12) },
+      ],
+      at(10)
+    );
+
+    const body = reconcileBlockBodyAtPath(
+      blockContentToBody(baseContent),
+      written,
+      baseContent,
+      incomingContent,
+      block({ a: mixed({ n: mixed({ items }, ['entry']) }) }),
+      ['a', 'n']
+    );
+
+    const lines: Record<string, number> = {};
+    const collect = (node: ValueNode): void => {
+      if (node.type === 'ObjectValueNode') node.fields.forEach((field) => collect(field.value));
+      else if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
+      else lines[String(valueNodeToValue(node))] = node.loc.line;
+    };
+    collect((body.entries[0] as { value: ValueNode }).value);
+    expect(lines['entry']).toBe(11);
+  });
+});

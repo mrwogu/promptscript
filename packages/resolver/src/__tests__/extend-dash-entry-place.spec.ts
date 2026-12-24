@@ -137,3 +137,31 @@ describe('dash entries next to `items` in a skill value', () => {
     expect(properties['y']).toMatchObject({ metadata: { n: { items: expected } } });
   });
 });
+
+describe('list entries next to fields of a text have the line of their statement', () => {
+  const written = (path: string): string => `@extend ${path} {
+  - "entry"
+  items: { k: "value" }
+}
+`;
+  const base = (fields: string): string =>
+    `${META}@standards { c: { n: """T""" } }\n@extend standards.c.n { ${fields} }\n`;
+
+  it.each([
+    ['@inherit', '@inherit ./b', 'standards.c.n', {}],
+    ['@use', '@use ./b', 'standards.c.n', {}],
+    ['an alias', '@use ./b as al', 'al.standards.c.n', {}],
+    ['a middle file', '@inherit ./mid', 'standards.c.n', { 'mid.prs': `${META}@inherit ./b\n` }],
+  ])('through %s', async (_name, head, path, middle) => {
+    for (const fields of ['items: { q: "1" }', 'z: "1"']) {
+      const found = await places({
+        'project.prs': `${META}${head}\n${written(path)}`,
+        'b.prs': base(fields),
+        ...middle,
+      });
+
+      expect(found['entry']).toBe('project.prs:4');
+      expect(found['value']).toBe('project.prs:5');
+    }
+  });
+});
