@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockContent, Program } from '@promptscript/core';
-import { createFenceTracker, trimText } from '../code-fences.js';
+import {
+  createFenceTracker,
+  createIndentCleaner,
+  createLineTracker,
+  indentWidth,
+  removeFencedColumns,
+  trimOutsideCodeFences,
+  trimText,
+} from '../code-fences.js';
 import { createAstBuilders } from './ast-builders.js';
 import { renderTarget, TARGET_CASES } from './render-targets.js';
 
@@ -76,7 +84,7 @@ describe('a fence that opens on a list marker line', () => {
       '',
       '## After',
       '',
-      '    TRAILING __name__',
+      '  TRAILING __name__',
     ].join('\n');
 
     it.each(TARGET_CASES)('$name $version closes it', ({ name, version }) => {
@@ -85,7 +93,7 @@ describe('a fence that opens on a list marker line', () => {
       expect(output).toContain(
         `${marker} \`\`\`js\n${pad}if (a) {\n${pad}  b();\n${pad}}\n${pad}\`\`\``
       );
-      expect(output).not.toContain('    TRAILING __name__\n```');
+      expect(output).not.toContain('  TRAILING __name__\n```');
     });
 
     it.each(['claude', 'github', 'antigravity'])('%s treats the text below as text', (name) => {
@@ -220,5 +228,367 @@ describe('a fence at the margin on the first line with a deeper closer', () => {
 describe('the indentation of an indented fence', () => {
   it('is measured in columns', () => {
     expect(trimText('\n\n\t\t```sh\n\t\tls\n        ```')).toBe('```sh\nls\n```');
+  });
+});
+
+describe.each(['## Development Commands', '## Post-Work Verification'])(
+  'an indented header behind %s',
+  (first) => {
+    const second = first.includes('Commands')
+      ? '## Post-Work Verification'
+      : '## Development Commands';
+    const value = (indent: string): string =>
+      `${first}\n\n\`\`\`sh\none\n\`\`\`\n\n${indent}${second}\n\n\`\`\`sh\ntwice\n\`\`\``;
+
+    it.each(TARGET_CASES)('$name $version reads it as one at the margin', ({ name, version }) => {
+      const count = (indent: string): number =>
+        renderTarget(name, program('knowledge', value(indent)), { version }).split('twice').length;
+
+      expect(count('')).toBeGreaterThan(1);
+      expect(count('  ')).toBe(count(''));
+    });
+  }
+);
+
+describe.each([
+  ['in a list item', '- a\n\n  ## Post-Work Verification'],
+  ['in indented code', 'Text.\n\n    ## Post-Work Verification'],
+  ['one level deeper', '### Post-Work Verification'],
+])('a header %s', (_name, inner) => {
+  const value = `## Development Commands\n\n\`\`\`sh\none\n\`\`\`\n\n${inner}\n\nSTAYS_HERE`;
+
+  it('does not end the section', () => {
+    const output = renderTarget('github', program('knowledge', value));
+
+    expect(output.split('STAYS_HERE')).toHaveLength(2);
+    expect(output).not.toMatch(/^## Post-Work Verification$/m);
+  });
+});
+
+describe('an indented fence with a closer at the margin', () => {
+  it.each([
+    ['before a heading', '    ```\n    ls\n```\n\n## Next\n\n    two'],
+    ['before another block', '    ```\n    ls\n```\n\n```sh\ncd\n```\n\n## Next'],
+    [
+      'before a block and a lone indented fence',
+      '    ```\n    ls\n```\n\n```sh\ncd\n```\n\n    ```',
+    ],
+    ['with a longer run', '    ````\n    ```\n````\n\nText.'],
+    ['behind a marker which is too deep', '    ```\n            ```\n```\n\nText.'],
+    ['in a list item', '- a\n\n          ```\n          ls\n  ```\n\n  Text.'],
+  ])('is closed %s', (_name, value) => {
+    const track = createFenceTracker(value.split('\n'));
+
+    const kinds = value.split('\n').map((line, index) => track(line, index));
+
+    expect(kinds.slice(kinds.indexOf('open'), kinds.indexOf('close') + 1)).toEqual([
+      'open',
+      'code',
+      'close',
+    ]);
+  });
+
+  it.each([
+    ['which opens a block of its own', '    ```\n\nType it.\n\n```\nls\n```'],
+    ['which opens a block in a list', '    ```\n\n- a\n\n  ```\n  b\n  ```\n\n```sh\nc\n```'],
+    ['outside its list item', '- a\n\n          ```\n\n```\nls\n```'],
+    ['with an info string', '    ```\n\n```sh\nls\n```'],
+  ])('is not closed by a fence %s', (_name, value) => {
+    const track = createFenceTracker(value.split('\n'));
+    const lines = value.split('\n');
+
+    const kinds = lines.map((line, index) => track(line, index));
+
+    expect(kinds[lines.findIndex((line) => line.includes('```'))]).toBe('text');
+    expect(kinds.at(-1)).toBe('close');
+  });
+});
+
+describe('an indented marker for a cleaner without the lines', () => {
+  it('is a fence, as nothing tells whether it closes', () => {
+    const clean = createIndentCleaner();
+
+    const kinds = ['Text.', '', '    ```'].map((line) => clean(line).kind);
+
+    expect(kinds).toEqual(['text', 'text', 'open']);
+  });
+});
+
+/** One letter per line: O opens a fence, C closes it, c is its code, a dot is text. */
+const kindsOf = (lines: string[]): string => {
+  const track = createFenceTracker(lines);
+  const letters = { open: 'O', close: 'C', code: 'c', text: '.' };
+  return lines.map((line, index) => letters[track(line, index)]).join('');
+};
+
+const LONE = '    ```';
+const BLOCK = ['```', 'x', '```'];
+
+describe.each([
+  [
+    'behind the end of its list item',
+    ['- a', '', '      ```', 'text', LONE, '', '## H'],
+    '.......',
+  ],
+  [
+    'before a marker inside a tilde fence',
+    [LONE, '', '## H', '', '~~~', '```', 'x', '~~~'],
+    '....OccC',
+  ],
+  [
+    'before a marker inside a backtick fence',
+    ['    ~~~', '', '## H', '', '```', '~~~', 'x', '```'],
+    '....OccC',
+  ],
+  ['before a less indented lone marker', ['      ```', '', '## H', '', LONE], '.....'],
+  ['in front of a whole block', [LONE, '', ...BLOCK, '', LONE + 'sh'], '..OcC..'],
+  [
+    'in front of a block in a list item',
+    [LONE, '', '- a', '', '  ```', '  x', '  ```', '', '## H', '', LONE + 'sh'],
+    '....OcC....',
+  ],
+  [
+    'with a lone tilde fence further down',
+    [LONE, '', '## H', '', ...BLOCK, '', '    ~~~'],
+    '....OcC..',
+  ],
+  [
+    'before a list marker inside a later block',
+    [LONE, '', '## Development Commands', '', '```', '- a', '```', '', '  ```', 'x', '  ```'],
+    '....OcC.OcC',
+  ],
+])('an indented marker %s', (_name, lines, expected) => {
+  it('is text', () => {
+    expect(kindsOf(lines)).toBe(expected);
+  });
+});
+
+describe('indented openers with closers at the margin', () => {
+  const margin = (label: string): string[] => [LONE + label, '    ls', '```', ''];
+
+  it.each([
+    ['one after another', [...margin(''), ...margin(''), ...margin('')]],
+    ['with info strings', [...margin('sh'), ...margin('sh')]],
+    ['around a tilde block', [...margin(''), '    ~~~', '    ls', '~~~', '', ...margin('')]],
+    ['with code at the margin', ['    ```', 'ls', '```', '', ...margin('')]],
+    ['with a blank line in the code', ['    ```', '    a', '', '    b', '```', '', ...margin('')]],
+  ])('are all closed %s', (_name, lines) => {
+    expect(kindsOf(lines)).toMatch(/^(Oc+C\.)+$/);
+  });
+
+  it.each([
+    ['an unclosed fence in a deep marker', ['```sh', 'y', '      ```']],
+    ['a lone fence', ['```']],
+    ['a lone fence in a list item', ['- a', '', '  ```']],
+  ])('keeps a block with its code in front of %s', (_name, rest) => {
+    const lines = ['    ```sh', '    x', '    ```', '', '## H', '', ...rest];
+
+    expect(kindsOf(lines)).toMatch(/^OcC\.\.\./);
+  });
+
+  it('keeps a heading which the closer as an opener would take', () => {
+    expect(kindsOf([LONE, '', LONE, '## H', '```'])).toBe('OcC.O');
+  });
+
+  it.each([
+    ['behind a wide list marker', ['10. ```sh', '    x', '    ```']],
+    ['behind a marker with spaces', ['-   ```', '    x', '    ```']],
+    ['behind two list markers', ['- - ```', '    x', '    ```']],
+    ['in a nested item', ['- a', '', '  10. ```sh', '      x', '      ```']],
+  ])('keeps a fence %s behind a stray marker', (_name, block) => {
+    const lines = [LONE, '', '## H', '', ...block];
+
+    expect(kindsOf(lines)).toMatch(/^\.+OcC$/);
+  });
+
+  it('keeps a stray marker alone when a heading and a labelled fence follow', () => {
+    const lines = [LONE, '', '## H', '', LONE + 'sh', '    x', LONE];
+
+    expect(kindsOf(lines)).toBe('....OcC');
+  });
+
+  const item = ['10. item', ''];
+
+  it.each([
+    ['a block', ['## H', '', LONE, '    x', LONE, '', 'End.']],
+    ['a block in a list item', ['## H', '', ...item, LONE, '    code', LONE, '', '## H2']],
+    [
+      'a nested block in a list item',
+      [
+        'Text.',
+        '',
+        '10. Item',
+        '',
+        '    ````md',
+        '    ```js',
+        '    z',
+        LONE,
+        '    ````',
+        '',
+        '## H',
+      ],
+    ],
+    ['text and a fence on a list marker line', ['Text.', '', '10. ```sh', '    x', LONE]],
+  ])('keeps a stray marker alone in front of %s', (_name, rest) => {
+    const lines = ['T.', '', LONE, '', ...rest];
+
+    expect(kindsOf(lines)[2]).toBe('.');
+  });
+
+  it('leave a marker alone which has none', () => {
+    expect(kindsOf([LONE, '', ...margin('sh')])).toBe('..OcC.');
+  });
+});
+
+describe('indented code behind a list with a wide marker', () => {
+  it('keeps a marker without a closer as code', () => {
+    const lines = ['-     item', '', '    code', '      ```sh', '## Next'];
+
+    const output = trimOutsideCodeFences(lines.join('\n'));
+
+    expect(output).toMatch(/^ {2,}```sh\n## Next$/m);
+  });
+});
+
+describe('the columns removed from a code line of a fence', () => {
+  it.each([
+    ['nothing', '\t\tx', 0, 0, '\t\tx'],
+    ['whole tab stops', '\t\t\tx', 4, 6, '\t\tx'],
+    ['a part of a tab', '\t\t\tx', 6, 8, '  \tx'],
+    ['spaces and a part of a tab', '  \t\tx', 3, 3, ' \tx'],
+    ['no whole tab stop before spaces', '\t\t  a', 7, 10, '   a'],
+    ['no whole tab stop before a tab', '\t\t\tb', 7, 10, '     b'],
+    ['more than the line has', '  x', 6, 8, 'x'],
+    ['more than the fence has', '\t\tx', 6, 4, '  x'],
+  ])('are %s', (_name, line, count, column, expected) => {
+    expect(removeFencedColumns(line, count, column)).toBe(expected);
+  });
+
+  it.each([
+    [
+      'keep the tab of code in a list with tabs and spaces',
+      '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```',
+      '- a\n  ```make\n  \tcc\n  ```',
+    ],
+    [
+      'keep text and items in their list',
+      '\t  - a\n\t\t- b\n\t\t  - c\n\t\t\t- d',
+      '- a\n  - b\n    - c\n      - d',
+    ],
+    [
+      'keep the code line in its list item',
+      '      1. i0\n\n\t\t text\n\n\t\t 1. i1\n\n            ```make\n\t\t\tx\n            ```',
+      '1. i0\n\n   text\n\n   1. i1\n\n      ```make\n      x\n      ```',
+    ],
+    [
+      'keep the distance of two code lines',
+      '\t   1. i0\n\n\t\t  ```make\n\t\t  a\n\t\t\tb\n\t\t  ```',
+      '1. i0\n\n   ```make\n   a\n     b\n   ```',
+    ],
+    [
+      'keep the code of a fence behind its number',
+      '  10. ```py\n      if x:\n\t\ty\n      ```',
+      '10. ```py\n    if x:\n      y\n    ```',
+    ],
+  ])('%s', (_name, list, expected) => {
+    const output = renderTarget('claude', program('context', `Build:\n\n${list}`));
+
+    expect(output).toContain(expected);
+  });
+
+  it.each([
+    ['of an indented text', '  ```make\n\t\tx\n  ```', '```make\n  \tx\n```'],
+    [
+      'behind a number',
+      '  10. ```py\n      if x:\n\t\ty\n      ```',
+      '10. ```py\n    if x:\n      y\n    ```',
+    ],
+    ['closed deeper than it opens', '```make\n\t\t\tx\n      ```', '```make\n  \tx\n```'],
+  ])('keep the tabs of code %s', (_name, text, expected) => {
+    expect(trimText(text)).toBe(expected);
+  });
+
+  it('keep the code behind a number in a cleaned list', () => {
+    const list = '  10. ```py\n      if x:\n\t\ty\n      ```';
+
+    expect(trimOutsideCodeFences(list)).toBe('10. ```py\n    if x:\n      y\n    ```');
+  });
+
+  it('keep the tabs of code in a cleaned list', () => {
+    const list = '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```';
+
+    expect(trimOutsideCodeFences(list)).toBe('- a\n  ```make\n  \tcc\n  ```');
+  });
+});
+
+describe('indented code below the introduction of a section', () => {
+  it.each(['    ', '\t', ' \t'])('stays code behind %j', (indent) => {
+    const header = '## Post-Work Verification';
+    const value = `${header}\n\n${indent}pnpm test\n\n\`\`\`sh\nls\n\`\`\``;
+
+    const output = renderTarget('github', program('knowledge', value));
+
+    expect(output).toMatch(/\S[^\n]*\n\n[ \t]+pnpm test\n/);
+  });
+});
+
+describe('a line with very many list markers', () => {
+  it('is read without an error', () => {
+    const line = `${'- '.repeat(150_000)}x`;
+
+    expect(createLineTracker()(line).kind).toBe('text');
+  });
+});
+
+describe('many indented fences', () => {
+  it.each([
+    ['without a closer', 'Text.\n\n    ```sh\n\nText.\n\n        ~~~sh\n\n'],
+    ['closed at the margin', 'Text.\n\n    ```sh\n    ls\n```\n\n'],
+    ['behind one long run', 'Text.\n\n    ````\n\n```\nx\n```\n\n'],
+    ['with labels behind one long run', 'Text.\n\n    ````sh\n\n```\nx\n```\n\n'],
+  ])('%s are read in linear time', { timeout: 30_000 }, (_name, unit) => {
+    const text = unit.repeat(10_000) + '````';
+    const start = performance.now();
+
+    trimOutsideCodeFences(text);
+
+    // A quadratic lookahead takes about a minute here
+    expect(performance.now() - start).toBeLessThan(10_000);
+  });
+});
+
+describe('a long fence behind a list marker below an indented marker', () => {
+  it.each(['- ~~~~~~', '- ``````', '    1. ~~~~~~', '- - ~~~~~~sh'])('is read for %s', (line) => {
+    const text = ['Text.', '', '    ```', '', line].join('\n');
+
+    expect(trimOutsideCodeFences(text).split('\n').at(-1)?.trim()).toBe(line.trim());
+  });
+});
+
+describe('the fences of every short text', () => {
+  const ALPHABET = ['text', '', '## H', '- a'].concat(
+    [0, 2, 4, 6].flatMap((indent) => [' '.repeat(indent) + '```', ' '.repeat(indent) + '```sh'])
+  );
+  const texts = (length: number): string[][] =>
+    length === 0
+      ? [[]]
+      : texts(length - 1).flatMap((head) => ALPHABET.map((line) => [...head, line]));
+
+  it('close each indented fence which they open', () => {
+    const lost = texts(4).filter((lines) => {
+      const track = createLineTracker(lines);
+      let floor: number | undefined;
+      for (const [index, line] of lines.entries()) {
+        const before = floor;
+        const { kind, content } = track(line, index);
+        // An item which ends here takes its fence with it
+        if (before !== undefined && kind !== 'code' && kind !== 'close') return true;
+        if (kind === 'close') floor = undefined;
+        if (kind === 'open' && indentWidth(line) >= (content ?? 0) + 4) floor = content ?? 0;
+      }
+      return floor !== undefined;
+    });
+
+    expect(lost).toEqual([]);
   });
 });
