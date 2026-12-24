@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { appendSkillContent, joinSkillText } from '../skill-extend.js';
-import type { Block, ExtendBlock, ObjectContent, TextContent, Value } from '../types/index.js';
+import { createBlockBody, createValueNode } from '../canonical-ast.js';
+import type {
+  Block,
+  BlockEntry,
+  ExtendBlock,
+  FieldEntry,
+  ObjectContent,
+  TextContent,
+  Value,
+} from '../types/index.js';
 import { TEXT_PARTS } from '../types/source.js';
 
 const loc = { file: 'p.prs', line: 1, column: 1 };
@@ -61,6 +70,51 @@ describe('appendSkillContent', () => {
     const result = appendSkillContent(block(demo), merged, ['demo', 'content'], extension('P'));
 
     expect(content(result)).toBe(expected);
+  });
+
+  const field = (name: string, value: Value, line: number): FieldEntry => ({
+    type: 'FieldEntry',
+    name,
+    value: createValueNode(value, { ...loc, line }),
+    loc: { ...loc, line },
+  });
+  const withBody = (entries: BlockEntry[]): Block => ({
+    ...block({ content: 'B\nC' }),
+    canonicalBody: createBlockBody(entries, loc),
+  });
+  const appendedLine = (entries: BlockEntry[]): number | undefined => {
+    const merged = skills({ content: 'P' });
+    const result = appendSkillContent(
+      withBody(entries),
+      merged,
+      ['demo', 'content'],
+      extension('P')
+    ) as ObjectContent;
+    const demo = result.properties['demo'] as unknown as { content: TextContent };
+    return demo.content.loc[TEXT_PARTS]?.[0]?.loc.line;
+  };
+
+  it.each<[string, BlockEntry[], number]>([
+    [
+      'takes the place of the content field',
+      [
+        { type: 'TextEntry', text: 'T', loc },
+        field('other', { content: 'x' }, 3),
+        field('demo', { content: 'B\nC' }, 5),
+      ],
+      5,
+    ],
+    ['has no place without the content field', [field('demo', { description: 'd' }, 5)], 1],
+    ['has no place for a skill which is no object', [field('demo', 'x', 5)], 1],
+  ])('%s', (_name, entries, line) => {
+    expect(appendedLine(entries)).toBe(line);
+  });
+
+  it('leaves a block without skills as it is', () => {
+    const target: Block = { type: 'Block', name: 'skills', content: text('T'), loc };
+    const merged = skills({ content: 'P' });
+
+    expect(appendSkillContent(target, merged, ['demo', 'content'], extension('P'))).toBe(merged);
   });
 
   it('leaves any other extension as it is', () => {

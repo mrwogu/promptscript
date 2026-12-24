@@ -13,6 +13,8 @@ import type {
 } from '@promptscript/core';
 import {
   mergeSkillField,
+  mergeWithEntries,
+  plainFields,
   mergeExtendFields,
   stepIntoValue,
   assertEntryTexts,
@@ -40,6 +42,7 @@ import {
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -300,7 +303,7 @@ function mergeExtensionAtPath(
   if (property) warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, logger);
 
   // Deep path merge - navigate into ObjectContent or MixedContent
-  const merged = mergeAtPath(
+  const written = mergeAtPath(
     block.content,
     isSkillList ? path.slice(0, 1) : path,
     extContent,
@@ -308,6 +311,7 @@ function mergeExtensionAtPath(
     skillContext,
     logger
   );
+  const merged = keepStringAtPath(block.name, path, block.content, written);
   const content =
     property && !isSkillList ? traceSkillProperty(block.content, merged, path, ext) : merged;
   return {
@@ -571,24 +575,14 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 }
 
 /**
- * The fields of an object as a plain value. Dash entries are apart from `items`
- * when a field has that name. A plain value has no place for them, so both are
- * its list, the entries first.
- */
-function plainProperties({ listItems, properties }: ObjectContent): Record<string, Value> {
-  if (!listItems) return properties;
-  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
-}
-
-/**
  * Extract a Value from BlockContent.
  */
 function extractValue(content: BlockContent): Value {
   switch (content.type) {
     case 'TextContent':
-      return content.value;
+      return deepClone(content) as unknown as Value;
     case 'ObjectContent':
-      return deepClone(plainProperties(content));
+      return deepClone(plainFields(content));
     case 'ArrayContent':
       return deepClone(content.elements);
     case 'MixedContent':
@@ -658,13 +652,9 @@ function mergeValue(
     extContent.type === 'ObjectContent'
   ) {
     const target = existing as Record<string, Value>;
-    const { listItems, properties, loc } = extContent;
-    if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
-      // Two maps are merged as always, the entries go in front of the result
-      const merged = mergeExtendFields(target, properties, replacementKeys, loc);
-      return plainProperties({ ...extContent, properties: merged });
-    }
-    return mergeExtendFields(target, plainProperties(extContent), replacementKeys, loc);
+    return mergeWithEntries(target, extContent, (fields) =>
+      mergeExtendFields(target, fields, replacementKeys, extContent.loc)
+    );
   }
 
   if (
@@ -848,7 +838,8 @@ function mergeSkillValue(
     // Block overrides of sealed replace-strategy properties
     if (sealedKeys.has(key)) {
       throw new ResolveError(
-        `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+        `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+        ext.loc
       );
     }
     const baseVal = base[key];
@@ -868,7 +859,12 @@ function mergeSkillValue(
  * of the skill. The skill has the trace.
  */
 function mergeIntoSkillValue(existing: Value | undefined, ext: ObjectContent): Value {
-  const merged = mergeSkillField(existing, ext.properties, ext.loc);
+  const mergeFieldsOf = (fields: Record<string, Value>): Value | undefined =>
+    mergeSkillField(existing, fields, ext.loc);
+  // A value with a text keeps its dash entries apart from its fields
+  const merged = isNodeOfType(existing, 'MixedContent')
+    ? mergeFieldsOf(ext.properties)
+    : mergeWithEntries(existing, ext, mergeFieldsOf);
   if (merged === undefined) return extractValue(ext);
   if (!isNodeOfType(existing, 'MixedContent')) return merged;
   return {

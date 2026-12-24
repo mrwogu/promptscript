@@ -27,6 +27,8 @@ import {
   valueNodeToValue,
   isTextContent,
   isNodeOfType,
+  textField,
+  valueText,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -1254,9 +1256,7 @@ function skillReplacer(
     if (value === undefined) {
       return match;
     }
-    if (typeof value === 'string') return value;
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-    return JSON.stringify(value);
+    return valueText(value);
   };
 }
 
@@ -1995,8 +1995,11 @@ export interface NativeSkillOptions {
    * from another SKILL.md. It is read only when no other source has the skill.
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
-  /** Called with each SKILL.md that is read as the source of a skill. */
-  onSkillSource?: (skillMdPath: string, skillName: string) => void;
+  /**
+   * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
+   * that an `@extend` appended a text which goes after the body of the file.
+   */
+  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
 }
@@ -2176,10 +2179,9 @@ function rawFrontmatterWithPrsValues(
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
 
-  const prsDescription = skill['description'];
+  const prsDescription = textField(skill['description']);
   if (
-    typeof prsDescription === 'string' &&
-    prsDescription.trim() !== '' &&
+    prsDescription?.trim() &&
     parsed.description !== undefined &&
     parsed.description.trim() !== prsDescription.trim()
   ) {
@@ -2230,7 +2232,10 @@ function warnReplacedKeys(
 ): void {
   // The entry file resolves imported skills again; warn once per change.
   // Frontmatter of another SKILL.md says nothing about this one.
-  const readBefore = [null, source.skillMdPath].includes(nativeSkillFile(skill));
+  // A skill with an appended text keeps the file of its body, so it was read before too.
+  const readBefore =
+    appendedContent(skill) !== undefined ||
+    [null, source.skillMdPath].includes(nativeSkillFile(skill));
   const previous = readBefore ? frontmatterValues(skill['__rawFrontmatter']) : {};
   const current = frontmatterValues(updated);
   for (const key of keys) {
@@ -2808,7 +2813,7 @@ export async function resolveNativeSkills(
           // and shared files apply. The registry does not outrank it.
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
-          const writesContent = skillObj['content'] !== undefined && !appendedContent(skillObj);
+          const writesContent = skillObj['content'] !== undefined;
           if (copy && !writesContent && !(await fileExists(other))) return copy;
           return other;
         })();
@@ -2826,7 +2831,7 @@ export async function resolveNativeSkills(
           continue;
         }
 
-        options?.onSkillSource?.(skillMdPath, skillName);
+        options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skillObj) !== undefined);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
@@ -2854,7 +2859,8 @@ export async function resolveNativeSkills(
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        if (parsed.description && !skillObj['description']) {
+        const written = skillObj['description'];
+        if (parsed.description && !(textField(written) ?? written)) {
           updatedSkill['description'] = parsed.params
             ? interpolateSkillContent(parsed.description, parsed.params, skillArgs)
             : parsed.description;
@@ -3115,7 +3121,17 @@ function placeInSkillFile(
 }
 
 function textOf(value: Value): string {
-  return typeof value === 'string' ? value : '';
+  return textField(value) ?? '';
+}
+
+/** The text of a description as the frontmatter gets it, with its place. */
+function descriptionPart(node: ValueNode): TextPart {
+  const text = textOf(valueNodeToValue(node));
+  const part = node.loc[TEXT_PARTS]?.[0];
+  if (!part) return { text, loc: node.loc };
+  return node.type === 'TextValueNode' && part.text !== text
+    ? { text, loc: part.loc, reshaped: true }
+    : part;
 }
 
 /**
@@ -3154,8 +3170,7 @@ function withNativeLocations(
     if (!found || node.type !== 'ObjectValueNode') return node;
     const own = node.fields.find((field) => field.name === 'description')?.value;
     // A description which parameters filled is still the one of SKILL.md
-    const description =
-      own && (own.loc[TEXT_PARTS]?.[0] ?? { text: textOf(valueNodeToValue(own)), loc: own.loc });
+    const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
     return {
       ...node,

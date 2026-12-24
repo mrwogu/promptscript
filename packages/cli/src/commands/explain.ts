@@ -11,10 +11,10 @@ import {
   type SourceLocation,
 } from '@promptscript/core';
 import type { ExplainOptions } from '../types.js';
-import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
-import { createProjectResolver } from '../utils/project-resolver.js';
+import { printError, printErrors } from '../utils/located-errors.js';
+import { openProject } from '../utils/open-project.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -296,21 +296,14 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     absolutePaths: options.absolutePaths === true,
   };
   const collected = collectResolverWarnings();
+  const printOptions = {
+    cleanText: (text: string): string => sanitizeText(text, outputOptions),
+    cleanPath: (path: string): string => sanitizePath(path, outputOptions),
+  };
 
   try {
     const projectRoot = outputOptions.projectRoot;
-    const configPath = options.config
-      ? resolve(projectRoot, options.config)
-      : options.cwd
-        ? CONFIG_FILES.map((file) => resolve(projectRoot, file)).find((file) => existsSync(file))
-        : undefined;
-    if (options.cwd && !configPath) {
-      throw new Error(`No PromptScript configuration found in ${projectRoot}. Run: prs init`);
-    }
-
-    const config = await loadEffectiveConfig(configPath);
-    const resolver = await createProjectResolver(config, projectRoot, collected.logger);
-    const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
+    const { resolver, entryPath } = await openProject(projectRoot, options, collected.logger);
 
     if (!existsSync(entryPath)) {
       spinner.stop();
@@ -324,9 +317,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     if (!canonicalAst) {
       spinner.stop();
       ConsoleOutput.error('Resolution failed');
-      for (const error of result.errors) {
-        ConsoleOutput.error(`  ${sanitizeText(error.message, outputOptions)}`);
-      }
+      printErrors(result.errors, printOptions);
       process.exitCode = 1;
       return;
     }
@@ -352,6 +343,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
 
     if (matches.length === 0) {
       ConsoleOutput.error(`Path '${targetPath}' not found in resolved output`);
+      printErrors(result.errors, printOptions);
       process.exitCode = 1;
       return;
     }
@@ -363,12 +355,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
   } catch (error) {
     spinner.stop();
-    ConsoleOutput.error(
-      `Explain failed: ${sanitizeText(
-        error instanceof Error ? error.message : String(error),
-        outputOptions
-      )}`
-    );
+    printError(error, { ...printOptions, prefix: 'Explain failed: ' });
     process.exitCode = 1;
   } finally {
     printResolverWarnings(

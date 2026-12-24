@@ -5,6 +5,7 @@ import type {
   BlockContent,
   ExtendBlock,
   MixedContent,
+  ObjectContent,
   SourceLocation,
   TextContent,
   Value,
@@ -28,6 +29,38 @@ function objectFields(value: unknown): Record<string, unknown> | undefined {
   if (!isRecord(value) || listElements(value)) return undefined;
   if (isNodeOfType(value, 'ObjectContent')) return value.properties;
   return isParserNode(value) ? undefined : value;
+}
+
+/**
+ * The fields of an object as a plain value. Dash entries are apart from `items` when a field
+ * has that name. A plain value has no place for them, so both are its list, the entries first.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function plainFields({ listItems, properties }: ObjectContent): Record<string, Value> {
+  if (!listItems) return properties;
+  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
+}
+
+/**
+ * Merge the object of an `@extend` into a plain value, its dash entries included. Two `items`
+ * maps are merged as always, and the entries go in front of the result.
+ *
+ * @param merge - Merges the fields into the target
+ * @returns what `merge` returns, or the map with the entries
+ * @internal Shared by the resolvers.
+ */
+export function mergeWithEntries<T extends Value | undefined>(
+  target: Value | undefined,
+  ext: ObjectContent,
+  merge: (fields: Record<string, Value>) => T
+): T {
+  const items = isRecord(target) ? target['items'] : undefined;
+  if (!ext.listItems || !objectFields(items) || !objectFields(ext.properties['items'])) {
+    return merge(plainFields(ext));
+  }
+  const properties = merge(ext.properties) as Record<string, Value>;
+  return plainFields({ ...ext, properties }) as T;
 }
 
 /**

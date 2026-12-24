@@ -314,6 +314,9 @@ export interface BlockCollectionMergePolicy {
 // @public
 export type BlockContent = TextContent | ObjectContent | ArrayContent | MixedContent;
 
+// @internal
+export function blockContentText(content: BlockContent): string | undefined;
+
 // @public (undocumented)
 export function blockContentToBody(content: BlockContent): BlockBody;
 
@@ -711,6 +714,9 @@ export function emptyProvenance(entry?: string): ProvenanceTrace;
 
 // @internal
 export function ensureAgentProvenance(program: Program, source: string, action?: AgentProvenance['action']): Program;
+
+// @internal
+export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
@@ -1249,6 +1255,9 @@ export interface ExampleDefinition {
     output: string | TextContent;
 }
 
+// @internal
+export function expandMarkerTabs(line: string, count: number): string;
+
 // @public
 export interface ExtendBlock extends BaseNode {
     canonicalBody?: BlockBody;
@@ -1277,6 +1286,9 @@ export type FactoryHooksFile = 'hooks.json' | 'settings.json';
 
 // @public
 export type FactoryRulesMode = 'monolith' | 'split';
+
+// @internal
+export function fenceColumnOf(line: string): number;
 
 // @public
 export interface FieldEntry extends CanonicalNode {
@@ -1515,6 +1527,9 @@ export type GovernanceRoleName = string & {
 
 // @public
 export type GovernanceRoleOwners = GovernanceOwner[];
+
+// @internal
+export function guardEntries(properties: Record<string, Value>): Map<string, Record<string, Value>>;
 
 // @internal
 export interface GuardRequiresOptions {
@@ -2835,6 +2850,12 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy;
 // @internal
 export function incrementVersion(version: string, type: 'major' | 'minor' | 'patch'): string;
 
+// @internal
+export function indentOf(line: string): number;
+
+// @internal
+export function indentWidth(line: string): number;
+
 // @public
 export const INHERIT_MODEL = "inherit";
 
@@ -2984,6 +3005,9 @@ export function isReservedWord(word: string): word is ReservedWord;
 export function isResolverSkillKey(name: string): boolean;
 
 // @internal
+export function isRunOf(marker: string, text: string): boolean;
+
+// @internal
 export function isSourceLocation(value: unknown): value is SourceLocation;
 
 // @public
@@ -3006,6 +3030,9 @@ export function joinSkillText(first: TextContent, second: TextContent): TextCont
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
+
+// @internal
+export function keepStringAtPath(blockName: string, path: readonly string[], before: BlockContent, after: BlockContent): BlockContent;
 
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
@@ -3038,6 +3065,15 @@ export interface LegacyProjectionOptions {
 
 // @internal
 export function levenshteinDistance(a: string, b: string): number;
+
+// @internal
+export type LineReader = (line: string, index: number) => {
+    kind: 'open' | 'close' | 'code' | 'text';
+    inList: boolean;
+};
+
+// @internal
+export const LIST_MARKERS: RegExp;
 
 // @public
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
@@ -3171,6 +3207,9 @@ export function mergeSkillFields(base: Record<string, Value>, ext: Record<string
 
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
+
+// @internal
+export function mergeWithEntries<T extends Value | undefined>(target: Value | undefined, ext: ObjectContent, merge: (fields: Record<string, Value>) => T): T;
 
 // @public
 export interface MetaBlock extends BaseNode {
@@ -3350,6 +3389,12 @@ export interface NamespaceDefinition {
     priority: number;
     subcategories?: Record<string, string>;
 }
+
+// @internal
+export function nodeContent(value: Value): Value | undefined;
+
+// @internal
+export function nodeText(value: Value): string | undefined;
 
 // @public
 export const noopLogger: Logger;
@@ -3646,6 +3691,15 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 
 // @public
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
+
+// @internal
+export function phaseContract(fields: Record<string, Value>): Record<string, SkillContractField>;
+
+// @internal
+export function plainFields(input: ObjectContent): Record<string, Value>;
+
+// @internal
+export function plainValue(value: Value): Value;
 
 // @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;
@@ -4287,6 +4341,21 @@ export interface ReleasesConfig {
 }
 
 // @internal
+export function removeCodeColumns(line: string, count: number): string;
+
+// @internal
+export function removeColumns(line: string, count: number): string;
+
+// @internal
+export function removeFencedColumns(line: string, count: number, column: number, isCode?: boolean): string;
+
+// @internal
+export function removeMargin(lines: readonly string[], margin: number, read: LineReader): string[];
+
+// @internal
+export function removeTextColumns(line: string, count: number): string;
+
+// @internal
 export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
 
 // @public
@@ -4535,6 +4604,27 @@ export interface SkillPhaseContent {
     phaseNumber: number;
     skillContent?: string;
 }
+
+// @internal
+export interface SkillPhaseFields {
+    // (undocumented)
+    allowedTools: string[];
+    // (undocumented)
+    content?: string;
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    inputs?: Record<string, Value>;
+    // (undocumented)
+    outputs?: Record<string, Value>;
+    // (undocumented)
+    references: string[];
+    // (undocumented)
+    requires: string[];
+}
+
+// @internal
+export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
@@ -5168,6 +5258,9 @@ export interface ValueStep {
     readonly write: (next: Value) => Value;
 }
 
+// @internal
+export function valueText(value: Value): string;
+
 // @public (undocumented)
 export const VSCODE_HOOK_CAPABILITY: HookCapability;
 
@@ -5179,6 +5272,9 @@ export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly
 
 // @internal
 export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function widthOf(text: string, start?: number): number;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

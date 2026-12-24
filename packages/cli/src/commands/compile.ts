@@ -1,7 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { readdirSync, existsSync, lstatSync } from 'node:fs';
+import { readdirSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -520,6 +520,8 @@ interface WriteOwnership {
   manifest?: GeneratedManifest;
   /** The same manifest with all its entries, before replaced sources are dropped */
   recorded?: GeneratedManifest;
+  /** SKILL.md files which an `@extend` appends a text to, never written */
+  appendedSources?: readonly string[];
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -600,6 +602,20 @@ async function writeOutputs(
   if (escaping.length > 0) {
     throw new PSError(
       `Refusing to write outside the output directory:\n${escaping.map((m) => `  - ${m}`).join('\n')}`,
+      ErrorCode.INVALID_PATH
+    );
+  }
+
+  // Pre-flight: a text appended to a SKILL.md must not go into that file, or it
+  // is added again on each run. --force does not change this.
+  const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
+  const grown = plannedOutputs
+    .map((output) => resolve(outputRoot, output.path))
+    .filter((path) => appended.size > 0 && existsSync(path) && appended.has(realpathSync(path)));
+  if (grown.length > 0) {
+    const grownList = grown.map((path) => `  - ${path}`).join('\n');
+    throw new PSError(
+      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nMove the SKILL.md to .promptscript/skills.`,
       ErrorCode.INVALID_PATH
     );
   }
@@ -1292,6 +1308,7 @@ async function compileCommandWithResult(
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
       keepsManifest: useManifest,
+      appendedSources: skills.appended(),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {

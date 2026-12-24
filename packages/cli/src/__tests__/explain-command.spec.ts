@@ -553,6 +553,53 @@ describe('commands/explain', () => {
     expect(parsed.diagnostics[0].message).toBe('Failed to resolve sub-skill');
   });
 
+  describe('with an error of the resolver', () => {
+    const error = {
+      message: 'Bad extension in /project/a.prs',
+      location: { file: '/project/a.prs', line: 3, column: 1 },
+    };
+    const printedErrors = (): string =>
+      vi
+        .mocked(console.error)
+        .mock.calls.map(([line]) => String(line))
+        .join('\n');
+
+    it('should print it when the path is not found', async () => {
+      mockResolve.mockResolvedValue({ ...makeResolvedAst({}), errors: [error] });
+
+      const { explainCommand } = await import('../commands/explain.js');
+      await explainCommand('skills.missing', { cwd: '/project', format: 'json' });
+
+      expect(process.exitCode).toBe(1);
+      expect(console.log).not.toHaveBeenCalled();
+      expect(printedErrors()).toMatch(
+        /Path 'skills\.missing' not found.*\n.*Bad extension in \.\/a\.prs\n +at a\.prs:3:1$/
+      );
+    });
+
+    it('should print its place when it stops the resolver', async () => {
+      mockResolve.mockRejectedValue(Object.assign(new Error(error.message), error));
+
+      const { explainCommand } = await import('../commands/explain.js');
+      await explainCommand('skills', { cwd: '/project', absolutePaths: true });
+
+      expect(process.exitCode).toBe(1);
+      expect(printedErrors()).toMatch(
+        /Explain failed: Bad extension in \/project\/a\.prs\n +at \/project\/a\.prs:3:1$/
+      );
+    });
+
+    it('should print its place when nothing is resolved', async () => {
+      mockResolve.mockResolvedValue({ canonicalAst: null, sources: [], errors: [error] });
+
+      const { explainCommand } = await import('../commands/explain.js');
+      await explainCommand('skills', { cwd: '/project' });
+
+      expect(process.exitCode).toBe(1);
+      expect(printedErrors()).toMatch(/Resolution failed\n.*Bad extension.*\n +at a\.prs:3:1$/);
+    });
+  });
+
   it('should index string values for numeric path tokens', async () => {
     mockResolve.mockResolvedValue({
       ...makeResolvedAst({

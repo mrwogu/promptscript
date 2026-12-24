@@ -74,6 +74,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   // Walk blocks
   for (const block of ast.blocks) {
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
+    if (block.name === 'guards') content = withoutGuardCopies(content);
     if (skipResources) content = withoutSkillResources([block.name], content);
     walkBlockContent(content, block.loc, callback, exclude, block.canonicalBody);
     walkPresentationTitles(block.canonicalBody, callback);
@@ -119,17 +120,57 @@ const RESOLVER_SKILL_METADATA = [
  */
 function withoutSkillMetadata(content: BlockContent): BlockContent {
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
-  const properties: Record<string, Value> = {};
-  for (const [name, skill] of Object.entries(content.properties)) {
-    if (skill !== null && typeof skill === 'object' && !Array.isArray(skill)) {
-      const rest: Record<string, Value> = { ...(skill as Record<string, Value>) };
-      for (const key of RESOLVER_SKILL_METADATA) delete rest[key];
-      properties[name] = rest;
-    } else {
-      properties[name] = skill;
-    }
-  }
-  return { ...content, properties };
+  const entries = Object.entries(content.properties).map(([name, skill]): [string, Value] => {
+    const fields = asRecord(skill);
+    if (!fields) return [name, skill];
+    const rest = { ...fields };
+    for (const key of RESOLVER_SKILL_METADATA) delete rest[key];
+    return [name, rest];
+  });
+  // `fromEntries` keeps an entry named `__proto__`, which an assignment loses
+  return { ...content, properties: Object.fromEntries(entries) };
+}
+
+/**
+ * Drop from `__resolvedRequires` the text which repeats the guard it names, so a
+ * text is scanned once, in the guard which has it. A name is walked where a
+ * `requires` lists it. Every other item is scanned, since formatters print it.
+ */
+function withoutGuardCopies(content: BlockContent): BlockContent {
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
+  const guards = content.properties;
+  const required = new Set(
+    Object.values(guards).flatMap((guard) => {
+      const names = asRecord(guard)?.['requires'];
+      return Array.isArray(names) ? names : [];
+    })
+  );
+  const entries = Object.entries(guards).map(([name, guard]): [string, Value] => {
+    const items = asRecord(guard)?.['__resolvedRequires'];
+    if (!Array.isArray(items)) return [name, guard];
+    const left = items.flatMap((item): Value[] => {
+      if (!isGuardCopy(item, guards)) return [item];
+      const dep = asRecord(item)!['name']!;
+      return required.has(dep) ? [] : [{ name: dep }];
+    });
+    return [name, { ...(guard as Record<string, Value>), __resolvedRequires: left }];
+  });
+  return { ...content, properties: Object.fromEntries(entries) };
+}
+
+/** Whether an item holds only the name and the text of a guard of the block. */
+function isGuardCopy(item: Value, guards: Record<string, Value>): boolean {
+  const { name, content, ...rest } = asRecord(item) ?? {};
+  if (typeof name !== 'string' || typeof content !== 'string') return false;
+  if (Object.keys(rest).length > 0 || !Object.hasOwn(guards, name)) return false;
+  const source = asRecord(guards[name])?.['content'] ?? '';
+  return content === (isTextContent(source) ? source.value : source);
+}
+
+function asRecord(value: Value | undefined): Record<string, Value> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, Value>)
+    : undefined;
 }
 
 /**
@@ -146,19 +187,20 @@ function withoutSkillResources(path: string[], content: BlockContent): BlockCont
       : content;
   }
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
-  const properties: Record<string, Value> = {};
-  for (const [key, value] of Object.entries(content.properties)) {
-    if (path.length === 2) {
-      if (key !== 'resources') properties[key] = value;
-    } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      const rest: Record<string, Value> = { ...(value as Record<string, Value>) };
-      delete rest['resources'];
-      properties[key] = rest;
-    } else {
-      properties[key] = value;
-    }
-  }
-  return { ...content, properties };
+  const fields = Object.entries(content.properties);
+  const entries =
+    path.length === 2
+      ? fields.filter(([key]) => key !== 'resources')
+      : fields.map(withoutResourcesField);
+  return { ...content, properties: Object.fromEntries(entries) };
+}
+
+function withoutResourcesField([name, value]: [string, Value]): [string, Value] {
+  const fields = asRecord(value);
+  if (!fields) return [name, value];
+  const rest = { ...fields };
+  delete rest['resources'];
+  return [name, rest];
 }
 
 function walkOverrideReplacement(

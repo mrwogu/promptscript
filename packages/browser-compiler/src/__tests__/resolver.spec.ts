@@ -1295,7 +1295,7 @@ plain
         throw new Error('expected ObjectContent for skills block');
       }
       expect(skills.content.properties['review']).toEqual({
-        description: 'Review code',
+        description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
         type: 'TextContent',
       });
     });
@@ -1344,6 +1344,7 @@ plain
 
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]?.message).toContain("Cannot override sealed property 'content'");
+      expect(result.errors[0]?.location).toMatchObject({ file: 'project.prs', line: 9 });
     });
 
     it('should reject non-object overlays at the skills block root', async () => {
