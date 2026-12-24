@@ -323,6 +323,7 @@ export class GitRegistry implements Registry {
     disableSparseCheckout(targetDir: string): Promise<void>;
     exists(path: string): Promise<boolean>;
     fetch(path: string): Promise<string>;
+    findVersion(version: string, repoUrl?: string, fallbackUrl?: string | undefined): Promise<string>;
     getCommitHash(ref?: string): Promise<string>;
     isSparseCheckout(targetDir: string): Promise<boolean>;
     list(path: string): Promise<string[]>;
@@ -596,6 +597,9 @@ export interface RemoteValidation {
 export interface RemoteValidationOptions {
     timeout?: number;
 }
+
+// @public
+export function repositoryAddress(url: string): string;
 
 // @public
 export function repositoryKey(url: string): string;

@@ -23,7 +23,13 @@ import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
-import { parseVersionedPath, normalizeGitUrl, redactUrl, redactRepoUrl } from './git-url-utils.js';
+import {
+  assertWholeUserPart,
+  parseVersionedPath,
+  normalizeGitUrl,
+  redactUrl,
+  redactRepoUrl,
+} from './git-url-utils.js';
 
 /** 24-hour TTL for cached tag lists */
 const TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -337,6 +343,7 @@ export class GitRegistry implements Registry {
   private initialized = false;
 
   constructor(options: GitRegistryOptions) {
+    assertWholeUserPart(options.url);
     this.originalUrl = options.url;
     this.url = normalizeGitUrl(options.url);
     this.transportUrl =
@@ -1668,6 +1675,7 @@ export async function validateRemoteAccess(
   options: RemoteValidationOptions = {}
 ): Promise<RemoteValidation> {
   try {
+    assertWholeUserPart(repoUrl);
     assertGitRef(ref, repoUrl);
   } catch (error) {
     return { accessible: false, error: (error as Error).message };

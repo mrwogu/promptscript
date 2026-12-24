@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { expandAlias, findFallbackUrl, findRegistryEntry } from '../alias-resolver.js';
-import { getCacheKey, normalizeGitUrl, repositoryAddress } from '../git-url-utils.js';
+import {
+  assertWholeUserPart,
+  getCacheKey,
+  normalizeGitUrl,
+  repositoryAddress,
+} from '../git-url-utils.js';
 import { stripLockfileCredentials } from '../lock-credentials.js';
 import { RegistryCache } from '../registry-cache.js';
 
@@ -57,5 +62,25 @@ describe('an address without https://', () => {
     });
     expect(findFallbackUrl(full, registries)).toBe('https://gitlab.com/org/repo');
     expect(findRegistryEntry(full, registries)?.timeout).toBe(5);
+  });
+});
+
+describe('assertWholeUserPart', () => {
+  it.each(['https://u:pw/x@host.example/a', 'http://u:pw/x@host.example/o/r'])(
+    'should refuse %s without showing the user part',
+    (url) => {
+      expect(() => assertWholeUserPart(url)).toThrow(/URL: https?:\/\/host\.example/);
+    }
+  );
+
+  it.each([
+    'https://u:pw@host.example/o/r',
+    'https://host.example:8443/o/r',
+    'https://host.example/o/r@main',
+    'https://token@host.example/o/r',
+    'git@host.example:org/repo',
+    'file:///srv/@scope/repo',
+  ])('should accept %s', (url) => {
+    expect(() => assertWholeUserPart(url)).not.toThrow();
   });
 });

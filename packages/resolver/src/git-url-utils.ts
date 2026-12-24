@@ -229,6 +229,23 @@ export function shownRefusedUrl(url: string): string {
   return scheme + url.slice(at + 1, query < 0 ? url.length : query);
 }
 
+/** A `user:password` with a `/` in it: the URL then reads as a host `user` and a path. */
+const SPLIT_USER_PART = /^https?:\/\/[^/?#@]*:[^/?#@]*\/[^?#]*[^/?#]@/i;
+
+/**
+ * Refuse a URL whose user part holds a `/`. The redaction of messages cannot find that
+ * user part, and Git would print it.
+ *
+ * @internal
+ */
+export function assertWholeUserPart(url: string): void {
+  if (SPLIT_USER_PART.test(url)) {
+    throw new Error(
+      `Invalid Git repository URL: ${shownRefusedUrl(url)}. Write "/" in a user part as %2F.`
+    );
+  }
+}
+
 /**
  * Refuse a repository URL with unsafe path parts.
  *
@@ -236,6 +253,7 @@ export function shownRefusedUrl(url: string): string {
  * @internal
  */
 export function assertSafeRepoUrl(repoUrl: string): void {
+  assertWholeUserPart(repoUrl);
   if (!hasUnsafePathParts(redactRepoUrl(repoUrl))) return;
   const shown = shownRefusedUrl(repoUrl);
   // A `//host` value or one with user info is a URL which lacks its scheme, not a path.
