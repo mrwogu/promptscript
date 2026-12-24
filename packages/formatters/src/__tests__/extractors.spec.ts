@@ -703,6 +703,7 @@ describe('StandardsExtractor', () => {
               type: 'TypeExpression',
               kind: 'range',
               params: [1, 100],
+              loc: createLoc(),
             },
           ],
         },
@@ -743,7 +744,8 @@ describe('StandardsExtractor', () => {
           types: [
             {
               type: 'TypeExpression',
-              kind: 'any',
+              kind: 'string',
+              loc: createLoc(),
             },
           ],
         },
@@ -752,7 +754,7 @@ describe('StandardsExtractor', () => {
 
       const result = extractor.extract(content);
 
-      expect(result.codeStandards.get('types')?.items).toEqual(['any']);
+      expect(result.codeStandards.get('types')?.items).toEqual(['string']);
     });
 
     it('should handle plain objects as values', () => {

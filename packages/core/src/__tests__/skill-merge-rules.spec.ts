@@ -60,6 +60,7 @@ describe('the lists of a skill', () => {
     expect(skillListItems(elements)).toEqual(['a', 'b']);
     expect(skillListItems({ type: 'ArrayContent', elements, loc })).toEqual(['a', 'b']);
     expect(skillListItems({ a: '1' })).toBeUndefined();
+    expect(skillListItems({ type: 'ArrayContent', elements })).toBeUndefined();
   });
 
   it('appends, removes and warns', () => {
@@ -127,6 +128,17 @@ describe('the lists of a skill', () => {
       x: ext,
       y: mergeSkillField(mixed, ext, loc),
       z: text,
+    });
+  });
+
+  it('merges into a map which only looks like a text', () => {
+    const map = { type: 'TextContent', value: 1, loc } as unknown as Value;
+
+    expect(mergeSkillField(map, { extra: true }, loc)).toEqual({
+      type: 'TextContent',
+      value: 1,
+      loc,
+      extra: true,
     });
   });
 

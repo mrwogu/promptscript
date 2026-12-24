@@ -1,3 +1,4 @@
+import { isNodeOfType } from './utils/content-nodes.js';
 import { isCanonicalBlock } from './canonical-ast.js';
 import type {
   ComposableBlock,
@@ -142,11 +143,8 @@ function fromValue(value: Value): Raw {
   if (Array.isArray(value)) {
     return { kind: 'array', items: value.map(fromValue) };
   }
-  const typed = value as { type?: unknown; value?: unknown };
-  if (typed.type === 'TextContent' && typeof typed.value === 'string') {
-    return { kind: 'scalar', value: typed.value };
-  }
-  if (typed.type === 'TemplateExpression' || typed.type === 'TypeExpression') {
+  if (isNodeOfType(value, 'TextContent')) return { kind: 'scalar', value: value.value };
+  if (isNodeOfType(value, 'TemplateExpression') || isNodeOfType(value, 'TypeExpression')) {
     return OTHER;
   }
   return {

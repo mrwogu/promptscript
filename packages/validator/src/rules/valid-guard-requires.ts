@@ -1,7 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
-import { findClosestMatch } from '@promptscript/core';
-import { isAstNode } from './guard-utils.js';
+import { findClosestMatch, isParserNode, type Value } from '@promptscript/core';
 
 /**
  * PS024: Valid guard requires references.
@@ -24,7 +22,7 @@ export const validGuardRequires: ValidationRule = {
 
     for (const [guardName, guardValue] of Object.entries(guardsBlock.content.properties)) {
       if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
-      if (isAstNode(guardValue)) continue;
+      if (isParserNode(guardValue)) continue;
 
       const guardObj = guardValue as Record<string, Value>;
       const requiresVal = guardObj['requires'];

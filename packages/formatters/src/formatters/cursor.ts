@@ -1,5 +1,6 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -646,12 +647,7 @@ export class CursorFormatter extends BaseFormatter {
       let declaresCommand = false;
 
       // Handle object shortcuts with prompt/content properties (but not TextContent AST nodes)
-      if (
-        value &&
-        typeof value === 'object' &&
-        !Array.isArray(value) &&
-        !('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent')
-      ) {
+      if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
         const obj = value as Record<string, Value>;
         if (obj['prompt'] === true || obj['content']) {
           content = obj['content'] ? this.valueToString(obj['content']) : '';
