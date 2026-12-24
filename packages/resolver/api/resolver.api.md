@@ -697,6 +697,9 @@ export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: r
 export function sameRepositoryUrls(repoUrl: string, registries?: RegistriesConfig): string[];
 
 // @internal
+export function shownRefusedUrl(url: string): string;
+
+// @internal
 export interface SkillFilterOptions {
     excludes?: string[];
     includes?: string[];

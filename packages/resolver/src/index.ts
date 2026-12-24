@@ -68,6 +68,7 @@ export {
   getCacheKey,
   parseVersionedPath,
   hasUnsafePathParts,
+  shownRefusedUrl,
   isKnownGitHost,
   getWebUrl,
   redactUrl,

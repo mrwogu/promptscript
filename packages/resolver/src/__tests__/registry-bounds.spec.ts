@@ -243,6 +243,41 @@ describe('the bounds of a registry folder', () => {
       );
     });
 
+    it.each(['https://u:s3cret@host/a', 'https://u:s3cret@host/'])(
+      'should show %s without its user part when it has no repository path',
+      (url) => {
+        expect(() => getVendorRepositoryRelativePath(url)).toThrow(
+          /^Invalid Git repository URL: https:\/\/host\/a?$/
+        );
+      }
+    );
+
+    it.each(['https://file/owner/repo', 'https://_Nested/owner/repo', 'ssh://File/owner/repo'])(
+      'should give %s a hashed vendor folder',
+      (url) => {
+        expect(getVendorRepositoryRelativePath(url)).toMatch(/^_nested\/[0-9a-f]{16}$/);
+      }
+    );
+
+    it('should keep the scp form with a port apart from the https form', () => {
+      const cache = new RegistryCache(join(root, 'cache'));
+
+      expect(cache.getCachePath('git@h:8443/a/b', 'latest')).not.toBe(
+        cache.getCachePath('https://h:8443/a/b', 'latest')
+      );
+    });
+
+    it.each(['https://file/owner/repo', 'https://File/owner/repo', 'https://_Nested/owner/repo'])(
+      'should give %s a hashed folder',
+      (url) => {
+        const cache = new RegistryCache(join(root, 'cache'));
+
+        expect(cache.getCachePath(url, 'latest')).toMatch(
+          /repositories.[_]nested.[0-9a-f]{16}.latest$/
+        );
+      }
+    );
+
     it('should keep a port and a path segment of the same digits apart', () => {
       const cache = new RegistryCache(join(root, 'cache'));
 

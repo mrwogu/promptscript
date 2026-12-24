@@ -9,11 +9,11 @@ import {
   type ProvenanceTrace,
   type SourceLocation,
 } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
 import type { ExplainOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import { createProjectResolver } from '../utils/project-resolver.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -290,6 +290,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     projectRoot: resolve(options.cwd ?? process.cwd()),
     absolutePaths: options.absolutePaths === true,
   };
+  const collected = collectResolverWarnings();
 
   try {
     const projectRoot = outputOptions.projectRoot;
@@ -303,13 +304,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath: resolve(projectRoot, '.promptscript'),
-      projectRoot,
-      registries: config.registries,
-    });
+    const resolver = await createProjectResolver(config, projectRoot, collected.logger);
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
 
     if (!existsSync(entryPath)) {
@@ -369,6 +364,11 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
       )}`
     );
     process.exitCode = 1;
+  } finally {
+    printResolverWarnings(
+      collected.list().map((warning) => sanitizeText(warning, outputOptions)),
+      { stderr: true }
+    );
   }
 }
 
