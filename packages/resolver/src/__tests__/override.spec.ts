@@ -63,6 +63,34 @@ describe('explicit override resolution', () => {
     expect(written).toEqual(expected);
   });
 
+  it.each([
+    ['dash entries', '{\n  - "a"\n  - "z"\n}', [4, 5]],
+    ['a list in brackets', '{\n  ["a", "z"]\n}', [4, 4]],
+  ])('gives %s which replace the list of a block their own line', async (_name, body, lines) => {
+    const meta = '@meta { id: "root" syntax: "1.5.0" }\n';
+    const directory = await createProject(
+      `${meta}@inherit ./base\n@override restrictions.items ${body}\n`,
+      { 'base.prs': `${meta}@restrictions {\n  """Text"""\n  - "b"\n  - "a"\n  k: "v"\n}\n` }
+    );
+    const resolver = new Resolver({ registryPath: directory, localPath: directory, cache: false });
+    const entry = join(directory, 'project.prs');
+
+    const result = await resolver.resolve(entry);
+
+    expect(result.errors).toEqual([]);
+    const entries = result.canonicalAst!.blocks[0]!.body.entries;
+    expect(entries.map((item) => item.type)).toEqual([
+      'TextEntry',
+      'ListEntry',
+      'ListEntry',
+      'FieldEntry',
+    ]);
+    expect(entries.slice(1, 3)).toMatchObject([
+      { value: { value: 'a', loc: { file: entry, line: lines[0] } } },
+      { value: { value: 'z', loc: { file: entry, line: lines[1] } } },
+    ]);
+  });
+
   it('replaces a list of a skill with dash entries, and keeps a sealed one', async () => {
     const directory = await createProject(`
       @meta { id: "dash-skill" syntax: "1.5.0" }

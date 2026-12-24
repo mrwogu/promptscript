@@ -251,13 +251,48 @@ function replaceValueNodeAtPath(
   };
 }
 
+/** The dash entries of a block without a field `items` are this field. This puts the new ones there. */
+function withRootEntries(
+  body: BlockBody,
+  path: readonly string[],
+  replacement: OverrideReplacement
+): BlockBody {
+  if (path.length !== 1 || path[0] !== 'items') return body;
+  if (replacement.type !== 'ValueReplacement' || replacement.value.type !== 'ArrayValueNode') {
+    return body;
+  }
+  const { elements } = replacement.value;
+  const first = body.entries.findIndex((entry) => entry.type === 'ListEntry');
+  const hasOwnField = body.entries.some(
+    (entry) => entry.type === 'FieldEntry' && entry.name === 'items'
+  );
+  if (first < 0 || hasOwnField || elements.length === 0) return body;
+
+  return createBlockBody(
+    [
+      ...body.entries.slice(0, first),
+      ...elements.map(({ value, loc }) => ({ type: 'ListEntry' as const, value, loc })),
+      ...body.entries.slice(first).filter((entry) => entry.type !== 'ListEntry'),
+    ],
+    body.loc,
+    {
+      projection: body.legacyProjection,
+      ...(body.legacyText ? { text: body.legacyText } : {}),
+    }
+  );
+}
+
 function replaceCanonicalBodyAtPath(
   block: Block,
   content: BlockContent,
   path: readonly string[],
   replacement: OverrideReplacement
 ): BlockBody {
-  const base = block.canonicalBody ?? blockContentToBody(block.content);
+  const base = withRootEntries(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    path,
+    replacement
+  );
   const reconciled = reconcileBlockBody(base, content);
   const root = path[0];
   if (!root) return reconciled;
