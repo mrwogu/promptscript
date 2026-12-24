@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { LOCKFILE_VERSION, type Block } from '@promptscript/core';
 import { evaluatePolicies } from '../policy/index.js';
+import { circularGuardRequires } from '../rules/circular-guard-requires.js';
+import { requiredGuards } from '../rules/required-guards.js';
+import { validGuardRequires } from '../rules/valid-guard-requires.js';
 import { referenceIntegrity } from '../rules/reference-integrity.js';
 import { safeReferenceContent } from '../rules/safe-reference-content.js';
 import { skillWithoutContent } from '../rules/skill-without-content.js';
@@ -48,6 +51,8 @@ const cases: ReadonlyArray<readonly [ValidationRule, string, Record<string, unkn
   [validSkillComposition, 'skills', { a: { __composedFrom: [{ name: 'a' }] } }],
   [referenceIntegrity, 'skills', { a: { references: ['ref.md'] } }],
   [validAgentConfig, 'agents', { a: { modelReasoningEffort: 'x' } }],
+  [validGuardRequires, 'guards', { a: { requires: ['zz'] } }],
+  [circularGuardRequires, 'guards', { a: { requires: ['b'] }, b: { requires: ['a'] } }],
 ];
 
 describe('entries of a block which also has a text', () => {
@@ -79,6 +84,12 @@ describe('entries of a block which also has a text', () => {
     expect(msgs.map((msg) => msg.message)).toEqual([
       '@agents uses unsupported mixed content; expected object.',
     ]);
+  });
+
+  it('count as required guards', () => {
+    const run = ruleRunner(requiredGuards, { requiredGuards: ['a'] });
+
+    expect(run(makeAST([block('guards', { a: {} }, true)]))).toHaveLength(0);
   });
 
   it('are walked without what the resolver wrote on a skill', () => {

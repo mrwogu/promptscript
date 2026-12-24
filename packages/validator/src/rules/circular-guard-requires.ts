@@ -1,5 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { isParserNode, type Value } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 /**
  * PS022: Circular guard requires detection.
@@ -15,12 +16,13 @@ export const circularGuardRequires: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const guardsBlock = ctx.ast.blocks.find((b) => b.name === 'guards');
-    if (!guardsBlock || guardsBlock.content.type !== 'ObjectContent') return;
+    if (!guardsBlock) return;
+    const guards = blockEntries(guardsBlock);
 
     // Build requires map
     const requiresMap = new Map<string, string[]>();
 
-    for (const [guardName, guardValue] of Object.entries(guardsBlock.content.properties)) {
+    for (const [guardName, guardValue] of Object.entries(guards)) {
       if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
       if (isParserNode(guardValue)) continue;
 
