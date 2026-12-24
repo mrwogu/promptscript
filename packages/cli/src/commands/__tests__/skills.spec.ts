@@ -144,6 +144,8 @@ import type { LockfileDependency } from '@promptscript/core';
 
 import { ConsoleOutput } from '../../output/console.js';
 
+const mockIsRealPathInside = vi.hoisted(() => vi.fn(async () => true));
+
 vi.mock('../../output/console.js', () => ({
   createSpinner: vi.fn(() => mockSpinner),
   ConsoleOutput: {
@@ -208,6 +210,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,
   hashContent: mockHashContent,
+  isRealPathInside: mockIsRealPathInside,
   createGitRegistry: mockCreateGitRegistry,
   DEFAULT_GIT_TIMEOUT_MS: mockDefaultGitTimeoutMs,
   normalizeGitUrl: (url: string) => {
@@ -3913,6 +3916,25 @@ describe('skillsAddCommand frontmatter validation', () => {
     expect(mockConsoleError).toHaveBeenCalledWith(
       expect.stringContaining('Could not fetch SKILL.md')
     );
+    expect(mockWriteFile).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('reads only files of the cloned repository', async () => {
+    mockExistsSync.mockImplementation((p: string) => {
+      if (p === 'promptscript.lock') return false;
+      if (p.includes('entry.prs')) return true;
+      return false;
+    });
+    mockReadFile.mockResolvedValue(SAMPLE_PRS_FOR_VALIDATION);
+    mockIsRealPathInside.mockResolvedValueOnce(false);
+
+    await skillsAddCommand('github.com/org/repo/skills/foo/SKILL.md', {
+      file: 'entry.prs',
+      skipValidation: true,
+    });
+
+    expect(mockValidateSkillFrontmatter).not.toHaveBeenCalled();
     expect(mockWriteFile).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
