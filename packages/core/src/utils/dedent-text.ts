@@ -8,6 +8,7 @@ import {
   removeMargin,
   widthOf,
 } from './indent-columns.js';
+import { trimText } from './trim-text.js';
 
 /** The marker of a fence, as on its own line or behind list markers. */
 function fenceOf(text: string): string | undefined {
@@ -114,8 +115,21 @@ function createReader(margin: number): LineReader {
 }
 
 /**
- * Remove the common indentation of all lines and trim the text. It is counted in
+ * Remove the common indentation of all lines, and nothing else. It is counted in
  * columns, a tab goes to the next tab stop of four.
+ *
+ * @internal Used by the parser and the prompt targets.
+ */
+export function dedentLines(lines: readonly string[]): string[] {
+  const indents = lines.filter((line) => line.trim()).map(indentWidth);
+  // No spread here, a long text has more lines than a call can have arguments
+  const margin = indents.reduce((least, indent) => Math.min(least, indent), Infinity);
+  return Number.isFinite(margin) ? removeMargin(lines, margin, createReader(margin)) : [...lines];
+}
+
+/**
+ * Remove the common indentation of all lines and trim the text. The first line
+ * keeps what it has more than a line below it, as in `trimText`.
  *
  * The first line counts too, so give it raw text: after a `trim()` the first
  * line has no indentation and nothing is removed from the lines below. White
@@ -128,12 +142,8 @@ function createReader(margin: number): LineReader {
 export function dedentText(text: string): string {
   // A byte order mark is not text, and would count as a line without indentation
   const lines = text.replace(/^\uFEFF/, '').split('\n');
-  const indents = lines.filter((line) => line.trim()).map(indentWidth);
-  // No spread here, a long text has more lines than a call can have arguments
-  const margin = indents.reduce((least, indent) => Math.min(least, indent), Infinity);
-  if (!Number.isFinite(margin)) return '';
-  return removeMargin(lines, margin, createReader(margin))
-    .map((line, index) => (line.trim() ? line : lines[index]?.replaceAll(/[^\r]+/g, '')))
-    .join('\n')
-    .trim();
+  const moved = dedentLines(lines).map((line, index) =>
+    line.trim() ? line : lines[index]?.replaceAll(/[^\r]+/g, '')
+  );
+  return trimText(moved.join('\n'));
 }

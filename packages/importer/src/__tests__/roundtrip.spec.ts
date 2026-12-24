@@ -1,8 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
+import { parse } from '@promptscript/parser';
+import { importContent } from '../importer.js';
 import { validateRoundtrip } from '../roundtrip.js';
 
 const fixturesDir = resolve(__dirname, 'fixtures');
+
+describe('importContent', () => {
+  it('writes code on the first line so that the parser reads its indent', () => {
+    const text = '    let a;\n    let b;\n\nText.';
+
+    const { ast } = parse(importContent(`${text}\n`, 'CLAUDE.md').prsContent);
+
+    expect(ast?.blocks[0]?.content).toMatchObject({ type: 'TextContent', value: text });
+  });
+});
 
 describe('validateRoundtrip', () => {
   it('roundtrips CLAUDE.md to valid PRS', async () => {

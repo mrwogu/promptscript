@@ -68,7 +68,8 @@ Different blocks merge differently during inheritance:
 
 ### Text Blocks (Concatenate)
 
-`@identity`, `@knowledge`, and text content in other blocks concatenate:
+`@identity`, `@knowledge`, and text content in other blocks concatenate. The added text keeps its
+indentation, so a list that starts deeper than the last list of the parent is nested in it:
 
 ::::tabs
 :::tab[Parent File]
