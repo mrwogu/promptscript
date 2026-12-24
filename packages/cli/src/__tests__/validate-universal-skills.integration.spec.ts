@@ -114,7 +114,7 @@ describe('skills of the universal directory', () => {
     await add('.agents/skills/demo/SKILL.md', VALID);
     await add(
       '.promptscript/project.prs',
-      `${PROJECT}@extend skills.demo { description: "New" }\n`
+      `${PROJECT}@skills { other: { description: "o" content: "c" } }\n@extend skills { demo: { description: "New" } }\n`
     );
 
     await validateCommand({ strict: true });
