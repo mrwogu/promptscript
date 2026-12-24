@@ -604,7 +604,9 @@ those of the files it reads.
 
 `prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
 agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
-`prs compile` rejects is an error here too, and the rules and policies check what it holds.
+`prs compile` rejects is an error here too, and the rules and policies check what it holds. When
+`prs validate --fix` cannot read that directory, it fixes the entry file without it and says so. Only
+entry files, of the project and of its `builds`, are raised for what the directory holds.
 
 **Exit Codes:**
 

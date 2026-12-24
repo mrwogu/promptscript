@@ -185,6 +185,25 @@ describe('commands/inspect', () => {
     expect(output).not.toContain('__baseSource');
   });
 
+  it('should use the file of a skill which is a text as the base layer', async () => {
+    const at = (file: string) => ({ file: `/registry/@core/${file}`, line: 2, column: 1 });
+    const text = { type: 'TextContent', value: 'body', loc: at('extension.prs') };
+    const entry = { path: 'skills.code-review', source: at('skills.prs') };
+    const { inspectCommand } = await import('../commands/inspect.js');
+    for (const [entries, file] of [
+      [[entry], 'skills.prs'],
+      [[], 'extension.prs'],
+    ] as const) {
+      const result = { ...makeResolvedAst({ 'code-review': text }), provenance: { entries } };
+      mockResolve.mockResolvedValue(result);
+
+      await inspectCommand('code-review', { layers: true } as InspectOptions);
+
+      const { calls } = vi.mocked(console.log).mock;
+      expect(calls.map(([line]) => String(line)).join('\n')).toContain(`Layer 1 -- ${file} (base)`);
+    }
+  });
+
   it('should show layer-level view with --layers', async () => {
     mockResolve.mockResolvedValue(
       makeResolvedAst({

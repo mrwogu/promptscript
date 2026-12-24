@@ -6,10 +6,9 @@ import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
 import { isInsideCachePath } from './reference-hasher.js';
-import { redactRepoUrl } from './git-url-utils.js';
+import { assertSafeRepoUrl, redactRepoUrl, shownRefusedUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget } from './repository-files.js';
-import { assertSafeRepoUrl, shownRefusedUrl } from './git-url-utils.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
