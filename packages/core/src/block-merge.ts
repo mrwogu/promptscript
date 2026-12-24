@@ -368,35 +368,31 @@ function orderMergedEntries(
   return ordered;
 }
 
+function writtenBody({ canonicalBody, content }: Block): BlockBody {
+  return canonicalBody ? reconcileBlockBody(canonicalBody, content) : blockContentToBody(content);
+}
+
+function placedBody(body: BlockBody, other: BlockBody, localFile: string | undefined): BlockBody {
+  return localFile === undefined ? body : withLocalPlaces(body, other, localFile);
+}
+
 function mergeCanonicalBodies(
-  base: BlockBody | undefined,
-  incoming: BlockBody | undefined,
-  baseContent: BlockContent,
-  incomingContent: BlockContent,
+  base: Block,
+  incoming: Block,
   content: BlockContent,
-  policy: BlockMergePolicy,
-  blockName: string,
-  localFile: string | undefined
+  { content: policy, localFile }: BlockCollectionMergePolicy
 ): BlockBody {
-  const writtenBase = base
-    ? reconcileBlockBody(base, baseContent)
-    : blockContentToBody(baseContent);
-  const writtenIncoming = incoming
-    ? reconcileBlockBody(incoming, incomingContent)
-    : blockContentToBody(incomingContent);
-  const baseBody =
-    localFile === undefined
-      ? writtenBase
-      : withLocalPlaces(writtenBase, writtenIncoming, localFile);
-  const incomingBody =
-    localFile === undefined
-      ? writtenIncoming
-      : withLocalPlaces(writtenIncoming, writtenBase, localFile);
+  const baseContent = base.content;
+  const incomingContent = incoming.content;
+  const writtenBase = writtenBody(base);
+  const writtenIncoming = writtenBody(incoming);
+  const baseBody = placedBody(writtenBase, writtenIncoming, localFile);
+  const incomingBody = placedBody(writtenIncoming, writtenBase, localFile);
   const presentation = selectPresentationEntries(
     baseBody.entries,
     incomingBody.entries,
     policy.valuePrecedence,
-    blockName
+    base.name
   );
   const selectedBasePresentation = new Set(presentation.base);
   const selectedIncomingPresentation = new Set(presentation.incoming);
@@ -640,16 +636,7 @@ export function mergeBlockCollections(
       withLocalText(incomingBlock.content, baseBlock.content, policy.localFile),
       policy.content
     );
-    const canonicalBody = mergeCanonicalBodies(
-      baseBlock.canonicalBody,
-      incomingBlock.canonicalBody,
-      baseBlock.content,
-      incomingBlock.content,
-      mergedContent,
-      policy.content,
-      baseBlock.name,
-      policy.localFile
-    );
+    const canonicalBody = mergeCanonicalBodies(baseBlock, incomingBlock, mergedContent, policy);
     result.push({
       ...deepClone(incomingBlock),
       content: projectMergedContent(canonicalBody, mergedContent),

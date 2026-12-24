@@ -1184,7 +1184,7 @@ export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string)
   const entries = body.entries.map((entry) => {
     if (isField(entry)) return fields[next++]!;
     const isLocalText = entry.type === 'TextEntry' && entry.text === localText?.text;
-    return isLocalText && entry.loc.file !== file ? { ...entry, loc: localText!.loc } : entry;
+    return isLocalText && entry.loc.file !== file ? { ...entry, loc: localText.loc } : entry;
   });
   return { ...body, entries: withLocalListEntries(entries, other.entries, file) };
 }

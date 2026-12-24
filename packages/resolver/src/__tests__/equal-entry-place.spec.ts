@@ -35,15 +35,15 @@ async function places(files: Record<string, string>, syntax: string): Promise<st
   for (const entry of canonicalAst!.blocks[0]!.body.entries) {
     if (entry.type === 'FieldEntry' || entry.type === 'ListEntry') collect(entry.value);
   }
-  return found.sort();
+  return found.sort((a, b) => a.localeCompare(b));
 }
 
 const FORMS: [string, (entries: string) => string][] = [
   ['dash entries', (entries) => entries],
-  ['a field', (entries) => `list: [${entries.replaceAll('- ', '').replace('\n', ', ')}]`],
+  ['a field', (entries) => `list: [${entries.replaceAll('- ', '').replaceAll('\n', ', ')}]`],
   [
     'a nested field',
-    (entries) => `n: { list: [${entries.replaceAll('- ', '').replace('\n', ', ')}] }`,
+    (entries) => `n: { list: [${entries.replaceAll('- ', '').replaceAll('\n', ', ')}] }`,
   ],
 ];
 const SYNTAXES = ['1.4.0', '1.6.0'];
