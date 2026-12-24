@@ -90,6 +90,80 @@ describe('a value of the parser which was changed more than once', () => {
   });
 });
 
+describe('fields which an object writes into a text with fields', () => {
+  const sources = (field: string, block: string, extend: string): Record<string, string> => ({
+    'ext/a.prs': file(
+      `@${block} { y: { description: "d" content: "c" ${field}: { n: """t0""" } } }`
+    ),
+    'ext/b.prs': file('@inherit ./a', `@extend ${extend} { n: { name: "x" } }`),
+  });
+  const kinds = [
+    ['skill', 'skills', 'cust', 'skills.y'],
+    ['input', 'skills', 'inputs', 'skills.y'],
+    ['metadata', 'skills', 'metadata', 'skills.y'],
+    ['agent', 'agents', 'cust', 'agents.y'],
+  ] as const;
+
+  describe.each(kinds)('in a field of %s', (_kind, block, field, owner) => {
+    const base = sources(field, block, `${owner}.${field}`);
+    const text = `@extend ${owner}.${field}.n { """t2""" a: "v3" }`;
+    const object = (value: string): string => `@extend ${owner} { ${field}: { n: ${value} } }`;
+
+    it.each([
+      ['a field which exists', object(`{ name: "${PHRASE}" }`)],
+      ['a new field', object(`{ other: "${PHRASE}" }`)],
+      ['a nested field', object(`{ deep: { z: "${PHRASE}" } }`)],
+      ['a field by path', `@extend ${owner}.${field}.n { other: "${PHRASE}" }`],
+      ['a field by path again', `@extend ${owner}.${field}.n { name: "${PHRASE}" }`],
+    ])('should report %s at the statement which wrote it', async (_name, last) => {
+      const { hits } = await compile({
+        ...base,
+        'project.prs': file('@use ./ext/b', text, last),
+      });
+
+      expect(new Set(hits.map(String))).toEqual(new Set(['project.prs,4']));
+    });
+  });
+
+  it.each([
+    ['a field which exists', 'name'],
+    ['a new field', 'other'],
+  ])('should report %s of a standard', async (_name, field) => {
+    const { hits } = await compile({
+      'ext/a.prs': file('@standards { c: { n: """t0""" } }'),
+      'ext/b.prs': file('@inherit ./a', '@extend standards.c { n: { name: "x" } }'),
+      'project.prs': file(
+        '@inherit ./ext/b',
+        '@extend standards.c.n { """t2""" a: "v3" }',
+        `@extend standards.c { n: { ${field}: "${PHRASE}" } }`
+      ),
+    });
+
+    expect(new Set(hits.map(String))).toEqual(new Set(['project.prs,4']));
+  });
+});
+
+describe('the type of an input which is a text with fields', () => {
+  const project = (type: string): Record<string, string> => ({
+    'project.prs': file(
+      `@skills { y: { description: "d" content: "c" inputs: { n: { type: "${type}" } } } }`,
+      '@extend skills.y.inputs.n { """D""" extra: "x" }'
+    ),
+  });
+
+  it('should report an unknown type', async () => {
+    const { messages } = await compile(project('bogus'));
+
+    expect(messages).toContain('input "n" has unknown type "bogus"');
+  });
+
+  it('should accept a known type', async () => {
+    const { messages } = await compile(project('string'));
+
+    expect(messages).not.toContain('unknown type');
+  });
+});
+
 describe('text appended to a text', () => {
   const body = (text: string): string[] => ['  """', '  one', `  ${text}`, '  """'];
 

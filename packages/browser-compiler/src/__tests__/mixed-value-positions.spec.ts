@@ -29,3 +29,31 @@ describe('the position of a mixed value', () => {
     );
   });
 });
+
+describe('a field written into a text with fields', () => {
+  const object = (name: string): string =>
+    `@extend skills.y { cust: { n: { ${name}: "${PHRASE}" } } }`;
+
+  it.each([
+    ['an object', 'name', object('name')],
+    ['an object with a new field', 'other', object('other')],
+    ['a path', 'other', `@extend skills.y.cust.n { other: "${PHRASE}" }`],
+  ])('should name the line of %s', async (_how, _field, last) => {
+    const source = [
+      '@meta { id: "t" syntax: "1.4.0" }',
+      '@skills { y: { description: "d" content: "c" cust: { n: """t0""" } } }',
+      '@extend skills.y { cust: { n: { name: "x" } } }',
+      '@extend skills.y.cust.n { """t2""" a: "v3" }',
+      last,
+    ].join('\n');
+
+    const result = await compile({ 'project.prs': source }, 'project.prs', {
+      formatters: ['claude'],
+    });
+    const lines = [...result.errors, ...result.warnings]
+      .filter((message) => ('ruleId' in message ? message.ruleId : message.code) === 'PS005')
+      .map((message) => message.location?.line);
+
+    expect(new Set(lines)).toEqual(new Set([5]));
+  });
+});
