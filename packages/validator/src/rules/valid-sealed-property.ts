@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { SKILL_REPLACE_PROPERTY_NAMES } from '@promptscript/core';
+import { SKILL_REPLACE_PROPERTY_NAMES, sealedNames, type Value } from '@promptscript/core';
 import { skillObjects } from './skill-fields.js';
 
 /** Replace-strategy properties that can be sealed. */
@@ -20,28 +20,21 @@ export const validSealedProperty: ValidationRule = {
   validate: (ctx) => {
     for (const { skillName, skill, loc } of skillObjects(ctx.ast)) {
       const sealed = skill['sealed'];
-      if (sealed === undefined || sealed === true) continue;
+      if (Array.isArray(sealed) && sealed.length === 0) {
+        ctx.report({
+          message: `Empty sealed list in skill '${skillName}' has no effect`,
+          location: loc,
+          severity: 'warning',
+        });
+      }
 
-      if (Array.isArray(sealed)) {
-        if (sealed.length === 0) {
-          ctx.report({
-            message: `Empty sealed list in skill '${skillName}' has no effect`,
-            location: loc,
-            severity: 'warning',
-          });
-          continue;
-        }
-
-        for (const entry of sealed) {
-          if (typeof entry !== 'string') continue;
-          if (!REPLACE_PROPERTIES.has(entry)) {
-            ctx.report({
-              message: `Sealed property '${entry}' in skill '${skillName}' is not a replace-strategy property and has no effect`,
-              location: loc,
-              severity: 'warning',
-            });
-          }
-        }
+      for (const entry of sealedNames(sealed as Value | undefined)) {
+        if (REPLACE_PROPERTIES.has(entry)) continue;
+        ctx.report({
+          message: `Sealed property '${entry}' in skill '${skillName}' is not a replace-strategy property and has no effect`,
+          location: loc,
+          severity: 'warning',
+        });
       }
     }
   },

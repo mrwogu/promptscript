@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import {
   isTextContent,
+  sealedNames,
   type CanonicalBlock,
   type CanonicalProgram,
   type ObjectContent,
@@ -85,11 +86,10 @@ function showSkill(
   const trace = (
     Array.isArray(skill['__layerTrace']) ? skill['__layerTrace'] : []
   ) as LayerTraceEntry[];
-  const sealed = Array.isArray(skill['sealed'])
-    ? (skill['sealed'] as string[])
-    : skill['sealed'] === true
+  const sealed =
+    skill['sealed'] === true
       ? ['(all replace)']
-      : [];
+      : sealedNames(skill['sealed'] as Value | undefined);
   const composedFrom = Array.isArray(skill['__composedFrom']) ? skill['__composedFrom'] : null;
   const baseSource = declaringFile(skillName, skillValue, skillsBlock, provenance);
 
