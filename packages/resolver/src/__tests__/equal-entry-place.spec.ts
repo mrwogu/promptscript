@@ -97,4 +97,29 @@ describe('a joined entry keeps the line of the local file', () => {
       expect(found).toEqual(['both project.prs:4', 'imported base.prs:3']);
     }
   });
+
+  it.each([
+    ['a string', '"written"'],
+    ['a list', '["written"]'],
+    ['an object', '{ key: "written" }'],
+  ])('and `items` of a skill as %s keeps the line of its statement', async (_name, items) => {
+    for (const [statement, path] of [
+      ['@use ./base', 'skills.audit'],
+      ['@use ./base as base', 'base.skills.audit'],
+      ['@inherit ./base', 'skills.audit'],
+    ] as const) {
+      const root = await places(
+        {
+          'project.prs': `${statement}\n@extend ${path} {\n- "entry"\nitems: ${items}\n}\n`,
+          'base.prs':
+            '@skills {\naudit: { description: "Audits" content: "Audit." items: "old" }\n}\n',
+        },
+        '1.6.0'
+      );
+
+      expect(root.filter((place) => place.startsWith('written'))).toEqual([
+        'written project.prs:5',
+      ]);
+    }
+  });
 });

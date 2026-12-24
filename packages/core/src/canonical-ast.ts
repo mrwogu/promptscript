@@ -1711,7 +1711,10 @@ export function reconcileBlockBodyAtPath(
   const written = blockBodyToValueNode(incoming, incomingContent);
   // In a text with fields the entries stay apart from `items`, so nothing is joined
   const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
-  const incomingNode = hasText ? written : joinListEntries(written, incoming, incomingContent);
+  // A property of a skill can replace the entries, then its node is the written one
+  const isJoined = Array.isArray(valueAtPath(mergedContent, [...path, 'items']));
+  const incomingNode =
+    isJoined && !hasText ? joinListEntries(written, incoming, incomingContent) : written;
   const listItems = hasText ? separateEntries(incoming, incomingContent) : undefined;
   let lastRootIndex = -1;
   for (const [index, entry] of reconciled.entries.entries()) {
