@@ -24,3 +24,5 @@ the fence of an item below an item |   - a¶    - b¶¶      ```¶→→x¶     
 a marker with tabs in a fence, which is too deep to end it |   - ```¶  →→```¶  →x¶    ```¶¶  b | - ```¶      ```¶  x¶  ```¶¶b
 the place of a line below a paragraph |    - a¶   →  x¶   →a | - a¶   x¶ a
 the end of a deep fence | →```¶→  ```¶¶→→a | ```¶  ```¶¶→a
+indented code below a list which ends with an HTML block |   - a¶  <hr>¶¶  →b | - a¶<hr>¶¶→b
+text of an item whose paragraph goes on with a tag |   - a¶  <b>c</b>¶¶  →b | - a¶<b>c</b>¶¶  b

@@ -24,6 +24,16 @@ function itemColumnsOf(line: string): number[] {
   return columns;
 }
 
+const HTML_BLOCK_TAGS = [
+  'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details',
+  'dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header',
+  'hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param',
+  'pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr',
+  'track|ul',
+].join('|');
+/** The start of an HTML block which ends a paragraph. Other tags are part of its text. */
+const HTML_BLOCK = new RegExp(String.raw`^<(?:[?!]|/?(?:${HTML_BLOCK_TAGS})(?:\s|/?>|$))`, 'i');
+
 /** Whether a line without its indentation is a rule, such as `---` or `* * *`. */
 function isRule(text: string): boolean {
   return /^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(text);
@@ -36,7 +46,12 @@ function isRunOf(marker: string, text: string): boolean {
 
 /** Whether a line starts a block which can't go on with the text of the list item above. */
 function startsBlock(text: string): boolean {
-  return /^(?:#{1,6}(?:\s|$)|>)/.test(text) || isRule(text) || fenceOf(text) !== undefined;
+  return (
+    /^(?:#{1,6}(?:\s|$)|>)/.test(text) ||
+    isRule(text) ||
+    fenceOf(text) !== undefined ||
+    HTML_BLOCK.test(text)
+  );
 }
 
 /**
