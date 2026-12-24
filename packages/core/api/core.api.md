@@ -2993,6 +2993,9 @@ export function joinedLocation(own: SourceLocation, first: TextContent, second: 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
 
+// @internal
+export function keepStringAtPath(blockName: string, path: readonly string[], before: BlockContent, after: BlockContent): BlockContent;
+
 // @public
 export const KNOWN_TARGETS: readonly ["github", "claude", "cursor", "antigravity", "factory", "opencode", "gemini", "windsurf", "cline", "roo", "codex", "continue", "augment", "goose", "kilo", "amp", "trae", "junie", "kiro", "cortex", "crush", "command-code", "kode", "mcpjam", "mistral-vibe", "mux", "openhands", "pi", "qoder", "qwen-code", "zencoder", "neovate", "pochi", "adal", "iflow", "openclaw", "codebuddy", "aider", "amazon-q", "warp", "zed", "jules", "devin", "grok", "kimi", "mimo", "deep-agents", "forgecode", "hermes", "gitlab-duo", "bundle", "prompt-text"];
 
@@ -5159,6 +5162,9 @@ export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: 
 
 // @internal
 export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

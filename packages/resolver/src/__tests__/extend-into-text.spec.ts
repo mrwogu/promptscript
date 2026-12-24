@@ -18,6 +18,8 @@ const SKILL = `@skills { s: {
 } }
 @extend skills.s.custom { """T""" b: "2" }`;
 
+const NOT_BOTH = 'cannot be a text with fields';
+
 /** A text as a string, and a value with a text and fields as its fields with the text in `$`. */
 function plain(value: Value): unknown {
   if (Array.isArray(value)) return value.map(plain);
@@ -227,28 +229,81 @@ describe('@extend into a text', () => {
   it.each([
     ['agents', 'r.model', 'model of "r" in @agents'],
     ['agents', 'r.targets.claude.model', 'model of "claude" in the targets of "r"'],
-    ['agents', 'r.tools', 'tools of "r" in @agents'],
     ['skills', 's.agent', 'agent of "s" in @skills'],
     ['skills', 's.model', 'model of "s" in @skills'],
     ['shortcuts', 'x.model', 'model of "x" in @shortcuts'],
     ['guards', 'g.excludeAgent', 'excludeAgent of "g" in @guards'],
     ['workflows', 'w.content', 'content of "w" in @workflows'],
     ['examples', 'e.input', 'input of "e" in @examples'],
-    ['context', 'runtime', 'entry "runtime" in @context'],
-    ['standards', 'git.format', 'format of "git" in @standards'],
-  ])('should refuse fields for @%s %s by path and by name', async (block, path, message) => {
-    const nest = (value: string): string =>
-      path.split('.').reduceRight((inner, name) => `{ ${name}: ${inner} }`, value);
-    const base = `@${block} ${nest('"""T"""')}\n@extend ${block}`;
-    for (const extend of [
-      `.${path} { m: "1" }`,
-      ` ${nest('{ m: "1" }')}`,
-      `.${path}.m { """1""" }`,
-    ]) {
-      expect(await failure(base + extend)).toContain(`The ${message} can only be text`);
+    ['agents', 'r.tools', 'tools of "r" in @agents', NOT_BOTH],
+    ['context', 'runtime', '"runtime" in @context', NOT_BOTH],
+    ['context', 'monorepo', '"monorepo" in @context', NOT_BOTH],
+    ['context', 'techStack.frontend', 'frontend of "techStack" in @context', NOT_BOTH],
+    ['context', 'tech-stack.frontend', 'frontend of "tech-stack" in @context', NOT_BOTH],
+    ['standards', 'git.format', 'format of "git" in @standards', NOT_BOTH],
+  ])(
+    'should refuse fields for @%s %s by path and by name',
+    async (block, path, message, rule = 'can only be text') => {
+      const nest = (value: string): string =>
+        path.split('.').reduceRight((inner, name) => `{ ${name}: ${inner} }`, value);
+      const base = `@${block} ${nest('"""T"""')}\n@extend ${block}`;
+      for (const extend of [
+        `.${path} { m: "1" }`,
+        ` ${nest('{ m: "1" }')}`,
+        `.${path}.m { """1""" }`,
+      ]) {
+        expect(await failure(base + extend)).toContain(`The ${message} ${rule}`);
+      }
+      expect(await resolve(`${base}.${path} { }`, `${block}.${path}`)).toBe('T');
+      expect(await resolve(`${base} ${nest('{ }')}`, `${block}.${path}`)).toBe('T');
     }
-    expect(await resolve(`${base}.${path} { }`, `${block}.${path}`)).toBe('T');
-    expect(await resolve(`${base} ${nest('{ }')}`, `${block}.${path}`)).toBe('T');
+  );
+
+  it.each([
+    ['skills.a { description: "x" requires: ["b"] }'],
+    ['skills { a: { description: "x" } }'],
+    ['skills.a.description { "q": "r" }'],
+    ['skills.a.description { """x""" }'],
+    ['skills.a.metadata { x: "y" }'],
+    ['skills.a.metadata.x { """y""" }'],
+    ['skills.a.requires { - "!b" }'],
+    ['skills.a.examples.one { input: "i" output: "o" }'],
+  ])('should refuse fields for a skill which is a text: %s', async (extend) => {
+    const base = '@skills { a: """body""" b: { description: "b" content: "c" } }';
+    const message = 'The entry "a" in @skills can only be text';
+    expect(await failure(`${base}\n@extend ${extend}`)).toContain(message);
+    for (const how of ['@inherit', '@use']) {
+      await write('a.prs', base);
+      expect(await failure(`${how} ./a\n@extend ${extend}`)).toContain(message);
+      await write('m.prs', `${how} ./a\n@skills { a: { description: "m" requires: ["b"] } }`);
+      expect(await failure(`${how} ./m\n@extend ${extend}`)).toContain(message);
+    }
+  });
+
+  it.each([
+    ['agents', 'r', 'metadata { x: "y" }'],
+    ['shortcuts', 'x', 'description { """y""" }'],
+    ['guards', 'g', 'applyTo { - "y" }'],
+    ['workflows', 'w', 'steps { - "y" }'],
+    ['prompts', 'p', 'user { """y""" }'],
+    ['examples', 'e', 'input { """y""" }'],
+  ])('should refuse a path below the entry of @%s which is a text', async (block, name, change) => {
+    const base = `@${block} { ${name}: """body""" }`;
+    const message = `The entry "${name}" in @${block} can only be text`;
+    const extend = `@extend ${block}.${name}.${change}`;
+    expect(await failure(`${base}\n${extend}`)).toContain(message);
+    await write('a.prs', base);
+    for (const how of ['@inherit', '@use']) {
+      expect(await failure(`${how} ./a\n${extend}`)).toContain(message);
+    }
+  });
+
+  it('should replace the text of a field which can be an object with a `!`', async () => {
+    const source =
+      '@context { monorepo: """OLD""" }\n@extend context { monorepo!: { tool: "nx" } }';
+    expect(await resolve(source, 'context.monorepo')).toEqual({ tool: 'nx' });
+    const plainText = source.replaceAll('"""', '"').replace('!', '');
+    expect(await resolve(plainText, 'context.monorepo')).toEqual({ tool: 'nx' });
   });
 
   it.each(['content', 'description', 'note'])(

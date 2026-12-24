@@ -81,14 +81,15 @@ import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
-  registryReferenceRoots,
+  projectResolverOptions,
+  type ProjectResolverContext,
   resolveProjectConfigPath,
   resolveProjectPath,
   resolveProjectRoot,
-  resolveUniversalDir,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
+import { printableWarning } from '../utils/resolver-warnings.js';
 
 async function loadCompileLockfile(
   projectRoot: string,
@@ -127,7 +128,7 @@ function createCliLogger(): Logger {
       }
     },
     warn: (message: string) => {
-      ConsoleOutput.warn(message);
+      ConsoleOutput.warn(printableWarning(message));
     },
   };
 }
@@ -1122,22 +1123,20 @@ async function compileCommandWithResult(
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     // Resolve registry path - use CLI flag override, or resolve from config (handles git registries)
-    let registryPath: string;
-    let referenceRoots: Record<string, string[]> | undefined;
+    let registry: ProjectResolverContext['registry'];
     if (options.registry) {
-      registryPath = resolveProjectPath(projectRoot, options.registry);
+      registry = { path: options.registry };
     } else {
       spinner.text = 'Resolving registry...';
-      const registry = await resolveRegistryPath(config, { vendorDir, lockfile });
-      registryPath = resolveProjectPath(projectRoot, registry.path);
-      referenceRoots = registryReferenceRoots(registry);
-      if (registry.isRemote) {
-        logger.verbose(`Using cached git registry: ${registryPath}`);
+      const found = await resolveRegistryPath(config, { vendorDir, lockfile });
+      registry = found;
+      if (found.isRemote) {
+        logger.verbose(`Using cached git registry: ${resolveProjectPath(projectRoot, found.path)}`);
       }
     }
 
     spinner.text = 'Compiling...';
-    logger.verbose(`Registry: ${registryPath}`);
+    logger.verbose(`Registry: ${resolveProjectPath(projectRoot, registry.path)}`);
     logger.debug(`Config: ${printableConfig(config)}`);
 
     // Resolve Prettier options from config
@@ -1157,19 +1156,15 @@ async function compileCommandWithResult(
 
     const localPath = resolve(projectRoot, '.promptscript');
     const skills = await trackSkillSources(outputBase, projectRoot);
-    const universal = resolveUniversalDir(config.universalDir, skills.hooks);
+    const resolverOptions = projectResolverOptions(config, {
+      projectRoot,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    });
     const compiler = new Compiler({
-      resolver: {
-        registryPath,
-        localPath,
-        projectRoot,
-        vendorDir,
-        referenceRoots,
-        skills: universal,
-        registries: config.registries,
-        lockfile,
-        skillTargets: config.skillTargets,
-      },
+      resolver: resolverOptions,
       validator: config.validation,
       formatters: targets,
       customConventions: config.customConventions,

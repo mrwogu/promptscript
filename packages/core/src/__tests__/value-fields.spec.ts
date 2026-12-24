@@ -296,6 +296,7 @@ describe('assertEntryTexts', () => {
       'context',
       [
         ...['techStack', 'tech-stack', 'languages', 'frameworks', 'runtime', 'architecture'],
+        ...['techStack.frontend', 'tech-stack.frontend', 'monorepo'],
         ...['monorepo.tool', 'monorepo.packageManager', 'diagrams.tool'],
       ],
     ],
@@ -337,9 +338,18 @@ describe('assertEntryTexts', () => {
 
   it.each(rows(textsOrObjects))('should refuse fields next to the text of @%s %s', (name, path) => {
     const field = path.split('.').at(-1)!;
-    expect(change(name, path, text('T'), mixed('T', { a: '1' }))).toThrow(field);
+    const message = new RegExp(`^The "?${field}"? .*cannot be a text with fields.*"${field}!"`);
+    expect(change(name, path, text('T'), mixed('T', { a: '1' }))).toThrow(message);
     expect(change(name, path, 'T', { a: '1' })).not.toThrow();
     expect(change(name, path, text('T'), text('U'))).not.toThrow();
+  });
+
+  it('should refuse to replace a skill which is a text', () => {
+    const message = 'The entry "e" in @skills can only be text';
+    expect(change('skills', 'e', text('T'), { a: '1' })).toThrow(message);
+    expect(change('skills', 'e', text('T'), mixed('T', { a: '1' }))).toThrow(message);
+    expect(change('skills', 'e', 'T', { a: '1' })).not.toThrow();
+    expect(change('shortcuts', 'e', text('T'), { a: '1' })).not.toThrow();
   });
 
   it('should ignore a block without such fields', () => {

@@ -813,10 +813,10 @@ describe('BrowserResolver', () => {
     });
 
     it.each([
-      '@extend standards.a { loc: "here" }',
-      '@extend standards.a { loc!: "here" }',
-      '@extend standards.a { loc: { city: "x" } }',
-    ])('should keep the position of a text value with %s', async (extension) => {
+      ['@extend standards.a { loc: "here" }', 'here'],
+      ['@extend standards.a { loc!: "here" }', 'here'],
+      ['@extend standards.a { loc: { city: "x" } }', { city: 'x' }],
+    ])('should keep the position of a text value with %s', async (extension, loc) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
 @standards {
@@ -839,7 +839,7 @@ ${extension}`,
                 properties: {
                   a: {
                     text: { value: 'plain', loc: { file: 'project.prs', line: 4 } },
-                    properties: { loc: expect.anything() },
+                    properties: { loc },
                   },
                 },
               },
