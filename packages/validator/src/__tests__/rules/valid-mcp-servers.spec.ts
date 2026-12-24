@@ -62,20 +62,28 @@ describe('PS035: valid-mcp-servers', () => {
     expect(messages).toHaveLength(0);
   });
 
-  it('should report a header or a tool name which is not a string', () => {
-    const text: Value = { type: 'TextContent', value: 'v', loc };
-    const server = { transport: 'http', url: 'https://api.example.com/mcp' };
+  const text: Value = { type: 'TextContent', value: 'v', loc };
+  const headersMessage = 'headers must be an object with string values';
+  it.each<[Record<string, Value>, string[]]>([
+    [{ headers: { A: 'v' }, enabledTools: ['t'], disabledTools: [] }, []],
+    [{ headers: null, enabledTools: null }, []],
+    [{ headers: { A: text, B: 'v' } }, ['header "A" must be a string']],
+    ...[text, 'a', ['A'], { ...text, type: 'MixedContent', properties: {} }].map(
+      (headers): [Record<string, Value>, string[]] => [{ headers }, [headersMessage]]
+    ),
+    ...['enabledTools', 'disabledTools'].flatMap((name): [Record<string, Value>, string[]][] => [
+      [{ [name]: ['t', text] }, [`the names in ${name} must be strings`]],
+      ...[text, 'a', true, { a: true }].map((value): [Record<string, Value>, string[]] => [
+        { [name]: value },
+        [`${name} must be a list of strings`],
+      ]),
+    ]),
+  ])('should report the headers and the tools which no output can have: %j', (fields, expected) => {
+    const messages = validate({ s: { transport: 'http', url: 'https://a.example', ...fields } });
 
-    const messages = validate({
-      ok: { ...server, headers: { A: 'v' }, enabledTools: ['t'], disabledTools: ['t'] },
-      bad: { ...server, headers: { A: text }, enabledTools: [text], disabledTools: [text] },
-    });
-
-    expect(messages.map(({ message, severity }) => `${severity} ${message}`)).toEqual([
-      'error MCP server "bad": header "A" must be a string',
-      'error MCP server "bad": enabledTools must be strings',
-      'error MCP server "bad": disabledTools must be strings',
-    ]);
+    expect(messages.map(({ message, severity }) => `${severity} ${message}`)).toEqual(
+      expected.map((message) => `error MCP server "s": ${message}`)
+    );
   });
 
   it('should accept a valid http server', () => {

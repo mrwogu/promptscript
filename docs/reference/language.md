@@ -1628,7 +1628,7 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `url`       | Yes\*    | string   | HTTP(S) URL (http/sse only)           |
 | `env`       | No       | object   | Non-secret environment values         |
 
-The values of `headers` and the names in `enabledTools` and `disabledTools` must be quoted strings.
+`headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
 
 Plaintext values are rejected for secret-bearing environment keys. Current target serializers emit
 string environment values only, so provide credentials through target-native runtime or secret

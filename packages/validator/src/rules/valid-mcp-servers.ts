@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { authoredFields, type Value } from '@promptscript/core';
+import { authoredFields, isParserNode, type Value } from '@promptscript/core';
 
 /** Valid transport types. */
 const VALID_TRANSPORTS = new Set(['stdio', 'http', 'sse']);
@@ -14,16 +14,29 @@ const SECRET_FIELD_PATTERNS = [
   /private[_-]?key/i,
 ];
 
-/** The headers and the tool names of a server which are not strings, so no output has them. */
-function nonStringMessages(server: Record<string, Value>): string[] {
-  const headers = Object.entries(authoredFields(server['headers']) ?? {})
+function headerMessages(headers: Value | undefined): string[] {
+  if (headers === undefined || headers === null) return [];
+  // The outputs write the headers as they are, so a text with fields is no object here
+  const fields = isParserNode(headers) ? undefined : authoredFields(headers);
+  if (!fields) return ['headers must be an object with string values'];
+  return Object.entries(fields)
     .filter(([, value]) => typeof value !== 'string')
     .map(([name]) => `header "${name}" must be a string`);
-  const lists = ['enabledTools', 'disabledTools'].filter((name) => {
-    const tools = server[name];
-    return Array.isArray(tools) && tools.some((tool) => typeof tool !== 'string');
-  });
-  return [...headers, ...lists.map((name) => `${name} must be strings`)];
+}
+
+function toolMessages(name: string, tools: Value | undefined): string[] {
+  if (tools === undefined || tools === null) return [];
+  if (!Array.isArray(tools)) return [`${name} must be a list of strings`];
+  const isValid = tools.every((tool) => typeof tool === 'string');
+  return isValid ? [] : [`the names in ${name} must be strings`];
+}
+
+/** What is wrong with the headers and the tool names of a server. No output has such a value. */
+function nonStringMessages(server: Record<string, Value>): string[] {
+  return [
+    ...headerMessages(server['headers']),
+    ...['enabledTools', 'disabledTools'].flatMap((name) => toolMessages(name, server[name])),
+  ];
 }
 
 /**
