@@ -751,6 +751,15 @@ describe('ClaudeFormatter', () => {
       return { skillFile, result };
     }
 
+    it('should write a skill name which ends with an apostrophe', () => {
+      const ast = createSkillsProgram({ "a.'": { description: 'D', content: 'C' } });
+
+      const result = formatter.format(ast, { version: 'full' });
+
+      const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('/SKILL.md'));
+      expect(skillFile?.content).toContain(`name: "a.'"\n`);
+    });
+
     it('should map the raw frontmatter model through the catalog', () => {
       const { skillFile } = formatCommitSkill({
         __rawFrontmatter:
