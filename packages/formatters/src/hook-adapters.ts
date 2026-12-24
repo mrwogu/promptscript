@@ -5,6 +5,7 @@ import {
   type PortableHookInterpreter,
   type Value,
 } from '@promptscript/core';
+import { escapeTomlString } from './toml.js';
 import type { FormatterWarning } from './types.js';
 
 /**
@@ -1156,18 +1157,18 @@ export function generateCodexHooks(hooks: HookDefinition[]): string {
 
     lines.push(`[[hooks.${nativeEvent}]]`);
     const matcher = getEffectiveMatcher(hook, 'codex');
-    if (matcher) lines.push(`matcher = "${escapeTomlHookString(matcher)}"`);
+    if (matcher) lines.push(`matcher = "${escapeTomlString(matcher)}"`);
     lines.push(`[[hooks.${nativeEvent}.hooks]]`);
     lines.push('type = "command"');
     const command = serializeGitRootScriptCommand(hook, 'codex');
-    lines.push(`command = "${escapeTomlHookString(command)}"`);
+    lines.push(`command = "${escapeTomlString(command)}"`);
     const commandWindows = serializePowerShellScriptCommand(hook, 'codex');
     if (commandWindows) {
-      lines.push(`command_windows = "${escapeTomlHookString(commandWindows)}"`);
+      lines.push(`command_windows = "${escapeTomlString(commandWindows)}"`);
     }
     if (hook.timeoutMs) lines.push(`timeout = ${convertTimeout(hook.timeoutMs, 'codex')}`);
     if (hook.statusMessage) {
-      lines.push(`statusMessage = "${escapeTomlHookString(hook.statusMessage)}"`);
+      lines.push(`statusMessage = "${escapeTomlString(hook.statusMessage)}"`);
     }
     lines.push('');
   }
@@ -1205,14 +1206,6 @@ export function generateCodexHookConfig(hooks: HookDefinition[]): Record<string,
   }
 
   return result;
-}
-
-function escapeTomlHookString(value: string): string {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, '\\n')
-    .replace(/\r/g, '\\r');
 }
 
 /**

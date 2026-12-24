@@ -18,7 +18,7 @@ describe('trimOutsideCodeFences', () => {
 
   it.each(
     Object.entries<[string, string]>({
-      text: ['One\n    two\n\n      three', 'One\ntwo\n\nthree'],
+      text: ['One\n    two\n\n   three', 'One\ntwo\n\nthree'],
       'a list that is indented as a whole': ['Text\n    - a\n      - b', 'Text\n- a\n  - b'],
       'a list with two sources': ['    - a\n      - b\n- c\n  - d', '- a\n  - b\n- c\n  - d'],
       'a nested item that is too deep': ['- a\n        - b\n          - c', '- a\n  - b\n    - c'],
@@ -52,6 +52,8 @@ describe('indented code outside a list', () => {
     ['after a heading and a blank line', '# Run\n\n    a', '# Run\n\n    a'],
     ['with two blank lines in it', 'Run:\n\n    a\n\n\n    b', 'Run:\n\n    a\n\n\n    b'],
     ['below text with uneven indentation', '  Run:\n\n      a', 'Run:\n\n    a'],
+    ['below a line which goes on deeper', 'One\n    two\n\n    a', 'One\ntwo\n\n    a'],
+    ['below a deeper paragraph', 'Intro\n\n   Run:\n\n    a', 'Intro\n\nRun:\n\n    a'],
     ['behind a list', '- x\n\nRun:\n\n    a', '- x\n\nRun:\n\n    a'],
     ['with tabs', 'Run:\n\n\ta\n\t\tb', 'Run:\n\n\ta\n\t\tb'],
   ])('is kept %s', (_name, text, expected) => {
