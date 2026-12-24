@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
+import { assertVersionPlace, splitImportVersion } from '@promptscript/core';
 import type { PullOptions } from '../types.js';
 import { loadEffectiveConfig } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
@@ -170,11 +171,7 @@ async function createRegistry(
 }
 
 function parseInheritVersion(inheritPath: string): string | undefined {
-  const versionIndex = inheritPath.lastIndexOf('@');
-  const leadingAtIndex = inheritPath.indexOf('@');
-  return versionIndex > leadingAtIndex
-    ? inheritPath.slice(versionIndex + 1) || undefined
-    : undefined;
+  return splitImportVersion(inheritPath).version || undefined;
 }
 
 /**
@@ -185,14 +182,8 @@ function parseInheritVersion(inheritPath: string): string | undefined {
  */
 function parseInheritPath(inheritPath: string): string {
   // Remove version suffix if present (e.g., @company/base@v1.0.0 -> @company/base)
-  const versionIndex = inheritPath.lastIndexOf('@');
-  const atIndex = inheritPath.indexOf('@');
-
-  // If there are two @ symbols, the second one is the version
-  let pathWithoutVersion = inheritPath;
-  if (versionIndex > atIndex && versionIndex !== atIndex) {
-    pathWithoutVersion = inheritPath.slice(0, versionIndex);
-  }
+  assertVersionPlace(inheritPath);
+  const pathWithoutVersion = splitImportVersion(inheritPath).path;
 
   // Remove leading @
   let path = pathWithoutVersion.startsWith('@') ? pathWithoutVersion.slice(1) : pathWithoutVersion;
