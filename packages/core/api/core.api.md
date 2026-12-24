@@ -4982,6 +4982,9 @@ export interface TextEntry extends CanonicalNode {
 // @internal
 export function textField(value: Value | undefined): string | undefined;
 
+// @internal
+export function textList(value: Value | undefined): string[];
+
 // @public
 export interface TextPart {
     readonly from?: {
