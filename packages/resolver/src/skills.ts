@@ -2624,6 +2624,37 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
 }
 
+/** A file in a skills directory reads its skills from beside it, and discovers none. */
+function isInSkillsDirectory(sourceFile: string): boolean {
+  const sourceDir = dirname(sourceFile);
+  return sourceDir.includes('@skills') || sourceDir.endsWith('/skills');
+}
+
+/**
+ * The names of the skills {@link resolveNativeSkills} adds to a file which does not
+ * declare them.
+ */
+export async function findUndeclaredSkillNames(
+  sourceFile: string,
+  localPath: string,
+  options: NativeSkillOptions
+): Promise<Set<string>> {
+  const names = new Set<string>();
+  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return names;
+
+  const universal = options.universalDir
+    ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
+    : null;
+  const directories = [resolve(localPath, 'skills'), ...(universal ? [universal] : [])];
+  for (const directory of directories) {
+    const found = await discoverSkillDirs(directory, options.isGeneratedCopy);
+    for (const name of found.keys()) {
+      if (isSafeSkillName(name)) names.add(name);
+    }
+  }
+  return names;
+}
+
 /**
  * Resolve native SKILL.md files for skills defined in the AST.
  *
@@ -2668,7 +2699,7 @@ export async function resolveNativeSkills(
   // Determine base path for skills
   // If source file is in a skills directory, use its parent as base
   const sourceDir = dirname(sourceFile);
-  const isSkillsDir = sourceDir.includes('@skills') || sourceDir.endsWith('/skills');
+  const isSkillsDir = isInSkillsDirectory(sourceFile);
 
   // Auto-discover skills from local and universal directories
   // Tracks discovered skill name → absolute directory path for later resolution

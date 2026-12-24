@@ -3,6 +3,8 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from '@promptscript/parser';
 import {
+  type Block,
+  type ObjectContent,
   dropInternalSkillKeys,
   noopLogger,
   type Logger,
@@ -65,6 +67,7 @@ import {
 } from './imports.js';
 import { applyExtend } from './extensions.js';
 import {
+  findUndeclaredSkillNames,
   resolveNativeSkills,
   resolveNativeCommands,
   resolveNativeAgents,
@@ -120,6 +123,40 @@ function effectiveCompositionPath(
 
 function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Add an empty entry for each skill an `@extend` targets which is only found on disk, so
+ * that the extension applies to it as to a declared one.
+ */
+function declareExtendedSkills(
+  blocks: Block[],
+  targetPath: string,
+  extension: ExtendBlock,
+  found: ReadonlySet<string>,
+  file: string
+): Block[] {
+  const [root, name] = targetPath.split('.');
+  if (root !== 'skills' || found.size === 0) return blocks;
+
+  const content = extension.content;
+  const listed = content.type === 'ObjectContent' ? Object.keys(content.properties) : [];
+  const skills = blocks.find((block) => block.name === 'skills');
+  const declared = skills?.content.type === 'ObjectContent' ? skills.content.properties : {};
+  const added = (name === undefined ? listed : [name]).filter(
+    (skill) => found.has(skill) && !Object.hasOwn(declared, skill)
+  );
+  if (added.length === 0) return blocks;
+
+  const properties = Object.fromEntries(added.map((skill) => [skill, {}]));
+  if (skills?.content.type !== 'ObjectContent') {
+    return [...blocks, makeBlock('skills', makeObjectContent(properties, file), file)];
+  }
+  const merged: ObjectContent = {
+    ...skills.content,
+    properties: { ...skills.content.properties, ...properties },
+  };
+  return blocks.map((block) => (block === skills ? { ...block, content: merged } : block));
 }
 
 /**
@@ -693,6 +730,43 @@ export class Resolver {
       };
     }
 
+    // Preserve the parent fallback for custom local paths.
+    // An inherited project reads its native skills, commands and agents from
+    // its own .promptscript directory, like it does when it compiles alone.
+    // Only for @inherit: a @use of the same file keeps this project's sources.
+    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
+    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
+    const configuredProjectRoot = inheritedLocalPath
+      ? dirname(inheritedLocalPath)
+      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
+    const projectRoot =
+      configuredProjectRoot ??
+      (basename(this.loader.getLocalPath()) === '.promptscript'
+        ? this.loader.getProjectRoot()
+        : undefined);
+    const discoveryOptions = {
+      ...this.options.skills,
+      ...(projectRoot ? { projectRoot } : {}),
+      logger: this.logger,
+    };
+    const skillDiscoveryOptions =
+      isEntry || inheritedLocalPath
+        ? discoveryOptions
+        : { ...discoveryOptions, discoverUndeclared: false };
+
+    // An @extend runs before the discovery below, so it declares the skills it targets
+    const found = parseData.ast.extends.some((extension) => extension.targetPath.includes('skills'))
+      ? await findUndeclaredSkillNames(absPath, localDiscoveryPath, skillDiscoveryOptions)
+      : new Set<string>();
+    const declareFound = (blocks: Block[], extension: ExtendBlock): Block[] =>
+      declareExtendedSkills(
+        blocks,
+        effectiveCompositionPath(blocks, extension.targetPath),
+        extension,
+        found,
+        absPath
+      );
+
     let ast = parseData.ast;
     const sequentialOperations = await this.usesSequentialOperationsAfterComposition(
       ast,
@@ -715,7 +789,8 @@ export class Resolver {
         context,
         inheritedProvenance,
         provenanceEvents,
-        compositionContext
+        compositionContext,
+        declareFound
       );
     } else {
       // Preserve legacy phase ordering through syntax 1.5.x.
@@ -762,6 +837,7 @@ export class Resolver {
       const syntaxFeatures = getSyntaxFeatureUsages(ast);
       let extended = ast;
       for (const extension of ast.extends) {
+        extended = { ...extended, blocks: declareFound(extended.blocks, extension) };
         const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
         const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
         extended = {
@@ -805,30 +881,6 @@ export class Resolver {
     });
 
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
-    // Preserve the parent fallback for custom local paths.
-    // An inherited project reads its native skills, commands and agents from
-    // its own .promptscript directory, like it does when it compiles alone.
-    // Only for @inherit: a @use of the same file keeps this project's sources.
-    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
-    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
-    const configuredProjectRoot = inheritedLocalPath
-      ? dirname(inheritedLocalPath)
-      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
-    const projectRoot =
-      configuredProjectRoot ??
-      (basename(this.loader.getLocalPath()) === '.promptscript'
-        ? this.loader.getProjectRoot()
-        : undefined);
-    const discoveryOptions = {
-      ...this.options.skills,
-      ...(projectRoot ? { projectRoot } : {}),
-      logger: this.logger,
-    };
-    const skillDiscoveryOptions =
-      isEntry || inheritedLocalPath
-        ? discoveryOptions
-        : { ...discoveryOptions, discoverUndeclared: false };
-
     ast = await resolveNativeSkills(
       ast,
       this.loader.getRegistryPath(),
@@ -988,7 +1040,8 @@ export class Resolver {
     context: ResolutionContext,
     inheritedProvenance: ProvenanceEntry[],
     provenanceEvents: ProvenanceEvent[],
-    compositionContext?: CompositionResolutionContext
+    compositionContext: CompositionResolutionContext | undefined,
+    declareFound: (blocks: Block[], extension: ExtendBlock) => Block[]
   ): Promise<Program> {
     const operations = normalizeProgram(ast).operations;
     const localBlockNames = new Set<string>();
@@ -1079,6 +1132,7 @@ export class Resolver {
             loc: deepClone(operation.extension.loc),
           };
           try {
+            result = { ...result, blocks: declareFound(result.blocks, extension) };
             const baseBlock = result.blocks.find(
               (block) =>
                 block.name ===

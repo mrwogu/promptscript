@@ -38,6 +38,13 @@ Import a base skill and extend it:
 </a>
 <!-- playground-link-end -->
 
+## Skills Found on Disk
+
+An `@extend` can also target a skill which no file declares, one that is only found in
+`.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
+it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
+block. It applies as it does to a declared skill: the body of `SKILL.md` still gives the `content`.
+
 ## Resolution Order
 
 When multiple `@use` and `@extend` declarations target the same skill, priority is determined by **declaration order** in the `.prs` file:

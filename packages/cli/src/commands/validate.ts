@@ -21,7 +21,11 @@ import {
   type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
-import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import {
+  collectResolverWarnings,
+  printResolverWarnings,
+  printableWarning,
+} from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
@@ -507,14 +511,20 @@ async function resolveForFix(
   parsed: Program
 ): Promise<Program> {
   let ast = parsed;
+  let failure: string | undefined;
   for (const resolver of resolvers) {
     if (ast !== parsed) break;
     try {
       const resolved = await resolver.resolve(path);
       ast = resolved.ast ?? ast;
-    } catch {
+    } catch (error) {
       // Preserve direct fixes when unrelated imports cannot be resolved.
+      failure ??= error instanceof Error ? error.message : String(error);
     }
+  }
+  // Only the entry has a second resolver, so a program after a failure lacks that directory
+  if (failure !== undefined && ast !== parsed) {
+    ConsoleOutput.warning(printableWarning(`The universal directory was not read: ${failure}`));
   }
   return ast;
 }

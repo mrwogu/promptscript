@@ -109,6 +109,8 @@ describe('skills of the universal directory', () => {
     await validateCommand({ fix: true });
 
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+    const warned = /The universal directory was not read: .*frontmatter/g;
+    expect(output.join('\n').match(warned)).toHaveLength(1);
   });
 
   it('leave --fix its direct fixes when no resolve works', async () => {
