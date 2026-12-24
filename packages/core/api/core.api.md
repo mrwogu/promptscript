@@ -3158,6 +3158,9 @@ export function mergeSkillFields(base: Record<string, Value>, ext: Record<string
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
 
+// @internal
+export function mergeWithEntries<T extends Value | undefined>(target: Value | undefined, ext: ObjectContent, merge: (fields: Record<string, Value>) => T): T;
+
 // @public
 export interface MetaBlock extends BaseNode {
     fieldLocs?: Record<string, SourceLocation>;
@@ -3632,6 +3635,9 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 
 // @public
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
+
+// @internal
+export function plainFields(input: ObjectContent): Record<string, Value>;
 
 // @public
 export type PolicyDefinition = LayerBoundaryPolicy | PropertyProtectionPolicy | RegistryAllowlistPolicy | RequiredMetadataPolicy | RiskFloorPolicy | ModelAllowlistPolicy | RequiredApprovalsPolicy | RequiredEvalsPolicy | ContentRulesPolicy | MaxExperimentWeightPolicy;

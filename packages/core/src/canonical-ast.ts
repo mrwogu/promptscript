@@ -1295,6 +1295,43 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
   return textEntry ? createValueNode(value, textEntry.loc) : fallback;
 }
 
+/**
+ * The node of the object of an `@extend` with dash entries next to a field `items`. Both are
+ * one list in the merged value, so their nodes are one list here, each with its own place.
+ */
+function joinListEntries(node: ValueNode, body: BlockBody, content: BlockContent): ValueNode {
+  if (content.type !== 'ObjectContent' || !content.listItems || node.type !== 'ObjectValueNode') {
+    return node;
+  }
+  return joinEntriesToItems(node, body);
+}
+
+/** Put the nodes of the dash entries in front of the `items` field of this node. */
+function joinEntriesToItems(node: ObjectValueNode, body: BlockBody): ObjectValueNode {
+  const entries = body.entries
+    .filter((entry): entry is ListEntry => entry.type === 'ListEntry')
+    .map(({ value, loc }) => ({ type: 'ArrayElementNode' as const, value, loc }));
+  return replaceFields(node, 'items', ({ value, loc }) => {
+    const rest =
+      value.type === 'ArrayValueNode'
+        ? value.elements
+        : [{ type: 'ArrayElementNode' as const, value, loc }];
+    return { type: 'ArrayValueNode', elements: [...entries, ...rest], loc };
+  });
+}
+
+/** The node with a new value in each field of this name. */
+function replaceFields(
+  node: ObjectValueNode,
+  name: string,
+  value: (field: ObjectFieldNode) => ValueNode
+): ObjectValueNode {
+  const fields = node.fields.map((field) =>
+    field.name === name ? { ...field, value: value(field) } : field
+  );
+  return { ...node, fields };
+}
+
 /** An extension of a value with a text and fields, in the form of such a value. */
 function mixedContentNode(incoming: ValueNode, text: TextContent | undefined): ValueNode {
   const isObject = incoming.type === 'ObjectValueNode';
@@ -1327,6 +1364,37 @@ function mergeNamedNode(base: ValueNode, incoming: ValueNode, value: Value): Val
   return mergeValueNodeLocations(base, node, value, 'incoming', node, (_, aligned) => aligned);
 }
 
+/** The value of the last field with this name. */
+function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
+  if (node?.type !== 'ObjectValueNode') return undefined;
+  return [...node.fields].reverse().find((field) => field.name === name)?.value;
+}
+
+/**
+ * Two `items` maps next to dash entries give one map at the end of the list. The reconciled
+ * base has lost the places in its map, so the map takes them from the base as it was.
+ */
+function withBaseMap(
+  incoming: ValueNode,
+  original: ValueNode | undefined,
+  value: Value
+): ValueNode {
+  const map = fieldValue(original, 'items');
+  const list = fieldValue(incoming, 'items');
+  const merged = isRecord(value) ? value['items'] : undefined;
+  const isJoined =
+    incoming.type === 'ObjectValueNode' &&
+    map?.type === 'ObjectValueNode' &&
+    list?.type === 'ArrayValueNode' &&
+    Array.isArray(merged);
+  if (!isJoined) return incoming;
+  const last = list.elements.at(-1)!;
+  const lastValue = merged.at(-1) as Value;
+  const joinedMap = mergeValueNodeLocations(map, last.value, lastValue, 'incoming', last.value);
+  const elements = [...list.elements.slice(0, -1), { ...last, value: joinedMap }];
+  return replaceFields(incoming, 'items', () => ({ ...list, elements }));
+}
+
 function mergeValueNodeAtPath(
   base: ValueNode,
   incoming: ValueNode,
@@ -1336,7 +1404,7 @@ function mergeValueNodeAtPath(
 ): ValueNode {
   const steps = treeSteps(path, value);
   const current = steps[0];
-  if (!current) return mergeNamedNode(base, incoming, value);
+  if (!current) return mergeNamedNode(base, withBaseMap(incoming, original, value), value);
   const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
   if (base.type !== 'ObjectValueNode' || !isObject) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
@@ -1456,7 +1524,11 @@ export function reconcileBlockBodyAtPath(
   const rootValue = mergedContent.properties[rootName];
   if (rootValue === undefined) return reconciled;
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
-  const incomingNode = blockBodyToValueNode(incoming, incomingContent);
+  const incomingNode = joinListEntries(
+    blockBodyToValueNode(incoming, incomingContent),
+    incoming,
+    incomingContent
+  );
   let lastRootIndex = -1;
   for (const [index, entry] of reconciled.entries.entries()) {
     if (entry.type === 'FieldEntry' && entry.name === rootName) {
