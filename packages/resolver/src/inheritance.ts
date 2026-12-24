@@ -33,6 +33,7 @@ export function resolveInheritance(parent: Program, child: Program): Program {
   const blocks = mergeBlockCollections(parent.blocks, child.blocks, {
     content: INHERITANCE_MERGE_POLICY,
     outputOrder: 'base',
+    localFile: child.loc.file,
   });
 
   return {

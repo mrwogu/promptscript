@@ -1108,6 +1108,7 @@ export class Resolver {
                   mergeBlockCollections(result.blocks, [block], {
                     content: INHERITANCE_MERGE_POLICY,
                     outputOrder: 'base',
+                    localFile: block.loc.file,
                   })
                 ),
           };
@@ -1578,6 +1579,7 @@ export class Resolver {
                 mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
                   content: INHERITANCE_MERGE_POLICY,
                   outputOrder: 'base',
+                  localFile: ast.loc.file,
                 })
               ),
             }

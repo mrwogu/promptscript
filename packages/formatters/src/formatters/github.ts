@@ -620,10 +620,7 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
 
     // YAML frontmatter - use single quotes (Prettier default for YAML strings)
-    lines.push('---');
-    // Use double quotes if description contains apostrophe, single quotes otherwise
-    const descQuote = config.description.includes("'") ? '"' : "'";
-    lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+    lines.push('---', `description: ${this.yamlPreferredQuoted(config.description)}`);
     if (config.mode === 'agent') {
       lines.push('mode: agent');
     }
@@ -707,16 +704,15 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.rawFrontmatter) {
       lines.push(config.rawFrontmatter);
     } else {
-      lines.push(`name: ${config.name}`);
-      // Use double quotes if description contains apostrophe, single quotes otherwise
-      const descQuote = config.description.includes("'") ? '"' : "'";
-      lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+      lines.push(
+        `name: ${this.yamlPlain(config.name)}`,
+        `description: ${this.yamlPreferredQuoted(config.description)}`
+      );
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        const hintQuote = config.argumentHint.includes("'") ? '"' : "'";
-        lines.push(`argument-hint: ${hintQuote}${config.argumentHint}${hintQuote}`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
     }
     lines.push('---');
@@ -927,13 +923,12 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
     lines.push('handoffs:');
     for (const handoff of handoffs) {
-      // Use double quotes if label contains apostrophe, single quotes otherwise
-      const labelQuote = handoff.label.includes("'") ? '"' : "'";
-      lines.push(`  - label: ${labelQuote}${handoff.label}${labelQuote}`);
-      lines.push(`    agent: ${handoff.agent}`);
+      lines.push(
+        `  - label: ${this.yamlPreferredQuoted(handoff.label)}`,
+        `    agent: ${this.yamlPlain(handoff.agent)}`
+      );
       if (handoff.prompt) {
-        const promptQuote = handoff.prompt.includes("'") ? '"' : "'";
-        lines.push(`    prompt: ${promptQuote}${handoff.prompt}${promptQuote}`);
+        lines.push(`    prompt: ${this.yamlPreferredQuoted(handoff.prompt)}`);
       }
       if (handoff.send) {
         lines.push('    send: true');
@@ -961,10 +956,9 @@ export class GitHubFormatter extends BaseFormatter {
   private generateCustomAgentFile(config: GitHubAgentConfig): FormatterOutput {
     const lines: string[] = [];
 
-    // YAML frontmatter
-    lines.push('---');
-    lines.push(`name: ${config.name}`);
-    lines.push(`description: ${config.description}`);
+    // YAML frontmatter. An agent without a description keeps the empty value.
+    const description = config.description && this.yamlPlain(config.description);
+    lines.push('---', `name: ${this.yamlPlain(config.name)}`, `description: ${description}`);
 
     if (config.tools) {
       // Use inline YAML array format as per GitHub Copilot spec
