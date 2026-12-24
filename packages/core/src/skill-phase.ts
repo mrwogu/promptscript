@@ -1,6 +1,21 @@
-import type { BlockContent, SkillContractField, Value } from './types/index.js';
+import type {
+  Block,
+  BlockContent,
+  BlockBody,
+  FieldEntry,
+  MixedContent,
+  ObjectContent,
+  ObjectFieldNode,
+  SkillContractField,
+  SourceLocation,
+  TextPart,
+  Value,
+  ValueNode,
+} from './types/index.js';
+import { TEXT_PARTS } from './types/source.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
-import { entriesFirst, valueText } from './utils/plain-value.js';
+import { entriesFirst, plainValue, valueText } from './utils/plain-value.js';
+import { textParts } from './utils/source-location.js';
 import { textField, textList } from './utils/text-field.js';
 
 /** The resolved content needed to render one composed skill phase. */
@@ -60,6 +75,10 @@ export function getSkillPhaseSourceLabel(source: string, projectRoot?: string): 
   return parts.length === 0 || parts.includes('..') ? fileName : parts.join('/');
 }
 
+function phaseHeading(name: string): string {
+  return `### ${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
 /**
  * Render a composed skill phase with a portable source marker.
  * Callers build the label with `getSkillPhaseSourceLabel`, so the marker never
@@ -72,11 +91,10 @@ export function buildSkillPhaseSection(phase: SkillPhaseContent, sourceLabel: st
     `<!-- composed-from: ${sourceLabel} -->`,
   ];
   for (const context of phase.contextBlocks) {
-    const heading = context.blockType.charAt(0).toUpperCase() + context.blockType.slice(1);
-    lines.push('', `### ${heading}`, context.text);
+    lines.push('', phaseHeading(context.blockType), context.text);
   }
   if (phase.skillContent) {
-    lines.push('', '### Instructions', phase.skillContent);
+    lines.push('', phaseHeading('instructions'), phase.skillContent);
   }
   return lines.join('\n');
 }
@@ -138,6 +156,15 @@ export function phaseContract(fields: Record<string, Value>): Record<string, Ski
   return contract;
 }
 
+/** The fields of a block, with its dash entries as the field `items`. */
+function printedFields({
+  properties,
+  listItems = [],
+}: ObjectContent | MixedContent): Record<string, Value> {
+  if (listItems.length === 0) return properties;
+  return { ...properties, items: entriesFirst(listItems, properties['items']) };
+}
+
 /**
  * The content of a block as text for a composed phase: its text, then a line for each field.
  * Dash entries next to fields are the field `items`. Undefined for an empty block.
@@ -150,15 +177,121 @@ export function blockContentText(content: BlockContent): string | undefined {
   if (content.type === 'ArrayContent') {
     return content.elements.map((element) => `- ${line(element)}`).join('\n') || undefined;
   }
-  const { properties, listItems = [] } = content;
-  const fields =
-    listItems.length > 0
-      ? { ...properties, items: entriesFirst(listItems, properties['items']) }
-      : properties;
-  const list = Object.entries(fields)
+  const list = Object.entries(printedFields(content))
     .map(([name, value]) => `- ${name}: ${line(value)}`)
     .join('\n');
   const text = content.type === 'MixedContent' ? content.text?.value : undefined;
   if (list === '') return text;
   return text?.trim() ? `${text.trimEnd()}\n\n${list}` : list;
+}
+
+/** The resolved content of a phase with the places it was written at. */
+export interface PlacedSkillPhase extends SkillPhaseContent {
+  /** The inline `@use` of the phase. */
+  readonly loc: SourceLocation;
+  readonly contextBlocks: { blockType: string; text: string; parts: readonly TextPart[] }[];
+  /** The parts of the instructions. */
+  readonly skillParts: readonly TextPart[];
+}
+
+/** A part whose lines are not lines of the file, so a finding names its start. */
+function reshapedPart(text: string, loc: SourceLocation): TextPart {
+  return { text, loc, reshaped: true };
+}
+
+/** The parts of a value in the text of a phase. A list has a part for each item. */
+function valueParts(
+  value: Value,
+  loc: SourceLocation,
+  itemLocs: readonly SourceLocation[] = []
+): readonly TextPart[] {
+  if (isNodeOfType(value, 'TextContent')) return textParts(value, loc);
+  if (typeof value === 'string') return loc[TEXT_PARTS] ?? [{ text: value, loc }];
+  if (!Array.isArray(value) || value.length === 0) return [reshapedPart(valueText(value), loc)];
+  return value.map((item, index) => {
+    const text = JSON.stringify(plainValue(item));
+    return reshapedPart(`${index === 0 ? '[' : ','}${text}`, itemLocs[index] ?? loc);
+  });
+}
+
+/** The value of a field. The last one counts when a name is written twice. */
+function writtenValue(
+  fields: readonly (FieldEntry | ObjectFieldNode)[],
+  name: string
+): ValueNode | undefined {
+  return [...fields].reverse().find((field) => field.name === name)?.value;
+}
+
+/** The written fields of a block. */
+function fieldEntries(body: BlockBody | undefined): FieldEntry[] {
+  return body?.entries.filter((entry) => entry.type === 'FieldEntry') ?? [];
+}
+
+/**
+ * The parts of the text which `blockContentText` gives for a block, each with its place in the
+ * file.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function blockTextParts({ content, canonicalBody, loc }: Block): readonly TextPart[] {
+  if (content.type === 'TextContent') return textParts(content, loc);
+  const dashes = (canonicalBody?.entries ?? [])
+    .filter((entry) => entry.type === 'ListEntry')
+    .map((entry) => entry.value.loc);
+  if (content.type === 'ArrayContent') {
+    return content.elements.flatMap((element, index) => {
+      const at = dashes[index] ?? loc;
+      return [reshapedPart('-', at), ...valueParts(element, at)];
+    });
+  }
+  const text = content.type === 'MixedContent' ? content.text : undefined;
+  const written = fieldEntries(canonicalBody);
+  const fields = Object.entries(printedFields(content)).flatMap(([name, value]) => {
+    const node = writtenValue(written, name);
+    const at = node?.loc ?? (name === 'items' ? dashes[0] : undefined) ?? loc;
+    const own = node?.type === 'ArrayValueNode' ? node.elements.map((item) => item.loc) : [at];
+    const locs = name === 'items' ? [...dashes, ...own] : own;
+    return [reshapedPart(`- ${name}:`, at), ...valueParts(value, at, locs)];
+  });
+  return text ? [...textParts(text, loc), ...fields] : fields;
+}
+
+/**
+ * The parts of the `content` of a skill in a `@skills` block.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function skillContentParts(
+  skill: Readonly<Record<string, Value>>,
+  name: string,
+  { canonicalBody, loc }: Block
+): readonly TextPart[] {
+  const content = skill['content'];
+  if (content === undefined || ownText(content) === undefined) return [];
+  const written = writtenValue(fieldEntries(canonicalBody), name);
+  const field =
+    written?.type === 'ObjectValueNode' ? writtenValue(written.fields, 'content') : undefined;
+  return valueParts(content, field?.loc ?? loc);
+}
+
+/**
+ * The location of a skill text which is made of its own text and its phases. It is `own` with
+ * the place of each part, so a finding names the file and the line of its text.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function composedLocation(
+  own: SourceLocation,
+  skillParts: readonly TextPart[],
+  phases: readonly PlacedSkillPhase[]
+): SourceLocation {
+  const parts = phases.flatMap(({ loc, phaseNumber, name, contextBlocks, skillParts: text }) => {
+    const heading = (written: string): TextPart => reshapedPart(written, loc);
+    return [
+      heading(`## Phase ${phaseNumber}: ${name}`),
+      ...contextBlocks.flatMap((block) => [heading(phaseHeading(block.blockType)), ...block.parts]),
+      ...(text.length > 0 ? [heading(phaseHeading('instructions')), ...text] : []),
+    ];
+  });
+  return { ...own, [TEXT_PARTS]: [...skillParts, ...parts] };
 }
