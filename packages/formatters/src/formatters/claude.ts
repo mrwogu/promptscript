@@ -1280,14 +1280,12 @@ export class ClaudeFormatter extends BaseFormatter {
       );
     }
 
-    // Remove header but keep consistent indentation for normalizeMarkdownForPrettier
-    const content = archMatch.replace('## Architecture', '');
-    // Normalize for Prettier compatibility (strip code block indentation, etc.)
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'architecture'),
-        trimText(normalizedContent)
+        this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
@@ -1384,22 +1382,26 @@ export class ClaudeFormatter extends BaseFormatter {
       }
     }
 
-    if (commandLines.length === 0) return null;
-
-    let content = renderer.renderCodeBlock(commandLines.join('\n'));
+    const contentParts: string[] = [];
+    if (commandLines.length > 0) {
+      contentParts.push(renderer.renderCodeBlock(commandLines.join('\n')));
+    }
 
     if (knowledge) {
       const text = this.extractText(knowledge.content);
-      const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+      const match = this.knowledgeSection(text, '## Development Commands');
       if (match) {
-        // Remove header but keep consistent indentation for normalizeMarkdownForPrettier
-        const devCmds = match.replace('## Development Commands', '');
-        // Normalize for Prettier compatibility
-        const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        content += '\n\n' + trimText(normalizedDevCmds);
+        contentParts.push(
+          this.sectionBody(match, '## Development Commands', (text) =>
+            this.normalizeMarkdownForPrettier(text)
+          )
+        );
       }
     }
 
+    if (contentParts.length === 0) return null;
+
+    const content = contentParts.join('\n\n');
     return renderer.renderSection(this.sectionTitle(ast, renderer, 'commands'), content) + '\n';
   }
 
@@ -1408,17 +1410,14 @@ export class ClaudeFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
-
-    // Remove header but keep consistent indentation for normalizeMarkdownForPrettier
-    const content = match.replace('## Post-Work Verification', '');
-    // Normalize for Prettier compatibility
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'post-work'),
-        trimText(normalizedContent)
+        this.sectionBody(match, '## Post-Work Verification', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }

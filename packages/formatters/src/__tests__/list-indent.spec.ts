@@ -41,3 +41,30 @@ describe('trimOutsideCodeFences', () => {
     expect(trimOutsideCodeFences(text)).toBe(expected);
   });
 });
+
+describe('indented code outside a list', () => {
+  it.each([
+    [
+      'after a blank line',
+      'Run:\n\n    a\n      b\n\n    c\nd',
+      'Run:\n\n    a\n      b\n\n    c\nd',
+    ],
+    ['after a heading and a blank line', '# Run\n\n    a', '# Run\n\n    a'],
+    ['with two blank lines in it', 'Run:\n\n    a\n\n\n    b', 'Run:\n\n    a\n\n\n    b'],
+    ['below text with uneven indentation', '  Run:\n\n      a', 'Run:\n\n    a'],
+    ['behind a list', '- x\n\nRun:\n\n    a', '- x\n\nRun:\n\n    a'],
+    ['with tabs', 'Run:\n\n\ta\n\t\tb', 'Run:\n\n\ta\n\t\tb'],
+  ])('is kept %s', (_name, text, expected) => {
+    expect(trimOutsideCodeFences(text)).toBe(expected);
+  });
+});
+
+describe('lines which are not indented code', () => {
+  it.each([
+    ['a list behind a heading', '## Rules\n    - never push', '## Rules\n- never push'],
+    ['a fence behind a blank line', 'Run:\n\n    ```sh\n    ls\n    ```', 'Run:\n\n```sh\nls\n```'],
+    ['a list behind a blank line', 'Run:\n\n    - a\n      - b', 'Run:\n\n- a\n  - b'],
+  ])('reads %s', (_name, text, expected) => {
+    expect(trimOutsideCodeFences(text)).toBe(expected);
+  });
+});
