@@ -1,5 +1,6 @@
 import type { GithubVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
+import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
@@ -1277,12 +1278,7 @@ export class GitHubFormatter extends BaseFormatter {
 
     for (const [name, value] of Object.entries(props)) {
       // Skip shortcuts with prompt: true (those generate separate .prompt.md files)
-      if (
-        value &&
-        typeof value === 'object' &&
-        !Array.isArray(value) &&
-        !('type' in value && value.type === 'TextContent')
-      ) {
+      if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
         const obj = value as Record<string, Value>;
         if (obj['prompt'] === true || obj['type'] === 'prompt') {
           continue;

@@ -45,6 +45,8 @@ import {
   type ProvenanceTrace,
   usesSequentialOperations,
   type TemplateContext,
+  isNodeOfType,
+  isContentNode,
 } from '@promptscript/core';
 import {
   FileLoader,
@@ -182,8 +184,8 @@ function contentAtPath(content: BlockContent, path: string): BlockContent | unde
   let value: unknown = content;
   for (const part of parts) {
     if (isValueRecord(value)) {
-      if (value['type'] === 'ObjectContent' || value['type'] === 'MixedContent') {
-        value = (value['properties'] as Record<string, Value> | undefined)?.[part];
+      if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
+        value = value.properties[part];
       } else {
         value = value[part];
       }
@@ -191,15 +193,7 @@ function contentAtPath(content: BlockContent, path: string): BlockContent | unde
       return undefined;
     }
   }
-  if (
-    isValueRecord(value) &&
-    (value['type'] === 'TextContent' ||
-      value['type'] === 'ObjectContent' ||
-      value['type'] === 'ArrayContent' ||
-      value['type'] === 'MixedContent')
-  ) {
-    return value as unknown as BlockContent;
-  }
+  if (isContentNode(value)) return value;
   if (isValueRecord(value)) {
     return {
       type: 'ObjectContent',

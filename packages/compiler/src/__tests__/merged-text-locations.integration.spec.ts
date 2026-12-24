@@ -50,6 +50,46 @@ describe('fields written into a text which also has fields', () => {
   });
 });
 
+describe('a value of the parser which was changed more than once', () => {
+  const nested = (depth: number, text: string): string =>
+    depth === 0 ? text : `{ value: ${nested(depth - 1, text)} }`;
+  const extend = (value: string): string => `@extend standards.c { q: { n: ${value} } }`;
+
+  it.each([1, 2, 3])('should report text written after %i text blocks', async (depth) => {
+    const blocks = Array.from({ length: depth }, (_, i) => extend(nested(i + 1, '"""B"""')));
+    const { hits } = await compile({
+      'base.prs': file('@standards { c: { q: { n: """A""" } } }'),
+      'project.prs': file('@inherit ./base', ...blocks, extend(`{ value: "${PHRASE}" }`)),
+    });
+
+    expect(hits).toEqual([['project.prs', 3 + depth]]);
+  });
+
+  it('should refuse a value that is not text after two text blocks', async () => {
+    const { messages } = await compile({
+      'base.prs': file('@standards { c: { q: { n: """A""" } } }'),
+      'project.prs': file(
+        '@inherit ./base',
+        extend(nested(1, '"""B"""')),
+        extend(nested(2, '"""B"""')),
+        extend('{ value: 5 }')
+      ),
+    });
+
+    expect(messages).toContain('The value of a text can only be replaced with text');
+  });
+
+  it('should report text written into a placeholder which an import changed', async () => {
+    const { hits } = await compile({
+      'first.prs': file('@standards { c: { q: { n: {{who}} } } }'),
+      'base.prs': file('@inherit ./first', extend('{ name: 1 }')),
+      'project.prs': file('@inherit ./base', extend(`{ type: "TextContent" value: "${PHRASE}" }`)),
+    });
+
+    expect(hits).toEqual([['project.prs', 3]]);
+  });
+});
+
 describe('text appended to a text', () => {
   const body = (text: string): string[] => ['  """', '  one', `  ${text}`, '  """'];
 
@@ -145,16 +185,19 @@ describe('a text node which the author wrote', () => {
     }
   );
 
-  it('should still report a finding in the joined text', async () => {
-    const { hits } = await compile({
-      'project.prs': file(
-        `@standards { a: { type: "TextContent" value: "${PHRASE}" loc: { parts: [1] } } }`,
-        extension
-      ),
-    });
+  it.each(['TextContent', 'Other'])(
+    'should report a finding in it like in any other map, type %s',
+    async (type) => {
+      const map = `{ type: "${type}" value: "${PHRASE}" loc: { parts: [1] } }`;
+      const standards = `@standards { a: ${map} }`;
+      const fields = '@extend standards.a { more: "x" }';
 
-    expect(hits).toHaveLength(1);
-  });
+      expect((await compile({ 'project.prs': file(standards) })).hits).toHaveLength(1);
+      expect((await compile({ 'project.prs': file(standards, fields) })).hits).toHaveLength(1);
+      // The text replaces the map, so its value is in no output
+      expect((await compile({ 'project.prs': file(standards, extension) })).hits).toEqual([]);
+    }
+  );
 });
 
 describe('an imported text which holds the text of the project', () => {

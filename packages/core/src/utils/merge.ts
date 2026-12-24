@@ -1,6 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { SourceLocation, TextContent } from '../types/index.js';
+import { isNodeOfType } from './content-nodes.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -133,6 +134,10 @@ const PARSED_TYPES: ReadonlySet<unknown> = new Set([
   'TemplateExpression',
 ]);
 
+/**
+ * Whether `value` was built by the parser. A merge can leave a node with other content than the
+ * parser gives it, so only the type and the position count here, unlike in `isParserNode`.
+ */
 function isParsedNode(value: unknown): value is { type: string; loc: SourceLocation } {
   if (typeof value !== 'object' || value === null) return false;
   const node = value as { type?: unknown; loc?: unknown };
@@ -297,15 +302,10 @@ function joinedText(
 }
 
 /**
- * Type guard for TextContent.
+ * Type guard for TextContent. A map of the author with `type: "TextContent"` is none.
  */
 export function isTextContent(val: unknown): val is TextContent {
-  return (
-    typeof val === 'object' &&
-    val !== null &&
-    'type' in val &&
-    (val as { type: string }).type === 'TextContent'
-  );
+  return isNodeOfType(val, 'TextContent');
 }
 
 /**

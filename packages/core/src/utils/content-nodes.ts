@@ -1,0 +1,76 @@
+import type {
+  ArrayContent,
+  BlockContent,
+  MixedContent,
+  ObjectContent,
+  TemplateExpression,
+  TextContent,
+  TypeExpression,
+} from '../types/index.js';
+import { isSourceLocation } from './source-location.js';
+
+/**
+ * The nodes which the parser puts between the values of an author.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export interface ValueNodes {
+  TextContent: TextContent;
+  ObjectContent: ObjectContent;
+  ArrayContent: ArrayContent;
+  MixedContent: MixedContent;
+  TemplateExpression: TemplateExpression;
+  TypeExpression: TypeExpression;
+}
+
+const isMap = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): boolean => typeof value === 'string';
+
+/** The field which each node always has, and what it holds. */
+const NODE_FIELDS: ReadonlyMap<unknown, readonly [string, (value: unknown) => boolean]> = new Map<
+  keyof ValueNodes,
+  readonly [string, (value: unknown) => boolean]
+>([
+  ['TextContent', ['value', isText]],
+  ['ObjectContent', ['properties', isMap]],
+  ['ArrayContent', ['elements', Array.isArray]],
+  ['MixedContent', ['properties', isMap]],
+  ['TemplateExpression', ['name', isText]],
+  ['TypeExpression', ['kind', isText]],
+]);
+
+/**
+ * Whether a value is a node of the parser. An author can write a map with a field
+ * `type: "TextContent"`, so the type alone does not tell: a node also has a position
+ * and the field with its content.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function isParserNode(value: unknown): value is ValueNodes[keyof ValueNodes] {
+  if (typeof value !== 'object' || value === null) return false;
+  const node = value as Record<string, unknown>;
+  const field = NODE_FIELDS.get(node['type']);
+  return field !== undefined && isSourceLocation(node['loc']) && field[1](node[field[0]]);
+}
+
+/**
+ * Whether a value is a node of the parser with this type.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function isNodeOfType<T extends keyof ValueNodes>(
+  value: unknown,
+  type: T
+): value is ValueNodes[T] {
+  return isParserNode(value) && value.type === type;
+}
+
+/**
+ * Whether a value is the content of a block: a text, an object, a list or a mix.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function isContentNode(value: unknown): value is BlockContent {
+  return isParserNode(value) && value.type.endsWith('Content');
+}
