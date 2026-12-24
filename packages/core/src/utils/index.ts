@@ -23,3 +23,4 @@ export {
   reshapedLocation,
   replacedText,
 } from './source-location.js';
+export { describeYamlError } from './yaml-reason.js';

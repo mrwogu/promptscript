@@ -1,51 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { skillParams } from '../rules/skill-params.js';
-import type { RuleContext, ValidatorConfig, ValidationMessage } from '../types.js';
-import type { Program, Block, ObjectContent, SourceLocation } from '@promptscript/core';
+import {
+  describeTextWithFields,
+  makeAST,
+  makeSkillsBlock,
+  ruleRunner,
+} from './skill-rule-helper.js';
 
-const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1, offset: 0 };
-
-function makeSkillsBlock(properties: Record<string, unknown>): Block {
-  return {
-    type: 'Block',
-    name: 'skills',
-    content: {
-      type: 'ObjectContent',
-      properties: properties as Record<string, import('@promptscript/core').Value>,
-      loc,
-    } as ObjectContent,
-    loc,
-  };
-}
-
-function makeAST(blocks: Block[]): Program {
-  return {
-    type: 'Program',
-    uses: [],
-    blocks,
-    extends: [],
-    loc,
-  };
-}
-
-function runRule(ast: Program): ValidationMessage[] {
-  const messages: ValidationMessage[] = [];
-  const config: ValidatorConfig = {};
-  const ctx: RuleContext = {
-    ast,
-    config,
-    report: (msg) => {
-      messages.push({
-        ...msg,
-        ruleId: skillParams.id,
-        ruleName: skillParams.name,
-        severity: skillParams.defaultSeverity,
-      });
-    },
-  };
-  skillParams.validate(ctx);
-  return messages;
-}
+const runRule = ruleRunner(skillParams);
 
 describe('skill-params rule', () => {
   it('passes for skills without params', () => {
@@ -138,3 +100,5 @@ describe('skill-params rule', () => {
     expect(msgs).toHaveLength(0);
   });
 });
+
+describeTextWithFields(skillParams, [['params', 'parameter']]);

@@ -20,6 +20,7 @@ import {
   uniqueConcat,
   appendSkillList,
   warnAboutLostExamples,
+  warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
   dropInternalSkillKeys,
   withoutInternalSkillKeys,
@@ -1296,6 +1297,7 @@ export class BrowserResolver {
     }
 
     const merged = this.mergeExtension(target, deepPath, extension, replacementKeys, skillContext);
+    warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
     return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
   }
@@ -1630,6 +1632,16 @@ export class BrowserResolver {
   }
 
   /**
+   * The fields of an object as a plain value. Dash entries are apart from `items`
+   * when a field has that name. A plain value has no place for them, so both are
+   * its list, the entries first.
+   */
+  private plainProperties({ listItems, properties }: ObjectContent): Record<string, Value> {
+    if (!listItems) return properties;
+    return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
+  }
+
+  /**
    * Extract a Value from BlockContent.
    */
   private extractValue(content: BlockContent): Value {
@@ -1637,7 +1649,7 @@ export class BrowserResolver {
       case 'TextContent':
         return content.value;
       case 'ObjectContent':
-        return deepClone(content.properties);
+        return deepClone(this.plainProperties(content));
       case 'ArrayContent':
         return deepClone(content.elements);
       case 'MixedContent':
@@ -1698,11 +1710,18 @@ export class BrowserResolver {
       !Array.isArray(existing) &&
       extContent.type === 'ObjectContent'
     ) {
+      const target = existing as Record<string, Value>;
+      const { listItems, properties, loc } = extContent;
+      if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
+        // Two maps are merged as always, the entries go in front of the result
+        const merged = this.mergeRegularProperties(target, properties, replacementKeys, loc);
+        return this.plainProperties({ ...extContent, properties: merged });
+      }
       return this.mergeRegularProperties(
-        existing as Record<string, Value>,
-        extContent.properties,
+        target,
+        this.plainProperties(extContent),
         replacementKeys,
-        extContent.loc
+        loc
       );
     }
 
