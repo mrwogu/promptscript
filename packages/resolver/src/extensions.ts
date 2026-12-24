@@ -190,7 +190,10 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
   const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
   warnAboutReplacedShortcuts(target, merged, ext.loc, logger);
   const applied = skillContext
-    ? { ...merged, content: markExtendedSkills(merged.content, deepPath, extension) }
+    ? {
+        ...merged,
+        content: markExtendedSkills(target.content, merged.content, deepPath, extension),
+      }
     : merged;
 
   return [...blocks.slice(0, idx), applied, ...blocks.slice(idx + 1)];

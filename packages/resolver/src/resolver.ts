@@ -78,6 +78,7 @@ import {
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
+import { markOverriddenSkills } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { resolveGuardRequires } from './guard-requires.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -1214,6 +1215,13 @@ export class Resolver {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
+            const [overridden, ...below] = effectiveCompositionPath(
+              result.blocks,
+              override.targetPath
+            ).split('.');
+            if (overridden === 'skills') {
+              result = { ...result, blocks: markOverriddenSkills(result.blocks, below) };
+            }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(

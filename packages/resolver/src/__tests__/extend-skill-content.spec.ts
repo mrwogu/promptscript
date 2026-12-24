@@ -42,11 +42,12 @@ describe('the content of an @extend beside SKILL.md', () => {
     });
 
     describe.each(['1.0.0', '1.6.0'])('with syntax %s', (syntax) => {
-      it.each(EXTENDS)('wins when written by %s', async (_name, extend) => {
+      it.each(EXTENDS)('wins when written by %s', async (name, extend) => {
         const { result, demo, text } = await resolveEntry(`${DECLARED}\n${extend}`, syntax);
 
         expect(result.errors).toEqual([]);
-        expect(text).toBe('New');
+        // The content path appends to the text the skill has, the body of SKILL.md
+        expect(text).toBe(name === 'the content path' ? 'Skill body\n\nNew' : 'New');
         expect(demo?.['license']).toBe('MIT');
         expect(demo?.['resources']).toContainEqual(
           expect.objectContaining({ relativePath: 'notes.md' })
@@ -64,6 +65,22 @@ describe('the content of an @extend beside SKILL.md', () => {
 
         expect(text).toBe('New');
         expect(demo?.['description']).toBe('From SKILL.md');
+      });
+
+      it.each([
+        ['declared without content', DECLARED],
+        ['declared with a text', '@skills { demo: { description: "d" content: """Declared""" } }'],
+        ['declared with a string', '@skills { demo: { description: "d" content: "Declared" } }'],
+        ['not declared', '@skills { other: { description: "o" content: "c" } }'],
+      ])('gets the text of the content path after its body, %s', async (_name, declared) => {
+        const first = '@extend skills.demo.content { """One""" }';
+        const second = '@extend skills.demo.content { """Two""" }';
+
+        const source = `${declared}\n${first}\n${second}`;
+        // A registry skill is found only for a declared name
+        if (kind === 'registry' && declared.includes('other')) return;
+
+        expect((await resolveEntry(source, syntax)).text).toBe('Skill body\n\nOne\n\nTwo');
       });
 
       it('leaves the content of a declaration as it is', async () => {
@@ -92,6 +109,14 @@ describe('the content of an @extend beside SKILL.md', () => {
     });
   });
 
+  it('creates a skill from a text at its content path', async () => {
+    const source = '@skills { other: { description: "o" content: "c" } }';
+
+    const { text } = await resolveEntry(`${source}\n@extend skills.demo.content { """New""" }`);
+
+    expect(text).toBe('New');
+  });
+
   describe.each(['1.0.0', '1.6.0'])('through other files with syntax %s', (syntax) => {
     beforeEach(async () => {
       await addSkill('.promptscript/skills/demo');
@@ -110,6 +135,30 @@ describe('the content of an @extend beside SKILL.md', () => {
       await add('.promptscript/layer.prs', meta('l', syntax) + `${DECLARED}\n${EXTENDS[0]![1]}\n`);
 
       expect((await resolveEntry(`@inherit ./layer\n${DECLARED}`, syntax)).text).toBe('New');
+    });
+
+    const APPEND = (text: string): string => `@extend skills.demo.content { """${text}""" }`;
+    const REPLACE = '@extend skills.demo { content: """New""" }';
+
+    it.each(['@use ./layer', '@inherit ./layer'])(
+      'appends after the body in two layers joined by %s',
+      async (statement) => {
+        await add('.promptscript/layer.prs', meta('l', syntax) + `${DECLARED}\n${APPEND('One')}\n`);
+
+        const { text } = await resolveEntry(`${statement}\n${APPEND('Two')}`, syntax);
+
+        expect(text).toBe('Skill body\n\nOne\n\nTwo');
+      }
+    );
+
+    it.each([
+      ['replaces then appends', REPLACE, APPEND('Two'), 'New\n\nTwo'],
+      ['appends then replaces', APPEND('One'), REPLACE, 'New'],
+    ])('keeps the order when a layer %s', async (_name, below, above, expected) => {
+      await add('.promptscript/layer.prs', meta('l', syntax) + `${DECLARED}\n${below}\n`);
+
+      expect((await resolveEntry(`@inherit ./layer\n${above}`, syntax)).text).toBe(expected);
+      expect((await resolveEntry(`${DECLARED}\n${below}\n${above}`, syntax)).text).toBe(expected);
     });
 
     it('keeps what composition adds to it', async () => {
@@ -143,5 +192,30 @@ describe('the content of an @extend beside SKILL.md', () => {
         expect((await resolveEntry(`${statement}\n${EXTENDS[0]![1]}`, syntax)).text).toBe('New');
       }
     );
+  });
+
+  describe.each(LOCATIONS)('an @override of a %s skill', (_kind, directory) => {
+    const DECLARED_TEXT =
+      '@identity { """I""" }\n@skills { demo: { description: "d" content: """Declared""" } }';
+
+    beforeEach(async () => {
+      await addSkill(directory);
+    });
+
+    it.each([
+      ['its content', '@override skills.demo.content { """Over""" }'],
+      ['the skill', '@override skills.demo { description: "d" content: """Over""" }'],
+      ['the block', '@override skills { demo: { description: "d" content: """Over""" } }'],
+    ])('replaces the body when it writes %s', async (_name, override) => {
+      const { text } = await resolveEntry(`${DECLARED_TEXT}\n${override}`, '1.6.0');
+
+      expect(text).toBe('Over');
+    });
+
+    it('leaves the body when it writes another field', async () => {
+      const source = `${DECLARED_TEXT}\n@override skills.demo.description { "e" }`;
+
+      expect((await resolveEntry(source, '1.6.0')).text).toBe('Skill body');
+    });
   });
 });

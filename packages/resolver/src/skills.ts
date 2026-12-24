@@ -27,6 +27,7 @@ import {
   valueNodeToValue,
   isTextContent,
   isNodeOfType,
+  appendText,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -46,7 +47,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { hasExtendedContent } from './extended-content.js';
+import { appendedContent, hasExtendedContent, markExtendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2808,7 +2809,8 @@ export async function resolveNativeSkills(
           // and shared files apply. The registry does not outrank it.
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
-          if (copy && skillObj['content'] === undefined && !(await fileExists(other))) return copy;
+          const writesContent = skillObj['content'] !== undefined && !appendedContent(skillObj);
+          if (copy && !writesContent && !(await fileExists(other))) return copy;
           return other;
         })();
 
@@ -2836,18 +2838,22 @@ export async function resolveNativeSkills(
         const skillArgs = extractSkillArgs(skillObj);
 
         // Use native content (with interpolation if params defined). The content of an
-        // @extend is an overlay on it, so it stays.
+        // @extend is an overlay on it, so it stays, and what one appended goes after it.
         if (parsed.content && !hasExtendedContent(skillObj)) {
           const interpolated = parsed.params
             ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
             : parsed.content;
           const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
           const filled = filledSkillPart({ text: parsed.content, loc }, parsed.params, skillArgs);
-          updatedSkill['content'] = {
+          const body = {
             type: 'TextContent',
             value: interpolated,
             loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
           } as TextContent;
+          const appended = appendedContent(skillObj);
+          updatedSkill['content'] = appended ? appendText(body, appended) : body;
+          // The appended text is in place now, so a later layer keeps the whole
+          if (appended) Object.assign(updatedSkill, markExtendedContent(updatedSkill));
         }
 
         // Use native description only as fallback when not set in .prs

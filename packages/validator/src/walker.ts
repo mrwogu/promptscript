@@ -109,6 +109,7 @@ const RESOLVER_SKILL_METADATA = [
   '__layerTrace',
   '__composedFrom',
   '__extendedContent',
+  '__appendedContent',
 ];
 
 /**
