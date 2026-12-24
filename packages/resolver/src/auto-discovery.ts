@@ -15,7 +15,7 @@ import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
-import { hasGitSegment } from './repository-files.js';
+import { hasGitSegment, LinkRefusedError } from './repository-files.js';
 
 /** Context file names to look for when synthesizing a @context block. */
 const CONTEXT_FILES = ['CLAUDE.md', '.clinerules', '.cursorrules'] as const;
@@ -72,9 +72,7 @@ async function buildDiscoveredSkill(
   mayRead: MayRead
 ): Promise<{ name?: string; props: Record<string, Value> }> {
   if (!(await mayRead(skillMdPath))) {
-    throw new ResolveError(
-      `Path traversal detected: ${skillMdPath} is not a file of the registry.`
-    );
+    throw new LinkRefusedError(skillMdPath);
   }
   const raw = await readFile(skillMdPath, 'utf-8');
   const parsed = parseSkillMd(raw, skillMdPath);
@@ -291,10 +289,18 @@ async function discoverInWrappers(
  * Discover context files (CLAUDE.md, .clinerules, .cursorrules) in the given directory.
  * Returns a TextContent combining the first found context file, or null if none exist.
  */
-async function discoverContext(dir: string, mayRead: MayRead): Promise<TextContent | null> {
+async function discoverContext(
+  dir: string,
+  mayRead: MayRead,
+  logger: Logger | undefined
+): Promise<TextContent | null> {
   for (const fileName of CONTEXT_FILES) {
     const fullPath = resolve(dir, fileName);
-    if (!(await fileExists(fullPath)) || !(await mayRead(fullPath))) continue;
+    if (!(await fileExists(fullPath))) continue;
+    if (!(await mayRead(fullPath))) {
+      logger?.warn?.(`Skipped ${fullPath}: it links outside the repository.`);
+      continue;
+    }
 
     try {
       const content = await readFile(fullPath, 'utf-8');
@@ -412,7 +418,7 @@ export async function discoverNativeContent(
   }
 
   // Discover context
-  const contextContent = await discoverContext(dir, mayRead);
+  const contextContent = await discoverContext(dir, mayRead, logger);
   if (contextContent) {
     blocks.push(makeBlock('context', contextContent, contextContent.loc.file));
   }

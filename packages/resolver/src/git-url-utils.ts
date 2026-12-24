@@ -178,6 +178,23 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
 }
 
 /**
+ * Whether a repository URL has a part which could move a path built from it: `.`,
+ * `..`, an empty part or a backslash, also percent-encoded.
+ */
+export function hasUnsafePathParts(url: string): boolean {
+  const text = url.replace(/%2e/gi, '.').replace(/%2f/gi, '/').replace(/%5c/gi, '\\');
+  if (text.includes('\\')) return true;
+  const address = /^[a-z][a-z\d+.-]*:\/\//i.test(text)
+    ? text.replace(/^[a-z][a-z\d+.-]*:\/\/\/*/i, '')
+    : text.replace(/^([^/:]+):\/?/, '$1/');
+  return address
+    .replace(/^[^/@]*@/, '')
+    .replace(/(?<!\/)\/+$/, '')
+    .split('/')
+    .some((part) => part === '' || part === '.' || part === '..');
+}
+
+/**
  * Normalize a Git URL to a canonical HTTPS form.
  *
  * @param url - Git URL to normalize

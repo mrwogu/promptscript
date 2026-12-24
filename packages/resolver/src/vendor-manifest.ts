@@ -9,6 +9,7 @@ import { isInsideCachePath } from './reference-hasher.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget } from './repository-files.js';
+import { hasUnsafePathParts } from './git-url-utils.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -168,6 +169,10 @@ function localVendorPath(repoUrl: string, pathname: string): string {
  * @throws Error when the URL has no usable host and path
  */
 export function getVendorRepositoryRelativePath(repoUrl: string): string {
+  // The URL parser drops `..` parts, which would name the folder of another repository.
+  if (hasUnsafePathParts(redactRepoUrl(repoUrl))) {
+    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+  }
   const sshMatch = /^git@([^:]+):(.+)$/.exec(repoUrl);
   const candidate = sshMatch
     ? `https://${sshMatch[1]}/${sshMatch[2]}`

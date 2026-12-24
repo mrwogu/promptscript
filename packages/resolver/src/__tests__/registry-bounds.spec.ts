@@ -1,0 +1,298 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve as absolute } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getCacheKey } from '../git-url-utils.js';
+import { RegistryCache } from '../registry-cache.js';
+import { Resolver, type ResolverOptions } from '../resolver.js';
+import { getVendorRepositoryRelativePath } from '../vendor-manifest.js';
+
+const META = '@meta { id: "t" syntax: "1.6.0" }';
+const KEPT = 'KEPT-OUT';
+const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
+
+describe('the bounds of a registry folder', () => {
+  let root: string;
+  let project: string;
+  let registry: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'prs-bounds-'));
+    project = join(root, 'project');
+    registry = join(root, 'registry');
+    write(root, {
+      'elsewhere/s.md': skill('s') + KEPT,
+      'elsewhere/p.prs': `${META}\n@context { p: "${KEPT}" }`,
+      'project/secret.prs': `${META}\n@context { s: "${KEPT}" }`,
+      'registry/@core/keep.txt': 'k',
+    });
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function write(directory: string, files: Record<string, string>): void {
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(directory, name)), { recursive: true });
+      writeFileSync(join(directory, name), content);
+    }
+  }
+
+  async function resolve(
+    source: string,
+    options: Partial<ResolverOptions> = {}
+  ): Promise<{ errors: string; output: string; warnings: string }> {
+    write(project, { 'project.prs': `${META}\n${source}\n` });
+    const warnings: string[] = [];
+    const resolver = new Resolver({
+      registryPath: registry,
+      localPath: project,
+      projectRoot: project,
+      cacheDir: join(root, 'cache'),
+      readOnly: true,
+      logger: {
+        verbose: () => {},
+        debug: () => {},
+        warn: (message: string) => warnings.push(message),
+      },
+      ...options,
+    });
+    try {
+      const result = await resolver.resolve(join(project, 'project.prs'));
+      return {
+        errors: result.errors.map((error) => error.message).join('\n'),
+        output: JSON.stringify(result.canonicalAst),
+        warnings: warnings.join('\n'),
+      };
+    } catch (error) {
+      return { errors: String(error), output: '', warnings: warnings.join('\n') };
+    }
+  }
+
+  it.each([
+    '@use @core/../../elsewhere/s.md',
+    '@use @core/../../elsewhere/p',
+    '@use @core/../../elsewhere',
+    '@inherit @core/../../elsewhere/p',
+  ])('should refuse a namespace path which leaves the registry: %s', async (source) => {
+    const { errors, output } = await resolve(source);
+
+    expect(errors).toContain('outside the registry');
+    expect(output).not.toContain(KEPT);
+  });
+
+  it.each([
+    ['into the project', '../../project/secret'],
+    ['into another folder', '../../elsewhere/p'],
+  ])('should refuse a relative import of a registry file %s', async (_name, path) => {
+    write(registry, { '@core/a.prs': `${META}\n@use ${path}` });
+
+    const { errors, output } = await resolve('@use @core/a');
+
+    expect(errors).toContain('not allowed');
+    expect(output).not.toContain(KEPT);
+  });
+
+  it('should refuse a relative import into the project from a checkout inside it', async () => {
+    const vendored = join(project, 'vendor/registry');
+    write(vendored, {
+      '.promptscript-git/HEAD': 'x',
+      '@core/a.prs': `${META}\n@use ../../../secret`,
+    });
+
+    const { errors, output } = await resolve('@use @core/a', { registryPath: vendored });
+
+    expect(errors).toContain('not allowed');
+    expect(output).not.toContain(KEPT);
+  });
+
+  it('should read a registry folder which is a link inside a repository', async () => {
+    const real = join(root, 'real');
+    write(real, { '@core/a.prs': `${META}\n@context { a: "1" }` });
+    const repository = join(root, 'repository');
+    mkdirSync(join(repository, '.git'), { recursive: true });
+    symlinkSync(real, join(repository, 'registry'));
+
+    const { errors, output } = await resolve('@use @core/a', {
+      registryPath: join(repository, 'registry'),
+    });
+
+    expect(errors).toBe('');
+    expect(output).toContain('"1"');
+  });
+
+  describe('a folder import', () => {
+    beforeEach(() => {
+      write(registry, { '@core/dir/own/SKILL.md': skill('own') });
+    });
+
+    function link(name: string, target: string): void {
+      mkdirSync(dirname(join(registry, name)), { recursive: true });
+      symlinkSync(target, join(registry, name));
+    }
+
+    it.each([
+      ['a link without a target', '@core/dir/own/absent.md', 'absent'],
+      ['a skill link without a target', '@core/dir/other/SKILL.md', 'absent'],
+      ['a link to the registry itself', '@core/dir/own/all', '../../..'],
+    ])('should not fail on %s', async (_name, name, target) => {
+      link(name, target);
+
+      const { errors, output } = await resolve('@use @core/dir');
+
+      expect(errors).toBe('');
+      expect(output).toContain('BODY-own');
+    });
+
+    it('should say that the target of a skipped skill is missing', async () => {
+      link('@core/dir/other/SKILL.md', 'absent');
+
+      const { warnings } = await resolve('@use @core/dir');
+
+      expect(warnings).toContain('target of the link is missing');
+    });
+
+    it('should say that the target of an imported file is missing', async () => {
+      link('@core/gone.md', 'absent');
+
+      const { errors } = await resolve('@use @core/gone.md');
+
+      expect(errors).toContain('target is missing');
+    });
+  });
+
+  describe('a repository URL', () => {
+    const URLS = [
+      'https://evil.com/../github.com',
+      'https://github.com/acme/..',
+      'https://github.com/./repo',
+      'https://github.com//repo',
+      'https://github.com/acme/%2e%2e',
+      'https://github.com/acme/%2E%2e%2Fother',
+      'https://github.com/acme\\..\\x',
+      'https://../acme/repo',
+      'git@github.com:../x',
+      'git@github.com:acme/..',
+      'ssh://git@github.com/acme/../x',
+      'file:///tmp/a/../b',
+    ];
+
+    it.each(URLS)('should have no cache path: %s', (url) => {
+      const cache = new RegistryCache(join(root, 'cache'));
+
+      expect(() => cache.getCachePath(url, 'latest')).toThrow('Invalid Git repository URL');
+      expect(() => getVendorRepositoryRelativePath(url)).toThrow();
+    });
+
+    it.each([
+      '@use evil.com/../github.com@acme',
+      '@use github.com/acme/../x',
+      '@use github.com/../acme/x',
+    ])('should be refused in %s', async (source) => {
+      const { errors } = await resolve(source);
+
+      expect(errors).toContain('Invalid Git repository URL');
+    });
+
+    it.each([
+      'https://github.com/acme/repo',
+      'https://github.com/acme/repo.git/',
+      'https://host:8443/acme/repo',
+      'git@github.com:acme/repo.git',
+      'git@host:/srv/repo',
+      'file:///tmp/repo',
+      'ssh://git@host/srv/repo',
+    ])('should have a cache path: %s', (url) => {
+      const cache = new RegistryCache(join(root, 'cache'));
+
+      expect(cache.getCachePath(url, 'latest')).toContain(join(root, 'cache', 'registries'));
+      expect(getCacheKey(url)).not.toContain('/');
+    });
+
+    it('should not put a repository into the checkout of another one', () => {
+      const cache = new RegistryCache(join(root, 'cache'));
+      const paths = [
+        'https://github.com/acme',
+        'https://github.com/acme/repo',
+        'https://github.com/acme/repo/latest',
+        'https://github.com/acme/repo/latest/deep',
+      ].map((url) => cache.getCachePath(url, 'latest'));
+
+      for (const outer of paths) {
+        for (const inner of paths.filter((path) => path !== outer)) {
+          expect(relative(outer, inner).startsWith('..')).toBe(true);
+          expect(absolute(inner)).not.toBe(absolute(outer));
+        }
+      }
+    });
+  });
+
+  it('should refuse an inline import which leaves the registry', async () => {
+    const { errors, output } = await resolve('@skills {\n  @use @core/../../elsewhere/s.md\n}');
+
+    expect(errors).toContain('outside the registry');
+    expect(output).not.toContain(KEPT);
+  });
+
+  it('should refuse an inline import into the project from a checkout inside it', async () => {
+    const vendored = join(project, 'vendor/registry');
+    write(vendored, {
+      '.promptscript-git/HEAD': 'x',
+      '@core/a.prs': `${META}\n@skills {\n  @use ../../../secret\n}`,
+    });
+
+    const { errors, output } = await resolve('@use @core/a', { registryPath: vendored });
+
+    expect(errors).toContain('not allowed');
+    expect(output).not.toContain(KEPT);
+  });
+
+  it('should say that the target of an imported namespace path is missing', async () => {
+    symlinkSync('absent', join(registry, '@core/gone.prs'));
+
+    const { errors } = await resolve('@use @core/gone');
+
+    expect(errors).toContain('target is missing');
+  });
+
+  it('should say that the target of a file in a repository is missing', async () => {
+    const acme = 'https://github.com/acme/standards';
+    const cache = new RegistryCache(join(root, 'cache'));
+    const checkout = cache.getCachePath(acme, 'latest');
+    mkdirSync(join(checkout, 'skills'), { recursive: true });
+    symlinkSync('absent', join(checkout, 'skills/gone.prs'));
+    await cache.set(acme, 'latest', 'unknown');
+
+    const { errors } = await resolve('@use @acme/skills/gone.prs', {
+      registries: { '@acme': acme },
+    });
+
+    expect(errors).toContain('is a link and its target is missing');
+  });
+
+  it('should follow a sparse checkout to the target of a link', async () => {
+    const acme = 'https://github.com/acme/standards';
+    const cache = new RegistryCache(join(root, 'cache'));
+    const checkout = cache.getCachePath(acme, 'latest');
+    write(checkout, { 'skills/foo/keep.txt': 'k', 'shared/SKILL.md': skill('shared') });
+    mkdirSync(join(checkout, 'skills/foo/linked'), { recursive: true });
+    symlinkSync('../../../shared/SKILL.md', join(checkout, 'skills/foo/linked/SKILL.md'));
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', checkout, ...args]);
+    };
+    git('init', '-q');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 't');
+    git('sparse-checkout', 'set', '--cone', 'skills');
+    await cache.set(acme, 'latest', 'unknown');
+
+    const { errors, output } = await resolve('@use @acme/skills/foo', {
+      registries: { '@acme': acme },
+      readOnly: false,
+    });
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-shared');
+  }, 30000);
+});

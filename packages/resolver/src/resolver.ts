@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { parse } from '@promptscript/parser';
 import {
@@ -90,7 +90,7 @@ import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
-import { hasGitSegment } from './repository-files.js';
+import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
   loadVendorManifest,
@@ -458,22 +458,26 @@ function hasStatements(ast: Program): boolean {
   );
 }
 
+async function isLink(path: string): Promise<boolean> {
+  const stat = await lstat(path).catch(() => undefined);
+  return stat?.isSymbolicLink() === true;
+}
+
 /** Tells whether a file or folder may be read. */
 type MayRead = (path: string) => boolean | Promise<boolean>;
 
-/** A symlink below the folder which may not be read, if there is one. */
-async function findRefusedLink(folder: string, mayRead: MayRead): Promise<string | undefined> {
-  const entries = await readdir(folder, { withFileTypes: true });
-  for (const entry of entries) {
-    const path = join(folder, entry.name);
-    if (entry.isSymbolicLink()) {
-      if (!(await mayRead(path))) return path;
-    } else if (entry.isDirectory() && !hasGitSegment(entry.name)) {
-      const found = await findRefusedLink(path, mayRead);
-      if (found) return found;
-    }
+/** Whether a link at or below the path names a file of the repository which is not there. */
+async function hasAbsentTarget(path: string, repository: string): Promise<boolean> {
+  const stat = await lstat(path).catch(() => undefined);
+  if (stat?.isSymbolicLink()) {
+    const target = resolve(dirname(path), await readlink(path));
+    return !existsSync(target) && isRepositoryTarget(target, resolve(repository));
   }
-  return undefined;
+  if (!stat?.isDirectory()) return false;
+  for (const name of await readdir(path)) {
+    if (!hasGitSegment(name) && (await hasAbsentTarget(join(path, name), repository))) return true;
+  }
+  return false;
 }
 
 function createResolutionContext(): ResolutionContext {
@@ -2168,10 +2172,12 @@ export class Resolver {
         if (await gitRegistry.isSparseCheckout(cachePath)) {
           const fileMissing = !isRoot && !existsSync(resolvedFullPath);
           const dirMissing = !isRoot && !existsSync(join(cachePath, subPath));
-          if (isRoot) {
-            this.logger.verbose(
-              `Materializing full checkout for root import: ${redactRepoUrl(repoUrl)}`
-            );
+          const linked =
+            !isRoot &&
+            ((await hasAbsentTarget(resolvedFullPath, cachePath)) ||
+              (await hasAbsentTarget(join(cachePath, subPath), cachePath)));
+          if (isRoot || linked) {
+            this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
             await gitRegistry.disableSparseCheckout(cachePath);
           } else if (fileMissing || dirMissing) {
             this.logger.verbose(
@@ -2227,6 +2233,12 @@ export class Resolver {
         const source = await this.loader.load(resolvedFullPath);
         const parsed = this.parseSource(source, resolvedFullPath, errors);
         resolvedAST = parsed && stampSkillBaseSource(parsed, resolvedFullPath);
+      } else if (!isRoot && (await isLink(resolvedFullPath))) {
+        errors.push(
+          new ResolveError(
+            `Cannot resolve registry import: '${subPath}' in ${redactRepoUrl(repoUrl)} is a link and its target is missing.`
+          )
+        );
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
         // directory auto-discovery (subPath is a file, not a directory).
@@ -2267,25 +2279,7 @@ export class Resolver {
             )
           );
         } else {
-          // The scan and the discovery read the files of the folder, links included.
           const mayRead = (path: string): Promise<boolean> => isRealPathInside(path, cachePath);
-          const link = await findRefusedLink(discoverDir, mayRead);
-          if (link) {
-            const name = relative(cachePath, link).split(sep).join('/');
-            errors.push(
-              new ResolveError(
-                `Path traversal detected: '${name}' in ${redactRepoUrl(repoUrl)} links outside the repository.`
-              )
-            );
-            return {
-              ast: null,
-              canonicalAst: null,
-              sources: [marker],
-              errors,
-              provenance: emptyProvenance(redactRef(marker)),
-            };
-          }
-
           this.logger.debug(
             `No .prs found, trying directory scan and auto-discovery: ${discoverDir}`
           );
@@ -2294,29 +2288,35 @@ export class Resolver {
           // Scan errors only matter when the scan produced skills: an empty
           // directory scan is the normal path into auto-discovery below.
           const scanErrors: ResolveError[] = [];
-          const dirResult = await this.tryDirectoryScan(
-            discoverDir,
-            [marker],
-            dependencies,
-            scanErrors
-          );
-          if (dirResult?.ast) {
-            resolvedAST = dirResult.ast;
-            errors.push(...scanErrors);
-          } else {
-            resolvedAST = await discoverNativeContent(discoverDir, this.logger, mayRead);
+          try {
+            const dirResult = await this.tryDirectoryScan(
+              discoverDir,
+              [marker],
+              dependencies,
+              scanErrors,
+              mayRead
+            );
+            if (dirResult?.ast) {
+              resolvedAST = dirResult.ast;
+              errors.push(...scanErrors);
+            } else {
+              resolvedAST = await discoverNativeContent(discoverDir, this.logger, mayRead);
 
-            if (!resolvedAST) {
-              const where = isRoot ? '<repository root>' : `'${subPath}'`;
-              const hint = isRoot
-                ? ` Specify a sub-path (e.g. ${redactRepoUrl(repoUrl)}/skills/<name>).`
-                : '';
-              errors.push(
-                new ResolveError(
-                  `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${redactRepoUrl(repoUrl)}.${hint}`
-                )
-              );
+              if (!resolvedAST) {
+                const where = isRoot ? '<repository root>' : `'${subPath}'`;
+                const hint = isRoot
+                  ? ` Specify a sub-path (e.g. ${redactRepoUrl(repoUrl)}/skills/<name>).`
+                  : '';
+                errors.push(
+                  new ResolveError(
+                    `Cannot resolve registry import: no .prs file, .md file, or native content at ${where} in ${redactRepoUrl(repoUrl)}.${hint}`
+                  )
+                );
+              }
             }
+          } catch (error: unknown) {
+            if (!(error instanceof LinkRefusedError)) throw error;
+            errors.push(error);
           }
         }
       }
@@ -2407,16 +2407,23 @@ export class Resolver {
 
     this.logger.verbose(`Directory import detected: ${dirPath}`);
     const mayRead: MayRead = bound ?? ((path) => this.loader.mayRead(path));
-    const refused = (await mayRead(dirPath)) ? await findRefusedLink(dirPath, mayRead) : dirPath;
-    if (refused) {
+    if (!(await mayRead(dirPath))) {
       errors.push(
         new ResolveError(
-          `Path traversal detected: '${basename(refused)}' links outside the repository.`
+          `Path traversal detected: '${basename(dirPath)}' links outside the repository.`
         )
       );
       return { ast: null };
     }
-    const properties = await this.scanDirectoryForSkills(dirPath, errors, mayRead, registry);
+    let properties: Record<string, Value>;
+    try {
+      properties = await this.scanDirectoryForSkills(dirPath, errors, mayRead, registry);
+    } catch (error: unknown) {
+      // A registry import gives a bound and reports the error itself.
+      if (bound || !(error instanceof LinkRefusedError)) throw error;
+      errors.push(error);
+      return { ast: null };
+    }
 
     if (Object.keys(properties).length === 0) {
       errors.push(new ResolveError(`No skills found in directory: ${dirPath}`));
@@ -2601,8 +2608,12 @@ export class Resolver {
     mayRead: MayRead,
     registry: string | undefined
   ): Promise<string> {
-    if (existsSync(path) && !(await mayRead(path))) {
-      throw new ResolveError(`Path traversal detected: ${path} is not a file of the registry.`);
+    if (!existsSync(path)) {
+      if (await isLink(path)) {
+        this.logger.warn(`Skipped ${path}: the target of the link is missing.`);
+      }
+    } else if (!(await mayRead(path))) {
+      throw new LinkRefusedError(path);
     }
     const source = await readFile(path, 'utf-8');
     if (registry && !(await isRealPathInside(path, registry))) {

@@ -360,6 +360,9 @@ export function hashVendorRepository(directory: string): Promise<string>;
 export function hasLockfileCredentials(lockfile: Lockfile): boolean;
 
 // @public
+export function hasUnsafePathParts(url: string): boolean;
+
+// @public
 export class HttpRegistry implements Registry {
     constructor(options: HttpRegistryOptions);
     clearCache(): void;
