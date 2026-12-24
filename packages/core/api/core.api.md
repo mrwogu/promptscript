@@ -651,6 +651,9 @@ export type CustomTarget = string & {
 export function customTarget(name: string): CustomTarget;
 
 // @internal
+export function dedentLines(lines: readonly string[]): string[];
+
+// @internal
 export function dedentText(text: string): string;
 
 // @internal
@@ -5017,6 +5020,9 @@ export function toNativeAgentName(name: string): string;
 
 // @internal
 export function toolListItem(item: string): string | undefined;
+
+// @internal
+export function trimText(text: string): string;
 
 // @public
 export interface TypeExpression extends BaseNode {

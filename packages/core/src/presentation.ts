@@ -22,10 +22,14 @@ function sourceRank(entry: PresentationEntry): number {
   return entry.source === 'explicit' ? 2 : 1;
 }
 
-function parseLegacyHeading(text: string): { title: string; end: number } | undefined {
-  if (!text.startsWith('##')) return undefined;
+/** With four spaces, the line would be code. */
+const HEADING_START = /^ {0,3}##/;
 
-  let index = 2;
+function parseLegacyHeading(text: string): { title: string; end: number } | undefined {
+  const start = HEADING_START.exec(text)?.[0];
+  if (start === undefined) return undefined;
+
+  let index = start.length;
   if (text[index] !== ' ' && text[index] !== '\t') return undefined;
   while (text[index] === ' ' || text[index] === '\t') index++;
 

@@ -494,7 +494,7 @@ export class GitHubFormatter extends BaseFormatter {
             name: key,
             applyTo: applyTo.map((p) => this.valueToString(p)),
             excludeAgent: excludeAgent ? this.valueToString(excludeAgent) : undefined,
-            description: description ? this.valueToString(description) : `${key} rules`,
+            description: description ? this.descriptionText(description) : `${key} rules`,
             content: content ? this.valueToString(content) : '',
             __resolvedRequires: Array.isArray(resolved)
               ? (resolved as Array<{ name: string; content: string }>)
@@ -597,7 +597,7 @@ export class GitHubFormatter extends BaseFormatter {
           }));
           prompts.push({
             name: promptName,
-            description: obj['description'] ? this.valueToString(obj['description']) : name,
+            description: obj['description'] ? this.descriptionText(obj['description']) : name,
             mode: textField(obj['mode']) === 'agent' ? 'agent' : undefined,
             tools:
               obj['tools'] && Array.isArray(obj['tools'])
@@ -673,7 +673,7 @@ export class GitHubFormatter extends BaseFormatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -855,7 +855,7 @@ export class GitHubFormatter extends BaseFormatter {
     availableMcpServers: McpServerDefinition[],
     options?: FormatOptions
   ): GitHubAgentConfig | undefined {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return undefined; // description is required
 
     const handoffs = this.extractHandoffs(obj['handoffs']).map((handoff) => ({
@@ -1088,7 +1088,7 @@ export class GitHubFormatter extends BaseFormatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        content = this.extractText(context.content).trim();
+        content = this.extractText(context.content);
       }
     }
 
@@ -1290,10 +1290,10 @@ export class GitHubFormatter extends BaseFormatter {
         }
         // Object without prompt: true - use description or first line of content
         const desc = obj['description'] || obj['content'] || name;
-        items.push(`${name}: ${this.valueToString(desc).split('\n')[0]}`);
+        items.push(`${name}: ${this.valueToString(desc).split('\n')[0]?.trim()}`);
       } else {
         // Simple string shortcut - use first line only
-        items.push(`${name}: ${this.valueToString(value).split('\n')[0]}`);
+        items.push(`${name}: ${this.valueToString(value).split('\n')[0]?.trim()}`);
       }
     }
 

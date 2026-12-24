@@ -484,7 +484,7 @@ export class ClaudeFormatter extends BaseFormatter {
           rules.push({
             name: key,
             paths: paths.map((p) => this.valueToString(p)),
-            description: description ? this.valueToString(description) : `${key} rules`,
+            description: description ? this.descriptionText(description) : `${key} rules`,
             content: content ? this.valueToString(content) : '',
             __resolvedRequires: Array.isArray(resolved)
               ? (resolved as Array<{ name: string; content: string }>)
@@ -650,7 +650,7 @@ export class ClaudeFormatter extends BaseFormatter {
         const skillContext = textField(obj['context']);
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           context: skillContext === 'fork' || skillContext === 'inherit' ? skillContext : undefined,
           agent: obj['agent']
             ? (nativeNames.get(this.valueToString(obj['agent'])) ??
@@ -848,7 +848,7 @@ export class ClaudeFormatter extends BaseFormatter {
     if (obj['prompt'] !== true && !obj['content']) return undefined;
     return {
       name: commandName,
-      description: obj['description'] ? this.valueToString(obj['description']) : name,
+      description: obj['description'] ? this.descriptionText(obj['description']) : name,
       argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
       allowedTools: this.parseStringArray(obj['allowedTools']),
       model: this.claudeModel(obj['model'], options),
@@ -930,7 +930,7 @@ export class ClaudeFormatter extends BaseFormatter {
     obj: Record<string, Value>,
     options?: FormatOptions
   ): ClaudeAgentConfig | null {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return null; // description is required
 
     return {
@@ -1109,7 +1109,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (!name || !/^[a-zA-Z0-9._-]+$/.test(name)) continue;
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         const obj = value as Record<string, Value>;
-        const description = obj['description'] ? this.valueToString(obj['description']) : '';
+        const description = obj['description'] ? this.descriptionText(obj['description']) : '';
         const content = obj['content'] ? this.valueToString(obj['content']) : '';
         if (!description && !content) continue;
         workflows.push({ name, description, content });
