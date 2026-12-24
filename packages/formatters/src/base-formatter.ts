@@ -27,7 +27,7 @@ import {
   createLineTracker,
   indentOf,
   indentWidth,
-  removeCodeColumns,
+  removeTextColumns,
   fenceColumnOf,
   removeFencedColumns,
   isListLine,
@@ -1000,7 +1000,7 @@ export abstract class BaseFormatter implements Formatter {
     // A list indented by four columns or more would be code, so it moves to the margin
     let listIndent = 0;
     let fenceColumn = 0;
-    const outdent = (text: string): string => removeCodeColumns(text, listIndent);
+    const outdent = (text: string): string => removeTextColumns(text, listIndent);
 
     const flushTable = (): void => {
       if (tableLines.length === 0) return;

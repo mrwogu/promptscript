@@ -24,135 +24,142 @@ const GITHUB_TOKEN = process.env['TEST_GIT_REGISTRY_TOKEN'];
 const PUBLIC_REPO_URL = 'https://github.com/mrwogu/promptscript.git';
 const PUBLIC_REPO_BRANCH = 'main';
 
-describe.skipIf(!INTEGRATION_ENABLED)('GitRegistry Integration', () => {
-  let testCacheDir: string;
+// Every test talks to GitHub, a slow answer is not a failure
+const NETWORK_TIMEOUT = 30_000;
 
-  beforeAll(async () => {
-    testCacheDir = join(
-      tmpdir(),
-      `prs-git-integration-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    );
-    await fs.mkdir(testCacheDir, { recursive: true });
-  });
+describe.skipIf(!INTEGRATION_ENABLED)(
+  'GitRegistry Integration',
+  { timeout: NETWORK_TIMEOUT },
+  () => {
+    let testCacheDir: string;
 
-  afterAll(async () => {
-    if (existsSync(testCacheDir)) {
-      await fs.rm(testCacheDir, { recursive: true, force: true });
-    }
-  });
-
-  describe('public repository', () => {
-    it('should clone and fetch a file from public repo', async () => {
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: PUBLIC_REPO_BRANCH,
-        cacheDir: testCacheDir,
-      });
-
-      // README.md exists in promptscript
-      const exists = await registry.exists('README.md');
-      expect(exists).toBe(true);
+    beforeAll(async () => {
+      testCacheDir = join(
+        tmpdir(),
+        `prs-git-integration-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      );
+      await fs.mkdir(testCacheDir, { recursive: true });
     });
 
-    it('should list files in repository root', async () => {
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: PUBLIC_REPO_BRANCH,
-        cacheDir: testCacheDir,
-      });
-
-      const files = await registry.list('packages');
-      expect(files.length).toBeGreaterThan(0);
-      expect(files.some((f) => f === 'core/')).toBe(true);
+    afterAll(async () => {
+      if (existsSync(testCacheDir)) {
+        await fs.rm(testCacheDir, { recursive: true, force: true });
+      }
     });
 
-    it('should get commit hash', async () => {
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: PUBLIC_REPO_BRANCH,
-        cacheDir: testCacheDir,
+    describe('public repository', () => {
+      it('should clone and fetch a file from public repo', async () => {
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: PUBLIC_REPO_BRANCH,
+          cacheDir: testCacheDir,
+        });
+
+        // README.md exists in promptscript
+        const exists = await registry.exists('README.md');
+        expect(exists).toBe(true);
       });
 
-      const hash = await registry.getCommitHash();
-      expect(hash).toMatch(/^[a-f0-9]{40}$/);
+      it('should list files in repository root', async () => {
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: PUBLIC_REPO_BRANCH,
+          cacheDir: testCacheDir,
+        });
+
+        const files = await registry.list('packages');
+        expect(files.length).toBeGreaterThan(0);
+        expect(files.some((f) => f === 'core/')).toBe(true);
+      });
+
+      it('should get commit hash', async () => {
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: PUBLIC_REPO_BRANCH,
+          cacheDir: testCacheDir,
+        });
+
+        const hash = await registry.getCommitHash();
+        expect(hash).toMatch(/^[a-f0-9]{40}$/);
+      });
+
+      it('should throw GitRefNotFoundError for non-existent branch', async () => {
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: 'this-branch-does-not-exist-12345',
+          cacheDir: join(testCacheDir, 'nonexistent-branch'),
+        });
+
+        // Use fetch() since exists() catches all errors and returns false
+        await expect(registry.fetch('README.md')).rejects.toThrow(GitRefNotFoundError);
+      });
+
+      it('should use cache on second access', async () => {
+        const cachePath = join(testCacheDir, 'cache-test');
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: PUBLIC_REPO_BRANCH,
+          cacheDir: cachePath,
+          cache: { enabled: true, ttl: 3600000 },
+        });
+
+        // First access - should clone
+        const startTime = Date.now();
+        await registry.exists('README.md');
+        const firstAccessTime = Date.now() - startTime;
+
+        // Second access - should use cache (much faster)
+        const startTime2 = Date.now();
+        await registry.exists('README.md');
+        const secondAccessTime = Date.now() - startTime2;
+
+        // Cache access should be significantly faster
+        expect(secondAccessTime).toBeLessThan(firstAccessTime);
+      });
+
+      it('should refresh cache when requested', async () => {
+        const cachePath = join(testCacheDir, 'refresh-test');
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: PUBLIC_REPO_BRANCH,
+          cacheDir: cachePath,
+        });
+
+        // First access
+        const existsBefore = await registry.exists('README.md');
+        expect(existsBefore).toBe(true);
+
+        // Refresh should re-clone
+        await registry.refresh();
+
+        // Should still work after refresh
+        const existsAfter = await registry.exists('README.md');
+        expect(existsAfter).toBe(true);
+      });
     });
 
-    it('should throw GitRefNotFoundError for non-existent branch', async () => {
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: 'this-branch-does-not-exist-12345',
-        cacheDir: join(testCacheDir, 'nonexistent-branch'),
-      });
+    describe.skipIf(!GITHUB_TOKEN)('private repository with token', () => {
+      // These tests require a GitHub token with repo access
+      // Set TEST_GIT_REGISTRY_TOKEN to your personal access token
 
-      // Use fetch() since exists() catches all errors and returns false
-      await expect(registry.fetch('README.md')).rejects.toThrow(GitRefNotFoundError);
+      it('should authenticate with token', async () => {
+        // Using a public repo but with auth to verify token handling
+        const registry = new GitRegistry({
+          url: PUBLIC_REPO_URL,
+          ref: PUBLIC_REPO_BRANCH,
+          cacheDir: join(testCacheDir, 'auth-test'),
+          auth: {
+            type: 'token',
+            token: GITHUB_TOKEN,
+          },
+        });
+
+        const exists = await registry.exists('README.md');
+        expect(exists).toBe(true);
+      });
     });
-
-    it('should use cache on second access', async () => {
-      const cachePath = join(testCacheDir, 'cache-test');
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: PUBLIC_REPO_BRANCH,
-        cacheDir: cachePath,
-        cache: { enabled: true, ttl: 3600000 },
-      });
-
-      // First access - should clone
-      const startTime = Date.now();
-      await registry.exists('README.md');
-      const firstAccessTime = Date.now() - startTime;
-
-      // Second access - should use cache (much faster)
-      const startTime2 = Date.now();
-      await registry.exists('README.md');
-      const secondAccessTime = Date.now() - startTime2;
-
-      // Cache access should be significantly faster
-      expect(secondAccessTime).toBeLessThan(firstAccessTime);
-    }, 15000);
-
-    it('should refresh cache when requested', async () => {
-      const cachePath = join(testCacheDir, 'refresh-test');
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: PUBLIC_REPO_BRANCH,
-        cacheDir: cachePath,
-      });
-
-      // First access
-      const existsBefore = await registry.exists('README.md');
-      expect(existsBefore).toBe(true);
-
-      // Refresh should re-clone
-      await registry.refresh();
-
-      // Should still work after refresh
-      const existsAfter = await registry.exists('README.md');
-      expect(existsAfter).toBe(true);
-    }, 15000);
-  });
-
-  describe.skipIf(!GITHUB_TOKEN)('private repository with token', () => {
-    // These tests require a GitHub token with repo access
-    // Set TEST_GIT_REGISTRY_TOKEN to your personal access token
-
-    it('should authenticate with token', async () => {
-      // Using a public repo but with auth to verify token handling
-      const registry = new GitRegistry({
-        url: PUBLIC_REPO_URL,
-        ref: PUBLIC_REPO_BRANCH,
-        cacheDir: join(testCacheDir, 'auth-test'),
-        auth: {
-          type: 'token',
-          token: GITHUB_TOKEN,
-        },
-      });
-
-      const exists = await registry.exists('README.md');
-      expect(exists).toBe(true);
-    });
-  });
-});
+  }
+);
 
 /**
  * These tests can be run manually to verify Git registry functionality.

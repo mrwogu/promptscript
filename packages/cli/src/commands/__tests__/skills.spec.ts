@@ -782,6 +782,11 @@ describe('skillsAddCommand', () => {
     'https://u:s3cret@github.com',
     'u:s3cret@github.com/a/b/tree/main/c',
     'https://u:pa/s3cret@github.com/a/b/c@',
+    'https://j.doe:12/s3cret@gitlab/a/b/c',
+    'j.doe/s3cret@localhost/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab.com/a/b/c',
+    'j.doe:12/s3cret/@localhost/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab:8443/a/b/c',
   ])('keeps the user part and the query of %s out of the messages', async (source) => {
     await skillsAddCommand(source, {});
 
@@ -795,11 +800,14 @@ describe('skillsAddCommand', () => {
     expect(printed).not.toMatch(/s3cret|t0ken/);
   });
 
-  it('shows the version of a refused source', async () => {
-    await skillsAddCommand('github.com/a/b/../c@1.2.0', {});
+  it.each(['github.com/a/b/../c@1.2.0', 'github.com/a/b/../@scope/c'])(
+    'shows the refused source %s as it is',
+    async (source) => {
+      await skillsAddCommand(source, {});
 
-    expect(JSON.stringify(mockFail.mock.calls)).toContain('github.com/a/b/../c@1.2.0');
-  });
+      expect(JSON.stringify(mockFail.mock.calls)).toContain(source);
+    }
+  );
 
   it('should reject an empty version suffix', async () => {
     mockExistsSync.mockImplementation((p: string) => p.includes('entry.prs'));

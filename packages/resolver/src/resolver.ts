@@ -49,6 +49,7 @@ import {
   type TemplateContext,
   isNodeOfType,
   isContentNode,
+  resolveGuardRequires,
 } from '@promptscript/core';
 import {
   FileLoader,
@@ -67,6 +68,7 @@ import {
 } from './imports.js';
 import { applyExtend } from './extensions.js';
 import {
+  findUndeclaredSkillNames,
   resolveNativeSkills,
   resolveNativeCommands,
   resolveNativeAgents,
@@ -79,7 +81,7 @@ import {
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
-import { resolveGuardRequires } from './guard-requires.js';
+import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
   resolveSkillComposition,
@@ -123,6 +125,25 @@ function effectiveCompositionPath(
 
 function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** What the statements of one file add to, and how its skills are composed and declared. */
+interface StatementImports {
+  sources: string[];
+  dependencies: Set<string>;
+  errors: ResolveError[];
+  inheritedProvenance: ProvenanceEntry[];
+  provenanceEvents: ProvenanceEvent[];
+  compositionContext?: CompositionResolutionContext;
+  declareFound: SkillDeclarer;
+}
+
+interface NativeDiscovery {
+  /** Set for an `@inherit` target which reads the sources of its own project */
+  inheritedLocalPath: string | undefined;
+  localDiscoveryPath: string;
+  discoveryOptions: NativeSkillOptions;
+  skillDiscoveryOptions: NativeSkillOptions;
 }
 
 /**
@@ -728,6 +749,51 @@ export class Resolver {
     }
   }
 
+  /** Where a file reads its native skills, commands and agents from, and how. */
+  private nativeDiscovery(absPath: string, isEntry: boolean, viaInherit: boolean): NativeDiscovery {
+    // Preserve the parent fallback for custom local paths.
+    // An inherited project reads its native skills, commands and agents from
+    // its own .promptscript directory, like it does when it compiles alone.
+    // Only for @inherit: a @use of the same file keeps this project's sources.
+    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
+    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
+    const configuredProjectRoot = inheritedLocalPath
+      ? dirname(inheritedLocalPath)
+      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
+    const projectRoot =
+      configuredProjectRoot ??
+      (basename(this.loader.getLocalPath()) === '.promptscript'
+        ? this.loader.getProjectRoot()
+        : undefined);
+    const discoveryOptions = {
+      ...this.options.skills,
+      ...(projectRoot ? { projectRoot } : {}),
+      registryProjectRoot: this.loader.getProjectRoot(),
+      logger: this.logger,
+    };
+    const skillDiscoveryOptions =
+      isEntry || inheritedLocalPath
+        ? discoveryOptions
+        : { ...discoveryOptions, discoverUndeclared: false };
+    return { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions };
+  }
+
+  /**
+   * An @extend runs before the discovery of the skills on disk, so this declares the ones
+   * it targets.
+   */
+  private async extendedSkillDeclarer(
+    ast: Program,
+    absPath: string,
+    localPath: string,
+    options: NativeSkillOptions
+  ): Promise<SkillDeclarer> {
+    const found = ast.extends.some((extension) => extension.targetPath.includes('skills'))
+      ? await findUndeclaredSkillNames(absPath, localPath, options)
+      : new Set<string>();
+    return createSkillDeclarer(found, absPath, this.logger);
+  }
+
   /**
    * Perform the actual resolution.
    */
@@ -757,17 +823,25 @@ export class Resolver {
       };
     }
 
-    let ast = await this.resolveStatements(
+    const discovery = this.nativeDiscovery(absPath, isEntry, viaInherit);
+    const { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions } =
+      discovery;
+    const declareFound = await this.extendedSkillDeclarer(
       parseData.ast,
       absPath,
+      localDiscoveryPath,
+      skillDiscoveryOptions
+    );
+
+    let ast = await this.resolveStatements(parseData.ast, absPath, context, {
       sources,
       dependencies,
       errors,
-      context,
       inheritedProvenance,
       provenanceEvents,
-      compositionContext
-    );
+      compositionContext,
+      declareFound,
+    });
 
     // Resolve guard requires dependencies
     ast = resolveGuardRequires(ast, {
@@ -775,36 +849,12 @@ export class Resolver {
     });
 
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
-    // Preserve the parent fallback for custom local paths.
-    // An inherited project reads its native skills, commands and agents from
-    // its own .promptscript directory, like it does when it compiles alone.
-    // Only for @inherit: a @use of the same file keeps this project's sources.
-    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
-    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
-    const configuredProjectRoot = inheritedLocalPath
-      ? dirname(inheritedLocalPath)
-      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
-    const projectRoot =
-      configuredProjectRoot ??
-      (basename(this.loader.getLocalPath()) === '.promptscript'
-        ? this.loader.getProjectRoot()
-        : undefined);
-    const discoveryOptions = {
-      ...this.options.skills,
-      ...(projectRoot ? { projectRoot } : {}),
-      logger: this.logger,
-    };
-    const skillDiscoveryOptions =
-      isEntry || inheritedLocalPath
-        ? discoveryOptions
-        : { ...discoveryOptions, discoverUndeclared: false };
-
     ast = await resolveNativeSkills(
       ast,
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      { ...skillDiscoveryOptions, registryProjectRoot: this.loader.getProjectRoot() }
+      skillDiscoveryOptions
     );
 
     // Auto-discover command files from local and universal directories
@@ -857,14 +907,11 @@ export class Resolver {
   private async resolveStatements(
     parsed: Program,
     absPath: string,
-    sources: string[],
-    dependencies: Set<string>,
-    errors: ResolveError[],
     context: ResolutionContext,
-    inheritedProvenance: ProvenanceEntry[],
-    provenanceEvents: ProvenanceEvent[],
-    compositionContext?: CompositionResolutionContext
+    imports: StatementImports
   ): Promise<Program> {
+    const { sources, dependencies, errors, inheritedProvenance, provenanceEvents } = imports;
+    const { compositionContext, declareFound } = imports;
     let ast = parsed;
     const sequentialOperations = await this.usesSequentialOperationsAfterComposition(
       ast,
@@ -887,7 +934,8 @@ export class Resolver {
         context,
         inheritedProvenance,
         provenanceEvents,
-        compositionContext
+        compositionContext,
+        declareFound
       );
     } else {
       // Preserve legacy phase ordering through syntax 1.5.x.
@@ -926,52 +974,68 @@ export class Resolver {
       );
     }
 
-    // Apply extensions
-    if (!sequentialOperations && ast.extends.length > 0) {
-      this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
-    }
     if (!sequentialOperations) {
-      const syntaxFeatures = getSyntaxFeatureUsages(ast);
-      let extended = ast;
-      for (const extension of ast.extends) {
-        const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
-        const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
-        extended = {
-          ...extended,
-          blocks: applyExtend(extended.blocks, extension, this.logger),
-        };
-        const rootName = targetPath.split('.')[0];
-        const finalBlockContent = extended.blocks.find((block) => block.name === rootName)?.content;
-        const finalBlock = extended.blocks.find((block) => block.name === rootName);
-        const finalContent = finalBlockContent
-          ? contentAtPath(finalBlockContent, targetPath)
-          : undefined;
-        provenanceEvents.push(
-          ...collectProvenanceEvents(
-            extension.canonicalBody,
-            targetPath,
-            'extend',
-            extension.loc,
-            extension.replacements?.length ? 'replaced' : 'merged',
-            extensionStrategy(targetPath, Boolean(extension.replacements?.length)),
-            {
-              finalContent,
-              finalBody: finalBlock?.canonicalBody,
-              baseContent: baseBlock?.content,
-              resolveDetails: skillLayerDetails(finalBlockContent, targetPath, extension.loc.file),
-            }
-          )
-        );
-      }
-      ast = {
-        ...extended,
-        blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
-        extends: [],
-        syntaxFeatures,
-      };
+      ast = this.applyExtensions(ast, declareFound, provenanceEvents);
     }
 
     return ast;
+  }
+
+  /** The `@extend` statements of a file up to syntax 1.5.x, applied after its imports. */
+  private applyExtensions(
+    ast: Program,
+    declareFound: SkillDeclarer,
+    provenanceEvents: ProvenanceEvent[]
+  ): Program {
+    if (ast.extends.length > 0) {
+      this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
+    }
+    const syntaxFeatures = getSyntaxFeatureUsages(ast);
+    let extended = ast;
+    for (const written of ast.extends) {
+      const declared = declareFound.declare(
+        extended.blocks,
+        written,
+        effectiveCompositionPath(extended.blocks, written.targetPath)
+      );
+      extended = { ...extended, blocks: declared.blocks };
+      const { extension } = declared;
+      if (!extension) continue;
+      const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
+      const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
+      extended = {
+        ...extended,
+        blocks: applyExtend(extended.blocks, extension, this.logger),
+      };
+      const rootName = targetPath.split('.')[0];
+      const finalBlockContent = extended.blocks.find((block) => block.name === rootName)?.content;
+      const finalBlock = extended.blocks.find((block) => block.name === rootName);
+      const finalContent = finalBlockContent
+        ? contentAtPath(finalBlockContent, targetPath)
+        : undefined;
+      provenanceEvents.push(
+        ...collectProvenanceEvents(
+          extension.canonicalBody,
+          targetPath,
+          'extend',
+          extension.loc,
+          extension.replacements?.length ? 'replaced' : 'merged',
+          extensionStrategy(targetPath, Boolean(extension.replacements?.length)),
+          {
+            finalContent,
+            finalBody: finalBlock?.canonicalBody,
+            baseContent: baseBlock?.content,
+            resolveDetails: skillLayerDetails(finalBlockContent, targetPath, extension.loc.file),
+          }
+        )
+      );
+    }
+    return {
+      ...extended,
+      blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
+      extends: [],
+      syntaxFeatures,
+    };
   }
 
   /**
@@ -1179,7 +1243,8 @@ export class Resolver {
     context: ResolutionContext,
     inheritedProvenance: ProvenanceEntry[],
     provenanceEvents: ProvenanceEvent[],
-    compositionContext?: CompositionResolutionContext
+    compositionContext: CompositionResolutionContext | undefined,
+    declareFound: SkillDeclarer
   ): Promise<Program> {
     const operations = normalizeProgram(ast).operations;
     const localBlockNames = new Set<string>();
@@ -1193,7 +1258,11 @@ export class Resolver {
       syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
 
+    const skillsText = (program: Program): string =>
+      JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
+
     for (const operation of operations) {
+      const before = skillsText(result);
       switch (operation.type) {
         case 'InheritOperation':
           result = await this.resolveInherit(
@@ -1211,6 +1280,7 @@ export class Resolver {
             inheritedProvenance,
             true
           );
+          if (skillsText(result) !== before) declareFound.merged();
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1226,6 +1296,7 @@ export class Resolver {
             inheritedProvenance
           );
           result = { ...result, uses: [] };
+          if (skillsText(result) !== before) declareFound.merged();
           break;
         case 'BlockOperation': {
           const block = toLegacyBlock(operation.block, { preserveCanonicalBody: true });
@@ -1239,6 +1310,7 @@ export class Resolver {
                 }),
           };
           localBlockNames.add(block.name);
+          if (block.name === 'skills') declareFound.merged();
           result = await this.resolveComposition(
             result,
             absPath,
@@ -1252,7 +1324,7 @@ export class Resolver {
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -1269,6 +1341,14 @@ export class Resolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const declared = declareFound.declare(
+            result.blocks,
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath)
+          );
+          result = { ...result, blocks: declared.blocks };
+          const { extension } = declared;
+          if (!extension) break;
           try {
             const baseBlock = result.blocks.find(
               (block) =>
@@ -2339,17 +2419,16 @@ export class Resolver {
         resolvingFile = resolvedFullPath;
         context.resolving.add(resolvingFile);
         context.registryFiles.set(resolvingFile, { repoUrl, version, root: cachePath });
-        resolvedAST = await this.resolveStatements(
-          resolvedAST,
-          resolvingFile,
+        resolvedAST = await this.resolveStatements(resolvedAST, resolvingFile, context, {
           sources,
           dependencies,
           errors,
-          context,
           inheritedProvenance,
           provenanceEvents,
-          compositionContext
-        );
+          compositionContext,
+          // The skills on the disk of the project are not those of the registry file.
+          declareFound: createSkillDeclarer(new Set(), resolvingFile, this.logger),
+        });
       }
 
       const result: ResolvedAST = {
