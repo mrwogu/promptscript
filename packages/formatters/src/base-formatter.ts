@@ -40,7 +40,7 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { joinValues, labelled, nodeContent, nodeText } from './node-text.js';
+import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type { FormatOptions, Formatter, FormatterOutput, SkillFileConfig } from './types.js';
@@ -134,8 +134,14 @@ export abstract class BaseFormatter implements Formatter {
       if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
       const isData = BaseFormatter.DATA_BLOCKS.has(block.name);
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
-      const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
-      return { ...block, content: { ...content, properties, ...(listItems && { listItems }) } };
+      let listItems = content.listItems?.map((item) => this.plainValue(item, isData));
+      // Dash entries are apart from `items` only when a field has that name. Both are
+      // the list of the block, the entries first. @restrictions reads the two itself.
+      if (listItems && block.name !== 'restrictions') {
+        properties['items'] = entriesFirst(listItems, properties['items']);
+        listItems = undefined;
+      }
+      return { ...block, content: { ...content, properties, listItems } };
     });
     return { ...ast, blocks };
   }

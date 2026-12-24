@@ -1706,9 +1706,15 @@ export class BrowserResolver {
       !Array.isArray(existing) &&
       extContent.type === 'ObjectContent'
     ) {
+      // Dash entries are apart from `items` when a field has that name. A plain
+      // value has no place for them, so both are its list, the entries first.
+      const { listItems, properties } = extContent;
+      const added = listItems
+        ? { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] }
+        : properties;
       return this.mergeRegularProperties(
         existing as Record<string, Value>,
-        extContent.properties,
+        added,
         replacementKeys,
         extContent.loc
       );

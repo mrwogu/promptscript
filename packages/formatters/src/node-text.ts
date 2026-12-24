@@ -51,6 +51,12 @@ function isContentNode(value: unknown): value is ContentNode {
   return typeof content === 'object' && content !== null && typeof loc === 'object';
 }
 
+/** One list of the dash entries and the value of a field called `items`. */
+export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[] {
+  if (field === undefined || field === null) return [...entries];
+  return [...entries, ...(Array.isArray(field) ? field : [field])];
+}
+
 /**
  * The values a content node holds, as a plain value: the fields of the node, its
  * text as the field `text` and its dash entries as `items`. A node with only a
@@ -71,7 +77,7 @@ export function nodeContent(value: Value): Value | undefined {
     const field = entries.get(key);
     entries.set(key, field === undefined ? added : [added, field]);
   };
-  if (items.length > 0) add('items', items);
+  if (items.length > 0) entries.set('items', entriesFirst(items, entries.get('items')));
   if (!text) return Object.fromEntries(entries);
   add('text', text.value.trim());
   // The text is written above the fields
