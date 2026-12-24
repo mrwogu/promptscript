@@ -1,9 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
 import { createLogger, type ObjectContent, type Value } from '@promptscript/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Resolver } from '../resolver.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useDiskProject } from './disk-project.js';
 
 const SKILL = '---\nname: demo\ndescription: From SKILL.md\n---\n\nSkill body\n';
 const OTHER = '@identity { """I""" }\n@skills { other: { description: "o" content: "c" } }\n';
@@ -14,40 +11,23 @@ const EXTENDS: [string, string][] = [
 ];
 
 describe('@extend of a skill which is only found on disk', () => {
-  let dir: string;
+  const project = useDiskProject();
+  const add = project.add;
   let warnings: string[];
 
-  const add = async (file: string, content: string): Promise<string> => {
-    await mkdir(dirname(join(dir, file)), { recursive: true });
-    await writeFile(join(dir, file), content);
-    return join(dir, file);
-  };
   const resolveEntry = async (source: string, syntax = '1.0.0') => {
-    const entry = await add(
-      '.promptscript/project.prs',
-      `@meta { id: "p" syntax: "${syntax}" }\n${source}\n`
+    const result = await project.resolve(
+      source,
+      syntax,
+      createLogger({ warn: (message) => warnings.push(message) })
     );
-    const resolver = new Resolver({
-      registryPath: join(dir, 'registry'),
-      localPath: join(dir, '.promptscript'),
-      projectRoot: dir,
-      skills: { universalDir: '.agents' },
-      logger: createLogger({ warn: (message) => warnings.push(message) }),
-    });
-    const result = await resolver.resolve(entry);
-    expect(result.errors).toEqual([]);
-    const block = result.ast?.blocks.find((candidate) => candidate.name === 'skills'); // NOSONAR: the projection formatters read
+    const block = result.canonicalAst.blocks.find((candidate) => candidate.name === 'skills');
     const skills = (block?.content as ObjectContent | undefined)?.properties ?? {};
     return { result, demo: skills['demo'] as Record<string, Value> | undefined };
   };
 
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'prs-extend-found-'));
+  beforeEach(() => {
     warnings = [];
-  });
-
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
   });
 
   describe.each(['.agents', '.promptscript'])('in %s/skills', (directory) => {
@@ -100,6 +80,37 @@ describe('@extend of a skill which is only found on disk', () => {
           }),
         })
       );
+    });
+  });
+
+  describe.each(['1.0.0', '1.6.0'])('beside a name which is nowhere, syntax %s', (syntax) => {
+    const demo = '@extend skills.demo { description: "Extended" }';
+    const typo = '@extend skills.demoo { description: "Typo" }';
+
+    beforeEach(async () => {
+      await add('.agents/skills/demo/SKILL.md', SKILL);
+    });
+
+    it.each([
+      `${demo}\n${typo}`,
+      `${typo}\n${demo}`,
+      '@extend skills { demo: { description: "Extended" } demoo: { description: "Typo" } }',
+      `${demo}\n@extend skills { demoo: { description: "Typo" } }`,
+      `${demo}\n@extend skills.demoo.metadata { team: "a" }`,
+    ])('ignores that name: %s', async (source) => {
+      const { result, demo: found } = await resolveEntry(source, syntax);
+      const skills = result.canonicalAst.blocks.find((block) => block.name === 'skills');
+
+      expect(Object.keys((skills?.content as ObjectContent).properties)).toEqual(['demo']);
+      expect(found?.['description']).toBe('Extended');
+      expect(warnings.join('\n')).toMatch(/@extend target "skills\.demoo[^"]*" not found/);
+    });
+
+    it('creates it in a file with its own @skills block', async () => {
+      const { result } = await resolveEntry(`${OTHER}${demo}\n${typo}`, syntax);
+      const skills = result.canonicalAst.blocks.find((block) => block.name === 'skills');
+
+      expect((skills?.content as ObjectContent).properties).toHaveProperty('demoo');
     });
   });
 
