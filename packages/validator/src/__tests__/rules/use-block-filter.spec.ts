@@ -81,12 +81,13 @@ describe('PS021: use-block-filter', () => {
   });
 
   it('should check the text of a text block as a block name', () => {
-    const names = ['skills', 'foobar'].map((value) => ({ type: 'TextContent', value, loc }));
+    const texts = ['skills', 'foobar'].map((value) => ({ type: 'TextContent', value, loc }));
 
-    const messages = runRule(makeAST([makeUse('./foo', [param('only', names)])]));
+    const messages = runRule(makeAST([makeUse('./foo', [param('only', [...texts, { a: 1 }])])]));
 
-    expect(messages).toHaveLength(1);
+    expect(messages).toHaveLength(2);
     expect(messages[0]!.message).toContain('Unknown block name "foobar"');
+    expect(messages[1]!.message).toContain('Unknown block name "{"a":1}"');
   });
 
   it('should report warning for unknown block name', () => {

@@ -1,4 +1,4 @@
-import { BLOCK_TYPES } from '@promptscript/core';
+import { BLOCK_TYPES, valueText } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { textOf } from './skill-fields.js';
 
@@ -88,7 +88,7 @@ export const useBlockFilter: ValidationRule = {
 
         // Unknown block name warning
         for (const val of param.value) {
-          const name = String(textOf(val));
+          const name = valueText(textOf(val) ?? val);
           if (!BLOCK_TYPE_SET.has(name)) {
             ctx.report({
               message: `Unknown block name "${name}" in @use ${paramName} filter. Known block types: ${BLOCK_TYPES.join(', ')}`,
