@@ -151,3 +151,80 @@ describe('skill-contracts rule', () => {
     expect(msgs).toHaveLength(0);
   });
 });
+
+describe('skill-contracts rule with a text which also has fields', () => {
+  const mixed = (properties: Record<string, unknown>): Record<string, unknown> => ({
+    type: 'MixedContent',
+    text: { type: 'TextContent', value: 'T', loc },
+    properties,
+    loc,
+  });
+  const bogus = { type: 'bogus' };
+
+  it.each([
+    ['inputs', 'input'],
+    ['outputs', 'output'],
+  ])('should check the fields of %s', (map, kind) => {
+    const msgs = runRule(
+      makeAST([
+        makeSkillsBlock({
+          definition: { [map]: { n: mixed(bogus) } },
+          map: { [map]: mixed({ n: bogus }) },
+          skill: mixed({ [map]: { n: bogus } }),
+        }),
+      ])
+    );
+
+    expect(msgs.map((msg) => msg.message)).toEqual(
+      ['definition', 'map', 'skill'].map(
+        (skill) => `Skill "${skill}": ${kind} "n" has unknown type "bogus"`
+      )
+    );
+  });
+
+  it('should check a block which is such a value', () => {
+    const block = makeSkillsBlock({});
+    block.content = mixed({
+      y: { inputs: { n: mixed(bogus) } },
+    }) as unknown as Block['content'];
+
+    expect(runRule(makeAST([block]))).toHaveLength(1);
+  });
+
+  it('should pass for a known type and for a text without fields of its own', () => {
+    const msgs = runRule(
+      makeAST([
+        makeSkillsBlock({
+          y: {
+            inputs: {
+              known: mixed({ type: 'string' }),
+              none: mixed({}),
+              text: { type: 'TextContent', value: 'T', loc },
+            },
+          },
+        }),
+      ])
+    );
+
+    expect(msgs).toHaveLength(0);
+  });
+});
+
+describe('skill-contracts rule with params in a text which also has fields', () => {
+  it('should report a name which is also an input', () => {
+    const msgs = runRule(
+      makeAST([
+        makeSkillsBlock({
+          y: {
+            params: { type: 'MixedContent', properties: { n: { type: 'string' } }, loc },
+            inputs: { n: { type: 'string' } },
+          },
+        }),
+      ])
+    );
+
+    expect(msgs.map((msg) => msg.message)).toEqual([
+      'Skill "y": "n" defined in both params and inputs',
+    ]);
+  });
+});
