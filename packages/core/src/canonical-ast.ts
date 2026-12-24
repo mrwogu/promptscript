@@ -1548,8 +1548,8 @@ export function listContentAtPath(
 }
 
 /**
- * The list which an `@extend` with a path adds to a list outside of `@skills`. Over any other
- * value the dash entries go to its field `items`.
+ * The list which an `@extend` with a path adds to a list outside of `@skills`. Over an object or
+ * a text block, the entries go to its field `items`. A plain value is replaced.
  *
  * @internal Shared by the resolvers.
  */
@@ -1563,6 +1563,43 @@ export function listContentOverList(
   return isOverList ? listContentAtPath(body, base, path, loc) : undefined;
 }
 
+/**
+ * The dash entries of a block without a field `items` are this field. This adds the entries which a path writes to
+ * this field, each with its own place. An entry which is there already gets the new place.
+ */
+function withRootEntries(
+  base: BlockBody,
+  incoming: BlockBody,
+  incomingContent: BlockContent,
+  path: readonly string[]
+): BlockBody {
+  if (path.length !== 1 || path[0] !== 'items' || incomingContent.type !== 'ArrayContent') {
+    return base;
+  }
+  const hasOwnField = base.entries.some(
+    (entry) => entry.type === 'FieldEntry' && entry.name === 'items'
+  );
+  if (hasOwnField || !base.entries.some((entry) => entry.type === 'ListEntry')) return base;
+
+  const keyOf = (entry: ListEntry): string => JSON.stringify(valueNodeToValue(entry.value));
+  const added = new Map(
+    incoming.entries
+      .filter((entry): entry is ListEntry => entry.type === 'ListEntry')
+      .map((entry) => [keyOf(entry), entry])
+  );
+  const kept = base.entries.map((entry) => {
+    if (entry.type !== 'ListEntry') return entry;
+    const key = keyOf(entry);
+    const written = added.get(key);
+    added.delete(key);
+    return written ?? entry;
+  });
+  return createBlockBody([...kept, ...added.values()], base.loc, {
+    projection: base.legacyProjection,
+    ...(base.legacyText ? { text: base.legacyText } : {}),
+  });
+}
+
 /** @internal Used by the resolver for block composition. */
 export function reconcileBlockBodyAtPath(
   baseBody: BlockBody | undefined,
@@ -1572,7 +1609,13 @@ export function reconcileBlockBodyAtPath(
   mergedContent: BlockContent,
   path: readonly string[]
 ): BlockBody {
-  const base = baseBody ?? blockContentToBody(baseContent);
+  const incoming = incomingBody ?? blockContentToBody(incomingContent);
+  const base = withRootEntries(
+    baseBody ?? blockContentToBody(baseContent),
+    incoming,
+    incomingContent,
+    path
+  );
   const rootName = path[0];
   const originalRoot =
     rootName === undefined
@@ -1592,7 +1635,6 @@ export function reconcileBlockBodyAtPath(
   if (!rootName) return reconciled;
   const rootValue = mergedContent.properties[rootName];
   if (rootValue === undefined) return reconciled;
-  const incoming = incomingBody ?? blockContentToBody(incomingContent);
   const written = blockBodyToValueNode(incoming, incomingContent);
   // In a text with fields the entries stay apart from `items`, so nothing is joined
   const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
