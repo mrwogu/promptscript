@@ -6,6 +6,7 @@ import {
   createLineTracker,
   indentWidth,
   removeFencedColumns,
+  removeTextColumns,
   trimOutsideCodeFences,
   trimText,
 } from '../code-fences.js';
@@ -518,6 +519,50 @@ describe('the columns removed from a code line of a fence', () => {
     const list = '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```';
 
     expect(trimOutsideCodeFences(list)).toBe('- a\n  ```make\n  \tcc\n  ```');
+  });
+});
+
+describe('a tab behind a list marker', () => {
+  const item = '\t   *\t```make\n\t\t\tk0\n\t\t\t```';
+
+  it.each([
+    ['becomes spaces', '  -\ta', 2, '- a'],
+    ['becomes spaces behind each marker', '  -\t1. \ta', 2, '- 1.  a'],
+    ['stays when the item moves by whole tab stops', '\t-\ta', 4, '-\ta'],
+    ['stays when the item does not move', '-\ta', 2, '-\ta'],
+    ['stays in the text of the item', '  - a\tb', 2, '- a\tb'],
+  ])('%s', (_name, line, count, expected) => {
+    expect(removeTextColumns(line, count)).toBe(expected);
+  });
+
+  it('keeps its columns before a fence', () => {
+    expect(removeFencedColumns('  -\t```', 2, 4, 'open')).toBe('- ```');
+    expect(removeFencedColumns('  -\tx', 2, 0, 'code')).toBe('-\tx');
+  });
+
+  it('keeps the code of a list which moves to the margin', () => {
+    expect(trimOutsideCodeFences(item)).toBe('*    ```make\n     k0\n     ```');
+  });
+
+  it('keeps the code of a text which starts with it', () => {
+    expect(trimText(item)).toBe('*    ```make\n     k0\n     ```');
+  });
+
+  it.each([
+    ['a list deeper than a tab', item, '*    ```make\n     k0\n     ```'],
+    ['a list below a tab', '  -\t```make\n\tk0\n\t```', '- ```make\n  k0\n  ```'],
+    ['the text and the items below it', '\t  -\ta\n\n\t\tb\n\n\t\t-\tc', '- a\n\n  b\n\n  -   c'],
+  ])('keeps %s in the output', (_name, list, expected) => {
+    const output = renderTarget('claude', program('context', `Build:\n\n${list}`));
+
+    expect(output).toContain(expected);
+  });
+
+  it.each([
+    ['a closer', '      -  ```\n         x\n  \t \t ```', '-  ```\n   x\n   ```'],
+    ['a closer with a tab', '  -  ```\n     x\n  \t ```', '-  ```\n   x\n   ```'],
+  ])('is not needed to keep the column of %s', (_name, list, expected) => {
+    expect(trimOutsideCodeFences(list)).toBe(expected);
   });
 });
 
