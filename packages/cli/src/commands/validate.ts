@@ -391,6 +391,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
             : undefined,
         lockfile,
         registries: config.registries,
+        skillTargets: config.skillTargets,
       },
       validator: {
         ...buildValidatorConfig(config),
@@ -514,6 +515,7 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     vendorDir,
     lockfile,
     registries: config?.registries,
+    skillTargets: config?.skillTargets,
     cache: false,
   });
 

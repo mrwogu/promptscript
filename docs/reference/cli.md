@@ -598,7 +598,8 @@ prs validate --format json
 ```
 
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
-exist. They are the same as in `prs compile`, and each one is shown once, after the warnings of the
+exist. They are those of `prs compile`, except that
+the skills of the universal directory are not read, so their warnings are missing. Each one is shown once, after the warnings of the
 rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
 those of the files it reads.
 

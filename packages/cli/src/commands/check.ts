@@ -412,6 +412,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
                 : undefined,
             lockfile,
             registries: config.registries,
+            skillTargets: config.skillTargets,
           },
           validator: buildValidatorConfig(config),
           models: config.models,
@@ -477,7 +478,7 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
     }
 
     printResults(results);
-    printResolverWarnings(collected.list());
+    printResolverWarnings(collected.list(), { blankBefore: true });
 
     // Verbose: show additional details
     if (isVerbose()) {

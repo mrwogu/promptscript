@@ -88,4 +88,27 @@ describe('an overlay of a missing target', () => {
     expect(validated).toBe(1);
     expect(printed()).toHaveLength(2);
   });
+
+  it.each([
+    ['validate', () => validateCommand({})],
+    ['validate --fix', () => validateCommand({ fix: true })],
+    ['check', () => checkCommand({})],
+  ])('%s reads skillTargets as compile does', async (_name, run) => {
+    await mkdir('.promptscript/lib');
+    await writeFile('.promptscript/lib.prs', '@meta { id: "l" syntax: "1.6.0" }\n');
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.6.0" }\n@use ./lib into "packages/one"\n' +
+        '@identity { """You are a dev.""" }\n'
+    );
+    await writeFile(
+      'promptscript.yaml',
+      'id: p\nsyntax: "1.6.0"\ntargets:\n  - claude\nskillTargets:\n  ./lib: packages/two\n'
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await run();
+
+    expect(log.mock.calls.flat().join('\n')).toContain('overrides skillTargets');
+  });
 });
