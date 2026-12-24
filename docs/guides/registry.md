@@ -572,6 +572,10 @@ Project aliases win over user aliases, which win over system aliases. This lets 
 
 Once configured, use the alias as the scope prefix in any import:
 
+An `@` which starts a path segment is part of the path. So `@company/@org/base` has the path
+`@org/base`, and `@company/@org/base@1.2.0` has the same path at version `1.2.0`. A branch name with
+a slash, as in `@company/base@feature/x`, is a version too.
+
 ```promptscript
 @meta { id: "my-project" syntax: "1.5.0" }
 

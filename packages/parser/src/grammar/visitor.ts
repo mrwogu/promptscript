@@ -1510,12 +1510,12 @@ class PromptScriptVisitor extends BaseVisitor {
 /**
  * Split a path into its body and trailing `@version`.
  *
- * A suffix holding a slash is a scope segment such as `@org/base`, not a
- * version, so it stays part of the path.
+ * An `@` which starts a path segment is a scope, as in `@org/base`. A suffix
+ * holding a slash is not split off here either. Both stay part of the path.
  */
 function splitVersionSuffix(path: string): { pathPart: string; version?: string } {
   const lastAtIndex = path.lastIndexOf('@');
-  if (lastAtIndex <= 0) return { pathPart: path };
+  if (lastAtIndex <= 0 || path[lastAtIndex - 1] === '/') return { pathPart: path };
 
   const suffix = path.slice(lastAtIndex + 1);
   if (suffix.length === 0 || suffix.includes('/')) return { pathPart: path };

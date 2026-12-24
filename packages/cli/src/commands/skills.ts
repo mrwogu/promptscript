@@ -116,7 +116,8 @@ interface ParsedSkillSource {
 
 function parseSkillSource(source: string): ParsedSkillSource {
   const versionSeparator = source.lastIndexOf('@');
-  if (versionSeparator === -1) {
+  // An '@' which starts a path segment is part of the folder name.
+  if (versionSeparator === -1 || source[versionSeparator - 1] === '/') {
     return { path: source, version: 'latest' };
   }
 

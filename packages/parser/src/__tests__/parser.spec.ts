@@ -1050,3 +1050,17 @@ describe('@meta field positions', () => {
     ]);
   });
 });
+
+describe('parse: a scope in an import path is no version', () => {
+  it.each([
+    ['@company/@stacks', undefined],
+    ['@company/@org/base', undefined],
+    ['@company/@org/base@1.2.0', '1.2.0'],
+    ['github.com/acme/standards/@stacks', undefined],
+  ])('should read the version of %s', (path, version) => {
+    const result = parse(`@use ${path}`);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.uses[0]!.path.version).toBe(version);
+  });
+});

@@ -152,18 +152,18 @@ export function validateRegistriesConfig(registries: RegistriesConfig): Registri
  * @internal
  */
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias {
-  // Extract version suffix — find the first '@' after the initial alias segment
-  // e.g., '@acme/standards/security@1.2.0' → version = '1.2.0', rest = '@acme/standards/security'
+  // An '@' which starts a path segment is a scope, as in '@company/@org/base'.
+  // The version starts at the first other '@' after the alias, and may hold
+  // slashes: it can be a branch such as 'feature/x'.
   let version: string | undefined;
   let pathWithoutVersion = aliasPath;
 
-  const firstSlash = aliasPath.indexOf('/');
-  if (firstSlash !== -1) {
-    const atAfterAlias = aliasPath.indexOf('@', firstSlash);
-    if (atAfterAlias !== -1) {
-      version = aliasPath.slice(atAfterAlias + 1);
-      pathWithoutVersion = aliasPath.slice(0, atAfterAlias);
-    }
+  const separator = /(?<!\/)@/g;
+  separator.lastIndex = 1;
+  const found = separator.exec(aliasPath);
+  if (found) {
+    version = aliasPath.slice(found.index + 1);
+    pathWithoutVersion = aliasPath.slice(0, found.index);
   }
 
   // Extract alias name (everything up to the first '/')

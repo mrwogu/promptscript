@@ -169,12 +169,18 @@ async function createRegistry(
   return createFileSystemRegistry(resolve(registryPath));
 }
 
+/**
+ * Where the `@version` of an inherit path starts, or -1. An `@` which starts a
+ * path segment is a scope, as in `@company/@org/base`.
+ */
+function versionSeparator(inheritPath: string): number {
+  const index = inheritPath.lastIndexOf('@');
+  return index > 0 && inheritPath[index - 1] !== '/' ? index : -1;
+}
+
 function parseInheritVersion(inheritPath: string): string | undefined {
-  const versionIndex = inheritPath.lastIndexOf('@');
-  const leadingAtIndex = inheritPath.indexOf('@');
-  return versionIndex > leadingAtIndex
-    ? inheritPath.slice(versionIndex + 1) || undefined
-    : undefined;
+  const index = versionSeparator(inheritPath);
+  return index === -1 ? undefined : inheritPath.slice(index + 1) || undefined;
 }
 
 /**
@@ -185,14 +191,8 @@ function parseInheritVersion(inheritPath: string): string | undefined {
  */
 function parseInheritPath(inheritPath: string): string {
   // Remove version suffix if present (e.g., @company/base@v1.0.0 -> @company/base)
-  const versionIndex = inheritPath.lastIndexOf('@');
-  const atIndex = inheritPath.indexOf('@');
-
-  // If there are two @ symbols, the second one is the version
-  let pathWithoutVersion = inheritPath;
-  if (versionIndex > atIndex && versionIndex !== atIndex) {
-    pathWithoutVersion = inheritPath.slice(0, versionIndex);
-  }
+  const index = versionSeparator(inheritPath);
+  const pathWithoutVersion = index === -1 ? inheritPath : inheritPath.slice(0, index);
 
   // Remove leading @
   let path = pathWithoutVersion.startsWith('@') ? pathWithoutVersion.slice(1) : pathWithoutVersion;
