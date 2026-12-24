@@ -1096,9 +1096,11 @@ function withLocalElements<T extends EntryNode>(
   others: readonly T[],
   file: string
 ): T[] {
+  // The last entry of a key stays in a map, so the first one in the file comes last.
   const local = new Map(
     others
       .filter((entry) => entry.value.loc.file === file)
+      .reverse()
       .map((entry) => [JSON.stringify(valueNodeToValue(entry.value)), entry])
   );
   if (local.size === 0) return [...entries];

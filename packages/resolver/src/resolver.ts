@@ -1103,6 +1103,7 @@ export class Resolver {
               : mergeBlockCollections(result.blocks, [block], {
                   content: INHERITANCE_MERGE_POLICY,
                   outputOrder: 'base',
+                  localFile: block.loc.file,
                 }),
           };
           localBlockNames.add(block.name);

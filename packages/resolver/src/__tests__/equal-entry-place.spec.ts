@@ -34,6 +34,9 @@ async function places(files: Record<string, string>, syntax: string): Promise<st
   };
   for (const entry of canonicalAst!.blocks[0]!.body.entries) {
     if (entry.type === 'FieldEntry' || entry.type === 'ListEntry') collect(entry.value);
+    if (entry.type === 'TextEntry') {
+      found.push(`${entry.text} ${basename(entry.loc.file)}:${entry.loc.line}`);
+    }
   }
   return found.sort((a, b) => a.localeCompare(b));
 }
@@ -92,6 +95,18 @@ describe('a value which both files have keeps the line of the local file', () =>
           `both project.prs:${line}`,
         ]);
       }
+    }
+  });
+
+  it('in a text which the import joined with another one', async () => {
+    const files = {
+      'project.prs': '@inherit ./a\n@knowledge { """Shared""" }\n',
+      'a.prs': '@use ./b\n\n@knowledge { """Shared""" }\n',
+      'b.prs': '@knowledge { """Other""" }\n',
+    };
+
+    for (const syntax of SYNTAXES) {
+      expect(await places(files, syntax)).toEqual(['Other b.prs:2', 'Shared project.prs:3']);
     }
   });
 

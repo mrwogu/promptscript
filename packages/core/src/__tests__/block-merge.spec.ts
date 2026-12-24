@@ -1153,6 +1153,20 @@ describe('block merge policies', () => {
       expect(placesOf(composed)).toEqual(['both local:3']);
     });
 
+    it('takes the first of two equal entries in the local file', () => {
+      const body = (file: string, lines: number[]): BlockBody =>
+        createBlockBody(
+          lines.map((line) => listEntry('both', at(file, line))),
+          at(file, 1)
+        );
+      const [theirs, ours] = [body('import', [3]), body('local', [4, 5])];
+      const content = blockBodyToContent(theirs);
+
+      const composed = composeBlockBodies(theirs, ours, content, blockBodyToContent(ours), content);
+
+      expect(placesOf(composed)).toEqual(['both local:4']);
+    });
+
     it('is found in blocks without a body', () => {
       const content = (file: string): ObjectContent => ({
         type: 'ObjectContent',
