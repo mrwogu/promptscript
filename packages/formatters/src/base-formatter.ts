@@ -1509,10 +1509,8 @@ export abstract class BaseFormatter implements Formatter {
   protected withSkillExamples(body: string, examples: SkillExample[] | undefined): string {
     if (!examples?.length) return body;
 
-    const parts = body ? [body.trimEnd()] : [];
-    parts.push('## Examples');
-    parts.push(...examples.map((example) => this.renderExampleEntry(example).join('\n')));
-    return parts.join('\n\n');
+    const entries = examples.map((example) => this.renderExampleEntry(example).join('\n'));
+    return [...(body ? [body.trimEnd()] : []), '## Examples', ...entries].join('\n\n');
   }
 
   /** Base path for skills, or null if formatter has no skill support. */
