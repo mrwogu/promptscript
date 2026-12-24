@@ -13,6 +13,7 @@ export * from './runtime-slots.js';
 export * from './path-tokens.js';
 export * from './tool-list.js';
 export * from './dedent-text.js';
+export * from './indent-columns.js';
 export * from './text-field.js';
 export * from './plain-value.js';
 export {

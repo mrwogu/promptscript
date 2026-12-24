@@ -1778,7 +1778,8 @@ export class BrowserResolver {
       // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
-          `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+          ext.loc
         );
       }
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
