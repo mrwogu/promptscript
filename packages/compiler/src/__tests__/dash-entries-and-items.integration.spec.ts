@@ -55,7 +55,9 @@ describe.each(Object.keys(BUILTIN_FORMATTERS))('%s', (target) => {
   it.each(CASES)('keeps the dash entries next to `items`: %s', async (_name, source) => {
     for (const name of ['standards', 'context', 'knowledge', 'restrictions']) {
       const prompts = target === 'bundle' || target === 'prompt-text' ? PROMPT(name) : '';
-      for (const output of await compile(`${source(name)}${prompts}`, target)) {
+      const outputs = await compile(`${source(name)}${prompts}`, target);
+      expect(outputs.join('\n'), `@${name}`).toContain('OWNI');
+      for (const output of outputs) {
         if (!output.includes('OWNI')) continue;
         expect(count(output, 'ITEM'), `@${name}\n${output}`).toBe(count(output, 'OWNI'));
         // @restrictions lists its entries and `items` in the order of the source
@@ -74,6 +76,17 @@ describe.each(['standards.z', 'standards.a.q'])('@extend which creates %s', (pat
     const [output] = await compile(source, 'claude');
 
     expect(output).toContain('items: ITEM, OWNI');
+  });
+});
+
+describe('@extend of a map called `items`', () => {
+  it('keeps the fields of the map next to a dash entry', async () => {
+    const source = `${block('standards', '  a: { items: { base: "BASE" } }')}
+@extend standards.a {\n${ENTRY}\n  items: { added: "ADDED" }\n}`;
+
+    const [output] = await compile(source, 'claude');
+
+    expect(output).toContain('items: ITEM, base: BASE, added: ADDED');
   });
 });
 

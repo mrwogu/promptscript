@@ -286,6 +286,24 @@ describe('applyExtends', () => {
       }
     );
 
+    it('keeps the fields of an inherited map called items beside a dash entry', () => {
+      const ast = parseOrThrow(
+        `@standards {
+  code: { items: { base: "keep" } }
+}
+@extend standards.code {
+  - "entry"
+  items: { added: "new" }
+}`
+      );
+
+      const content = applyExtends(ast).blocks[0]!.content as ObjectContent;
+
+      expect(content.properties['code']).toEqual({
+        items: ['entry', { base: 'keep', added: 'new' }],
+      });
+    });
+
     // The parser stores dash entries without such a field as `items`, a built AST may not
     it('takes the dash entries of a built node as its items', () => {
       const ast = createProgram({

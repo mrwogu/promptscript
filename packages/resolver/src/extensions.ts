@@ -656,12 +656,14 @@ function mergeValue(
     !Array.isArray(existing) &&
     extContent.type === 'ObjectContent'
   ) {
-    return mergeRegularProperties(
-      existing as Record<string, Value>,
-      plainProperties(extContent),
-      replacementKeys,
-      extContent.loc
-    );
+    const target = existing as Record<string, Value>;
+    const { listItems, properties, loc } = extContent;
+    if (listItems && objectFields(target['items']) && objectFields(properties['items'])) {
+      // Two maps are merged as always, the entries go in front of the result
+      const merged = mergeRegularProperties(target, properties, replacementKeys, loc);
+      return plainProperties({ ...extContent, properties: merged });
+    }
+    return mergeRegularProperties(target, plainProperties(extContent), replacementKeys, loc);
   }
 
   if (
