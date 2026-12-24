@@ -1,20 +1,7 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { blockEntries, skillEntry, skillFields } from './skill-fields.js';
 
 const VALID_PARAM_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
-const AST_NODE_TYPES = new Set([
-  'TextContent',
-  'ObjectContent',
-  'TemplateExpression',
-  'TypeExpression',
-  'Block',
-]);
-
-function isAstNode(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const typed = value as Record<string, unknown>;
-  return typeof typed['type'] === 'string' && AST_NODE_TYPES.has(typed['type'] as string);
-}
 
 /**
  * PS015: Valid skill parameter definitions
@@ -31,20 +18,15 @@ export const skillParams: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) {
       return;
     }
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isAstNode(skillValue)) continue;
+    for (const [skillName, skillValue] of Object.entries(skills)) {
+      const paramsObj = skillFields(skillEntry(skillValue)?.['params']);
+      if (!paramsObj) continue;
 
-      const skillObj = skillValue as Record<string, Value>;
-      const paramsVal = skillObj['params'];
-      if (!paramsVal || typeof paramsVal !== 'object' || Array.isArray(paramsVal)) continue;
-      if (isAstNode(paramsVal)) continue;
-
-      const paramsObj = paramsVal as Record<string, Value>;
       const seenNames = new Set<string>();
 
       for (const [paramName, paramDef] of Object.entries(paramsObj)) {
@@ -59,13 +41,8 @@ export const skillParams: ValidationRule = {
         seenNames.add(paramName);
 
         // If param definition is an object with type, validate it
-        if (
-          paramDef &&
-          typeof paramDef === 'object' &&
-          !Array.isArray(paramDef) &&
-          !isAstNode(paramDef)
-        ) {
-          const defObj = paramDef as Record<string, Value>;
+        const defObj = skillFields(paramDef);
+        if (defObj) {
           const typeVal = defObj['type'];
 
           if (typeof typeVal === 'string' && !VALID_PARAM_TYPES.has(typeVal)) {

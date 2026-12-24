@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createValueNode, isSourceLocation, reconcileValueNode } from '../canonical-ast.js';
 import type { SourceLocation } from '../types/index.js';
-import { deepMerge } from '../utils/merge.js';
+import { deepMerge, repositionNode } from '../utils/merge.js';
 import { findPositionKey, isPositionKey } from '../utils/source-location.js';
 
 const at = (line: number): SourceLocation => ({ file: 'a.prs', line, column: 1 });
@@ -57,14 +57,58 @@ describe('merging new text into a text value', () => {
     expect(() => merge({ value })).toThrow('The value of a text can only be replaced with text');
   });
 
-  it('keeps a text block written as the value, with its own position', () => {
+  it.each([1, 2, 3])('takes a text block written as the value, %i maps deep', (depth) => {
     const block = { type: 'TextContent', value: 'new', loc: at(5) };
+    let written: unknown = block;
+    for (let level = 0; level < depth; level++) written = { value: written };
 
-    expect(merge({ value: block })).toEqual({ ...text, value: block });
+    expect(merge(written as Record<string, unknown>)).toEqual(block);
   });
 
-  it('ignores a written type', () => {
-    expect(merge({ type: 'other' })).toEqual(text);
+  it('keeps the position of a text block when the node is positioned twice', () => {
+    const before = { ...text, type: 'TextContent' };
+    const moved = repositionNode(
+      before,
+      { ...before, value: { ...before, value: 'new', loc: at(5) } },
+      at(9)
+    );
+
+    expect(repositionNode(before, moved, at(9))).toEqual({ ...text, value: 'new', loc: at(5) });
+  });
+
+  it('still refuses a value that is not text after a text block', () => {
+    const outer = { ...text, value: { type: 'TextContent', value: 'new', loc: at(5) } };
+
+    expect(() =>
+      deepMerge({ a: outer }, { a: { value: null } as never }, { childLoc: at(9) })
+    ).toThrow('The value of a text can only be replaced with text');
+  });
+
+  it('takes a written type for a field of the author', () => {
+    expect(merge({ type: 'other' })).toMatchObject({ text, properties: { type: 'other' } });
+  });
+});
+
+describe('merging a type into a value with a text and fields', () => {
+  const mixed = { type: 'MixedContent', properties: { a: '1' }, loc: at(2) };
+  const merge = (child: Record<string, unknown>) =>
+    deepMerge({ a: mixed }, { a: child as never }, { childLoc: at(9) }).a;
+
+  it('takes the type for a field of the author', () => {
+    expect(merge({ type: 'other' })).toEqual({ ...mixed, properties: { a: '1', type: 'other' } });
+  });
+
+  it('takes a `loc` for a field of the author', () => {
+    for (const loc of ['city', { note: 'x' }]) {
+      expect(merge({ type: 'other', loc })).toEqual({
+        ...mixed,
+        properties: { a: '1', type: 'other', loc },
+      });
+    }
+  });
+
+  it('keeps the place of the value when the type stays', () => {
+    expect(merge({ note: 'x' }).loc).toEqual(at(2));
   });
 });
 
@@ -78,7 +122,12 @@ describe('merging into a parsed node that is not text', () => {
   });
 
   it('keeps the position when nothing changes', () => {
-    expect(merge({ type: 'other', loc: 'here' })).toEqual(node);
+    expect(merge({ kind: 'range' })).toEqual(node);
+  });
+
+  it('puts a type and a loc of the author in its place', () => {
+    const fields = { type: 'other', loc: 'here' };
+    expect(merge(fields)).toEqual(fields);
   });
 
   it('gives the canonical node the position of the value', () => {

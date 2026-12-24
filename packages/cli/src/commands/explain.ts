@@ -2,16 +2,18 @@ import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import {
   collectProvenance,
+  isNodeOfType,
+  isTextContent,
   type Program,
   type ProvenanceEntry,
   type ProvenanceTrace,
   type SourceLocation,
 } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
 import type { ExplainOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
+import { createProjectResolver } from '../utils/project-resolver.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -58,13 +60,12 @@ function readValueAtPath(ast: Program, path: string): unknown {
 
   let value: unknown = block.content;
   for (const token of tokens) {
-    if (token === 'text' && isRecord(value)) {
-      const contentType = value['type'];
-      if (contentType === 'TextContent') {
-        value = value['value'];
-      } else if (contentType === 'MixedContent') {
-        value = value['text'];
-      }
+    if (token === 'text' && isTextContent(value)) {
+      value = value.value;
+      continue;
+    }
+    if (token === 'text' && isNodeOfType(value, 'MixedContent')) {
+      value = value.text;
       continue;
     }
     if (typeof token === 'number') {
@@ -72,22 +73,18 @@ function readValueAtPath(ast: Program, path: string): unknown {
         value = value[token];
       } else if (typeof value === 'string') {
         value = value[token];
-      } else if (isRecord(value) && value['type'] === 'TextContent') {
-        value = value['value'];
+      } else if (isTextContent(value)) {
+        value = value.value;
       } else {
         return undefined;
       }
       continue;
     }
     if (isRecord(value)) {
-      if (value['type'] === 'TextContent' && token === 'value') {
-        value = value['value'];
-      } else if (Object.hasOwn(value, token)) {
+      if (Object.hasOwn(value, token)) {
         value = value[token];
-      } else if (value['type'] === 'ObjectContent' && isRecord(value['properties'])) {
-        value = value['properties'][token];
-      } else if (value['type'] === 'MixedContent' && isRecord(value['properties'])) {
-        value = value['properties'][token];
+      } else if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
+        value = value.properties[token];
       } else {
         return undefined;
       }
@@ -293,6 +290,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     projectRoot: resolve(options.cwd ?? process.cwd()),
     absolutePaths: options.absolutePaths === true,
   };
+  const collected = collectResolverWarnings();
 
   try {
     const projectRoot = outputOptions.projectRoot;
@@ -306,13 +304,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath: resolve(projectRoot, '.promptscript'),
-      projectRoot,
-      registries: config.registries,
-    });
+    const resolver = await createProjectResolver(config, projectRoot, collected.logger);
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
 
     if (!existsSync(entryPath)) {
@@ -372,6 +364,11 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
       )}`
     );
     process.exitCode = 1;
+  } finally {
+    printResolverWarnings(
+      collected.list().map((warning) => sanitizeText(warning, outputOptions)),
+      { stderr: true }
+    );
   }
 }
 

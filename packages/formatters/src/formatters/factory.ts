@@ -1,4 +1,5 @@
-import { splitToolList } from '@promptscript/core';
+import { joinValues, labelled } from '../node-text.js';
+import { splitToolList, isTextContent, isParserNode } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
 import { isMap, isNode, isScalar, parseDocument } from 'yaml';
@@ -204,60 +205,28 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return null;
 
-    const extracted = this.standardsExtractor.extract(standards.content);
+    const entries = new Map(
+      this.standardsExtractor
+        .codeSectionEntries(standards.content)
+        .map((entry) => [entry.key, entry])
+    );
     const subsections: string[] = [];
 
     for (const key of Object.keys(this.getProps(standards.content))) {
-      const entry = extracted.codeStandards.get(key);
+      const entry = entries.get(key);
       if (!entry) continue;
       if (entry.items.length === 0) continue;
 
       subsections.push(renderer.renderSection(entry.title, renderer.renderList(entry.items), 2));
     }
 
-    if (subsections.length === 0) {
-      // Fallback: @standards with free-form text content has no properties to group
-      const text = this.extractText(standards.content);
-      if (!text) return null;
-
-      const normalizedContent = this.normalizeFreeformStandardsText(text);
-      return (
-        renderer.renderSection(
-          this.getRenderedSectionName(ast, 'codeStandards', renderer),
-          normalizedContent
-        ) + '\n'
-      );
-    }
+    const content = [this.standardsText(ast), ...subsections].filter(Boolean).join('\n\n');
+    if (!content) return null;
 
     return (
-      renderer.renderSection(
-        this.getRenderedSectionName(ast, 'codeStandards', renderer),
-        subsections.join('\n\n')
-      ) + '\n'
+      renderer.renderSection(this.getRenderedSectionName(ast, 'codeStandards', renderer), content) +
+      '\n'
     );
-  }
-
-  /**
-   * Normalize free-form @standards text for embedding under a section heading.
-   * Dedents authoring indentation from triple-quoted text so the first line
-   * (already trimmed by extractText) does not leave later lines nested,
-   * shifts the shallowest heading to h3, and normalizes markdown for Prettier.
-   */
-  private normalizeFreeformStandardsText(text: string): string {
-    const dedentedText = this.dedent(text);
-    const shiftedText = this.shiftHeadingsToMinLevel(dedentedText, 3);
-    return this.normalizeMarkdownForPrettier(shiftedText).trim();
-  }
-
-  /**
-   * Normalize free-form @standards text for a split rules file under the
-   * "# Standards" title. Unlike the monolith fallback, headings shift relative
-   * to the shallowest level present so source heading depth is preserved.
-   */
-  private normalizeFreeformStandardsTextForSplit(text: string): string {
-    const dedentedText = this.dedent(text);
-    const shiftedText = this.shiftHeadingsToMinLevel(dedentedText, 2);
-    return this.normalizeMarkdownForPrettier(shiftedText).trim();
   }
 
   override format(input: Program, options?: FormatOptions): FormatterOutput {
@@ -347,7 +316,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         // TextContent from auto-discovered command files or triple-quoted strings
-        if ('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent') {
+        if (isTextContent(value)) {
           const content = this.valueToString(value);
           if (content.includes('\n')) {
             commands.push({
@@ -469,6 +438,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
               : undefined,
           rawFrontmatter:
             typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
       }
@@ -526,10 +496,13 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     lines.push('---');
     lines.push('');
 
-    if (factoryConfig.content) {
-      // Skill content is a standalone file - preserve verbatim without Prettier normalization
-      const dedentedContent = this.dedent(factoryConfig.content);
-      lines.push(dedentedContent);
+    // Skill content is a standalone file - preserve verbatim without Prettier normalization
+    const body = this.withSkillExamples(
+      factoryConfig.content ? this.dedent(factoryConfig.content) : '',
+      factoryConfig.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     const skillDirPath = this.resolveSkillDir(
@@ -760,7 +733,6 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     const standards = this.findBlock(ast, 'standards');
 
     if (standards) {
-      const filesBeforeStandards = files.length;
       const usedSlugs = new Set<string>();
       for (const [topic, value] of Object.entries(this.getProps(standards.content))) {
         const items = this.extractRuleItems(value);
@@ -773,31 +745,28 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         const path =
           semantic?.path ??
           `.factory/rules/standards/${this.createStableRuleSlug(topic, usedSlugs)}.md`;
-        const content = `# ${label}\n\n${renderer.renderList(items)}\n`;
+        const content = `# ${label}\n\n${renderer.escapeText(renderer.renderList(items))}\n`;
         files.push({ label, path, content });
       }
 
-      // Fallback: @standards with free-form text content has no topics to split
-      if (files.length === filesBeforeStandards) {
-        const text = this.extractText(standards.content);
-        if (text) {
-          // Shift headings so the shallowest nests as h2 under the "# Standards" title
-          const normalized = this.normalizeFreeformStandardsTextForSplit(text);
-          files.push({
-            label: 'Standards',
-            path: '.factory/rules/standards.md',
-            content: `# ${resolveSourceSectionTitle(ast, 'code-standards') ?? 'Standards'}\n\n${normalized}\n`,
-          });
-        }
+      // Free-form text has no topic, so it gets a rule file of its own.
+      // Its headings nest as h2 under the "# Standards" title.
+      const text = this.standardsText(ast, 2);
+      if (text) {
+        files.push({
+          label: 'Standards',
+          path: '.factory/rules/standards.md',
+          content: `# ${resolveSourceSectionTitle(ast, 'code-standards') ?? 'Standards'}\n\n${text}\n`,
+        });
       }
     }
 
-    const knowledge = this.knowledgeContent(ast, renderer, false);
+    const knowledge = this.splitKnowledge(ast, renderer);
     if (knowledge) {
       files.push({
         label: 'Knowledge',
         path: '.factory/rules/knowledge.md',
-        content: `# ${this.getSectionName(ast, 'knowledge')}\n\n${knowledge.trim()}\n`,
+        content: `# ${this.getSectionName(ast, 'knowledge')}\n\n${knowledge}\n`,
       });
     }
 
@@ -820,6 +789,14 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     }
 
     return files;
+  }
+
+  /** The fields of `@knowledge`, then its text. The fields go first, so no heading takes them. */
+  private splitKnowledge(ast: Program, renderer: ConventionRenderer): string {
+    const text = this.knowledgeContent(ast, renderer, false);
+    const fields = this.knowledgeFields(ast, null);
+    const list = fields && renderer.escapeText(renderer.renderList(fields.items));
+    return [list, text?.trim()].filter(Boolean).join('\n\n');
   }
 
   private addSplitRulesIndex(
@@ -896,7 +873,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     if (Array.isArray(value)) {
       return value.map((item) => this.ruleValueToString(item)).filter((item) => item.length > 0);
     }
-    if (typeof value === 'object' && !('type' in value)) {
+    if (typeof value === 'object' && !isParserNode(value)) {
       const items: string[] = [];
       for (const [key, nestedValue] of Object.entries(value as Record<string, Value>)) {
         if (nestedValue === null || nestedValue === undefined || nestedValue === false) continue;
@@ -906,7 +883,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           continue;
         }
         const rendered = this.ruleValueToString(nestedValue);
-        if (rendered) items.push(`${label}: ${rendered}`);
+        if (rendered) items.push(labelled(label, rendered));
       }
       return items;
     }
@@ -920,21 +897,21 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     if (typeof value === 'string') return value.trim();
     if (typeof value === 'number' || typeof value === 'boolean') return String(value);
     if (Array.isArray(value)) {
-      return value
-        .map((item) => this.ruleValueToString(item))
-        .filter((item) => item.length > 0)
-        .join(', ');
+      return joinValues(
+        value.map((item) => this.ruleValueToString(item)).filter((item) => item.length > 0)
+      );
     }
-    if ('type' in value) {
+    if (isParserNode(value)) {
       return this.valueToString(value);
     }
-    return Object.entries(value as Record<string, Value>)
-      .map(([key, nestedValue]) => {
-        const rendered = this.ruleValueToString(nestedValue);
-        return rendered ? `${this.humanizeLabel(key)}: ${rendered}` : '';
-      })
-      .filter((item) => item.length > 0)
-      .join(', ');
+    return joinValues(
+      Object.entries(value as Record<string, Value>)
+        .map(([key, nestedValue]) => {
+          const rendered = this.ruleValueToString(nestedValue);
+          return rendered ? labelled(this.humanizeLabel(key), rendered) : '';
+        })
+        .filter((item) => item.length > 0)
+    );
   }
 
   private createStableRuleSlug(topic: string, usedSlugs: Set<string>): string {

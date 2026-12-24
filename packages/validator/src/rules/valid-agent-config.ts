@@ -5,14 +5,13 @@ import {
   textField,
   toolListItem,
   type Value,
+  isParserNode,
 } from '@promptscript/core';
+import { blockEntries } from './skill-fields.js';
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === undefined
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
   );
 }
 
@@ -173,9 +172,10 @@ export const validAgentConfig: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const agentsBlock = ctx.ast.blocks.find((b) => b.name === 'agents');
-    if (!agentsBlock || agentsBlock.content.type !== 'ObjectContent') return;
+    const agents = blockEntries(agentsBlock);
+    if (!agentsBlock) return;
 
-    for (const [agentName, agentValue] of Object.entries(agentsBlock.content.properties)) {
+    for (const [agentName, agentValue] of Object.entries(agents)) {
       if (typeof agentValue !== 'object' || agentValue === null || Array.isArray(agentValue))
         continue;
 

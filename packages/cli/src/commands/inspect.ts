@@ -1,17 +1,37 @@
 import { existsSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
-import type { ObjectContent, TextContent } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
+import {
+  isTextContent,
+  type Block,
+  type ObjectContent,
+  type ProvenanceTrace,
+  type Value,
+} from '@promptscript/core';
 import type { InspectOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { createProjectResolver } from '../utils/project-resolver.js';
 
 interface LayerTraceEntry {
   property: string;
   source: string;
   strategy: string;
   action: string;
+}
+
+/** The file which declares a skill. The position of a text can be of an extension. */
+function declaringFile(
+  name: string,
+  skill: Value,
+  block: Block,
+  provenance: ProvenanceTrace
+): string {
+  if (isTextContent(skill)) {
+    const entry = provenance.entries.find(({ path }) => path === `skills.${name}`);
+    return (entry?.source ?? skill.loc).file;
+  }
+  const { __baseSource: source } = skill as Record<string, unknown>;
+  return typeof source === 'string' ? source : (block.loc?.file ?? '<unknown>');
 }
 
 /**
@@ -33,16 +53,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const localPath = resolve(projectRoot, '.promptscript');
-
-    const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath,
-      projectRoot,
-      registries: config.registries,
-    });
-
+    const resolver = await createProjectResolver(config, projectRoot);
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
     if (!existsSync(entryPath)) {
       spinner.stop();
@@ -101,10 +112,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
         ? ['(all replace)']
         : [];
     const composedFrom = Array.isArray(skill['__composedFrom']) ? skill['__composedFrom'] : null;
-    const baseSource =
-      typeof skill['__baseSource'] === 'string'
-        ? skill['__baseSource']
-        : (skillsBlock.loc?.file ?? '<unknown>');
+    const baseSource = declaringFile(skillName, skillValue, skillsBlock, result.provenance);
 
     if (isJson) {
       outputJson(skillName, skill, trace, sealed, composedFrom, baseSource);
@@ -130,13 +138,8 @@ function summarizeValue(val: unknown): string {
   if (typeof val === 'boolean') return String(val);
   if (Array.isArray(val)) return `${val.length} items`;
   if (typeof val === 'object' && val !== null) {
-    const obj = val as Record<string, unknown>;
-    if (obj['type'] === 'TextContent') {
-      const text = (obj as unknown as TextContent).value;
-      const lines = text.split('\n').length;
-      return `(${lines} lines)`;
-    }
-    return `{${Object.keys(obj).length} keys}`;
+    if (isTextContent(val)) return `(${val.value.split('\n').length} lines)`;
+    return `{${Object.keys(val).length} keys}`;
   }
   return String(val);
 }
@@ -158,16 +161,12 @@ function getPropertySource(
   return { source: baseSource, strategy: 'base' };
 }
 
-const INTERNAL_KEYS = new Set([
-  'type',
-  'loc',
-  'properties',
-  '__layerTrace',
-  '__composedFrom',
-  '__baseSource',
-  '__referenceSources',
-  'composedFrom',
-]);
+const INTERNAL_KEYS = new Set(['type', 'loc', 'properties', 'composedFrom']);
+
+/** Whether a key is resolver data and not a property which an author wrote. */
+function isInternalKey(key: string): boolean {
+  return key.startsWith('__') || INTERNAL_KEYS.has(key);
+}
 
 function outputProperties(
   skillName: string,
@@ -181,7 +180,7 @@ function outputProperties(
   const sealedSet = new Set(sealed);
 
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
 
     const { source, strategy } = getPropertySource(key, trace, baseSource);
     const isSealed = sealedSet.has(key) || (skill['sealed'] === true && strategy === 'base');
@@ -216,7 +215,7 @@ function outputLayers(
   // Layer 1: base
   console.log(`Layer 1 -- ${shortPath(baseSource)} (base)`);
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
     const hasTraceEntry = trace.some((t) => t.property === key);
     if (!hasTraceEntry) {
       console.log(`  + ${key}: ${summarizeValue(val)}`);
@@ -257,7 +256,7 @@ function outputJson(
 
   const properties: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(skill)) {
-    if (INTERNAL_KEYS.has(key)) continue;
+    if (isInternalKey(key)) continue;
     const { source, strategy } = getPropertySource(key, trace, baseSource);
     properties[key] = {
       value: summarizeValue(val),

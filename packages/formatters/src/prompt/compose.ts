@@ -5,9 +5,12 @@ import {
   type ComposableBlock,
   type Program,
   type PromptDefinition,
-  type TextContent,
   type Value,
+  isTextContent,
+  isNodeOfType,
 } from '@promptscript/core';
+import { nodeContent, nodeText, opensWithFence } from '../node-text.js';
+import { stripListMarker } from '../list-item.js';
 
 /*
  * Composition of a system message for the prompt targets.
@@ -15,6 +18,9 @@ import {
  * Every renderer in this file is a copy of the idea behind the coding formatters, not a shared
  * helper. A change that improves the output of a coding target must never move the bytes of a
  * bundle, because bundles are hashed.
+ *
+ * `nodeText` is the one exception. It gives back the source text of a type name, which is not a
+ * matter of style. A change to it moves the hash of every bundle with such a value.
  */
 
 /** One block rendered into the system message. */
@@ -65,20 +71,17 @@ export function singleLine(text: string): string {
     .join(' ');
 }
 
+/** Remove the common indentation of all lines, so the indentation below the first line is kept. */
 function dedent(text: string): string {
   const lines = text.split('\n');
-  if (lines.length <= 1) return text.trim();
   const indents = lines
-    .slice(1)
     .filter((line) => line.trim().length > 0)
     .map((line) => line.length - line.trimStart().length);
-  // Infinity when every continuation line is blank
+  // Infinity when every line is blank
   const margin = Math.min(...indents);
   if (margin === 0 || margin === Infinity) return text.trim();
-  return [
-    ...lines.slice(0, 1).map((line) => line.trim()),
-    ...lines.slice(1).map((line) => line.slice(margin)),
-  ]
+  return lines
+    .map((line) => line.slice(margin))
     .join('\n')
     .trim();
 }
@@ -87,24 +90,17 @@ function isInternal(name: string): boolean {
   return name.startsWith('__') || name === 'composedFrom';
 }
 
-function isNode(value: Value, type: string): boolean {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === type
-  );
+/** The values of a content node, which is no map of the author, or the value. */
+function plain(value: Value): Value {
+  return nodeContent(value) ?? value;
 }
 
-function isTextContent(value: Value): value is TextContent {
-  return isNode(value, 'TextContent');
-}
-
-function scalarText(value: Value): string | undefined {
+function scalarText(source: Value): string | undefined {
+  const value = plain(source);
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (isTextContent(value)) return dedent(value.value);
-  return undefined;
+  return nodeText(value);
 }
 
 function isPlainObject(value: Value): value is Record<string, Value> {
@@ -112,17 +108,22 @@ function isPlainObject(value: Value): value is Record<string, Value> {
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
-    !isNode(value, 'TypeExpression') &&
-    !isNode(value, 'TemplateExpression')
+    !isNodeOfType(value, 'TypeExpression') &&
+    !isNodeOfType(value, 'TemplateExpression')
   );
 }
 
 function indented(pad: string, text: string, label: string): string[] {
+  // A fence behind a label is no fence, so it starts below it
+  if (label && opensWithFence(text)) {
+    return [`${pad}- ${label.trimEnd()}`, ...text.split('\n').map((line) => `${pad}  ${line}`)];
+  }
   const [first = '', ...rest] = text.split('\n');
   return [`${pad}- ${label}${first}`, ...rest.map((line) => `${pad}  ${line}`)];
 }
 
-function itemLines(item: Value, depth: number): string[] {
+function itemLines(source: Value, depth: number): string[] {
+  const item = plain(source);
   const pad = '  '.repeat(depth);
   const text = scalarText(item);
   if (text !== undefined) return text === '' ? [] : indented(pad, text, '');
@@ -133,8 +134,9 @@ function itemLines(item: Value, depth: number): string[] {
   return [];
 }
 
-function propertyLines(key: string, value: Value, depth: number): string[] {
-  if (isInternal(key) || value === null || value === undefined) return [];
+function propertyLines(key: string, source: Value, depth: number): string[] {
+  if (isInternal(key) || source === null || source === undefined) return [];
+  const value = plain(source);
   const pad = '  '.repeat(depth);
   const text = scalarText(value);
   if (text !== undefined) return indented(pad, text, `${key}: `);
@@ -156,8 +158,8 @@ function textLines(text: string, asBullets: boolean): string[] {
   if (!asBullets) return [body];
   return body
     .split('\n')
-    .map((line) => line.trim().replace(/^-\s*/, ''))
-    .filter((line) => line.length > 0)
+    .map((line) => stripListMarker(line.trim()))
+    .filter((line) => line.length > 0 && line !== '---')
     .map((line) => `- ${line}`);
 }
 
@@ -213,7 +215,8 @@ function examplesBody(content: BlockContent): string[] {
   const properties =
     content.type === 'ObjectContent' || content.type === 'MixedContent' ? content.properties : {};
   const parts: string[] = [];
-  for (const [name, value] of Object.entries(properties)) {
+  for (const [name, source] of Object.entries(properties)) {
+    const value = plain(source);
     if (isInternal(name) || !isPlainObject(value)) continue;
     const input = field(value, 'input');
     const output = field(value, 'output');

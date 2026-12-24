@@ -1,4 +1,5 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
+import { isTextContent } from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -20,7 +21,6 @@ import {
   type McpServerDefinition,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
-import { applyAgentTargeting } from '../agent-targeting.js';
 
 /**
  * Supported Codex output format versions.
@@ -126,11 +126,7 @@ function mcpServerTomlConfig(server: McpServerDefinition): Record<string, unknow
  */
 function agentInstructionsLines(content: Value | undefined): string[] {
   // A text block keeps its own white space.
-  const isBlock =
-    content !== null &&
-    typeof content === 'object' &&
-    (content as { type?: string }).type === 'TextContent';
-  const text = isBlock ? ((content as { value?: string }).value ?? '') : textField(content);
+  const text = isTextContent(content) ? content.value : textField(content);
   return text === undefined ? [] : [`developer_instructions = ${serializeTomlValue(text)}`];
 }
 
@@ -396,7 +392,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     // For simple mode, just emit AGENTS.md
     if (version === 'simple') {
       let output = appendTargetHookCapabilityWarnings(
-        this.formatSimple(ast, options),
+        this.formatSimple(this.resolveTextValues(ast), options),
         ast,
         this.name,
         version
@@ -500,7 +496,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     // Override agent files with full TOML including all fields.
     // super.format() already applied the agent targeting, do the same here.
-    const targetedAst = applyAgentTargeting(ast, this.name, options?.targetConfig);
+    const targetedAst = this.targetedAst(ast, options);
     const agentsBlock = targetedAst.blocks.find((b) => b.name === 'agents');
     if (agentsBlock && agentsBlock.content.type === 'ObjectContent') {
       const nativeNames = this.getNativeAgentNameMap(targetedAst);

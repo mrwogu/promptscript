@@ -92,7 +92,7 @@ describe('commands/explain', () => {
     process.exitCode = undefined;
     mockLoadConfig.mockResolvedValue({ registries: {} });
     mockResolveRegistryPath.mockResolvedValue({ path: '/registry' });
-    mockExistsSync.mockReturnValue(true);
+    mockExistsSync.mockImplementation((path: string) => !path.endsWith('.lock'));
   });
 
   afterEach(() => {
@@ -251,7 +251,7 @@ describe('commands/explain', () => {
     process.exitCode = undefined;
     mockLoadConfig.mockResolvedValue({ registries: {} });
     mockResolveRegistryPath.mockResolvedValue({ path: '/registry' });
-    mockExistsSync.mockReturnValue(true);
+    mockExistsSync.mockImplementation((path: string) => !path.endsWith('.lock'));
     mockResolve.mockResolvedValue(
       makeResolvedAst({
         'code-review': {
@@ -420,6 +420,23 @@ describe('commands/explain', () => {
     expect(output).toContain('(unavailable)');
     expect(output).toContain('nested value');
     expect(output).toContain('first item');
+  });
+
+  it('should read the fields of a map with the field type', async () => {
+    const map = { type: 'MixedContent', text: 'a field', properties: { a: 'not a field' } };
+    const paths = ['skills.m.text', 'skills.m.a'];
+    const entries = paths.map((path) => ({ path, kind: 'value', source: LOC, history: [] }));
+    mockResolve.mockResolvedValue({
+      ...makeResolvedAst({ m: map }),
+      provenance: { version: 1, entry: LOC.file, entries },
+    });
+
+    const { explainCommand } = await import('../commands/explain.js');
+    await explainCommand('skills.m', { format: 'json' });
+
+    const output = vi.mocked(console.log).mock.calls.join('\n');
+    expect(output).toContain('"a field"');
+    expect(output).not.toContain('not a field');
   });
 
   it('should resolve an explicit config and report unlocated diagnostics', async () => {

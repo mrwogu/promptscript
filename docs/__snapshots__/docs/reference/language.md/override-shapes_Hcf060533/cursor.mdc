@@ -6,6 +6,8 @@ alwaysApply: true
 New identity
 
 Code style:
+Required engineering rules.
+
 - Use Vitest
 - Document failures
 

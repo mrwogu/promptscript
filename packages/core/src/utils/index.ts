@@ -1,4 +1,5 @@
 export * from './merge.js';
+export * from './content-nodes.js';
 export * from './package.js';
 export * from './path.js';
 export * from './realpath.js';
@@ -11,6 +12,7 @@ export * from './sha256.js';
 export * from './runtime-slots.js';
 export * from './path-tokens.js';
 export * from './tool-list.js';
+export * from './dedent-text.js';
 export * from './text-field.js';
 export {
   appendText,
@@ -21,3 +23,4 @@ export {
   reshapedLocation,
   replacedText,
 } from './source-location.js';
+export { describeYamlError } from './yaml-reason.js';
