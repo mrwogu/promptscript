@@ -148,6 +148,7 @@ export function mergeExtendFields(
 }
 
 const BODY_FIELDS = ['content', 'description', 'prompt'] as const;
+const EXAMPLE_FIELDS = ['input', 'output', 'description'] as const;
 
 /** The fields of an entry which an output prints as one text, by block. */
 const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map<
@@ -158,14 +159,46 @@ const TEXT_ENTRY_FIELDS: ReadonlyMap<string, readonly string[]> = new Map<
   ['skills', BODY_FIELDS],
   ['shortcuts', BODY_FIELDS],
   ['guards', BODY_FIELDS],
-  ['examples', ['input', 'output', 'description']],
+  ['examples', EXAMPLE_FIELDS],
 ]);
+
+/** Refuse fields in the texts `names` of the entries in `where`. */
+function assertTexts(
+  where: string,
+  names: readonly string[],
+  before: unknown,
+  after: unknown,
+  source: SourceLocation
+): void {
+  const entries = authoredFields(before) ?? {};
+  const refuse = (what: string, hint: string): never => {
+    const message = `${what} in ${where} can only be text, so it cannot have fields. ${hint}`;
+    throw new ResolveError(message, source);
+  };
+
+  for (const [name, next] of Object.entries(authoredFields(after) ?? {})) {
+    const entry = Object.hasOwn(entries, name) ? entries[name] : undefined;
+    if (isTextContent(entry) && isNodeOfType(next, 'MixedContent')) {
+      refuse(`The entry "${name}"`, 'Write the entry as an object, with the text as a field.');
+    }
+    const [base, fields] = [authoredFields(entry), authoredFields(next)];
+    const field = names.find((key) => {
+      const [text, written] = [base?.[key], fields?.[key]];
+      // An object has no text to lose, but a new text with fields has
+      const isNewText =
+        isNodeOfType(written, 'MixedContent') && !isNodeOfType(text, 'MixedContent');
+      return isNewText || (textField(text) !== undefined && authoredFields(written) !== undefined);
+    });
+    if (field) refuse(`The ${field} of "${name}"`, `Write the fields to "${name}" itself.`);
+  }
+}
 
 /**
  * Refuse an `@extend` which writes fields where an output has only a text, such as
- * `agents.reviewer.content` or a shortcut which is a text. The fields would be lost.
+ * `agents.reviewer.content`, the input of an example or a shortcut which is a text. The fields
+ * would be lost.
  *
- * @throws ResolveError when a text of the base got fields
+ * @throws ResolveError when a text got fields
  * @internal Shared by the resolvers.
  */
 export function assertEntryTexts(
@@ -176,22 +209,14 @@ export function assertEntryTexts(
 ): void {
   const names = TEXT_ENTRY_FIELDS.get(blockName);
   if (!names) return;
-  const entries = authoredFields(before) ?? {};
-  const written = authoredFields(after) ?? {};
-  const refuse = (what: string, hint: string): never => {
-    const message = `${what} in @${blockName} can only be text, so it cannot have fields. ${hint}`;
-    throw new ResolveError(message, source);
-  };
+  assertTexts(`@${blockName}`, names, before, after, source);
+  if (blockName !== 'skills') return;
 
-  for (const [name, entry] of Object.entries(entries)) {
-    const next = Object.hasOwn(written, name) ? written[name] : undefined;
-    if (isTextContent(entry) && isNodeOfType(next, 'MixedContent')) {
-      refuse(`The entry "${name}"`, 'Write the entry as an object, with the text as a field.');
-    }
-    const [base, fields] = [authoredFields(entry), authoredFields(next)];
-    const field = names.find(
-      (key) => textField(base?.[key]) !== undefined && authoredFields(fields?.[key]) !== undefined
-    );
-    if (field) refuse(`The ${field} of "${name}"`, `Write the fields to "${name}" itself.`);
+  const skills = authoredFields(before) ?? {};
+  for (const [name, skill] of Object.entries(authoredFields(after) ?? {})) {
+    const base = Object.hasOwn(skills, name) ? authoredFields(skills[name]) : undefined;
+    const examples = authoredFields(skill)?.['examples'];
+    const where = `the examples of "${name}"`;
+    assertTexts(where, EXAMPLE_FIELDS, base?.['examples'], examples, source);
   }
 }

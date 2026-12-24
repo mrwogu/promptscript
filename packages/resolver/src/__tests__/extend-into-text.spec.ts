@@ -11,6 +11,7 @@ const SKILL = `@skills { s: {
   description: "d"
   content: """BODY"""
   note: """N"""
+  examples: { one: { input: """I""" output: "o" description: """E""" } }
   custom: { a: "1" }
   metadata: { nest: { deep: { description: """D""" } } }
   inputs: { log: { description: """L""" } }
@@ -177,6 +178,20 @@ describe('@extend into a text', () => {
     ['agents { r: { content: { m: "1" } } }', 'The content of "r" in @agents can only be text'],
     ['shortcuts { "/x": { m: "1" } }', 'The entry "/x" in @shortcuts can only be text'],
     ['examples.e.input { m: "1" }', 'The input of "e" in @examples can only be text'],
+    ['skills.s.examples.one.input { """T""" k: "x" }', 'The input of "one" in the examples of "s"'],
+    [
+      'skills.s.examples.one.output { """T""" k: "x" }',
+      'The output of "one" in the examples of "s"',
+    ],
+    [
+      'skills.s.examples.one.description { """T""" k: "x" }',
+      'The description of "one" in the examples of "s"',
+    ],
+    ['skills.s.examples.one.input { k: "x" }', 'The input of "one" in the examples of "s"'],
+    ['skills.s { examples: { one: { input: { k: "x" } } } }', 'The input of "one" in the examples'],
+    ['skills.s.examples { one: { output: { k: "x" } } }', 'The output of "one" in the examples'],
+    ['skills.s.examples.new.input { """T""" k: "x" }', 'The input of "new" in the examples of "s"'],
+    ['examples.new.input { """T""" k: "x" }', 'The input of "new" in @examples'],
     ['skills.s.content { m: "1" }', 'The content of "s" in @skills can only be text'],
     ['skills.s { content: { m: "1" } }', 'The content of "s" in @skills can only be text'],
   ])('should refuse fields in the text of an entry: %s', async (extend, message) => {

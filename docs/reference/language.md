@@ -1848,7 +1848,8 @@ is an error.
 
 The `content`, `description` and `prompt` of an entry in `@agents`, `@skills`, `@shortcuts` and
 `@guards` hold only text, so fields written into them are an error. The same applies to a shortcut
-which is a text, and to `input`, `output` and `description` in `@examples`. In other values of a skill, an
+which is a text, and to `input`, `output` and `description` of an example, in `@examples` and
+in the `examples` of a skill. In other values of a skill, an
 object replaces a text, unless the object is empty.
 
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields

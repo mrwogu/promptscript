@@ -226,6 +226,24 @@ describe('assertEntryTexts', () => {
     expect(check('shortcuts', before, { content: 'x' })).not.toThrow();
   });
 
+  it('should refuse fields in the texts of the examples of a skill', () => {
+    const examples = (one: Value): Value => ({ examples: { one } });
+    const written = (input: unknown): Value => examples({ input: input as Value, output: 'o' });
+    const message = 'The input of "one" in the examples of "e" can only be text';
+
+    expect(check('skills', written('i'), written({ k: 'x' }))).toThrow(message);
+    expect(check('skills', {}, written(mixed('T', { k: 'x' })))).toThrow(message);
+    expect(check('skills', written('i'), written('new'))).not.toThrow();
+    expect(check('skills', written({ a: '1' }), written({ a: '2' }))).not.toThrow();
+    expect(check('agents', written('i'), written({ k: 'x' }))).not.toThrow();
+  });
+
+  it('should refuse a new text with fields', () => {
+    const block = { type: 'ObjectContent' as const, properties: {}, loc };
+    const after = { ...block, properties: { e: { prompt: mixed('T', { k: 'x' }) as never } } };
+    expect(() => assertEntryTexts('agents', block, after, source)).toThrow('The prompt of "e"');
+  });
+
   it('should ignore a block which is no map', () => {
     const list = { type: 'ArrayContent' as const, elements: [], loc };
     expect(() => assertEntryTexts('guards', list, block('x'), source)).not.toThrow();
