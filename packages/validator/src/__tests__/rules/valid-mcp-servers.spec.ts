@@ -63,14 +63,17 @@ describe('PS035: valid-mcp-servers', () => {
   });
 
   const text: Value = { type: 'TextContent', value: 'v', loc };
+  const mixed = { ...text, type: 'MixedContent', properties: {} } as unknown as Value;
+  const notMaps: Value[] = [text, 'a', ['A'], mixed];
+  const placeholder: Value = { type: 'TemplateExpression', name: 'p', loc };
   const headersMessage = 'headers must be an object with string values';
   it.each<[Record<string, Value>, string[]]>([
     [{ headers: { A: 'v' }, enabledTools: ['t'], disabledTools: [] }, []],
     [{ headers: null, enabledTools: null }, []],
+    [{ headers: { A: placeholder }, enabledTools: ['a', placeholder] }, []],
+    [{ disabledTools: [placeholder] }, []],
     [{ headers: { A: text, B: 'v' } }, ['header "A" must be a string']],
-    ...[text, 'a', ['A'], { ...text, type: 'MixedContent', properties: {} }].map(
-      (headers): [Record<string, Value>, string[]] => [{ headers }, [headersMessage]]
-    ),
+    ...notMaps.map((headers): [Record<string, Value>, string[]] => [{ headers }, [headersMessage]]),
     ...['enabledTools', 'disabledTools'].flatMap((name): [Record<string, Value>, string[]][] => [
       [{ [name]: ['t', text] }, [`the names in ${name} must be strings`]],
       ...[text, 'a', true, { a: true }].map((value): [Record<string, Value>, string[]] => [

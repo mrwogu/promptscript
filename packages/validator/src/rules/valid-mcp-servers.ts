@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { authoredFields, isParserNode, type Value } from '@promptscript/core';
+import { authoredFields, isParserNode, isTemplateExpression, type Value } from '@promptscript/core';
 
 /** Valid transport types. */
 const VALID_TRANSPORTS = new Set(['stdio', 'http', 'sse']);
@@ -14,20 +14,25 @@ const SECRET_FIELD_PATTERNS = [
   /private[_-]?key/i,
 ];
 
+/** Whether the outputs have the value as a string. They write a placeholder as `{{name}}`. */
+function isWrittenAsString(value: Value): boolean {
+  return typeof value === 'string' || isTemplateExpression(value);
+}
+
 function headerMessages(headers: Value | undefined): string[] {
   if (headers === undefined || headers === null) return [];
   // The outputs write the headers as they are, so a text with fields is no object here
   const fields = isParserNode(headers) ? undefined : authoredFields(headers);
   if (!fields) return ['headers must be an object with string values'];
   return Object.entries(fields)
-    .filter(([, value]) => typeof value !== 'string')
+    .filter(([, value]) => !isWrittenAsString(value))
     .map(([name]) => `header "${name}" must be a string`);
 }
 
 function toolMessages(name: string, tools: Value | undefined): string[] {
   if (tools === undefined || tools === null) return [];
   if (!Array.isArray(tools)) return [`${name} must be a list of strings`];
-  const isValid = tools.every((tool) => typeof tool === 'string');
+  const isValid = tools.every(isWrittenAsString);
   return isValid ? [] : [`the names in ${name} must be strings`];
 }
 

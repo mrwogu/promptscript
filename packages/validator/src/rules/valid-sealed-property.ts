@@ -37,7 +37,7 @@ export const validSealedProperty: ValidationRule = {
 
       if (hasUnreadName(sealed, names)) {
         ctx.report({
-          message: `Sealed list in skill '${skillName}' holds a value which is not a name and has no effect`,
+          message: `\`sealed\` in skill '${skillName}' holds a value which is not a name and has no effect`,
           location: loc,
           severity: 'warning',
         });
