@@ -66,3 +66,14 @@ describe.each([
     );
   });
 });
+
+describe('a type expression of the parser', () => {
+  it.each(['string', '{{name}}'])('should be no skill: %s', async (value) => {
+    const text = `${BASE}@extend skills { r: ${value} }\n`;
+    const fs = new VirtualFileSystem({ 'project.prs': text });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors[0]?.message).toContain("Skill 'r' extension must use named object fields");
+  });
+});
