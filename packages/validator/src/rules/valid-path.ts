@@ -6,11 +6,11 @@ import { walkUses } from '../walker.js';
 const RELATIVE_PATH = /^\.\.?\/[a-z0-9_./-]+$/i;
 
 // What stands before the first "/", with the characters of the lexer
+const HOST = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 const ROOTS = [
   // @namespace
   /^@[a-z_][a-z0-9_-]*$/i,
-  // host.tld
-  /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i,
+  HOST,
   // git@host:owner
   /^git@[a-z0-9.-]+:[a-z0-9_.-]+$/i,
 ];
@@ -29,6 +29,12 @@ function isVersion(version: string): boolean {
   return VERSION.test(version) && version.split('/').every((part) => part !== '' && part !== '..');
 }
 
+/** A URL may hold "." segments and end in one "/". */
+function urlSegments(segments: string[]): string[] {
+  const named = segments.at(-1) === '' ? segments.slice(0, -1) : segments;
+  return named.filter((segment) => segment !== '.');
+}
+
 /**
  * Check if a path reference is valid.
  *
@@ -40,7 +46,8 @@ export function isValidPath(reference: string): boolean {
   const { path, version } = splitImportVersion(reference);
   if (version !== undefined && !isVersion(version)) return false;
 
-  const [root = '', ...segments] = path.split('/');
+  const [root = '', ...parts] = path.split('/');
+  const segments = HOST.test(root) ? urlSegments(parts) : parts;
   return (
     ROOTS.some((pattern) => pattern.test(root)) && segments.length > 0 && segments.every(isName)
   );

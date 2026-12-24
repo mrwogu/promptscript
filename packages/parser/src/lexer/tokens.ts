@@ -50,19 +50,15 @@ export const TextBlock = createToken({
 // ============================================================
 
 /**
- * A scope segment such as the `@org/base` in `@company/@org/base@1.2.0`.
- * The lookahead keeps it from swallowing a trailing version, which would
- * otherwise leave nothing for the version group to match.
+ * All that follows the first "@" behind a path: scope segments such as `@org/base` and the
+ * version. `splitImportVersion` of core tells the two apart.
  */
-const SCOPE_SEGMENT = String.raw`(?:@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?=@))?`;
-const VERSION_SUFFIX = String.raw`(?:@[a-zA-Z0-9^~./-]+)?`;
+const AT_SUFFIX = String.raw`(?:@[a-zA-Z0-9_^~./@-]+)?`;
 
 /** @internal */
 export const PathReference = createToken({
   name: 'PathReference',
-  pattern: new RegExp(
-    String.raw`@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*${SCOPE_SEGMENT}${VERSION_SUFFIX}`
-  ),
+  pattern: new RegExp(String.raw`@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*${AT_SUFFIX}`),
 });
 
 /** @internal */
@@ -79,9 +75,7 @@ export const RelativePath = createToken({
  */
 export const SshPath = createToken({
   name: 'SshPath',
-  pattern: new RegExp(
-    String.raw`git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+${SCOPE_SEGMENT}${VERSION_SUFFIX}`
-  ),
+  pattern: new RegExp(String.raw`git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+${AT_SUFFIX}`),
 });
 
 // ============================================================
@@ -104,7 +98,7 @@ export const Identifier = createToken({
 export const UrlPath = createToken({
   name: 'UrlPath',
   pattern: new RegExp(
-    String.raw`[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+${SCOPE_SEGMENT}${VERSION_SUFFIX}`
+    String.raw`[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+${AT_SUFFIX}`
   ),
   longer_alt: Identifier,
 });

@@ -9,6 +9,7 @@
  * @packageDocumentation
  */
 
+import { splitImportVersion } from '@promptscript/core';
 import { createHash, scryptSync } from 'node:crypto';
 
 /**
@@ -361,17 +362,8 @@ function plainCacheKey(url: string, ref?: string): string {
  * ```
  */
 export function parseVersionedPath(path: string): ParsedVersionedPath {
-  // Match version at end: @org/path@version
-  // Version must start with 'v' followed by semver-like pattern or be a valid semver
-  const versionMatch = /@(v?\d+(?:\.\d+)*(?:-[\w.]+)?)$/.exec(path);
-
-  if (versionMatch) {
-    const version = versionMatch[1];
-    const basePath = path.slice(0, -versionMatch[0].length);
-    return { path: basePath, version };
-  }
-
-  return { path, version: undefined };
+  const { path: basePath, version } = splitImportVersion(path);
+  return { path: basePath, version: version || undefined };
 }
 
 /**

@@ -86,7 +86,7 @@ import {
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
-import { GitRefNotFoundError, GitRegistry, isSemverRange } from './git-registry.js';
+import { GitRegistry, isSemverRange } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
@@ -617,30 +617,10 @@ export class Resolver {
     // A lockfile holds the name which was found, so only an import without one is a range
     const ref =
       !lockEntry && tag && isSemverRange(tag)
-        ? await this.findVersion(gitRegistry, repoUrl, tag, fallbackRepoUrl)
+        ? await gitRegistry.findVersion(tag, repoUrl, fallbackRepoUrl)
         : tag;
     await gitRegistry.cloneAtTag(repoUrl, ref, cachePath, fallbackRepoUrl, sparseCone);
     return gitRegistry;
-  }
-
-  /** The branch or tag which `prs lock` would take for this version. */
-  private async findVersion(
-    gitRegistry: GitRegistry,
-    repoUrl: string,
-    version: string,
-    fallbackRepoUrl: string | undefined
-  ): Promise<string> {
-    let found: string | null;
-    try {
-      found = await gitRegistry.resolveVersion(repoUrl, version);
-    } catch (error) {
-      if (!fallbackRepoUrl) throw error;
-      found = await gitRegistry.resolveVersion(fallbackRepoUrl, version);
-    }
-    if (found === null) {
-      throw new GitRefNotFoundError(version, repoUrl);
-    }
-    return found;
   }
 
   /**
@@ -1417,7 +1397,8 @@ export class Resolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      // As without ordered operations, the validator checks the written paths
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),

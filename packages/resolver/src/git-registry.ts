@@ -222,6 +222,9 @@ export class GitRefNameError extends GitRefNotFoundError {
 
 const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
 
+/** An empty segment or a `.` segment, which would move the cache folder of the ref. */
+const EMPTY_SEGMENT = /(?:^|\/)\.?(?:\/|$)/;
+
 /**
  * Check a ref before it is given to Git. A version range has to be resolved first.
  * Without a ref, Git takes the default branch, so there is nothing to check.
@@ -230,7 +233,9 @@ const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
  * @internal
  */
 export function assertGitRef(ref: string | undefined, url: string): void {
-  if (ref !== undefined && NOT_A_REF_NAME.test(ref)) throw new GitRefNameError(ref, url);
+  if (ref !== undefined && (NOT_A_REF_NAME.test(ref) || EMPTY_SEGMENT.test(ref))) {
+    throw new GitRefNameError(ref, url);
+  }
 }
 
 /**
@@ -425,6 +430,7 @@ export class GitRegistry implements Registry {
    */
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
+    assertGitRef(targetRef, this.url);
     await this.cacheManager.remove(this.url, targetRef);
     await this.ensureCloned(targetRef);
   }
@@ -937,6 +943,30 @@ export class GitRegistry implements Registry {
     await this.cacheManager.set(this.url, ref, commitHash);
 
     return cachePath;
+  }
+
+  /**
+   * The branch or tag for a version, as `prs lock` picks it.
+   *
+   * @throws GitRefNotFoundError when the repository has no such version
+   */
+  async findVersion(
+    version: string,
+    repoUrl: string = this.transportUrl,
+    fallbackUrl: string | undefined = this.fallbackUrl
+  ): Promise<string> {
+    let found: string | null;
+    try {
+      found = await this.resolveVersion(repoUrl, version);
+    } catch (error) {
+      if (!fallbackUrl) throw error;
+      found = await this.resolveVersion(fallbackUrl, version);
+    }
+    if (found === null) {
+      throw new GitRefNotFoundError(version, repoUrl);
+    }
+    assertGitRef(found, repoUrl);
+    return found;
   }
 
   /**
@@ -1689,7 +1719,7 @@ async function probeRemote(
 
     return {
       accessible: true,
-      headCommit: commitHash && /^[0-9a-f]{40}$/.test(commitHash) ? commitHash : undefined,
+      headCommit: /^[0-9a-f]{40}$/.exec(commitHash ?? '')?.[0],
     };
   } catch (err) {
     const error = err instanceof Error ? err : new Error(String(err));
