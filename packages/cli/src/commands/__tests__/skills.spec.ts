@@ -2324,6 +2324,28 @@ describe('skillsUpdateCommand', () => {
     expect(typeof entry.fetchedAt).toBe('string');
   });
 
+  it('should not fetch a lockfile entry with an unsafe repository path', async () => {
+    mockExistsSync.mockImplementation((p: string) => p === 'promptscript.lock');
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: {
+          'github.com/org/../SKILL.md': {
+            version: 'v1.0.0',
+            commit: 'abc123',
+            integrity: 'sha256-xyz',
+            source: 'md',
+          },
+        },
+      })
+    );
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect(mockResolveRemoteDependency).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
   it('should skip md-sourced skills when the remote is unreachable', async () => {
     const lockContent = JSON.stringify({
       version: 1,
@@ -3919,6 +3941,16 @@ describe('skillsAddCommand frontmatter validation', () => {
     expect(mockWriteFile).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
+
+  it.each(['github.com/org/..', 'github.com/org/repo/../other', 'github.com/org/repo/%2e%2e'])(
+    'does not clone %s',
+    async (source) => {
+      await skillsAddCommand(source, { file: 'entry.prs', skipValidation: true });
+
+      expect(mockCloneAtTag).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    }
+  );
 
   it('reads only files of the cloned repository', async () => {
     mockExistsSync.mockImplementation((p: string) => {

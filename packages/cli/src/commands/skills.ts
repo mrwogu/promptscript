@@ -36,6 +36,7 @@ import {
   formatSkillValidationIssues,
   hashContent,
   isRealPathInside,
+  hasUnsafePathParts,
   createGitRegistry,
   repositoryKey,
   lockRepositoryUrl,
@@ -547,9 +548,13 @@ async function acquireSkillsAddLock(): Promise<ProjectLock> {
  *   `github.com/owner/repo/path/to/skill` → `https://github.com/owner/repo`
  */
 function extractRepoUrl(source: string): string {
-  const parts = parseSkillSource(source)
-    .path.replace(/^https?:\/\//, '')
-    .split('/');
+  const { path } = parseSkillSource(source);
+  if (hasUnsafePathParts(redactRepoUrl(path))) {
+    throw new Error(
+      `Invalid source: "${redactRepoUrl(source)}". Path traversal segments are not allowed.`
+    );
+  }
+  const parts = path.replace(/^https?:\/\//, '').split('/');
   if (parts.length >= 3) {
     return `https://${parts[0]}/${parts[1]}/${parts[2]}`;
   }
@@ -583,7 +588,8 @@ function validateRemoteSource(source: string): string | undefined {
     return `Invalid source: "${shown}". Include the path to a skill file or directory inside the repository.`;
   }
   const pathSegments = sourcePath.replace(/\\/g, '/').split('/').slice(1);
-  if (pathSegments.some((segment) => segment === '.' || segment === '..')) {
+  const unsafe = hasUnsafePathParts(redactRepoUrl(sourcePath));
+  if (unsafe || pathSegments.some((segment) => segment === '.' || segment === '..')) {
     return `Invalid source: "${shown}". Path traversal segments are not allowed.`;
   }
 

@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
-import { cacheIdentity } from './git-url-utils.js';
+import { cacheIdentity, hasUnsafePathParts, redactRepoUrl } from './git-url-utils.js';
 
 interface CacheMeta {
   commit: string;
@@ -26,7 +27,15 @@ function validatePathComponent(component: string, label: string): void {
  */
 function cacheName(repoUrl: string): string {
   const { url, accountKey } = cacheIdentity(repoUrl);
-  const name = url.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+  if (hasUnsafePathParts(url)) {
+    throw new Error(`Invalid Git repository URL (path traversal): ${redactRepoUrl(repoUrl)}`);
+  }
+  const path = url.replace(/^(https?:\/\/|git@|git:\/\/)/, '').replace(':', '/');
+  // A repository of another depth than host/owner/repo could lie in the checkout of another
+  // one, so it gets a folder of its own.
+  const name = /^[^/]+\/[^/]+\/[^/]+\/?$/.test(path)
+    ? path
+    : `_nested/${createHash('sha256').update(path).digest('hex').slice(0, 16)}`;
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 

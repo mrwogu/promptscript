@@ -4,6 +4,7 @@ export function lockExports(
 ): Partial<typeof import('@promptscript/resolver')> {
   return {
     redactUrl: actual.redactUrl,
+    hasUnsafePathParts: actual.hasUnsafePathParts,
     redactRepoUrl: actual.redactRepoUrl,
     repositoryKey: actual.repositoryKey,
     findLockedDependency: actual.findLockedDependency,
