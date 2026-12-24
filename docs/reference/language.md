@@ -1866,11 +1866,12 @@ An object without fields changes neither of them.
 A `"""` text which an `@extend` writes to a new name, a map, a list or a string takes its place. It is
 a text value too, by path and by name, so a later `@extend` adds fields to it or appends to it.
 
-Some values are read only as a string: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole
-entry, `model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an
-input, an output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and
-`@commands`, and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text
-written by path is a string, and a next text replaces it.
+Some values are strings: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole entry,
+`model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an input, an
+output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and `@commands`,
+and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text written by
+path is a string, and a next text replaces it. A `"""` text by name is read as the string too. Only in
+`@hooks` and `@mcpServers`, write a quoted string.
 
 Where an output writes a value as data, a `"""` text is the same as the string: a parameter of a skill
 with a `SKILL.md`, a value of an MCP server of an agent and the values of a composed phase. A text

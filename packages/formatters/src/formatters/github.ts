@@ -5,7 +5,7 @@ import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
-import { nameList } from '../text-field.js';
+import { nameList, textField, textList } from '../text-field.js';
 import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
@@ -462,7 +462,7 @@ export class GitHubFormatter extends BaseFormatter {
       const standards = this.findBlock(ast, 'standards');
       const categorizer = new GlobCategorizer(this.standardsExtractor);
       const categorized = categorizer.categorize(
-        globPatterns.filter((p): p is string => typeof p === 'string'),
+        textList(globPatterns),
         standards?.content ?? null
       );
 
@@ -590,7 +590,7 @@ export class GitHubFormatter extends BaseFormatter {
         const obj = value as Record<string, Value>;
 
         // Check if this shortcut should be a prompt file
-        if (obj['prompt'] === true || obj['type'] === 'prompt') {
+        if (obj['prompt'] === true || textField(obj['type']) === 'prompt') {
           const handoffs = this.extractHandoffs(obj['handoffs']).map((handoff) => ({
             ...handoff,
             agent: this.getNativeAgentName(ast, handoff.agent),
@@ -598,7 +598,7 @@ export class GitHubFormatter extends BaseFormatter {
           prompts.push({
             name: promptName,
             description: obj['description'] ? this.valueToString(obj['description']) : name,
-            mode: obj['mode'] === 'agent' ? 'agent' : undefined,
+            mode: textField(obj['mode']) === 'agent' ? 'agent' : undefined,
             tools:
               obj['tools'] && Array.isArray(obj['tools'])
                 ? obj['tools'].map((t) => this.valueToString(t))
@@ -1285,7 +1285,7 @@ export class GitHubFormatter extends BaseFormatter {
       // Skip shortcuts with prompt: true (those generate separate .prompt.md files)
       if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
         const obj = value as Record<string, Value>;
-        if (obj['prompt'] === true || obj['type'] === 'prompt') {
+        if (obj['prompt'] === true || textField(obj['type']) === 'prompt') {
           continue;
         }
         // Object without prompt: true - use description or first line of content

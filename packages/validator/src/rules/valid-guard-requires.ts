@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { findClosestMatch, isParserNode, type Value } from '@promptscript/core';
-import { blockEntries } from './skill-fields.js';
+import { blockEntries, textsOf } from './skill-fields.js';
 
 /**
  * PS024: Valid guard requires references.
@@ -30,7 +30,7 @@ export const validGuardRequires: ValidationRule = {
       const requiresVal = guardObj['requires'];
       if (!requiresVal || !Array.isArray(requiresVal)) continue;
 
-      const requires = requiresVal.filter((r): r is string => typeof r === 'string');
+      const requires = textsOf(requiresVal);
 
       for (const reqName of requires) {
         // Skip registry-style references starting with @

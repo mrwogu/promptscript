@@ -2,6 +2,7 @@ import { CircularGuardRequiresError } from './errors/index.js';
 import type { Program, Block, Value, SourceLocation } from './types/index.js';
 import { isTextContent } from './utils/merge.js';
 import { isParserNode } from './utils/content-nodes.js';
+import { textList } from './utils/text-field.js';
 
 /**
  * Options for guard requires resolution.
@@ -43,11 +44,7 @@ function extractContent(value: Value): string | undefined {
  * Extract the `requires` array from a guard entry's properties.
  */
 function extractRequires(guardProps: Record<string, Value>): string[] {
-  const req = guardProps['requires'];
-  if (!req || !Array.isArray(req)) {
-    return [];
-  }
-  return req.filter((v): v is string => typeof v === 'string');
+  return textList(guardProps['requires']);
 }
 
 /** Maximum number of resolved guards before stopping resolution. */

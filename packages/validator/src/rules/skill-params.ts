@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { blockEntries, skillEntry, skillFields } from './skill-fields.js';
+import { blockEntries, skillEntry, skillFields, textOf } from './skill-fields.js';
 
 const VALID_PARAM_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
 
@@ -43,7 +43,7 @@ export const skillParams: ValidationRule = {
         // If param definition is an object with type, validate it
         const defObj = skillFields(paramDef);
         if (defObj) {
-          const typeVal = defObj['type'];
+          const typeVal = textOf(defObj['type']);
 
           if (typeof typeVal === 'string' && !VALID_PARAM_TYPES.has(typeVal)) {
             ctx.report({
