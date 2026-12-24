@@ -587,6 +587,15 @@ describe('bundle target', () => {
       );
     });
 
+    it('starts a fence below the label of its field', () => {
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ run: '```sh\nls\n```' }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe('## Context\n\n- run:\n  ```sh\n  ls\n  ```');
+    });
+
     it('escapes every {{ in composed blocks and leaves the own text live', () => {
       const ast = program({
         blocks: [
