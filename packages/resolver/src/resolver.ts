@@ -47,6 +47,7 @@ import {
   type TemplateContext,
   isNodeOfType,
   isContentNode,
+  resolveGuardRequires,
 } from '@promptscript/core';
 import {
   FileLoader,
@@ -83,7 +84,6 @@ import {
   withoutContentMarks,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
-import { resolveGuardRequires } from './guard-requires.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
   resolveSkillComposition,
