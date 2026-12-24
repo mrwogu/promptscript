@@ -80,6 +80,15 @@ describe('PS021: use-block-filter', () => {
     expect(messages[0]!.message).toContain('mutually exclusive');
   });
 
+  it('should check the text of a text block as a block name', () => {
+    const names = ['skills', 'foobar'].map((value) => ({ type: 'TextContent', value, loc }));
+
+    const messages = runRule(makeAST([makeUse('./foo', [param('only', names)])]));
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.message).toContain('Unknown block name "foobar"');
+  });
+
   it('should report warning for unknown block name', () => {
     const ast = makeAST([makeUse('./foo', [param('only', ['skills', 'foobar'])])]);
     const messages = runRule(ast);

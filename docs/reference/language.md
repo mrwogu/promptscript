@@ -354,6 +354,7 @@ Control which blocks are imported using the reserved `only` and `exclude` parame
 
 - `only` and `exclude` are mutually exclusive — using both is a validation error (PS021)
 - Values are block type names: `identity`, `context`, `standards`, `knowledge`, `skills`, `shortcuts`, `commands`, `guards`, `restrictions`, `agents`, etc.
+- A name can also be a `"""` text block
 - Unknown block names produce a warning (for forward compatibility)
 - Block filtering does not apply to `@inherit` directives
 
@@ -385,6 +386,7 @@ When importing from a repository or directory that contains multiple skills, con
 
 - `includes` and `excludes` are mutually exclusive — using both is a validation error (PS021)
 - Values are skill names (the keys inside the `@skills` block, matching the skill's frontmatter `name`)
+- A name can also be a `"""` text block
 - If neither is specified, all skills are imported (current behavior)
 - Skill filtering applies to imports that produce a `@skills` block (directory imports, remote repo imports)
 - Can be combined with `only`/`exclude` block filters — they operate at different levels (blocks vs skills within a block)
