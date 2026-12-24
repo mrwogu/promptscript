@@ -160,6 +160,27 @@ function validateShortcutValues(
   }
 }
 
+/** Blocks whose entries are definitions, each of which is written to its own file. */
+const DEFINITION_BLOCKS: ReadonlySet<string> = new Set(['agents', 'shortcuts', 'commands']);
+
+/**
+ * A text and fields which `@extend` adds to one definition turn it into mixed
+ * content, which no target writes.
+ */
+function reportMixedEntries(ctx: RuleContext, block: Block): void {
+  if (!DEFINITION_BLOCKS.has(block.name) || block.content.type !== 'ObjectContent') return;
+
+  for (const [name, value] of Object.entries(block.content.properties)) {
+    if (!isNodeOfType(value, 'MixedContent')) continue;
+    ctx.report({
+      message: `@${block.name} entry "${name}" uses unsupported mixed content; expected object.`,
+      location: block.loc,
+      suggestion: 'Remove the free text from the @extend block, or write it in "content".',
+      severity: 'error',
+    });
+  }
+}
+
 /**
  * PS038: Canonical built-in block shapes.
  *
@@ -196,6 +217,8 @@ export const validBlockShape: ValidationRule = {
           suggestion: `Prefer: ${contract.example}`,
         });
       }
+
+      reportMixedEntries(ctx, block);
 
       if (block.name === 'shortcuts' || block.name === 'commands') {
         validateShortcutValues(ctx, block, shortcutNames, shortcutTargetNames);

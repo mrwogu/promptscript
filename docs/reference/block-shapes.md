@@ -289,6 +289,8 @@ PS038 reports:
   `content`.
 - An error when shortcut names collide, cannot form a safe file name, or use an
   unsupported value, `description`, or `content` type.
+- An error when an entry of `@agents` or `@shortcuts` has a free text next to its
+  fields, which an `@extend` with both adds. Put the text in `content`.
 
 Each message includes the observed shape, expected shape, and a minimal
 replacement. The rule ignores custom block names:
