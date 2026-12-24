@@ -151,6 +151,60 @@ describe('the files of reference paths after a merge or an @override', () => {
     expect(asked).toEqual(['refs/base.md']);
   });
 
+  it.each([
+    ['./refs/base.md', './refs/{{p}}.md'],
+    ['./refs/{{p}}.md', './refs/base.md'],
+  ])('should keep the files of paths which a parameter makes equal: %s, %s', async (base, own) => {
+    const params = '@meta { id: "t" syntax: "1.7.0" params: { p: string } }\n';
+    const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./mid(p: "base")\n`, {
+      'mid.prs': `${params}@inherit ./imp/par(p: "{{p}}")\n${skill(`references: ["${own}"]`)}`,
+      'imp/par.prs': `${params}${skill(`content: "c" references: ["${base}"]`)}`,
+    });
+
+    expect(locked).toEqual(['refs/base.md']);
+    expect(new Set(asked)).toEqual(new Set(['refs/base.md']));
+  });
+
+  const created = (path: string): [string, string][] => [
+    ['the block', `@extend skills { z: { description: "d" references: ["${path}"] } }\n`],
+    ['the skill', `@extend skills.z { description: "d" references: ["${path}"] }\n`],
+  ];
+
+  it.each(created('./refs/base.md'))(
+    'should ask for the hash of a file of a skill which a registry file creates with @extend: %s',
+    async (_name, extend) => {
+      const z = '@skills { z: { description: "l" } }\n';
+      const { locked, asked } = await lockedAndAsked(`${NEW}@use ./imp/new\n${z}`, {
+        'imp/new.prs': `${NEW}@use ./sub/s\n${extend}`,
+        'imp/sub/s.prs': `${NEW}@skills { s: { description: "d" content: "c" } }\n`,
+      });
+
+      expect(locked).toEqual(['refs/base.md']);
+      expect(asked).toEqual(['refs/base.md']);
+    }
+  );
+
+  it.each(created('./refs/own.md'))(
+    'should look for a file of a skill which the project creates with @extend next to it: %s',
+    async (_name, extend) => {
+      const { locked, asked } = await lockedAndAsked(`${NEW}@use ./imp/base\n${extend}`);
+
+      expect(locked).toEqual(['refs/base.md']);
+      expect(asked).toEqual(['refs/base.md']);
+    }
+  );
+
+  it.each([
+    ['a file', './imp/ph', 'refs/base.md'],
+    ['a skill folder', './imp/s', 's/refs/base.md'],
+  ])('should ask for the hash of a file of a phase: %s', async (_name, path, expected) => {
+    const entry = `${NEW}@skills {\n  s: { description: "d" content: "c" references: ["./refs/own.md"] }\n  @use ${path}\n}\n`;
+    const { locked, asked } = await lockedAndAsked(entry, { 'imp/ph.prs': `${NEW}${BASE}` });
+
+    expect(locked).toEqual([expected]);
+    expect(asked).toEqual([expected]);
+  });
+
   const overrides = (paths: string): [string, string][] => [
     ['the list', `@override skills.s.references { [${paths}] }`],
     [

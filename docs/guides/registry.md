@@ -759,6 +759,9 @@ When a local `@skills` block has a skill with the same name as an inherited or i
 path stays relative to the file that lists it. If both list the same path, the file next to the
 inherited or imported skill is used.
 
+The paths of a skill that an `@extend` creates are relative to the file with the `@extend`. The paths
+of a phase of an [inline `@use`](skill-composition.md) are relative to the file of the phase.
+
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
 `@skills` block, also when a skill there only changes another field of the registry skill of the same
 name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
