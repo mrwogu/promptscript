@@ -8,6 +8,8 @@ import { stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { skillsAddCommand, skillsUpdateCommand } from '../skills.js';
+import { validateCommand } from '../validate.js';
+import { vendorSyncCommand } from '../vendor.js';
 import {
   createRepository,
   publish,
@@ -154,7 +156,9 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
 
   it('pins the import of a registry file from another repository', async () => {
     const commit = await publish(served, {
-      'co/uses.prs': '@meta { id: "uses" syntax: "1.0.0" }\n@use git.test/org/other/co/extra\n',
+      'co/uses.prs':
+        '@meta { id: "uses" syntax: "1.0.0" }\n@use git.test/org/other/co/extra\n@use @core/base\n',
+      '@core/base.prs': '@meta { id: "base" syntax: "1.0.0" }\n@standards { c: ["three"] }\n',
       'co/extra.prs': '@meta { id: "extra" syntax: "1.0.0" }\n@standards { b: ["two"] }\n',
     });
     execFileSync('git', ['clone', '--quiet', '--bare', 'repo.git', 'other.git'], {
@@ -169,6 +173,9 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     expect((await readLockfile()).dependencies['https://git.test/org/other']).toMatchObject({
       commit,
     });
+    await compile();
+    await succeeds(() => validateCommand({}));
+    await succeeds(() => vendorSyncCommand({}));
     await compile();
   });
 

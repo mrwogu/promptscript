@@ -215,7 +215,6 @@ describe('statements of a registry file', () => {
       '.. of an inline @use',
       '@skills { s: { description: "d" content: """M""" }\n@use ../outside }',
     ],
-    ['a namespace which is no alias', '@use @core/outside'],
   ])('should not read a project file through %s', async (_name, statement) => {
     const secret = `${META}\n@context { secret: "PROJECT" }`;
     write(project, { 'outside.prs': secret, 'registry/@core/outside.prs': secret });
@@ -225,6 +224,106 @@ describe('statements of a registry file', () => {
 
     expect(messages(result)).toMatch(/leaves the repository|from a registry file/);
     expect(printed(result)).not.toContain('PROJECT');
+  });
+
+  describe('a namespace which is no alias of the project', () => {
+    const core = `${META}\n@context { core: "1" }`;
+
+    it.each([
+      ['@use', '@use @core/base'],
+      ['@inherit', '@inherit @core/base'],
+      ['a version suffix', '@use @core/base@1.0.0'],
+      ['an inline @use', '@skills { s: { description: "d" content: """M""" }\n@use @core/phase }'],
+    ])('should be read from the repository root for %s', async (_name, statement) => {
+      await seed(ACME, {
+        'deep/er/standards.prs': `${META}\n${statement}`,
+        '@core/base.prs': core,
+        '@core/phase.prs': `${META}\n@skills { phase: { description: "p" content: """PHASE-BODY""" } }`,
+      });
+
+      const result = await resolve('@use @acme/deep/er/standards');
+
+      expect(result.errors).toEqual([]);
+      expect(printed(result)).toMatch(/"core":"1"|PHASE-BODY/);
+    });
+
+    it.each([
+      ['the alias root', '@use @mono/stacks/react', { core: 'ALIAS-ROOT' }],
+      [
+        'the alias root for a URL into it',
+        '@use github.com/acme/standards/pkg/prs/stacks/react',
+        { core: 'ALIAS-ROOT' },
+      ],
+      [
+        'the repository root for a file outside it',
+        '@use @mono/../../outer',
+        { core: 'REPO-ROOT' },
+      ],
+    ])('should be read from %s', async (_name, statement, expected) => {
+      await seed(ACME, {
+        'pkg/prs/stacks/react.prs': `${META}\n@use @core/base`,
+        'pkg/prs/@core/base.prs': `${META}\n@context { core: "ALIAS-ROOT" }`,
+        'outer.prs': `${META}\n@use @core/base`,
+        '@core/base.prs': `${META}\n@context { core: "REPO-ROOT" }`,
+      });
+      const source = statement.includes('..') ? '@use github.com/acme/standards/outer' : statement;
+
+      const result = await resolve(source, {
+        registries: { '@mono': { url: ACME, root: 'pkg/prs/' } },
+      });
+
+      expect(result.errors).toEqual([]);
+      expect(context(result)).toEqual(expected);
+    });
+
+    it('should prefer the alias of the project', async () => {
+      await seed(ACME, {
+        'standards.prs': `${META}\n@use @other/base`,
+        '@other/base.prs': `${META}\n@context { from: "same" }`,
+      });
+      await seed(OTHER, { 'base.prs': `${META}\n@context { from: "alias" }` });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(context(result)).toEqual({ from: 'alias' });
+    });
+
+    it('should name the file and the repository which lacks it', async () => {
+      await seed(ACME, { 'standards.prs': `${META}\n@use @core/outside` });
+      write(project, { 'registry/@core/outside.prs': `${META}\n@context { secret: "PROJECT" }` });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(messages(result)).toContain(`'@core/outside.prs'`);
+      expect(messages(result)).toContain(ACME);
+      expect(printed(result)).not.toContain('PROJECT');
+    });
+
+    it('should not leave the repository', async () => {
+      write(project, { 'outside.prs': `${META}\n@context { secret: "PROJECT" }` });
+      await seed(ACME, { 'standards.prs': `${META}\n@use @core/../../outside` });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(messages(result)).not.toBe('');
+      expect(printed(result)).not.toContain('PROJECT');
+    });
+
+    it('should widen a sparse checkout for it', async () => {
+      const checkout = await seed(ACME, {
+        'a/standards.prs': `${META}\n@use @core/base`,
+        '@core/base.prs': core,
+      });
+      execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--cone', 'a']);
+
+      const result = await resolve('@use @acme/a/standards', {
+        lockfile: undefined,
+        readOnly: false,
+      });
+
+      expect(result.errors).toEqual([]);
+      expect(context(result)).toEqual({ core: '1' });
+    });
   });
 
   it.each([

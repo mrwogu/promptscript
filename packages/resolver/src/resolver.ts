@@ -943,8 +943,9 @@ export class Resolver {
 
   /**
    * Resolve an import reference of a file. A registry file reaches its own repository
-   * with relative paths, and others with URLs and the aliases of the project config.
-   * Nothing else: a local path would read a file of the project.
+   * with relative paths and with namespaces below the registry root, and others with
+   * URLs and the aliases of the project config. A local path would read a file of the
+   * project, so there is no such form.
    */
   private resolveRef(ref: PathReference, fromFile: string, context: ResolutionContext): string {
     const origin = context.registryFiles.get(fromFile);
@@ -952,29 +953,63 @@ export class Resolver {
       return this.loader.resolveRef(ref, fromFile);
     }
 
+    const directory = dirname(relative(origin.root, fromFile)).split(sep).join('/');
     if (ref.isRelative) {
-      const directory = dirname(relative(origin.root, fromFile)).split(sep).join('/');
-      const path = posix.join(directory, ref.raw).replace(/\/$/, '');
-      if (path === '..' || path.startsWith('../')) {
-        throw new ResolveError(`Import leaves the repository of the file: ${ref.raw}`, ref.loc);
-      }
-      return buildRegistryMarker(origin.repoUrl, path === '.' ? '' : path, origin.version);
+      return this.sameRepositoryMarker(origin, directory, ref.raw, ref);
     }
 
     const target = this.loader.resolveRef(ref, fromFile);
-    if (!target.startsWith(REGISTRY_MARKER_PREFIX)) {
+    if (target.startsWith(REGISTRY_MARKER_PREFIX)) {
+      return target;
+    }
+    if (!ref.raw.startsWith('@')) {
       throw new ResolveError(
         `Cannot import '${ref.raw}' from a registry file. ` +
           'Use a relative path, a repository URL or a registry alias of the project config.',
         ref.loc
       );
     }
-    return target;
+    // As for a file of the configured registry, `@namespace/path` starts at the registry
+    // root and a version suffix is ignored: the file comes from the version at hand.
+    const raw = ref.version ? ref.raw.replace(`@${ref.version}`, '') : ref.raw;
+    return this.sameRepositoryMarker(origin, this.registryRoot(origin, directory), raw, ref);
+  }
+
+  /** The marker of a path below `base` in the repository of a registry file. */
+  private sameRepositoryMarker(
+    origin: RegistryOrigin,
+    base: string,
+    path: string,
+    ref: PathReference
+  ): string {
+    const joined = posix.join(base, path).replace(/\/$/, '');
+    if (joined === '..' || joined.startsWith('../')) {
+      throw new ResolveError(`Import leaves the repository of the file: ${ref.raw}`, ref.loc);
+    }
+    return buildRegistryMarker(origin.repoUrl, joined === '.' ? '' : joined, origin.version);
   }
 
   /**
-   * The path that skill composition uses for an inline import. A relative import of a
-   * registry file gets the path of the file in its checkout, never the marker.
+   * The folder of a repository that holds the namespaces of a registry file: the `root`
+   * of a project alias of the repository that contains the file, else the repository root.
+   */
+  private registryRoot(origin: RegistryOrigin, directory: string): string {
+    const repository = repositoryKey(origin.repoUrl);
+    const roots = Object.values(this.options.registries ?? {}).flatMap((entry) => {
+      if (typeof entry === 'string' || !entry.root) return [];
+      if (repositoryKey(entry.url) !== repository) return [];
+      const root = entry.root
+        .split('/')
+        .filter((segment) => segment !== '' && segment !== '.')
+        .join('/');
+      return directory === root || directory.startsWith(`${root}/`) ? [root] : [];
+    });
+    return roots.reduce((longest, root) => (root.length > longest.length ? root : longest), '');
+  }
+
+  /**
+   * The path that skill composition uses for an inline import. An import of a registry file
+   * from its own repository gets the path of the file in the checkout, never the marker.
    */
   private compositionPath(
     ref: PathReference,
@@ -984,7 +1019,7 @@ export class Resolver {
     const target = this.resolveRef(ref, fromFile, context);
     const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
-    if (!origin || !ref.isRelative || !marker) {
+    if (!origin || marker?.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
       return target;
     }
     const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
@@ -2196,7 +2231,8 @@ export class Resolver {
         if (!isRoot && !existsSync(discoverDir)) {
           errors.push(
             new ResolveError(
-              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${redactRepoUrl(repoUrl)}.`
+              `Cannot resolve registry import: path '${subPath}' does not exist in repository ${redactRepoUrl(repoUrl)} ` +
+                `(no file '${resolvedFileName}' and no such folder).`
             )
           );
         } else {
