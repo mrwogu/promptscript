@@ -165,11 +165,13 @@ This sets the maximum depth to 5 levels of transitive dependencies.
 
 ## Cycle Detection
 
-Circular dependencies are detected at compile time and produce an error:
+A circle inside the depth limit, so up to 3 guards by default, stops compilation with an error:
 
 ```
-Error PS022: Circular guard dependency detected: "a" → "b" → "a"
+PS2030: Circular guard dependency detected: a → b → a
 ```
+
+A circle longer than the depth limit compiles, and only gets the PS022 warning.
 
 To fix a cycle, reorganize the guards so that shared content lives in a dependency-free guard and both cyclic guards require it:
 
@@ -205,12 +207,12 @@ To fix a cycle, reorganize the guards so that shared content lives in a dependen
 
 ## Validation
 
-The validator enforces guard dependency rules:
+The validator checks guard dependencies:
 
-| Rule  | Code  | Description                                      |
-| ----- | ----- | ------------------------------------------------ |
-| PS022 | error | Circular guard dependency detected               |
-| PS024 | error | `requires` references a name that is not a guard |
+| Rule  | Code    | Description                                      |
+| ----- | ------- | ------------------------------------------------ |
+| PS022 | warning | Circular guard dependency detected               |
+| PS024 | warning | `requires` references a name that is not a guard |
 
 Run validation to check your guards:
 
