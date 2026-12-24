@@ -93,6 +93,31 @@ describe('PS024: valid-guard-requires', () => {
     expect(messages[0]!.suggestion).toContain('Did you mean');
   });
 
+  it.each([
+    ['a string', 'text'],
+    ['a list', ['**/*.ts']],
+    ['a text block', { type: 'TextContent', value: 'text', loc }],
+  ])('should report a required name which is %s and not a guard', (_form, value) => {
+    const ast = makeAst([makeGuardsBlock({ x: value, a: { description: 'A', requires: ['x'] } })]);
+
+    const messages = validate(ast);
+
+    expect(messages).toEqual([
+      expect.objectContaining({
+        message: 'Guard "a" requires "x" which is not a guard in @guards.',
+        suggestion: 'Write "x" as an object, for example with a "content" field.',
+      }),
+    ]);
+  });
+
+  it('should suggest only names of guards', () => {
+    const ast = makeAst([
+      makeGuardsBlock({ globs: ['**/*.ts'], a: { requires: ['nonexistent'] } }),
+    ]);
+
+    expect(validate(ast)[0]!.suggestion).toBe('Available guards: a');
+  });
+
   it('should skip registry-style references starting with @', () => {
     const ast = makeAst([
       makeGuardsBlock({
