@@ -11,7 +11,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { textField } from '../text-field.js';
+import { textField, textList } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
@@ -443,19 +443,16 @@ export class ClaudeFormatter extends BaseFormatter {
     const globPatterns = props['globs'];
     if (Array.isArray(globPatterns)) {
       // Group patterns by category
-      const tsPatterns = globPatterns.filter(
-        (p) => typeof p === 'string' && (p.includes('.ts') || p.includes('.tsx'))
-      );
-      const testPatterns = globPatterns.filter(
-        (p) =>
-          typeof p === 'string' &&
-          (p.includes('test') || p.includes('spec') || p.includes('__tests__'))
+      const patterns = textList(globPatterns);
+      const tsPatterns = patterns.filter((p) => p.includes('.ts') || p.includes('.tsx'));
+      const testPatterns = patterns.filter(
+        (p) => p.includes('test') || p.includes('spec') || p.includes('__tests__')
       );
 
       if (tsPatterns.length > 0) {
         rules.push({
           name: 'code-style',
-          paths: tsPatterns as string[],
+          paths: tsPatterns,
           description: 'TypeScript code style rules',
           content: this.getCodeStyleRuleContent(ast),
         });
@@ -464,7 +461,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (testPatterns.length > 0) {
         rules.push({
           name: 'testing',
-          paths: testPatterns as string[],
+          paths: testPatterns,
           description: 'Testing rules and patterns',
           content: this.getTestingRuleContent(ast),
         });
@@ -487,7 +484,7 @@ export class ClaudeFormatter extends BaseFormatter {
           rules.push({
             name: key,
             paths: paths.map((p) => this.valueToString(p)),
-            description: description ? this.valueToString(description) : `${key} rules`,
+            description: description ? this.descriptionText(description) : `${key} rules`,
             content: content ? this.valueToString(content) : '',
             __resolvedRequires: Array.isArray(resolved)
               ? (resolved as Array<{ name: string; content: string }>)
@@ -650,11 +647,11 @@ export class ClaudeFormatter extends BaseFormatter {
         if (!this.shouldIncludeSkill(name, options)) continue;
         if (!this.isSafeSkillName(name)) continue;
         const obj = value as Record<string, Value>;
+        const skillContext = textField(obj['context']);
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
-          context:
-            obj['context'] === 'fork' || obj['context'] === 'inherit' ? obj['context'] : undefined,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
+          context: skillContext === 'fork' || skillContext === 'inherit' ? skillContext : undefined,
           agent: obj['agent']
             ? (nativeNames.get(this.valueToString(obj['agent'])) ??
               this.valueToString(obj['agent']).replace(/\./g, '-'))
@@ -851,7 +848,7 @@ export class ClaudeFormatter extends BaseFormatter {
     if (obj['prompt'] !== true && !obj['content']) return undefined;
     return {
       name: commandName,
-      description: obj['description'] ? this.valueToString(obj['description']) : name,
+      description: obj['description'] ? this.descriptionText(obj['description']) : name,
       argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
       allowedTools: this.parseStringArray(obj['allowedTools']),
       model: this.claudeModel(obj['model'], options),
@@ -933,7 +930,7 @@ export class ClaudeFormatter extends BaseFormatter {
     obj: Record<string, Value>,
     options?: FormatOptions
   ): ClaudeAgentConfig | null {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return null; // description is required
 
     return {
@@ -951,7 +948,7 @@ export class ClaudeFormatter extends BaseFormatter {
       memory: this.parseMemory(obj['memory']),
       mcpServers: this.parseStringArray(obj['mcpServers']),
       background: obj['background'] === true ? true : undefined,
-      isolation: obj['isolation'] === 'worktree' ? 'worktree' : undefined,
+      isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
     };
   }
@@ -1112,7 +1109,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (!name || !/^[a-zA-Z0-9._-]+$/.test(name)) continue;
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         const obj = value as Record<string, Value>;
-        const description = obj['description'] ? this.valueToString(obj['description']) : '';
+        const description = obj['description'] ? this.descriptionText(obj['description']) : '';
         const content = obj['content'] ? this.valueToString(obj['content']) : '';
         if (!description && !content) continue;
         workflows.push({ name, description, content });

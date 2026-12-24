@@ -354,6 +354,7 @@ Control which blocks are imported using the reserved `only` and `exclude` parame
 
 - `only` and `exclude` are mutually exclusive — using both is a validation error (PS021)
 - Values are block type names: `identity`, `context`, `standards`, `knowledge`, `skills`, `shortcuts`, `commands`, `guards`, `restrictions`, `agents`, etc.
+- A name can also be a `"""` text block
 - Unknown block names produce a warning (for forward compatibility)
 - Block filtering does not apply to `@inherit` directives
 
@@ -385,6 +386,7 @@ When importing from a repository or directory that contains multiple skills, con
 
 - `includes` and `excludes` are mutually exclusive — using both is a validation error (PS021)
 - Values are skill names (the keys inside the `@skills` block, matching the skill's frontmatter `name`)
+- A name can also be a `"""` text block
 - If neither is specified, all skills are imported (current behavior)
 - Skill filtering applies to imports that produce a `@skills` block (directory imports, remote repo imports)
 - Can be combined with `only`/`exclude` block filters — they operate at different levels (blocks vs skills within a block)
@@ -450,7 +452,9 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented to remove source indentation. Text that starts on the
+Multiline strings are automatically dedented: the indentation that all lines share is removed. A tab
+goes to the next tab stop of four. A line that is deeper keeps the rest, also the first one, so four
+more spaces make an indented code block, and a nested list keeps its levels. Text that starts on the
 line of the opening `"""` is not measured: the common indentation of the lines below it is removed.
 Nested lists and code get flat this way, for example `"""- parent` with its children below. Start them
 on a new line, so the first line counts and the nesting is kept.
@@ -1891,11 +1895,12 @@ An object without fields changes neither of them.
 A `"""` text which an `@extend` writes to a new name, a map, a list or a string takes its place. It is
 a text value too, by path and by name, so a later `@extend` adds fields to it or appends to it.
 
-Some values are read only as a string: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole
-entry, `model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an
-input, an output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and
-`@commands`, and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text
-written by path is a string, and a next text replaces it.
+Some values are strings: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole entry,
+`model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an input, an
+output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and `@commands`,
+and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text written by
+path is a string, and a next text replaces it. A `"""` text by name is read as the string too. Only in
+`@hooks` and `@mcpServers`, write a quoted string.
 
 Where an output writes a value as data, a `"""` text is the same as the string: a parameter of a skill
 with a `SKILL.md`, a value of an MCP server of an agent and the values of a composed phase. A text
