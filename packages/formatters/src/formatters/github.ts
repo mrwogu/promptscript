@@ -620,8 +620,7 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
 
     // YAML frontmatter - use single quotes (Prettier default for YAML strings)
-    lines.push('---');
-    lines.push(`description: ${this.yamlPreferredQuoted(config.description)}`);
+    lines.push('---', `description: ${this.yamlPreferredQuoted(config.description)}`);
     if (config.mode === 'agent') {
       lines.push('mode: agent');
     }
@@ -705,8 +704,10 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.rawFrontmatter) {
       lines.push(config.rawFrontmatter);
     } else {
-      lines.push(`name: ${config.name}`);
-      lines.push(`description: ${this.yamlPreferredQuoted(config.description)}`);
+      lines.push(
+        `name: ${config.name}`,
+        `description: ${this.yamlPreferredQuoted(config.description)}`
+      );
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
