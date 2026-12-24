@@ -1566,6 +1566,11 @@ describe('canonical AST compatibility', () => {
     expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
     expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
     expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
+
+    const nested = { ...base, properties: { a: mixed as unknown as Value } };
+    expect(listContentAtPath(body, nested, ['a', 'object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, nested, ['a', 'none'], loc)).toEqual(list);
+    expect(listContentAtPath(empty, nested, ['a', 'list'], loc)).toEqual({ ...list, elements: [] });
   });
 
   it.each([

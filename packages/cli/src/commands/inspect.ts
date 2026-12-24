@@ -91,8 +91,11 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
         ? ['(all replace)']
         : [];
     const composedFrom = Array.isArray(skill['__composedFrom']) ? skill['__composedFrom'] : null;
-    // A skill which is a text has only its position
-    const declaredAt = isTextContent(skillValue) ? skillValue.loc : skillsBlock.loc;
+    // A skill which is a text has no field for its file, and its position can be of an extension
+    const declaredAt = isTextContent(skillValue)
+      ? (result.provenance.entries.find(({ path }) => path === `skills.${skillName}`)?.source ??
+        skillValue.loc)
+      : skillsBlock.loc;
     const baseSource =
       typeof skill['__baseSource'] === 'string'
         ? skill['__baseSource']

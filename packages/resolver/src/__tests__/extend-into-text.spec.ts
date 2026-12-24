@@ -349,6 +349,14 @@ describe('@extend into a text', () => {
     }
   });
 
+  it('should add list items to an object next to a text', async () => {
+    const base = '@skills { s: { description: "d" content: "c" custom: { o: { k: "1" } } } }';
+    const text = '@extend skills.s.custom { """T""" b: "2" }';
+    const source = `${base}\n${text}\n@extend skills.s.custom.o { - "new" }`;
+    const custom = { $: 'T', b: '2', o: { k: '1', items: ['new'] } };
+    expect(await resolve(source, 'skills.s.custom')).toEqual(custom);
+  });
+
   it.each(['skills.s.custom { constructor: "c" }', 'skills.s { custom: { constructor: "c" } }'])(
     'should take the field constructor next to a text: %s',
     async (extend) => {
