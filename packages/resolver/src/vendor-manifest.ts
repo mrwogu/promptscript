@@ -9,7 +9,7 @@ import { isInsideCachePath } from './reference-hasher.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget } from './repository-files.js';
-import { assertSafeRepoUrl } from './git-url-utils.js';
+import { assertSafeRepoUrl, shownRefusedUrl } from './git-url-utils.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -181,7 +181,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
   try {
     url = new URL(candidate.replace(/^git:\/\//, 'https://'));
   } catch {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+    throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   if (url.protocol === 'file:' && url.hostname === '') {
     return localVendorPath(repoUrl, url.pathname);
@@ -200,7 +200,7 @@ export function getVendorRepositoryRelativePath(repoUrl: string): string {
     segments.length < 2 ||
     segments.some((segment) => !segment || segment === '.' || segment === '..')
   ) {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+    throw new Error(`Invalid Git repository URL: ${shownRefusedUrl(repoUrl)}`);
   }
   return posix.join(host, ...segments);
 }

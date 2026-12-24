@@ -37,6 +37,7 @@ import {
   hashContent,
   isRealPathInside,
   hasUnsafePathParts,
+  shownRefusedUrl,
   createGitRegistry,
   repositoryKey,
   lockRepositoryUrl,
@@ -124,7 +125,7 @@ function parseSkillSource(source: string): ParsedSkillSource {
 
   const version = source.slice(versionSeparator + 1);
   if (version.length === 0) {
-    throw new Error(`Invalid source: "${redactRepoUrl(source)}". Version after @ cannot be empty.`);
+    throw new Error('Invalid source: Version after @ cannot be empty.');
   }
   return { path: source.slice(0, versionSeparator), version };
 }
@@ -551,7 +552,7 @@ function extractRepoUrl(source: string): string {
   const { path } = parseSkillSource(source);
   if (hasUnsafePathParts(redactRepoUrl(path))) {
     throw new Error(
-      `Invalid source: "${redactRepoUrl(source)}". Path traversal segments are not allowed.`
+      `Invalid source: "${refusedSource(source)}". Path traversal segments are not allowed.`
     );
   }
   const parts = path.replace(/^https?:\/\//, '').split('/');
@@ -572,6 +573,19 @@ function redactLine(line: string): string {
 }
 
 /**
+ * A refused source for a message. Only `host/path`, with a version or without, is sure to
+ * hold no user part where an `@` stands.
+ */
+function refusedSource(source: string): string {
+  const host = /^(?:https?:\/\/)?([^/@:?#\\]+)(?::\d+)?\/[^?#]*$/i.exec(source)?.[1];
+  const userPart = source
+    .split('@')
+    .slice(1)
+    .some((part) => part.includes('/') && part.split('/')[0]!.includes('.'));
+  return host?.includes('.') && !userPart ? redactRepoUrl(source) : shownRefusedUrl(source);
+}
+
+/**
  * Validate that a source string is a remote reference (not a local path).
  * Returns an error message string on failure, or `undefined` on success.
  */
@@ -579,7 +593,7 @@ function validateRemoteSource(source: string): string | undefined {
   if (source.startsWith('./') || source.startsWith('../')) {
     return 'Local paths are not supported. Use a remote source (e.g., github.com/owner/repo/path/SKILL.md)';
   }
-  const shown = redactRepoUrl(source);
+  const shown = refusedSource(source);
   if (!REMOTE_SOURCE_PATTERN.test(source)) {
     return `Invalid source: "${shown}". Expected a remote path (e.g., github.com/owner/repo/path/SKILL.md)`;
   }

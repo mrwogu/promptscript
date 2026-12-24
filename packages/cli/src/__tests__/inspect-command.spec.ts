@@ -93,7 +93,7 @@ describe('commands/inspect', () => {
     process.exitCode = undefined;
     mockLoadConfig.mockResolvedValue({ registries: {} });
     mockResolveRegistryPath.mockResolvedValue({ path: '/registry' });
-    mockExistsSync.mockReturnValue(true);
+    mockExistsSync.mockImplementation((path: string) => !path.endsWith('.lock'));
   });
 
   afterEach(() => {

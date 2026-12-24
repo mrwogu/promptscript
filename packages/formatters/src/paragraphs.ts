@@ -25,7 +25,7 @@ function endsParagraph(line: string): boolean {
 /** Splits Markdown into the parts in which inline code can start and end. */
 class ParagraphMapper {
   private readonly result: string[] = [];
-  private readonly track = createLineTracker();
+  private track = createLineTracker();
   private paragraph: string[] = [];
   private inTable = false;
   /** The quote around the last line, and what stood before the text of its lines. */
@@ -38,7 +38,8 @@ class ParagraphMapper {
   ) {}
 
   map(lines: readonly string[]): string[] {
-    for (const line of lines) this.add(line);
+    this.track = createLineTracker(lines);
+    for (const [index, line] of lines.entries()) this.add(line, index);
     return this.finish();
   }
 
@@ -62,8 +63,8 @@ class ParagraphMapper {
     return true;
   }
 
-  private add(line: string): void {
-    const { kind, content } = this.track(line);
+  private add(line: string, index?: number): void {
+    const { kind, content } = this.track(line, index);
     if (kind === 'text' && this.addToQuote(line)) return;
     if (this.quote) this.flush();
     if (kind !== 'text' || this.isIndentedCode(line, content)) {

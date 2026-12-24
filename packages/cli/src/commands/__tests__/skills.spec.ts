@@ -773,6 +773,34 @@ describe('skillsAddCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.each([
+    'https://u:pa/s3cret@github.com/a/b/c',
+    'https:/u:s3cret@github.com/a/b/c',
+    'git@t0ken@github.com/a/b/c',
+    'github.com/a/b/../c?x=s3cret',
+    'u:s3cret@github.com/a/b/c',
+    'https://u:s3cret@github.com',
+    'u:s3cret@github.com/a/b/tree/main/c',
+    'https://u:pa/s3cret@github.com/a/b/c@',
+  ])('keeps the user part and the query of %s out of the messages', async (source) => {
+    await skillsAddCommand(source, {});
+
+    const printed = JSON.stringify([
+      mockFail.mock.calls,
+      vi.mocked(ConsoleOutput.error).mock.calls,
+      vi.mocked(ConsoleOutput.muted).mock.calls,
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(printed).toMatch(/Invalid source|Version after @/);
+    expect(printed).not.toMatch(/s3cret|t0ken/);
+  });
+
+  it('shows the version of a refused source', async () => {
+    await skillsAddCommand('github.com/a/b/../c@1.2.0', {});
+
+    expect(JSON.stringify(mockFail.mock.calls)).toContain('github.com/a/b/../c@1.2.0');
+  });
+
   it('should reject an empty version suffix', async () => {
     mockExistsSync.mockImplementation((p: string) => p.includes('entry.prs'));
     mockReadFile.mockResolvedValue(SAMPLE_PRS);
