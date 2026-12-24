@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCKFILE_VERSION, type Block, type Program } from '@promptscript/core';
+import { LOCKFILE_VERSION, type Block } from '@promptscript/core';
 import { evaluatePolicies } from '../policy/index.js';
 import { referenceIntegrity } from '../rules/reference-integrity.js';
 import { safeReferenceContent } from '../rules/safe-reference-content.js';
@@ -80,6 +80,15 @@ describe('entries of a block which also has a text', () => {
     ]);
   });
 
+  it('are none in a block which is a text', () => {
+    const skills = block('skills', {});
+    skills.content = { type: 'TextContent', value: 'T', loc };
+
+    const msgs = ruleRunner(referenceIntegrity, config)(makeAST([skills]));
+
+    expect(msgs).toHaveLength(0);
+  });
+
   it('are checked by the policies', () => {
     const overridden = { property: 'content', source: '@project/a.prs', strategy: 'replace' };
     const skill = { __layerTrace: [{ ...overridden, action: 'override' }] };
@@ -102,7 +111,7 @@ describe('entries of a block which also has a text', () => {
       inlineUses: [{ type: 'InlineUseDeclaration', loc }],
     } as unknown as Block['content'];
 
-    const msgs = ruleRunner(validSkillComposition)(makeAST([agents]) as Program);
+    const msgs = ruleRunner(validSkillComposition)(makeAST([agents]));
 
     expect(msgs).toHaveLength(1);
   });

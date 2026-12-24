@@ -19,7 +19,7 @@ export const skillParams: ValidationRule = {
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
     const skills = blockEntries(skillsBlock);
-    if (!skillsBlock || !skills) {
+    if (!skillsBlock) {
       return;
     }
 

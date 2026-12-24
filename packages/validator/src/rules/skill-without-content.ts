@@ -24,7 +24,7 @@ export const skillWithoutContent: ValidationRule = {
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((block) => block.name === 'skills');
     const skills = blockEntries(skillsBlock);
-    if (!skillsBlock || !skills) return;
+    if (!skillsBlock) return;
 
     for (const [name, skill] of Object.entries(skills)) {
       if (name.startsWith('__')) continue;

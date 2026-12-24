@@ -173,7 +173,7 @@ export const validAgentConfig: ValidationRule = {
   validate: (ctx) => {
     const agentsBlock = ctx.ast.blocks.find((b) => b.name === 'agents');
     const agents = blockEntries(agentsBlock);
-    if (!agentsBlock || !agents) return;
+    if (!agentsBlock) return;
 
     for (const [agentName, agentValue] of Object.entries(agents)) {
       if (typeof agentValue !== 'object' || agentValue === null || Array.isArray(agentValue))

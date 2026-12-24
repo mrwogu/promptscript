@@ -221,13 +221,12 @@ export function evaluatePolicies(policies: PolicyDefinition[], ast: Program): Po
 
   const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
   const skills = blockEntries(skillsBlock);
-  if (!skills) return [];
   const violations: PolicyViolation[] = [];
 
   for (const [skillName, skillValue] of Object.entries(skills)) {
     if (!isRecord(skillValue)) continue;
 
-    const skill = skillValue as Record<string, unknown>;
+    const skill: Record<string, unknown> = skillValue;
     const baseSource = typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : null;
 
     for (const policy of policies) {

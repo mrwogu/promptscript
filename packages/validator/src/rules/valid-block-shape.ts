@@ -63,7 +63,7 @@ function validateShortcutValues(
   normalizedNames: Map<string, ShortcutNameSource>,
   targetNames: Map<string, ShortcutNameSource>
 ): void {
-  for (const [name, value] of Object.entries(blockEntries(block) ?? {})) {
+  for (const [name, value] of Object.entries(blockEntries(block))) {
     const normalizedName = name.replace(/^\/+/, '');
     const existingName = normalizedNames.get(normalizedName);
     const hasNormalizedConflict =

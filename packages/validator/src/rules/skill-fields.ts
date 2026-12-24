@@ -24,9 +24,9 @@ export function skillEntry(value: unknown): Record<string, Value> | undefined {
  * The entries of a block of named definitions. A block which also has a text has them in
  * `properties`, like a block without one.
  */
-export function blockEntries(block: Block | undefined): Record<string, Value> | undefined {
+export function blockEntries(block: Block | undefined): Record<string, Value> {
   const content = block?.content;
   return content?.type === 'ObjectContent' || content?.type === 'MixedContent'
     ? content.properties
-    : undefined;
+    : {};
 }

@@ -35,7 +35,7 @@ export const validSkillComposition: ValidationRule = {
     // Checks 2-4: skills block composition checks
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
     const skills = blockEntries(skillsBlock);
-    if (!skillsBlock || !skills) return;
+    if (!skillsBlock) return;
 
     for (const [skillName, skillValue] of Object.entries(skills)) {
       if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))

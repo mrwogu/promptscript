@@ -38,7 +38,7 @@ export const validExamples: ValidationRule = {
     // (b) examples nested inside @skills entries
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
     const skills = blockEntries(skillsBlock);
-    if (!skillsBlock || !skills) return;
+    if (!skillsBlock) return;
 
     for (const [skillName, skillValue] of Object.entries(skills)) {
       const examples = skillEntry(skillValue)?.['examples'];

@@ -29,7 +29,7 @@ export const referenceIntegrity: ValidationRule = {
         continue;
       }
 
-      for (const skillValue of Object.values(blockEntries(block) ?? {})) {
+      for (const skillValue of Object.values(blockEntries(block))) {
         if (
           typeof skillValue !== 'object' ||
           skillValue === null ||
