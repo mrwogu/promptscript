@@ -44,6 +44,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc } from './ast-factory.js';
+import { hasGitSegment, isRepositoryTarget, mayReadPath } from './repository-files.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -1626,7 +1627,7 @@ export async function discoverSkillResources(
 
     // Skip files inside skipped directories
     const pathSegments = relPath.split(sep);
-    if (pathSegments.some((s) => SKIP_DIRS.has(s))) continue;
+    if (pathSegments.some((s) => SKIP_DIRS.has(s)) || hasGitSegment(relPath)) continue;
 
     // Apply .skillignore rules
     if (ignoreRules && isIgnoredByRules(relPathNormalized, ignoreRules)) {
@@ -1759,7 +1760,7 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Reference path escapes skill directory: ${normalizedRef}`, {
         ...resourceLocation,
       });
@@ -1897,7 +1898,7 @@ export async function resolveSkillScripts(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Script path escapes skill directory: ${normalizedScriptPath}`, {
         ...resourceLocation,
       });
@@ -2780,6 +2781,13 @@ export async function resolveNativeSkills(
 
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+
+    const projectRoot = options?.projectRoot ?? process.cwd();
+    if (found && skillMdPath && !mayReadPath(skillMdPath, registryPath, projectRoot)) {
+      throw new ResolveError(
+        `Path traversal detected: skill '${skillName}' links outside the repository.`
+      );
+    }
 
     if (skillMdPath && found) {
       try {

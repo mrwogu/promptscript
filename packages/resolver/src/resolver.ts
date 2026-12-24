@@ -88,8 +88,9 @@ import {
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
-import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
+import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
+import { hasGitSegment } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
   loadVendorManifest,
@@ -455,18 +456,18 @@ function hasStatements(ast: Program): boolean {
   );
 }
 
-/** A symlink below the folder which points out of the repository, if there is one. */
-async function findLinkOutside(folder: string, repository: string): Promise<string | undefined> {
-  const root = await realpath(repository);
+/** A symlink below the folder which may not be read, if there is one. */
+async function findRefusedLink(
+  folder: string,
+  mayRead: (path: string) => boolean | Promise<boolean>
+): Promise<string | undefined> {
   const entries = await readdir(folder, { withFileTypes: true });
   for (const entry of entries) {
     const path = join(folder, entry.name);
     if (entry.isSymbolicLink()) {
-      // A broken link has no target, so nothing can be read through it.
-      const target = await realpath(path).catch(() => root);
-      if (!isInsideCachePath(target, root)) return path;
-    } else if (entry.isDirectory() && entry.name !== '.git') {
-      const found = await findLinkOutside(path, repository);
+      if (!(await mayRead(path))) return path;
+    } else if (entry.isDirectory() && !hasGitSegment(entry.name)) {
+      const found = await findRefusedLink(path, mayRead);
       if (found) return found;
     }
   }
@@ -1463,6 +1464,10 @@ export class Resolver {
         errors.push(new ResolveError(err.message));
         return { ast: null };
       }
+      if (err instanceof ResolveError) {
+        errors.push(err);
+        return { ast: null };
+      }
       throw err;
     }
 
@@ -2255,7 +2260,9 @@ export class Resolver {
           );
         } else {
           // The scan and the discovery read the files of the folder, links included.
-          const link = await findLinkOutside(discoverDir, cachePath);
+          const link = await findRefusedLink(discoverDir, (path) =>
+            isRealPathInside(path, cachePath)
+          );
           if (link) {
             const name = relative(cachePath, link).split(sep).join('/');
             errors.push(
@@ -2389,6 +2396,16 @@ export class Resolver {
     }
 
     this.logger.verbose(`Directory import detected: ${dirPath}`);
+    const mayRead = (path: string): boolean => this.loader.mayRead(path);
+    const refused = mayRead(dirPath) ? await findRefusedLink(dirPath, mayRead) : dirPath;
+    if (refused) {
+      errors.push(
+        new ResolveError(
+          `Path traversal detected: '${basename(refused)}' links outside the repository.`
+        )
+      );
+      return { ast: null };
+    }
     const properties = await this.scanDirectoryForSkills(dirPath, errors);
 
     if (Object.keys(properties).length === 0) {
