@@ -130,4 +130,21 @@ describe('an example with a value that is not text', () => {
       /### Example: good\n\n\*\*Input:\*\*\n\n```\n0\n```\n\n\*\*Output:\*\*\n\n```\nfalse\n```/
     );
   });
+
+  it('does not print an example with only spaces, as the warning says', async () => {
+    const blank = '{ blank: { input: "   " output: "ok" } }';
+    const { output, warnings } = await compile({
+      '.promptscript/project.prs': `@meta { id: "p" syntax: "1.7.0" }
+@identity { """You help.""" }
+@examples ${blank}
+@skills { s: { description: "d" content: "c" examples: ${blank} } }
+`,
+    });
+
+    expect(output).not.toContain('Example: blank');
+    expect(warnings.map(({ message }) => message)).toEqual([
+      'Example "blank" has an empty "input", so it is not printed.',
+      'Skill "s", example "blank" has an empty "input", so it is not printed.',
+    ]);
+  });
 });
