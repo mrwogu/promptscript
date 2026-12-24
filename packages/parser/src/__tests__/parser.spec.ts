@@ -1050,3 +1050,27 @@ describe('@meta field positions', () => {
     ]);
   });
 });
+
+describe('parse: a scope in an import path is no version', () => {
+  it.each([
+    ['@company/@stacks', undefined],
+    ['@company/@org/base', undefined],
+    ['@company/@org/base@1.2.0', '1.2.0'],
+    ['github.com/acme/standards/@stacks', undefined],
+    ['@company/base@feature/x', 'feature/x'],
+    ['@company/base@dep/@org/x', 'dep/@org/x'],
+    ['github.com/acme/repo@feature/x', 'feature/x'],
+    ['git@github.com:acme/repo/skills', undefined],
+    ['@company/@org@1.2.0', '1.2.0'],
+    ['github.com/o/r/@stacks@1.2.0', '1.2.0'],
+    ['@company/@org/base@user/x@fix', 'user/x@fix'],
+    ['@company/base@user@fix', 'user@fix'],
+    ['@company/base@my_branch', 'my_branch'],
+    ['git@github.com:acme/repo/@stacks@my_branch', 'my_branch'],
+  ])('should read the version of %s', (path, version) => {
+    const result = parse(`@use ${path}`);
+
+    expect(result.errors).toEqual([]);
+    expect(result.ast!.uses[0]!.path.version).toBe(version);
+  });
+});
