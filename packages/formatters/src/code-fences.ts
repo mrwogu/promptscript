@@ -1,10 +1,22 @@
+import {
+  fenceColumnOf,
+  indentOf,
+  indentWidth,
+  LIST_MARKERS,
+  removeCodeColumns,
+  removeColumns,
+  removeFencedColumns,
+  removeMargin,
+  expandMarkerTabs,
+  widthOf,
+} from '@promptscript/core';
+
 /** What a line is: a fence marker, a line of fenced code, or plain markdown. */
 export type FenceLine = 'open' | 'close' | 'code' | 'text';
 
 const MARKER = /^(`{3,}|~{3,})/;
 const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])[ \t]+/g;
 const HEADING = /^\s*#{1,6}(?:\s|$)/;
-const LIST_MARKERS = /^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+/;
 
 /** Whether a line starts a list item. */
 export function isListLine(line: string): boolean {
@@ -315,93 +327,6 @@ export function fenceMarker(line: string): string | undefined {
   return isSpan ? undefined : marker;
 }
 
-/** The column behind a text. A tab goes to the next tab stop of four. */
-function widthOf(text: string, start = 0): number {
-  let column = start;
-  for (const char of text) column += char === '\t' ? 4 - (column % 4) : 1;
-  return column;
-}
-
-/** Width of the indentation of a line in columns. */
-export function indentWidth(line: string): number {
-  return widthOf(line.slice(0, indentOf(line)));
-}
-
-/** The column of a fence, which can stand behind list markers. */
-export function fenceColumnOf(line: string): number {
-  const text = line.trimStart();
-  const markers = LIST_MARKERS.exec(text)?.[0] ?? '';
-  return widthOf(line.slice(0, indentOf(line) + markers.length));
-}
-
-/** Remove columns from the indentation of a text line, tabs become spaces. */
-function removeColumns(line: string, count: number): string {
-  if (count === 0) return line;
-  return ' '.repeat(Math.max(0, indentWidth(line) - count)) + line.trimStart();
-}
-
-/** Remove columns from the indentation of a code line. The tabs behind them stay. */
-function removeCodeColumns(line: string, count: number): string {
-  const limit = indentOf(line);
-  let index = 0;
-  while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
-  const rest = index < limit ? count - widthOf(line.slice(0, index)) : 0;
-  return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
-}
-
-/**
- * Write the tabs behind the list markers of a line as spaces before the line moves
- * left by `count` columns. Unless it moves by whole tab stops, such a tab would
- * reach another column than the lines of its item.
- */
-function spaceMarkers(line: string, count: number): string {
-  const start = indentOf(line);
-  const markers = LIST_MARKERS.exec(line.slice(start))?.[0] ?? '';
-  let column = indentWidth(line);
-  if (Math.min(count, column) % 4 === 0 || !markers.includes('\t')) return line;
-  const spaced = Array.from(markers, (char) => {
-    const from = column;
-    column = widthOf(char, from);
-    return char === '\t' ? ' '.repeat(column - from) : char;
-  });
-  return line.slice(0, start) + spaced.join('') + line.slice(start + markers.length);
-}
-
-/** Move a line that is not code left by `count` columns. Its tabs stay if they still fit. */
-export function removeTextColumns(line: string, count: number): string {
-  const spaced = spaceMarkers(line, count);
-  const moved = removeCodeColumns(spaced, count);
-  const isExact = indentWidth(moved) === Math.max(0, indentWidth(line) - count);
-  return isExact ? moved : removeColumns(spaced, count);
-}
-
-/**
- * Move a code line of a fence at `column` left by `count` columns. Tabs behind the
- * column are code. Moved by no whole tab stops they would stand elsewhere, so the
- * line is split at the column, and what is left of a tab there becomes spaces.
- * The markers of the fence only move.
- */
-export function removeFencedColumns(
-  line: string,
-  count: number,
-  column: number,
-  kind: FenceLine = 'code'
-): string {
-  if (kind !== 'code') return removeTextColumns(line, count);
-  if (count % 4 === 0 || column < count || indentWidth(line) < column) {
-    return removeCodeColumns(line, count);
-  }
-  let index = 0;
-  while (widthOf(line.slice(0, index)) < column) index++;
-  const spare = widthOf(line.slice(0, index)) - column;
-  return ' '.repeat(column - count + spare) + line.slice(index);
-}
-
-/** Number of leading white space characters of a line. */
-export function indentOf(line: string): number {
-  return line.length - line.trimStart().length;
-}
-
 /** A list item around a line, in columns of the source. */
 interface ListItem {
   marker: number;
@@ -420,6 +345,16 @@ export interface TextLine {
   indented?: boolean;
 }
 
+/** The columns which all lines of a text have, without the code in fences. */
+function marginOf(lines: readonly string[]): number {
+  const track = createFenceTracker(lines);
+  let margin = Infinity;
+  for (const [index, line] of lines.entries()) {
+    if (track(line, index) !== 'code' && line.trim()) margin = Math.min(margin, indentWidth(line));
+  }
+  return margin;
+}
+
 /**
  * The margin of a text whose first line is indented code: some line below it is
  * less indented by four columns or more. A text which is indented as a whole has
@@ -428,11 +363,7 @@ export interface TextLine {
 function openingCodeMargin(lines: readonly string[]): number | undefined {
   const first = lines.find((line) => line.trim());
   if (first === undefined || indentWidth(first) < 4) return undefined;
-  const track = createFenceTracker(lines);
-  let margin = Infinity;
-  for (const [index, line] of lines.entries()) {
-    if (track(line, index) !== 'code' && line.trim()) margin = Math.min(margin, indentWidth(line));
-  }
+  const margin = marginOf(lines);
   return indentWidth(first) >= margin + 4 ? margin : undefined;
 }
 
@@ -440,7 +371,7 @@ function openingCodeMargin(lines: readonly string[]): number | undefined {
  * Remove uneven indentation line by line. Text from more than one source can be
  * indented in different ways, so text and fenced code outside a list lose theirs.
  * Indented code, which follows a blank line, keeps the four or more columns it has
- * over the text above. A fence or a list is one at any indentation. In a
+ * over the margin of the text. A fence or a list is one at any indentation. In a
  * list the indentation is the nesting: only the part that the whole list has in
  * common is removed, and a nested item that is so deep that Markdown does not
  * read it as an item moves back below its parent.
@@ -456,13 +387,13 @@ export function createIndentCleaner(
   let fenced = false;
   // A lifted heading leaves indented code first, with the margin only further down
   const opening = lines ? openingCodeMargin(lines) : undefined;
-  // Indentation of the last line outside code, which indented code is measured from
-  let margin: number | undefined = opening;
+  // Each source is dedented before it is merged, so all of them have the same margin
+  const margin = lines ? marginOf(lines) : 0;
   let previousBlank = opening !== undefined;
   let inIndentedCode = false;
 
   const isIndentedCode = (line: string, index: number | undefined): boolean => {
-    if (fenced || margin === undefined || !line.trim()) return false;
+    if (fenced || !line.trim()) return false;
     // A list behind a blank line stays a list, it only goes on in code
     if (!inIndentedCode && (!previousBlank || isListLine(line))) return false;
     const indent = indentWidth(line);
@@ -501,7 +432,7 @@ export function createIndentCleaner(
       items = [];
       tracker.leave(indentWidth(line));
       afterBlank = true;
-      const text = removeCodeColumns(line, margin ?? 0).trimEnd();
+      const text = removeCodeColumns(line, margin).trimEnd();
       return { kind: 'code', text, inList: false, indented: true };
     }
     const { kind } = tracker.track(line, index);
@@ -509,14 +440,11 @@ export function createIndentCleaner(
     if (kind === 'code' || kind === 'close') {
       // Only a paragraph goes on without a blank line, a code block does not.
       afterBlank = true;
-      const text = removeFencedColumns(line, fenceExcess, fenceColumn, kind).trimEnd();
+      const text = removeFencedColumns(line, fenceExcess, fenceColumn, kind === 'code').trimEnd();
       return { kind, text, inList: items.length > 0 };
     }
     const isBlank = !line.trim();
-    if (!isBlank) {
-      inIndentedCode = false;
-      margin = indentWidth(line);
-    }
+    if (!isBlank) inIndentedCode = false;
     // A fence without a closer keeps its indentation, moved to the margin it would open
     const isLoneFence = kind === 'text' && fenceMarker(line) !== undefined;
     const excess = isBlank || isLoneFence ? 0 : excessOf(line, kind);
@@ -527,7 +455,7 @@ export function createIndentCleaner(
     afterBlank = isBlank;
     return {
       kind,
-      text: removeColumns(spaceMarkers(line, excess), excess).trimEnd(),
+      text: removeColumns(expandMarkerTabs(line, excess), excess).trimEnd(),
       inList: items.length > 0,
     };
   };
@@ -557,6 +485,15 @@ export function trimOutsideCodeFences(text: string): string {
     result.push(line.text);
   }
   return result.join('\n');
+}
+
+/** Move all lines left by `margin` columns. The code keeps its tabs. */
+export function outdentLines(lines: readonly string[], margin: number): string[] {
+  const track = createLineTracker(lines);
+  return removeMargin(lines, margin, (line, index) => {
+    const { kind, content } = track(line, index);
+    return { kind, inList: content !== undefined };
+  });
 }
 
 /** Drop blank lines at both ends. The first line keeps its indentation. */
@@ -603,7 +540,8 @@ function endsInFence(lines: readonly string[]): boolean {
  * its title, so the rest of the text starts with the blank line and the
  * indentation of what stood below it. A plain `trim` would move only that first
  * line: the opener of a fence would leave its closer behind, so a closed block
- * moves together. Indented code, a fence without a closer too, stays as written.
+ * moves together. A first line which is deeper than a line below it stays as
+ * written: it can be indented code, a fence without a closer or a list item.
  */
 export function trimText(text: string): string {
   const body = trimBlankLines(text);
@@ -614,12 +552,14 @@ export function trimText(text: string): string {
     const close = deeperCloser(lines);
     return close === undefined ? body : dedentBlock(lines, close, indentWidth(lines[close] ?? ''));
   }
+  const isDeeper = indent > marginOf(lines);
   const track = createFenceTracker(lines);
-  if (track(first, 0) === 'open') {
+  // In a deeper list, the items below the fence stay where they are too
+  if (track(first, 0) === 'open' && !(isDeeper && isListLine(first))) {
     const close = lines.findIndex((line, index) => index > 0 && track(line, index) === 'close');
     if (close > 0) return dedentBlock(lines, close, indent);
   }
-  return openingCodeMargin(lines) === undefined ? body.trim() : body;
+  return isDeeper ? body : body.trim();
 }
 
 /** Move the lines up to the closer of the first fence left by `indent` columns. */
@@ -627,8 +567,7 @@ function dedentBlock(lines: readonly string[], close: number, indent: number): s
   const column = Math.max(indent, fenceColumnOf(lines[0] ?? ''));
   // The first and the last line are the markers of the fence
   const block = lines.slice(0, close + 1).map((line, index) => {
-    const kind = index > 0 && index < close ? 'code' : 'open';
-    return removeFencedColumns(line, indent, column, kind);
+    return removeFencedColumns(line, indent, column, index > 0 && index < close);
   });
   return [...block, ...lines.slice(close + 1)].join('\n').trim();
 }

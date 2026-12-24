@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { authoredFields, isParserNode, isTemplateExpression, type Value } from '@promptscript/core';
 
 /** Valid transport types. */
 const VALID_TRANSPORTS = new Set(['stdio', 'http', 'sse']);
@@ -14,6 +14,36 @@ const SECRET_FIELD_PATTERNS = [
   /private[_-]?key/i,
 ];
 
+/** Whether the outputs have the value as a string. They write a placeholder as `{{name}}`. */
+function isWrittenAsString(value: Value): boolean {
+  return typeof value === 'string' || isTemplateExpression(value);
+}
+
+function headerMessages(headers: Value | undefined): string[] {
+  if (headers === undefined || headers === null) return [];
+  // The outputs write the headers as they are, so a text with fields is no object here
+  const fields = isParserNode(headers) ? undefined : authoredFields(headers);
+  if (!fields) return ['headers must be an object with string values'];
+  return Object.entries(fields)
+    .filter(([, value]) => !isWrittenAsString(value))
+    .map(([name]) => `header "${name}" must be a string`);
+}
+
+function toolMessages(name: string, tools: Value | undefined): string[] {
+  if (tools === undefined || tools === null) return [];
+  if (!Array.isArray(tools)) return [`${name} must be a list of strings`];
+  const isValid = tools.every(isWrittenAsString);
+  return isValid ? [] : [`the names in ${name} must be strings`];
+}
+
+/** What is wrong with the headers and the tool names of a server. No output has such a value. */
+function nonStringMessages(server: Record<string, Value>): string[] {
+  return [
+    ...headerMessages(server['headers']),
+    ...['enabledTools', 'disabledTools'].flatMap((name) => toolMessages(name, server[name])),
+  ];
+}
+
 /**
  * PS035: Valid MCP server definitions.
  *
@@ -23,6 +53,7 @@ const SECRET_FIELD_PATTERNS = [
  * - stdio: `command` must be a non-empty string array (no shell strings)
  * - http/sse: `url` must be a valid http(s) URL
  * - `env` values must use `fromEnv` references, not plaintext secrets
+ * - `headers` values, `enabledTools` and `disabledTools` must be strings
  * - Rejects plaintext values in secret-bearing fields
  */
 export const validMcpServers: ValidationRule = {
@@ -135,6 +166,14 @@ export const validMcpServers: ValidationRule = {
             severity: 'error',
           });
         }
+      }
+
+      for (const message of nonStringMessages(server)) {
+        ctx.report({
+          message: `MCP server "${serverName}": ${message}`,
+          location: mcpBlock.loc,
+          severity: 'error',
+        });
       }
 
       // Validate env values - reject plaintext secrets

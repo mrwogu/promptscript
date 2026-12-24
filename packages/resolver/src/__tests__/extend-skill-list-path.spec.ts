@@ -318,12 +318,36 @@ describe('@extend with a path into a skill: lists and contracts', () => {
     }
   });
 
+  it.each(['["""content"""]', '"content"', '"""content"""'])(
+    'seals the property which sealed: %s names',
+    async (sealed) => {
+      const base = `@skills { s: { description: "d" content: "c" sealed: ${sealed} } }\n`;
+
+      const { errors } = await run('@inherit ./base\n@extend skills.s { content: "n" }', {
+        'base.prs': `@meta { id: "base" syntax: "1.7.0" }\n${base}`,
+      });
+
+      expect(errors.join()).toContain("Cannot override sealed property 'content'");
+    }
+  );
+
   it('does not change a sealed list', async () => {
     const { errors } = await run(
       '@inherit ./base\n@extend skills.locked.allowedTools {\n  - "Bash"\n}'
     );
 
     expect(errors.join()).toContain("Cannot override sealed property 'allowedTools'");
+  });
+
+  it.each([
+    '@extend skills.locked { allowedTools: ["Bash"] }',
+    '@extend skills { locked: { allowedTools: ["Bash"] } }',
+    '@extend skills.locked.allowedTools {\n  - "Bash"\n}',
+  ])('names the line of the statement which changes a sealed list: %s', async (statement) => {
+    const { errors, places } = await run(`@inherit ./base\n\n${statement}`);
+
+    expect(errors.join()).toContain("Cannot override sealed property 'allowedTools'");
+    expect(places).toEqual(['project.prs:4']);
   });
 
   it.each(['sealed', 'composedFrom', 'references', 'content', 'inputs'])(

@@ -1,12 +1,12 @@
 import type { ValidationRule } from '../types.js';
-import { findClosestMatch, isParserNode, type Value } from '@promptscript/core';
-import { blockEntries } from './skill-fields.js';
+import { findClosestMatch, guardEntries } from '@promptscript/core';
+import { blockEntries, textsOf } from './skill-fields.js';
 
 /**
  * PS024: Valid guard requires references.
  *
- * Validates that guard `requires` references point to existing guards
- * (by key name in the same @guards block). Skips registry-style refs
+ * Validates that guard `requires` references point to guards of the same
+ * @guards block, by name. Skips registry-style refs
  * starting with `@`. Provides fuzzy match suggestions for typos.
  */
 export const validGuardRequires: ValidationRule = {
@@ -19,24 +19,28 @@ export const validGuardRequires: ValidationRule = {
     if (!guardsBlock) return;
     const guards = blockEntries(guardsBlock);
 
-    const allGuardNames = Object.keys(guards);
-    const guardNameSet = new Set(allGuardNames);
+    const guardsMap = guardEntries(guards);
+    const allGuardNames = [...guardsMap.keys()];
 
-    for (const [guardName, guardValue] of Object.entries(guards)) {
-      if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
-      if (isParserNode(guardValue)) continue;
-
-      const guardObj = guardValue as Record<string, Value>;
+    for (const [guardName, guardObj] of guardsMap) {
       const requiresVal = guardObj['requires'];
       if (!requiresVal || !Array.isArray(requiresVal)) continue;
 
-      const requires = requiresVal.filter((r): r is string => typeof r === 'string');
+      const requires = textsOf(requiresVal);
 
       for (const reqName of requires) {
         // Skip registry-style references starting with @
         if (reqName.startsWith('@')) continue;
 
-        if (!guardNameSet.has(reqName)) {
+        if (guardsMap.has(reqName)) continue;
+
+        if (Object.hasOwn(guards, reqName)) {
+          ctx.report({
+            message: `Guard "${guardName}" requires "${reqName}" which is not a guard in @guards.`,
+            location: guardsBlock.loc,
+            suggestion: `Write "${reqName}" as an object, for example with a "content" field.`,
+          });
+        } else {
           const closest = findClosestMatch(reqName, allGuardNames, 2);
           const suggestion = closest
             ? `Did you mean "${closest.match}"?`

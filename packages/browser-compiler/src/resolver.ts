@@ -39,6 +39,7 @@ import {
   consumeInlineUses,
   getInlineUses,
   isTextContent,
+  textList,
   appendText,
   INHERITANCE_MERGE_POLICY,
   mergeBlockCollections,
@@ -60,15 +61,20 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   listContentAtPath,
+  listContentOverList,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   type TemplateContext,
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  splitImportVersion,
+  assertVersionPlace,
   resolveGuardRequires,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
@@ -133,13 +139,13 @@ function extractReservedParams(params: ParamArgument[] | undefined): ReservedPar
 
   for (const param of params) {
     if (param.name === 'only' && Array.isArray(param.value)) {
-      only = param.value.filter((v): v is string => typeof v === 'string');
+      only = textList(param.value);
     } else if (param.name === 'exclude' && Array.isArray(param.value)) {
-      exclude = param.value.filter((v): v is string => typeof v === 'string');
+      exclude = textList(param.value);
     } else if (param.name === 'includes' && Array.isArray(param.value)) {
-      includes = param.value.filter((v): v is string => typeof v === 'string');
+      includes = textList(param.value);
     } else if (param.name === 'excludes' && Array.isArray(param.value)) {
-      excludes = param.value.filter((v): v is string => typeof v === 'string');
+      excludes = textList(param.value);
     } else {
       remaining.push(param);
     }
@@ -302,24 +308,6 @@ const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', '
 const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 /**
- * Resolve the `sealed` property value into a set of enforceable property names.
- * Only replace-strategy property names are enforceable; others are silently ignored.
- * Mirrors `resolveSealedKeys` in `@promptscript/resolver/extensions`.
- */
-function resolveSealedKeys(val: unknown): Set<string> {
-  if (val === true) {
-    return new Set(SKILL_REPLACE_PROPERTIES);
-  }
-  let names: string[];
-  if (Array.isArray(val)) {
-    names = val.filter((el): el is string => typeof el === 'string');
-  } else {
-    return new Set();
-  }
-  return new Set(names.filter((n) => SKILL_REPLACE_PROPERTIES.has(n)));
-}
-
-/**
  * Type guard for values that should be treated as a skill object. The parser
  * emits nested object literals inside `@skills` as plain `Record<string, Value>`,
  * never as ObjectContent AST nodes — so any non-array, non-AST-node object
@@ -442,9 +430,11 @@ export class BrowserResolver {
       return this.normalizePath(this.joinPath(dir, ref.raw));
     }
 
+    assertVersionPlace(ref.raw);
+
     // Registry path: @namespace/path
     if (ref.raw.startsWith('@')) {
-      const match = ref.raw.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(ref.raw).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];
@@ -699,6 +689,7 @@ export class BrowserResolver {
               : mergeBlockCollections(result.blocks, [block], {
                   content: INHERITANCE_MERGE_POLICY,
                   outputOrder: 'base',
+                  localFile: block.loc.file,
                 }),
           };
           localBlockNames.add(block.name);
@@ -827,7 +818,7 @@ export class BrowserResolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      uses: [],
+      uses: ast.uses,
       extends: [],
       overrides: [],
       syntaxFeatures: getSyntaxFeatureUsages(result),
@@ -941,6 +932,7 @@ export class BrowserResolver {
               blocks: mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
                 content: INHERITANCE_MERGE_POLICY,
                 outputOrder: 'base',
+                localFile: ast.loc.file,
               }),
             }
           : inherited;
@@ -1186,6 +1178,7 @@ export class BrowserResolver {
       blocks: mergeBlockCollections(parent.blocks, child.blocks, {
         content: INHERITANCE_MERGE_POLICY,
         outputOrder: 'base',
+        localFile: child.loc.file,
       }),
       inherit: undefined,
       uses: child.uses,
@@ -1329,7 +1322,7 @@ export class BrowserResolver {
     }
 
     const properties = isNodeOfType(skill, 'ObjectContent') ? skill.properties : skill;
-    if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
+    if (sealedProperties(properties['sealed']).has(propertyName)) {
       throw new ResolveError(
         `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
         ext.loc
@@ -1379,24 +1372,25 @@ export class BrowserResolver {
             ext.content.loc,
             path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
           )
-        : undefined;
+        : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
     const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
     // A list for a property of a skill has the rules of the property
-    const isSkillList = list !== undefined && path.length === 2;
+    const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
       ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
       : (list ?? newContent);
     if (skillContext) {
       warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, this.logger);
     }
-    const content = this.mergeAtPath(
+    const merged = this.mergeAtPath(
       block.content,
       isSkillList ? path.slice(0, 1) : path,
       extContent,
       replacementKeys,
       skillContext
     );
+    const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
       ...block,
       content,
@@ -1648,7 +1642,7 @@ export class BrowserResolver {
   private extractValue(content: BlockContent): Value {
     switch (content.type) {
       case 'TextContent':
-        return content.value;
+        return deepClone(content) as unknown as Value;
       case 'ObjectContent':
         return deepClone(plainFields(content));
       case 'ArrayContent':
@@ -1770,13 +1764,14 @@ export class BrowserResolver {
    */
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
-    const sealedKeys = resolveSealedKeys(base['sealed']);
+    const sealedKeys = sealedProperties(base['sealed']);
     for (const [key, extVal] of Object.entries(ext.properties)) {
       if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
-          `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+          ext.loc
         );
       }
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);

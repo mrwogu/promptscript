@@ -19,6 +19,7 @@ export * from './errors/index.js';
 
 // Utilities
 export * from './utils/index.js';
+export * from './import-reference.js';
 
 // Logger
 export * from './logger.js';
@@ -79,3 +80,4 @@ export * from './output-resources.js';
 
 // Composed skill rendering
 export * from './skill-phase.js';
+export * from './skill-composition.js';

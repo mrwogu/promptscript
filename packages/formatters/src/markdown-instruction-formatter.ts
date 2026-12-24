@@ -540,7 +540,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
           if (!this.isSafeName(cmdName)) continue;
           commands.push({
             name: cmdName,
-            description: obj['description'] ? this.valueToString(obj['description']) : name,
+            description: obj['description'] ? this.descriptionText(obj['description']) : name,
             argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
             content: obj['content'] ? this.valueToString(obj['content']) : '',
           });
@@ -607,7 +607,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     nativeName: string,
     obj: Record<string, Value>
   ): MarkdownAgentConfig | undefined {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return undefined; // description is required
 
     return {

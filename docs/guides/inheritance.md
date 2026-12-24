@@ -68,7 +68,8 @@ Different blocks merge differently during inheritance:
 
 ### Text Blocks (Concatenate)
 
-`@identity`, `@knowledge`, and text content in other blocks concatenate:
+`@identity`, `@knowledge`, and text content in other blocks concatenate. The added text keeps its
+indentation, so a list that starts deeper than the last list of the parent is nested in it:
 
 ::::tabs
 :::tab[Parent File]
@@ -741,6 +742,12 @@ Use semantic versioning for registry files:
 ```promptscript
 @inherit @company/frontend@1.0.0
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6VTYOT3507JyQfLp0bDxEEH4ajDrG13ZOcSpaEAYWCa4BvgBlNzRyCGlZeVteIlJyO2oPZXLqGApeADlmLHsMajvmMAVy3nFmRjctESwINjoYk8vFYtzEvHOGCg90YAGsNBdikIRLxAlYQilBsNRk0FuI2jkcnlgnAEiJkuEQOksrkQHESBBCKUwlhjjAfIVfHARJ4HuJlGjgiwpGFkBEAApQDCMGA4ZhQKTUWQ88R8iIAXTiHG5pXUoolUplcoVFWVI1V1G8IE1BWK525lUYfzYAriAFpKZLpbL5YqIfBWRAnf9WHl8l11QxOKzHPh9tELjR6CAAG4VOAh-CpLpAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ### 5. Document Inheritance Chains
 

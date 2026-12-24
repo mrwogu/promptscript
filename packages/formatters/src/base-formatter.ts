@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -9,6 +10,11 @@ import type {
 } from '@promptscript/core';
 import {
   dedentText,
+  indentOf,
+  removeFencedColumns,
+  fenceColumnOf,
+  removeTextColumns,
+  indentWidth,
   createNativeAgentNameMap,
   DEFAULT_PRETTIER_OPTIONS,
   isPortablePathSegment,
@@ -18,6 +24,7 @@ import {
   valueNodeToValue,
   isTextContent,
   isParserNode,
+  trimText as trimRawText,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
 import {
@@ -25,16 +32,12 @@ import {
   fenceMarker,
   type FenceLine,
   createLineTracker,
-  indentOf,
-  indentWidth,
-  removeTextColumns,
-  fenceColumnOf,
-  removeFencedColumns,
   isListLine,
   createIndentCleaner,
   trimBlankLines,
   trimOutsideCodeFences,
   trimText,
+  outdentLines,
 } from './code-fences.js';
 import {
   escapeOutsideCode,
@@ -153,6 +156,11 @@ export abstract class BaseFormatter implements Formatter {
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
       const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
       const resolved = { ...content, properties, ...(listItems && { listItems }) };
+      // It is a section of its own, so the first line keeps its indentation
+      const architecture = content.properties['architecture'];
+      if (block.name === 'context' && architecture && isTextContent(architecture)) {
+        properties['architecture'] = trimRawText(architecture.value);
+      }
       // Dash entries are apart from `items` only when a field has that name. In a
       // block which prints a list both are that list, the entries first. In other
       // blocks `items` is a name like any other, and @restrictions reads the two.
@@ -453,7 +461,15 @@ export abstract class BaseFormatter implements Formatter {
     if (Array.isArray(value)) {
       return joinValues(value.map((v) => this.valueToString(v)));
     }
-    return isTextContent(value) ? value.value.trim() : '';
+    // Bodies are written as they are, so no fence is repaired here
+    return isTextContent(value) ? trimRawText(value.value) : '';
+  }
+
+  /**
+   * Convert a description to text. It is prose, also when it starts with an indent.
+   */
+  protected descriptionText(value: Value): string {
+    return this.valueToString(value).trim();
   }
 
   /**
@@ -470,7 +486,7 @@ export abstract class BaseFormatter implements Formatter {
       return fallback;
     }
 
-    return this.valueToString(value).split('\n')[0] ?? fallback;
+    return this.valueToString(value).split('\n', 1)[0]!.trim();
   }
 
   /**
@@ -502,10 +518,18 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Escape a value for use inside a double-quoted YAML scalar.
+   * Escape a value for use inside a double-quoted YAML scalar. A raw line break would
+   * fold into a space, or end the frontmatter in front of a `---` line.
    */
   protected yamlQuoted(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', String.raw`\"`)
+      .replaceAll(/(?!\t)\p{Cc}/gu, (char) => {
+        if (char === '\n') return String.raw`\n`;
+        if (char === '\r') return String.raw`\r`;
+        return String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`;
+      });
   }
 
   /**
@@ -778,7 +802,7 @@ export abstract class BaseFormatter implements Formatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        text = this.extractText(context.content).trim();
+        text = this.extractText(context.content);
       }
     }
 
@@ -938,7 +962,7 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Smallest indentation of the non-empty lines. Code fence markers count,
+   * Smallest indentation of the non-empty lines in columns. Code fence markers count,
    * lines inside a fence do not, so content that is mostly code still works.
    */
   private commonIndent(lines: string[]): number {
@@ -946,19 +970,9 @@ export abstract class BaseFormatter implements Formatter {
     const track = createFenceTracker(lines);
     for (const [index, line] of lines.entries()) {
       if (track(line, index) === 'code' || line.trim().length === 0) continue;
-      minIndent = Math.min(minIndent, indentOf(line));
+      minIndent = Math.min(minIndent, indentWidth(line));
     }
     return minIndent === Infinity ? 0 : minIndent;
-  }
-
-  /** Remove up to `count` characters of indentation, never a character of text. */
-  private outdentBy(line: string, count: number): string {
-    return line.slice(Math.min(indentOf(line), count));
-  }
-
-  /** Remove `indent` columns from every line, nothing else. */
-  private stripIndent(lines: string[], indent: number): string {
-    return (indent > 0 ? lines.map((line) => this.outdentBy(line, indent)) : lines).join('\n');
   }
 
   /**
@@ -979,7 +993,7 @@ export abstract class BaseFormatter implements Formatter {
   protected normalizeMarkdownForPrettier(content: string): string {
     const sourceLines = content.split('\n');
     const minIndent = this.commonIndent(sourceLines);
-    if (this.verbatimMarkdown) return this.stripIndent(sourceLines, minIndent);
+    if (this.verbatimMarkdown) return outdentLines(sourceLines, minIndent).join('\n');
     const indented = this.indentedCodeLines(sourceLines, minIndent);
     const lines = this.escapeOutsideIndentedCode(
       sourceLines,
@@ -988,8 +1002,9 @@ export abstract class BaseFormatter implements Formatter {
       minIndent
     );
 
-    // Process lines
+    // Process lines without the common indentation
     const result: string[] = [];
+    const unindented = this.unindentedLines(lines, minIndent);
     const track = createFenceTracker(lines);
     let tableLines: string[] = [];
     // True while the current block belongs to a list (items, continuation
@@ -1008,12 +1023,7 @@ export abstract class BaseFormatter implements Formatter {
       tableLines = [];
     };
 
-    for (const [index, line] of lines.entries()) {
-      const trimmedLine = line.trimEnd();
-
-      // Strip common indentation from all lines
-      const unindentedLine = minIndent > 0 ? this.outdentBy(trimmedLine, minIndent) : trimmedLine;
-
+    for (const [index, unindentedLine] of unindented.entries()) {
       // Indented code is only unindented too
       if (indented.has(index)) {
         flushTable();
@@ -1024,18 +1034,18 @@ export abstract class BaseFormatter implements Formatter {
       }
 
       // Fenced code, markers included, is only unindented
-      const kind = track(line, index);
+      const kind = track(String(lines[index]), index);
       if (kind !== 'text') {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
           fenceColumn = fenceColumnOf(unindentedLine);
-          ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
-          if (!inList) listIndent = 0;
+          const above = { inList, listIndent };
+          ({ inList, listIndent, fenceIndent } = this.openFence(result, unindentedLine, above));
         }
         // Only one of the two indents is set
         const count = fenceIndent + listIndent;
-        result.push(removeFencedColumns(unindentedLine, count, fenceColumn, kind));
+        result.push(removeFencedColumns(unindentedLine, count, fenceColumn, kind === 'code'));
         continue;
       }
 
@@ -1096,28 +1106,45 @@ export abstract class BaseFormatter implements Formatter {
     return result.join('\n');
   }
 
-  /** Put the blank line in front of a fence and tell where the fence belongs. */
+  /**
+   * Put the blank line in front of a fence and tell where the fence belongs.
+   * `above` is the list above it with its margin, if there is one.
+   */
   private openFence(
     result: string[],
     line: string,
-    inList: boolean
-  ): { inList: boolean; fenceIndent: number } {
+    above: { inList: boolean; listIndent: number }
+  ): { inList: boolean; listIndent: number; fenceIndent: number } {
     const prevLine = result.at(-1) ?? '';
     // An indented fence inside a list belongs to the item, a fence at
     // column 0 ends the list
     const opensItem = isListLine(line);
-    const fenceInList = inList && (opensItem || /^\s/.test(line));
+    const fenceInList = above.inList && (opensItem || /^\s/.test(line));
     if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) result.push('');
+    const indent = indentWidth(line);
+    if (opensItem) {
+      // As for items without a fence: only a list which would be code moves, and the
+      // items below a shallower item are nested in it
+      const start = indent >= 4 ? indent : 0;
+      const listIndent = above.inList ? Math.min(above.listIndent, indent) : start;
+      return { inList: true, listIndent, fenceIndent: 0 };
+    }
+    if (fenceInList) return { ...above, fenceIndent: 0 };
     // A fence outside a list loses its indentation, or `trim` would break it
-    return {
-      inList: fenceInList || opensItem,
-      fenceIndent: fenceInList ? 0 : indentWidth(line),
-    };
+    return { inList: false, listIndent: 0, fenceIndent: indent };
+  }
+
+  /** The lines without the common indentation and the white space at their end. */
+  private unindentedLines(lines: string[], minIndent: number): string[] {
+    return outdentLines(
+      lines.map((line) => line.trimEnd()),
+      minIndent
+    );
   }
 
   /** The indexes of the lines of indented code, below the margin of the text. */
   private indentedCodeLines(lines: string[], minIndent: number): Set<number> {
-    const sourceLines = lines.map((line) => this.outdentBy(line.trimEnd(), minIndent));
+    const sourceLines = this.unindentedLines(lines, minIndent);
     const clean = createIndentCleaner(sourceLines);
     const found = new Set<number>();
     sourceLines.forEach((line, index) => {
@@ -1155,7 +1182,7 @@ export abstract class BaseFormatter implements Formatter {
   protected stripAllIndent(content: string): string {
     const sourceLines = content.split('\n');
     if (this.verbatimMarkdown) {
-      return this.stripIndent(sourceLines, this.commonIndent(sourceLines));
+      return outdentLines(sourceLines, this.commonIndent(sourceLines)).join('\n');
     }
     const result: string[] = [];
     const indented = new Set<number>();
@@ -1443,7 +1470,7 @@ export abstract class BaseFormatter implements Formatter {
 
       if (!input.trim() || !output.trim()) continue;
 
-      const description = obj['description'] ? this.valueToString(obj['description']) : undefined;
+      const description = obj['description'] ? this.descriptionText(obj['description']) : undefined;
       examples.push({ name, input, output, description });
     }
 
@@ -1502,11 +1529,11 @@ export abstract class BaseFormatter implements Formatter {
       '',
       '**Input:**',
       '',
-      this.renderCodeFence(example.input.trim()),
+      this.renderCodeFence(trimRawText(example.input)),
       '',
       '**Output:**',
       '',
-      this.renderCodeFence(example.output.trim())
+      this.renderCodeFence(trimRawText(example.output))
     );
     return lines;
   }
@@ -1665,6 +1692,28 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * `written` when it reads back as `value` in frontmatter, else `value` double quoted.
+   * A raw control character is never kept: `yaml` reads a lone CR as text, but it is
+   * a line break.
+   */
+  protected yamlKeptIfExact(written: string, value: string): string {
+    if (/(?!\t)\p{Cc}/u.test(value)) return this.yamlDoubleQuoted(value);
+    try {
+      const parsed = parseYaml(`key: ${written}`, { logLevel: 'error' }) as { key?: unknown };
+      if (parsed.key === value) return written;
+    } catch {
+      // Not valid YAML as written
+    }
+    return this.yamlDoubleQuoted(value);
+  }
+
+  /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */
+  protected yamlPreferredQuoted(value: string): string {
+    const quote = value.includes("'") ? '"' : "'";
+    return this.yamlKeptIfExact(`${quote}${value}${quote}`, value);
+  }
+
+  /**
    * Remove top-level keys (with their nested lines) from raw SKILL.md
    * frontmatter. Used for PromptScript-only keys such as `params`, which are
    * resolved at compile time and mean nothing to the target tool.
@@ -1747,7 +1796,7 @@ export abstract class BaseFormatter implements Formatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
           resources:

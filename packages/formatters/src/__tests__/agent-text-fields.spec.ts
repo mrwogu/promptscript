@@ -63,6 +63,21 @@ describe('codex agent TOML', () => {
     expect(output).toContain('config = ["review"]');
   });
 
+  it('prints the text blocks of an MCP server as strings', () => {
+    const output = codex({
+      mcpServers: {
+        files: { url: block('https://x.y'), env: { TOKEN: block('T') }, args: [block('-y')] },
+        named: block('text'),
+      },
+    });
+
+    expect(output).toContain('url = "https://x.y"');
+    expect(output).toContain('env = { TOKEN = "T" }');
+    expect(output).toContain('args = ["-y"]');
+    expect(output).not.toContain('named');
+    expect(output).not.toContain('TextContent');
+  });
+
   it('prints a parameter that is not bound by its name', () => {
     const output = codex({ description: template('role'), content: template('task') });
 

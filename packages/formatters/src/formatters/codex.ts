@@ -1,5 +1,5 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
-import { isTextContent } from '@promptscript/core';
+import { isTextContent, plainValue } from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -21,6 +21,9 @@ import {
   type McpServerDefinition,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
+
+/** The limit of the AGENTS.md v1.1 proposal. */
+const MAX_FRONTMATTER_DESCRIPTION = 200;
 
 /**
  * Supported Codex output format versions.
@@ -166,7 +169,7 @@ function agentMcpServerLines(
 ): string[] {
   const isInline = textField(mcpServers) === undefined && !Array.isArray(mcpServers);
   if (isInline && mcpServers !== null && typeof mcpServers === 'object') {
-    const servers = mcpServers as Record<string, unknown>;
+    const servers = plainValue(mcpServers) as Record<string, unknown>;
     return Object.entries(servers)
       .filter(([, config]) => config !== null && typeof config === 'object')
       .flatMap(([name, config]) => mcpServerTableLines(name, config as Record<string, unknown>));
@@ -316,42 +319,27 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     const mode = options?.targetConfig?.agentsFrontmatter;
     if (mode !== 'experimental') return undefined;
 
-    const metaBlock = ast.blocks.find((b) => b.name === 'meta');
-    if (!metaBlock || metaBlock.content.type !== 'ObjectContent') return undefined;
-
-    const props = metaBlock.content.properties;
-    const description = props['description'];
-    const tags = props['tags'];
-
-    const lines: string[] = ['---'];
-
-    if (typeof description === 'string') {
-      // Enforce description length (max 500 chars per AGENTS.md spec)
-      const truncated = description.slice(0, 500);
-      lines.push(`description: "${truncated.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+    const fields: string[] = [];
+    const description = textField(ast.meta?.fields['description']);
+    if (description) {
+      const short = [...description].slice(0, MAX_FRONTMATTER_DESCRIPTION).join('');
+      fields.push(`description: ${this.yamlDoubleQuoted(short)}`);
     }
 
-    if (Array.isArray(tags)) {
-      const uniqueTags = [...new Set(tags.filter((t): t is string => typeof t === 'string'))];
-      if (uniqueTags.length > 0) {
-        // Normalize tags to lowercase kebab-case
-        const normalized = uniqueTags.map((t) =>
-          t
-            .toLowerCase()
-            .replace(/\s+/g, '-')
-            .replace(/[^a-z0-9-]/g, '')
-        );
-        const valid = normalized.filter((t) => t.length > 0);
-        if (valid.length > 0) {
-          lines.push(`tags: [${valid.map((t) => `"${t}"`).join(', ')}]`);
-        }
-      }
+    // Lowercase kebab-case, each tag once
+    const written = ast.meta?.fields['tags'];
+    const tags = (Array.isArray(written) ? nameList(written) : []).map((tag) =>
+      tag
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^a-z0-9-]/g, '')
+    );
+    const unique = [...new Set(tags)].filter((tag) => tag.length > 0);
+    if (unique.length > 0) {
+      fields.push(`tags: [${unique.map((tag) => JSON.stringify(tag)).join(', ')}]`);
     }
 
-    lines.push('---');
-    lines.push('');
-
-    return lines.join('\n');
+    return fields.length > 0 ? ['---', ...fields, '---', ''].join('\n') : undefined;
   }
 
   /**

@@ -37,11 +37,14 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   resolveAgentTargetPath,
   listContentAtPath,
+  listContentOverList,
   authoredFields,
   mergeMixedIntoSkillValue,
   keepsText,
+  keepStringAtPath,
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
@@ -60,31 +63,8 @@ const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 // ── AST-node type guards ─────────────────────────────────────────────
 
-function isArrayContent(v: unknown): v is ArrayContent {
-  return isNodeOfType(v, 'ArrayContent');
-}
-
 function isObjectContent(v: unknown): v is ObjectContent {
   return isNodeOfType(v, 'ObjectContent');
-}
-
-/**
- * Resolve the `sealed` property value into a set of enforceable property names.
- * Only replace-strategy property names are enforceable; others are silently ignored.
- */
-function resolveSealedKeys(val: unknown): Set<string> {
-  if (val === true) {
-    return new Set(SKILL_REPLACE_PROPERTIES);
-  }
-  let names: string[];
-  if (Array.isArray(val)) {
-    names = val.filter((el): el is string => typeof el === 'string');
-  } else if (isArrayContent(val)) {
-    names = val.elements.filter((el): el is string => typeof el === 'string');
-  } else {
-    return new Set();
-  }
-  return new Set(names.filter((n) => SKILL_REPLACE_PROPERTIES.has(n)));
 }
 
 /**
@@ -218,7 +198,7 @@ function assertSkillPathCanExtend(content: BlockContent, path: string[], ext: Ex
   }
 
   const properties = isObjectContent(skill) ? skill.properties : skill;
-  if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
+  if (sealedProperties(properties['sealed']).has(propertyName)) {
     throw new ResolveError(
       `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
       ext.loc
@@ -284,18 +264,18 @@ function mergeExtensionAtPath(
         ext.content.loc,
         path.length === 2 && SKILL_APPEND_PROPERTIES.has(property)
       )
-    : undefined;
+    : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
   const newContent =
     skillContext && path.length === 1 ? withoutResolverKeys(ext.content) : ext.content;
   // A list for a property of a skill has the rules of the property
-  const isSkillList = list !== undefined && path.length === 2;
+  const isSkillList = skillContext && list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
     ? { type: 'ObjectContent', properties: { [path[1]!]: list.elements }, loc: list.loc }
     : (list ?? newContent);
   if (property) warnAboutLostExamplesAtPath(block.content, path, list ?? ext.content, logger);
 
   // Deep path merge - navigate into ObjectContent or MixedContent
-  const merged = mergeAtPath(
+  const written = mergeAtPath(
     block.content,
     isSkillList ? path.slice(0, 1) : path,
     extContent,
@@ -303,6 +283,7 @@ function mergeExtensionAtPath(
     skillContext,
     logger
   );
+  const merged = keepStringAtPath(block.name, path, block.content, written);
   const content =
     property && !isSkillList
       ? traceSkillProperty(block.content, merged, path[0]!, property, ext)
@@ -573,7 +554,7 @@ function buildPathValue(path: string[], extContent: BlockContent): Value {
 function extractValue(content: BlockContent): Value {
   switch (content.type) {
     case 'TextContent':
-      return content.value;
+      return deepClone(content) as unknown as Value;
     case 'ObjectContent':
       return deepClone(plainFields(content));
     case 'ArrayContent':
@@ -819,7 +800,7 @@ function mergeSkillValue(
 ): Value {
   const base = propertyBag(existing);
   const trace: LayerTraceEntry[] = [];
-  const sealedKeys = resolveSealedKeys(base['sealed']);
+  const sealedKeys = sealedProperties(base['sealed']);
   const source = ext.loc.file;
 
   for (const [key, extVal] of Object.entries(ext.properties)) {
@@ -828,7 +809,8 @@ function mergeSkillValue(
     // Block overrides of sealed replace-strategy properties
     if (sealedKeys.has(key)) {
       throw new ResolveError(
-        `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+        `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+        ext.loc
       );
     }
     const baseVal = base[key];
