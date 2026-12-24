@@ -17,6 +17,7 @@ describe('cli module wiring', () => {
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'prs-flags-home-'));
     vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
     // The update check ends after the test, when the real home folder is back
     vi.stubEnv('PROMPTSCRIPT_NO_UPDATE_CHECK', '1');
   });
