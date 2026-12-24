@@ -181,17 +181,7 @@ export class FileLoader {
    * @returns Absolute filesystem path
    */
   resolveRef(ref: PathReference, fromFile: string): string {
-    if (ref.isRelative) {
-      const dir = dirname(fromFile);
-      // Use the raw path which preserves .. and . components
-      const rawPath =
-        ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
-      const resolved = resolve(dir, rawPath);
-
-      this.assertImportBound(resolved, fromFile, ref.raw);
-
-      return resolved;
-    }
+    if (ref.isRelative) return this.resolveRelative(ref, fromFile);
 
     // Registry alias path: @alias/subpath[@version]
     // Only intercept when a registries config is provided and the alias is known
@@ -230,6 +220,16 @@ export class FileLoader {
     }
 
     return this.assertRegistryBound(this.toAbsolutePath(ref.raw), fromFile, ref.raw);
+  }
+
+  /** The path of a relative reference, inside the bound of the file which holds it. */
+  private resolveRelative(ref: PathReference, fromFile: string): string {
+    // Use the raw path which preserves .. and . components
+    const rawPath =
+      ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
+    const resolved = resolve(dirname(fromFile), rawPath);
+    this.assertImportBound(resolved, fromFile, ref.raw);
+    return resolved;
   }
 
   /** A file of the registry must not import a file from outside its bound. */
