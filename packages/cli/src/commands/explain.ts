@@ -14,6 +14,7 @@ import type { ExplainOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 
 interface ExplainMatch {
   readonly entry: ProvenanceEntry;
@@ -290,6 +291,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     projectRoot: resolve(options.cwd ?? process.cwd()),
     absolutePaths: options.absolutePaths === true,
   };
+  const collected = collectResolverWarnings();
 
   try {
     const projectRoot = outputOptions.projectRoot;
@@ -309,6 +311,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
       localPath: resolve(projectRoot, '.promptscript'),
       projectRoot,
       registries: config.registries,
+      logger: collected.logger,
     });
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
 
@@ -369,6 +372,11 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
       )}`
     );
     process.exitCode = 1;
+  } finally {
+    printResolverWarnings(
+      collected.list().map((warning) => sanitizeText(warning, outputOptions)),
+      { stderr: true }
+    );
   }
 }
 

@@ -20,6 +20,7 @@ import {
   type ValidateReportV1,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
+import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
 import { Resolver } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
@@ -117,6 +118,7 @@ function outputTextResult(
   result: ValidationResult,
   failed: boolean,
   strict: boolean,
+  resolverWarnings: readonly string[],
   spinner: ReturnType<typeof createSpinner>
 ): void {
   if (failed) {
@@ -129,9 +131,11 @@ function outputTextResult(
 
   printValidationErrors(result.errors);
   printValidationWarnings(result.warnings, strict);
+  printResolverWarnings(resolverWarnings);
 
   // Summary
-  if (result.errors.length === 0 && result.warnings.length === 0) {
+  const issues = result.errors.length + result.warnings.length + resolverWarnings.length;
+  if (issues === 0) {
     ConsoleOutput.success('No issues found');
   }
 }
@@ -142,7 +146,8 @@ function outputTextResult(
 function createValidateReport(
   success: boolean,
   errors: ValidateReportV1['errors'],
-  warnings: ValidateReportV1['warnings'] = []
+  warnings: ValidateReportV1['warnings'] = [],
+  resolverWarnings: readonly string[] = []
 ): ValidateReportV1 {
   return {
     $schema: 'https://getpromptscript.dev/schema/validate-report/v1.json',
@@ -150,6 +155,7 @@ function createValidateReport(
     success,
     errors,
     warnings,
+    ...(resolverWarnings.length > 0 ? { resolverWarnings: [...resolverWarnings] } : {}),
     summary: { errorCount: errors.length, warningCount: warnings.length },
   };
 }
@@ -170,7 +176,11 @@ function toLocation(location?: ValidateLocationV1): ValidateLocationV1 | undefin
 /**
  * Convert compile result to the validate report.
  */
-function toJsonOutput(result: ValidationResult, success: boolean): ValidateReportV1 {
+function toJsonOutput(
+  result: ValidationResult,
+  success: boolean,
+  resolverWarnings: readonly string[]
+): ValidateReportV1 {
   return createValidateReport(
     success,
     result.errors.map((e) => ({
@@ -184,7 +194,8 @@ function toJsonOutput(result: ValidationResult, success: boolean): ValidateRepor
       message: w.message,
       suggestion: w.suggestion,
       location: toLocation(w.location),
-    }))
+    })),
+    resolverWarnings
   );
 }
 
@@ -356,6 +367,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
   const spinner = isJsonFormat
     ? createSpinner('').stop()
     : createSpinner('Loading configuration...').start();
+  const collected = collectResolverWarnings();
 
   try {
     const config = await loadEffectiveConfig();
@@ -379,6 +391,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
             : undefined,
         lockfile,
         registries: config.registries,
+        skillTargets: config.skillTargets,
       },
       validator: {
         ...buildValidatorConfig(config),
@@ -388,6 +401,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
       models: config.models,
       ignoreHashes: options.ignoreHashes,
       formatters: [], // No formatters needed for validation only
+      logger: collected.logger,
     });
 
     const entryPaths =
@@ -417,9 +431,9 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     const failed = hasErrors || treatWarningsAsErrors;
 
     if (isJsonFormat) {
-      outputJsonResult(toJsonOutput(result, !failed));
+      outputJsonResult(toJsonOutput(result, !failed, collected.list()));
     } else {
-      outputTextResult(result, failed, options.strict === true, spinner);
+      outputTextResult(result, failed, options.strict === true, collected.list(), spinner);
     }
 
     if (failed) {
@@ -429,6 +443,7 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
     handleValidationError(
       error instanceof Error ? error : new Error(String(error)),
       isJsonFormat,
+      collected.list(),
       spinner
     );
   }
@@ -445,6 +460,7 @@ function causeCodeOf(error: PSError): string | undefined {
 function handleValidationError(
   error: Error,
   isJsonFormat: boolean,
+  resolverWarnings: readonly string[],
   spinner: ReturnType<typeof createSpinner>
 ): void {
   if (isJsonFormat) {
@@ -458,10 +474,11 @@ function handleValidationError(
             location: toLocation(error.location),
           }
         : { message: error.message };
-    outputJsonResult(createValidateReport(false, [entry]));
+    outputJsonResult(createValidateReport(false, [entry], [], resolverWarnings));
   } else {
     spinner.fail('Error');
     ConsoleOutput.error(error.message);
+    printResolverWarnings(resolverWarnings);
   }
   process.exitCode = 1;
 }
@@ -490,12 +507,15 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   const registryPath = config
     ? (await resolveRegistryPath(config, { vendorDir, lockfile })).path
     : resolve('./registry');
+  const collected = collectResolverWarnings();
   const resolver = new Resolver({
+    logger: collected.logger,
     registryPath,
     localPath: resolve('./.promptscript'),
     vendorDir,
     lockfile,
     registries: config?.registries,
+    skillTargets: config?.skillTargets,
     cache: false,
   });
 
@@ -561,4 +581,5 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   } else {
     console.log(`\n${fixedCount} file(s) fixed.`);
   }
+  printResolverWarnings(collected.list());
 }
