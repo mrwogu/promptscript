@@ -63,6 +63,14 @@ describe('merging new text into a text value', () => {
     expect(merge({ value: block })).toEqual({ ...text, value: block });
   });
 
+  it('still refuses a value that is not text after a text block', () => {
+    const outer = { ...text, value: { type: 'TextContent', value: 'new', loc: at(5) } };
+
+    expect(() =>
+      deepMerge({ a: outer }, { a: { value: null } as never }, { childLoc: at(9) })
+    ).toThrow('The value of a text can only be replaced with text');
+  });
+
   it('ignores a written type', () => {
     expect(merge({ type: 'other' })).toEqual(text);
   });
