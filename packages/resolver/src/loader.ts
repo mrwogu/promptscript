@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
+import { resolve, dirname, basename, isAbsolute } from 'node:path';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
@@ -251,7 +251,7 @@ export class FileLoader {
       if (!staysInside(registry, path)) {
         throw new Error(`Path traversal outside the registry is not allowed: ${raw}`);
       }
-    } else if (!isInside(this.projectRoot, path)) {
+    } else if (!isWithin(this.projectRoot, path)) {
       throw new Error(`Path traversal outside project root is not allowed: ${raw}`);
     }
   }
@@ -287,20 +287,14 @@ export class FileLoader {
   }
 }
 
-/** Whether the path is the folder or below it. Works with both path separators. */
-function isInside(folder: string, path: string): boolean {
-  const rel = relative(folder, path);
-  return !rel.startsWith('..') && !isAbsolute(rel);
-}
-
 /**
  * Whether the import of `path` reads from the folder only, also through symlinks.
  * The import is the file, or a folder of the same name without `.prs`.
  */
 function staysInside(folder: string, path: string): boolean {
-  if (!isInside(folder, path)) return false;
+  if (!isWithin(folder, path)) return false;
   const found = [path, path.replace(/\.prs$/, '')].find((candidate) => existsSync(candidate));
-  return found === undefined || isInside(realpathSync(folder), realpathSync(found));
+  return found === undefined || isWithin(realpathSync(folder), realpathSync(found));
 }
 
 /** Remove a trailing `@version` from an import path. */
