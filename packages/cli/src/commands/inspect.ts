@@ -94,7 +94,8 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
     const baseSource =
       typeof skill['__baseSource'] === 'string'
         ? skill['__baseSource']
-        : (skillsBlock.loc?.file ?? '<unknown>');
+        : // A skill which is a text has only its position
+          ((isTextContent(skillValue) ? skillValue.loc : skillsBlock.loc)?.file ?? '<unknown>');
 
     if (isJson) {
       outputJson(skillName, skill, trace, sealed, composedFrom, baseSource);
