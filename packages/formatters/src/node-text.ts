@@ -61,7 +61,7 @@ export function nodeContent(value: Value): Value | undefined {
   return { text: first!, ...rest };
 }
 
-const OPENS_WITH_FENCE = /^(?:`{3,}|~{3,})[^\n]*\n/;
+const OPENS_WITH_FENCE = /^(?:```|~~~)[^\n]*\n/;
 const FENCE_RUN = /^(?:`{3,}|~{3,})$/;
 
 /** Whether the last line of a text, below another one, is only a fence. */
