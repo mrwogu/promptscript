@@ -166,6 +166,40 @@ describe('block override', () => {
     });
   });
 
+  it('keeps the place of each dash entry which replaces a list', () => {
+    const at = (line: number): typeof LOC => ({ ...LOC, line });
+    const body = createBlockBody(
+      ['b', 'c'].map((text, index) => ({
+        type: 'ListEntry',
+        value: createValueNode(text, at(index + 5)),
+        loc: at(index + 5),
+      })),
+      at(4)
+    );
+
+    const result = applyOverride(program([block('standards', { list: ['a'] })]), {
+      type: 'OverrideBlock',
+      targetPath: 'standards.list',
+      replacement: { type: 'BlockReplacement', body, loc: at(4) },
+      loc: at(4),
+    });
+
+    expect(result.blocks[0]?.content).toMatchObject({ properties: { list: ['b', 'c'] } });
+    expect(result.blocks[0]?.canonicalBody?.entries).toMatchObject([
+      {
+        name: 'list',
+        value: {
+          type: 'ArrayValueNode',
+          loc: at(4),
+          elements: [
+            { value: { value: 'b', loc: at(5) }, loc: at(5) },
+            { value: { value: 'c', loc: at(6) }, loc: at(6) },
+          ],
+        },
+      },
+    ]);
+  });
+
   it('converts standalone block bodies for nested replacements', () => {
     const nested = (
       entries: Parameters<typeof createBlockBody>[0],

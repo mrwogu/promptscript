@@ -20,6 +20,7 @@ import {
   createBlockBody,
   createValueNode,
   isMixedContentNode,
+  listContentOverList,
   reconcileBlockBody,
   valueNodeToValue,
 } from './canonical-ast.js';
@@ -338,6 +339,23 @@ function createValueNodeFromBlockReplacement(replacement: BlockReplacement): Val
   return fallback;
 }
 
+/** Dash entries which replace a nested list are the new list, as if written in brackets. */
+function listReplacementOverList(
+  base: BlockContent,
+  path: readonly string[],
+  replacement: OverrideReplacement
+): OverrideReplacement {
+  if (path.length === 0 || replacement.type === 'ValueReplacement') return replacement;
+
+  const { body, loc } = replacement;
+  if (!listContentOverList(body, base, path, loc)) return replacement;
+
+  const elements = body.entries
+    .filter((entry) => entry.type === 'ListEntry')
+    .map((entry) => ({ type: 'ArrayElementNode' as const, value: entry.value, loc: entry.loc }));
+  return { type: 'ValueReplacement', value: { type: 'ArrayValueNode', elements, loc }, loc };
+}
+
 function missingPathError(
   targetPath: string,
   segment: string,
@@ -608,13 +626,14 @@ export function applyOverride(
     );
   }
 
+  const replacement = listReplacementOverList(target.content, path, override.replacement);
   const content =
     path.length === 0
-      ? replacementToBlockContent(override.replacement, override.loc, override.targetPath)
+      ? replacementToBlockContent(replacement, override.loc, override.targetPath)
       : replaceNestedContent(
           target.content,
           path,
-          replacementToValue(override.replacement, override.loc, override.targetPath),
+          replacementToValue(replacement, override.loc, override.targetPath),
           override.targetPath,
           override.loc
         );
@@ -623,8 +642,8 @@ export function applyOverride(
     content,
     canonicalBody:
       path.length === 0
-        ? valueReplacementToBlockBody(override.replacement, content)
-        : replaceCanonicalBodyAtPath(target, content, path, override.replacement),
+        ? valueReplacementToBlockBody(replacement, content)
+        : replaceCanonicalBodyAtPath(target, content, path, replacement),
   };
 
   return {

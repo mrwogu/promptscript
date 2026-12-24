@@ -2778,8 +2778,11 @@ then adds to that replacement. A root override replaces the complete block body:
 
 Root replacements accept regular text, object, array, or mixed block bodies.
 Nested replacements also accept standalone object, string, number, boolean, and
-`null` values. The complete target path must already exist when the operation
-runs. Missing targets and traversal through scalar values are errors.
+`null` values. Over a list, a body with nothing but dash entries is the new list:
+`@override standards.testing { - "Use Vitest" }` writes `["Use Vitest"]`. Over any other
+value, such entries are an object with the field `items`. The complete target path must
+already exist when the operation runs. Missing targets and traversal through scalar values
+are errors.
 
 Operations use declaration order in syntax `1.5.0`. This includes `@inherit`,
 top-level `@use`, local blocks, `@extend`, and `@override`. An `@override` used

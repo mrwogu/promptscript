@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -38,6 +38,56 @@ afterEach(async () => {
 });
 
 describe('explicit override resolution', () => {
+  it.each([
+    ['a list', 'list', ['z', 'w']],
+    ['a list called `items`', 'n.items', ['z', 'w']],
+    ['an object', 'n', { items: ['z', 'w'] }],
+    ['a text', 'text', { items: ['z', 'w'] }],
+  ])('replaces %s with dash entries', async (_name, path, expected) => {
+    const directory = await createProject(`
+      @meta { id: "dash" syntax: "1.5.0" }
+      @standards { list: ["a"] n: { items: ["a"] } text: "a" }
+      @override standards.${path} {
+        - "z"
+        - "w"
+      }
+    `);
+    const resolver = new Resolver({ registryPath: directory, localPath: directory, cache: false });
+
+    const result = await resolver.resolve(join(directory, 'project.prs'));
+
+    expect(result.errors).toEqual([]);
+    const [name, field] = path.split('.') as [string, string | undefined];
+    const value = properties(result.ast!.blocks, 'standards')[name];
+    const written = field ? (value as Record<string, Value>)[field] : value;
+    expect(written).toEqual(expected);
+  });
+
+  it('replaces a list of a skill with dash entries, and keeps a sealed one', async () => {
+    const directory = await createProject(`
+      @meta { id: "dash-skill" syntax: "1.5.0" }
+      @skills {
+        open: { description: "Open" content: "Open." allowedTools: ["Bash"] }
+        shut: { description: "Shut" content: "Shut." allowedTools: ["Bash"] sealed: ["allowedTools"] }
+      }
+      @override skills.open.allowedTools { - "Read" }
+    `);
+    const resolver = new Resolver({ registryPath: directory, localPath: directory, cache: false });
+    const entry = join(directory, 'project.prs');
+
+    const result = await resolver.resolve(entry);
+
+    expect(result.errors).toEqual([]);
+    expect(properties(result.ast!.blocks, 'skills')['open']).toMatchObject({
+      allowedTools: ['Read'],
+    });
+
+    const source = await readFile(entry, 'utf8');
+    await writeFile(entry, `${source}\n@override skills.shut.allowedTools { - "Read" }\n`);
+    const sealed = await resolver.resolve(entry);
+    expect(sealed.errors[0]?.message).toContain("Cannot override sealed property 'allowedTools'");
+  });
+
   it('replaces nested values and lets later extensions merge the replacement', async () => {
     const directory = await createProject(`
       @meta { id: "ordered" syntax: "1.5.0" }
