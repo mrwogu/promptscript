@@ -789,7 +789,7 @@ describe('skillsAddCommand', () => {
     'https://j.doe:12/s3cret/@gitlab:8443/a/b/c',
     'https://j.doe:12/s3cret/@gitlab/a/b/c',
     'https://j.doe:12/s3cret@github.com',
-    'j.doe/s3cret/@gitlab.com/a/b/c',
+    'j.doe/s3cret/@gitlab.com/a/../c',
   ])('keeps the user part and the query of %s out of the messages', async (source) => {
     await skillsAddCommand(source, {});
 
@@ -807,7 +807,7 @@ describe('skillsAddCommand', () => {
     'github.com/a/b/../c@1.2.0',
     'github.com/a/b/../@scope/c',
     'github.com/a/b/../@scope@1.2.0',
-    'github.com/a/@scope/x',
+    'github.com/a/@scope',
     '@scope/x',
   ])('shows the refused source %s as it is', async (source) => {
     await skillsAddCommand(source, {});
