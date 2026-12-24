@@ -450,7 +450,8 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented: the indentation that all lines share is removed. A line that is deeper keeps the rest, also the first one, so four
+Multiline strings are automatically dedented: the indentation that all lines share is removed. A tab
+goes to the next tab stop of four. A line that is deeper keeps the rest, also the first one, so four
 more spaces make an indented code block, and a nested list keeps its levels. Text that starts on the
 line of the opening `"""` is not measured: the common indentation of the lines below it is removed.
 Nested lists and code get flat this way, for example `"""- parent` with its children below. Start them

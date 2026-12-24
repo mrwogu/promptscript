@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TextContent } from '@promptscript/core';
+import { TEXT_PARTS, type TextContent } from '@promptscript/core';
 import { parse, parseCanonical } from '../parse.js';
 import { printProgram } from '../printer.js';
 
@@ -33,8 +33,22 @@ describe('indent of a text block', () => {
     ['a nested first item', '\n      - a\n    - b\n  ', '  - a\n- b'],
     ['tabs', '\n\t\t\tlet c;\n\n\t\tText.\n\t', '\tlet c;\n\nText.'],
     ['a tab after common spaces', '\n    \tlet c;\n\n    Text.\n  ', '\tlet c;\n\nText.'],
+    ['a tab above spaces', '\n\t\tFirst\n Second\n', '       First\nSecond'],
+    ['spaces above a tab', '\n        First\n\tSecond\n', '    First\nSecond'],
+    ['text below an item', '\n  - a\n\n\tb\n', '- a\n\n  b'],
+    [
+      'a fence behind a marker',
+      '\n\t   *\t```make\n\t\t\tk0\n\t\t\t```\n',
+      '*    ```make\n     k0\n     ```',
+    ],
+    [
+      'a recipe in a list',
+      '\n  - a\n\n\t```make\n\tall:\n\t\tgo\n\t```\n',
+      '- a\n\n  ```make\n  all:\n  \tgo\n  ```',
+    ],
+    ['text behind the quotes', 'a\n  - b\n\n\tc\n', 'a\n- b\n\n  c'],
     ['a prompt variable', '\n        {{code}}\n\n    Text.\n  ', '    {{code}}\n\nText.'],
-  ])('keeps the extra indent of the first line for %s', (_name, body, expected) => {
+  ])('keeps the columns behind the common indent for %s', (_name, body, expected) => {
     expect(valueOf(body)).toBe(expected);
   });
 
@@ -47,8 +61,6 @@ describe('indent of a text block', () => {
       'First\n  second\nthird',
     ],
     ['the text is on the line of the quotes', '    First    ', 'First'],
-    ['a tab stands above spaces', '\n\t\tFirst\n Second\n', 'First\nSecond'],
-    ['spaces stand above a tab', '\n        First\n\tSecond\n', 'First\nSecond'],
     ['a byte order mark comes first', '\n    \uFEFF# Title\n\n    Text.\n  ', '# Title\n\nText.'],
     ['a no-break space comes first', '\n    \u00A0Title\n\n    Text.\n  ', 'Title\n\nText.'],
     ['the block is empty', '', ''],
@@ -94,6 +106,7 @@ describe('indent of a text block', () => {
     ['\n    \tlet c;\n\n    Text.\n  ', 8, 5],
     ['\n    let c;\nText.\n', 8, 1],
     ['    Text.', 7, 10],
+    ['\n    - a\n      - b\n  c\n', 8, 3],
   ])('locates the first character of the value of %j', (body, line, column) => {
     const source = block(body);
     const { value, loc } = textOf(source);
@@ -105,7 +118,27 @@ describe('indent of a text block', () => {
   });
 
   it.each([
+    ['tabs above spaces', '\n\t\tFirst line\n Second\n', 3],
+    ['spaces before a tab', '\n  \t- First line\n  Second\n', 6],
+    ['a tab behind the marker', '\n\t   *\tFirst line\n\t\tSecond\n', 7],
+    ['CRLF endings', '\r\n\t- First line\r\n  Second\r\n', 4],
+  ])('keeps the way back to the source for %s', (_name, body, column) => {
+    const { value, loc } = textOf(block(body));
+    const from = loc[TEXT_PARTS]?.[0]?.from;
+    const index = value.indexOf('First');
+
+    // White space which was replaced by another number of characters
+    const moved = from!.edits
+      .filter((edit) => edit.at < index)
+      .reduce((sum, edit) => sum + edit.sourceLength - edit.length, index);
+
+    expect(from!.part.text.slice(moved)).toMatch(/^First line/);
+    expect([loc.line, loc.column + moved]).toEqual([8, column]);
+  });
+
+  it.each([
     '\n        let c;\n\n    Text.\n  ',
+    '\n  \t- a\n\n\t  b\n  c\n',
     '\n      - a\n    - b\n  ',
     '\n    let c;\nText.\n',
   ])('prints the same value and stays stable for %j', (body) => {

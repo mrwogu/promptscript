@@ -43,6 +43,8 @@ describe('text rule locations through the parser and resolver', () => {
         4,
         7,
       ],
+      ['behind a tab above spaces', ['  """', `\t\t- ${PHRASE}`, '  End', '  """'], 4, 5],
+      ['below a tab above spaces', ['  """', '\t\t- First', PHRASE, '  """'], 5, 1],
       ['on the third line', ['  """', 'First', 'Second', PHRASE, '  """'], 6, 1],
       ['after a promoted heading', ['  """', '## Title', '', PHRASE, '  """'], 6, 1],
     ])('should point at a hit %s', async (_name, block, line, column) => {

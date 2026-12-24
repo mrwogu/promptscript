@@ -90,3 +90,54 @@ describe('code on the first line of a text block', () => {
     }
   );
 });
+
+/** The messages of a bundle, or the output as written. */
+function textIn(output: string, target: string): string {
+  if (target !== 'bundle') return output;
+  const files = output.split(/\n(?=\{)/).map((file) => JSON.parse(file) as unknown);
+  const isPrompt = (file: unknown): file is { messages: { content: string }[] } =>
+    typeof file === 'object' && file !== null && 'messages' in file;
+  return files
+    .filter(isPrompt)
+    .flatMap(({ messages }) => messages.map((m) => m.content))
+    .join('\n');
+}
+
+describe('the indentation of a list in a text block', () => {
+  const targets = ['claude', 'github', 'cursor', 'factory', 'antigravity', 'prompt-text', 'bundle'];
+  // A target can move a list as a whole, so its levels count from the first item
+  const lists: [string, string[], RegExp][] = [
+    [
+      'a first item deeper than the last line',
+      ['    - Build', '      - Test', '    - Ship', '  End.'],
+      /^( *)- Build\n\1 {2}- Test\n\1- Ship\n+End\.$/m,
+    ],
+    [
+      'a first item with a fence',
+      ['    - ```make', '      all:', '      ```', '    - Ship', '  End.'],
+      /^( *)- ```make\n\1 {2}all:\n\1 {2}```\n\1- Ship\n+End\.$/m,
+    ],
+    ['a tab below spaces', ['  - Build', '', '\tText.'], /^- Build\n\n {2}Text\.$/m],
+    [
+      'a recipe below spaces',
+      ['  - Build', '', '\t```make', '\tall:', '\t\tgo', '\t```'],
+      /^- Build\n\n {2}```make\n {2}all:\n {2}\tgo\n {2}```$/m,
+    ],
+  ];
+
+  it.each(targets.flatMap((target) => lists.map((list) => [target, ...list] as const)))(
+    'should be kept in %s for %s',
+    async (target, _name, lines, expected) => {
+      const source = [
+        '@meta { id: "indent" syntax: "1.6.0" }',
+        '@identity { """You are a developer.""" }',
+        `@context {\n"""\n${lines.join('\n')}\n"""\n}`,
+        '@prompts { r: { description: "R" compose: [context] user: "Hi" } }',
+      ].join('\n');
+
+      const output = await compile({ 'project.prs': source }, target);
+
+      expect(textIn(output, target)).toMatch(expected);
+    }
+  );
+});

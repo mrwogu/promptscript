@@ -1,5 +1,6 @@
 import {
   COMPOSABLE_BLOCKS,
+  dedentLines,
   trimText,
   type Block,
   type BlockContent,
@@ -74,17 +75,7 @@ export function singleLine(text: string): string {
 
 /** Remove the common indentation of all lines, so the indentation below the first line is kept. */
 function dedent(text: string): string {
-  const lines = text.split('\n');
-  const indents = lines
-    .filter((line) => line.trim().length > 0)
-    .map((line) => line.length - line.trimStart().length);
-  // Infinity when every line is blank
-  const margin = Math.min(...indents);
-  if (margin === 0 || margin === Infinity) return trimText(text);
-  return lines
-    .map((line) => line.slice(margin))
-    .join('\n')
-    .trim();
+  return trimText(dedentLines(text.split('\n')).join('\n'));
 }
 
 function isInternal(name: string): boolean {

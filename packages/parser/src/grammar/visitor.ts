@@ -40,6 +40,7 @@ import {
   createCanonicalProgram,
   createValueNode,
   reshapedLocation,
+  TEXT_PARTS,
   findPositionKey,
   isPositionKey,
   interpolateEnvVars,
@@ -1341,16 +1342,19 @@ class PromptScriptVisitor extends BaseVisitor {
     const quotes = longFenceLength(token.image) ?? 3;
     const body = token.image.slice(quotes, -quotes);
     if (body.trim() === '') return loc;
-    const { offset } = readTextBlockValue(body);
+    const { value, offset, moved } = readTextBlockValue(body);
     const before = token.image.slice(0, quotes + offset);
     const breaks = before.split('\n');
     const last = breaks.at(-1)!;
-    return {
+    const start = {
       ...loc,
       line: loc.line + breaks.length - 1,
       column: breaks.length === 1 ? loc.column + before.length : last.length + 1,
       offset: token.startOffset + before.length,
     };
+    if (!moved) return start;
+    const from = { part: { text: moved.source, loc: start }, edits: moved.edits };
+    return { ...start, [TEXT_PARTS]: [{ text: value, loc: start, from }] };
   }
 
   private parseTextBlock(token: IToken): string {
