@@ -8,7 +8,15 @@ import type {
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
+import {
+  asJoinedPart,
+  deepClone,
+  joinedPartFor,
+  joinedPartIndex,
+  keepsText,
+  mergeNamedFields,
+  uniqueConcat,
+} from './utils/merge.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -35,15 +43,17 @@ function objectFields(value: unknown): Record<string, unknown> | undefined {
  */
 export function plainFields({ listItems, properties }: ObjectContent): Record<string, Value> {
   if (!listItems) return properties;
-  return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
+  const written = [properties['items'] ?? []].flat();
+  const rest = Array.isArray(properties['items']) ? written : written.map(asJoinedPart);
+  return { ...properties, items: [...listItems, ...rest] };
 }
 
 /**
- * Merge the object of an `@extend` into a plain value, its dash entries included. Two `items`
- * maps are merged as always, and the entries go in front of the result.
+ * Merge the object of an `@extend` into a plain value, its dash entries included. An `items`
+ * map or text is merged as without the entries, and they go in front of the result.
  *
  * @param merge - Merges the fields into the target
- * @returns what `merge` returns, or the map with the entries
+ * @returns what `merge` returns, with the entries in `items`
  * @internal Shared by the resolvers.
  */
 export function mergeWithEntries<T extends Value | undefined>(
@@ -52,11 +62,30 @@ export function mergeWithEntries<T extends Value | undefined>(
   merge: (fields: Record<string, Value>) => T
 ): T {
   const items = isRecord(target) ? target['items'] : undefined;
-  if (!ext.listItems || !objectFields(items) || !objectFields(ext.properties['items'])) {
-    return merge(plainFields(ext));
-  }
+  const written = ext.properties['items'];
+  const isBeside = ext.listItems && written !== undefined && !Array.isArray(written);
+  // Over a list the entries are appended, but a joined list takes a map or text into its part
+  const isInPlace = Array.isArray(items) ? joinedPartFor(items, written) >= 0 : items !== undefined;
+  if (!isBeside || !isInPlace) return merge(plainFields(ext));
   const properties = merge(ext.properties) as Record<string, Value>;
-  return plainFields({ ...ext, properties }) as T;
+  const merged = properties['items'];
+  const joined = joinedPartIndex(merged);
+  if (joined < 0) return plainFields({ ...ext, properties }) as T;
+  const list = merged as Value[];
+  const before = list.filter((_, index) => index !== joined);
+  const entries = uniqueConcat(before, ext.listItems!);
+  return { ...properties, items: [...entries, list[joined]!] } as unknown as T;
+}
+
+/**
+ * Merge a map or a text into the part of a joined list.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function mergeIntoJoinedList(list: Value, written: Value, loc: SourceLocation): Value {
+  return mergeNamedFields<Record<string, Value>>({ items: list }, { items: written }, loc)[
+    'items'
+  ]!;
 }
 
 /**
@@ -74,6 +103,9 @@ export function mergeSkillField(
 ): Value | undefined {
   const fields = objectFields(ext) as Record<string, Value> | undefined;
   if (base !== undefined && keepsText(base, ext)) return base;
+  if (joinedPartFor(base, ext) >= 0) {
+    return mergeIntoJoinedList(base!, ext as Value, loc);
+  }
   if (!isRecord(base) || !fields) return undefined;
   if (!isParserNode(base)) return mergeSkillFields(base, fields, loc);
   if (!isNodeOfType(base, 'MixedContent') && !isNodeOfType(base, 'ObjectContent')) {

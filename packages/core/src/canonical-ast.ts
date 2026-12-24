@@ -45,7 +45,7 @@ import type {
 } from './types/index.js';
 import { TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
-import { deepClone } from './utils/index.js';
+import { deepClone, joinedPartIndex } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
 import { selectPresentationEntries } from './presentation.js';
 
@@ -695,7 +695,10 @@ export function mergeValueNodeLocations(
   ) => ValueNode | undefined = alignWithMixedContent
 ): ValueNode {
   const selectedFallback = fallback;
-  const incoming = align(base, written, value);
+  const aligned = align(base, written, value);
+  const isJoinedList = base?.type === 'ArrayValueNode' && joinedPartIndex(value) >= 0;
+  const incoming =
+    isJoinedList && aligned ? joinedListNode(base, aligned, value as Value[], precedence) : aligned;
 
   if (
     base?.type === 'ArrayValueNode' &&
@@ -1412,8 +1415,86 @@ function fieldValue(node: ValueNode | undefined, name: string): ValueNode | unde
 }
 
 /**
- * Two `items` maps next to dash entries give one map at the end of the list. The reconciled
- * base has lost the places in its map, so the map takes them from the base as it was.
+ * The nodes of a joined list after a write: the entries, then what the maps or texts of the
+ * base and of the statement give, each value with its place.
+ */
+function joinedListNode(
+  base: ArrayValueNode,
+  written: ValueNode,
+  value: readonly Value[],
+  precedence: 'base' | 'incoming'
+): ValueNode {
+  const partIndex = joinedPartIndex(value);
+  const merged = value[partIndex]!;
+  const isPart = (element: ArrayElementNode): boolean => canHold(merged, element.value);
+  const basePart = [...base.elements].reverse().find(isPart);
+  if (!basePart) return written;
+  const writtenElements =
+    written.type === 'ArrayValueNode'
+      ? [...written.elements]
+      : [{ type: 'ArrayElementNode' as const, value: written, loc: written.loc }];
+  const index = writtenElements.map(isPart).lastIndexOf(true);
+  const part = index < 0 ? basePart : writtenElements.splice(index, 1)[0]!;
+  const joined =
+    index < 0 ? basePart.value : mergePartNode(basePart.value, part.value, merged, precedence);
+  const kept = base.elements.filter((element) => element !== basePart);
+  // A reconciled base has lost places, so the statement goes first when it wins
+  const sources =
+    precedence === 'incoming' ? [...writtenElements, ...kept] : [...kept, ...writtenElements];
+  const elements = value.map((item, position): ArrayElementNode => {
+    if (position === partIndex) return { ...part, value: joined };
+    const source = sources.find((element) => isSameValue(element.value, item));
+    return (
+      source ?? { type: 'ArrayElementNode', value: createValueNode(item, base.loc), loc: base.loc }
+    );
+  });
+  return { type: 'ArrayValueNode', elements, loc: written.loc };
+}
+
+/**
+ * Whether the node can be a part of the merged one. A list can hold a map and a text, so a
+ * text is a part of a text, and a map is a part of a map which has all its fields.
+ */
+function canHold(merged: Value, node: ValueNode): boolean {
+  if (node.type === 'TextValueNode') {
+    return isTextContent(merged) || isNodeOfType(merged, 'MixedContent');
+  }
+  if (node.type !== 'ObjectValueNode' || isTextContent(merged)) return false;
+  if (isMixedContentNode(node)) return isNodeOfType(merged, 'MixedContent');
+  const fields = isNodeOfType(merged, 'MixedContent') ? merged.properties : (merged as object);
+  return node.fields.every(
+    (field) => Object.hasOwn(fields, field.name) || field.name === 'properties'
+  );
+}
+
+/** The part of a joined list after a write, each value with its place. */
+function mergePartNode(
+  base: ValueNode,
+  written: ValueNode,
+  merged: Value,
+  precedence: 'base' | 'incoming'
+): ValueNode {
+  // A text which gets fields keeps the place of its text, and the fields keep theirs
+  if (base.type === 'TextValueNode' && isNodeOfType(merged, 'MixedContent')) {
+    const text = reconcileValueNode(base, merged.text as unknown as Value);
+    const properties = reconcileValueNode(written, merged.properties);
+    const shell = createValueNode(merged, written.loc) as ObjectValueNode;
+    const withText = replaceFields(shell, 'text', () => text);
+    return replaceFields(withText, 'properties', () => properties);
+  }
+  return mergeValueNodeLocations(base, written, merged, precedence, written);
+}
+
+function isSameValue(node: ValueNode, value: Value): boolean {
+  const text = (item: Value): string =>
+    JSON.stringify(item, (key, field) => (key === 'loc' ? undefined : field));
+  return text(valueNodeToValue(node)) === text(value);
+}
+
+/**
+ * The reconciled base has lost places where the merge changed the shape of `items`, so they
+ * come from the base as it was: a map or a text which the dash entries join, and a joined
+ * list which gets a new map or entry.
  */
 function withBaseMap(
   incoming: ValueNode,
@@ -1423,16 +1504,19 @@ function withBaseMap(
   const map = fieldValue(original, 'items');
   const list = fieldValue(incoming, 'items');
   const merged = isRecord(value) ? value['items'] : undefined;
-  const isJoined =
-    incoming.type === 'ObjectValueNode' &&
-    map?.type === 'ObjectValueNode' &&
-    list?.type === 'ArrayValueNode' &&
-    Array.isArray(merged);
-  if (!isJoined) return incoming;
+  if (incoming.type !== 'ObjectValueNode' || !map || !list || !Array.isArray(merged)) {
+    return incoming;
+  }
+  if (map.type === 'ArrayValueNode') {
+    if (joinedPartIndex(merged) < 0) return incoming;
+    const joined = joinedListNode(map, list, merged, 'incoming');
+    return replaceFields(incoming, 'items', () => joined);
+  }
+  if (list.type !== 'ArrayValueNode') return incoming;
   const last = list.elements.at(-1);
   if (!last) return incoming;
   const lastValue = merged.at(-1) as Value;
-  const joinedMap = mergeValueNodeLocations(map, last.value, lastValue, 'incoming', last.value);
+  const joinedMap = mergePartNode(map, last.value, lastValue, 'incoming');
   const elements = [...list.elements.slice(0, -1), { ...last, value: joinedMap }];
   return replaceFields(incoming, 'items', () => ({ ...list, elements }));
 }

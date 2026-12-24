@@ -11,6 +11,50 @@ import { isSourceLocation, joinedLocation } from './source-location.js';
  */
 const RESERVED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** Marks the map or text of an `items` list which is joined from it and dash entries. */
+const JOINED_PART = Symbol.for('promptscript.joinedItemsPart');
+
+/**
+ * The map or text of a list which is joined from it and dash entries. A list which the
+ * author wrote has none.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function joinedPartIndex(list: unknown): number {
+  if (!Array.isArray(list)) return -1;
+  const isPart = (item: unknown): boolean =>
+    isPlainObject(item) && Object.hasOwn(item, JOINED_PART);
+  // A text can be appended next to the map of the list, and a later map goes into the map
+  const map = list.findIndex((item) => isPart(item) && !isTextContent(item));
+  return map >= 0 ? map : list.findIndex(isPart);
+}
+
+/**
+ * The part of a joined list which this write merges into: a map goes into each part, and a
+ * text only into a text, since over a map it would replace the map.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function joinedPartFor(list: unknown, written: unknown): number {
+  const index = joinedPartIndex(list);
+  if (index < 0 || !isPlainObject(written)) return -1;
+  const part = (list as unknown[])[index];
+  const hasText = isTextContent(part) || isNodeOfType(part, 'MixedContent');
+  return isTextContent(written) && !hasText ? -1 : index;
+}
+
+/**
+ * The value as the part of a joined list which a later write of `items` merges into.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function asJoinedPart<T>(value: T): T {
+  // Not enumerable, so the mark is no part of the value
+  return isPlainObject(value)
+    ? (Object.defineProperty({ ...value }, JOINED_PART, { value: true }) as T)
+    : value;
+}
+
 /** The one key which cannot be a name of the author, see `mergeNamedFields`. */
 const PROTOTYPE_KEY: ReadonlySet<string> = new Set(['__proto__']);
 
@@ -310,6 +354,14 @@ function mergeValue(
     return null;
   }
 
+  // A map or a text written over a joined list goes into its part, as without the entries
+  const joined = joinedPartFor(parentVal, childVal);
+  if (joined >= 0) {
+    return (parentVal as unknown[]).map((item, index) =>
+      index === joined ? asJoinedPart(mergeValue(item, childVal, opts, path)) : item
+    );
+  }
+
   // Arrays
   if (Array.isArray(childVal)) {
     return mergeArrays(Array.isArray(parentVal) ? parentVal : [], childVal, opts.arrayStrategy);
@@ -464,7 +516,12 @@ export function deepClone<T>(value: T): T {
   }
   // Symbol keys hold what outputs must not print, such as the parts of a text.
   for (const key of Object.getOwnPropertySymbols(value)) {
-    Object.assign(result, { [key]: deepClone((value as Record<symbol, unknown>)[key]) });
+    Object.defineProperty(result, key, {
+      value: deepClone((value as Record<symbol, unknown>)[key]),
+      enumerable: Object.getOwnPropertyDescriptor(value, key)!.enumerable,
+      writable: true,
+      configurable: true,
+    });
   }
   return result as T;
 }
