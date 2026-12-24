@@ -125,6 +125,17 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Adds the entries an `@extend` needs, see {@link declareExtendedSkills}. */
+type DeclareSkills = (blocks: Block[], extension: ExtendBlock) => Block[];
+
+interface NativeDiscovery {
+  /** Set for an `@inherit` target which reads the sources of its own project */
+  inheritedLocalPath: string | undefined;
+  localDiscoveryPath: string;
+  discoveryOptions: NativeSkillOptions;
+  skillDiscoveryOptions: NativeSkillOptions;
+}
+
 /**
  * Add an empty entry for each skill an `@extend` targets which is only found on disk, so
  * that the extension applies to it as to a declared one.
@@ -701,6 +712,57 @@ export class Resolver {
     }
   }
 
+  /** Where a file reads its native skills, commands and agents from, and how. */
+  private nativeDiscovery(absPath: string, isEntry: boolean, viaInherit: boolean): NativeDiscovery {
+    // Preserve the parent fallback for custom local paths.
+    // An inherited project reads its native skills, commands and agents from
+    // its own .promptscript directory, like it does when it compiles alone.
+    // Only for @inherit: a @use of the same file keeps this project's sources.
+    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
+    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
+    const configuredProjectRoot = inheritedLocalPath
+      ? dirname(inheritedLocalPath)
+      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
+    const projectRoot =
+      configuredProjectRoot ??
+      (basename(this.loader.getLocalPath()) === '.promptscript'
+        ? this.loader.getProjectRoot()
+        : undefined);
+    const discoveryOptions = {
+      ...this.options.skills,
+      ...(projectRoot ? { projectRoot } : {}),
+      logger: this.logger,
+    };
+    const skillDiscoveryOptions =
+      isEntry || inheritedLocalPath
+        ? discoveryOptions
+        : { ...discoveryOptions, discoverUndeclared: false };
+    return { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions };
+  }
+
+  /**
+   * An @extend runs before the discovery of the skills on disk, so this declares the ones
+   * it targets.
+   */
+  private async extendedSkillDeclarer(
+    ast: Program,
+    absPath: string,
+    localPath: string,
+    options: NativeSkillOptions
+  ): Promise<DeclareSkills> {
+    const found = ast.extends.some((extension) => extension.targetPath.includes('skills'))
+      ? await findUndeclaredSkillNames(absPath, localPath, options)
+      : new Set<string>();
+    return (blocks, extension) =>
+      declareExtendedSkills(
+        blocks,
+        effectiveCompositionPath(blocks, extension.targetPath),
+        extension,
+        found,
+        absPath
+      );
+  }
+
   /**
    * Perform the actual resolution.
    */
@@ -730,42 +792,15 @@ export class Resolver {
       };
     }
 
-    // Preserve the parent fallback for custom local paths.
-    // An inherited project reads its native skills, commands and agents from
-    // its own .promptscript directory, like it does when it compiles alone.
-    // Only for @inherit: a @use of the same file keeps this project's sources.
-    const inheritedLocalPath = viaInherit ? this.inheritedLocalPath(absPath) : undefined;
-    const localDiscoveryPath = inheritedLocalPath ?? this.loader.getLocalPath();
-    const configuredProjectRoot = inheritedLocalPath
-      ? dirname(inheritedLocalPath)
-      : (this.options.skills?.projectRoot ?? this.options.projectRoot);
-    const projectRoot =
-      configuredProjectRoot ??
-      (basename(this.loader.getLocalPath()) === '.promptscript'
-        ? this.loader.getProjectRoot()
-        : undefined);
-    const discoveryOptions = {
-      ...this.options.skills,
-      ...(projectRoot ? { projectRoot } : {}),
-      logger: this.logger,
-    };
-    const skillDiscoveryOptions =
-      isEntry || inheritedLocalPath
-        ? discoveryOptions
-        : { ...discoveryOptions, discoverUndeclared: false };
-
-    // An @extend runs before the discovery below, so it declares the skills it targets
-    const found = parseData.ast.extends.some((extension) => extension.targetPath.includes('skills'))
-      ? await findUndeclaredSkillNames(absPath, localDiscoveryPath, skillDiscoveryOptions)
-      : new Set<string>();
-    const declareFound = (blocks: Block[], extension: ExtendBlock): Block[] =>
-      declareExtendedSkills(
-        blocks,
-        effectiveCompositionPath(blocks, extension.targetPath),
-        extension,
-        found,
-        absPath
-      );
+    const discovery = this.nativeDiscovery(absPath, isEntry, viaInherit);
+    const { inheritedLocalPath, localDiscoveryPath, discoveryOptions, skillDiscoveryOptions } =
+      discovery;
+    const declareFound = await this.extendedSkillDeclarer(
+      parseData.ast,
+      absPath,
+      localDiscoveryPath,
+      skillDiscoveryOptions
+    );
 
     let ast = parseData.ast;
     const sequentialOperations = await this.usesSequentialOperationsAfterComposition(
@@ -1041,7 +1076,7 @@ export class Resolver {
     inheritedProvenance: ProvenanceEntry[],
     provenanceEvents: ProvenanceEvent[],
     compositionContext: CompositionResolutionContext | undefined,
-    declareFound: (blocks: Block[], extension: ExtendBlock) => Block[]
+    declareFound: DeclareSkills
   ): Promise<Program> {
     const operations = normalizeProgram(ast).operations;
     const localBlockNames = new Set<string>();

@@ -2639,20 +2639,18 @@ export async function findUndeclaredSkillNames(
   localPath: string,
   options: NativeSkillOptions
 ): Promise<Set<string>> {
-  const names = new Set<string>();
-  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return names;
+  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return new Set();
 
   const universal = options.universalDir
     ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
     : null;
   const directories = [resolve(localPath, 'skills'), ...(universal ? [universal] : [])];
+  const names: string[] = [];
   for (const directory of directories) {
     const found = await discoverSkillDirs(directory, options.isGeneratedCopy);
-    for (const name of found.keys()) {
-      if (isSafeSkillName(name)) names.add(name);
-    }
+    names.push(...found.keys());
   }
-  return names;
+  return new Set(names);
 }
 
 /**

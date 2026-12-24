@@ -31,6 +31,7 @@ import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
 import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
+import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 
 const PS_CODE = /^PS\d{3,4}$/;
 
@@ -494,14 +495,24 @@ function outputJsonResult(result: ValidateReportV1): void {
   console.log(JSON.stringify(result, null, 2));
 }
 
+/** The files `prs validate` and the builds of the project start from, as absolute paths. */
+function entryFiles(config: PromptScriptConfig | undefined): Set<string> {
+  const entries = config ? getEffectiveEntryPaths(config) : [];
+  entries.push(config?.input?.entry ?? './.promptscript/project.prs');
+  return new Set(entries.map((entry) => resolve(entry)));
+}
+
 /**
- * The resolvers to try on each file of `--fix`, in order. Only the entry file reads the
- * universal directory. When that fails, the entry is resolved without it.
+ * The resolvers to try on each file of `--fix`, in order. Only entry files read the
+ * universal directory. When that fails, an entry is resolved without it.
  */
-function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver[] {
+function fileResolvers(
+  options: ResolverOptions,
+  entries: ReadonlySet<string>
+): (path: string) => Resolver[] {
   const entryResolver = new Resolver(options);
   const fileResolver = new Resolver({ ...options, skills: undefined });
-  return (path) => (path === entry ? [entryResolver, fileResolver] : [fileResolver]);
+  return (path) => (entries.has(path) ? [entryResolver, fileResolver] : [fileResolver]);
 }
 
 /** The resolved program of a file, or the parsed one when no resolver gives one. */
@@ -519,7 +530,7 @@ async function resolveForFix(
       ast = resolved.ast ?? ast;
     } catch (error) {
       // Preserve direct fixes when unrelated imports cannot be resolved.
-      failure ??= error instanceof Error ? error.message : String(error);
+      failure ??= (error as Error).message;
     }
   }
   // Only the entry has a second resolver, so a program after a failure lacks that directory
@@ -560,10 +571,9 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     logger: collected.logger,
     cache: false,
   };
-  // The universal directory belongs to the entry file. Added to any other file,
-  // its blocks would raise the version that file needs.
-  const entry = resolve(config?.input?.entry ?? './.promptscript/project.prs');
-  const resolverFor = fileResolvers(resolverOptions, entry);
+  // The universal directory belongs to the entry files, of the project and of its build
+  // profiles. Added to any other file, its blocks would raise the version that file needs.
+  const resolverFor = fileResolvers(resolverOptions, entryFiles(config));
 
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');

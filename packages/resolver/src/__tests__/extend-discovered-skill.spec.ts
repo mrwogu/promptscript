@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Resolver } from '../resolver.js';
 
 const SKILL = '---\nname: demo\ndescription: From SKILL.md\n---\n\nSkill body\n';
-const OTHER = '@skills { other: { description: "o" content: "c" } }\n';
+const OTHER = '@identity { \"\"\"I\"\"\" }\n@skills { other: { description: "o" content: "c" } }\n';
 const EXTENDS: [string, string][] = [
   ['@extend skills.demo', '@extend skills.demo { description: "Extended" }'],
   ['@extend skills', '@extend skills { demo: { description: "Extended" } }'],
@@ -36,7 +36,7 @@ describe('@extend of a skill which is only found on disk', () => {
     });
     const result = await resolver.resolve(entry);
     expect(result.errors).toEqual([]);
-    const block = result.ast?.blocks.find((candidate) => candidate.name === 'skills');
+    const block = result.ast?.blocks.find((candidate) => candidate.name === 'skills'); // NOSONAR: the projection formatters read
     const skills = (block?.content as ObjectContent | undefined)?.properties ?? {};
     return { result, demo: skills['demo'] as Record<string, Value> | undefined };
   };

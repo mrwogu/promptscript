@@ -141,6 +141,22 @@ describe('skills of the universal directory', () => {
     expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
   });
 
+  it('raise the syntax version of a build entry too with --fix', async () => {
+    await project('builds:\n  prod:\n    entry: .promptscript/prod.prs\n');
+    await add('.agents/agents/helper.md', '---\nname: helper\ndescription: Helps\n---\n\nHelp\n');
+    await add('.promptscript/prod.prs', PROJECT);
+    await add('.promptscript/fragment.prs', PROJECT);
+
+    await validateCommand({ fix: true, files: ['.promptscript/prod.prs'] });
+
+    expect(await readFile('.promptscript/prod.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+
+    await validateCommand({ fix: true });
+
+    expect(await readFile('.promptscript/project.prs', 'utf-8')).toContain('syntax: "1.1.0"');
+    expect(await readFile('.promptscript/fragment.prs', 'utf-8')).toContain('syntax: "1.0.0"');
+  });
+
   it('give content to an @extend of them', async () => {
     await add('.agents/skills/demo/SKILL.md', VALID);
     await add(
