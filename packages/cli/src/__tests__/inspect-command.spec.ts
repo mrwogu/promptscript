@@ -490,6 +490,17 @@ describe('commands/inspect', () => {
     expect(output).toContain('sealed');
   });
 
+  it('should name a sealed property which is written as a text block', async () => {
+    const content = { type: 'TextContent', value: 'content', loc: LOC };
+    mockResolve.mockResolvedValue(makeResolvedAst({ 'code-review': { sealed: [content] } }));
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('code-review', { format: 'json' });
+
+    const [[output]] = vi.mocked(console.log).mock.calls as [[string]];
+    expect(JSON.parse(output)).toMatchObject({ sealed: ['content'] });
+  });
+
   it('should say that every replaced property of a sealed skill is sealed', async () => {
     mockResolve.mockResolvedValue(
       makeResolvedAst({ 'code-review': { description: 'Review', sealed: true } })

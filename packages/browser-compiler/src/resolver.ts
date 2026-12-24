@@ -66,6 +66,7 @@ import {
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   type TemplateContext,
   authoredFields,
   mergeMixedIntoSkillValue,
@@ -306,24 +307,6 @@ const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', '
 
 /** Properties where objects are shallow-merged (extension wins per key). */
 const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
-
-/**
- * Resolve the `sealed` property value into a set of enforceable property names.
- * Only replace-strategy property names are enforceable; others are silently ignored.
- * Mirrors `resolveSealedKeys` in `@promptscript/resolver/extensions`.
- */
-function resolveSealedKeys(val: unknown): Set<string> {
-  if (val === true) {
-    return new Set(SKILL_REPLACE_PROPERTIES);
-  }
-  let names: string[];
-  if (Array.isArray(val)) {
-    names = val.filter((el): el is string => typeof el === 'string');
-  } else {
-    return new Set();
-  }
-  return new Set(names.filter((n) => SKILL_REPLACE_PROPERTIES.has(n)));
-}
 
 /**
  * Type guard for values that should be treated as a skill object. The parser
@@ -1346,7 +1329,7 @@ export class BrowserResolver {
     }
 
     const properties = isNodeOfType(skill, 'ObjectContent') ? skill.properties : skill;
-    if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
+    if (sealedProperties(properties['sealed']).has(propertyName)) {
       throw new ResolveError(
         `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
         ext.loc
@@ -1788,7 +1771,7 @@ export class BrowserResolver {
    */
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
-    const sealedKeys = resolveSealedKeys(base['sealed']);
+    const sealedKeys = sealedProperties(base['sealed']);
     for (const [key, extVal] of Object.entries(ext.properties)) {
       if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties

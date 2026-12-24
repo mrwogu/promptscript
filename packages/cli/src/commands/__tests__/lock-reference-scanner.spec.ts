@@ -9,7 +9,7 @@ import { join } from 'node:path';
 const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
 
 function makeSkillsBlock(
-  skills: Record<string, { references?: string[] }>,
+  skills: Record<string, { references?: Value[] }>,
   sourceFile: string = loc.file
 ): Block {
   const properties: Record<string, Value> = {};
@@ -90,6 +90,22 @@ describe('collectRegistryReferences', () => {
       hash: expect.stringMatching(/^sha256-[0-9a-f]{64}$/),
       lockedAt: '2026-01-01T00:00:00.000Z',
     });
+  });
+
+  it('should hash a reference which is a text block, also in a block with a text', async () => {
+    writeFileSync(join(cachePath, 'rules', 'references', 'guide.md'), 'guide');
+    const text = { type: 'TextContent' as const, value: ' ./references/guide.md\n', loc };
+    const block = makeSkillsBlock({ s: { references: [text] } }, sourceFile);
+    const mixed = { ...block.content, type: 'MixedContent', text } as Block['content'];
+
+    const results = await Promise.all(
+      [block, { ...block, content: mixed }].map((skills) =>
+        collectRegistryReferences(makeAst([skills]), roots(), {})
+      )
+    );
+
+    const key = buildReferenceKey(repoUrl, 'rules/references/guide.md', version);
+    expect(results.map((result) => Object.keys(result))).toEqual([[key], [key]]);
   });
 
   it('should deduplicate references', async () => {

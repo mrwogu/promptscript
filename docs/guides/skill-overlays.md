@@ -273,6 +273,7 @@ ResolveError: Cannot override sealed property 'content' on skill (sealed by base
 ### Rules
 
 - Only **replace-strategy** properties can be sealed — append-strategy properties (`references`, `requires`) remain extendable even when `sealed: true`
+- One name can be written without a list, such as `sealed: "content"`, and a name can also be a `"""` text block
 - Only the **base skill author** can set `sealed` — overlays cannot add or modify it
 - `sealed` is a hard error, not a warning — the overlay must remove the conflicting override
 - Validator PS029 warns when `sealed` contains non-replace-strategy property names

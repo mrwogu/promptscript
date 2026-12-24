@@ -37,6 +37,7 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   resolveAgentTargetPath,
   listContentAtPath,
   listContentOverList,
@@ -63,31 +64,8 @@ const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 // ── AST-node type guards ─────────────────────────────────────────────
 
-function isArrayContent(v: unknown): v is ArrayContent {
-  return isNodeOfType(v, 'ArrayContent');
-}
-
 function isObjectContent(v: unknown): v is ObjectContent {
   return isNodeOfType(v, 'ObjectContent');
-}
-
-/**
- * Resolve the `sealed` property value into a set of enforceable property names.
- * Only replace-strategy property names are enforceable; others are silently ignored.
- */
-function resolveSealedKeys(val: unknown): Set<string> {
-  if (val === true) {
-    return new Set(SKILL_REPLACE_PROPERTIES);
-  }
-  let names: string[];
-  if (Array.isArray(val)) {
-    names = val.filter((el): el is string => typeof el === 'string');
-  } else if (isArrayContent(val)) {
-    names = val.elements.filter((el): el is string => typeof el === 'string');
-  } else {
-    return new Set();
-  }
-  return new Set(names.filter((n) => SKILL_REPLACE_PROPERTIES.has(n)));
 }
 
 /**
@@ -227,7 +205,7 @@ function assertSkillPathCanExtend(content: BlockContent, path: string[], ext: Ex
   }
 
   const properties = isObjectContent(skill) ? skill.properties : skill;
-  if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
+  if (sealedProperties(properties['sealed']).has(propertyName)) {
     throw new ResolveError(
       `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
       ext.loc
@@ -829,7 +807,7 @@ function mergeSkillValue(
 ): Value {
   const base = propertyBag(existing);
   const trace: LayerTraceEntry[] = [];
-  const sealedKeys = resolveSealedKeys(base['sealed']);
+  const sealedKeys = sealedProperties(base['sealed']);
   const source = ext.loc.file;
 
   for (const [key, extVal] of Object.entries(ext.properties)) {

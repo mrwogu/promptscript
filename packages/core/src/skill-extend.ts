@@ -13,6 +13,7 @@ import type {
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
 import { appendText, joinedLocation, reshapedLocation } from './utils/source-location.js';
 import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
+import { textList } from './utils/text-field.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -136,7 +137,8 @@ export function mergeMixedIntoSkillValue(
  * @internal Shared by the resolvers.
  */
 export function skillListItems(value: unknown): string[] | undefined {
-  return listElements(value)?.filter((item): item is string => typeof item === 'string');
+  const elements = listElements(value);
+  return elements && textList(elements as Value[]);
 }
 
 /**
