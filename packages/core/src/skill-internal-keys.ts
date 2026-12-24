@@ -6,6 +6,7 @@ import type {
   BlockEntry,
   ExtendBlock,
   OverrideBlock,
+  CanonicalBlock,
   Program,
   SourceLocation,
   Value,
@@ -133,7 +134,9 @@ const GUARD_DATA_KEY = '__resolvedRequires';
  *
  * @internal Used by `prs explain`.
  */
-export function withoutResolverData(ast: Program): Program {
+export function withoutResolverData<
+  T extends { readonly blocks: readonly Pick<CanonicalBlock, 'name' | 'content'>[] },
+>(ast: T): T {
   const blocks = ast.blocks.map((block) => {
     const { content } = block;
     if (block.name !== 'skills' && block.name !== 'guards') return block;

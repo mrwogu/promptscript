@@ -5,7 +5,7 @@ import {
   isNodeOfType,
   isTextContent,
   withoutResolverData,
-  type Program,
+  type CanonicalProgram,
   type ProvenanceEntry,
   type ProvenanceTrace,
   type SourceLocation,
@@ -51,7 +51,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readValueAtPath(ast: Program, path: string): unknown {
+function readValueAtPath(ast: CanonicalProgram, path: string): unknown {
   const tokens = tokenizePath(path);
   const first = tokens.shift();
   if (typeof first !== 'string') return undefined;
@@ -97,14 +97,18 @@ function readValueAtPath(ast: Program, path: string): unknown {
 }
 
 function traceForResult(
-  ast: Program,
+  ast: CanonicalProgram,
   trace: ProvenanceTrace | undefined,
   entry: string
 ): ProvenanceTrace {
   return trace ?? collectProvenance(ast, { entry });
 }
 
-function findMatches(ast: Program, trace: ProvenanceTrace, requestedPath: string): ExplainMatch[] {
+function findMatches(
+  ast: CanonicalProgram,
+  trace: ProvenanceTrace,
+  requestedPath: string
+): ExplainMatch[] {
   return trace.entries
     .filter((entry) => pathMatches(entry.path, requestedPath))
     .map((entry) => ({
@@ -316,7 +320,8 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
 
     const result = await resolver.resolve(entryPath);
-    if (!result.ast) {
+    const { canonicalAst, provenance } = result;
+    if (!canonicalAst) {
       spinner.stop();
       ConsoleOutput.error('Resolution failed');
       for (const error of result.errors) {
@@ -328,8 +333,8 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
 
     spinner.stop();
     const requestedPath = normalizePath(targetPath);
-    const trace = traceForResult(result.ast, result.provenance, entryPath);
-    const matches = findMatches(withoutResolverData(result.ast), trace, requestedPath);
+    const trace = traceForResult(canonicalAst, provenance, entryPath);
+    const matches = findMatches(withoutResolverData(canonicalAst), trace, requestedPath);
     const diagnostics = result.errors.map((error): ExplainDiagnostic => {
       const relatedPaths = error.location
         ? matches

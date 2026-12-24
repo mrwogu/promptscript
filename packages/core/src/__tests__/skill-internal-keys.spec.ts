@@ -145,13 +145,12 @@ describe('dropInternalSkillKeys', () => {
   });
 
   describe('withoutResolverData', () => {
-    const block = (name: string, properties: Record<string, Value>): Block =>
-      ({
-        type: 'Block',
-        name,
-        content: { type: 'ObjectContent', properties, loc },
-        loc,
-      }) as Block;
+    const block = (name: string, properties: Record<string, Value>): Block => ({
+      type: 'Block',
+      name,
+      content: { type: 'ObjectContent', properties, loc },
+      loc,
+    });
     const program = (...blocks: Block[]): Program => ({
       type: 'Program',
       loc,

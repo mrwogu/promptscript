@@ -5184,7 +5184,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
 
 // @internal
-export function withoutResolverData(ast: Program): Program;
+export function withoutResolverData<T extends {
+    readonly blocks: readonly Pick<CanonicalBlock, 'name' | 'content'>[];
+}>(ast: T): T;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;
