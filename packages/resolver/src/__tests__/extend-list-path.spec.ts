@@ -54,6 +54,42 @@ describe('dash entries of an @extend whose path names a list', () => {
     expect(fieldsOf(applyExtends(ast))).toMatchObject(expected);
   });
 
+  it.each([
+    ['dash entries', '- "a"', 'a base.prs:3'],
+    ['dash entries next to a text', '"""Text"""\n  - "a"', 'a base.prs:4'],
+    ['dash entries next to a field', '- "a"\n  k: "v"', 'a base.prs:3'],
+    ['a field', 'items: ["a"]', 'a base.prs:3'],
+    ['an entry which is written again', '- "y"\n  - "a"', 'a base.prs:4'],
+  ])('have their own line when the block has %s', async (_name, body, kept) => {
+    for (const statement of ['@inherit ./base', '@use ./base']) {
+      const root = mkdtempSync(join(tmpdir(), 'promptscript-root-list-'));
+      directories.push(root);
+      const meta = '@meta { id: "t" syntax: "1.6.0" }\n';
+      writeFileSync(join(root, 'base.prs'), `${meta}@restrictions {\n  ${body}\n}\n`);
+      const entry = join(root, 'project.prs');
+      const extend = '@extend restrictions.items {\n  - "y"\n  - "z"\n}\n';
+      writeFileSync(entry, `${meta}${statement}\n${extend}`);
+      const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
+
+      const { canonicalAst, errors } = await resolver.resolve(entry);
+
+      expect(errors).toEqual([]);
+      const nodes = canonicalAst!.blocks[0]!.body.entries.flatMap((item) => {
+        if (item.type === 'ListEntry') return [item.value];
+        const isItems = item.type === 'FieldEntry' && item.name === 'items';
+        return isItems && item.value.type === 'ArrayValueNode'
+          ? item.value.elements.map((element) => element.value)
+          : [];
+      });
+      const places = nodes.map((node) =>
+        node.type === 'ScalarValueNode'
+          ? `${String(node.value)} ${node.loc.file.slice(root.length + 1)}:${node.loc.line}`
+          : node.type
+      );
+      expect(places.sort()).toEqual([kept, 'y project.prs:4', 'z project.prs:5']);
+    }
+  });
+
   it('are added to an inherited list with the line of the entry', async () => {
     const root = mkdtempSync(join(tmpdir(), 'promptscript-list-path-'));
     directories.push(root);
