@@ -1566,6 +1566,11 @@ describe('canonical AST compatibility', () => {
     expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
     expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
     expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
+
+    const nested = { ...base, properties: { a: mixed as unknown as Value } };
+    expect(listContentAtPath(body, nested, ['a', 'object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, nested, ['a', 'none'], loc)).toEqual(list);
+    expect(listContentAtPath(empty, nested, ['a', 'list'], loc)).toEqual({ ...list, elements: [] });
   });
 
   it.each([
@@ -1590,17 +1595,16 @@ describe('canonical AST compatibility', () => {
     expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
   });
 
-  it('places a field next to the properties when the merge took only a part of it', () => {
+  it('places a field called text below the properties', () => {
     const baseLoc = { ...LOC, file: 'base.prs' };
     const incomingLoc = { ...LOC, file: 'incoming.prs' };
     const mixed = (text: Value): Value => ({
       type: 'MixedContent',
-      text,
-      properties: {},
+      properties: { text },
       loc: baseLoc,
     });
     const base = createValueNode(mixed('old'), baseLoc);
-    const incoming = createValueNode({ text: { type: 'x', b: 'new' } }, incomingLoc);
+    const incoming = createValueNode({ text: { b: 'new' } }, incomingLoc);
 
     const merged = mergeValueNodeLocations(
       base,
@@ -1610,9 +1614,8 @@ describe('canonical AST compatibility', () => {
       incoming
     );
 
-    expect(merged.type === 'ObjectValueNode' && merged.fields[1]?.value.loc.file).toBe(
-      'incoming.prs'
-    );
+    expect(valueNodeToValue(merged)).toEqual(mixed({ b: 'new' }));
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
   });
 
   it.each([
@@ -1695,7 +1698,7 @@ describe('canonical AST compatibility', () => {
     const incomingLoc = { ...LOC, file: 'incoming.prs' };
     const mixed = (k: string): Value => ({
       type: 'MixedContent',
-      properties: { k },
+      properties: { properties: { k } },
       loc: baseLoc,
     });
     const base = createValueNode(mixed('old'), baseLoc);
