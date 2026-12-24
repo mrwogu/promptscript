@@ -1,5 +1,4 @@
 import { posix } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import type {
   Block,
   BlockContent,
@@ -17,6 +16,7 @@ import {
   toLegacyProgram,
   valueNodeToValue,
 } from '@promptscript/core';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { resolveSourceSectionTitle } from './section-title-resolver.js';
@@ -1212,7 +1212,9 @@ export abstract class BaseFormatter implements Formatter {
     const needsQuoting =
       value === '' ||
       value.trim() !== value ||
-      /[\r\n\t]/.test(value) ||
+      /\p{Cc}/u.test(value) ||
+      // PyYAML fails on a plain `=` or `<<`
+      /^(?:=|<<)$/.test(value) ||
       /^[,:[\]{}#&*!|>'"%@`?+-]/.test(value) ||
       value.includes("'") ||
       value.includes('"') ||
@@ -1228,34 +1230,30 @@ export abstract class BaseFormatter implements Formatter {
       return value;
     }
 
-    if (/[\r\n\t]/.test(value) || value.includes("'")) {
-      return JSON.stringify(value);
+    if (/\p{Cc}/u.test(value) || value.includes("'")) {
+      return this.yamlDoubleQuoted(value);
     }
     return `'${value}'`;
   }
 
-  /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
-  protected yamlDoubleQuoted(value: string): string {
-    return JSON.stringify(value).replaceAll(
-      /\p{Cc}/gu,
-      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
-    );
+  /** A single quoted YAML scalar, double quoted when it needs an escape. */
+  protected yamlSingleQuoted(value: string): string {
+    return /['\p{Cc}]/u.test(value) ? this.yamlDoubleQuoted(value) : `'${value}'`;
   }
 
-  /**
-   * `written` when it reads back as `value` in frontmatter, else `value` double quoted.
-   * A raw control character is never kept: `yaml` reads a lone CR as text, but it is
-   * a line break.
-   */
+  /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
+  protected yamlDoubleQuoted(value: string): string {
+    return yamlDoubleQuotedScalar(value);
+  }
+
+  /** `written` when it reads back as `value`, else `value` double quoted. */
   protected yamlKeptIfExact(written: string, value: string): string {
-    if (/(?!\t)\p{Cc}/u.test(value)) return this.yamlDoubleQuoted(value);
-    try {
-      const parsed = parseYaml(`key: ${written}`, { logLevel: 'error' }) as { key?: unknown };
-      if (parsed.key === value) return written;
-    } catch {
-      // Not valid YAML as written
-    }
-    return this.yamlDoubleQuoted(value);
+    return yamlScalarKeptIfExact(written, value);
+  }
+
+  /** Unquoted, or double quoted when it does not read back as written. */
+  protected yamlPlain(value: string): string {
+    return this.yamlKeptIfExact(value, value);
   }
 
   /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */

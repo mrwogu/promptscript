@@ -1,4 +1,5 @@
 import type { Program, Value, Block } from '@promptscript/core';
+import { yamlDoubleQuotedScalar } from './yaml-scalar.js';
 
 /**
  * A parsed plugin definition from the @plugins block.
@@ -116,7 +117,7 @@ export function serializePluginsToJson(plugins: PluginDefinition[]): string {
 export function serializePluginNamesToYaml(plugins: PluginDefinition[]): string {
   const names = plugins.map((p) => p.name);
   if (names.length === 0) return '[]';
-  return `[${names.map((n) => `"${n}"`).join(', ')}]`;
+  return `[${names.map(yamlDoubleQuotedScalar).join(', ')}]`;
 }
 
 /**

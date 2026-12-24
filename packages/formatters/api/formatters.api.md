@@ -245,8 +245,10 @@ export abstract class BaseFormatter implements Formatter {
     protected valueToString(value: Value): string;
     protected yamlDoubleQuoted(value: string): string;
     protected yamlKeptIfExact(written: string, value: string): string;
+    protected yamlPlain(value: string): string;
     protected yamlPreferredQuoted(value: string): string;
     protected yamlQuoted(value: string): string;
+    protected yamlSingleQuoted(value: string): string;
     protected yamlString(value: string): string;
 }
 

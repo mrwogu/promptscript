@@ -349,3 +349,23 @@ describe('mcp-helpers', () => {
     });
   });
 });
+
+describe('YAML scalars of MCP servers', () => {
+  it('should quote text which a YAML reader takes as another type', () => {
+    const yaml = serializeMcpServersToYamlInline([
+      {
+        name: 'docs',
+        transport: 'stdio',
+        command: ['true', '8080', '-y', 'a b\u007f'],
+        env: { '1': '2024-01-01', PLAIN: 'plain' },
+      },
+    ]);
+
+    expect(yaml).toContain('command: "true"');
+    expect(yaml).toContain('- "8080"');
+    expect(yaml).toContain('- -y\n');
+    expect(yaml).toContain(String.raw`- "a b\u007f"`);
+    expect(yaml).toContain('"1": "2024-01-01"');
+    expect(yaml).toContain('PLAIN: plain');
+  });
+});
