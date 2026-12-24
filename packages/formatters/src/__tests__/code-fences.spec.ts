@@ -389,6 +389,23 @@ describe('indented openers with closers at the margin', () => {
     expect(kindsOf([LONE, '', LONE, '## H', '```'])).toBe('OcC.O');
   });
 
+  it.each([
+    ['behind a wide list marker', ['10. ```sh', '    x', '    ```']],
+    ['behind a marker with spaces', ['-   ```', '    x', '    ```']],
+    ['behind two list markers', ['- - ```', '    x', '    ```']],
+    ['in a nested item', ['- a', '', '  10. ```sh', '      x', '      ```']],
+  ])('keeps a fence %s behind a stray marker', (_name, block) => {
+    const lines = [LONE, '', '## H', '', ...block];
+
+    expect(kindsOf(lines)).toMatch(/^\.+OcC$/);
+  });
+
+  it('keeps a stray marker alone when a heading and a labelled fence follow', () => {
+    const lines = [LONE, '', '## H', '', LONE + 'sh', '    x', LONE];
+
+    expect(kindsOf(lines)).toBe('....OcC');
+  });
+
   it('leave a marker alone which has none', () => {
     expect(kindsOf([LONE, '', ...margin('sh')])).toBe('..OcC.');
   });

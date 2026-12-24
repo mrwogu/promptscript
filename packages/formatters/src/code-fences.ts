@@ -137,9 +137,13 @@ function indexFences(lines: readonly string[]): FenceIndex {
     const opener = fenceMarker(trimmed.replace(LIST_MARKERS, ''));
     if (opener) {
       const kind = opener.charAt(0);
-      const closer = bare[kind]?.first(opener.length, indent + 3);
+      // As in the tracker, a fence behind a list marker is measured from the item
+      const limit = Math.max(indent, listColumns(String(lines[index])).at(-1) ?? 0) + 3;
+      const closer = bare[kind]?.first(opener.length, limit);
       closers[index] = closer;
-      labels[index] = labelled[kind]?.first(opener.length, indent + 3);
+      labels[index] = labelled[kind]?.first(opener.length, limit);
+      // A fence behind a list marker is a block of its own, as a labelled one is
+      if (LIST_MARKERS.test(trimmed)) labelled[kind]?.add(opener.length, indent, index);
       // An indented marker can be read as text too
       const asText = indent >= 4 && (closed[index + 1] as boolean);
       closed[index] = asText || (closer !== undefined && (closed[closer + 1] as boolean));
@@ -180,24 +184,33 @@ function createCloserSearch(lines: readonly string[]): (from: number, floor: num
     return index;
   };
 
+  /** What the shape of the text tells, before it matters which reading is clean. */
+  const byShape = (from: number, closer: number, floor: number): boolean | undefined => {
+    const column = indents[from] as number;
+    const depth = indents[closer] as number;
+    const label = labels[from] ?? lines.length;
+    // A block with its code is one, whatever stands behind it
+    const holdsCode = (breaks[from + 1] as number) >= closer;
+    if (depth >= column) {
+      const hasCode = (texts[from + 1] as number) < closer && endOf(from, column) > closer;
+      if (holdsCode || hasCode) return true;
+      // A heading and then a labelled fence: the closer belongs to that fence
+      return label < closer && (headings[from] as number) < label ? false : undefined;
+    }
+    if (holdsCode) return true;
+    // Indented code further down is no closer, nor is the closer of a labelled block
+    if (depth > floor + 3 || label < closer) return false;
+    const isBelowCode = closer > from + 1 && String(lines[closer - 1]).trim() !== '';
+    return isBelowCode && endOf(from, column) >= closer ? true : undefined;
+  };
+
   return (from, floor) => {
     const closer = closers[from];
     // A fence which ends with its list item has no closer
     if (closer === undefined || closer >= endOf(from, floor)) return false;
-    const column = indents[from] as number;
-    // A block with its code is one, whatever stands behind it
-    const holdsCode = (breaks[from + 1] as number) >= closer;
-    const depth = indents[closer] as number;
-    const isShallower = depth < column;
-    const hasCode = (texts[from + 1] as number) < closer && endOf(from, column) > closer;
-    if (!isShallower && (holdsCode || hasCode)) return true;
-    if (isShallower) {
-      if (holdsCode) return true;
-      // Indented code further down is no closer, nor is the closer of a labelled block
-      if (depth > floor + 3 || (labels[from] ?? lines.length) < closer) return false;
-      const isBelowCode = closer > from + 1 && String(lines[closer - 1]).trim() !== '';
-      if (isBelowCode && endOf(from, column) >= closer) return true;
-    }
+    const known = byShape(from, closer, floor);
+    if (known !== undefined) return known;
+    const isShallower = (indents[closer] as number) < (indents[from] as number);
     const asFence = closed[closer + 1] as boolean;
     // As text the line lets its closer open a block, which must not take a heading
     const takesHeading = (headings[closer] as number) < (closers[closer] ?? 0);
