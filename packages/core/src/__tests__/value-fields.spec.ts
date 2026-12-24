@@ -238,6 +238,12 @@ describe('assertEntryTexts', () => {
     expect(check('agents', written('i'), written({ k: 'x' }))).not.toThrow();
   });
 
+  it('should accept skills which are a text before or after', () => {
+    const skills = { type: 'ObjectContent' as const, properties: { e: { prompt: 'p' } }, loc };
+    expect(() => assertEntryTexts('skills', text('T'), skills, source)).not.toThrow();
+    expect(() => assertEntryTexts('skills', skills, text('T'), source)).not.toThrow();
+  });
+
   it('should refuse a new text with fields', () => {
     const block = { type: 'ObjectContent' as const, properties: {}, loc };
     const after = { ...block, properties: { e: { prompt: mixed('T', { k: 'x' }) as never } } };
