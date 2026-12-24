@@ -1026,11 +1026,8 @@ export abstract class BaseFormatter implements Formatter {
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
           fenceColumn = fenceColumnOf(unindentedLine);
-          const opened = this.openFence(result, unindentedLine, inList);
-          // A list which starts with a fence moves as a whole
-          if (!opened.inList) listIndent = 0;
-          else if (!inList) listIndent = indentWidth(unindentedLine);
-          ({ inList, fenceIndent } = opened);
+          const list = inList ? listIndent : undefined;
+          ({ inList, listIndent, fenceIndent } = this.openFence(result, unindentedLine, list));
         }
         // Only one of the two indents is set
         const count = fenceIndent + listIndent;
@@ -1095,21 +1092,28 @@ export abstract class BaseFormatter implements Formatter {
     return result.join('\n');
   }
 
-  /** Put the blank line in front of a fence and tell where the fence belongs. */
+  /**
+   * Put the blank line in front of a fence and tell where the fence belongs.
+   * `listIndent` is the margin of the list above it, if there is one.
+   */
   private openFence(
     result: string[],
     line: string,
-    inList: boolean
-  ): { inList: boolean; fenceIndent: number } {
+    listIndent: number | undefined
+  ): { inList: boolean; listIndent: number; fenceIndent: number } {
     const prevLine = result.at(-1) ?? '';
     // An indented fence inside a list belongs to the item, a fence at
     // column 0 ends the list
     const opensItem = isListLine(line);
-    const fenceInList = inList && (opensItem || /^\s/.test(line));
+    const fenceInList = listIndent !== undefined && (opensItem || /^\s/.test(line));
     if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) result.push('');
+    const indent = indentWidth(line);
+    // A list which starts with a fence moves as a whole
+    if (fenceInList || opensItem) {
+      return { inList: true, listIndent: listIndent ?? indent, fenceIndent: 0 };
+    }
     // A fence outside a list loses its indentation, or `trim` would break it
-    const isInList = fenceInList || opensItem;
-    return { inList: isInList, fenceIndent: isInList ? 0 : indentWidth(line) };
+    return { inList: false, listIndent: 0, fenceIndent: indent };
   }
 
   /** The lines without the common indentation and the white space at their end. */
