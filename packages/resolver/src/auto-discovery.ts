@@ -342,7 +342,7 @@ async function safeIsDirectory(dir: string): Promise<boolean> {
 export async function discoverNativeContent(
   dir: string,
   logger?: Logger,
-  mayRead: MayRead = () => true
+  mayRead: (path: string) => boolean | Promise<boolean> = () => true
 ): Promise<Program | null> {
   // Check the directory exists
   if (!(await safeIsDirectory(dir))) return null;

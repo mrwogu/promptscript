@@ -152,10 +152,8 @@ export const DEFAULT_GIT_TIMEOUT_MS = 60000;
 // @public (undocumented)
 export function detectContentType(content: string): ContentType;
 
-// Warning: (ae-forgotten-export) The symbol "MayRead" needs to be exported by the entry point index.d.ts
-//
 // @internal (undocumented)
-export function discoverNativeContent(dir: string, logger?: Logger, mayRead?: MayRead): Promise<Program | null>;
+export function discoverNativeContent(dir: string, logger?: Logger, mayRead?: (path: string) => boolean | Promise<boolean>): Promise<Program | null>;
 
 // @internal
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias;
@@ -458,9 +456,6 @@ export function makeObjectContent(properties: Record<string, Value>, file?: stri
 
 // @internal
 export function makeTextContent(value: string, file?: string, source?: string): TextContent;
-
-// @public
-type MayRead = (path: string) => boolean | Promise<boolean>;
 
 // @public
 export interface NativeSkillOptions {
