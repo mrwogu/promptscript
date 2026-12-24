@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
-import { hasUnsafePathParts, redactRepoUrl } from './git-url-utils.js';
+import { assertSafeRepoUrl } from './git-url-utils.js';
 import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
@@ -54,9 +54,7 @@ export function parseRegistryMarker(
  * @internal
  */
 export function buildRegistryMarker(repoUrl: string, path: string, version: string): string {
-  if (hasUnsafePathParts(redactRepoUrl(repoUrl))) {
-    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
-  }
+  assertSafeRepoUrl(repoUrl);
   return `${REGISTRY_MARKER_PREFIX}${repoUrl}${MARKER_SEP}${path}${MARKER_SEP}${version}`;
 }
 

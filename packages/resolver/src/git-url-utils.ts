@@ -177,11 +177,17 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
   return null;
 }
 
+/** Whether the text holds a control character. The URL parser drops some of them. */
+function hasControlCharacter(text: string): boolean {
+  return [...text].some((character) => character < ' ' || character === '\u007f');
+}
+
 /**
  * Whether a repository URL has a part which could move a path built from it: `.`,
- * `..`, an empty part or a backslash, also percent-encoded.
+ * `..`, an empty part, a backslash or a control character, also percent-encoded.
  */
 export function hasUnsafePathParts(url: string): boolean {
+  if (hasControlCharacter(url) || /%(?:[01][\da-f]|7f)/i.test(url)) return true;
   const text = url.replaceAll(/%2e/gi, '.').replaceAll(/%2f/gi, '/').replaceAll(/%5c/gi, '\\');
   if (text.includes('\\')) return true;
   const address = /^[a-z][a-z\d+.-]*:\/\//i.test(text)
@@ -192,6 +198,28 @@ export function hasUnsafePathParts(url: string): boolean {
     .replace(/(?<!\/)\/+$/, '')
     .split('/')
     .some((part) => part === '' || part === '.' || part === '..');
+}
+
+/**
+ * Refuse a repository URL with unsafe path parts.
+ *
+ * @throws Error which also says how to write a local repository, when the URL is a path
+ * @internal
+ */
+export function assertSafeRepoUrl(repoUrl: string): void {
+  const shown = redactRepoUrl(repoUrl);
+  if (!hasUnsafePathParts(shown)) return;
+  const local = /^(?:[/.]|[a-z]:[/\\])/i.test(repoUrl);
+  const path = repoUrl.replaceAll('\\', '/');
+  const example = path.startsWith('.')
+    ? 'file://<full path>'
+    : `file:///${path.replace(/^\//, '')}`;
+  throw new Error(
+    local
+      ? `Invalid Git repository URL: ${shown}. A local repository is written as a file:// URL: ` +
+          `write ${example} instead.`
+      : `Invalid Git repository URL (path traversal): ${shown}`
+  );
 }
 
 /**

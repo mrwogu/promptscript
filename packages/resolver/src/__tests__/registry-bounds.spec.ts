@@ -176,6 +176,13 @@ describe('the bounds of a registry folder', () => {
       'git@github.com:acme/..',
       'ssh://git@github.com/acme/../x',
       'file:///tmp/a/../b',
+      'https://github.com/acme/.\t./x',
+      'https://github.com/acme/.\r./x',
+      'https://github.com/acme/.\n./x',
+      'https://github.com/acme/repo\0',
+      'https://github.com/acme/repo%09',
+      'bob@..:acme/repo',
+      'git@.:acme/repo',
     ];
 
     it.each(URLS)('should have no cache path: %s', (url) => {
@@ -206,8 +213,47 @@ describe('the bounds of a registry folder', () => {
     ])('should have a cache path: %s', (url) => {
       const cache = new RegistryCache(join(root, 'cache'));
 
-      expect(cache.getCachePath(url, 'latest')).toContain(join(root, 'cache', 'registries'));
+      expect(cache.getCachePath(url, 'latest')).toContain(join(root, 'cache', 'repositories'));
       expect(getCacheKey(url)).not.toContain('/');
+    });
+
+    it('should have no vendor path for a host which becomes `..`', () => {
+      expect(() => getVendorRepositoryRelativePath('https://\u3002\u3002/acme/repo')).toThrow(
+        'Invalid Git repository URL'
+      );
+    });
+
+    it('should keep a port and a path segment of the same digits apart', () => {
+      const cache = new RegistryCache(join(root, 'cache'));
+
+      for (const [left, right] of [
+        ['https://host:8443/acme/repo', 'https://host/8443/acme/repo'],
+        ['https://host:8443/repo', 'https://host/8443/repo'],
+      ]) {
+        expect(cache.getCachePath(left!, 'latest')).not.toBe(cache.getCachePath(right!, 'latest'));
+      }
+    });
+
+    it.each([
+      ['/srv/git/std', 'file:///srv/git/std'],
+      ['../std', 'file://'],
+      ['C:\\git\\std', 'file:///C:/git/std'],
+    ])('should say how to write the local repository %s', async (url, advice) => {
+      const { errors } = await resolve('@use @loc/a', { registries: { '@loc': url } });
+
+      expect(errors).toContain('file:// URL');
+      expect(errors).toContain(advice);
+    });
+
+    it('should not use what has no Git data in its folder', async () => {
+      const cache = new RegistryCache(join(root, 'cache'));
+      const url = 'https://github.com/acme/repo';
+      await cache.set(url, 'latest', 'unknown');
+      expect(await cache.has(url, 'latest')).toBe(false);
+
+      mkdirSync(join(cache.getCachePath(url, 'latest'), '.git'));
+
+      expect(await cache.has(url, 'latest')).toBe(true);
     });
 
     it('should not put a repository into the checkout of another one', () => {
@@ -243,6 +289,7 @@ describe('the bounds of a registry folder', () => {
     mkdirSync(join(checkout, 'skills'), { recursive: true });
     symlinkSync('absent', join(checkout, 'skills/gone.prs'));
     await cache.set(acme, 'latest', 'unknown');
+    mkdirSync(join(checkout, '.git'));
 
     const { errors } = await resolve('@use @acme/skills/gone.prs', {
       registries: { '@acme': acme },
