@@ -164,6 +164,60 @@ describe('the type of an input which is a text with fields', () => {
   });
 });
 
+describe('a text block written as the value of a text', () => {
+  const extend = (...lines: string[]): string[] => ['@extend standards.c {', ...lines, '}'];
+  const block = (text: string, after = ''): string[] => [
+    '  n: { value: """',
+    '  one',
+    `  ${text}`,
+    `  """ ${after}}`,
+  ];
+  const run = (...lines: string[]): Promise<{ hits: Array<[string, number]>; messages: string }> =>
+    compile({
+      'base.prs': file('@standards { c: { q: { a: "1" } n: """old""" } }'),
+      'project.prs': file('@inherit ./base', ...lines),
+    });
+
+  it.each([
+    ['alone', ''],
+    ['with a field', 'm: "1" '],
+  ])('should report its line when written %s and appended to', async (_name, field) => {
+    const { hits, messages } = await run(
+      ...extend(...block(PHRASE, field)),
+      '@extend standards.c { n: """MORE""" }'
+    );
+
+    expect(new Set(hits.map(String))).toEqual(new Set(['project.prs,6']));
+    expect(messages).not.toContain('Cannot');
+    expect(messages).not.toContain('is not a function');
+  });
+});
+
+describe('the outputs of a text written as the value together with a field', () => {
+  it.each(['@inherit', '@use'])('should have the whole text after %s', async (how) => {
+    const root = createTempProject({
+      'base.prs': file('@standards { c: { n: """old""" } }'),
+      'project.prs': file(
+        `${how} ./base`,
+        '@extend standards.c { n: { value: """NEW""" m: "1" } }',
+        '@extend standards.c { n: """MORE""" }'
+      ),
+    });
+    const targets = ['claude', 'github', 'cursor'];
+
+    const result = await createProjectCompiler(root, targets).compile(join(root, 'project.prs'));
+    const outputs = [...result.outputs.values()].map((output) => output.content);
+
+    expect(result.errors).toEqual([]);
+    expect(outputs.length).toBeGreaterThanOrEqual(targets.length);
+    for (const content of outputs) {
+      expect(content).toContain('NEW');
+      expect(content).toContain('MORE');
+      expect(content).not.toContain('TextContent');
+    }
+  });
+});
+
 describe('text appended to a text', () => {
   const body = (text: string): string[] => ['  """', '  one', `  ${text}`, '  """'];
 
