@@ -575,7 +575,7 @@ prs validate [options] [files...]
 
 | Option              | Description                                |
 | ------------------- | ------------------------------------------ |
-| `--strict`          | Treat warnings as errors                   |
+| `--strict`          | Treat warnings as errors (see below)       |
 | `--format <format>` | Output format (text, json)                 |
 | `--fix`             | Auto-fix syntax version issues             |
 | `--skip-policies`   | Skip policy evaluation                     |
@@ -597,6 +597,15 @@ prs validate .promptscript/project.prs
 prs validate --format json
 ```
 
+`prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
+exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
+rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
+those of the files it reads.
+
+`prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
+agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
+`prs compile` rejects is an error here too, and the rules and policies check what it holds.
+
 **Exit Codes:**
 
 | Code | Meaning                                              |
@@ -607,6 +616,8 @@ prs validate --format json
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](json-output.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
+Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file or a
 registry clone failure. A parse error carries the resolve code `PS2000`, and the parser code, such
@@ -815,6 +826,9 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 warnings only. It exits nonzero for a missing path, configuration failure,
 resolution failure, or any fatal partial-resolution diagnostic.
 
+The warnings of the resolver are printed on stderr, each one once. They do not change the exit
+status.
+
 ---
 
 ### prs diff
@@ -963,7 +977,8 @@ For local or HTTP registries, these options are ignored.
 Check the effective configuration, every top-level or build-profile entry file, lockfile, registry,
 imports, inheritance, and PromptScript validation without generating output. Configuration and
 validation warnings do not fail the command, while health-check errors exit
-with status 1.
+with status 1. It also prints the warnings of the resolver, which do not change
+the result of a check.
 
 ```bash
 prs check [options]
@@ -1876,6 +1891,10 @@ The command runs in a Git checkout and keeps every line above its marker line. E
 written or current, 1 an error or an outdated file with `--check`, 2 a file that prs does not manage
 (`PS5106`). With `--check`, `PS5106` exits with code 1 like every other failure. Other errors are `PS5101` (governance config), `PS5107` (owner or path refused) and
 `PS5108` (Git).
+
+The warnings of the resolver, such as an `@extend` whose target does not exist, are printed on
+stderr, each one once. They do not change the exit code, and they are not in the JSON report. With
+`codeowners.prompts: false` nothing is resolved, so there are no warnings.
 
 ```bash
 prs governance codeowners

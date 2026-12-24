@@ -1,11 +1,10 @@
 import { existsSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
 import { isTextContent, type ObjectContent } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
 import type { InspectOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { createProjectResolver } from '../utils/project-resolver.js';
 
 interface LayerTraceEntry {
   property: string;
@@ -33,16 +32,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const localPath = resolve(projectRoot, '.promptscript');
-
-    const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath,
-      projectRoot,
-      registries: config.registries,
-    });
-
+    const resolver = await createProjectResolver(config, projectRoot);
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
     if (!existsSync(entryPath)) {
       spinner.stop();

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
+  type Logger,
   compareCodeUnits,
   isPlainObject,
   PSError,
@@ -49,6 +50,7 @@ import {
   type Repository,
 } from './codeowners-paths.js';
 import { sourceLines } from './codeowners-sources.js';
+import { collectResolverWarnings, printResolverWarnings } from '../../utils/resolver-warnings.js';
 
 export interface CodeownersOptions extends ProjectPathOptions {
   /** CODEOWNERS path relative to the repository root, one of {@link CODEOWNERS_LOCATIONS} */
@@ -237,7 +239,8 @@ async function buildSection(
   config: PromptScriptConfig,
   configPath: string,
   files: string[],
-  warn: (message: string) => void
+  warn: (message: string) => void,
+  logger?: Logger
 ): Promise<Section> {
   const governance = requireGovernance(config, configPath);
   const admins = sortedUnique(governance.admins);
@@ -250,7 +253,7 @@ async function buildSection(
   const { prompts, sources } =
     codeowners['prompts'] === false
       ? { prompts: [], sources: [] }
-      : await sourceLines(repo, config, configPath, admins, findings);
+      : await sourceLines(repo, config, configPath, admins, findings, logger);
   const roleLines = roleOwnerLines(roles, base);
 
   const protect = protectLines(codeowners['protect'], admins, refused);
@@ -372,7 +375,8 @@ interface Built {
 
 async function buildCodeowners(
   options: CodeownersOptions,
-  warn: (message: string) => void
+  warn: (message: string) => void,
+  logger?: Logger
 ): Promise<Built> {
   const root = resolveProjectRoot(options);
   // Same discovery as the release commands: --config, then PROMPTSCRIPT_CONFIG, then the names.
@@ -392,7 +396,7 @@ async function buildCodeowners(
       output
     );
   }
-  const section = await buildSection(repo, host, config, configPath, files, warn);
+  const section = await buildSection(repo, host, config, configPath, files, warn, logger);
   return { output, host, top: repo.top, path: join(repo.top, output), section };
 }
 
@@ -407,9 +411,10 @@ interface Prepared extends Built {
 /** The generated section and the file it goes into, with the overlap warnings sent to `warn`. */
 async function prepareCodeowners(
   options: CodeownersOptions,
-  warn: (message: string) => void
+  warn: (message: string) => void,
+  logger?: Logger
 ): Promise<Prepared> {
-  const built = await buildCodeowners(options, warn);
+  const built = await buildCodeowners(options, warn, logger);
   const { output, host, top, path, section } = built;
   const managed = await readManaged(path, output, section.marker, host);
   for (const message of overlapWarnings(managed?.above ?? [], section.promptPaths, output, host)) {
@@ -421,11 +426,13 @@ async function prepareCodeowners(
 
 async function runCodeowners(
   options: CodeownersOptions,
-  warn: (message: string) => void
+  warn: (message: string) => void,
+  logger: Logger
 ): Promise<CodeownersResult> {
   const { output, top, path, section, managed, earlier, next } = await prepareCodeowners(
     options,
-    warn
+    warn,
+    logger
   );
   if (options.check === true) {
     return checkResult(output, managed?.current, next, earlier, section);
@@ -695,8 +702,13 @@ export async function governanceCodeownersCommand(options: CodeownersOptions): P
     errors: [],
   };
   let exitCode = 0;
+  const collected = collectResolverWarnings();
   try {
-    const result = await runCodeowners(options, (message) => report.warnings.push({ message }));
+    const result = await runCodeowners(
+      options,
+      (message) => report.warnings.push({ message }),
+      collected.logger
+    );
     report.file = result.file;
     report.status = result.status;
     if (result.problem !== undefined) {
@@ -710,5 +722,6 @@ export async function governanceCodeownersCommand(options: CodeownersOptions): P
     exitCode = exitCodeFor(error, check);
   }
   printReport(report, options.format === 'json');
+  printResolverWarnings(collected.list(), { stderr: true });
   process.exitCode = exitCode;
 }

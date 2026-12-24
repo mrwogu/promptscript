@@ -40,6 +40,7 @@ const {
 
 vi.mock('../../output/console.js', () => ({
   createSpinner: vi.fn(() => mockSpinner),
+  isQuiet: () => false,
   ConsoleOutput: {
     success: vi.fn(),
     error: vi.fn(),
@@ -565,5 +566,72 @@ describe('validateCommand', () => {
     expect(mockFail).toHaveBeenCalledWith('Error');
     expect(ConsoleOutput.error).toHaveBeenCalledWith('Config not found');
     expect(process.exitCode).toBe(1);
+  });
+
+  describe('resolver warnings', () => {
+    const overlay = '@extend target "standards.missing" not found';
+
+    beforeEach(() => {
+      mockLoadConfig.mockResolvedValue({ targets: [], validation: {} });
+      mockResolveRegistryPath.mockResolvedValue({
+        path: './registry',
+        isRemote: false,
+        source: 'local',
+      });
+      mockExistsSync.mockImplementation((path) => !String(path).endsWith('promptscript.lock'));
+      mockCompile.mockImplementation(async () => {
+        const [{ logger }] = mockCompilerOptions.mock.lastCall!;
+        logger.verbose('not a warning');
+        logger.debug('not a warning');
+        logger.warn(overlay);
+        logger.warn(overlay);
+        return { success: true, errors: [], warnings: [], outputs: new Map() };
+      });
+    });
+
+    it('should print each resolver warning once', async () => {
+      await validateCommand({});
+
+      expect(ConsoleOutput.warning).toHaveBeenCalledExactlyOnceWith(overlay);
+      expect(consoleSpy).toHaveBeenCalledWith('Resolver warnings (1):');
+      expect(ConsoleOutput.success).not.toHaveBeenCalledWith('No issues found');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should not fail because of them with --strict', async () => {
+      await validateCommand({ strict: true });
+
+      expect(mockSucceed).toHaveBeenCalledWith('Validation successful');
+      expect(ConsoleOutput.warning).toHaveBeenCalledWith(overlay);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should report them in their own JSON field', async () => {
+      await validateCommand({ format: 'json', strict: true });
+
+      const report = JSON.parse(consoleSpy.mock.calls[0]![0] as string);
+      expect(report.resolverWarnings).toEqual([overlay]);
+      expect(report.success).toBe(true);
+      expect(report.warnings).toEqual([]);
+      expect(report.summary).toEqual({ errorCount: 0, warningCount: 0 });
+    });
+
+    it.each(['text', 'json'])('should keep them when the compile throws (%s)', async (format) => {
+      mockCompile.mockImplementation(async () => {
+        const [{ logger }] = mockCompilerOptions.mock.lastCall!;
+        logger.warn(overlay);
+        throw new Error('broken');
+      });
+
+      await validateCommand({ format });
+
+      if (format === 'json') {
+        const report = JSON.parse(consoleSpy.mock.calls[0]![0] as string);
+        expect(report.resolverWarnings).toEqual([overlay]);
+      } else {
+        expect(ConsoleOutput.warning).toHaveBeenCalledWith(overlay);
+      }
+      expect(process.exitCode).toBe(1);
+    });
   });
 });

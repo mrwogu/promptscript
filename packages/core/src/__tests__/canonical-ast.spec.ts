@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { BlockBody, BlockEntry, Program } from '../types/ast.js';
-import type { SourceLocation } from '../types/index.js';
+import type { Block, BlockBody, BlockEntry, Program } from '../types/ast.js';
+import type { SourceLocation, Value } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
+import { IMPORT_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import {
   composeBlockBodies,
   createBlockBody,
@@ -1565,6 +1566,144 @@ describe('canonical AST compatibility', () => {
     expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
     expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
     expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
+  });
+
+  it.each([
+    ['an object', { n: 'new' }, { n: 'new' }, undefined],
+    ['a field next to the properties', { m: 'new' }, {}, 'new'],
+  ])('places %s written into a text with fields', (_name, written, properties, beside) => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (fields: Record<string, Value>, rest: Record<string, Value> = {}): Value => ({
+      type: 'MixedContent',
+      properties: fields,
+      loc: baseLoc,
+      ...rest,
+    });
+    const base = createValueNode(mixed({ n: 'old' }), baseLoc);
+    const incoming = createValueNode(written, incomingLoc);
+    const value = mixed({ n: 'old', ...properties }, beside ? { m: beside } : {});
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+
+    expect(valueNodeToValue(merged)).toEqual(value);
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
+  });
+
+  it('places a field next to the properties when the merge took only a part of it', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (text: Value): Value => ({
+      type: 'MixedContent',
+      text,
+      properties: {},
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed('old'), baseLoc);
+    const incoming = createValueNode({ text: { type: 'x', b: 'new' } }, incomingLoc);
+
+    const merged = mergeValueNodeLocations(
+      base,
+      incoming,
+      mixed({ b: 'new' }),
+      'incoming',
+      incoming
+    );
+
+    expect(merged.type === 'ObjectValueNode' && merged.fields[1]?.value.loc.file).toBe(
+      'incoming.prs'
+    );
+  });
+
+  it.each([
+    ['below the properties', { k2: 'o', k: 'new' }, {}],
+    ['next to the properties', { k2: 'o' }, { k2: 'new' }],
+  ])('has each name once for a field written %s', (_where, properties, beside) => {
+    const mixed = (fields: Record<string, Value>, rest: Record<string, Value>): Value => ({
+      type: 'MixedContent',
+      properties: fields,
+      loc: LOC,
+      ...rest,
+    });
+    const base = createValueNode(mixed({ k: 'old' }, {}), LOC);
+    const incoming = createValueNode({ properties: { k2: 'o' }, k2: 'new' }, LOC);
+    const value = mixed({ k: 'old', ...properties }, beside);
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+    const names = (node: unknown): string[][] =>
+      typeof node === 'object' && node !== null
+        ? [
+            ...('fields' in node ? [(node.fields as { name: string }[]).map((f) => f.name)] : []),
+            ...Object.values(node).flatMap(names),
+          ]
+        : [];
+
+    for (const list of names(merged)) expect(list).toEqual([...new Set(list)]);
+  });
+
+  it.each([
+    ['a string', 'new'],
+    ['a list', ['new']],
+    ['a number', 5],
+  ])('keeps a value with fields and no text when %s is not taken', (_kind, written) => {
+    const kept = { type: 'MixedContent', properties: { a: '1' }, loc: LOC };
+    const block = (n: unknown): Block => {
+      const content = {
+        type: 'ObjectContent' as const,
+        properties: { c: { n: n as Value } },
+        loc: LOC,
+      };
+      const canonicalBody = blockContentToBody(content);
+      return { type: 'Block', name: 'standards', content, canonicalBody, loc: LOC };
+    };
+
+    const [merged] = mergeBlockCollections([block(kept)], [block(written)], {
+      content: IMPORT_MERGE_POLICY,
+      outputOrder: 'base',
+    });
+
+    expect(merged!.content).toMatchObject({ properties: { c: { n: kept } } });
+  });
+
+  it('places a text written into a text with fields', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const text = (value: string, loc: SourceLocation): Value => ({
+      type: 'TextContent',
+      value,
+      loc,
+    });
+    const mixed = (value: Value): Value => ({
+      type: 'MixedContent',
+      text: value,
+      properties: {},
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed(text('old', baseLoc)), baseLoc);
+    const incoming = createValueNode(text('new', incomingLoc), incomingLoc);
+    const value = mixed(text('new', incomingLoc));
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+
+    expect(merged.type === 'ObjectValueNode' && merged.fields[1]?.value.loc.file).toBe(
+      'incoming.prs'
+    );
+  });
+
+  it('places fields written into a field called properties', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (k: string): Value => ({
+      type: 'MixedContent',
+      properties: { k },
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed('old'), baseLoc);
+    const incoming = createValueNode({ properties: { k: 'new' } }, incomingLoc);
+
+    const merged = mergeValueNodeLocations(base, incoming, mixed('new'), 'incoming', incoming);
+
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
   });
 
   it('merges array and scalar locations by precedence and value match', () => {

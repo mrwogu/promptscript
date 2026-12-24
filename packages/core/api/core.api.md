@@ -671,6 +671,9 @@ export interface DefaultFeatureProfile {
 export type DefaultOutputPathMap = Readonly<Record<KnownTarget, string>> & Readonly<Record<string, string>>;
 
 // @public
+export function describeYamlError(error: unknown, place?: string): string;
+
+// @public
 export interface DetectionHints {
     always?: boolean;
     dependencies?: string[];
@@ -3126,7 +3129,7 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeValueNodeLocations(base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode): ValueNode;
+export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
 
 // @public
 export interface MetaBlock extends BaseNode {
@@ -5023,6 +5026,7 @@ export function validateModelCatalog(profiles?: readonly ModelProfile[]): string
 export interface ValidateReportV1 {
     $schema: 'https://getpromptscript.dev/schema/validate-report/v1.json';
     errors: ValidateErrorV1[];
+    resolverWarnings?: string[];
     success: boolean;
     summary: ValidateSummaryV1;
     version: 1;
@@ -5113,6 +5117,9 @@ export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: 
 
 // @internal
 export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
+
+// @internal
+export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: SourceLocation, logger?: Pick<Logger, 'warn'>): void;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

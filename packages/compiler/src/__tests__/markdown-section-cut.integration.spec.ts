@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
+import { isPromptTarget } from '@promptscript/core';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
 import { createTempProject, removeTempProjects } from './temp-project.js';
@@ -43,12 +44,18 @@ const INPUTS: [string, string, string][] = ['## Architecture', '## Development C
     ])
 );
 
-describe.each(Object.keys(BUILTIN_FORMATTERS))('%s', (target) => {
+/** Prompt targets write no instruction file. */
+const TARGETS = Object.keys(BUILTIN_FORMATTERS).filter((name) => !isPromptTarget(name));
+
+describe.each(TARGETS)('%s', (target) => {
   it.each(INPUTS)('keeps each line of @%s below %s whole', async (block, _header, body) => {
     const output = await compile(block, body, target);
-    for (const line of output.split('\n')) {
-      if (line.includes('klm')) expect(line.trim()).toBe('abcdefghij klm');
-      if (line.includes('tuv')) expect(line.trim()).toBe('nopqrs tuv');
+    const lines = output.split('\n').map((line) => line.trim());
+    for (const text of ['abcdefghij klm', 'nopqrs tuv']) {
+      if (!body.includes(text)) continue;
+      const word = text.slice(-3);
+      expect(lines).toContain(text);
+      expect(lines.filter((line) => line.includes(word) && line !== text)).toEqual([]);
     }
   });
 });
