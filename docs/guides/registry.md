@@ -318,6 +318,8 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 
 A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports. When the registry is outside the project, they cannot leave the registry folder, also not through a symlink. A file of a registry inside the project is a project file: its relative imports cannot leave the project.
 
+An inline `@use` inside `@skills` takes the same paths as a top level `@use`, also repository URLs and registry aliases.
+
 ## Version Pinning
 
 Pin to a specific version for stability:

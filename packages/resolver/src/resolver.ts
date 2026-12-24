@@ -435,7 +435,7 @@ interface ResolutionContext {
   readonly registryFiles: Map<string, RegistryOrigin>;
   /** The registry folder that bounds an imported path, for the files of a folder import. */
   readonly registryImports: Map<string, string>;
-  /** Markers of inline imports in registry files, by the path that composition uses. */
+  /** Markers of inline imports from repositories, by the path that composition uses. */
   readonly inlineRegistryImports: Map<string, string>;
 }
 
@@ -1014,8 +1014,9 @@ export class Resolver {
   }
 
   /**
-   * The path that skill composition uses for an inline import. An import of a registry file
-   * from its own repository gets the path of the file in the checkout, never the marker.
+   * The path that skill composition uses for an inline import. An import from a repository
+   * gets a path too, never the marker: the file in the checkout for the own repository of a
+   * registry file, else a name made of the repository and the path.
    */
   private compositionPath(
     ref: PathReference,
@@ -1023,13 +1024,19 @@ export class Resolver {
     context: ResolutionContext
   ): string {
     const target = this.resolveRef(ref, fromFile, context);
-    const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
-    if (!origin || marker?.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
+    if (!marker) {
       return target;
     }
-    const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
-    const path = join(origin.root, fileName);
+    const origin = context.registryFiles.get(fromFile);
+    const repository = repositoryKey(marker.repoUrl);
+    let fileName = marker.path || posix.basename(repository);
+    if (!/\.(?:prs|md)$/.test(fileName)) fileName += '.prs';
+    const version = marker.version ? `@${marker.version}` : '';
+    const path =
+      origin?.repoUrl === marker.repoUrl && origin.version === marker.version
+        ? join(origin.root, fileName)
+        : `${repository}${version}/${fileName}`;
     context.inlineRegistryImports.set(path, target);
     return path;
   }
@@ -1839,19 +1846,10 @@ export class Resolver {
             }
           : {}),
         resolvePath: (ref: string, fromFile: string): string => {
-          // Build a PathReference from the raw string, matching how the parser does it
-          const isRelative = ref.startsWith('./') || ref.startsWith('../');
-          const segments = ref.split('/').filter((s) => s !== '.' && s !== '..');
-
-          const pathRef = {
-            type: 'PathReference' as const,
-            raw: ref,
-            segments,
-            isRelative,
-            loc: { file: fromFile, line: 1, column: 1, offset: 0 },
-          };
-
-          return this.compositionPath(pathRef, fromFile, context);
+          // Composition asks only for the imports of these blocks. The parsed reference
+          // also knows the version of the import.
+          const path = inlineUses.find((use) => use.declaration.path.raw === ref)!.declaration.path;
+          return this.compositionPath(path, fromFile, context);
         },
         resolveFile: async (
           subPath: string,
@@ -1859,7 +1857,7 @@ export class Resolver {
         ): Promise<ResolvedCompositionFile> => {
           const marker = context.inlineRegistryImports.get(subPath);
           const subResult = marker
-            ? await this.resolveRegistryImport(marker, errors, context)
+            ? await this.resolveRegistryImport(marker, errors, context, childContext)
             : await this.resolveWithContext(subPath, context, childContext);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
@@ -1927,11 +1925,13 @@ export class Resolver {
   private async resolveRegistryImport(
     marker: string,
     errors: ResolveError[],
-    context: ResolutionContext
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
+    // As for a local file, a sub-skill is resolved anew: its depth and cycles count.
     const preflightResult = context.preflightRegistryImports.get(marker);
-    if (preflightResult) {
-      context.preflightRegistryImports.delete(marker);
+    context.preflightRegistryImports.delete(marker);
+    if (preflightResult && !compositionContext) {
       if (preflightResult.type === 'error') {
         throw preflightResult.error;
       }
@@ -1954,7 +1954,7 @@ export class Resolver {
     const dependencies = new Set<string>();
 
     // Check internal AST cache
-    if (this.cacheEnabled && this.cache.has(marker)) {
+    if (!compositionContext && this.cacheEnabled && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
       return this.cache.get(marker)!;
     }
@@ -2296,7 +2296,8 @@ export class Resolver {
           errors,
           context,
           inheritedProvenance,
-          provenanceEvents
+          provenanceEvents,
+          compositionContext
         );
       }
 
@@ -2320,7 +2321,7 @@ export class Resolver {
       }
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
-      if (this.cacheEnabled) {
+      if (!compositionContext && this.cacheEnabled) {
         this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 
