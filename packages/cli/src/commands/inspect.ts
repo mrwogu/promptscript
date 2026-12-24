@@ -1,17 +1,37 @@
 import { existsSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
-import { isTextContent, type ObjectContent } from '@promptscript/core';
-import { Resolver } from '@promptscript/resolver';
+import {
+  isTextContent,
+  type Block,
+  type ObjectContent,
+  type ProvenanceTrace,
+  type Value,
+} from '@promptscript/core';
 import type { InspectOptions } from '../types.js';
 import { CONFIG_FILES, loadEffectiveConfig } from '../config/loader.js';
-import { resolveRegistryPath } from '../utils/registry-resolver.js';
 import { ConsoleOutput, createSpinner } from '../output/console.js';
+import { createProjectResolver } from '../utils/project-resolver.js';
 
 interface LayerTraceEntry {
   property: string;
   source: string;
   strategy: string;
   action: string;
+}
+
+/** The file which declares a skill. The position of a text can be of an extension. */
+function declaringFile(
+  name: string,
+  skill: Value,
+  block: Block,
+  provenance: ProvenanceTrace
+): string {
+  if (isTextContent(skill)) {
+    const entry = provenance.entries.find(({ path }) => path === `skills.${name}`);
+    return (entry?.source ?? skill.loc).file;
+  }
+  const { __baseSource: source } = skill as Record<string, unknown>;
+  return typeof source === 'string' ? source : (block.loc?.file ?? '<unknown>');
 }
 
 /**
@@ -33,16 +53,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
     }
 
     const config = await loadEffectiveConfig(configPath);
-    const registry = await resolveRegistryPath(config);
-    const localPath = resolve(projectRoot, '.promptscript');
-
-    const resolver = new Resolver({
-      registryPath: registry.isRemote ? registry.path : resolve(projectRoot, registry.path),
-      localPath,
-      projectRoot,
-      registries: config.registries,
-    });
-
+    const resolver = await createProjectResolver(config, projectRoot);
     const entryPath = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
     if (!existsSync(entryPath)) {
       spinner.stop();
@@ -101,10 +112,7 @@ export async function inspectCommand(skillName: string, options: InspectOptions)
         ? ['(all replace)']
         : [];
     const composedFrom = Array.isArray(skill['__composedFrom']) ? skill['__composedFrom'] : null;
-    const baseSource =
-      typeof skill['__baseSource'] === 'string'
-        ? skill['__baseSource']
-        : (skillsBlock.loc?.file ?? '<unknown>');
+    const baseSource = declaringFile(skillName, skillValue, skillsBlock, result.provenance);
 
     if (isJson) {
       outputJson(skillName, skill, trace, sealed, composedFrom, baseSource);

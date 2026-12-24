@@ -40,13 +40,83 @@ describe('fields written into a text which also has fields', () => {
     expect(hits).toEqual([['project.prs', 3]]);
   });
 
-  it('should refuse something that is not text as the value', async () => {
-    const { messages } = await compile({
-      'base.prs': base,
+  it('should take a map of a child for the whole value', async () => {
+    const { hits, messages } = await compile({
+      'base.prs': file(`@standards { a: """${PHRASE}""" }`, '@extend standards.a { k: "x" }'),
       'project.prs': file('@inherit ./base', '@standards { a: { value: 5 } }'),
     });
 
-    expect(messages).toContain('The value of a text can only be replaced with text');
+    expect(messages).toBe('');
+    expect(hits).toEqual([]);
+  });
+
+  it.each([
+    [`@extend standards.a { m: "${PHRASE}" }`, 't', 4],
+    [`@extend standards.a.k { """${PHRASE}""" }`, 't', 4],
+    [`@extend standards.a.text { """${PHRASE}""" }`, 't', 4],
+    [`@override standards.a.k { "${PHRASE}" }`, 't', 4],
+    [`@override standards.a.text { "${PHRASE}" }`, 't', 4],
+    ['@extend standards.a { m: "1" }', PHRASE, 2],
+    ['@override standards.a.k { "1" }', PHRASE, 2],
+  ])('should report the line where the words are written: %s', async (write, text, line) => {
+    const { hits } = await compile({
+      'project.prs': file(
+        `@standards { a: """${text}""" }`,
+        '@extend standards.a { k: "x" }',
+        write
+      ),
+    });
+
+    expect(hits).toEqual([['project.prs', line]]);
+  });
+});
+
+describe('a field written by name into a text of an import', () => {
+  const targets = [
+    ['standards', 'n'],
+    ['standards', 'c.n'],
+    ['context', 'n'],
+    ['knowledge', 'c.n'],
+    ['agents', 'r.note'],
+    ['skills', 'r.metadata.note'],
+  ] as const;
+  const cases = targets.flatMap(([block, path]) =>
+    ['@inherit', '@use'].map((load) => [load, block, path] as const)
+  );
+  /** `value` below the names of `path`, as an object. */
+  const nest = (path: string, value: string): string =>
+    path.split('.').reduceRight((inner, name) => `{ ${name}: ${inner} }`, value);
+
+  it.each(cases)('should have the line of its statement: %s, %s %s', async (load, block, path) => {
+    const imports = {
+      'a.prs': file(`@${block} ${nest(path, '"""t0"""')}`),
+      'b.prs': file(`${load} ./a`, `@extend ${block}.${path} { k: "x" }`),
+    };
+    const other = `@extend ${block} ${nest(path, '{ z: "1" }')}`;
+    const written = [
+      `{ m: "${PHRASE}" }`,
+      `{ k: "${PHRASE}" }`,
+      `{ value: "${PHRASE}" }`,
+      `{ text: "${PHRASE}" }`,
+      `{ m: { n: "${PHRASE}" } }`,
+    ];
+    for (const value of written) {
+      const { hits } = await compile({
+        ...imports,
+        'project.prs': file(`${load} ./b`, `@extend ${block} ${nest(path, value)}`, other),
+      });
+      expect(hits, value).toEqual([['project.prs', 3]]);
+    }
+  });
+
+  it.each(['@inherit', '@use'])('should keep the line of the import: %s', async (load) => {
+    const { hits } = await compile({
+      'a.prs': file('@standards { c: { n: """t0""" } }'),
+      'b.prs': file(`${load} ./a`, `@extend standards.c.n { k: "${PHRASE}" }`),
+      'project.prs': file(`${load} ./b`, '@extend standards { c: { n: { m: "1" } } }'),
+    });
+
+    expect(hits).toEqual([['b.prs', 3]]);
   });
 });
 
@@ -287,6 +357,58 @@ describe('a field of a text with fields', () => {
     expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
       new Set(['project.prs,3'])
     );
+  });
+});
+
+describe('a text with a `loc` field of the author', () => {
+  const writes = [
+    `@extend standards.c.n.value { """${PHRASE}""" }`,
+    `@extend standards.c.n.text { """${PHRASE}""" }`,
+    `@extend standards.c.n { """${PHRASE}""" }`,
+    `@extend standards.c.n { value: "${PHRASE}" }`,
+    `@extend standards.c { n: { value: "${PHRASE}" } }`,
+  ];
+
+  it.each(
+    ['"city"', '{ note: "x" }'].flatMap((loc) => writes.map((write) => [loc, write] as const))
+  )('names the statement of a newer text, loc: %s, %s', async (loc, write) => {
+    const base = ['@standards { c: { n: """old""" } }', `@extend standards.c.n { loc: ${loc} }`];
+    const alone = await compile({ 'project.prs': file(...base, write) });
+    const imported = await compile({
+      'base.prs': file(...base),
+      'project.prs': file('@inherit ./base', '', '', '', write),
+    });
+
+    expect(alone.hits).toEqual([['project.prs', 4]]);
+    expect(imported.hits).toEqual([['project.prs', 6]]);
+  });
+});
+
+describe('the outputs of a field written below a text with fields', () => {
+  it.each([
+    '@extend standards.a.y.sub { added: "DEEPVALUE" }',
+    '@extend standards.a.y.sub.deep { added: "DEEPVALUE" }',
+    '@extend standards.a { y: { sub: { added: "DEEPVALUE" } } }',
+  ])('should have the text and the field of %s', async (write) => {
+    for (const before of ['"""old"""', '{ z: "1" }']) {
+      const root = createTempProject({
+        'project.prs': file(
+          `@standards { a: { y: ${before} } }`,
+          '@extend standards.a.y { """BODY""" sub: { k: "KEPT" } }',
+          write
+        ),
+      });
+      const targets = ['claude', 'github', 'cursor'];
+
+      const result = await createProjectCompiler(root, targets).compile(join(root, 'project.prs'));
+      const outputs = [...result.outputs.values()].map((output) => output.content);
+
+      expect(result.errors).toEqual([]);
+      expect(outputs.length).toBeGreaterThanOrEqual(targets.length);
+      for (const content of outputs) {
+        for (const text of ['BODY', 'KEPT', 'DEEPVALUE']) expect(content).toContain(text);
+      }
+    }
   });
 });
 

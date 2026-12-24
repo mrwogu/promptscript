@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillFields } from './skill-fields.js';
+import { blockEntries, skillEntry, skillFields } from './skill-fields.js';
 
 const VALID_CONTRACT_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
 
@@ -49,18 +49,15 @@ export const skillContracts: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    const skills =
-      skillsBlock?.content.type === 'ObjectContent' || skillsBlock?.content.type === 'MixedContent'
-        ? skillsBlock.content.properties
-        : undefined;
-    if (!skillsBlock || !skills) {
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) {
       return;
     }
     const report = (msg: { message: string; suggestion?: string }): void =>
       ctx.report({ ...msg, location: skillsBlock.loc });
 
     for (const [skillName, skillValue] of Object.entries(skills)) {
-      const skillObj = skillFields(skillValue) ?? {};
+      const skillObj = skillEntry(skillValue) ?? {};
 
       // Validate inputs
       const inputs = skillFields(skillObj['inputs']);

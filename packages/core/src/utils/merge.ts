@@ -1,7 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
-import type { SourceLocation, TextContent } from '../types/index.js';
-import { isNodeOfType } from './content-nodes.js';
+import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
+import { authoredFields, isNodeOfType, isParserNode, isReplacedByFields } from './content-nodes.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -107,11 +107,17 @@ function mergeObjects(
 ): Record<string, unknown> {
   refuseReservedKeys(parent, path, reserved);
   refuseReservedKeys(child, path, reserved);
+  if (isTextContent(parent)) {
+    const { own, fields } = splitTextFields(child);
+    if (Object.keys(fields).length > 0) {
+      const text = mergeObjects({ ...parent }, own, opts, path, reserved);
+      return { ...addFieldsToText(text as unknown as TextContent, fields, opts.childLoc) };
+    }
+  }
   // Spread copies own properties only; every key that can reach it is checked above.
   const result: Record<string, unknown> = { ...parent };
 
   for (const key of Object.keys(child)) {
-    if (isFixedNodeField(parent, key)) continue;
     const childVal = child[key];
 
     // Skip undefined child values
@@ -125,6 +131,65 @@ function mergeObjects(
   }
 
   return repositionNode(parent, result, opts.childLoc);
+}
+
+/**
+ * Split what an object writes into a text: `own` is the `value` of the text, and `fields` are
+ * fields of the author, also a `type` or a `loc`.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function splitTextFields<T>(written: Record<string, T>): {
+  own: Record<string, T>;
+  fields: Record<string, T>;
+} {
+  const pick = (isOwn: boolean): Record<string, T> =>
+    Object.fromEntries(Object.entries(written).filter(([name]) => (name === 'value') === isOwn));
+  return { own: pick(true), fields: pick(false) };
+}
+
+/**
+ * A text cannot hold fields, so a text which gets some becomes a value with a text and fields.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function addFieldsToText(
+  text: TextContent,
+  fields: Record<string, unknown>,
+  source: SourceLocation | undefined
+): MixedContent {
+  return {
+    type: 'MixedContent',
+    text,
+    properties: deepClone(fields) as Record<string, Value>,
+    loc: source ?? text.loc,
+  };
+}
+
+/** Merge into or from a value with a text and fields, undefined when none is one. */
+function mergeMixedValue(
+  parentVal: unknown,
+  childVal: unknown,
+  opts: MergeOptions,
+  path: string
+): unknown {
+  const parent = isNodeOfType(parentVal, 'MixedContent') ? parentVal : undefined;
+  if (isTextContent(childVal)) {
+    return parent && { ...parent, text: mergeTextContent(parent.text, childVal, opts) };
+  }
+  if (isNodeOfType(childVal, 'MixedContent')) {
+    const text = parent?.text ?? (isTextContent(parentVal) ? parentVal : undefined);
+    const fields = authoredFields(parentVal) ?? {};
+    return {
+      ...childVal,
+      ...(childVal.text || text
+        ? { text: childVal.text ? mergeTextContent(text, childVal.text, opts) : text }
+        : {}),
+      properties: mergeObjects(fields, childVal.properties, opts, path),
+    };
+  }
+  if (!parent || !isPlainObject(childVal) || isParserNode(childVal)) return undefined;
+  return { ...parent, properties: mergeObjects(parent.properties, childVal, opts, path) };
 }
 
 /** Value types the parser builds with a position of their own. */
@@ -181,15 +246,7 @@ export function repositionNode<T extends object>(
   source: SourceLocation | undefined
 ): T {
   const written = after as Record<string, unknown>;
-  if (!isParsedNode(before)) {
-    // A value with a text and fields which got another type moves to the writing statement
-    const isRetyped = isNodeOfType(before, 'MixedContent') && written['type'] !== 'MixedContent';
-    // An author can write into `loc` too. What is there beside the position is content and stays.
-    const loc = written['loc'];
-    return source && isRetyped && isSourceLocation(loc)
-      ? { ...after, loc: { ...loc, ...source } }
-      : after;
-  }
+  if (!isParsedNode(before)) return after;
   if (before.type !== 'TextContent') {
     const previous = before as unknown as Record<string, unknown>;
     const changed = Object.keys(written).some((key) => written[key] !== previous[key]);
@@ -211,6 +268,35 @@ export function repositionNode<T extends object>(
 }
 
 /**
+ * Whether a written object leaves a text as it is, because it has no fields.
+ *
+ * @internal Shared by the merges, not part of the API.
+ */
+export function keepsText(existing: unknown, written: unknown): boolean {
+  if (typeof existing !== 'string' && !isTextContent(existing)) return false;
+  const fields = isNodeOfType(written, 'MixedContent') ? undefined : authoredFields(written);
+  return fields !== undefined && Object.keys(fields).length === 0;
+}
+
+/** Merge an object into any value. */
+function mergeObjectInto(
+  parentVal: unknown,
+  childVal: Record<string, unknown>,
+  opts: MergeOptions,
+  path: string
+): unknown {
+  if (opts.childLoc && keepsText(parentVal, childVal)) return parentVal;
+  const isNode = isParserNode(childVal);
+  // Fields take the place of a placeholder or a type name
+  if (isReplacedByFields(parentVal, Object.keys(childVal))) {
+    return isNode ? childVal : mergeObjects({}, childVal, opts, path);
+  }
+  const isWithText = isTextContent(parentVal) || isNodeOfType(parentVal, 'MixedContent');
+  if (!isPlainObject(parentVal) || (isWithText && isNode)) return childVal;
+  return mergeObjects(parentVal, childVal, opts, path);
+}
+
+/**
  * Merge a single value based on its type.
  */
 function mergeValue(
@@ -229,6 +315,10 @@ function mergeValue(
     return mergeArrays(Array.isArray(parentVal) ? parentVal : [], childVal, opts.arrayStrategy);
   }
 
+  // A value with a text and fields
+  const mixed = mergeMixedValue(parentVal, childVal, opts, path);
+  if (mixed !== undefined) return mixed;
+
   // TextContent special handling
   if (isTextContent(childVal)) {
     return mergeTextContent(isTextContent(parentVal) ? parentVal : undefined, childVal, opts);
@@ -236,10 +326,7 @@ function mergeValue(
 
   // Objects (recursive merge)
   if (isPlainObject(childVal)) {
-    if (isPlainObject(parentVal)) {
-      return mergeObjects(parentVal, childVal, opts, path);
-    }
-    return childVal;
+    return mergeObjectInto(parentVal, childVal, opts, path);
   }
 
   // Primitives - child wins

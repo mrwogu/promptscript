@@ -1,4 +1,4 @@
-import { isNodeOfType } from './utils/content-nodes.js';
+import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 import type {
   ArrayContent,
   ArrayElementNode,
@@ -446,16 +446,22 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
   return content;
 }
 
-/** The canonical form of mixed content. A map of the author has no position as a field. */
-function isMixedContentNode(node: ObjectValueNode): boolean {
+/**
+ * Whether a node has the canonical form of mixed content. A map of the author has no position
+ * as a field.
+ *
+ * @internal Used by `@override`.
+ */
+export function isMixedContentNode(node: ObjectValueNode): boolean {
   const field = (name: string): ValueNode | undefined =>
     node.fields.find((candidate) => candidate.name === name)?.value;
-  const type = field('type');
+  const [type, loc] = [field('type'), field('loc')];
   return (
     type?.type === 'ScalarValueNode' &&
     type.value === 'MixedContent' &&
     field('properties')?.type === 'ObjectValueNode' &&
-    field('loc')?.type === 'ObjectValueNode'
+    loc !== undefined &&
+    isSourceLocation(valueNodeToValue(loc))
   );
 }
 
@@ -672,31 +678,7 @@ function alignWithMixedContent(
   if (base?.type !== 'ObjectValueNode' || !incoming || !isNodeOfType(value, 'MixedContent')) {
     return incoming;
   }
-  if (incoming.type !== 'ObjectValueNode' || isMixedContentNode(incoming)) {
-    return mixedContentNode(incoming, value.text);
-  }
-  // A merge writes a field next to `properties` or below it. The value shows which.
-  const merged = value as unknown as Record<string, unknown>;
-  const beside = incoming.fields.filter((field) => Object.hasOwn(merged, field.name));
-  // A field written into a `properties` which is next to them is a field of `properties` too.
-  // It takes the place of a field with its name when that one stayed next to `properties`.
-  const nested = beside.flatMap((field) =>
-    field.name === 'properties' && field.value.type === 'ObjectValueNode' ? field.value.fields : []
-  );
-  const fields = new Map(incoming.fields.map((field) => [field.name, field]));
-  for (const field of nested) {
-    if (!fields.has(field.name) || Object.hasOwn(merged, field.name)) {
-      fields.set(field.name, field);
-    }
-  }
-  const aligned = mixedContentNode(
-    { ...incoming, fields: [...fields.values()] },
-    value.text
-  ) as ObjectValueNode;
-  return {
-    ...aligned,
-    fields: [...aligned.fields, ...beside.filter((field) => field.name !== 'properties')],
-  };
+  return mixedContentNode(incoming, value.text);
 }
 
 /** @internal Used by the resolver for block composition. */
@@ -1328,6 +1310,24 @@ function mixedContentNode(incoming: ValueNode, text: TextContent | undefined): V
   return { type: 'ObjectValueNode', fields: [field], loc: deepClone(incoming.loc) };
 }
 
+/** The steps to a field in the tree. The fields of a value with a text are below `properties`. */
+function treeSteps(path: readonly string[], value: Value): readonly string[] {
+  const isMixedField =
+    path[0] && isNodeOfType(value, 'MixedContent') && Object.hasOwn(value.properties, path[0]);
+  return isMixedField ? ['properties', ...path] : path;
+}
+
+/** Merges the node of a statement into the node which it names. */
+function mergeNamedNode(base: ValueNode, incoming: ValueNode, value: Value): ValueNode {
+  if (base.type !== 'ObjectValueNode' || !isNodeOfType(value, 'MixedContent')) {
+    return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+  }
+  // A statement which names the value by path writes all its fields into `properties`
+  const node = mixedContentNode(incoming, value.text);
+  // Its node has that form already, so nothing in it is moved
+  return mergeValueNodeLocations(base, node, value, 'incoming', node, (_, aligned) => aligned);
+}
+
 function mergeValueNodeAtPath(
   base: ValueNode,
   incoming: ValueNode,
@@ -1335,24 +1335,11 @@ function mergeValueNodeAtPath(
   value: Value,
   original?: ValueNode
 ): ValueNode {
-  const current = path[0];
-  if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
-    // A statement which names the value by path writes all its fields into `properties`
-    const incomingNode = mixedContentNode(incoming, value.text);
-    // Its node has that form already, so nothing in it is moved
-    return mergeValueNodeLocations(
-      base,
-      incomingNode,
-      value,
-      'incoming',
-      incomingNode,
-      (_, node) => node
-    );
-  }
-  if (!current || base.type !== 'ObjectValueNode' || typeof value !== 'object' || value === null) {
-    return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
-  }
-  if (Array.isArray(value)) {
+  const steps = treeSteps(path, value);
+  const current = steps[0];
+  if (!current) return mergeNamedNode(base, incoming, value);
+  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (base.type !== 'ObjectValueNode' || !isObject) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
   }
 
@@ -1374,7 +1361,7 @@ function mergeValueNodeAtPath(
   const nextValue = mergeValueNodeAtPath(
     targetNode,
     incoming,
-    path.slice(1),
+    steps.slice(1),
     targetValue,
     originalTarget?.value
   );
@@ -1432,7 +1419,8 @@ export function listContentAtPath(
   let target: unknown =
     base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
   for (const key of path) {
-    target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+    const fields = authoredFields(target);
+    target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
   }
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;

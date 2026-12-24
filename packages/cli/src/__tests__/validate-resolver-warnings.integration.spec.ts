@@ -1,11 +1,24 @@
 /** Commands with a real resolver show what `prs compile` warns about. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import chalk from 'chalk';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkCommand } from '../commands/check.js';
+import { compileCommand } from '../commands/compile.js';
+import { createDiffLogger } from '../commands/diff.js';
 import { explainCommand } from '../commands/explain.js';
 import { validateCommand } from '../commands/validate.js';
+import { printResolverWarnings } from '../utils/resolver-warnings.js';
+
+// Color codes would stand between the lines that the specs look for
+const colorLevel = chalk.level;
+beforeAll(() => {
+  chalk.level = 0;
+});
+afterAll(() => {
+  chalk.level = colorLevel;
+});
 
 describe('an overlay of a missing target', () => {
   const originalCwd = process.cwd();
@@ -44,13 +57,31 @@ describe('an overlay of a missing target', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
-  function printed(): string[] {
+  function printed(part = 'standards.missing'): string[] {
     return vi
       .mocked(console.log)
       .mock.calls.flat()
       .map(String)
-      .filter((line) => line.includes('standards.missing'));
+      .filter((line) => line.includes(part));
   }
+
+  it.each([
+    ['validate', () => validateCommand({})],
+    ['compile', () => compileCommand({})],
+  ])('%s prints a shortcut which @extend turns into a text once', async (_name, run) => {
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.6.0" }\n@identity { """You are a dev.""" }\n' +
+        '@shortcuts { check: { prompt: true content: "Check." } }\n' +
+        '@extend shortcuts { check: "Look." }\n'
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await run();
+
+    expect(printed('replaces the fields of shortcut "check" with a text')).toHaveLength(1);
+    expect(process.exitCode ?? 0).toBe(0);
+  });
 
   it('is printed once by check, which does not fail', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -143,5 +174,36 @@ describe('an overlay of a missing target', () => {
     const stderr = errors.mock.calls.flat().join('\n');
     expect(stderr).toContain('replaces the "examples"');
     expect(stderr).not.toContain(dir);
+  });
+
+  it.each([false, true])('is printed without control characters (stderr: %s)', (stderr) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    printResolverWarnings(['a \u001b[2Jname\u202e\nsecond\u0007 line'], { stderr });
+
+    const printed = (stderr ? errors : log).mock.calls.flat().join('\n');
+    expect(printed).toContain('a [2Jname\nsecond line');
+    for (const character of ['\u001b', '\u0007', '\u202e']) {
+      expect(printed).not.toContain(character);
+    }
+  });
+});
+
+describe('a resolver warning of the logger of diff and release build', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([false, true])('has no control characters (machine readable: %s)', (machineReadable) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    createDiffLogger(machineReadable).warn?.('a \u001b[2Jname\u202e\nsecond\u0007 line');
+
+    const printed = [log, errors, warned].flatMap((spy) => spy.mock.calls.flat()).join('\n');
+    expect(printed).toContain('a [2Jname\nsecond line');
+    for (const character of ['\u001b[2J', '\u0007', '\u202e']) {
+      expect(printed).not.toContain(character);
+    }
   });
 });

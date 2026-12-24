@@ -4,7 +4,7 @@ import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
+import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
 import { nameList } from '../text-field.js';
 import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
@@ -101,6 +101,8 @@ interface SkillConfig {
   rawFrontmatter?: string;
   /** Optional relative output directory underneath .github/ */
   outputDir?: string;
+  /** Examples from the `examples` property of the skill */
+  examples?: SkillExample[];
 }
 
 /**
@@ -685,6 +687,7 @@ export class GitHubFormatter extends BaseFormatter {
               : undefined,
           rawFrontmatter:
             typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
       }
@@ -718,12 +721,13 @@ export class GitHubFormatter extends BaseFormatter {
     }
     lines.push('---');
     lines.push('');
-    if (config.content) {
-      // First dedent (using lines 2+ for indent calculation since line 1 may be trimmed)
-      // Then normalize for Prettier compatibility
-      const dedentedContent = this.dedent(config.content);
-      const normalizedContent = this.normalizeMarkdownForPrettier(dedentedContent);
-      lines.push(normalizedContent);
+    // Dedent (from line 2, line 1 may be trimmed), then normalize for Prettier
+    const body = this.withSkillExamples(
+      config.content ? this.normalizeMarkdownForPrettier(this.dedent(config.content)) : '',
+      config.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     // Strip leading slashes from name for clean file paths
@@ -1202,11 +1206,12 @@ export class GitHubFormatter extends BaseFormatter {
       );
     }
 
-    const content = trimText(archMatch.replace('## Architecture', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      this.stripAllIndent(content)
+      content
     );
   }
 
@@ -1304,14 +1309,14 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const commandsMatch = this.extractSectionWithCodeBlock(text, '## Development Commands');
+    const commandsMatch = this.knowledgeSection(text, '## Development Commands');
     if (!commandsMatch) return null;
 
-    const content = trimText(commandsMatch.replace('## Development Commands', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'commands', 'commands'),
-      this.stripAllIndent(content)
+      this.sectionBody(commandsMatch, '## Development Commands', (part) =>
+        this.stripAllIndent(part)
+      )
     );
   }
 
@@ -1397,16 +1402,17 @@ export class GitHubFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const postMatch = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const postMatch = this.knowledgeSection(text, '## Post-Work Verification');
     if (!postMatch) return null;
 
     const intro =
       'After completing any code changes, run the following commands to ensure code quality:';
-    const content = trimText(postMatch.replace('## Post-Work Verification', ''));
-    // Apply stripAllIndent to normalize content for Prettier compatibility
+    const content = this.sectionBody(postMatch, '## Post-Work Verification', (part) =>
+      this.stripAllIndent(part)
+    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'post-work', 'post-work-verification'),
-      `${intro}\n${this.stripAllIndent(content)}`
+      this.introduce(intro, content)
     );
   }
 
