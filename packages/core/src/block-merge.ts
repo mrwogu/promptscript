@@ -21,6 +21,7 @@ import {
   mergeValueNodeLocations,
   reconcileBlockBody,
   valueNodeToValue,
+  withLocalEntries,
 } from './canonical-ast.js';
 import { selectPresentationEntries } from './presentation.js';
 
@@ -34,6 +35,8 @@ export interface BlockMergePolicy {
 export interface BlockCollectionMergePolicy {
   readonly content: BlockMergePolicy;
   readonly outputOrder: 'base' | 'incoming';
+  /** A list entry of both layers keeps its line in this file */
+  readonly localFile?: string;
 }
 
 /** @internal Used by the resolver for block merging. */
@@ -360,12 +363,23 @@ function mergeCanonicalBodies(
   incomingContent: BlockContent,
   content: BlockContent,
   policy: BlockMergePolicy,
-  blockName: string
+  blockName: string,
+  localFile: string | undefined
 ): BlockBody {
-  const baseBody = base ? reconcileBlockBody(base, baseContent) : blockContentToBody(baseContent);
-  const incomingBody = incoming
+  const writtenBase = base
+    ? reconcileBlockBody(base, baseContent)
+    : blockContentToBody(baseContent);
+  const writtenIncoming = incoming
     ? reconcileBlockBody(incoming, incomingContent)
     : blockContentToBody(incomingContent);
+  const baseBody =
+    localFile === undefined
+      ? writtenBase
+      : withLocalEntries(writtenBase, writtenIncoming, localFile);
+  const incomingBody =
+    localFile === undefined
+      ? writtenIncoming
+      : withLocalEntries(writtenIncoming, writtenBase, localFile);
   const presentation = selectPresentationEntries(
     baseBody.entries,
     incomingBody.entries,
@@ -621,7 +635,8 @@ export function mergeBlockCollections(
       incomingBlock.content,
       mergedContent,
       policy.content,
-      baseBlock.name
+      baseBlock.name,
+      policy.localFile
     );
     result.push({
       ...deepClone(incomingBlock),

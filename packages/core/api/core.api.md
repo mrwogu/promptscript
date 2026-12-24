@@ -307,6 +307,7 @@ export function blockBodyToContent(body: BlockBody): BlockContent;
 export interface BlockCollectionMergePolicy {
     // (undocumented)
     readonly content: BlockMergePolicy;
+    readonly localFile?: string;
     // (undocumented)
     readonly outputOrder: 'base' | 'incoming';
 }
@@ -5280,6 +5281,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withLocalEntries(body: BlockBody, other: BlockBody, file: string): BlockBody;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

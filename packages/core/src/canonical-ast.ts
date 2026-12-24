@@ -1084,6 +1084,74 @@ export function prepareBlockContentForMerge(
   return prepared;
 }
 
+interface EntryNode {
+  readonly value: ValueNode;
+}
+
+/** Entries with an equal value in the local file take the place of their entry. */
+function withLocalElements<T extends EntryNode>(
+  entries: readonly T[],
+  others: readonly T[],
+  file: string
+): T[] {
+  const local = new Map(
+    others
+      .filter((entry) => entry.value.loc.file === file)
+      .map((entry) => [JSON.stringify(valueNodeToValue(entry.value)), entry])
+  );
+  if (local.size === 0) return [...entries];
+  return entries.map((entry) => {
+    if (entry.value.loc.file === file) return entry;
+    return local.get(JSON.stringify(valueNodeToValue(entry.value))) ?? entry;
+  });
+}
+
+function withLocalNodes(node: ValueNode, other: ValueNode | undefined, file: string): ValueNode {
+  if (node.type === 'ArrayValueNode' && other?.type === 'ArrayValueNode') {
+    return { ...node, elements: withLocalElements(node.elements, other.elements, file) };
+  }
+  if (node.type === 'ObjectValueNode' && other?.type === 'ObjectValueNode') {
+    const values = new Map(other.fields.map((field) => [field.name, field.value]));
+    return {
+      ...node,
+      fields: node.fields.map((field) => ({
+        ...field,
+        value: withLocalNodes(field.value, values.get(field.name), file),
+      })),
+    };
+  }
+  return node;
+}
+
+/**
+ * A list entry which two files have is one entry after the merge. It keeps the line of the local
+ * file. This gives the entries of a body the places of the equal entries of the other body, when
+ * those are in the local file.
+ *
+ * @internal Used by the block merge.
+ */
+export function withLocalEntries(body: BlockBody, other: BlockBody, file: string): BlockBody {
+  const isListEntry = (entry: BlockEntry): entry is ListEntry => entry.type === 'ListEntry';
+  const listEntries = withLocalElements(
+    body.entries.filter(isListEntry),
+    other.entries.filter(isListEntry),
+    file
+  );
+  const values = new Map<string, ValueNode>();
+  for (const entry of other.entries) {
+    if (entry.type === 'FieldEntry') values.set(entry.name, entry.value);
+  }
+  let nextListEntry = 0;
+  return {
+    ...body,
+    entries: body.entries.map((entry) => {
+      if (entry.type === 'ListEntry') return listEntries[nextListEntry++]!;
+      if (entry.type !== 'FieldEntry') return entry;
+      return { ...entry, value: withLocalNodes(entry.value, values.get(entry.name), file) };
+    }),
+  };
+}
+
 /** @internal Used by the resolver for block composition. */
 export function composeBlockBodies(
   baseBody: BlockBody | undefined,
@@ -1093,8 +1161,12 @@ export function composeBlockBodies(
   mergedContent: BlockContent,
   blockName?: string
 ): BlockBody {
-  const base = baseBody ?? blockContentToBody(baseContent);
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
+  const base = withLocalEntries(
+    baseBody ?? blockContentToBody(baseContent),
+    incoming,
+    incoming.loc.file
+  );
   const text = contentText(mergedContent);
   const incomingFieldNames = new Set(
     incoming.entries
