@@ -351,6 +351,11 @@ describe.each([
     [LONE, '', '## H', '', ...BLOCK, '', '    ~~~'],
     '....OcC..',
   ],
+  [
+    'before a list marker inside a later block',
+    [LONE, '', '## Development Commands', '', '```', '- a', '```', '', '  ```', 'x', '  ```'],
+    '....OcC.OcC',
+  ],
 ])('an indented marker %s', (_name, lines, expected) => {
   it('is text', () => {
     expect(kindsOf(lines)).toBe(expected);
@@ -364,8 +369,38 @@ describe('indented openers with closers at the margin', () => {
     ['one after another', [...margin(''), ...margin(''), ...margin('')]],
     ['with info strings', [...margin('sh'), ...margin('sh')]],
     ['around a tilde block', [...margin(''), '    ~~~', '    ls', '~~~', '', ...margin('')]],
+    ['with code at the margin', ['    ```', 'ls', '```', '', ...margin('')]],
+    ['with a blank line in the code', ['    ```', '    a', '', '    b', '```', '', ...margin('')]],
   ])('are all closed %s', (_name, lines) => {
-    expect(kindsOf(lines)).toMatch(/^(OcC\.)+$/);
+    expect(kindsOf(lines)).toMatch(/^(Oc+C\.)+$/);
+  });
+
+  it.each([
+    ['an unclosed fence in a deep marker', ['```sh', 'y', '      ```']],
+    ['a lone fence', ['```']],
+    ['a lone fence in a list item', ['- a', '', '  ```']],
+  ])('keeps a block with its code in front of %s', (_name, rest) => {
+    const lines = ['    ```sh', '    x', '    ```', '', '## H', '', ...rest];
+
+    expect(kindsOf(lines)).toMatch(/^OcC\.\.\./);
+  });
+
+  it('keeps a heading which the closer as an opener would take', () => {
+    expect(kindsOf([LONE, '', LONE, '## H', '```'])).toBe('OcC.O');
+  });
+
+  it('leave a marker alone which has none', () => {
+    expect(kindsOf([LONE, '', ...margin('sh')])).toBe('..OcC.');
+  });
+});
+
+describe('indented code behind a list with a wide marker', () => {
+  it('keeps a marker without a closer as code', () => {
+    const lines = ['-     item', '', '    code', '      ```sh', '## Next'];
+
+    const output = trimOutsideCodeFences(lines.join('\n'));
+
+    expect(output).toMatch(/^ {2,}```sh\n## Next$/m);
   });
 });
 
@@ -374,8 +409,9 @@ describe('many indented fences', () => {
     ['without a closer', 'Text.\n\n    ```sh\n\nText.\n\n        ~~~sh\n\n'],
     ['closed at the margin', 'Text.\n\n    ```sh\n    ls\n```\n\n'],
     ['behind one long run', 'Text.\n\n    ````\n\n```\nx\n```\n\n'],
+    ['with labels behind one long run', 'Text.\n\n    ````sh\n\n```\nx\n```\n\n'],
   ])('%s are read in linear time', { timeout: 30_000 }, (_name, unit) => {
-    const text = unit.repeat(5_000) + '````';
+    const text = unit.repeat(10_000) + '````';
     const start = performance.now();
 
     trimOutsideCodeFences(text);
