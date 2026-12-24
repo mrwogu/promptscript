@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { ResolveError } from '../errors/index.js';
+import { composeSkill, phaseContextBlocks, type ResolvedPhase } from '../skill-composition.js';
+import type { Block, Program, SourceLocation, Value } from '../types/index.js';
+
+const loc: SourceLocation = { file: 'ph.prs', line: 1, column: 1 };
+const block = (name: string, content: object): Block =>
+  ({ type: 'Block', name, content: { loc, ...content }, loc }) as Block;
+const skills = { name: 'demo', block: block('skills', { type: 'ObjectContent', properties: {} }) };
+
+function phase(fields: Partial<ResolvedPhase> = {}): ResolvedPhase {
+  return {
+    phaseNumber: 1,
+    name: 'ph',
+    source: '/p/ph.prs',
+    label: 'ph.prs',
+    loc,
+    contextBlocks: [],
+    skillParts: [],
+    allowedTools: [],
+    references: [],
+    requires: [],
+    syntaxFeatures: [],
+    ...fields,
+  };
+}
+
+describe('phaseContextBlocks', () => {
+  it('should take the context blocks which have a text', () => {
+    const blocks = [
+      block('identity', { type: 'TextContent', value: 'I' }),
+      block('knowledge', { type: 'TextContent', value: 'K' }),
+      block('standards', { type: 'ObjectContent', properties: {} }),
+    ];
+    const ast: Program = { type: 'Program', uses: [], extends: [], blocks, loc };
+
+    expect(phaseContextBlocks(ast)).toMatchObject([
+      { blockType: 'knowledge', text: 'K', parts: [{ text: 'K' }] },
+    ]);
+  });
+});
+
+describe('composeSkill', () => {
+  it('should append the phases and join the lists without repeats', () => {
+    const skill: Record<string, Value> = { content: 'C', allowedTools: ['Read'], requires: [] };
+    const phases = [
+      phase({ skillContent: 'P', allowedTools: ['Read', 'Edit'], references: ['a.md'] }),
+      phase({ phaseNumber: 2, allowedTools: ['Edit', 'Bash'] }),
+    ];
+
+    const composed = composeSkill(skill, phases, 'project.prs', skills);
+
+    expect(composed).toMatchObject({
+      content: {
+        value:
+          'C\n\n## Phase 1: ph\n<!-- composed-from: ph.prs -->\n\n### Instructions\nP\n\n## Phase 2: ph\n<!-- composed-from: ph.prs -->',
+        loc: { file: 'project.prs', line: 1 },
+      },
+      allowedTools: ['Read', 'Edit', 'Bash'],
+      references: ['a.md'],
+      requires: [],
+    });
+    expect(skill).toEqual({ content: 'C', allowedTools: ['Read'], requires: [] });
+  });
+
+  it('should record each phase with only the fields it has', () => {
+    const contract = { a: { description: 'A', type: 'string' } };
+    const provenance = { sources: [] } as unknown as ResolvedPhase['provenance'];
+    const full = {
+      alias: 'x',
+      definitionLoc: loc,
+      inputs: contract,
+      outputs: contract,
+      provenance,
+    };
+    const base = { name: 'ph', source: '/p/ph.prs', loc, composedBlocks: [] };
+
+    const composed = composeSkill({}, [phase(), phase(full)], 'project.prs', skills);
+
+    expect(composed['__composedFrom']).toEqual([base, { ...base, ...full }]);
+    expect(composed).not.toHaveProperty('allowedTools');
+  });
+
+  it('should refuse a content which is too large', () => {
+    const large = phase({ skillContent: 'x'.repeat(256 * 1024) });
+
+    expect(() => composeSkill({}, [large], 'project.prs', skills)).toThrow(ResolveError);
+  });
+});

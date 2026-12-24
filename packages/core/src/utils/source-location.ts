@@ -43,8 +43,10 @@ export function findPositionKey(value: unknown): string | undefined {
 /**
  * The parts of a text. Only a position made by the parser or a resolver is read,
  * so a text node which the author wrote counts as one part at `fallback`.
+ *
+ * @internal Shared by the merges and the composition of skills.
  */
-function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
+export function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
   if (!isSourceLocation(content.loc)) return [{ text: content.value, loc: fallback }];
   const loc = withoutParts(content.loc);
   return content.loc[TEXT_PARTS] ?? [{ text: content.value, loc }];
