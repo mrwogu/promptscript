@@ -113,6 +113,14 @@ describe('text rule locations through the parser and resolver', () => {
       expect(await hits(files, 'PS005')).toEqual([[path, line, column]]);
     });
 
+    it('should point at a hidden character behind the tab of a list item', async () => {
+      const path = '.promptscript/skills/review/SKILL.md';
+      const body = ['  -\t\uFEFFx', '', '  End', ''];
+      const files = { 'project.prs': prs, [path]: [...skill.slice(0, 4), ...body].join('\n') };
+
+      expect(await hits(files, 'PS014')).toEqual([[path, 5, 5]]);
+    });
+
     it('should count the frontmatter of a skill declared in the project', async () => {
       const files = {
         'project.prs': `${META}\n@skills {\n  review: { description: "Review code" }\n}\n`,

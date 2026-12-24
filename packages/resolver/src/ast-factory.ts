@@ -94,9 +94,11 @@ function dedentedBodyLoc(source: string, body: string, start: SourceLocation): S
     .replace(/^\uFEFF/, '')
     .split('\n')
     .slice(start.line - 1);
-  // The body has no white space at its start and end, a no-break space neither
-  const lead = written[0]?.search(/\S/) ?? 0;
-  if (written[0] !== undefined && lead > 0) written[0] = ' '.repeat(lead) + written[0].slice(lead);
+  // The body has no white space at its start and end, a no-break space neither. Editors do not
+  // count a zero width one as a column.
+  written[0] = (written[0] ?? '').replace(/^\s+/, (lead) =>
+    ' '.repeat(lead.replaceAll('\uFEFF', '').length)
+  );
   const lines = body.split('\n');
   const edits: TextEdit[] = [];
   let at = 0;

@@ -62,4 +62,13 @@ describe('dedentText', () => {
     expect(result.split('\n')).toHaveLength(150_000);
     expect(result.startsWith('a\na\n')).toBe(true);
   });
+
+  it('should read many lines below an item of many markers', { timeout: 30_000 }, () => {
+    const text = `  ${'- '.repeat(10_000)}x${'\n  p'.repeat(100_000)}`;
+
+    const result = dedentText(text);
+
+    expect(result.split('\n')).toHaveLength(100_001);
+    expect(result.endsWith('\np\np')).toBe(true);
+  });
 });
