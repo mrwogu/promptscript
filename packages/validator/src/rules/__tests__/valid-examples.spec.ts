@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { validExamples } from '../valid-examples.js';
-import type { Program, SourceLocation, Block, Value } from '@promptscript/core';
+import { createValueNode } from '@promptscript/core';
+import type { Program, SourceLocation, Block, Value, ValueNode } from '@promptscript/core';
 
 const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
 
@@ -40,8 +41,14 @@ function makeAst(blocks: Block[]): Program {
   };
 }
 
-function validate(ast: Program): { message: string; suggestion?: string }[] {
-  const messages: { message: string; suggestion?: string }[] = [];
+interface Finding {
+  message: string;
+  suggestion?: string;
+  location?: SourceLocation;
+}
+
+function validate(ast: Program): Finding[] {
+  const messages: Finding[] = [];
   validExamples.validate({
     ast,
     report: (msg) => messages.push(msg),
@@ -272,5 +279,55 @@ describe('PS023: valid-examples', () => {
     expect(messages.map(({ message }) => message)).toEqual([
       'Skill "review", example "bad" has an object as "output", but it must be text.',
     ]);
+  });
+
+  describe('the place of a warning', () => {
+    const at = (line: number): SourceLocation => ({ ...loc, line });
+    const object = (line: number, fields: Record<string, ValueNode>): ValueNode => ({
+      type: 'ObjectValueNode',
+      fields: Object.entries(fields).map(([name, value]) => ({
+        type: 'ObjectFieldNode',
+        name,
+        value,
+        loc: value.loc,
+      })),
+      loc: at(line),
+    });
+    const text = (line: number): ValueNode => createValueNode('text', at(line));
+    const place = (examples: Record<string, unknown>, nodes: Record<string, ValueNode>) => {
+      const block = makeExamplesBlock(examples);
+      const entries = Object.entries(nodes).map(([name, value]) => ({
+        type: 'FieldEntry' as const,
+        name,
+        value,
+        loc: value.loc,
+      }));
+      const title = { type: 'PresentationEntry', title: 'Title', source: 'explicit', loc };
+      const body = { type: 'BlockBody', shape: 'object', entries: [title, ...entries], loc };
+      const canonicalBody = body as never;
+      return validate(makeAst([{ ...block, canonicalBody }])).map(({ location }) => location?.line);
+    };
+
+    it('is the value, or the example when the field is missing', () => {
+      const examples = { bad: { input: ['a'], output: 'text' }, half: { input: 'text' } };
+      const nodes = {
+        bad: object(2, { input: createValueNode(['a'], at(3)), output: text(4) }),
+        half: object(6, { input: text(7) }),
+      };
+
+      expect(place(examples, nodes)).toEqual([3, 6]);
+    });
+
+    it('is the block when the example has no place', () => {
+      expect(place({ bad: 'text' }, { other: text(5) })).toEqual([1]);
+    });
+  });
+
+  it('should skip a block of examples which is only text', () => {
+    const text = { type: 'TextContent' as const, value: 'text', loc };
+
+    expect(validate(makeAst([{ type: 'Block', name: 'examples', content: text, loc }]))).toEqual(
+      []
+    );
   });
 });
