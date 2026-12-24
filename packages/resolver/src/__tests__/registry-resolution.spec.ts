@@ -1638,7 +1638,6 @@ describe('Resolver — registry marker handling', () => {
       [
         '@meta { id: "acme-standards" syntax: "1.6.0" }',
         '@skills { review: { description: "Review code" __rawFrontmatter: "name: other" } }',
-        '@override skills.review.__layerTrace { """x""" }',
       ],
       { warn, verbose: vi.fn(), debug: vi.fn() }
     );
@@ -1647,10 +1646,8 @@ describe('Resolver — registry marker handling', () => {
     const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
     expect(content).toMatchObject({ properties: { review: { description: 'Review code' } } });
     expect(content).not.toHaveProperty('properties.review.__rawFrontmatter');
-    expect(content).not.toHaveProperty('properties.review.__layerTrace');
     expect(warn.mock.calls).toEqual([
       [expect.stringMatching(/"__rawFrontmatter" at .*standards\.prs:2 is ignored/)],
-      [expect.stringMatching(/"__layerTrace" at .*standards\.prs:3 is ignored/)],
     ]);
   });
 

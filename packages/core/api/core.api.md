@@ -686,7 +686,7 @@ export function detectModelDrift(entries: readonly OpenRouterModelEntry[], profi
 export function displacedProfile(candidate: ModelDriftCandidate, profiles: readonly ModelProfile[]): ModelProfile | undefined;
 
 // @internal
-export function dropInternalSkillKeys(ast: Program, logger?: WarnLogger): Program;
+export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
 
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
@@ -5115,7 +5115,7 @@ export function warnAboutLostExamples(base: Value | undefined, ext: Value, loc: 
 export function warnAboutLostExamplesAtPath(skills: BlockContent, path: readonly string[], ext: BlockContent, logger?: Pick<Logger, 'warn'>): void;
 
 // @internal
-export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: WarnLogger): T | undefined;
+export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;

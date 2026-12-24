@@ -11,11 +11,13 @@ import type {
   ValueNode,
 } from './types/index.js';
 
-type WarnLogger = Pick<Logger, 'warn'>;
-
 const isInternal = (name: string | undefined): name is string => name?.startsWith('__') ?? false;
 
-function warn(key: string, { file, line }: SourceLocation, logger: WarnLogger | undefined): void {
+function warn(
+  key: string,
+  { file, line }: SourceLocation,
+  logger: Pick<Logger, 'warn'> | undefined
+): void {
   logger?.warn(
     `The key "${key}" at ${file}:${line} is ignored. Keys with "__" in front on a skill ` +
       'belong to the resolver. Rename the key.'
@@ -26,7 +28,7 @@ function warn(key: string, { file, line }: SourceLocation, logger: WarnLogger | 
 class KeyFilter {
   isChanged = false;
 
-  constructor(private readonly logger: WarnLogger | undefined) {}
+  constructor(private readonly logger: Pick<Logger, 'warn'> | undefined) {}
 
   /** `isSkill` is false for the fields of a `@skills` block, whose names are skills. */
   body(body: BlockBody, isSkill: boolean): BlockBody {
@@ -59,7 +61,7 @@ class KeyFilter {
 function cleanContent<T extends Block | ExtendBlock>(
   block: T,
   isSkill: boolean,
-  logger: WarnLogger | undefined
+  logger: Pick<Logger, 'warn'> | undefined
 ): T {
   if (!block.canonicalBody) return block;
   const filter = new KeyFilter(logger);
@@ -76,7 +78,7 @@ function cleanContent<T extends Block | ExtendBlock>(
  *
  * @internal Shared by the resolvers.
  */
-export function dropInternalSkillKeys(ast: Program, logger?: WarnLogger): Program {
+export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program {
   const blocks = ast.blocks.map((block) =>
     block.name === 'skills' ? cleanContent(block, false, logger) : block
   );
@@ -94,7 +96,7 @@ export function dropInternalSkillKeys(ast: Program, logger?: WarnLogger): Progra
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(
   statement: T,
   path: readonly string[],
-  logger?: WarnLogger
+  logger?: Pick<Logger, 'warn'>
 ): T | undefined {
   if (isInternal(path[1])) {
     warn(path[1], statement.loc, logger);
