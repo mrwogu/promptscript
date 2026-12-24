@@ -48,7 +48,9 @@ describe('a free text which @extend adds to the examples of a skill', () => {
     ['examples', 'has text as "examples"'],
     ['examples.one', 'example "one" is text'],
   ])('warns that a text alone replaces skills.s.%s', async (path, message) => {
-    const result = await compile(`${PROJECT}${extend(`skills.s.${path}`, '')}`, 'codex');
+    const target = `skills.s.${path}`;
+
+    const result = await compile(`${PROJECT}${extend(target, '')}`, 'codex');
 
     expect(examplesFindings(result)).toEqual([expect.stringContaining(message)]);
   });

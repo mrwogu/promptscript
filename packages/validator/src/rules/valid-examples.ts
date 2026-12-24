@@ -82,15 +82,18 @@ function fieldsBesideText(
   location: SourceLocation,
   report: RuleContext['report']
 ): Value {
-  if (!isNodeOfType(value, 'MixedContent')) return value;
-  if (value.text) {
-    report({
-      message: `${problem}, and the text is not printed.`,
-      location,
-      suggestion: 'Remove the text, or write it in a field which is printed.',
-    });
+  let fields: Value = value;
+  if (isNodeOfType(value, 'MixedContent')) {
+    fields = value.properties;
+    if (value.text) {
+      report({
+        message: `${problem}, and the text is not printed.`,
+        location,
+        suggestion: 'Remove the text, or write it in a field which is printed.',
+      });
+    }
   }
-  return value.properties;
+  return fields;
 }
 
 /** Name of the kind of a value, for messages. */
