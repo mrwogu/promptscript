@@ -31,7 +31,7 @@ export function indentWidth(line: string): number {
  * @internal Shared by dedentText and the formatters.
  */
 export function fenceColumnOf(line: string): number {
-  const text = line.trimStart();
+  const text = line.slice(indentOf(line));
   const markers = LIST_MARKERS.exec(text)?.[0] ?? '';
   return widthOf(line.slice(0, indentOf(line) + markers.length));
 }
@@ -43,7 +43,7 @@ export function fenceColumnOf(line: string): number {
  */
 export function removeColumns(line: string, count: number): string {
   if (count === 0) return line;
-  return ' '.repeat(Math.max(0, indentWidth(line) - count)) + line.trimStart();
+  return ' '.repeat(Math.max(0, indentWidth(line) - count)) + line.slice(indentOf(line));
 }
 
 /**
@@ -61,8 +61,9 @@ export function removeCodeColumns(line: string, count: number): string {
     column = next;
     index++;
   }
-  const rest = index < limit ? count - column : 0;
-  return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
+  // A tab across the margin is counted from its place in the line
+  const isCut = index < limit && column < count;
+  return isCut ? removeColumns(line, count) : line.slice(index);
 }
 
 /**
@@ -122,12 +123,13 @@ export function removeFencedColumns(
 }
 
 /**
- * Number of leading white space characters of a line.
+ * Number of spaces and tabs at the start of a line. Other white space, such as a
+ * no-break space, is text in Markdown.
  *
  * @internal Shared by dedentText and the formatters.
  */
 export function indentOf(line: string): number {
-  return line.length - line.trimStart().length;
+  return /^[ \t]*/.exec(line)?.[0].length ?? 0;
 }
 
 /**

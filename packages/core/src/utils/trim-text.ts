@@ -1,4 +1,4 @@
-import { widthOf } from './indent-columns.js';
+import { indentWidth, widthOf } from './indent-columns.js';
 
 /**
  * Trim a text, but keep the indentation of its first line when a later line has less.
@@ -18,8 +18,6 @@ export function trimText(text: string): string {
   if (start === end) return trimmed;
   const indent = text.slice(start, end);
   const [, ...rest] = trimmed.split('\n');
-  const isDeeper = rest.some(
-    (line) => line.trim() !== '' && widthOf(line.slice(0, line.search(/[^ \t]/))) < widthOf(indent)
-  );
+  const isDeeper = rest.some((line) => line.trim() !== '' && indentWidth(line) < widthOf(indent));
   return isDeeper ? indent + trimmed : trimmed;
 }

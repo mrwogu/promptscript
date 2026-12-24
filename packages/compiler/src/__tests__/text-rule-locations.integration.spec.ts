@@ -104,6 +104,7 @@ describe('text rule locations through the parser and resolver', () => {
       ['code with tabs', ['  1. Step', '', '\t```sh', `\t${PHRASE}`, '\t```', '', '  End'], 8, 2],
       ['a list item with a tab', [`  -\t${PHRASE}`, '', '  End'], 5, 5],
       ['a line below such an item', ['  -\tStep', '', `  ${PHRASE}`], 7, 3],
+      ['a line below two tabs', ['  -\t1.\tStep', '', `  ${PHRASE}`], 7, 3],
       ['an item of two markers', [`  -\t-\t${PHRASE}`], 5, 7],
     ])('should count the tabs of an indented file, for %s', async (_name, body, line, column) => {
       const path = '.promptscript/skills/review/SKILL.md';

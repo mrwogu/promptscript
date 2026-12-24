@@ -1026,8 +1026,8 @@ export abstract class BaseFormatter implements Formatter {
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
           fenceColumn = fenceColumnOf(unindentedLine);
-          const list = inList ? listIndent : undefined;
-          ({ inList, listIndent, fenceIndent } = this.openFence(result, unindentedLine, list));
+          const above = { inList, listIndent };
+          ({ inList, listIndent, fenceIndent } = this.openFence(result, unindentedLine, above));
         }
         // Only one of the two indents is set
         const count = fenceIndent + listIndent;
@@ -1094,23 +1094,23 @@ export abstract class BaseFormatter implements Formatter {
 
   /**
    * Put the blank line in front of a fence and tell where the fence belongs.
-   * `listIndent` is the margin of the list above it, if there is one.
+   * `above` is the list above it with its margin, if there is one.
    */
   private openFence(
     result: string[],
     line: string,
-    listIndent: number | undefined
+    above: { inList: boolean; listIndent: number }
   ): { inList: boolean; listIndent: number; fenceIndent: number } {
     const prevLine = result.at(-1) ?? '';
     // An indented fence inside a list belongs to the item, a fence at
     // column 0 ends the list
     const opensItem = isListLine(line);
-    const fenceInList = listIndent !== undefined && (opensItem || /^\s/.test(line));
+    const fenceInList = above.inList && (opensItem || /^\s/.test(line));
     if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) result.push('');
     const indent = indentWidth(line);
     // A list which starts with a fence moves as a whole
     if (fenceInList || opensItem) {
-      return { inList: true, listIndent: listIndent ?? indent, fenceIndent: 0 };
+      return { inList: true, listIndent: above.inList ? above.listIndent : indent, fenceIndent: 0 };
     }
     // A fence outside a list loses its indentation, or `trim` would break it
     return { inList: false, listIndent: 0, fenceIndent: indent };
