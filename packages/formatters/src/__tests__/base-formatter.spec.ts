@@ -102,9 +102,9 @@ class TestFormatter extends BaseFormatter {
 
   /** Both kinds of normalization with `formatting.postFormat: false`. */
   public testVerbatim(content: string): string[] {
-    this.verbatimMarkdown = true;
+    this.startFormat({ verbatimMarkdown: true });
     const results = [this.normalizeMarkdownForPrettier(content), this.stripAllIndent(content)];
-    this.verbatimMarkdown = false;
+    this.startFormat();
     return results;
   }
 
