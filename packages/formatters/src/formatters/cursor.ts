@@ -598,9 +598,9 @@ export class CursorFormatter extends BaseFormatter {
     // Frontmatter with globs
     const fm = [
       '---',
-      `description: ${JSON.stringify(config.description ?? '')}`,
+      `description: ${this.yamlDoubleQuoted(config.description ?? '')}`,
       `globs:`,
-      ...config.patterns.map((p) => `  - ${JSON.stringify(p)}`),
+      ...config.patterns.map((p) => `  - ${this.yamlDoubleQuoted(p)}`),
       '---',
     ];
     sections.push(fm.join('\n'));

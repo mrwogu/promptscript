@@ -313,7 +313,7 @@ export class AntigravityFormatter extends BaseFormatter {
           .map((glob) => this.valueToString(glob))
           .filter((glob) => glob !== '');
         if (globArray.length > 0) {
-          lines.push(`globs: [${globArray.map((g) => `"${this.yamlQuoted(g)}"`).join(', ')}]`);
+          lines.push(`globs: [${globArray.map((g) => this.yamlDoubleQuoted(g)).join(', ')}]`);
         }
       }
     }
@@ -482,7 +482,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const lines = ['---', `title: "${this.yamlQuoted(this.formatWorkflowTitle(name))}"`];
       lines.push(`activation: "${paths.length > 0 ? 'glob' : 'always'}"`);
       if (paths.length > 0) {
-        lines.push(`globs: [${paths.map((p) => `"${this.yamlQuoted(p)}"`).join(', ')}]`);
+        lines.push(`globs: [${paths.map((p) => this.yamlDoubleQuoted(p)).join(', ')}]`);
       }
       lines.push(`description: "${this.yamlQuoted(description)}"`, '---', '');
       if (content.trim()) lines.push(this.normalizeMarkdownForPrettier(this.dedent(content)));
