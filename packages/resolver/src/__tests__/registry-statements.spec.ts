@@ -12,6 +12,14 @@ const OTHER = 'https://github.com/other/rules';
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const LEGACY = '@meta { id: "t" syntax: "1.0.0" }';
 
+/** What these specs read of a result. */
+interface Outcome {
+  ast: Program | null;
+  errors: ResolvedAST['errors'];
+  dependencies?: string[];
+  provenance: ResolvedAST['provenance'];
+}
+
 describe('statements of a registry file', () => {
   let root: string;
   let project: string;
@@ -62,10 +70,7 @@ describe('statements of a registry file', () => {
     return checkout;
   }
 
-  async function resolve(
-    source: string,
-    options: Partial<ResolverOptions> = {}
-  ): Promise<ResolvedAST> {
+  async function resolve(source: string, options: Partial<ResolverOptions> = {}): Promise<Outcome> {
     write(project, { 'project.prs': `${META}\n${source}\n` });
     const lockfile: Lockfile = { version: 1, dependencies };
     const resolver = new Resolver({
@@ -80,17 +85,17 @@ describe('statements of a registry file', () => {
     return resolver.resolve(join(project, 'project.prs'));
   }
 
-  const blocks = ({ ast }: ResolvedAST): Program['blocks'] => ast?.blocks ?? [];
-  const printed = ({ ast }: ResolvedAST): string => JSON.stringify(ast);
+  const blocks = ({ ast }: Outcome): Program['blocks'] => ast?.blocks ?? [];
+  const printed = ({ ast }: Outcome): string => JSON.stringify(ast);
 
-  const context = (result: ResolvedAST): unknown =>
+  const context = (result: Outcome): unknown =>
     (
       blocks(result).find((block) => block.name === 'context')?.content as unknown as {
         properties: Record<string, unknown>;
       }
     )?.properties;
 
-  const messages = (result: ResolvedAST): string =>
+  const messages = (result: Outcome): string =>
     result.errors.map((error) => error.message).join('\n');
 
   describe.each([

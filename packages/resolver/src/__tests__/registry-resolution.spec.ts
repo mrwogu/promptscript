@@ -644,7 +644,7 @@ describe('Resolver — registry marker handling', () => {
     const result = await resolver.resolve(entryPath);
 
     expect(result.errors).toHaveLength(0);
-    expect(JSON.stringify(result.ast)).toContain('Vendored extra');
+    expect(JSON.stringify(result.canonicalAst)).toContain('Vendored extra');
     expect(mockGit.clone).not.toHaveBeenCalled();
   });
 
