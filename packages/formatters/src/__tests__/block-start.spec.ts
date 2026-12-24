@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { ownLine, startsBelowMarker, startsWithLevel } from '../block-start.js';
+import { listItem } from '../list-item.js';
+import { blockText, labelled } from '../node-text.js';
+
+describe('ownLine', () => {
+  it.each([
+    ['a heading', '## Rules\nText.'],
+    ['a heading without text', '#\nText.'],
+    ['a quote', '> a\n> b'],
+    ['a thematic break of stars', '***\nText.'],
+    ['a thematic break with spaces', '- - -\nText.'],
+    ['a block tag', '<div>\n**a**\n</div>'],
+    ['a block tag with an attribute', '<details open>\na\n</details>'],
+    ['an empty block tag', '<hr/>\nText.'],
+    ['raw HTML', '<pre>\na\n\nb\n</pre>'],
+    ['a comment over more lines', '<!-- a\n\nb -->'],
+    ['a processing instruction over more lines', '<?a\n\nb ?>'],
+    ['character data over more lines', '<![CDATA[\n\nb ]]>'],
+  ])('starts %s on the next line', (_name, text) => {
+    expect(ownLine(text)).toBe('\n');
+  });
+
+  it.each([
+    ['a table', '| a | b |\n| --- | :-: |\n| c | d |'],
+    ['a table without outer pipes', 'a | b\n--- | ---\nc | d'],
+    ['a table with a pipe in a cell', '| a \\| b |\n| --- |'],
+    ['an underlined heading', 'Rules\n=====\nText.'],
+    ['a heading of two lines', 'Rules\nand more\n---\nText.'],
+    ['a heading with a number', 'Rules\n3. of all\n---'],
+    ['a thematic break of dashes', '---\nText.'],
+    ['an empty list item', '-\n  a\n- b'],
+    ['an empty numbered item', '1.\n   a'],
+  ])('starts %s below a blank line', (_name, text) => {
+    expect(ownLine(text)).toBe('\n\n');
+  });
+
+  it.each([
+    ['prose', 'Text.\nMore.'],
+    ['a hash in prose', '#1 is first.\nMore.'],
+    ['pipes in prose', 'a | b\nc | d'],
+    ['a row with another count of cells', 'a | b\n--- | --- | ---'],
+    ['dashes behind a blank line', 'Text.\n\n---\nMore.'],
+    ['dashes behind a list', 'Text.\n- a\n---'],
+    ['dashes which are indented code or text', 'Text.\n    ---'],
+    ['an inline tag', '<b>Text</b> here.\nMore.'],
+    ['another tag', '<rules>\nText.\n</rules>'],
+    ['a tag with a block tag as its prefix', '<diver>\nText.'],
+    ['a comment on one line', '<!-- a -->\nText.'],
+    ['raw HTML on one line', '<pre>a</pre>\nText.'],
+    ['a heading on one line', '## Rules'],
+    ['a quote on one line', '> 5'],
+    ['a thematic break on one line', '---'],
+  ])('leaves %s behind the label', (_name, text) => {
+    expect(ownLine(text)).toBeUndefined();
+  });
+});
+
+describe('a named field which starts with a block', () => {
+  it.each([
+    ['## Rules\nText.', 'L:\n## Rules\nText.'],
+    ['---\nText.', 'L:\n\n---\nText.'],
+    ['a | b\n--- | ---', 'L:\n\na | b\n--- | ---'],
+  ])('writes %j below the label', (text, expected) => {
+    expect(labelled('L', text)).toBe(expected);
+  });
+});
+
+describe('startsWithLevel', () => {
+  it.each(['  - a\n- b', '  -\n    a\nb', '  ```\n  a\n  ```\nb', '    a;\nb'])(
+    'is true for %j',
+    (text) => {
+      expect(startsWithLevel(text)).toBe(true);
+      expect(blockText(text)).toBe(text);
+    }
+  );
+
+  it.each(['  ## a\nb', '  > a\nb', '  | a |\n| - |', '  - a', '  a\nb'])(
+    'is false for %j, which loses its indentation',
+    (text) => {
+      expect(startsWithLevel(text)).toBe(false);
+      expect(blockText(text)).toBe(text.trim());
+    }
+  );
+});
+
+describe('a list item which starts with dashes', () => {
+  it.each([
+    ['---\nText.', '-\n  ---\n  Text.'],
+    ['- - -\nText.', '-\n  - - -\n  Text.'],
+    ['---', '-\n  ---'],
+  ])('keeps the thematic break %j in the item', (text, expected) => {
+    expect(startsBelowMarker(text)).toBe(true);
+    expect(listItem(text)).toBe(expected);
+  });
+
+  it.each(['-', '-5', '***\nText.', '- a\n- b'])('starts %j behind its marker', (text) => {
+    expect(startsBelowMarker(text)).toBe(false);
+  });
+});
