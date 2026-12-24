@@ -1991,7 +1991,7 @@ prs lock --dry-run
 `promptscript.lock` to version control.
 
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
-`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`@skills` block, also when it has a skill with the name of a registry skill. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 `has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
 
 **URLs in the lockfile:** `promptscript.lock` and the vendor manifest store repository URLs

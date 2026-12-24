@@ -751,10 +751,17 @@ references:
 
 A path in a `references` key of the lockfile is relative to the root of its repository, while a path
 in a skill's `references` list is relative to the file that defines the skill, or, for a path added
-by `@extend`, to the file with the `@extend`.
+by `@extend`, to the file with the `@extend`. A new path in an `@override` is relative to the file with
+the `@override`. If no such file exists there, it is relative to the file of the replaced skill. A path
+that the skill already had keeps its file.
+
+When a local `@skills` block has a skill with the same name as an inherited or imported skill, each
+path stays relative to the file that lists it. If both list the same path, the file next to the
+inherited or imported skill is used.
 
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
-`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`@skills` block, also when a skill there only changes another field of the registry skill of the same
+name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 `has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
 
 `integrity: sha256-pending` is the literal value `prs lock` writes for Git dependencies: the commit pin is the security guarantee, so no content hash is claimed for the repository as a whole. Managed Markdown-sourced skill entries get a computed `sha256-<hex>` instead, aggregated from their child entries.

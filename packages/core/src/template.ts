@@ -333,12 +333,23 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   if (typeof value === 'object') {
     const result: Record<string, Value> = {};
     for (const [key, val] of Object.entries(value as Record<string, Value>)) {
-      result[key] = interpolateValue(val, ctx);
+      result[key] =
+        key === '__referenceSources' ? interpolatePaths(val, ctx) : interpolateValue(val, ctx);
     }
     return result;
   }
 
   return value;
+}
+
+/** Fill the reference paths that are the keys of `__referenceSources`, as in `references`. */
+function interpolatePaths(sources: Value, ctx: TemplateContext): Value {
+  return Object.fromEntries(
+    Object.entries(sources as Record<string, Value>).map(([path, files]) => [
+      interpolateText(path, ctx),
+      files,
+    ])
+  );
 }
 
 /**

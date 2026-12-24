@@ -29,7 +29,9 @@ import {
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
   interpolateAST,
+  keepMergedReferenceSources,
   mergeBlockCollections,
+  recordOverrideReferenceSources,
   normalizeProgram,
   collectProvenance,
   collectProvenanceEvents,
@@ -137,7 +139,7 @@ interface NativeDiscovery {
  * measure how far an @extend is from the base definition. Runs before imports
  * are merged, so it only sees this file's own skills, and it overwrites any
  * `__baseSource` written by hand so a file cannot claim another layer. A
- * hand-written `__referenceSources` is dropped, as only `@extend` sets it. A
+ * hand-written `__referenceSources` is dropped, as only the resolver sets it. A
  * skill which is a text gets no such field: it has no fields, and a block merge
  * would take it for a map.
  */
@@ -1100,10 +1102,14 @@ export class Resolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                }),
+              : keepMergedReferenceSources(
+                  result.blocks,
+                  [block],
+                  mergeBlockCollections(result.blocks, [block], {
+                    content: INHERITANCE_MERGE_POLICY,
+                    outputOrder: 'base',
+                  })
+                ),
           };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
@@ -1218,10 +1224,14 @@ export class Resolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            result = applyOverride(result, override, {
+            const replaced = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
+            result = {
+              ...replaced,
+              blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+            };
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -1562,10 +1572,14 @@ export class Resolver {
         return parentWins
           ? {
               ...inherited,
-              blocks: mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                content: INHERITANCE_MERGE_POLICY,
-                outputOrder: 'base',
-              }),
+              blocks: keepMergedReferenceSources(
+                resolvedParent.blocks,
+                ast.blocks,
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                })
+              ),
             }
           : inherited;
       }

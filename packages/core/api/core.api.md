@@ -3041,6 +3041,9 @@ export function isValidVersion(version: string): boolean;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
+
+// @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
 
 // @internal
@@ -4311,6 +4314,9 @@ export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomi
 
 // @internal
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
+
+// @internal
+export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
 
 // @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;

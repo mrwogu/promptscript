@@ -255,6 +255,19 @@ describe('template', () => {
       expect(result.properties['version']).toBe('1.0.0');
     });
 
+    it('should interpolate the reference paths which the resolver recorded', () => {
+      const ctx: TemplateContext = { params: new Map([['p', 'a']]), sourceFile: 'test.prs' };
+      const skill = { references: ['{{p}}.md'], __referenceSources: { '{{p}}.md': ['/r/b.prs'] } };
+      const content: ObjectContent = { type: 'ObjectContent', properties: { s: skill }, loc };
+
+      const result = interpolateContent(content, ctx) as ObjectContent;
+
+      expect(result.properties['s']).toEqual({
+        references: ['a.md'],
+        __referenceSources: { 'a.md': ['/r/b.prs'] },
+      });
+    });
+
     it('should interpolate nested objects', () => {
       const ctx: TemplateContext = {
         params: new Map([['value', 'interpolated']]),
