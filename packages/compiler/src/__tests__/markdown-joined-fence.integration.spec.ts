@@ -1,15 +1,10 @@
-import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { afterEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
+import { createTempProject, removeTempProjects } from './temp-project.js';
 
-const directories: string[] = [];
-
-afterAll(() => {
-  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
-});
+afterEach(removeTempProjects);
 
 const block = (name: string, body: string): string =>
   `@${name} {\n  """\n${body.replace(/^(?=.)/gm, '  ')}\n  """\n}\n`;
@@ -20,11 +15,14 @@ async function compile(
   name: string,
   syntax: string
 ): Promise<string[]> {
-  const directory = mkdtempSync(join(tmpdir(), 'joined-fence-'));
-  directories.push(directory);
-  for (const [file, source] of Object.entries(files)) {
-    writeFileSync(join(directory, file), `@meta { id: "p" syntax: "${syntax}" }\n\n${source}`);
-  }
+  const directory = createTempProject(
+    Object.fromEntries(
+      Object.entries(files).map(([file, source]) => [
+        file,
+        `@meta { id: "p" syntax: "${syntax}" }\n\n${source}`,
+      ])
+    )
+  );
   const compiler = new Compiler({
     resolver: { registryPath: directory, projectRoot: directory, cache: false },
     formatters: [{ name, config: { version: 'full' } }],
