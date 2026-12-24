@@ -123,6 +123,13 @@ export abstract class BaseFormatter implements Formatter {
     'standards',
   ]);
 
+  /** Blocks which print their dash entries and `items` as one list. */
+  private static readonly LIST_BLOCKS: ReadonlySet<string> = new Set([
+    'context',
+    'knowledge',
+    'standards',
+  ]);
+
   /**
    * Replace AST nodes in block values with their text, so no section ever
    * prints a node. Type names and placeholders are replaced in every block,
@@ -136,14 +143,16 @@ export abstract class BaseFormatter implements Formatter {
       if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
       const isData = BaseFormatter.DATA_BLOCKS.has(block.name);
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
-      let listItems = content.listItems?.map((item) => this.plainValue(item, isData));
-      // Dash entries are apart from `items` only when a field has that name. Both are
-      // the list of the block, the entries first. @restrictions reads the two itself.
-      if (listItems && block.name !== 'restrictions') {
+      const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
+      const resolved = { ...content, properties, ...(listItems && { listItems }) };
+      // Dash entries are apart from `items` only when a field has that name. In a
+      // block which prints a list both are that list, the entries first. In other
+      // blocks `items` is a name like any other, and @restrictions reads the two.
+      if (listItems && BaseFormatter.LIST_BLOCKS.has(block.name)) {
         properties['items'] = entriesFirst(listItems, properties['items']);
-        listItems = undefined;
+        delete resolved.listItems;
       }
-      return { ...block, content: { ...content, properties, listItems } };
+      return { ...block, content: resolved };
     });
     return { ...ast, blocks };
   }

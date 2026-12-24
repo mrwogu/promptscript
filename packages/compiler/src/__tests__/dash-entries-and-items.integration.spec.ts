@@ -1,29 +1,26 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
 import { Compiler } from '../compiler.js';
+import { createTempProject, removeTempProjects } from './temp-project.js';
 
-const directories: string[] = [];
-
-afterAll(() => {
-  for (const directory of directories) rmSync(directory, { recursive: true, force: true });
-});
+afterAll(removeTempProjects);
 
 /** Compile one project through the parser, for one target. */
-async function compile(body: string, target: string): Promise<string[]> {
-  const directory = mkdtempSync(join(tmpdir(), 'dash-items-'));
-  directories.push(directory);
+async function compileFiles(body: string, target: string): Promise<Map<string, string>> {
   const source = `@meta { id: "p" syntax: "1.6.0" }\n@identity { """Dev.""" }\n${body}\n`;
-  writeFileSync(join(directory, 'project.prs'), source);
+  const directory = createTempProject({ 'project.prs': source });
   const compiler = new Compiler({
     resolver: { registryPath: directory, projectRoot: directory, cache: false },
     formatters: [{ name: target, config: { version: 'full' } }],
   });
   const result = await compiler.compile(join(directory, 'project.prs'));
   expect(result.errors).toEqual([]);
-  return [...result.outputs.values()].map((output) => output.content);
+  return new Map([...result.outputs.values()].map((output) => [output.path, output.content]));
+}
+
+async function compile(body: string, target: string): Promise<string[]> {
+  return [...(await compileFiles(body, target)).values()];
 }
 
 const block = (name: string, lines: string): string => `@${name} {\n${lines}\n}`;
@@ -66,5 +63,29 @@ describe.each(Object.keys(BUILTIN_FORMATTERS))('%s', (target) => {
         expect(output.indexOf('ITEM'), `@${name}\n${output}`).toBeLessThan(output.indexOf('OWNI'));
       }
     }
+  });
+});
+
+describe.each(['standards.z', 'standards.a.q'])('@extend which creates %s', (path) => {
+  it('keeps the dash entries next to `items`', async () => {
+    const source = `${block('standards', '  a: { b: "1" }')}
+@extend ${path} {\n${ENTRY}\n  items: "OWNI"\n}`;
+
+    const [output] = await compile(source, 'claude');
+
+    expect(output).toContain('items: ITEM, OWNI');
+  });
+});
+
+describe('a guard called `items`', () => {
+  it.each([
+    ['claude', '.claude/rules/items.md'],
+    ['github', '.github/instructions/items.instructions.md'],
+  ])('stays next to a dash entry for %s', async (target, path) => {
+    const guard = '{ description: "OWNI" content: "OWNC" applyTo: ["src/**"] }';
+
+    const files = await compileFiles(block('guards', `  - "note"\n  items: ${guard}`), target);
+
+    expect(files.get(path)).toContain('OWNC');
   });
 });

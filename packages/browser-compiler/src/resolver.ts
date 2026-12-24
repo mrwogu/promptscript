@@ -1626,12 +1626,22 @@ export class BrowserResolver {
   /**
    * Extract a Value from BlockContent.
    */
+  /**
+   * The fields of an object as a plain value. Dash entries are apart from `items`
+   * when a field has that name. A plain value has no place for them, so both are
+   * its list, the entries first.
+   */
+  private plainProperties({ listItems, properties }: ObjectContent): Record<string, Value> {
+    if (!listItems) return properties;
+    return { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] };
+  }
+
   private extractValue(content: BlockContent): Value {
     switch (content.type) {
       case 'TextContent':
         return content.value;
       case 'ObjectContent':
-        return deepClone(content.properties);
+        return deepClone(this.plainProperties(content));
       case 'ArrayContent':
         return deepClone(content.elements);
       case 'MixedContent':
@@ -1692,15 +1702,9 @@ export class BrowserResolver {
       !Array.isArray(existing) &&
       extContent.type === 'ObjectContent'
     ) {
-      // Dash entries are apart from `items` when a field has that name. A plain
-      // value has no place for them, so both are its list, the entries first.
-      const { listItems, properties } = extContent;
-      const added = listItems
-        ? { ...properties, items: [...listItems, ...[properties['items'] ?? []].flat()] }
-        : properties;
       return this.mergeRegularProperties(
         existing as Record<string, Value>,
-        added,
+        this.plainProperties(extContent),
         replacementKeys,
         extContent.loc
       );
