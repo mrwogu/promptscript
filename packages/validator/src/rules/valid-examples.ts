@@ -113,17 +113,16 @@ function fieldProblem(
  * the location of the last object found, or of the block when there is none.
  */
 function locationOf(block: Block, path: readonly string[]): SourceLocation {
-  const [first, ...rest] = path;
-  // The last field of a name wins, as in the value itself
-  const entry = block.canonicalBody?.entries
-    .filter((item) => item.type === 'FieldEntry' && item.name === first)
-    .at(-1);
-  let node: ValueNode | undefined = entry?.type === 'FieldEntry' ? entry.value : undefined;
-  for (const name of rest) {
-    const fields = node?.type === 'ObjectValueNode' ? node.fields : [];
-    const next = fields.filter((field) => field.name === name).at(-1)?.value;
+  let fields = (block.canonicalBody?.entries ?? []).flatMap((item) =>
+    item.type === 'FieldEntry' ? [{ name: item.name, value: item.value }] : []
+  );
+  let node: ValueNode | undefined;
+  for (const name of path) {
+    // The last field of a name wins, as in the value itself
+    const next = new Map(fields.map((field) => [field.name, field.value])).get(name);
     if (!next) break;
     node = next;
+    fields = next.type === 'ObjectValueNode' ? [...next.fields] : [];
   }
   return node?.loc ?? block.loc;
 }
