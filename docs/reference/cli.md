@@ -598,10 +598,13 @@ prs validate --format json
 ```
 
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
-exist. They are those of `prs compile`, except that
-the skills of the universal directory are not read, so their warnings are missing. Each one is shown once, after the warnings of the
+exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
 rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
 those of the files it reads.
+
+`prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
+agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
+`prs compile` rejects is an error here too, and the rules and policies check what it holds.
 
 **Exit Codes:**
 
@@ -1890,7 +1893,8 @@ written or current, 1 an error or an outdated file with `--check`, 2 a file that
 `PS5108` (Git).
 
 The warnings of the resolver, such as an `@extend` whose target does not exist, are printed on
-stderr, each one once. They do not change the exit code, and they are not in the JSON report.
+stderr, each one once. They do not change the exit code, and they are not in the JSON report. With
+`codeowners.prompts: false` nothing is resolved, so there are no warnings.
 
 ```bash
 prs governance codeowners

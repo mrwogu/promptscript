@@ -722,6 +722,6 @@ export async function governanceCodeownersCommand(options: CodeownersOptions): P
     exitCode = exitCodeFor(error, check);
   }
   printReport(report, options.format === 'json');
-  printResolverWarnings(collected.list().map(stripControlCharacters), { stderr: true });
+  printResolverWarnings(collected.list(), { stderr: true });
   process.exitCode = exitCode;
 }

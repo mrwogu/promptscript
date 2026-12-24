@@ -1,6 +1,6 @@
 # GitHub Copilot Instructions
 
-<!-- PromptScript 2026-12-22T23:32:41.159Z | source: .promptscript/project.prs | target: github - do not edit -->
+<!-- PromptScript 2026-12-23T17:45:14.300Z | source: .promptscript/project.prs | target: github - do not edit -->
 
 ## project
 
@@ -176,6 +176,8 @@ pnpm skill:check          # 7. Verify SKILL.md copies are in sync
 pnpm grammar:check        # 8. Verify TextMate grammar covers all tokens
 pnpm api:check            # 9. Verify API reports are current
 ```
+
+If any step fails, fix the issue and re-run from that step.
 
 ## donts
 
