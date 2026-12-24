@@ -320,25 +320,6 @@ describe('valid-path rule (PS006) additional coverage', () => {
     });
   });
 
-  it.each([
-    'github.com/acme/r/',
-    'github.com/acme/r/skills/a/',
-    'github.com/acme/r/./skills/a',
-    'github.com/acme/r/./',
-  ])('should accept the URL path %s', (path) => {
-    expect(isValidPath(path)).toBe(true);
-  });
-
-  it.each([
-    'github.com/acme/r//',
-    'github.com/acme//r',
-    'github.com/acme/r/../x',
-    'github.com/',
-    '@namespace/./base',
-  ])('should refuse the path %s', (path) => {
-    expect(isValidPath(path)).toBe(false);
-  });
-
   it('should report invalid inherit paths', () => {
     const loc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
     const ast = createTestProgram({

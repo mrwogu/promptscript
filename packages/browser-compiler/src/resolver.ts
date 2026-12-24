@@ -831,7 +831,6 @@ export class BrowserResolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      // As without ordered operations, the validator checks the written paths
       uses: ast.uses,
       extends: [],
       overrides: [],
@@ -1781,7 +1780,8 @@ export class BrowserResolver {
       // Block overrides of sealed replace-strategy properties
       if (sealedKeys.has(key)) {
         throw new ResolveError(
-          `Cannot override sealed property '${key}' on skill (sealed by base definition)`
+          `Cannot override sealed property '${key}' on skill (sealed by base definition)`,
+          ext.loc
         );
       }
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);

@@ -1477,7 +1477,6 @@ export class Resolver {
       ...result,
       blocks: result.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
       inherit: undefined,
-      // As without ordered operations, the validator checks the written paths
       uses: ast.uses,
       extends: [],
       overrides: [],

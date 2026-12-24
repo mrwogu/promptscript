@@ -662,6 +662,10 @@ describe('valid-path rule (PS006)', () => {
       '@a/b/',
       '@sk/skills/a/',
       'git@github.com:acme/skills/@fragments/security@1.2.0',
+      'github.com/acme/r/',
+      'github.com/acme/r/skills/a/',
+      'github.com/acme/r/./skills/a',
+      'github.com/acme/r/./',
     ])('should accept %s', (path) => {
       expect(isValidPath(path)).toBe(true);
     });
@@ -677,6 +681,11 @@ describe('valid-path rule (PS006)', () => {
       '@a/b@x//y',
       'github.com/a/../b',
       'git@github.com:a/../b',
+      'github.com/acme/r//',
+      'github.com/acme//r',
+      'github.com/acme/r/../x',
+      'github.com/',
+      '@namespace/./base',
     ])('should reject %s', (path) => {
       expect(isValidPath(path)).toBe(false);
     });

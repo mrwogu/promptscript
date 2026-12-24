@@ -1,6 +1,5 @@
 import { CstNode, IToken } from 'chevrotain';
 import { parser } from './parser.js';
-import { splitImportVersion } from '@promptscript/core';
 import type {
   ArrayElementNode,
   ArrayValueNode,
@@ -45,6 +44,7 @@ import {
   interpolateEnvVars,
   normalizeLegacyHeadingEntries,
   SYNTAX_FEATURES,
+  splitImportVersion,
 } from '@promptscript/core';
 
 // ============================================================

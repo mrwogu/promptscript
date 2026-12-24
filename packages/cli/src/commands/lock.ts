@@ -26,6 +26,7 @@ import {
   repositoryAddress,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
+import { printError } from '../utils/located-errors.js';
 import { openLockfile } from '../utils/lock-credentials.js';
 import { generateLockfileReferences } from './lock-references.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
@@ -281,7 +282,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
   } catch (error) {
     spinner.fail(isUpdateCommand ? 'Failed to update lockfile' : 'Failed to generate lockfile');
     // A Git error can name a URL with a token in its query
-    ConsoleOutput.error(redactUrl(error instanceof Error ? error.message : String(error)));
+    printError(error, { cleanText: redactUrl });
     process.exitCode = 1;
   }
 }

@@ -1,9 +1,14 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
-import { assertVersionPlace, splitImportVersion } from '@promptscript/core';
+import {
+  assertVersionPlace,
+  ErrorCode,
+  FileNotFoundError,
+  ResolveError,
+  splitImportVersion,
+} from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
-import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
 import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
 import type { Registry } from './registry.js';
