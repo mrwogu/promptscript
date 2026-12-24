@@ -1,6 +1,6 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
-import { isTextContent } from '@promptscript/core';
+import { isTextContent, trimText as trimRawText } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -1238,10 +1238,10 @@ ${fullText}`;
       parts.push(
         '',
         '**Input:**',
-        this.renderCodeFence(example.input.trim()),
+        this.renderCodeFence(trimRawText(example.input)),
         '',
         '**Output:**',
-        this.renderCodeFence(example.output.trim())
+        this.renderCodeFence(trimRawText(example.output))
       );
     }
 

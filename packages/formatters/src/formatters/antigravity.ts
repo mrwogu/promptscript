@@ -729,7 +729,7 @@ ${content}`;
         if (archText.trim()) {
           return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
-${this.stripAllIndent(archText.trim())}`;
+${trimText(this.stripAllIndent(archText))}`;
         }
       }
     }

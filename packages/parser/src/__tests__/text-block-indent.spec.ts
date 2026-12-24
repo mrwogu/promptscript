@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TEXT_PARTS, type TextContent } from '@promptscript/core';
 import { parse, parseCanonical } from '../parse.js';
 import { printProgram } from '../printer.js';
+import { programKey } from '../program-key.js';
 
 const META = '@meta {\n  id: "t"\n  syntax: "1.5.0"\n}\n\n';
 
@@ -150,5 +151,29 @@ describe('indent of a text block', () => {
 
     expect(textOf(once).value).toBe(textOf(source).value);
     expect(format(once)).toBe(once);
+  });
+
+  it.each([
+    ['a list below a tab', '- a\n\t- b'],
+    ['tabs behind markers', '-\ta\n-\tb'],
+    ['a recipe in a list', '- a\n\n\t```make\n\tx:\n\t\tgo\n\t```'],
+    ['indented code', 'a\n\n\tcode\tb'],
+    ['a deeper first line', '\t- a\n- b'],
+  ])('is printed so that the parser reads the same text at every depth for %s', (_name, text) => {
+    const lines = (pad: string): string => text.replaceAll(/^(?=.)/gm, pad);
+    const sources = [
+      block(`\n${lines('    ')}\n  `),
+      `${META}@skills {\n  s: {\n    description: "S"\n    content: """\n${lines('        ')}\n    """\n  }\n}\n`,
+      `${META}@skills {\n  s: {\n    x: {\n      y: """\n${lines('        ')}\n      """\n    }\n  }\n}\n`,
+    ];
+
+    for (const source of sources) {
+      const program = parseCanonical(source).ast!;
+      const printed = printProgram(program);
+      const again = parseCanonical(printed).ast!;
+
+      expect(programKey(again)).toBe(programKey(program));
+      expect(printProgram(again)).toBe(printed);
+    }
   });
 });

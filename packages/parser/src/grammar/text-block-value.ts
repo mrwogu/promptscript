@@ -1,6 +1,6 @@
 import { dedentLines, type TextEdit } from '@promptscript/core';
 
-interface TextBlockValue {
+export interface TextBlockValue {
   value: string;
   /** Where the value starts in the text between the quotes. */
   offset: number;

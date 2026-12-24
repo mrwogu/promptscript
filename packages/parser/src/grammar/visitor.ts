@@ -31,7 +31,7 @@ import type {
   ValueNode,
 } from '@promptscript/core';
 import { longFenceLength } from '../lexer/text-block.js';
-import { readTextBlockValue } from './text-block-value.js';
+import { readTextBlockValue, type TextBlockValue } from './text-block-value.js';
 import {
   createBlockBody,
   createCanonicalBlock,
@@ -319,6 +319,8 @@ class PromptScriptVisitor extends BaseVisitor {
   private directBlockFields = new Set<string>();
   private useAliases = new Set<string>();
   private syntaxFeatures: SyntaxFeatureUsage[] = [];
+  /** The text block read last, whose value and location are both asked for. */
+  private lastTextBlock: { token: IToken; block: TextBlockValue } | undefined;
   private syntaxVersion: string | undefined;
 
   constructor() {
@@ -1343,7 +1345,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const quotes = longFenceLength(token.image) ?? 3;
     const body = token.image.slice(quotes, -quotes);
     if (body.trim() === '') return loc;
-    const { value, offset, moved } = readTextBlockValue(body);
+    const { value, offset, moved } = this.readTextBlock(token);
     const before = token.image.slice(0, quotes + offset);
     const breaks = before.split('\n');
     const last = breaks.at(-1)!;
@@ -1358,6 +1360,16 @@ class PromptScriptVisitor extends BaseVisitor {
     return { ...start, [TEXT_PARTS]: [{ text: value, loc: start, from }] };
   }
 
+  /** Read a text block once for its value and its location, which are asked for in a row. */
+  private readTextBlock(token: IToken): TextBlockValue {
+    if (this.lastTextBlock?.token !== token) {
+      const quotes = longFenceLength(token.image) ?? 3;
+      const block = readTextBlockValue(token.image.slice(quotes, -quotes));
+      this.lastTextBlock = { token, block };
+    }
+    return this.lastTextBlock.block;
+  }
+
   private parseTextBlock(token: IToken): string {
     const fence = longFenceLength(token.image);
     if (fence !== undefined) {
@@ -1366,8 +1378,7 @@ class PromptScriptVisitor extends BaseVisitor {
         location: this.loc(token),
       });
     }
-    const quotes = fence ?? 3;
-    let { value } = readTextBlockValue(token.image.slice(quotes, -quotes));
+    let { value } = this.readTextBlock(token);
     if (this.interpolateEnv) {
       value = this.interpolateEnvVars(value);
     }

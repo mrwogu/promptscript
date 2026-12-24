@@ -155,6 +155,11 @@ export abstract class BaseFormatter implements Formatter {
       const properties = this.plainValue(content.properties, isData) as Record<string, Value>;
       const listItems = content.listItems?.map((item) => this.plainValue(item, isData));
       const resolved = { ...content, properties, ...(listItems && { listItems }) };
+      // It is a section of its own, so the first line keeps its indentation
+      const architecture = content.properties['architecture'];
+      if (block.name === 'context' && architecture && isTextContent(architecture)) {
+        properties['architecture'] = trimRawText(architecture.value);
+      }
       // Dash entries are apart from `items` only when a field has that name. In a
       // block which prints a list both are that list, the entries first. In other
       // blocks `items` is a name like any other, and @restrictions reads the two.
@@ -1108,10 +1113,14 @@ export abstract class BaseFormatter implements Formatter {
     const fenceInList = above.inList && (opensItem || /^\s/.test(line));
     if (prevLine.trim() && !prevLine.startsWith('#') && !fenceInList) result.push('');
     const indent = indentWidth(line);
-    // A list which starts with a fence moves as a whole
-    if (fenceInList || opensItem) {
-      return { inList: true, listIndent: above.inList ? above.listIndent : indent, fenceIndent: 0 };
+    if (opensItem) {
+      // As for items without a fence: only a list which would be code moves, and the
+      // items below a shallower item are nested in it
+      const start = indent >= 4 ? indent : 0;
+      const listIndent = above.inList ? Math.min(above.listIndent, indent) : start;
+      return { inList: true, listIndent, fenceIndent: 0 };
     }
+    if (fenceInList) return { ...above, fenceIndent: 0 };
     // A fence outside a list loses its indentation, or `trim` would break it
     return { inList: false, listIndent: 0, fenceIndent: indent };
   }
@@ -1511,11 +1520,11 @@ export abstract class BaseFormatter implements Formatter {
       '',
       '**Input:**',
       '',
-      this.renderCodeFence(example.input.trim()),
+      this.renderCodeFence(trimRawText(example.input)),
       '',
       '**Output:**',
       '',
-      this.renderCodeFence(example.output.trim())
+      this.renderCodeFence(trimRawText(example.output))
     );
     return lines;
   }
