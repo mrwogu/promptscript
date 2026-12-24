@@ -338,8 +338,9 @@ export function removeCodeColumns(line: string, count: number): string {
   const limit = indentOf(line);
   let index = 0;
   while (index < limit && widthOf(line.slice(0, index + 1)) <= count) index++;
-  const rest = index < limit ? count - widthOf(line.slice(0, index)) : 0;
-  return rest > 0 ? removeColumns(line.slice(index), rest) : line.slice(index);
+  if (index === limit || widthOf(line.slice(0, index)) === count) return line.slice(index);
+  // Only a tab can reach over the count, what is left of it becomes spaces
+  return ' '.repeat(widthOf(line.slice(0, index + 1)) - count) + line.slice(index + 1);
 }
 
 /** Number of leading white space characters of a line. */

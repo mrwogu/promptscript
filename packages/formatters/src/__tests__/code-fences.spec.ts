@@ -5,6 +5,7 @@ import {
   createIndentCleaner,
   createLineTracker,
   indentWidth,
+  removeCodeColumns,
   trimOutsideCodeFences,
   trimText,
 } from '../code-fences.js';
@@ -446,6 +447,26 @@ describe('indented code behind a list with a wide marker', () => {
     const output = trimOutsideCodeFences(lines.join('\n'));
 
     expect(output).toMatch(/^ {2,}```sh\n## Next$/m);
+  });
+});
+
+describe('the columns removed from a code line', () => {
+  it.each([
+    ['nothing', '\t\tx', 0, '\t\tx'],
+    ['whole tabs', '\t\tx', 4, '\tx'],
+    ['a part of a tab', '\t\t\tx', 6, '  \tx'],
+    ['spaces and a part of a tab', '  \t\tx', 3, ' \tx'],
+    ['more than there is', '\tx', 6, 'x'],
+  ])('are %s', (_name, line, count, expected) => {
+    expect(removeCodeColumns(line, count)).toBe(expected);
+  });
+
+  it('keep the tab of code in a list with tabs and spaces', () => {
+    const list = '\t  - a\n\t    ```make\n\t\t\tcc\n\t    ```';
+
+    const output = renderTarget('github', program('knowledge', `Build:\n\n${list}`));
+
+    expect(output).toMatch(/^ {2}\tcc$/m);
   });
 });
 
