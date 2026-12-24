@@ -44,6 +44,16 @@ describe('AGENTS.md frontmatter from parsed source', () => {
     });
   });
 
+  it.each([
+    ['U+007F', '\u007f', String.raw`\u007f`],
+    ['U+0085', '\u0085', String.raw`\u0085`],
+  ])('escapes %s in the description', async (_name, char, escaped) => {
+    const content = await compileAgentsFile(`  description: "a${char}b"`);
+
+    expect(content).toContain(`description: "a${escaped}b"`);
+    expect(frontmatter(content)).toEqual({ description: `a${char}b` });
+  });
+
   it('cuts a long description at 200 characters', async () => {
     const content = await compileAgentsFile(`  description: "${'😀'.repeat(201)}"`);
 

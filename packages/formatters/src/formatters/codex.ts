@@ -320,11 +320,10 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     if (mode !== 'experimental') return undefined;
 
     const fields: string[] = [];
-    // A JSON string is a double quoted YAML string
     const description = textField(ast.meta?.fields['description']);
     if (description) {
       const short = [...description].slice(0, MAX_FRONTMATTER_DESCRIPTION).join('');
-      fields.push(`description: ${JSON.stringify(short)}`);
+      fields.push(`description: ${this.yamlDoubleQuoted(short)}`);
     }
 
     // Lowercase kebab-case, each tag once
