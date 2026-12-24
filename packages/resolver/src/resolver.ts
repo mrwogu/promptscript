@@ -68,6 +68,7 @@ import {
 import { applyExtend } from './extensions.js';
 import {
   findUndeclaredSkillNames,
+  skillEntriesContent,
   resolveNativeSkills,
   resolveNativeCommands,
   resolveNativeAgents,
@@ -153,20 +154,18 @@ function declareExtendedSkills(
   const content = extension.content;
   const listed = content.type === 'ObjectContent' ? Object.keys(content.properties) : [];
   const skills = blocks.find((block) => block.name === 'skills');
-  const declared = skills?.content.type === 'ObjectContent' ? skills.content.properties : {};
+  const current = skills && skillEntriesContent(skills.content);
+  const declared = current?.properties ?? {};
   const added = (name === undefined ? listed : [name]).filter(
     (skill) => found.has(skill) && !Object.hasOwn(declared, skill)
   );
   if (added.length === 0) return blocks;
 
   const properties = Object.fromEntries(added.map((skill) => [skill, {}]));
-  if (skills?.content.type !== 'ObjectContent') {
+  if (!current) {
     return [...blocks, makeBlock('skills', makeObjectContent(properties, file), file)];
   }
-  const merged: ObjectContent = {
-    ...skills.content,
-    properties: { ...skills.content.properties, ...properties },
-  };
+  const merged = { ...current, properties: { ...declared, ...properties } };
   return blocks.map((block) => (block === skills ? { ...block, content: merged } : block));
 }
 

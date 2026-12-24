@@ -33,6 +33,7 @@ import type {
   Program,
   Block,
   MixedContent,
+  BlockContent,
   ObjectContent,
   Value,
   TextContent,
@@ -44,7 +45,7 @@ import type {
   ValueNode,
   TextPart,
 } from '@promptscript/core';
-import { bodyLoc } from './ast-factory.js';
+import { bodyLoc, makeObjectContent } from './ast-factory.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2653,6 +2654,15 @@ export async function findUndeclaredSkillNames(
   return new Set(names);
 }
 
+/** The content of a `@skills` block as one which holds skills, with all that it has. */
+export function skillEntriesContent(content: BlockContent): ObjectContent | MixedContent {
+  if (content.type === 'TextContent') {
+    return { type: 'MixedContent', text: content, properties: {}, loc: content.loc };
+  }
+  // A block which is written in braces is never an array
+  return content as ObjectContent | MixedContent;
+}
+
 /**
  * Resolve native SKILL.md files for skills defined in the AST.
  *
@@ -2682,14 +2692,9 @@ export async function resolveNativeSkills(
   // Find @skills block (may not exist yet if auto-discovery adds skills)
   const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
 
-  const skillsContent: ObjectContent =
-    skillsBlock && skillsBlock.content.type === 'ObjectContent'
-      ? (skillsBlock.content as ObjectContent)
-      : {
-          type: 'ObjectContent',
-          properties: {},
-          loc: { file: sourceFile, line: 1, column: 1 },
-        };
+  const skillsContent = skillsBlock
+    ? skillEntriesContent(skillsBlock.content)
+    : makeObjectContent({}, sourceFile);
 
   const updatedProperties: Record<string, Value> = { ...skillsContent.properties };
   let hasUpdates = false;
