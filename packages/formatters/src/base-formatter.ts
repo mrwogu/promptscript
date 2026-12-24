@@ -480,7 +480,7 @@ export abstract class BaseFormatter implements Formatter {
       return fallback;
     }
 
-    return this.valueToString(value).split('\n')[0]?.trim() ?? fallback;
+    return this.valueToString(value).split('\n', 1)[0]!.trim();
   }
 
   /**
