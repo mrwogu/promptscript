@@ -741,6 +741,13 @@ prs inspect code-review --layers
 prs inspect code-review --format json
 ```
 
+When the resolver reports errors, the skill is shown as far as it is resolved, and the exit status is 1.
+Text output prints the errors on stderr. JSON output has them in `diagnostics`, each with its
+`message` and, when known, its `location`. The list is empty when there are none.
+
+The warnings of the resolver are printed on stderr, each one once. They do not change the exit
+status.
+
 ### prs explain
 
 Explain source and composition provenance for any resolved block, field, nested
