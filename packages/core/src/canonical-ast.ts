@@ -678,12 +678,19 @@ function alignWithMixedContent(
   // A merge writes a field next to `properties` or below it. The value shows which.
   const merged = value as unknown as Record<string, unknown>;
   const beside = incoming.fields.filter((field) => Object.hasOwn(merged, field.name));
-  // Fields written into a field named `properties` next to it are fields of `properties`
+  // A field written into a `properties` which is next to them is a field of `properties` too.
+  // It takes the place of a field with its name when that one stayed next to `properties`.
   const nested = beside.flatMap((field) =>
     field.name === 'properties' && field.value.type === 'ObjectValueNode' ? field.value.fields : []
   );
+  const fields = new Map(incoming.fields.map((field) => [field.name, field]));
+  for (const field of nested) {
+    if (!fields.has(field.name) || Object.hasOwn(merged, field.name)) {
+      fields.set(field.name, field);
+    }
+  }
   const aligned = mixedContentNode(
-    { ...incoming, fields: [...incoming.fields, ...nested] },
+    { ...incoming, fields: [...fields.values()] },
     value.text
   ) as ObjectValueNode;
   return {
@@ -695,13 +702,24 @@ function alignWithMixedContent(
 /** @internal Used by the resolver for block composition. */
 export function mergeValueNodeLocations(
   base: ValueNode | undefined,
-  written: ValueNode | undefined,
+  incoming: ValueNode | undefined,
+  value: Value,
+  precedence: 'base' | 'incoming',
+  fallback: ValueNode
+): ValueNode {
+  const aligned = alignWithMixedContent(base, incoming, value);
+  return mergeAlignedNodes(base, aligned, value, precedence, fallback);
+}
+
+/** Merges two nodes which have their fields at the same places. */
+function mergeAlignedNodes(
+  base: ValueNode | undefined,
+  incoming: ValueNode | undefined,
   value: Value,
   precedence: 'base' | 'incoming',
   fallback: ValueNode
 ): ValueNode {
   const selectedFallback = fallback;
-  const incoming = alignWithMixedContent(base, written, value);
 
   if (
     base?.type === 'ArrayValueNode' &&
@@ -1323,6 +1341,11 @@ function mergeValueNodeAtPath(
   original?: ValueNode
 ): ValueNode {
   const current = path[0];
+  if (!current && base.type === 'ObjectValueNode' && isNodeOfType(value, 'MixedContent')) {
+    // A statement which names the value by path writes all its fields into `properties`
+    const incomingNode = mixedContentNode(incoming, value.text);
+    return mergeAlignedNodes(base, incomingNode, value, 'incoming', incomingNode);
+  }
   if (!current || base.type !== 'ObjectValueNode' || typeof value !== 'object' || value === null) {
     return mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
   }

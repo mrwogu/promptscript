@@ -1614,6 +1614,57 @@ describe('canonical AST compatibility', () => {
     );
   });
 
+  it.each([
+    ['below the properties', { k2: 'o', k: 'new' }, {}],
+    ['next to the properties', { k2: 'o' }, { k2: 'new' }],
+  ])('has each name once for a field written %s', (_where, properties, beside) => {
+    const mixed = (fields: Record<string, Value>, rest: Record<string, Value>): Value => ({
+      type: 'MixedContent',
+      properties: fields,
+      loc: LOC,
+      ...rest,
+    });
+    const base = createValueNode(mixed({ k: 'old' }, {}), LOC);
+    const incoming = createValueNode({ properties: { k2: 'o' }, k2: 'new' }, LOC);
+    const value = mixed({ k: 'old', ...properties }, beside);
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+    const names = (node: unknown): string[][] =>
+      typeof node === 'object' && node !== null
+        ? [
+            ...('fields' in node ? [(node.fields as { name: string }[]).map((f) => f.name)] : []),
+            ...Object.values(node).flatMap(names),
+          ]
+        : [];
+
+    for (const list of names(merged)) expect(list).toEqual([...new Set(list)]);
+  });
+
+  it('places a text written into a text with fields', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const text = (value: string, loc: SourceLocation): Value => ({
+      type: 'TextContent',
+      value,
+      loc,
+    });
+    const mixed = (value: Value): Value => ({
+      type: 'MixedContent',
+      text: value,
+      properties: {},
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed(text('old', baseLoc)), baseLoc);
+    const incoming = createValueNode(text('new', incomingLoc), incomingLoc);
+    const value = mixed(text('new', incomingLoc));
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+
+    expect(merged.type === 'ObjectValueNode' && merged.fields[1]?.value.loc.file).toBe(
+      'incoming.prs'
+    );
+  });
+
   it('places fields written into a field called properties', () => {
     const baseLoc = { ...LOC, file: 'base.prs' };
     const incomingLoc = { ...LOC, file: 'incoming.prs' };

@@ -75,6 +75,7 @@ describe('a field of an imported text with fields', () => {
       `properties: { type: "x" b: "${PHRASE}" }`,
       `note: { a: {{y}} b: "${PHRASE}" }`,
       `type: "TextContent" value: "${PHRASE}"`,
+      `properties: { k2: "o" } k2: "${PHRASE}"`,
     ];
     for (const field of [...fields, ...parts]) {
       const meta = '@meta { id: "t" syntax: "1.4.0" }';

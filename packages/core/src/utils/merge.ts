@@ -184,7 +184,11 @@ export function repositionNode<T extends object>(
   if (!isParsedNode(before)) {
     // A value with a text and fields which got another type moves to the writing statement
     const isRetyped = isNodeOfType(before, 'MixedContent') && written['type'] !== 'MixedContent';
-    return source && isRetyped ? { ...after, loc: source } : after;
+    // An author can write into `loc` too. What is there beside the position is content and stays.
+    const loc = written['loc'];
+    return source && isRetyped && isSourceLocation(loc)
+      ? { ...after, loc: { ...loc, ...source } }
+      : after;
   }
   if (before.type !== 'TextContent') {
     const previous = before as unknown as Record<string, unknown>;

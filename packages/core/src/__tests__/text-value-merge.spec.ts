@@ -98,6 +98,14 @@ describe('merging another type into a value with a text and fields', () => {
     expect(merge({ type: 'other' }).loc).toEqual(at(9));
   });
 
+  it('keeps a `loc` field of the author when the type changes', () => {
+    expect(merge({ type: 'other', loc: 'city' }).loc).toBe('city');
+  });
+
+  it('keeps what an author added to `loc` when the value moves', () => {
+    expect(merge({ type: 'other', loc: { note: 'x' } }).loc).toEqual({ ...at(9), note: 'x' });
+  });
+
   it('keeps the place of the value when the type stays', () => {
     expect(merge({ note: 'x' }).loc).toEqual(at(2));
   });
