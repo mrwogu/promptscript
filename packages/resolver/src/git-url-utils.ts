@@ -203,8 +203,10 @@ export function hasUnsafePathParts(url: string): boolean {
 /**
  * A refused repository URL for a message. Such a value may have any form, so the URL
  * redaction cannot be relied on: everything up to the last `@` and any query is left out.
+ *
+ * @internal
  */
-function shownRefusedUrl(url: string): string {
+export function shownRefusedUrl(url: string): string {
   const at = url.lastIndexOf('@');
   const query = url.search(/[?#]/);
   if (query >= 0 && query < at) return '(not shown, it may hold credentials)';
