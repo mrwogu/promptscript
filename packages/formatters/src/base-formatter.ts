@@ -28,6 +28,7 @@ import {
   indentOf,
   indentWidth,
   removeCodeColumns,
+  fenceColumnOf,
   removeFencedColumns,
   isListLine,
   createIndentCleaner,
@@ -1005,7 +1006,7 @@ export abstract class BaseFormatter implements Formatter {
         flushTable();
         // Add blank line before code block if previous line is non-empty text
         if (kind === 'open') {
-          fenceColumn = indentWidth(unindentedLine);
+          fenceColumn = fenceColumnOf(unindentedLine);
           ({ inList, fenceIndent } = this.openFence(result, unindentedLine, inList));
           if (!inList) listIndent = 0;
         }

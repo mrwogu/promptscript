@@ -327,6 +327,13 @@ export function indentWidth(line: string): number {
   return widthOf(line.slice(0, indentOf(line)));
 }
 
+/** The column of a fence, which can stand behind list markers. */
+export function fenceColumnOf(line: string): number {
+  const text = line.trimStart();
+  const markers = LIST_MARKERS.exec(text)?.[0] ?? '';
+  return widthOf(line.slice(0, indentOf(line) + markers.length));
+}
+
 /** Remove columns from the indentation of a text line, tabs become spaces. */
 function removeColumns(line: string, count: number): string {
   if (count === 0) return line;
@@ -488,7 +495,7 @@ export function createIndentCleaner(
     const excess = isBlank || isLoneFence ? 0 : excessOf(line, kind);
     if (kind === 'open') {
       fenceExcess = excess;
-      fenceColumn = indentWidth(line);
+      fenceColumn = fenceColumnOf(line);
     }
     afterBlank = isBlank;
     return { kind, text: removeColumns(line, excess).trimEnd(), inList: items.length > 0 };
@@ -586,10 +593,11 @@ export function trimText(text: string): string {
 
 /** Move the lines up to the closer of the first fence left by `indent` columns. */
 function dedentBlock(lines: readonly string[], close: number, indent: number): string {
+  const column = Math.max(indent, fenceColumnOf(lines[0] ?? ''));
   // The first and the last line are the markers of the fence
   const block = lines.slice(0, close + 1).map((line, index) => {
     const kind = index > 0 && index < close ? 'code' : 'open';
-    return removeFencedColumns(line, indent, indent, kind);
+    return removeFencedColumns(line, indent, column, kind);
   });
   return [...block, ...lines.slice(close + 1)].join('\n').trim();
 }

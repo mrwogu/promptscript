@@ -485,6 +485,11 @@ describe('the columns removed from a code line of a fence', () => {
       '\t   1. i0\n\n\t\t  ```make\n\t\t  a\n\t\t\tb\n\t\t  ```',
       '1. i0\n\n   ```make\n   a\n     b\n   ```',
     ],
+    [
+      'keep the code of a fence behind its number',
+      '  10. ```py\n      if x:\n\t\ty\n      ```',
+      '10. ```py\n    if x:\n      y\n    ```',
+    ],
   ])('%s', (_name, list, expected) => {
     const output = renderTarget('claude', program('context', `Build:\n\n${list}`));
 
@@ -493,9 +498,20 @@ describe('the columns removed from a code line of a fence', () => {
 
   it.each([
     ['of an indented text', '  ```make\n\t\tx\n  ```', '```make\n  \tx\n```'],
+    [
+      'behind a number',
+      '  10. ```py\n      if x:\n\t\ty\n      ```',
+      '10. ```py\n    if x:\n      y\n    ```',
+    ],
     ['closed deeper than it opens', '```make\n\t\t\tx\n      ```', '```make\n  \tx\n```'],
   ])('keep the tabs of code %s', (_name, text, expected) => {
     expect(trimText(text)).toBe(expected);
+  });
+
+  it('keep the code behind a number in a cleaned list', () => {
+    const list = '  10. ```py\n      if x:\n\t\ty\n      ```';
+
+    expect(trimOutsideCodeFences(list)).toBe('10. ```py\n    if x:\n      y\n    ```');
   });
 
   it('keep the tabs of code in a cleaned list', () => {
