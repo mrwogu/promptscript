@@ -18,12 +18,15 @@ import {
   type PromptScriptConfig,
   type ValidateLocationV1,
   type ValidateReportV1,
+  type Program,
 } from '@promptscript/core';
 import { openLockfile } from '../utils/lock-credentials.js';
 import { collectResolverWarnings, printResolverWarnings } from '../utils/resolver-warnings.js';
 import { maskLongFences, parse } from '@promptscript/parser';
-import { Resolver } from '@promptscript/resolver';
+import { Resolver, type ResolverOptions } from '@promptscript/resolver';
 import { parseYaml } from '../utils/yaml.js';
+import { outputRoot, projectResolverOptions } from '../utils/project-config.js';
+import { trackSkillSources } from '../utils/skill-sources.js';
 
 const PS_CODE = /^PS\d{3,4}$/;
 
@@ -380,19 +383,16 @@ export async function validateCommand(options: ValidateOptions): Promise<void> {
 
     if (!isJsonFormat) spinner.text = 'Validating...';
 
+    const root = process.cwd();
+    const skills = await trackSkillSources(outputRoot(config, root), root);
     const compiler = new Compiler({
-      resolver: {
-        registryPath: registry.path,
-        localPath: './.promptscript',
+      resolver: projectResolverOptions(config, {
+        projectRoot: root,
+        registry,
         vendorDir,
-        referenceRoots:
-          registry.repositoryUrl && registry.repositoryPath
-            ? { [registry.repositoryUrl]: [registry.repositoryPath] }
-            : undefined,
         lockfile,
-        registries: config.registries,
-        skillTargets: config.skillTargets,
-      },
+        skillHooks: skills.hooks,
+      }),
       validator: {
         ...buildValidatorConfig(config),
         policies: options.skipPolicies ? undefined : config.policies,
@@ -491,6 +491,35 @@ function outputJsonResult(result: ValidateReportV1): void {
 }
 
 /**
+ * The resolvers to try on each file of `--fix`, in order. Only the entry file reads the
+ * universal directory. When that fails, the entry is resolved without it.
+ */
+function fileResolvers(options: ResolverOptions, entry: string): (path: string) => Resolver[] {
+  const entryResolver = new Resolver(options);
+  const fileResolver = new Resolver({ ...options, skills: undefined });
+  return (path) => (path === entry ? [entryResolver, fileResolver] : [fileResolver]);
+}
+
+/** The resolved program of a file, or the parsed one when no resolver gives one. */
+async function resolveForFix(
+  path: string,
+  resolvers: Resolver[],
+  parsed: Program
+): Promise<Program> {
+  let ast = parsed;
+  for (const resolver of resolvers) {
+    if (ast !== parsed) break;
+    try {
+      const resolved = await resolver.resolve(path);
+      ast = resolved.ast ?? ast;
+    } catch {
+      // Preserve direct fixes when unrelated imports cannot be resolved.
+    }
+  }
+  return ast;
+}
+
+/**
  * Auto-fix syntax version issues in .prs files.
  */
 async function runFix(requestedFiles?: string[]): Promise<void> {
@@ -504,20 +533,27 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   const config = configPath ? await loadEffectiveConfig(configPath) : undefined;
   const lockfile = loadValidationLockfile(config);
   const vendorDir = resolve('.promptscript/vendor');
-  const registryPath = config
-    ? (await resolveRegistryPath(config, { vendorDir, lockfile })).path
-    : resolve('./registry');
+  const registry = config
+    ? await resolveRegistryPath(config, { vendorDir, lockfile })
+    : { path: './registry' };
+  const root = process.cwd();
+  const skills = await trackSkillSources(outputRoot(config, root), root);
   const collected = collectResolverWarnings();
-  const resolver = new Resolver({
+  const resolverOptions = {
+    ...projectResolverOptions(config, {
+      projectRoot: root,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    }),
     logger: collected.logger,
-    registryPath,
-    localPath: resolve('./.promptscript'),
-    vendorDir,
-    lockfile,
-    registries: config?.registries,
-    skillTargets: config?.skillTargets,
     cache: false,
-  });
+  };
+  // The universal directory belongs to the entry file. Added to any other file,
+  // its blocks would raise the version that file needs.
+  const entry = resolve(config?.input?.entry ?? './.promptscript/project.prs');
+  const resolverFor = fileResolvers(resolverOptions, entry);
 
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
@@ -527,13 +563,8 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
     const declaredVersion = parseResult.ast.meta.fields['syntax'];
     if (typeof declaredVersion !== 'string') continue;
 
-    let ast = parseResult.ast;
-    try {
-      const resolved = await resolver.resolve(resolve(filePath));
-      ast = resolved.ast ?? ast;
-    } catch {
-      // Preserve direct fixes when unrelated imports cannot be resolved.
-    }
+    const path = resolve(filePath);
+    const ast = await resolveForFix(path, resolverFor(path), parseResult.ast);
 
     let minRequired = '1.0.0';
     for (const block of ast.blocks) {

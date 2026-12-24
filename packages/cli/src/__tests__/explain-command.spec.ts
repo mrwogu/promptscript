@@ -92,7 +92,7 @@ describe('commands/explain', () => {
     process.exitCode = undefined;
     mockLoadConfig.mockResolvedValue({ registries: {} });
     mockResolveRegistryPath.mockResolvedValue({ path: '/registry' });
-    mockExistsSync.mockReturnValue(true);
+    mockExistsSync.mockImplementation((path: string) => !path.endsWith('.lock'));
   });
 
   afterEach(() => {
@@ -251,7 +251,7 @@ describe('commands/explain', () => {
     process.exitCode = undefined;
     mockLoadConfig.mockResolvedValue({ registries: {} });
     mockResolveRegistryPath.mockResolvedValue({ path: '/registry' });
-    mockExistsSync.mockReturnValue(true);
+    mockExistsSync.mockImplementation((path: string) => !path.endsWith('.lock'));
     mockResolve.mockResolvedValue(
       makeResolvedAst({
         'code-review': {
