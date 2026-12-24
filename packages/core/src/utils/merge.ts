@@ -154,7 +154,7 @@ export function isFixedNodeField(target: unknown, key: string): boolean {
   return (key === 'loc' || key === 'type') && isParsedNode(target);
 }
 
-function isTextBlock(value: unknown): boolean {
+function isTextBlock(value: unknown): value is TextContent {
   return isParsedNode(value) && value.type === 'TextContent';
 }
 
@@ -190,7 +190,7 @@ export function repositionNode<T extends object>(
   const value = unwrapTextBlock(written['value']);
   // A text block written as the value is the new text, with its own position.
   if (isTextBlock(value)) {
-    return { ...after, ...(value as object) } as T;
+    return { ...after, ...value } as T;
   }
   if (typeof value !== 'string') {
     throw new ResolveError('The value of a text can only be replaced with text.', source);

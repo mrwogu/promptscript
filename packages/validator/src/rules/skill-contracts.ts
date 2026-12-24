@@ -60,8 +60,7 @@ export const skillContracts: ValidationRule = {
       ctx.report({ ...msg, location: skillsBlock.loc });
 
     for (const [skillName, skillValue] of Object.entries(skills)) {
-      const skillObj = skillFields(skillValue);
-      if (!skillObj) continue;
+      const skillObj = skillFields(skillValue) ?? {};
 
       // Validate inputs
       const inputs = skillFields(skillObj['inputs']);
