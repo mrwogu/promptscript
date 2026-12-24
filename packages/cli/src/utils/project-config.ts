@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { isValidLockfile, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
-import type { NativeSkillOptions } from '@promptscript/resolver';
+import type { NativeSkillOptions, ResolverOptions } from '@promptscript/resolver';
+import type { ResolvedRegistry } from './registry-resolver.js';
 import { openLockfile } from './lock-credentials.js';
 import { parseYaml } from './yaml.js';
 import { CONFIG_FILES } from '../config/loader.js';
@@ -22,6 +23,51 @@ export function resolveUniversalDir(
   return {
     universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
     ...hooks,
+  };
+}
+
+/** The directory `prs compile` writes into without `--output` and `--build`. */
+export function outputRoot(config: PromptScriptConfig | undefined, projectRoot: string): string {
+  return resolve(projectRoot, config?.output?.baseDir ?? '.');
+}
+
+/** What a command knows about the project it resolves. */
+export interface ProjectResolverContext {
+  /** Project root directory */
+  projectRoot: string;
+  /** Registry from `resolveRegistryPath`, or the `--registry` directory */
+  registry: Pick<ResolvedRegistry, 'path' | 'repositoryUrl' | 'repositoryPath'>;
+  /** Directory of vendored registries */
+  vendorDir: string;
+  /** Project lockfile, when there is one */
+  lockfile?: Lockfile;
+  /** How skill files are told apart and reported, see {@link resolveUniversalDir} */
+  skillHooks?: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
+}
+
+/**
+ * The resolver options of a project. Every command that resolves the project as
+ * `prs compile` does takes them from here, so that they read the same files.
+ *
+ * @param config - Effective project config, undefined for a project without one
+ * @param context - Project root, registry and the optional extras
+ * @returns Options for a resolver or the `resolver` field of a compiler
+ */
+export function projectResolverOptions(
+  config: PromptScriptConfig | undefined,
+  context: ProjectResolverContext
+): ResolverOptions {
+  const { projectRoot, registry } = context;
+  return {
+    registryPath: resolveProjectPath(projectRoot, registry.path),
+    localPath: resolve(projectRoot, '.promptscript'),
+    projectRoot,
+    vendorDir: context.vendorDir,
+    referenceRoots: registryReferenceRoots(registry),
+    lockfile: context.lockfile,
+    registries: config?.registries,
+    skillTargets: config?.skillTargets,
+    skills: resolveUniversalDir(config?.universalDir, context.skillHooks),
   };
 }
 

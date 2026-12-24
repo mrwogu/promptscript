@@ -1855,7 +1855,7 @@ an error:
 | Block                        | Fields which can only be text                                                                                                                 |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@agents`, also `targets`    | `description`, `content`, `prompt`, `model`, `specModel`, `permissionMode`, `memory`, `reasoningEffort`, `specReasoningEffort`, `sandboxMode` |
-| `@skills`                    | `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                                          |
+| `@skills`                    | An entry which is a text, `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`                                                |
 | `@shortcuts`, `@commands`    | An entry which is a text, `description`, `content`, `prompt`, `argumentHint`, `agent`, `model`, `allowedTools`                                |
 | `@guards`                    | `description`, `content`, `prompt`, `excludeAgent`                                                                                            |
 | `@workflows`                 | `description`, `content`, `prompt`                                                                                                            |
@@ -1866,12 +1866,14 @@ These fields can be a text or an object, but not both. Here only fields next to 
 error:
 
 - `@agents`: `tools`, `disallowedTools`, `skills` and `mcpServers`
-- `@context`: `techStack`, `languages`, `frameworks`, `runtime`, `architecture`, `diagrams.tool`, and
+- `@context`: `techStack` and its fields, `monorepo`, `languages`, `frameworks`, `runtime`, `architecture`, `diagrams.tool`, and
   `tool` and `packageManager` of `monorepo`
 - `@standards`: `format`, `reference` and `maxSubjectLength` of `git`, `format` and `example` of
   `diagrams`, `framework`, `coverage` and `pattern` of `testing`, `languages`, `frameworks` and
   `testing` of `code`, `naming.files`, and `verifyBefore`, `verifyAfter` and `codeExamples` of
   `documentation`
+
+Write such a field with a `!` in `@extend` to replace the text with an object.
 
 In other values of a skill, an object replaces a text, unless the object is empty.
 

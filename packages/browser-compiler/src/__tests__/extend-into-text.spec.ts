@@ -95,6 +95,32 @@ describe('BrowserResolver: @extend into a text', () => {
     await expect(body).rejects.toThrow('The content of "r" in @agents can only be text');
   });
 
+  it.each(['skills', 'agents', 'shortcuts', 'guards', 'workflows', 'prompts', 'examples'])(
+    'should refuse a path below an entry of @%s which is a text',
+    async (block) => {
+      const base = `@meta { id: "t" syntax: "1.6.0" }\n@${block} { a: """body""" }\n`;
+      for (const change of [
+        'description { "q": "r" }',
+        'metadata { x: "y" }',
+        'requires { - "b" }',
+      ]) {
+        const extend = `@extend ${block}.a.${change}\n`;
+        const header = '@meta { id: "p" syntax: "1.6.0" }\n';
+        for (const files of [
+          { 'project.prs': base + extend },
+          { 'a.prs': base, 'project.prs': `${header}@inherit ./a\n${extend}` },
+          { 'a.prs': base, 'project.prs': `${header}@use ./a\n${extend}` },
+        ]) {
+          const fs = new VirtualFileSystem(files);
+          const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+          expect(errors.map(({ message }) => message).join()).toContain(
+            `The entry "a" in @${block} can only be text`
+          );
+        }
+      }
+    }
+  );
+
   it('should keep the type of a definition which is written with a text', async () => {
     const { metadata } = await resolve(
       '@extend skills.s.metadata.nest { """T""" deep: { type: "string" } }'

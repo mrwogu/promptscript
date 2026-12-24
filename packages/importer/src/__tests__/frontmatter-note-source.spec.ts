@@ -7,6 +7,6 @@ describe('note of a YAML warning', () => {
 
     const { notes } = readFrontmatter(content);
 
-    expect(notes).toEqual([expect.stringMatching(/^Unresolved tag at line 2, column \d+$/)]);
+    expect(notes).toEqual([expect.stringMatching(/^Unresolved tag at line 3, column \d+$/)]);
   });
 });

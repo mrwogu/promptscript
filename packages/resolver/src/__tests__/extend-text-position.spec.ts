@@ -26,10 +26,10 @@ const TEXT = '@standards {\n  a: """\nplain\n  """\n}';
 
 describe('writing over a text value', () => {
   it.each([
-    'standards.a { loc: "here" }',
-    'standards.a { loc!: "here" }',
-    'standards.a { loc: { city: "x" } }',
-  ])('should keep the position of the text with @extend %s', async (extension) => {
+    ['standards.a { loc: "here" }', 'here'],
+    ['standards.a { loc!: "here" }', 'here'],
+    ['standards.a { loc: { city: "x" } }', { city: 'x' }],
+  ])('should keep the position of the text with @extend %s', async (extension, loc) => {
     const { entry, result } = await resolveProject(`${TEXT}\n@extend ${extension}`);
 
     expect(result.errors).toEqual([]);
@@ -41,7 +41,7 @@ describe('writing over a text value', () => {
               properties: {
                 a: {
                   text: { value: 'plain', loc: { file: entry, line: 4 } },
-                  properties: { loc: expect.anything() },
+                  properties: { loc },
                 },
               },
             },

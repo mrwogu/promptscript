@@ -20,6 +20,7 @@ import {
   appendSkillList,
   skillListItems,
   warnAboutLostExamples,
+  warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
   withoutInternalSkillKeys,
   withoutResolverKeys,
@@ -189,6 +190,7 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
 
   const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
   assertEntryTexts(target.name, target.content, merged.content, ext.loc);
+  warnAboutReplacedShortcuts(target, merged, ext.loc, logger);
 
   return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
 }

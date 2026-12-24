@@ -204,6 +204,7 @@ const TEXT_PLACES: ReadonlyMap<string, TextPlaces> = new Map<string, TextPlaces>
       texts: [],
       textsOrObjects: [
         ...['techStack', 'tech-stack', 'languages', 'frameworks', 'runtime', 'architecture'],
+        ...['techStack.*', 'tech-stack.*', 'monorepo'],
         ...['monorepo.tool', 'monorepo.packageManager', 'diagrams.tool'],
       ],
     },
@@ -254,11 +255,27 @@ function findText(
   return undefined;
 }
 
-/** The error for the text at `path`, with where it is and what to do. */
-function textError(blockName: string, path: readonly string[], source: SourceLocation): Error {
+/**
+ * The error for the text at `path`, with where it is and what to do.
+ *
+ * @param canBeObject - Whether an object can take the place of the text
+ */
+function textError(
+  blockName: string,
+  path: readonly string[],
+  canBeObject: boolean,
+  source: SourceLocation
+): Error {
   const [field, owner, group, entry] = [...path].reverse();
   const where = entry === undefined ? `@${blockName}` : `the ${group} of "${entry}"`;
   const what = owner === undefined ? `"${field}"` : `${field} of "${owner}"`;
+  if (canBeObject) {
+    return new ResolveError(
+      `The ${what} in ${where} cannot be a text with fields. ` +
+        `Write "${field}!" to replace the text with the fields.`,
+      source
+    );
+  }
   const hint =
     owner === undefined
       ? 'Write the entry as an object, with the text as a field.'
@@ -288,12 +305,16 @@ export function assertEntryTexts(
   if (!places) return;
   const isNextToText: TextCheck = (old, next) =>
     isTextContent(old) && isNodeOfType(next, 'MixedContent');
-  const check = (place: string, isLost: TextCheck): void => {
+  // An entry which is a text can become an object with a `!`, which a skill cannot have
+  const isLostEntry: TextCheck =
+    blockName === 'skills'
+      ? (old, next) => isTextContent(old) && hasLostText(old, next)
+      : isNextToText;
+  const check = (place: string, isLost: TextCheck, canBeObject = false): void => {
     const path = findText(place.split('.'), before, after, isLost);
-    if (path) throw textError(blockName, path, source);
+    if (path) throw textError(blockName, path, canBeObject, source);
   };
 
-  // An entry which is a text can become an object
-  for (const place of places.texts) check(place, place === '*' ? isNextToText : hasLostText);
-  for (const place of places.textsOrObjects ?? []) check(place, isNextToText);
+  for (const place of places.texts) check(place, place === '*' ? isLostEntry : hasLostText);
+  for (const place of places.textsOrObjects ?? []) check(place, isNextToText, true);
 }

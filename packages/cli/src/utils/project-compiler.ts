@@ -1,9 +1,8 @@
-import { resolve } from 'node:path';
 import type { Lockfile, Logger, PromptScriptConfig } from '@promptscript/core';
 import { Compiler, type CompilerOptions } from '@promptscript/compiler';
 import type { ValidatorConfig } from '@promptscript/validator';
 import type { ResolvedRegistry } from './registry-resolver.js';
-import { registryReferenceRoots, resolveUniversalDir } from './project-config.js';
+import { projectResolverOptions, type resolveUniversalDir } from './project-config.js';
 
 /** What a command adds to the compiler of the project. */
 export interface ProjectCompilerOptions {
@@ -45,16 +44,14 @@ export function createProjectCompiler(
   const { projectRoot, registry } = options;
   return new Compiler({
     resolver: {
-      registryPath: registry.path,
-      localPath: resolve(projectRoot, '.promptscript'),
-      projectRoot,
-      vendorDir: options.vendorDir,
+      ...projectResolverOptions(config, {
+        projectRoot,
+        registry,
+        vendorDir: options.vendorDir,
+        lockfile: options.lockfile,
+        skillHooks: options.skillHooks,
+      }),
       readOnly: true,
-      referenceRoots: registryReferenceRoots(registry),
-      lockfile: options.lockfile,
-      registries: config.registries,
-      skillTargets: config.skillTargets,
-      skills: resolveUniversalDir(config.universalDir, options.skillHooks),
     },
     validator: options.validator ?? config.validation,
     formatters: options.formatters,
