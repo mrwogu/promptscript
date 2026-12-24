@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockContent, Program } from '@promptscript/core';
-import { createFenceTracker, createIndentCleaner, trimText } from '../code-fences.js';
+import {
+  createFenceTracker,
+  createIndentCleaner,
+  createLineTracker,
+  indentWidth,
+  trimOutsideCodeFences,
+  trimText,
+} from '../code-fences.js';
 import { createAstBuilders } from './ast-builders.js';
 import { renderTarget, TARGET_CASES } from './render-targets.js';
 
@@ -236,6 +243,7 @@ describe.each(['## Development Commands', '## Post-Work Verification'])(
       const count = (indent: string): number =>
         renderTarget(name, program('knowledge', value(indent)), { version }).split('twice').length;
 
+      expect(count('')).toBeGreaterThan(1);
       expect(count('  ')).toBe(count(''));
     });
   }
@@ -302,5 +310,105 @@ describe('an indented marker for a cleaner without the lines', () => {
     const kinds = ['Text.', '', '    ```'].map((line) => clean(line).kind);
 
     expect(kinds).toEqual(['text', 'text', 'open']);
+  });
+});
+
+/** One letter per line: O opens a fence, C closes it, c is its code, a dot is text. */
+const kindsOf = (lines: string[]): string => {
+  const track = createFenceTracker(lines);
+  const letters = { open: 'O', close: 'C', code: 'c', text: '.' };
+  return lines.map((line, index) => letters[track(line, index)]).join('');
+};
+
+const LONE = '    ```';
+const BLOCK = ['```', 'x', '```'];
+
+describe.each([
+  [
+    'behind the end of its list item',
+    ['- a', '', '      ```', 'text', LONE, '', '## H'],
+    '.......',
+  ],
+  [
+    'before a marker inside a tilde fence',
+    [LONE, '', '## H', '', '~~~', '```', 'x', '~~~'],
+    '....OccC',
+  ],
+  [
+    'before a marker inside a backtick fence',
+    ['    ~~~', '', '## H', '', '```', '~~~', 'x', '```'],
+    '....OccC',
+  ],
+  ['before a less indented lone marker', ['      ```', '', '## H', '', LONE], '.....'],
+  ['in front of a whole block', [LONE, '', ...BLOCK, '', LONE + 'sh'], '..OcC..'],
+  [
+    'in front of a block in a list item',
+    [LONE, '', '- a', '', '  ```', '  x', '  ```', '', '## H', '', LONE + 'sh'],
+    '....OcC....',
+  ],
+  [
+    'with a lone tilde fence further down',
+    [LONE, '', '## H', '', ...BLOCK, '', '    ~~~'],
+    '....OcC..',
+  ],
+])('an indented marker %s', (_name, lines, expected) => {
+  it('is text', () => {
+    expect(kindsOf(lines)).toBe(expected);
+  });
+});
+
+describe('indented openers with closers at the margin', () => {
+  const margin = (label: string): string[] => [LONE + label, '    ls', '```', ''];
+
+  it.each([
+    ['one after another', [...margin(''), ...margin(''), ...margin('')]],
+    ['with info strings', [...margin('sh'), ...margin('sh')]],
+    ['around a tilde block', [...margin(''), '    ~~~', '    ls', '~~~', '', ...margin('')]],
+  ])('are all closed %s', (_name, lines) => {
+    expect(kindsOf(lines)).toMatch(/^(OcC\.)+$/);
+  });
+});
+
+describe('many indented fences', () => {
+  it.each([
+    ['without a closer', 'Text.\n\n    ```sh\n\nText.\n\n        ~~~sh\n\n'],
+    ['closed at the margin', 'Text.\n\n    ```sh\n    ls\n```\n\n'],
+    ['behind one long run', 'Text.\n\n    ````\n\n```\nx\n```\n\n'],
+  ])('%s are read in linear time', { timeout: 30_000 }, (_name, unit) => {
+    const text = unit.repeat(5_000) + '````';
+    const start = performance.now();
+
+    trimOutsideCodeFences(text);
+
+    // A quadratic lookahead takes about a minute here
+    expect(performance.now() - start).toBeLessThan(10_000);
+  });
+});
+
+describe('the fences of every short text', () => {
+  const ALPHABET = ['text', '', '## H', '- a'].concat(
+    [0, 2, 4, 6].flatMap((indent) => [' '.repeat(indent) + '```', ' '.repeat(indent) + '```sh'])
+  );
+  const texts = (length: number): string[][] =>
+    length === 0
+      ? [[]]
+      : texts(length - 1).flatMap((head) => ALPHABET.map((line) => [...head, line]));
+
+  it('close each indented fence which they open', () => {
+    const lost = texts(4).filter((lines) => {
+      const track = createLineTracker(lines);
+      let floor: number | undefined;
+      for (const [index, line] of lines.entries()) {
+        const before = floor;
+        const { kind, content } = track(line, index);
+        // An item which ends here takes its fence with it
+        if (before !== undefined && kind !== 'code' && kind !== 'close') return true;
+        if (kind === 'close') floor = undefined;
+        if (kind === 'open' && indentWidth(line) >= (content ?? 0) + 4) floor = content ?? 0;
+      }
+      return floor !== undefined;
+    });
+
+    expect(lost).toEqual([]);
   });
 });

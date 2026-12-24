@@ -17,6 +17,16 @@ export interface TrackedLine {
   content?: number;
 }
 
+/** The content columns of the list items which a line starts. */
+function listColumns(line: string): number[] {
+  const trimmed = line.trim();
+  const list = LIST_MARKERS.exec(trimmed)?.[0] ?? '';
+  // `- - a` opens two items, each with a column of its own.
+  return Array.from(list.matchAll(LIST_MARKER), ({ 0: item, index }) =>
+    widthOf(line.slice(0, indentOf(line) + index + item.length))
+  );
+}
+
 /**
  * Follow fenced code blocks line by line. As in CommonMark, only a fence of the
  * same character, at least as long and with nothing after it, closes a block,
@@ -30,44 +40,211 @@ export function createFenceTracker(
   return (line, index) => track(line, index).kind;
 }
 
-/**
- * Whether a line below `from` closes the fence which is opened there. A closer
- * is indented as far as the fence. A bare fence which is less indented, but not
- * left of the list item at `floor`, closes it too, unless it opens a block of
- * its own.
- */
-function closesLater(
-  lines: readonly string[],
-  from: number,
-  fence: string,
-  floor: number
-): boolean {
-  const column = indentWidth(lines[from] ?? '');
-  let shallower: number | undefined;
-  let isFirst = true;
-  for (let index = from + 1; index < lines.length; index++) {
-    const line = String(lines[index]);
-    const trimmed = line.trim();
-    if (!trimmed.startsWith(fence)) continue;
-    const indent = indentWidth(line);
-    if (indent > column + 3) continue;
-    const isBare = MARKER.exec(trimmed)?.[1] === trimmed;
-    if (isBare && indent >= column) return true;
-    if (isBare && isFirst && indent >= floor) shallower = index;
-    isFirst = false;
+/** A line which starts with a fence marker, or a list marker and one. */
+interface Mark {
+  index: number;
+  fence: string;
+  indent: number;
+}
+
+/** A line which can open a fence, with the content column of its list item. */
+interface Opener extends Mark {
+  floor: number;
+}
+
+/** A search which found nothing, so a stricter one does not look there again. */
+interface Failure {
+  from: number;
+  length: number;
+  limit: number;
+  end: number;
+}
+
+/** Where to start in the marks to see the ones below the line `from`. */
+function firstBelow(marks: readonly Mark[], from: number): number {
+  let low = 0;
+  let high = marks.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((marks[middle] as Mark).index > from) high = middle;
+    else low = middle + 1;
   }
-  return shallower !== undefined && !opensBlock(lines.slice(shallower), fence);
+  return low;
+}
+
+/** For each line, the next line with text which is indented less. */
+function nextLessIndented(lines: readonly string[], indents: readonly number[]): number[] {
+  const next: number[] = [];
+  const open: number[] = [];
+  for (let index = lines.length - 1; index >= 0; index--) {
+    if (!String(lines[index]).trim()) continue;
+    const indent = indents[index] as number;
+    while (open.length > 0 && (indents[open.at(-1) as number] as number) >= indent) open.pop();
+    next[index] = open.at(-1) ?? lines.length;
+    open.push(index);
+  }
+  return next;
 }
 
 /**
- * Whether the fence on the first line opens a block which reads well: no fence
- * stays open at the end, and its closer is not the opener of another block.
+ * Whether an indented line opens a fence. It does so when the tracker would find
+ * its closer: the first bare fence which is long enough, not too deep and in the
+ * same list item. A shallower closer must not be indented code itself, and no
+ * closer can be a line of another block. When only one of the two readings leaves
+ * no fence open at the end, that one wins. Otherwise a closer which is indented
+ * as far as the fence closes it, and a shallower one does so unless it reads as
+ * the opener of its own block. All fences are indexed once.
  */
-function opensBlock(lines: readonly string[], fence: string): boolean {
-  const next = lines.findIndex((line, index) => index > 0 && line.trim().startsWith(fence));
-  const closer = (lines[next] ?? '').trim();
-  return next > 0 && MARKER.exec(closer)?.[1] === closer && !endsInFence(lines);
+function createCloserSearch(
+  lines: readonly string[]
+): (from: number, fence: string, floor: number) => boolean {
+  const bare: Record<string, Mark[]> = { '`': [], '~': [] };
+  const labelled: Record<string, Mark[]> = { '`': [], '~': [] };
+  const openers: Opener[] = [];
+  // The list items as if no line were code, which is close enough to look ahead
+  let items: number[] = [];
+  const indents = lines.map(indentWidth);
+  for (const [index, line] of lines.entries()) {
+    const trimmed = line.trim();
+    const indent = indents[index] as number;
+    const run = MARKER.exec(trimmed)?.[1];
+    if (run)
+      (run === trimmed ? bare : labelled)[run.charAt(0)]?.push({ index, fence: run, indent });
+    if (!trimmed) continue;
+    items = [...items.filter((item) => item <= indent), ...listColumns(line)];
+    const opener = fenceMarker(trimmed.replace(LIST_MARKERS, ''));
+    if (opener) openers.push({ index, fence: opener, indent, floor: items.at(-1) ?? 0 });
+  }
+  const lessIndented = nextLessIndented(lines, indents);
+  const failures = new Map<Mark[], Failure>();
+
+  /** The first line left of the list item, which ends it. */
+  const itemEnd = (from: number, floor: number): number => {
+    let index = from;
+    while (index < lines.length && (indents[index] as number) >= floor) {
+      index = lessIndented[index] as number;
+    }
+    return index;
+  };
+
+  const find = (
+    marks: Record<string, Mark[]>,
+    from: number,
+    fence: string,
+    limit: number,
+    end: number
+  ): Mark | undefined => {
+    const list = marks[fence.charAt(0)] as Mark[];
+    const failed = failures.get(list);
+    const isKnown =
+      failed !== undefined &&
+      fence.length >= failed.length &&
+      limit <= failed.limit &&
+      end <= failed.end;
+    for (let position = firstBelow(list, from); position < list.length; position++) {
+      const mark = list[position] as Mark;
+      if (mark.index >= end || (isKnown && mark.index > failed.from)) break;
+      if (mark.indent <= limit && mark.fence.length >= fence.length) return mark;
+    }
+    failures.set(list, { from, length: fence.length, limit, end });
+    return undefined;
+  };
+
+  // Whether the chain of blocks from an opener runs into a line, to walk it once
+  const walked = new Map<number, { line: number; inside: boolean }>();
+
+  /** Whether the line is inside a block, when the indented markers from `from` are text. */
+  const isInBlock = (from: number, line: number): boolean => {
+    const path: number[] = [];
+    let inside = false;
+    let position = firstBelow(openers, from);
+    while (position < openers.length && (openers[position] as Opener).index < line) {
+      const known = walked.get(position);
+      if (known?.line === line) {
+        inside = known.inside;
+        break;
+      }
+      path.push(position);
+      const { index, fence, indent, floor } = openers[position] as Opener;
+      let end = index;
+      if (indent < floor + 4) {
+        const limit = Math.max(indent, floor) + 3;
+        end = find(bare, index, fence, limit, itemEnd(index, floor))?.index ?? index;
+      }
+      if (end > line) {
+        inside = true;
+        break;
+      }
+      position = firstBelow(openers, end);
+    }
+    for (const visited of path) walked.set(visited, { line, inside });
+    return inside;
+  };
+
+  /** The closer which can make a fence of an indented marker. */
+  const closerOf = (
+    from: number,
+    fence: string,
+    column: number,
+    floor: number
+  ): Mark | undefined => {
+    const closer = find(bare, from, fence, column + 3, itemEnd(from, floor));
+    if (!closer || (closer.indent < column && closer.indent > floor + 3)) return undefined;
+    return isInBlock(from, closer.index) ? undefined : closer;
+  };
+
+  // For each opener, whether the text from it on can be read with no fence left open
+  let closed: boolean[] | undefined;
+  const isClosedBelow = (from: number): boolean => {
+    if (!closed) {
+      closed = [];
+      /** Whether all is closed from the first opener below a line. */
+      const rest = (line: number): boolean => closed?.[firstBelow(openers, line)] ?? true;
+      for (let position = openers.length - 1; position >= 0; position--) {
+        const { index, fence, indent, floor } = openers[position] as Opener;
+        const end = itemEnd(index, floor);
+        const isIndented = indent >= floor + 4;
+        const closer = isIndented
+          ? closerOf(index, fence, indent, floor)
+          : find(bare, index, fence, Math.max(indent, floor) + 3, end);
+        // A fence in a list item ends with the item
+        let asFence = end < lines.length && rest(end - 1);
+        if (closer) asFence = rest(closer.index);
+        // An indented marker can be read as text too
+        closed[position] = asFence || (isIndented && rest(index));
+      }
+    }
+    return closed[firstBelow(openers, from)] ?? true;
+  };
+
+  /** Whether a fence reads as the opener of a block, with all below it closed. */
+  const opensBlock = ({ index, fence, indent }: Mark, floor: number): boolean => {
+    const limit = Math.max(indent, floor) + 3;
+    const closer = find(bare, index, fence, limit, itemEnd(index, floor));
+    if (!closer || find(labelled, index, fence, limit, closer.index)) return false;
+    return isClosedBelow(closer.index);
+  };
+
+  return (from, fence, floor) => {
+    const column = indents[from] as number;
+    const closer = closerOf(from, fence, column, floor);
+    if (!closer) return false;
+    const asFence = isClosedBelow(closer.index);
+    if (asFence !== isClosedBelow(from)) return asFence;
+    if (closer.indent >= column) return true;
+    if (find(labelled, from, fence, column + 3, closer.index)) return false;
+    // A marker with text right above and a blank line below ends a block
+    const { index } = closer;
+    const hasTextAbove = String(lines[index - 1]).trim() !== '';
+    const hasTextBelow =
+      lines
+        .slice(index + 1, index + 2)
+        .join('')
+        .trim() !== '';
+    return (hasTextAbove && !hasTextBelow) || !opensBlock(closer, floor);
+  };
 }
+
 /**
  * As `createFenceTracker`, with the list item of the line. With all `lines` and
  * the index of each, a fence indented by four columns or more is one only when
@@ -76,6 +253,23 @@ function opensBlock(lines: readonly string[], fence: string): boolean {
 export function createLineTracker(
   lines?: readonly string[]
 ): (line: string, index?: number) => TrackedLine {
+  const tracker = createTracker(lines);
+  return tracker.track;
+}
+
+/** A line tracker which can also tell what it would do with a line. */
+function createTracker(lines: readonly string[] | undefined): {
+  track: (line: string, index?: number) => TrackedLine;
+  opens: (line: string, index?: number) => boolean;
+} {
+  // Built for the first indented marker, most texts have none
+  let isClosed: ReturnType<typeof createCloserSearch> | undefined;
+  // A fence indented by four columns or more is one only when it is closed
+  const isFence = (marker: string, column: number, floor: number, position?: number): boolean => {
+    if (column < floor + 4 || position === undefined || !lines) return true;
+    isClosed ??= createCloserSearch(lines);
+    return isClosed(position, marker, floor);
+  };
   let fence = '';
   // As in CommonMark, a closer is at most three columns deeper than its opener
   let closerLimit = 0;
@@ -98,27 +292,27 @@ export function createLineTracker(
       }
       return 'code';
     }
-    const list = LIST_MARKERS.exec(trimmed)?.[0] ?? '';
-    // `- - a` opens two items, each with a column of its own.
-    for (const { 0: item, index } of list.matchAll(LIST_MARKER)) {
-      items.push(widthOf(line.slice(0, indentOf(line) + index + item.length)));
-    }
-    const body = trimmed.slice(list.length);
+    items.push(...listColumns(line));
+    const body = trimmed.replace(LIST_MARKERS, '');
     const marker = MARKER.exec(body)?.[1];
     // A backtick run with more backticks on the line is an inline code span.
     if (!marker || (marker.startsWith('`') && body.includes('`', marker.length))) return 'text';
-    const floor = items.at(-1) ?? 0;
-    const isIndented = indentWidth(line) >= floor + 4;
-    if (isIndented && lines && position !== undefined) {
-      if (!closesLater(lines, position, marker, floor)) return 'text';
-    }
+    if (!isFence(marker, indentWidth(line), items.at(-1) ?? 0, position)) return 'text';
     fence = marker;
     closerLimit = Math.max(widthOf(line.slice(0, indentOf(line))), items.at(-1) ?? 0) + 3;
     return 'open';
   };
-  return (line, index) => {
-    const kind = kindOf(line, index);
-    return { kind, content: items.at(-1) };
+  return {
+    track: (line, index) => {
+      const kind = kindOf(line, index);
+      return { kind, content: items.at(-1) };
+    },
+    opens: (line, index) => {
+      const marker = fenceMarker(line);
+      const column = indentWidth(line);
+      const floor = items.filter((item) => item <= column).at(-1) ?? 0;
+      return marker !== undefined && isFence(marker, column, floor, index);
+    },
   };
 }
 
@@ -209,7 +403,7 @@ function openingCodeMargin(lines: readonly string[]): number | undefined {
 export function createIndentCleaner(
   lines?: readonly string[]
 ): (line: string, index?: number) => TextLine {
-  const track = createFenceTracker(lines);
+  const tracker = createTracker(lines);
   let items: ListItem[] = [];
   let afterBlank = false;
   let fenceExcess = 0;
@@ -221,22 +415,14 @@ export function createIndentCleaner(
   let previousBlank = opening !== undefined;
   let inIndentedCode = false;
 
-  // A fence is never indented code, unless it has no closer
-  const startsFence = (line: string, index: number | undefined): boolean => {
-    const marker = fenceMarker(line);
-    if (!marker) return false;
-    if (!lines || index === undefined) return true;
-    return closesLater(lines, index, marker, items.at(-1)?.content ?? 0);
-  };
-
   const isIndentedCode = (line: string, index: number | undefined): boolean => {
     if (fenced || margin === undefined || !line.trim()) return false;
     // A list behind a blank line stays a list, it only goes on in code
     if (!inIndentedCode && (!previousBlank || isListLine(line))) return false;
     const indent = indentWidth(line);
     if (indent < margin + 4 || items.some((item) => item.content <= indent)) return false;
-    // The lookahead is the dearest check, so it is the last one
-    return !startsFence(line, index);
+    // A fence is never indented code, unless it has no closer
+    return !tracker.opens(line, index);
   };
 
   const excessOf = (line: string, kind: FenceLine): number => {
@@ -271,7 +457,7 @@ export function createIndentCleaner(
       const text = removeCodeColumns(line, margin ?? 0).trimEnd();
       return { kind: 'code', text, inList: false, indented: true };
     }
-    const kind = track(line, index);
+    const { kind } = tracker.track(line, index);
     fenced = kind === 'open' || kind === 'code';
     if (kind === 'code' || kind === 'close') {
       // Only a paragraph goes on without a blank line, a code block does not.
