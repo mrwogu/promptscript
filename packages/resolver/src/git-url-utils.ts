@@ -182,7 +182,7 @@ export function parseGitUrl(url: string): ParsedGitUrl | null {
  * `..`, an empty part or a backslash, also percent-encoded.
  */
 export function hasUnsafePathParts(url: string): boolean {
-  const text = url.replace(/%2e/gi, '.').replace(/%2f/gi, '/').replace(/%5c/gi, '\\');
+  const text = url.replaceAll(/%2e/gi, '.').replaceAll(/%2f/gi, '/').replaceAll(/%5c/gi, '\\');
   if (text.includes('\\')) return true;
   const address = /^[a-z][a-z\d+.-]*:\/\//i.test(text)
     ? text.replace(/^[a-z][a-z\d+.-]*:\/\/\/*/i, '')
