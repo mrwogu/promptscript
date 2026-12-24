@@ -773,10 +773,21 @@ describe('BaseFormatter', () => {
       expect(formatter.testNormalizeMarkdownForPrettier(content)).toBe(expected);
     });
 
-    it('should preserve code block content', () => {
-      const content = '# Header\n\n```js\n  const x = 1;\n```';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('const x = 1;');
+    it.each([
+      ['preserve code block content', '# Header\n\n```js\n  const x = 1;\n```', 'const x = 1;'],
+      ['add blank line before list', 'Text\n- Item 1\n- Item 2', '\n\n- Item 1'],
+      ['add blank line before numbered list', 'Text\n1. First\n2. Second', '\n\n1. First'],
+      ['escape __name__ pattern', 'Use __test__ in paths', '\\_\\_test\\_\\_'],
+      ['escape glob asterisks outside backticks', 'packages/* glob pattern', 'packages/\\*'],
+      ['not escape asterisks inside backticks', 'Use `packages/*` for glob', '`packages/*`'],
+      ['add blank line before code block', 'Some text\n```js\ncode\n```', 'Some text\n\n```js'],
+      [
+        'handle text ending with colon before list',
+        'Steps:\n- Step 1\n- Step 2',
+        'Steps:\n\n- Step 1',
+      ],
+    ])('should %s', (_, content, expected) => {
+      expect(formatter.testNormalizeMarkdownForPrettier(content)).toContain(expected);
     });
 
     it('should add blank line after header', () => {
@@ -785,41 +796,10 @@ describe('BaseFormatter', () => {
       expect(result).toBe('# Header\n\nContent');
     });
 
-    it('should add blank line before list', () => {
-      const content = 'Text\n- Item 1\n- Item 2';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('\n\n- Item 1');
-    });
-
     it('should not add extra blank line between list items', () => {
       const content = '- Item 1\n- Item 2\n- Item 3';
       const result = formatter.testNormalizeMarkdownForPrettier(content);
       expect(result).toBe('- Item 1\n- Item 2\n- Item 3');
-    });
-
-    it('should add blank line before numbered list', () => {
-      const content = 'Text\n1. First\n2. Second';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('\n\n1. First');
-    });
-
-    it('should escape __name__ pattern', () => {
-      // The regex matches __x__ pattern (double underscores on both sides)
-      const content = 'Use __test__ in paths';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('\\_\\_test\\_\\_');
-    });
-
-    it('should escape glob asterisks outside backticks', () => {
-      const content = 'packages/* glob pattern';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('packages/\\*');
-    });
-
-    it('should not escape asterisks inside backticks', () => {
-      const content = 'Use `packages/*` for glob';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('`packages/*`');
     });
 
     it('should format markdown tables', () => {
@@ -827,12 +807,6 @@ describe('BaseFormatter', () => {
       const result = formatter.testNormalizeMarkdownForPrettier(content);
       expect(result).toContain('| Col1 |');
       expect(result).toContain('| ---- |');
-    });
-
-    it('should add blank line before code block', () => {
-      const content = 'Some text\n```js\ncode\n```';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('Some text\n\n```js');
     });
 
     it('should handle empty content', () => {
@@ -844,12 +818,6 @@ describe('BaseFormatter', () => {
       const content = '```js\ncode\n```';
       const result = formatter.testNormalizeMarkdownForPrettier(content);
       expect(result).toBe('```js\ncode\n```');
-    });
-
-    it('should handle text ending with colon before list', () => {
-      const content = 'Steps:\n- Step 1\n- Step 2';
-      const result = formatter.testNormalizeMarkdownForPrettier(content);
-      expect(result).toContain('Steps:\n\n- Step 1');
     });
 
     it('should handle multiple tables', () => {
