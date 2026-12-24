@@ -153,7 +153,7 @@ export const DEFAULT_GIT_TIMEOUT_MS = 60000;
 export function detectContentType(content: string): ContentType;
 
 // @internal (undocumented)
-export function discoverNativeContent(dir: string, logger?: Logger): Promise<Program | null>;
+export function discoverNativeContent(dir: string, logger?: Logger, mayRead?: (path: string) => boolean | Promise<boolean>): Promise<Program | null>;
 
 // @internal
 export function expandAlias(aliasPath: string, registries: RegistriesConfig): ExpandedAlias;
@@ -468,6 +468,7 @@ export interface NativeSkillOptions {
     onInlineSkill?: (skillName: string) => void;
     onSkillSource?: (skillMdPath: string, skillName: string) => void;
     projectRoot?: string;
+    registryProjectRoot?: string;
     universalDir?: string;
 }
 
