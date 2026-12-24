@@ -14,6 +14,9 @@ const STATEMENTS = {
   entryText: '  - "e6"\n  items: """O"""',
   list: '  items: ["y"]',
   replace: '  items!: { r: "R" }',
+  entryAlone: '  - "e3"',
+  otherMap: '  items: { m: "M" }',
+  newEntry: '  - "e5"\n  items: { q: "NEW" }',
 };
 type Statement = keyof typeof STATEMENTS;
 
@@ -111,6 +114,19 @@ const CASES: [string, string, Statement[], unknown][] = [
     '{ items: { q: "Q" } }',
     ['entry', 'entryText', 'map'],
     ['e1', { q: 'Q', k: 'K', j: 'J' }, 'e6', text('O')],
+  ],
+  ['an entry alone, then a map', '{ items: { q: "Q" } }', ['entryAlone', 'map'], { j: 'J' }],
+  [
+    'an entry alone, then two maps',
+    '{ b: "B" }',
+    ['entryAlone', 'map', 'otherMap'],
+    { j: 'J', m: 'M' },
+  ],
+  [
+    'an entry alone, then an entry with a map',
+    '{ items: { q: "OLD" } }',
+    ['entryAlone', 'newEntry'],
+    ['e3', 'e5', { q: 'NEW' }],
   ],
   ['a list of the author', '{ items: ["L"] }', ['map'], { j: 'J' }],
   ['a list of entries only', '{ b: "B" }', ['entryEmptyMap', 'map'], ['e4', { j: 'J' }]],

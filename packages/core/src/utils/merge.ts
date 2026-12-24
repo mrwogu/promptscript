@@ -51,7 +51,7 @@ export function joinedPartFor(list: unknown, written: unknown): number {
 export function asJoinedPart<T>(value: T): T {
   // Not enumerable, so the mark is no part of the value
   return isPlainObject(value)
-    ? (Object.defineProperty({ ...value }, JOINED_PART, { value: true }) as T)
+    ? Object.defineProperty({ ...value }, JOINED_PART, { value: true })
     : value;
 }
 

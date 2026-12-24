@@ -13,8 +13,7 @@ import type {
 } from '@promptscript/core';
 import {
   mergeSkillField,
-  joinedPartIndex,
-  mergeIntoJoinedList,
+  mergeIntoList,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -635,12 +634,8 @@ function mergeValue(
   }
 
   // Array merging
-  if (Array.isArray(existing) && extContent.type === 'ArrayContent') {
-    return uniqueConcat(existing, extContent.elements);
-  }
-  if (extContent.type === 'ObjectContent' && joinedPartIndex(existing) >= 0) {
-    return mergeIntoJoinedList(existing, plainFields(extContent), extContent.loc);
-  }
+  const list = mergeIntoList(existing, extContent);
+  if (list !== undefined) return list;
 
   // Object merging
   if (

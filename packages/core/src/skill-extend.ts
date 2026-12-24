@@ -79,13 +79,26 @@ export function mergeWithEntries<T extends Value | undefined>(
 
 /**
  * Merge a map or a text into the part of a joined list.
- *
- * @internal Shared by the resolvers.
  */
-export function mergeIntoJoinedList(list: Value, written: Value, loc: SourceLocation): Value {
+function mergeIntoJoinedList(list: Value, written: Value, loc: SourceLocation): Value {
   return mergeNamedFields<Record<string, Value>>({ items: list }, { items: written }, loc)[
     'items'
   ]!;
+}
+
+/**
+ * What an `@extend` with a path writes into a list: a list is appended, and an object merges
+ * into the part of a joined list.
+ *
+ * @returns undefined when neither applies, so the caller goes on
+ * @internal Shared by the resolvers.
+ */
+export function mergeIntoList(existing: Value, ext: BlockContent): Value | undefined {
+  if (Array.isArray(existing) && ext.type === 'ArrayContent') {
+    return uniqueConcat(existing, ext.elements);
+  }
+  if (ext.type !== 'ObjectContent' || joinedPartIndex(existing) < 0) return undefined;
+  return mergeIntoJoinedList(existing, plainFields(ext), ext.loc);
 }
 
 /**
@@ -104,7 +117,7 @@ export function mergeSkillField(
   const fields = objectFields(ext) as Record<string, Value> | undefined;
   if (base !== undefined && keepsText(base, ext)) return base;
   if (joinedPartFor(base, ext) >= 0) {
-    return mergeIntoJoinedList(base!, ext as Value, loc);
+    return mergeIntoJoinedList(base!, ext, loc);
   }
   if (!isRecord(base) || !fields) return undefined;
   if (!isParserNode(base)) return mergeSkillFields(base, fields, loc);

@@ -3150,7 +3150,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeIntoJoinedList(list: Value, written: Value, loc: SourceLocation): Value;
+export function mergeIntoList(existing: Value, ext: BlockContent): Value | undefined;
 
 // @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;

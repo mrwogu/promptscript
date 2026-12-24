@@ -5,6 +5,11 @@ import {
   isResolverSkillKey,
   mergeSkillField,
   mergeWithEntries,
+  mergeIntoList,
+  asJoinedPart,
+  joinedPartFor,
+  joinedPartIndex,
+  deepClone,
   plainFields,
   mergeSkillFields,
   normalizePath,
@@ -145,13 +150,14 @@ describe('the lists of a skill', () => {
   });
 });
 
+const content = (properties: Record<string, Value>, listItems?: Value[]): ObjectContent => ({
+  type: 'ObjectContent',
+  properties,
+  listItems,
+  loc,
+});
+
 describe('the dash entries of an @extend in a plain value', () => {
-  const content = (properties: Record<string, Value>, listItems?: Value[]): ObjectContent => ({
-    type: 'ObjectContent',
-    properties,
-    listItems,
-    loc,
-  });
   const merge =
     (target: Value) =>
     (fields: Record<string, Value>): Value => {
@@ -186,5 +192,61 @@ describe('the dash entries of an @extend in a plain value', () => {
     const ext = content({ items: { b: '2' } }, ['e']);
 
     expect(mergeWithEntries(target, ext, merge(target))).toEqual(expected);
+  });
+});
+
+describe('a joined `items` list', () => {
+  const text = (value: string): Value => ({ type: 'TextContent', value, loc });
+  it('marks its part without a key which outputs print', () => {
+    const list = ['e', asJoinedPart({ q: 'Q' })];
+
+    expect(joinedPartIndex(deepClone(list))).toBe(1);
+    expect(list).toEqual(['e', { q: 'Q' }]);
+    expect(joinedPartIndex([{ q: 'Q' }])).toBe(-1);
+    expect(joinedPartIndex('e')).toBe(-1);
+    expect(asJoinedPart('e')).toBe('e');
+  });
+
+  it('takes the map as its part before a text', () => {
+    const list = [asJoinedPart(text('T')), asJoinedPart({ q: 'Q' })];
+
+    expect(joinedPartIndex(list)).toBe(1);
+    expect(joinedPartFor(list, { j: 'J' })).toBe(1);
+    expect(joinedPartFor(list, text('N'))).toBe(-1);
+    expect(joinedPartFor([asJoinedPart(text('T'))], text('N'))).toBe(0);
+    expect(joinedPartFor(list, ['y'])).toBe(-1);
+  });
+
+  it('merges a later map into its part', () => {
+    const items = ['e', asJoinedPart({ q: 'Q' })];
+
+    const merged = deepMerge({ items }, { items: { j: 'J' } as unknown as string[] });
+
+    expect(merged.items).toEqual(['e', { q: 'Q', j: 'J' }]);
+    expect(joinedPartIndex(merged.items)).toBe(1);
+  });
+
+  it('takes a list or an object written by path', () => {
+    const items: Value = ['e', asJoinedPart({ q: 'Q' })];
+    const list: BlockContent = { type: 'ArrayContent', elements: ['f'], loc };
+
+    expect(mergeIntoList(items, list)).toEqual(['e', { q: 'Q' }, 'f']);
+    expect(mergeIntoList(items, content({ j: 'J' }))).toEqual(['e', { q: 'Q', j: 'J' }]);
+    expect(mergeIntoList(['a'], content({ j: 'J' }))).toBeUndefined();
+  });
+
+  it('keeps the new entries in front of its part', () => {
+    const items: Value = ['e', asJoinedPart({ q: 'Q' })];
+    const ext = content({ items: { j: 'J' } }, ['f']);
+
+    const merged = mergeWithEntries({ items }, ext, (fields) => deepMerge({ items }, fields));
+
+    expect(merged).toEqual({ items: ['e', 'f', { q: 'Q', j: 'J' }] });
+  });
+
+  it('merges into its part as a field of a skill', () => {
+    const items: Value = ['e', asJoinedPart({ q: 'Q' })];
+
+    expect(mergeSkillField(items, { j: 'J' }, loc)).toEqual(['e', { q: 'Q', j: 'J' }]);
   });
 });

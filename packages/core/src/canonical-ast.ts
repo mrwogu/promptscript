@@ -681,6 +681,17 @@ function alignWithMixedContent(
   return mixedContentNode(incoming, value.text);
 }
 
+/** A write into a joined list, as the list which it gives. */
+function alignJoinedList(
+  base: ValueNode | undefined,
+  incoming: ValueNode | undefined,
+  value: Value,
+  precedence: 'base' | 'incoming'
+): ValueNode | undefined {
+  if (base?.type !== 'ArrayValueNode' || !incoming || joinedPartIndex(value) < 0) return incoming;
+  return joinedListNode(base, incoming, value as Value[], precedence);
+}
+
 /** @internal Used by the resolver for block composition. */
 export function mergeValueNodeLocations(
   base: ValueNode | undefined,
@@ -695,10 +706,7 @@ export function mergeValueNodeLocations(
   ) => ValueNode | undefined = alignWithMixedContent
 ): ValueNode {
   const selectedFallback = fallback;
-  const aligned = align(base, written, value);
-  const isJoinedList = base?.type === 'ArrayValueNode' && joinedPartIndex(value) >= 0;
-  const incoming =
-    isJoinedList && aligned ? joinedListNode(base, aligned, value as Value[], precedence) : aligned;
+  const incoming = alignJoinedList(base, align(base, written, value), value, precedence);
 
   if (
     base?.type === 'ArrayValueNode' &&
@@ -1462,9 +1470,7 @@ function canHold(merged: Value, node: ValueNode): boolean {
   if (node.type !== 'ObjectValueNode' || isTextContent(merged)) return false;
   if (isMixedContentNode(node)) return isNodeOfType(merged, 'MixedContent');
   const fields = isNodeOfType(merged, 'MixedContent') ? merged.properties : (merged as object);
-  return node.fields.every(
-    (field) => Object.hasOwn(fields, field.name) || field.name === 'properties'
-  );
+  return node.fields.every((field) => Object.hasOwn(fields, field.name));
 }
 
 /** The part of a joined list after a write, each value with its place. */

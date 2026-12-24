@@ -16,8 +16,7 @@ import {
   CircularDependencyError,
   deepMerge,
   mergeSkillField,
-  joinedPartIndex,
-  mergeIntoJoinedList,
+  mergeIntoList,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -1706,12 +1705,8 @@ export class BrowserResolver {
       } as unknown as Value;
     }
 
-    if (Array.isArray(existing) && extContent.type === 'ArrayContent') {
-      return uniqueConcat(existing, extContent.elements);
-    }
-    if (extContent.type === 'ObjectContent' && joinedPartIndex(existing) >= 0) {
-      return mergeIntoJoinedList(existing, plainFields(extContent), extContent.loc);
-    }
+    const list = mergeIntoList(existing, extContent);
+    if (list !== undefined) return list;
 
     if (
       typeof existing === 'object' &&
