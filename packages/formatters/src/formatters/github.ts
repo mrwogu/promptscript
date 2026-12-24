@@ -23,6 +23,7 @@ import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { behind, joinValues, labelled } from '../node-text.js';
 
 /**
  * GitHub formatter version information.
@@ -1142,18 +1143,18 @@ export class GitHubFormatter extends BaseFormatter {
     const techStack = props['techStack'];
     if (techStack) {
       const arr = Array.isArray(techStack) ? techStack : [techStack];
-      items.push(`**Stack:** ${this.formatTechItem(arr)}`);
+      items.push(`**Stack:**${behind(this.formatTechItem(arr))}`);
     }
 
     const languages = props['languages'];
     if (languages) {
       const arr = Array.isArray(languages) ? languages : [languages];
-      items.push(`**Language:** ${this.formatTechItem(arr)}`);
+      items.push(`**Language:**${behind(this.formatTechItem(arr))}`);
     }
 
     const runtime = props['runtime'];
     if (runtime) {
-      items.push(`**Runtime:** ${this.valueToString(runtime)}`);
+      items.push(`**Runtime:**${behind(this.valueToString(runtime))}`);
     }
 
     const monorepo = props['monorepo'];
@@ -1356,13 +1357,13 @@ export class GitHubFormatter extends BaseFormatter {
     const eslint = configObj['eslint'];
     if (eslint) {
       const value = this.standardsExtractor.stringify(eslint);
-      subsections.push(renderer.renderSection('eslint', `ESLint: ${value}`, 2));
+      subsections.push(renderer.renderSection('eslint', labelled('ESLint', value), 2));
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
       const value = this.standardsExtractor.stringify(vite);
-      subsections.push(renderer.renderSection('vite-vitest', `Vite root: ${value}`, 2));
+      subsections.push(renderer.renderSection('vite-vitest', labelled('Vite root', value), 2));
     }
 
     if (subsections.length === 0) return null;
@@ -1473,7 +1474,7 @@ export class GitHubFormatter extends BaseFormatter {
   // Helper methods
 
   private formatTechItem(arr: Value[]): string {
-    return arr.map(String).join(', ');
+    return joinValues(arr.map(String));
   }
 
   private formatRestriction(text: string): string {

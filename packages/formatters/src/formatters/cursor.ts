@@ -1,7 +1,7 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { isTextContent, trimText as trimRawText } from '@promptscript/core';
-import { labelled } from '../node-text.js';
+import { joinValues, labelled } from '../node-text.js';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -843,7 +843,10 @@ ${fullText}`;
   private techStack(ast: Program): string | null {
     const items = this.extractTechStackItems(ast);
     return items.length > 0
-      ? `${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech stack' })}: ${items.join(', ')}`
+      ? labelled(
+          resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech stack' }),
+          joinValues(items)
+        )
       : null;
   }
 
@@ -1092,7 +1095,7 @@ ${fullText}`;
     for (const [key, value] of Object.entries(config as Record<string, Value>)) {
       const valueItems = this.extractListItems(value);
       if (valueItems.length > 0) {
-        items.push(`${key}: ${valueItems.join('; ')}`);
+        items.push(labelled(key, joinValues(valueItems, ';')));
       }
     }
     return items;
@@ -1220,7 +1223,7 @@ ${fullText}`;
     const items: string[] = [];
     if (diagObj[formatKey]) items.push(`Use ${this.valueToString(diagObj[formatKey])}`);
     if (diagObj['types'] && Array.isArray(diagObj['types'])) {
-      items.push(`Types: ${diagObj['types'].map((t) => this.valueToString(t)).join(', ')}`);
+      items.push(labelled('Types', joinValues(diagObj['types'].map((t) => this.valueToString(t)))));
     }
     for (const [key, value] of Object.entries(diagObj)) {
       if (key === formatKey || (key === 'types' && Array.isArray(value))) continue;
@@ -1285,7 +1288,7 @@ ${fullText}`;
       const obj = value as Record<string, Value>;
       const items: string[] = [];
       for (const [key, val] of Object.entries(obj)) {
-        items.push(`${key}: ${this.valueToString(val)}`);
+        items.push(labelled(key, this.valueToString(val)));
       }
       return items;
     }

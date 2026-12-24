@@ -23,19 +23,20 @@ export function nodeContent(value: Value): Value | undefined {
 }
 
 /**
- * Join values with `, `. A fence is only one on a line of its own, so no value
- * goes behind its closer and no opener goes behind other text. The other blocks are the same.
+ * Join values with `, `, or another mark. A fence is only one on a line of its own, so no
+ * value goes behind its closer and no opener goes behind other text. The other blocks are
+ * the same.
  */
-export function joinValues(values: readonly string[]): string {
+export function joinValues(values: readonly string[], mark = ','): string {
   return values.reduce((joined, value, index) => {
     if (index === 0) return value;
     if (endsWithFence(joined)) return `${joined}\n${value}`;
-    return `${joined},${behind(value)}`;
+    return `${joined}${mark}${behind(value)}`;
   }, '');
 }
 
 /** A text behind another one, on the same line when it can be there. */
-function behind(text: string): string {
+export function behind(text: string): string {
   const start = ownLine(text);
   return start === undefined ? ` ${text}` : `${start}${text}`;
 }

@@ -18,6 +18,7 @@ import {
   serializeMcpServersToToml,
 } from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
+import { joinValues, labelled } from './node-text.js';
 
 /**
  * Configuration for a markdown-based command file.
@@ -688,7 +689,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
         return (
           renderer.renderSection(
             this.getRenderedSectionName(ast, 'techStack', renderer),
-            items.join(', ')
+            joinValues(items)
           ) + '\n'
         );
       }
@@ -701,7 +702,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
         return (
           renderer.renderSection(
             this.getRenderedSectionName(ast, 'techStack', renderer),
-            items.join(', ')
+            joinValues(items)
           ) + '\n'
         );
       }
@@ -840,8 +841,9 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     const c = config as Record<string, Value>;
     const items: string[] = [];
 
-    if (c['eslint']) items.push(`ESLint: ${this.standardsExtractor.stringify(c['eslint'])}`);
-    if (c['viteRoot']) items.push(`Vite root: ${this.standardsExtractor.stringify(c['viteRoot'])}`);
+    if (c['eslint']) items.push(labelled('ESLint', this.standardsExtractor.stringify(c['eslint'])));
+    if (c['viteRoot'])
+      items.push(labelled('Vite root', this.standardsExtractor.stringify(c['viteRoot'])));
 
     this.appendGenericStandardItems(items, c, new Set(['eslint', 'viteRoot']));
 
