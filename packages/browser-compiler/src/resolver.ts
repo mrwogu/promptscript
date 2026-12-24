@@ -20,6 +20,7 @@ import {
   uniqueConcat,
   appendSkillList,
   warnAboutLostExamples,
+  warnAboutReplacedShortcuts,
   warnAboutLostExamplesAtPath,
   dropInternalSkillKeys,
   withoutInternalSkillKeys,
@@ -1296,6 +1297,7 @@ export class BrowserResolver {
     }
 
     const merged = this.mergeExtension(target, deepPath, extension, replacementKeys, skillContext);
+    warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
     return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
   }
