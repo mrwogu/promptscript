@@ -102,6 +102,50 @@ describe('@extend into a text', () => {
     expect(await resolve(`${BASE}\n@extend ${extend}`, 'standards.a.x')).toEqual(expected);
   });
 
+  it.each([
+    ['a map', '{ y: { z: "1" } }', 'BODY'],
+    ['a new name', '{ q: "1" }', 'BODY'],
+    ['a string', '{ y: "old" }', 'BODY'],
+    ['a list', '{ y: ["old"] }', 'BODY'],
+    ['a text', '{ y: """T""" }', 'T\n\nBODY'],
+  ])('should write a text over %s the same by path and by name', async (_name, base, text) => {
+    const nexts = [
+      ['.y { m: "1" }', { $: text, m: '1' }],
+      [' { y: { m: "1" } }', { $: text, m: '1' }],
+      ['.y { """MORE""" }', `${text}\n\nMORE`],
+      ['.y.text { """MORE""" }', `${text}\n\nMORE`],
+      ['.y { }', text],
+    ] as const;
+    for (const first of ['.y { """BODY""" }', ' { y: """BODY""" }']) {
+      for (const [next, expected] of nexts) {
+        const source = `@standards ${base}\n@extend standards${first}\n@extend standards${next}`;
+        expect(await resolve(source, 'standards.y')).toEqual(expected);
+      }
+    }
+  });
+
+  it.each(['standards.a.y', 'standards.new', 'standards.new.y', 'other.n.a.b'])(
+    'should not take fields for the text of %s which was written by path',
+    async (path) => {
+      const source = `${BASE}\n@other { n: "1" }\n@extend ${path} { """BODY""" }\n@extend ${path}`;
+      const own = path === 'standards.a.y' ? { z: { q: '1' } } : {};
+      const text = path === 'standards.a.y' ? 'TEXT\n\nBODY' : 'BODY';
+
+      expect(await resolve(`${source} { m: "1" }`, path)).toEqual({ $: text, ...own, m: '1' });
+      expect(await failure(`${source}.text { m: "1" }`)).toContain('can only be written with text');
+    }
+  );
+
+  it('should refuse fields for a new text of an entry which was written by path', async () => {
+    const source = '@agents { r: { description: "d" } }\n@extend agents.r.content { """C""" }';
+    expect(await failure(`${source}\n@extend agents.r.content { m: "1" }`)).toContain(
+      'The content of "r" in @agents can only be text'
+    );
+    expect(
+      await resolve(`${source}\n@extend agents.r.content { """D""" }`, 'agents.r.content')
+    ).toBe('C\n\nD');
+  });
+
   it('should join later texts to a text which was written as a value', async () => {
     const first = '@extend standards.a.x { value: """NEW""" m: "1" }';
     const second = '@extend standards.a.x { """B""" n: "2" }';

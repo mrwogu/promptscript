@@ -51,6 +51,39 @@ export function bodyLoc(source: string, body: string, file: string): SourceLocat
   return { file, line, column };
 }
 
+/** A line without its white space, which is all that an indentation can change. */
+function withoutSpace(line: string): string {
+  // A line of white space alone is empty in the body
+  return line.trimEnd() && line.replaceAll(/[ \t]/g, '');
+}
+
+/**
+ * The edits between a written line and the line of a body, which starts at `at`: the
+ * indentation, and the tabs behind list markers, which can be spaces in the body.
+ */
+function lineEdits(raw: string, own: string, at: number): TextEdit[] {
+  const written = raw.trim() && raw.replace(/^[ \t]+/, '');
+  const text = own.trim() && own.replace(/^[ \t]+/, '');
+  const length = own.length - text.length;
+  const sourceLength = raw.length - written.length;
+  const edits: TextEdit[] = [];
+  if (raw.slice(0, sourceLength) !== own.slice(0, length)) {
+    edits.push({ at, length, sourceLength });
+  }
+  if (written === text) return edits;
+
+  // Only the white space differs, so both lines have the same words between it
+  const words = text.split(/([ \t]+)/);
+  let place = at + length;
+  for (const [index, source] of written.split(/([ \t]+)/).entries()) {
+    const part = words[index] ?? '';
+    if (part !== source)
+      edits.push({ at: place, length: part.length, sourceLength: source.length });
+    place += part.length;
+  }
+  return edits;
+}
+
 /**
  * `start`, with the written text of a body whose lines lost their indentation, so that a finding
  * gets the column of the file. It is `start` alone when the lines of the body are not those of
@@ -61,6 +94,11 @@ function dedentedBodyLoc(source: string, body: string, start: SourceLocation): S
     .replace(/^\uFEFF/, '')
     .split('\n')
     .slice(start.line - 1);
+  // The body has no white space at its start and end, a no-break space neither. Editors do not
+  // count a zero width one as a column.
+  written[0] = (written[0] ?? '').replace(/^\s+/, (lead) =>
+    ' '.repeat(lead.replaceAll('\uFEFF', '').length)
+  );
   const lines = body.split('\n');
   const edits: TextEdit[] = [];
   let at = 0;
@@ -68,12 +106,12 @@ function dedentedBodyLoc(source: string, body: string, start: SourceLocation): S
   for (const [index, line] of lines.entries()) {
     const own = line.replace(/\r$/, '');
     const raw = written[index]?.replace(/\r$/, '') ?? '';
-    const indent = raw.length - own.length;
-    if (!raw.endsWith(own) || raw.slice(0, indent).trim() !== '') return start;
-    if (indent > 0) edits.push({ at, length: 0, sourceLength: indent });
-    indented ||= indent > 0;
+    if (withoutSpace(raw) !== withoutSpace(own)) return start;
+    const moved = lineEdits(raw, own, at);
+    edits.push(...moved);
+    indented ||= moved.length > 0;
     // A body which was read with other line ends lacks the carriage return
-    const lost = (written[index]?.length ?? 0) - indent - line.length;
+    const lost = (written[index]?.length ?? 0) - raw.length - (line.length - own.length);
     if (lost > 0) edits.push({ at: at + line.length, length: 0, sourceLength: lost });
     at += line.length + 1;
   }

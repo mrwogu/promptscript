@@ -1,8 +1,14 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute } from 'node:path';
+import {
+  assertVersionPlace,
+  ErrorCode,
+  FileNotFoundError,
+  ResolveError,
+  splitImportVersion,
+} from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
-import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
 import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
 import type { Registry } from './registry.js';
@@ -154,7 +160,7 @@ export class FileLoader {
 
     // Registry path: @namespace/path[@version]
     if (path.startsWith('@')) {
-      const match = path.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(path).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];
@@ -193,6 +199,8 @@ export class FileLoader {
         return buildRegistryMarker(expanded.repoUrl, expanded.path, expanded.version ?? '');
       }
     }
+
+    assertVersionPlace(ref.raw);
 
     // SCP-style Git path: git@host:org/repo[/path][@version]
     if (ref.raw.startsWith('git@')) {

@@ -743,6 +743,17 @@ prs inspect code-review --layers
 prs inspect code-review --format json
 ```
 
+When the resolver reports errors, the skill is shown as far as it is resolved, and the exit status is 1.
+Text output prints the errors on stderr. JSON output has them in `diagnostics`, each with its
+`message` and, when known, its `location`. The list is empty when there are none. The paths are
+absolute in text output and relative to the project root in JSON output.
+
+When nothing could be resolved, or the project has no such skill, the errors are on stderr and stdout
+is empty, also with `--format json`.
+
+The warnings of the resolver are printed on stderr, each one once. They do not change the exit
+status.
+
 ### prs explain
 
 Explain source and composition provenance for any resolved block, field, nested
@@ -826,7 +837,9 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,
-resolution failure, or any fatal partial-resolution diagnostic.
+resolution failure, or any fatal partial-resolution diagnostic. When the path is missing or nothing
+could be resolved, the errors of the resolver are on stderr and stdout is empty, also with
+`--format json`.
 
 The warnings of the resolver are printed on stderr, each one once. They do not change the exit
 status.
@@ -2371,6 +2384,19 @@ See the [Configuration Reference](./config.md) for every field, default, and adv
 
 `prs eval run` maps its outcomes onto these codes; see [`prs eval run`](#prs-eval-run). `prs eval import`
 uses 0 and 1; see [`prs eval import`](#prs-eval-import).
+
+## Errors in `.prs` Files
+
+In text output, `prs compile`, `prs validate`, `prs check`, `prs diff`, `prs lock`, `prs update`,
+`prs inspect` and `prs explain` print an error with its place, when it is known:
+
+```text
+  ✗ Cannot override sealed property 'content' on skill (sealed by base definition)
+    at /project/.promptscript/project.prs:4:18
+```
+
+Paths are absolute, except in `prs explain` without `--absolute-paths`. Several errors are printed one
+after the other, each with its own place.
 
 ## Troubleshooting
 
