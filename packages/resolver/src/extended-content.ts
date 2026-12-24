@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
-import { appendText } from '@promptscript/core';
+import { appendText, interpolateAST, isTextContent, reshapedLocation } from '@promptscript/core';
 import type {
   Block,
   BlockContent,
   ExtendBlock,
   ObjectContent,
+  Program,
+  SourceLocation,
+  TemplateContext,
   TextContent,
   Value,
 } from '@promptscript/core';
@@ -100,14 +103,35 @@ function markSkills(
   return { ...content, properties };
 }
 
+/** The content of a skill as a text, when it is a string or a text. */
+function asText(content: Value | undefined, loc: SourceLocation): TextContent | undefined {
+  if (isTextContent(content)) return content;
+  if (typeof content !== 'string') return undefined;
+  return {
+    type: 'TextContent',
+    value: content,
+    loc: content.includes('\n') ? reshapedLocation(content, loc) : loc,
+  };
+}
+
+/** Where the block writes the content of a skill. */
+function contentLocation(block: Block, name: string): SourceLocation | undefined {
+  for (const entry of block.canonicalBody?.entries ?? []) {
+    if (entry.type !== 'FieldEntry' || entry.name !== name) continue;
+    if (entry.value.type !== 'ObjectValueNode') continue;
+    return entry.value.fields.find((field) => field.name === 'content')?.value.loc;
+  }
+  return undefined;
+}
+
 /**
  * Mark the skills of a merged `@skills` block whose content the extension wrote. A text at the
  * `content` path appends, so for a skill whose `SKILL.md` was not read yet the text waits for it.
  *
- * @param before - The content of the block which the extension was applied to
+ * @param target - The block which the extension was applied to
  */
 export function markExtendedSkills(
-  before: BlockContent,
+  target: Block,
   merged: BlockContent,
   path: readonly string[],
   ext: ExtendBlock
@@ -117,13 +141,15 @@ export function markExtendedSkills(
   return markSkills(merged, writtenSkills(path, ext), (skill, name) => {
     if (!appends) return markExtendedContent(skill);
 
-    const previous = (before as ObjectContent).properties[name];
+    const previous = (target.content as ObjectContent).properties[name];
     const written = isRecord(previous) ? previous : {};
-    if (hasExtendedContent(written) || isFromSkillFile(written['content'])) {
-      return markExtendedContent(skill);
-    }
     const text = ext.content as TextContent;
-    return markAppendedContent(skill, appendText(appendedContent(written), text));
+    const base = asText(written['content'], contentLocation(target, name) ?? text.loc);
+    const appended = { ...skill, content: appendText(base, text) as unknown as Value };
+    if (hasExtendedContent(written) || isFromSkillFile(written['content'])) {
+      return markExtendedContent(appended);
+    }
+    return markAppendedContent(appended, appendText(appendedContent(written), text));
   });
 }
 
@@ -146,4 +172,40 @@ export function markOverriddenSkills(blocks: Block[], path: readonly string[]): 
     });
     return { ...block, content: markSkills(block.content, written, markExtendedContent) };
   });
+}
+
+/**
+ * {@link interpolateAST} for a resolved file. A mark holds the digest of the text before the
+ * parameters are filled in, so it is made again for the filled text.
+ */
+export function interpolateMarkedAST(ast: Program, ctx: TemplateContext): Program {
+  const result = interpolateAST(ast, ctx);
+  const blocks = result.blocks.map((block, index) => {
+    if (block.name !== 'skills') return block;
+    const before = (ast.blocks[index]!.content as ObjectContent).properties;
+    const content = markSkills(block.content, Object.keys(before), (skill, name) => {
+      const written = before[name] as Record<string, Value>;
+      if (hasExtendedContent(written)) return markExtendedContent(skill);
+      if (!appendedContent(written)) return skill;
+      return markAppendedContent(skill, skill[APPENDED_CONTENT] as unknown as TextContent);
+    });
+    return { ...block, content };
+  });
+  return { ...result, blocks };
+}
+
+/** The program without the marks, which only the merges of the layers read. */
+export function withoutContentMarks(ast: Program): Program {
+  const blocks = ast.blocks.map((block) => {
+    if (block.name !== 'skills') return block;
+    const names = Object.keys((block.content as ObjectContent).properties ?? {});
+    const content = markSkills(block.content, names, (skill) => {
+      const own = { ...skill };
+      delete own[EXTENDED_CONTENT];
+      delete own[APPENDED_CONTENT];
+      return own;
+    });
+    return { ...block, content };
+  });
+  return { ...ast, blocks };
 }

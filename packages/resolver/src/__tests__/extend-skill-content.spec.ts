@@ -218,4 +218,104 @@ describe('the content of an @extend beside SKILL.md', () => {
       expect((await resolveEntry(source, '1.6.0')).text).toBe('Skill body');
     });
   });
+
+  describe.each(['1.0.0', '1.6.0'])('a text with a template parameter, syntax %s', (syntax) => {
+    const base = (statement: string, declared = DECLARED): string =>
+      `@meta { id: "b" syntax: "${syntax}" params: { who: string } }\n${declared}\n${statement}\n`;
+    const WITH_CONTENT = '@skills { demo: { description: "d" content: """Declared""" } }';
+
+    beforeEach(async () => {
+      await addSkill('.promptscript/skills/demo');
+    });
+
+    const STATEMENTS = [
+      '@inherit ./base(who: "bob")',
+      '@use ./base(who: "bob")',
+      '@use ./base(who: "bob") as q',
+    ];
+
+    it.each(STATEMENTS)('stays with the block form through %s', async (statement) => {
+      await add(
+        '.promptscript/base.prs',
+        base('@extend skills.demo { content: """New for {{who}}""" }')
+      );
+
+      expect((await resolveEntry(statement, syntax)).text).toBe('New for bob');
+    });
+
+    it.each(STATEMENTS)('stays with the content path through %s', async (statement) => {
+      await add(
+        '.promptscript/base.prs',
+        base('@extend skills.demo.content { """New for {{who}}""" }')
+      );
+
+      expect((await resolveEntry(statement, syntax)).text).toBe('Skill body\n\nNew for bob');
+    });
+
+    it.each(STATEMENTS)('stays with an @override through %s', async (statement) => {
+      // @override needs syntax 1.5.0
+      if (syntax === '1.0.0') return;
+      await add(
+        '.promptscript/base.prs',
+        base('@override skills.demo.content { """New for {{who}}""" }', WITH_CONTENT)
+      );
+
+      expect((await resolveEntry(statement, syntax)).text).toBe('New for bob');
+    });
+  });
+
+  describe.each(['1.0.0', '1.6.0'])('the content path, syntax %s', (syntax) => {
+    const APPEND = (text: string): string => `@extend skills.demo.content { """${text}""" }`;
+    const TWICE = `${APPEND('ONE')}\n${APPEND('TWO')}`;
+
+    it('appends to a quoted string of a block', async () => {
+      const block = '@extend skills.demo { content: "B" }';
+
+      const { text } = await resolveEntry(`${DECLARED}\n${block}\n${APPEND('P')}`, syntax);
+
+      expect(text).toBe('B\n\nP');
+    });
+
+    it('appends to a declared quoted string without SKILL.md', async () => {
+      const declared = '@skills { demo: { description: "d" content: "B" } }';
+
+      expect((await resolveEntry(`${declared}\n${APPEND('P')}`, syntax)).text).toBe('B\n\nP');
+    });
+
+    it('appends twice without SKILL.md and without a declared content', async () => {
+      expect((await resolveEntry(`${DECLARED}\n${TWICE}`, syntax)).text).toBe('ONE\n\nTWO');
+    });
+
+    it('appends twice beside a generated universal copy', async () => {
+      await add(
+        '.agents/skills/demo/SKILL.md',
+        '---\nname: demo\ndescription: d\n---\n<!-- PromptScript 2026-01-01T00:00:00.000Z - do not edit -->\n\nCopy\n'
+      );
+
+      expect((await resolveEntry(`${DECLARED}\n${TWICE}`, syntax)).text).toBe('ONE\n\nTWO');
+    });
+
+    it('appends after the text of a layer without SKILL.md', async () => {
+      await add('.promptscript/layer.prs', meta('l', syntax) + `${DECLARED}\n${APPEND('ONE')}\n`);
+
+      const { text } = await resolveEntry(`@inherit ./layer\n${APPEND('TWO')}`, syntax);
+
+      expect(text).toBe('ONE\n\nTWO');
+    });
+  });
+
+  it.each(['@extend skills.demo { content: "New" }', '@extend skills.demo.content { """New""" }'])(
+    'leaves no resolver keys behind: %s',
+    async (extend) => {
+      for (const source of [`${DECLARED}\n${extend}`, `@inherit ./layer`]) {
+        await add('.promptscript/layer.prs', meta('l', '1.0.0') + `${DECLARED}\n${extend}\n`);
+
+        const { result } = await resolveEntry(source);
+
+        expect(JSON.stringify([result.canonicalAst, result.ast, result.provenance])).not.toMatch(
+          /__(extended|appended)Content/
+        );
+      }
+    }
+  );
 });

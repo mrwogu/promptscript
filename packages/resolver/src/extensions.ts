@@ -192,7 +192,7 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
   const applied = skillContext
     ? {
         ...merged,
-        content: markExtendedSkills(target.content, merged.content, deepPath, extension),
+        content: markExtendedSkills(target, merged.content, deepPath, extension),
       }
     : merged;
 

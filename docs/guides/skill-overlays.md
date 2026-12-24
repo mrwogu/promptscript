@@ -55,6 +55,15 @@ Each of them works the same in the same file and through `@inherit` or `@use`. A
 declaration of a skill does not take the place of the body of `SKILL.md`. The files and the
 frontmatter beside `SKILL.md` stay.
 
+Keep these limits in mind:
+
+- An `@override` of `content` needs a declared `content`, or an earlier `@extend` which wrote one.
+- When the entry file declares the skill again with its own `content`, what a base appended or
+  replaced is gone.
+- `@extend skills.<name>.content { a: "b" }` replaces the body with an object. The skill then has no
+  text, and `validate` reports PS049.
+- Skill params such as `{{who}}` are not filled in appended text, and `validate` reports PS045.
+
 ## Resolution Order
 
 When multiple `@use` and `@extend` declarations target the same skill, priority is determined by **declaration order** in the `.prs` file:
