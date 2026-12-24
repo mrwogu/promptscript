@@ -433,6 +433,8 @@ interface ResolutionContext {
   readonly parsedFiles: Map<string, ParsedFile>;
   /** The registry files of this resolution, by their path. */
   readonly registryFiles: Map<string, RegistryOrigin>;
+  /** The registry folder that bounds an imported path, for the files of a folder import. */
+  readonly registryImports: Map<string, string>;
   /** Markers of inline imports in registry files, by the path that composition uses. */
   readonly inlineRegistryImports: Map<string, string>;
 }
@@ -459,6 +461,7 @@ function createResolutionContext(): ResolutionContext {
   return {
     registryFiles: new Map(),
     inlineRegistryImports: new Map(),
+    registryImports: new Map(),
     resolving: new Set(),
     preflightRegistryImports: new Map(),
     operationModeCache: new Map(),
@@ -950,7 +953,10 @@ export class Resolver {
   private resolveRef(ref: PathReference, fromFile: string, context: ResolutionContext): string {
     const origin = context.registryFiles.get(fromFile);
     if (!origin) {
-      return this.loader.resolveRef(ref, fromFile);
+      const target = this.loader.resolveRef(ref, fromFile);
+      const registry = ref.isRelative ? this.loader.externalRegistryOf(fromFile) : undefined;
+      if (registry) context.registryImports.set(target, registry);
+      return target;
     }
 
     const directory = dirname(relative(origin.root, fromFile)).split(sep).join('/');
@@ -1429,7 +1435,8 @@ export class Resolver {
             possibleDir,
             sources,
             dependencies,
-            dirErrors
+            dirErrors,
+            context.registryImports.get(absPath)
           );
           if (dirResult) {
             errors.push(...dirErrors);
@@ -2338,7 +2345,8 @@ export class Resolver {
     dirPath: string,
     sources: string[],
     dependencies: Set<string>,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    registry?: string
   ): Promise<{ ast: Program | null } | null> {
     dependencies.add(dirPath);
     let stat;
@@ -2353,7 +2361,7 @@ export class Resolver {
     }
 
     this.logger.verbose(`Directory import detected: ${dirPath}`);
-    const properties = await this.scanDirectoryForSkills(dirPath, errors);
+    const properties = await this.scanDirectoryForSkills(dirPath, errors, registry);
 
     if (Object.keys(properties).length === 0) {
       errors.push(new ResolveError(`No skills found in directory: ${dirPath}`));
@@ -2395,10 +2403,11 @@ export class Resolver {
    */
   private async scanDirectoryForSkills(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    registry?: string
   ): Promise<Record<string, Value>> {
     const properties: Record<string, Value> = {};
-    const rootSkill = await this.readRootSkill(dir, errors);
+    const rootSkill = await this.readRootSkill(dir, errors, registry);
     if (rootSkill) {
       properties[rootSkill[0]] = rootSkill[1];
     }
@@ -2435,7 +2444,7 @@ export class Resolver {
         let foundSkill = false;
 
         try {
-          const skillContent = await readFile(skillMdPath, 'utf-8');
+          const skillContent = await this.readScannedSkill(skillMdPath, registry);
           const skillErrors: ResolveError[] = [];
           const [skillName, skillProps] = await this.buildSkillFromMd(
             skillMdPath,
@@ -2458,7 +2467,7 @@ export class Resolver {
           // SKILL.md not found, try dirname.md fallback
           const dirnameMdPath = join(subDir, `${entry.name}.md`);
           try {
-            const fallbackContent = await readFile(dirnameMdPath, 'utf-8');
+            const fallbackContent = await this.readScannedSkill(dirnameMdPath, registry);
             const skillErrors: ResolveError[] = [];
             const [skillName, skillProps] = await this.buildSkillFromMd(
               dirnameMdPath,
@@ -2506,13 +2515,14 @@ export class Resolver {
    */
   private async readRootSkill(
     dir: string,
-    errors: ResolveError[]
+    errors: ResolveError[],
+    registry?: string
   ): Promise<[string, Record<string, Value>] | null> {
     const skillMdPath = join(dir, 'SKILL.md');
 
     let source: string;
     try {
-      source = await readFile(skillMdPath, 'utf-8');
+      source = await this.readScannedSkill(skillMdPath, registry);
     } catch {
       return null;
     }
@@ -2520,6 +2530,19 @@ export class Resolver {
     const skill = await this.buildSkillFromMd(skillMdPath, source, basename(dir), errors);
     this.logger.debug(`Found skill "${skill[0]}" via SKILL.md in ${dir}`);
     return skill;
+  }
+
+  /**
+   * Read a skill file of a directory scan. A scan bounded by a registry folder treats a
+   * file which is a symlink out of it as absent.
+   */
+  private async readScannedSkill(path: string, registry: string | undefined): Promise<string> {
+    const source = await readFile(path, 'utf-8');
+    if (registry && !(await isRealPathInside(path, registry))) {
+      this.logger.warn(`Skipped ${path}: it links outside the registry.`);
+      throw new Error(`Skill file outside the registry: ${path}`);
+    }
+    return source;
   }
 
   /**

@@ -175,6 +175,8 @@ export function extractSkillFrontmatter(content: string, sourceFile?: string): S
 // @public
 export class FileLoader {
     constructor(options: LoaderOptions);
+    // @internal
+    externalRegistryOf(file: string): string | undefined;
     getLocalPath(): string;
     getProjectRoot(): string;
     getRegistryPath(): string;

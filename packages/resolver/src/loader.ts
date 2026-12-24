@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
@@ -160,13 +161,7 @@ export class FileLoader {
         ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
       const resolved = resolve(dir, rawPath);
 
-      // Path traversal check: resolved path must remain under the project root.
-      // Uses relative() instead of startsWith() so the check works with both
-      // forward-slash (Unix) and backslash (Windows) path separators.
-      const rel = relative(this.projectRoot, resolved);
-      if (rel.startsWith('..') || isAbsolute(rel)) {
-        throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
-      }
+      this.assertImportBound(resolved, fromFile, ref.raw);
 
       return resolved;
     }
@@ -211,6 +206,31 @@ export class FileLoader {
   }
 
   /**
+   * A file of a registry outside the project stays in the registry, every other file
+   * stays in the project.
+   */
+  private assertImportBound(path: string, fromFile: string, raw: string): void {
+    const registry = this.externalRegistryOf(fromFile);
+    if (registry) {
+      if (!staysInside(registry, path)) {
+        throw new Error(`Path traversal outside the registry is not allowed: ${raw}`);
+      }
+    } else if (!isInside(this.projectRoot, path)) {
+      throw new Error(`Path traversal outside project root is not allowed: ${raw}`);
+    }
+  }
+
+  /**
+   * The registry folder that holds the file, when the file is not a file of the project.
+   *
+   * @internal
+   */
+  externalRegistryOf(file: string): string | undefined {
+    const registry = resolve(this.registryPath);
+    return isInside(registry, file) && !isInside(this.projectRoot, file) ? registry : undefined;
+  }
+
+  /**
    * Get the registry path.
    */
   getRegistryPath(): string {
@@ -230,6 +250,22 @@ export class FileLoader {
   getProjectRoot(): string {
     return this.projectRoot;
   }
+}
+
+/** Whether the path is the folder or below it. Works with both path separators. */
+function isInside(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+/**
+ * Whether the import of `path` reads from the folder only, also through symlinks.
+ * The import is the file, or a folder of the same name without `.prs`.
+ */
+function staysInside(folder: string, path: string): boolean {
+  if (!isInside(folder, path)) return false;
+  const found = [path, path.replace(/\.prs$/, '')].find((candidate) => existsSync(candidate));
+  return found === undefined || isInside(realpathSync(folder), realpathSync(found));
 }
 
 /** Remove a trailing `@version` from an import path. */

@@ -314,6 +314,10 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 - The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
 - `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
 
+## Imports inside a Local or Configured Registry
+
+A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports. When the registry is outside the project, they cannot leave the registry folder, also not through a symlink. A file of a registry inside the project is a project file: its relative imports cannot leave the project.
+
 ## Version Pinning
 
 Pin to a specific version for stability:
