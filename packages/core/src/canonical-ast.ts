@@ -677,9 +677,7 @@ function alignWithMixedContent(
   }
   // A merge writes a field next to `properties` or below it. The value shows which.
   const merged = value as unknown as Record<string, unknown>;
-  const beside = incoming.fields.filter((field) =>
-    holdsWritten(merged[field.name], valueNodeToValue(field.value))
-  );
+  const beside = incoming.fields.filter((field) => Object.hasOwn(merged, field.name));
   // Fields written into a field named `properties` next to it are fields of `properties`
   const nested = beside.flatMap((field) =>
     field.name === 'properties' && field.value.type === 'ObjectValueNode' ? field.value.fields : []
@@ -692,26 +690,6 @@ function alignWithMixedContent(
     ...aligned,
     fields: [...aligned.fields, ...beside.filter((field) => field.name !== 'properties')],
   };
-}
-
-/** Whether what was written can be read in the merged value. */
-function holdsWritten(merged: unknown, written: unknown): boolean {
-  if (isNodeOfType(written, 'TextContent')) return holdsWritten(merged, written.value);
-  if (isNodeOfType(merged, 'TextContent') && typeof written === 'string') {
-    return merged.value.includes(written);
-  }
-  if (Array.isArray(written)) {
-    return Array.isArray(merged) && written.every((item) => holdsItem(merged, item));
-  }
-  if (!isRecord(written)) return merged === written;
-  return (
-    isRecord(merged) &&
-    Object.entries(written).every(([key, item]) => holdsWritten(merged[key], item))
-  );
-}
-
-function holdsItem(items: readonly unknown[], written: unknown): boolean {
-  return items.some((item) => holdsWritten(item, written));
 }
 
 /** @internal Used by the resolver for block composition. */

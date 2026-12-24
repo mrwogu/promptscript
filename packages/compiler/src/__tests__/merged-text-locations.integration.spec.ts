@@ -220,6 +220,28 @@ describe('a field of a text with fields', () => {
     }
   );
 
+  it.each([
+    ['text', 'text: { type: "x" b: "%s" }'],
+    ['text', 'text: { loc: "x" b: "%s" }'],
+    ['properties', 'properties: { type: "x" b: "%s" }'],
+    ['properties', 'properties: { note: { a: {{y}} b: "%s" } }'],
+    ['note', 'note: { a: {{y}} b: "%s" }'],
+    ['list', 'list: ["!o", "%s"]'],
+    ['str', 'str: """%s"""'],
+  ])('called %s written in part keeps its own line: %s', async (_name, field) => {
+    const body = '{ note: { a: {{x}} } list: ["o"] str: """o""" }';
+
+    for (const [, definition, owner] of owners) {
+      for (const [, write] of forms) {
+        const last = (path: string): string => write(path, field.replace('%s', PHRASE));
+
+        expect(await line(definition, owner, body, '@inherit', last)).toEqual(
+          new Set(['project.prs,3'])
+        );
+      }
+    }
+  });
+
   it('called value next to a type keeps its own line', async () => {
     const [, definition, owner] = owners[0];
     const [, write] = forms[0];

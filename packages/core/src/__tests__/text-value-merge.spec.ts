@@ -89,6 +89,20 @@ describe('merging new text into a text value', () => {
   });
 });
 
+describe('merging another type into a value with a text and fields', () => {
+  const mixed = { type: 'MixedContent', properties: { a: '1' }, loc: at(2) };
+  const merge = (child: Record<string, unknown>) =>
+    deepMerge({ a: mixed }, { a: child as never }, { childLoc: at(9) }).a;
+
+  it('moves the value to the statement which wrote the type', () => {
+    expect(merge({ type: 'other' }).loc).toEqual(at(9));
+  });
+
+  it('keeps the place of the value when the type stays', () => {
+    expect(merge({ note: 'x' }).loc).toEqual(at(2));
+  });
+});
+
 describe('merging into a parsed node that is not text', () => {
   const node = { type: 'TypeExpression', kind: 'range', loc: at(2) };
   const merge = (child: Record<string, unknown>) =>

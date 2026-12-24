@@ -69,7 +69,14 @@ describe('a field of an imported text with fields', () => {
   ]);
 
   it.each(forms)('keeps its own line when written %s', async (_form, write) => {
-    for (const field of [...fields, `type: "TextContent" value: "${PHRASE}"`]) {
+    const parts = [
+      `text: { type: "x" b: "${PHRASE}" }`,
+      `text: { loc: "x" b: "${PHRASE}" }`,
+      `properties: { type: "x" b: "${PHRASE}" }`,
+      `note: { a: {{y}} b: "${PHRASE}" }`,
+      `type: "TextContent" value: "${PHRASE}"`,
+    ];
+    for (const field of [...fields, ...parts]) {
       const meta = '@meta { id: "t" syntax: "1.4.0" }';
       const files = {
         'a.prs': [
