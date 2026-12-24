@@ -1097,6 +1097,111 @@ export function prepareBlockContentForMerge(
   return prepared;
 }
 
+interface EntryNode {
+  readonly value: ValueNode;
+}
+
+/** A list entry with an equal value in the local file takes the place of that entry. */
+function withLocalElements<T extends EntryNode>(
+  entries: readonly T[],
+  others: readonly T[],
+  file: string
+): T[] {
+  // The last entry of a key stays in a map, so the first one in the file comes last.
+  const local = new Map(
+    others
+      .filter((entry) => entry.value.loc.file === file)
+      .reverse()
+      .map((entry) => [JSON.stringify(valueNodeToValue(entry.value)), entry])
+  );
+  if (local.size === 0) return [...entries];
+  return entries.map((entry) => {
+    if (entry.value.loc.file === file) return entry;
+    return local.get(JSON.stringify(valueNodeToValue(entry.value))) ?? entry;
+  });
+}
+
+function withLocalListEntries(
+  entries: readonly BlockEntry[],
+  others: readonly BlockEntry[],
+  file: string
+): BlockEntry[] {
+  const isListEntry = (entry: BlockEntry): entry is ListEntry => entry.type === 'ListEntry';
+  const placed = withLocalElements(entries.filter(isListEntry), others.filter(isListEntry), file);
+  let next = 0;
+  return entries.map((entry) => (isListEntry(entry) ? placed[next++]! : entry));
+}
+
+/** The fields, where a value which the local file has too is in the place it has there. */
+function withLocalFields<T extends FieldEntry | ObjectFieldNode>(
+  fields: readonly T[],
+  others: readonly T[],
+  file: string
+): T[] {
+  const byName = new Map(others.map((field) => [field.name, field]));
+  return fields.map((field) => {
+    const other = byName.get(field.name);
+    if (!other) return field;
+    const value = withLocalNode(field.value, other.value, file);
+    return { ...field, value, loc: value.loc === other.value.loc ? other.loc : field.loc };
+  });
+}
+
+/** Whether the local file has the second value and not the first one. */
+function isPlacedBy(node: ValueNode, other: ValueNode, file: string): boolean {
+  return node.loc.file !== file && other.loc.file === file;
+}
+
+/** A list or map is in the local place when all it holds is in the local file. */
+function containerPlace(
+  node: ValueNode,
+  other: ValueNode,
+  held: readonly EntryNode[],
+  file: string
+): SourceLocation {
+  const isLocal = held.every(({ value }) => value.loc.file === file);
+  return isLocal && isPlacedBy(node, other, file) ? other.loc : node.loc;
+}
+
+/** Only places change here. The value and the order of its fields and entries stay. */
+function withLocalNode(node: ValueNode, other: ValueNode, file: string): ValueNode {
+  if (node.type === 'ArrayValueNode' && other.type === 'ArrayValueNode') {
+    const elements = withLocalElements(node.elements, other.elements, file);
+    return { ...node, elements, loc: containerPlace(node, other, elements, file) };
+  }
+  if (node.type === 'ObjectValueNode' && other.type === 'ObjectValueNode') {
+    const fields = withLocalFields(node.fields, other.fields, file);
+    return { ...node, fields, loc: containerPlace(node, other, fields, file) };
+  }
+  const isEqual =
+    (node.type === 'ScalarValueNode' || node.type === 'TextValueNode') &&
+    node.type === other.type &&
+    node.value === other.value;
+  return isEqual && isPlacedBy(node, other, file) ? other : node;
+}
+
+/**
+ * A value which the local file and an import both have is one value after the merge, and keeps the
+ * line of the local file. This gives the values of a body the places of the equal values of the
+ * other body, when those are in the local file.
+ *
+ * @internal Used by the block merge.
+ */
+export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody {
+  const isField = (entry: BlockEntry): entry is FieldEntry => entry.type === 'FieldEntry';
+  const fields = withLocalFields(body.entries.filter(isField), other.entries.filter(isField), file);
+  const localText = other.entries.find(
+    (entry): entry is TextEntry => entry.type === 'TextEntry' && entry.loc.file === file
+  );
+  let next = 0;
+  const entries = body.entries.map((entry) => {
+    if (isField(entry)) return fields[next++]!;
+    const isLocalText = entry.type === 'TextEntry' && entry.text === localText?.text;
+    return isLocalText && entry.loc.file !== file ? { ...entry, loc: localText.loc } : entry;
+  });
+  return { ...body, entries: withLocalListEntries(entries, other.entries, file) };
+}
+
 /** @internal Used by the resolver for block composition. */
 export function composeBlockBodies(
   baseBody: BlockBody | undefined,
@@ -1106,8 +1211,12 @@ export function composeBlockBodies(
   mergedContent: BlockContent,
   blockName?: string
 ): BlockBody {
-  const base = baseBody ?? blockContentToBody(baseContent);
   const incoming = incomingBody ?? blockContentToBody(incomingContent);
+  const writtenBase = baseBody ?? blockContentToBody(baseContent);
+  const base = {
+    ...writtenBase,
+    entries: withLocalListEntries(writtenBase.entries, incoming.entries, incoming.loc.file),
+  };
   const text = contentText(mergedContent);
   const incomingFieldNames = new Set(
     incoming.entries
@@ -1797,6 +1906,46 @@ function withRootEntries(
   });
 }
 
+/**
+ * The node of an `@extend` with a path, and the field with its dash entries when the merge keeps
+ * them apart from the node.
+ */
+function extensionNodes(
+  incoming: BlockBody,
+  incomingContent: BlockContent,
+  baseContent: BlockContent,
+  mergedContent: ObjectContent | MixedContent,
+  path: readonly string[],
+  joinsItems: boolean
+): { incomingNode: ValueNode; listItems: ObjectFieldNode | undefined } {
+  const written = blockBodyToValueNode(incoming, incomingContent);
+  // In a text with fields the entries stay apart from `items`, so nothing is joined
+  const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
+  // Below a list `items` the entries are entries of the list, and the fields are for its element
+  const beside = contentBesideEntries(incoming, incomingContent, baseContent, path);
+  const isBesideList =
+    joinsItems &&
+    'listItems' in beside &&
+    beside.listItems !== undefined &&
+    path.at(-1) === 'items' &&
+    itemsPartIndex(authoredValueAtPath(baseContent, path)) >= 0;
+  if (isBesideList) {
+    // The parser can give the entries as the field `items`, which the statement does not have
+    const isFolded = beside !== incomingContent && written.type === 'ObjectValueNode';
+    const incomingNode: ValueNode = isFolded
+      ? { ...written, fields: written.fields.filter((field) => field.name !== 'items') }
+      : written;
+    return { incomingNode, listItems: entriesField(incoming) };
+  }
+  if (hasText) {
+    return { incomingNode: written, listItems: separateEntries(incoming, incomingContent) };
+  }
+  // A property of a skill can replace the entries, then its node is the written one
+  const isJoined = Array.isArray(valueAtPath(mergedContent, [...path, 'items']));
+  const incomingNode = isJoined ? joinListEntries(written, incoming, incomingContent) : written;
+  return { incomingNode, listItems: undefined };
+}
+
 /** @internal Used by the resolver for block composition. */
 export function reconcileBlockBodyAtPath(
   baseBody: BlockBody | undefined,
@@ -1833,27 +1982,14 @@ export function reconcileBlockBodyAtPath(
   if (!rootName) return reconciled;
   const rootValue = mergedContent.properties[rootName];
   if (rootValue === undefined) return reconciled;
-  const written = blockBodyToValueNode(incoming, incomingContent);
-  // In a text with fields the entries stay apart from `items`, so nothing is joined
-  const hasText = isNodeOfType(valueAtPath(baseContent, path), 'MixedContent');
-  // Below a list `items` the entries are entries of the list, and the fields are for its element
-  const beside = contentBesideEntries(incoming, incomingContent, baseContent, path);
-  const isBesideList =
-    joinsItems &&
-    'listItems' in beside &&
-    beside.listItems !== undefined &&
-    path.at(-1) === 'items' &&
-    itemsPartIndex(authoredValueAtPath(baseContent, path)) >= 0;
-  let incomingNode = hasText ? written : joinListEntries(written, incoming, incomingContent);
-  let listItems = hasText ? separateEntries(incoming, incomingContent) : undefined;
-  if (isBesideList) {
-    // The parser can give the entries as the field `items`, which the statement does not have
-    const isFolded = beside !== incomingContent && written.type === 'ObjectValueNode';
-    incomingNode = isFolded
-      ? { ...written, fields: written.fields.filter((field) => field.name !== 'items') }
-      : written;
-    listItems = entriesField(incoming);
-  }
+  const { incomingNode, listItems } = extensionNodes(
+    incoming,
+    incomingContent,
+    baseContent,
+    mergedContent,
+    path,
+    joinsItems
+  );
   let lastRootIndex = -1;
   for (const [index, entry] of reconciled.entries.entries()) {
     if (entry.type === 'FieldEntry' && entry.name === rootName) {

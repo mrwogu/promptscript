@@ -1676,6 +1676,51 @@ describe('canonical AST compatibility', () => {
     });
   });
 
+  it('keeps the place of `items` which replaces the dash entries next to it', () => {
+    const at = (file: string, line: number): SourceLocation => ({ file, line, column: 1 });
+    const loc = at('project.prs', 1);
+    const written = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('e', at('project.prs', 2)), loc },
+        {
+          type: 'FieldEntry',
+          name: 'items',
+          value: createValueNode('S', at('project.prs', 3)),
+          loc: at('project.prs', 3),
+        },
+      ],
+      loc
+    );
+    const incoming = prepareBlockContentForMerge(written, blockBodyToContent(written));
+    const place = (items: Value): unknown => {
+      const content = (skill: Value): BlockContent => ({
+        type: 'ObjectContent',
+        properties: { skill },
+        loc: at('base.prs', 1),
+      });
+      const body = reconcileBlockBodyAtPath(
+        undefined,
+        written,
+        content({ items: 'old' }),
+        incoming,
+        content({ items }),
+        ['skill']
+      );
+      return body.entries[0];
+    };
+    const field = (value: object): object => ({ value: { fields: [{ name: 'items', value }] } });
+
+    expect(place('S')).toMatchObject(field({ value: 'S', loc: at('project.prs', 3) }));
+    expect(place(['e', 'S'])).toMatchObject(
+      field({
+        elements: [
+          { value: { value: 'e', loc: at('project.prs', 2) } },
+          { value: { value: 'S', loc: at('project.prs', 3) } },
+        ],
+      })
+    );
+  });
+
   it('reads a dash list as the value of a path', () => {
     const loc: SourceLocation = { file: 'x.prs', line: 1, column: 1 };
     const base = {
@@ -2790,6 +2835,16 @@ describe('the places in a joined `items` list', () => {
     expect(result[0]).toBe(8);
   });
 
+  it('merges a written text with fields into the map of the list', () => {
+    const base = list(['e', 2], [{ q: 'Q' }, 3]);
+    const statement = createValueNode(mixed('T', { j: 'J' }, 9), at(9));
+
+    const result = merge(base, statement, ['e', mixed('T', { q: 'Q', j: 'J' }, 9)]);
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).toBe(2);
+  });
+
   it('keeps the place of a text entry', () => {
     const base = list([text('entry', 2), 2], [{ q: 'Q' }, 3]);
 
@@ -3036,6 +3091,8 @@ describe('the places in a joined `items` list', () => {
     expect(contentBesideEntries(body, content, base, ['a', 'items'])).toBe(content);
     expect(contentBesideEntries(undefined, content, base, ['a', 'items'])).toBe(content);
     expect(contentBesideEntries(body, list, base, ['a', 'items'])).toBe(list);
+    expect(contentBesideEntries(body, content, base, ['a'])).toBe(content);
+    expect(contentBesideEntries(body, content, base, ['a', 'items'], false)).toBe(content);
   });
 
   it('reads the list below a list `items` in the element which a write goes into', () => {

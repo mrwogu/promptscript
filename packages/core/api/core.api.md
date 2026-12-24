@@ -307,6 +307,7 @@ export function blockBodyToContent(body: BlockBody): BlockContent;
 export interface BlockCollectionMergePolicy {
     // (undocumented)
     readonly content: BlockMergePolicy;
+    readonly localFile?: string;
     // (undocumented)
     readonly outputOrder: 'base' | 'incoming';
 }
@@ -591,6 +592,9 @@ export function composeSkill(skill: Record<string, Value>, phases: readonly Reso
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
+
+// @internal
+export function contentBesideEntries(body: BlockBody | undefined, content: BlockContent, base: BlockContent, path: readonly string[], joinsItems?: boolean): BlockContent;
 
 // @public
 export type ContentRuleCheck = 'blocked-patterns' | 'suspicious-urls' | 'authority-injection' | 'obfuscated-content' | 'unicode-security' | 'PS005' | 'PS010' | 'PS011' | 'PS012' | 'PS014';
@@ -3097,7 +3101,7 @@ export const LIST_MARKERS: RegExp;
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
 
 // @internal
-export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
+export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean, joinsItems?: boolean): ArrayContent | undefined;
 
 // @internal
 export function listContentOverList(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation): ArrayContent | undefined;
@@ -3112,6 +3116,16 @@ export interface ListEntry extends CanonicalNode {
 
 // @public
 export function listNativeAgentTargets(): KnownTarget[];
+
+// @internal
+export function listSkillReferences<T extends {
+    readonly name: string;
+    readonly content: object;
+}>(blocks: readonly T[]): {
+    reference: string;
+    skill: Record<string, Value>;
+    block: T;
+}[];
 
 // @public
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
@@ -3207,7 +3221,7 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
 
 // @internal
-export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent, write: (element: Value) => Value): Value | undefined;
+export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent, write: (element: Value, content: BlockContent) => Value): Value | undefined;
 
 // @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
@@ -4316,7 +4330,7 @@ export function readMetaGovernance(fields: Record<string, Value>): GovernanceMet
 export function reconcileBlockBody(body: BlockBody, content: BlockContent): BlockBody;
 
 // @internal
-export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, path: readonly string[]): BlockBody;
+export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, path: readonly string[], joinsItems?: boolean): BlockBody;
 
 // @internal
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
@@ -4528,6 +4542,12 @@ export interface ScalarValueNode extends CanonicalNode {
     // (undocumented)
     readonly value: PrimitiveValue;
 }
+
+// @internal
+export function sealedNames(value: Value | undefined): string[];
+
+// @internal
+export function sealedProperties(value: Value | undefined): Set<string>;
 
 // @public
 export const SECTION_PROFILES: Readonly<Record<SectionProfile, readonly SectionContract[]>>;
@@ -5056,6 +5076,14 @@ export interface TextPart {
     readonly text: string;
 }
 
+// @internal
+export function textPartSpans(parts: readonly TextPart[], value: string): Generator<{
+    part: TextPart;
+    from: number;
+    start: number;
+    end: number;
+}>;
+
 // @public
 export interface TextValueNode extends CanonicalNode {
     // (undocumented)
@@ -5347,6 +5375,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
