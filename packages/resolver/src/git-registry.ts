@@ -921,12 +921,9 @@ export class GitRegistry implements Registry {
       // Check if ref doesn't exist first (more specific than auth errors)
       // A "branch not found" can sometimes look like an auth error to git
       if (this.isRefError(error)) {
-        // Try cloning without branch specification and checkout afterward
+        // --branch cannot name a commit hash, so fetch the ref itself
         try {
-          await this.atRemote(cloneUrl, (url) => git.clone(url, targetPath, ['--depth=1']));
-          const repoGit = this.createGit(targetPath);
-          await repoGit.fetch(['origin', ref, '--depth=1']);
-          await repoGit.checkout(ref);
+          await this.atRemote(cloneUrl, (url) => this.fetchRef(url, targetPath, ref));
         } catch (fetchErr) {
           const fetchError = fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
           if (isGitTimeoutError(fetchError)) {
@@ -983,7 +980,7 @@ export class GitRegistry implements Registry {
 
   /**
    * Clone using a specific URL (used for fallback attempts).
-   * Handles both branch-specific and fallback-to-full-clone strategies.
+   * Clones a branch or a tag, and fetches any other ref into an empty repository.
    */
   private async cloneWithUrl(
     url: string,
@@ -1005,10 +1002,7 @@ export class GitRegistry implements Registry {
       }
       if (this.isRefError(error)) {
         try {
-          await git.clone(url, targetPath, ['--depth=1']);
-          const repoGit = this.createGit(targetPath);
-          await repoGit.fetch(['origin', ref, '--depth=1']);
-          await repoGit.checkout(ref);
+          await this.fetchRef(url, targetPath, ref);
         } catch (fetchErr) {
           const fetchError = fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
           if (isGitTimeoutError(fetchError)) {
@@ -1031,6 +1025,23 @@ export class GitRegistry implements Registry {
         error
       );
     }
+  }
+
+  /**
+   * Check out one ref in a new repository. Unlike a clone, this downloads nothing
+   * of the default branch.
+   */
+  private async fetchRef(url: string, targetPath: string, ref: string): Promise<void> {
+    await fs.rm(targetPath, { recursive: true, force: true });
+    await fs.mkdir(targetPath, { recursive: true });
+
+    const git = this.createGit(targetPath);
+    // A clone takes the hash format of the remote, an empty repository has to be told
+    await git.init(/^[0-9a-f]{64}$/i.test(ref) ? ['--object-format=sha256'] : []);
+    await git.addRemote('origin', url);
+    await git.fetch(['origin', ref, '--depth=1']);
+    // A new repository has no local name for the ref
+    await git.checkout('FETCH_HEAD');
   }
 
   /**

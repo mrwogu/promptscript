@@ -59,6 +59,13 @@ function restoreGit(): void {
   setPlatform(originalPlatform);
 }
 
+/** The checkout of a fetched ref writes the files into the directory of its client. */
+async function checkOutBase(): Promise<void> {
+  const [options] = vi.mocked(simpleGit).mock.lastCall as unknown as [{ baseDir: string }];
+  await fs.mkdir(join(options.baseDir, '@company'), { recursive: true });
+  await fs.writeFile(join(options.baseDir, '@company', 'base.prs'), '@meta\nname = "base"');
+}
+
 describe('GitRegistry', () => {
   let testCacheDir: string;
   let testRepoDir: string;
@@ -706,16 +713,11 @@ describe('GitRegistry', () => {
       await expect(registry.fetch('@company/base')).rejects.toThrow(GitCloneError);
     });
 
-    it('should retry clone without branch when branch not found and succeed', async () => {
+    it('should fetch the ref when the branch is not found', async () => {
       // First clone with branch fails
-      mockGit.clone
-        .mockRejectedValueOnce(new Error('Could not find remote branch feature'))
-        .mockImplementationOnce(async (_url: string, targetPath: string) => {
-          await fs.mkdir(targetPath, { recursive: true });
-          await fs.mkdir(join(targetPath, '.git'), { recursive: true });
-          await fs.mkdir(join(targetPath, '@company'), { recursive: true });
-          await fs.writeFile(join(targetPath, '@company', 'base.prs'), '@meta\nname = "base"');
-        });
+      mockGit.clone.mockRejectedValueOnce(new Error('Could not find remote branch feature'));
+
+      mockGit.checkout.mockImplementationOnce(checkOutBase);
 
       const registry = new GitRegistry({
         url: 'https://github.com/org/repo.git',
@@ -725,18 +727,14 @@ describe('GitRegistry', () => {
 
       const content = await registry.fetch('@company/base');
       expect(content).toContain('name = "base"');
-      expect(mockGit.clone).toHaveBeenCalledTimes(2);
+      expect(mockGit.clone).toHaveBeenCalledTimes(1);
       expect(mockGit.fetch).toHaveBeenCalled();
-      expect(mockGit.checkout).toHaveBeenCalledWith('feature');
+      expect(mockGit.checkout).toHaveBeenCalledWith('FETCH_HEAD');
     });
 
-    it('should throw GitCloneError when retry clone fails with non-ref error', async () => {
+    it('should throw GitCloneError when the fetch of the ref fails with another error', async () => {
       // First clone with branch fails with ref error
-      mockGit.clone
-        .mockRejectedValueOnce(new Error('Could not find remote branch feature'))
-        .mockImplementationOnce(async (_url: string, targetPath: string) => {
-          await fs.mkdir(targetPath, { recursive: true });
-        });
+      mockGit.clone.mockRejectedValueOnce(new Error('Could not find remote branch feature'));
       // Fetch fails with network error
       mockGit.fetch.mockRejectedValueOnce(new Error('Network timeout'));
 
@@ -750,11 +748,7 @@ describe('GitRegistry', () => {
     });
 
     it('should report timeout while recovering a missing branch', async () => {
-      mockGit.clone
-        .mockRejectedValueOnce(new Error('Could not find remote branch feature'))
-        .mockImplementationOnce(async (_url: string, targetPath: string) => {
-          await fs.mkdir(targetPath, { recursive: true });
-        });
+      mockGit.clone.mockRejectedValueOnce(new Error('Could not find remote branch feature'));
       mockGit.fetch.mockRejectedValueOnce(new Error('operation timed out'));
 
       const registry = new GitRegistry({
@@ -986,16 +980,13 @@ describe('GitRegistry', () => {
       expect(mockGit.clone).toHaveBeenCalledTimes(1);
     });
 
-    it('should try fallback ref-error recovery when fallback clone hits ref error', async () => {
-      // Primary: auth error → fallback: ref error → retry without branch
+    it('should fetch the ref from the fallback when it is not a branch', async () => {
+      // Primary: auth error → fallback: ref error → fetch of the ref
       mockGit.clone
         .mockRejectedValueOnce(new Error('Authentication failed'))
-        .mockRejectedValueOnce(new Error('Could not find remote branch feature'))
-        .mockImplementationOnce(async (_url: string, targetPath: string) => {
-          await fs.mkdir(targetPath, { recursive: true });
-          await fs.mkdir(join(targetPath, '@company'), { recursive: true });
-          await fs.writeFile(join(targetPath, '@company', 'base.prs'), '@meta\nname = "base"');
-        });
+        .mockRejectedValueOnce(new Error('Could not find remote branch feature'));
+
+      mockGit.checkout.mockImplementationOnce(checkOutBase);
 
       const registry = new GitRegistry({
         url: 'https://github.com/org/repo.git',
@@ -1006,18 +997,15 @@ describe('GitRegistry', () => {
 
       const content = await registry.fetch('@company/base');
       expect(content).toContain('name = "base"');
-      // 3 clone calls: primary (auth fail), fallback w/ branch (ref fail), fallback w/o branch
-      expect(mockGit.clone).toHaveBeenCalledTimes(3);
+      // The primary (auth fail) and the fallback with the branch (ref fail)
+      expect(mockGit.clone).toHaveBeenCalledTimes(2);
     });
 
     it('should throw GitRefNotFoundError when fallback ref does not exist at all', async () => {
-      // Primary: auth error → fallback: ref error → retry without branch → fetch also ref error
+      // Primary: auth error → fallback: ref error → fetch of the ref → fetch also ref error
       mockGit.clone
         .mockRejectedValueOnce(new Error('Authentication failed'))
-        .mockRejectedValueOnce(new Error('Could not find remote branch nonexistent'))
-        .mockImplementationOnce(async (_url: string, targetPath: string) => {
-          await fs.mkdir(targetPath, { recursive: true });
-        });
+        .mockRejectedValueOnce(new Error('Could not find remote branch nonexistent'));
       mockGit.fetch.mockRejectedValueOnce(new Error('Could not find remote branch nonexistent'));
       mockGit.checkout.mockRejectedValueOnce(new Error("pathspec 'nonexistent' did not match any"));
 
@@ -1032,13 +1020,10 @@ describe('GitRegistry', () => {
     });
 
     it('should throw GitCloneError when fallback ref-recovery fetch fails with non-ref error', async () => {
-      // Primary: auth error → fallback: ref error → retry without branch → fetch: network error
+      // Primary: auth error → fallback: ref error → fetch of the ref → fetch: network error
       mockGit.clone
         .mockRejectedValueOnce(new Error('Authentication failed'))
-        .mockRejectedValueOnce(new Error('Could not find remote branch feature'))
-        .mockImplementationOnce(async (_url: string, targetPath: string) => {
-          await fs.mkdir(targetPath, { recursive: true });
-        });
+        .mockRejectedValueOnce(new Error('Could not find remote branch feature'));
       mockGit.fetch.mockRejectedValueOnce(new Error('Network timeout'));
 
       const registry = new GitRegistry({
