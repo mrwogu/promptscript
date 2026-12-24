@@ -201,24 +201,38 @@ export function hasUnsafePathParts(url: string): boolean {
 }
 
 /**
+ * A refused repository URL for a message. Such a value may have any form, so the URL
+ * redaction cannot be relied on: everything up to the last `@` and any query is left out.
+ */
+function shownRefusedUrl(url: string): string {
+  const at = url.lastIndexOf('@');
+  const query = url.search(/[?#]/);
+  if (query >= 0 && query < at) return '(not shown, it may hold credentials)';
+  const scheme = at < 0 ? '' : (/^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '');
+  return scheme + url.slice(at + 1, query < 0 ? undefined : query);
+}
+
+/**
  * Refuse a repository URL with unsafe path parts.
  *
  * @throws Error which also says how to write a local repository, when the URL is a path
  * @internal
  */
 export function assertSafeRepoUrl(repoUrl: string): void {
-  const shown = redactRepoUrl(repoUrl);
-  if (!hasUnsafePathParts(shown)) return;
-  const local = /^(?:[/.]|[a-z]:[/\\])/i.test(repoUrl);
-  const path = repoUrl.replaceAll('\\', '/');
+  if (!hasUnsafePathParts(redactRepoUrl(repoUrl))) return;
+  const shown = shownRefusedUrl(repoUrl);
+  // A `//host` value or one with user info is a URL which lacks its scheme, not a path.
+  const local = /^(?:\/(?!\/)|\.|[a-z]:[/\\])/i.test(repoUrl) && !/[@?#]/.test(repoUrl);
+  if (!local) {
+    throw new Error(`Invalid Git repository URL (path traversal): ${shown}`);
+  }
+  const path = shown.replaceAll('\\', '/');
   const example = path.startsWith('.')
     ? 'file://<full path>'
     : `file:///${path.replace(/^\//, '')}`;
   throw new Error(
-    local
-      ? `Invalid Git repository URL: ${shown}. A local repository is written as a file:// URL: ` +
-          `write ${example} instead.`
-      : `Invalid Git repository URL (path traversal): ${shown}`
+    `Invalid Git repository URL: ${shown}. A local repository is written as a file:// URL: ` +
+      `write ${example} instead.`
   );
 }
 
