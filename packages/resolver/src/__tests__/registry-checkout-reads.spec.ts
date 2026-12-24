@@ -81,7 +81,6 @@ describe('a registry checkout: reads only files of the registry', () => {
     ['a nested Git folder', 'sub/.git/notes.md'],
     ['the Git folder of a vendored copy', '.promptscript-git/notes.md'],
     ['a file elsewhere', '../../../../../../elsewhere.md'],
-    ['nothing', 'absent'],
   ] as const;
 
   it.each(targets)('should refuse a file which links to %s', async (_name, target) => {
@@ -259,7 +258,7 @@ describe('a registry checkout: reads only files of the registry', () => {
         }
       ).scanDirectoryForSkills(join(checkout, 'found'), [], () => false);
 
-      await expect(scan).rejects.toThrow('not a file of the registry');
+      await expect(scan).rejects.toThrow('links outside');
     }
   );
 

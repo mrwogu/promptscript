@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute, relative } from 'node:path';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { ErrorCode, FileNotFoundError, ResolveError } from '@promptscript/core';
-import { mayReadPath } from './repository-files.js';
+import { hasUnsafePathParts, redactRepoUrl } from './git-url-utils.js';
+import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -52,6 +54,9 @@ export function parseRegistryMarker(
  * @internal
  */
 export function buildRegistryMarker(repoUrl: string, path: string, version: string): string {
+  if (hasUnsafePathParts(redactRepoUrl(repoUrl))) {
+    throw new Error(`Invalid Git repository URL: ${redactRepoUrl(repoUrl)}`);
+  }
   return `${REGISTRY_MARKER_PREFIX}${repoUrl}${MARKER_SEP}${path}${MARKER_SEP}${version}`;
 }
 
@@ -103,8 +108,11 @@ export class FileLoader {
    */
   async load(path: string): Promise<string> {
     if (!this.mayRead(path)) {
+      const reason = existsSync(path)
+        ? 'is not a file of the registry'
+        : 'is a link and its target is missing';
       throw new ResolveError(
-        `Path traversal detected: ${path} is not a file of the registry.`,
+        `Path traversal detected: ${path} ${reason}.`,
         undefined,
         ErrorCode.FILE_NOT_FOUND
       );
@@ -154,7 +162,11 @@ export class FileLoader {
         const segments = match[2];
         const fileName =
           segments.endsWith('.prs') || segments.endsWith('.md') ? segments : `${segments}.prs`;
-        return resolve(this.registryPath, `@${namespace}`, fileName);
+        const resolved = resolve(this.registryPath, `@${namespace}`, fileName);
+        if (!isWithin(this.registryPath, resolved)) {
+          throw new Error(`Path traversal outside the registry is not allowed: ${path}`);
+        }
+        return resolved;
       }
     }
 
@@ -186,7 +198,7 @@ export class FileLoader {
         throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
       }
 
-      return resolved;
+      return this.assertRegistryBound(resolved, fromFile, ref.raw);
     }
 
     // Registry alias path: @alias/subpath[@version]
@@ -225,7 +237,16 @@ export class FileLoader {
       }
     }
 
-    return this.toAbsolutePath(ref.raw);
+    return this.assertRegistryBound(this.toAbsolutePath(ref.raw), fromFile, ref.raw);
+  }
+
+  /** A file of the registry must not import a file from outside its bound. */
+  private assertRegistryBound(path: string, fromFile: string, raw: string): string {
+    const bound = registryBoundOf(fromFile, this.registryPath, this.projectRoot);
+    if (bound && !isWithin(bound, path)) {
+      throw new Error(`Path traversal outside the registry is not allowed: ${raw}`);
+    }
+    return path;
   }
 
   /**
