@@ -611,4 +611,28 @@ describe('commands/explain', () => {
     const parsed = JSON.parse((console.log as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
     expect(parsed.entries[0].value).toBe('[object Object]');
   });
+
+  it.each(['json', 'text'] as const)(
+    'does not print the data of the resolver on a skill in %s format',
+    async (format) => {
+      mockResolve.mockResolvedValue(
+        makeResolvedAst({
+          demo: {
+            description: 'd',
+            __baseSource: '/project/test.prs',
+            __layerTrace: [{ property: 'description' }],
+            __rawFrontmatter: 'name: demo',
+            metadata: { __mine: 'kept' },
+          },
+        })
+      );
+
+      const { explainCommand } = await import('../commands/explain.js');
+      await explainCommand('skills', { format });
+
+      const output = vi.mocked(console.log).mock.calls.flat().join('\n');
+      expect(output).toContain('__mine');
+      expect(output).not.toMatch(/__(baseSource|layerTrace|rawFrontmatter)/);
+    }
+  );
 });

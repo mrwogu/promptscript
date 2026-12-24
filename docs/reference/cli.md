@@ -809,6 +809,9 @@ JSON output has this shape:
 }
 ```
 
+The values do not show the data which the resolver keeps on a skill or a guard under keys with
+`__` in front. Such keys of your own anywhere else, for example in `metadata`, are shown.
+
 Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inline-use`, and
 `history` lists the operations that produced the final value in application order:
 

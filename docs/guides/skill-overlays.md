@@ -108,6 +108,7 @@ When `@extend` targets a skill, each property follows a specific merge strategy:
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+`prs inspect` calls such a layer `append`.
 For a skill with a `SKILL.md`, that is its body. See [Skills Found on Disk](#skills-found-on-disk).
 
 ### Replace Example

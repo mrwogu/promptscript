@@ -8,10 +8,18 @@ import type {
   OverrideBlock,
   Program,
   SourceLocation,
+  Value,
   ValueNode,
 } from './types/index.js';
 
-const isInternal = (name: string | undefined): name is string => name?.startsWith('__') ?? false;
+/**
+ * Whether a key of a skill belongs to the resolver. An author cannot write such a key.
+ *
+ * @internal Shared by the resolvers and the CLI.
+ */
+export function isInternalSkillKey(name: string | undefined): name is string {
+  return name?.startsWith('__') ?? false;
+}
 
 function warn(
   key: string,
@@ -50,7 +58,7 @@ class KeyFilter {
     if (!isSkill)
       return fields.map((field) => ({ ...field, value: this.value(field.value, true) }));
     return fields.filter(({ name, loc }) => {
-      if (!isInternal(name)) return true;
+      if (!isInternalSkillKey(name)) return true;
       this.isChanged = true;
       warn(name, loc, this.logger);
       return false;
@@ -98,7 +106,7 @@ export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(
   path: readonly string[],
   logger?: Pick<Logger, 'warn'>
 ): T | undefined {
-  if (isInternal(path[1])) {
+  if (isInternalSkillKey(path[1])) {
     warn(path[1], statement.loc, logger);
     return undefined;
   }
@@ -114,4 +122,35 @@ export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(
       ? { ...replacement, body: filter.body(replacement.body, isSkill) }
       : { ...replacement, value: filter.value(replacement.value, isSkill) };
   return filter.isChanged ? { ...statement, replacement: cleaned } : statement;
+}
+
+/** The key which the resolver adds to a guard. */
+const GUARD_DATA_KEY = '__resolvedRequires';
+
+/**
+ * The program without the data which the resolver keeps on a skill or a guard, for output
+ * which an author reads. Keys with `__` in front anywhere else are of the author and stay.
+ *
+ * @internal Used by `prs explain`.
+ */
+export function withoutResolverData(ast: Program): Program {
+  const blocks = ast.blocks.map((block) => {
+    const { content } = block;
+    if (block.name !== 'skills' && block.name !== 'guards') return block;
+    if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return block;
+
+    const isData = (key: string): boolean =>
+      block.name === 'skills' ? isInternalSkillKey(key) : key === GUARD_DATA_KEY;
+    const properties = Object.fromEntries(
+      Object.entries(content.properties).map(([name, entry]) => {
+        if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+          return [name, entry];
+        }
+        const own = Object.entries(entry).filter(([key]) => !isData(key));
+        return [name, Object.fromEntries(own) as Value];
+      })
+    );
+    return { ...block, content: { ...content, properties } };
+  });
+  return { ...ast, blocks };
 }

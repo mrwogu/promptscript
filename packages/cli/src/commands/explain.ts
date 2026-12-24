@@ -4,6 +4,7 @@ import {
   collectProvenance,
   isNodeOfType,
   isTextContent,
+  withoutResolverData,
   type Program,
   type ProvenanceEntry,
   type ProvenanceTrace,
@@ -328,7 +329,7 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     spinner.stop();
     const requestedPath = normalizePath(targetPath);
     const trace = traceForResult(result.ast, result.provenance, entryPath);
-    const matches = findMatches(result.ast, trace, requestedPath);
+    const matches = findMatches(withoutResolverData(result.ast), trace, requestedPath);
     const diagnostics = result.errors.map((error): ExplainDiagnostic => {
       const relatedPaths = error.location
         ? matches
