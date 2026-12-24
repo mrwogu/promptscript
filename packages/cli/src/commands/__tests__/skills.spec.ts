@@ -784,6 +784,9 @@ describe('skillsAddCommand', () => {
     'https://u:pa/s3cret@github.com/a/b/c@',
     'https://j.doe:12/s3cret@gitlab/a/b/c',
     'j.doe/s3cret@localhost/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab.com/a/b/c',
+    'j.doe:12/s3cret/@localhost/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab:8443/a/b/c',
   ])('keeps the user part and the query of %s out of the messages', async (source) => {
     await skillsAddCommand(source, {});
 

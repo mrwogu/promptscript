@@ -574,11 +574,13 @@ function redactLine(line: string): string {
 
 /**
  * A refused source for a message. Only `host/path`, with a version or without, is sure to
- * hold no user part. An `@` with a `/` behind it may end one, unless it starts a path part.
+ * hold no user part. An `@` with a `/` behind it may end one. One which starts a path part
+ * does so when a host may follow it: a name with a dot or a port, or `localhost`.
  */
 function refusedSource(source: string): string {
   const host = /^(?:https?:\/\/)?([^/@:?#\\]+)(?::\d+)?\/[^?#]*$/i.exec(source)?.[1];
-  const userPart = /(?<!\/)@[^@]*\//.test(source);
+  const userPart =
+    /(?<!\/)@[^@]*\//.test(source) || /\/@(?:localhost(?![^/:])|\[|[^/]*(?:\.|:\d))/i.test(source);
   return host?.includes('.') && !userPart ? redactRepoUrl(source) : shownRefusedUrl(source);
 }
 
