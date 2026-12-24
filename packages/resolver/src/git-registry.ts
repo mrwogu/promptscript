@@ -11,8 +11,8 @@
  * @packageDocumentation
  */
 
-import { existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, promises as fs, realpathSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
@@ -201,6 +201,36 @@ export class GitRefNotFoundError extends Error {
     this.url = redactRepoUrl(url);
     this.name = 'GitRefNotFoundError';
   }
+}
+
+/**
+ * A ref which cannot be the name of a branch, a tag or a commit.
+ *
+ * @internal
+ */
+export class GitRefNameError extends GitRefNotFoundError {
+  constructor(ref: string, url: string) {
+    super(ref, url);
+    this.message = redactAbout(
+      `Invalid Git ref ${JSON.stringify(ref)} for ${redactRepoUrl(url)}. ` +
+        'Use a branch, a tag or a commit hash.',
+      url
+    );
+    this.name = 'GitRefNameError';
+  }
+}
+
+const NOT_A_REF_NAME = /^$|^[-+]|[:*^~?[\\\s\p{Cc}]|\.\.|@\{/u;
+
+/**
+ * Check a ref before it is given to Git. A version range has to be resolved first.
+ * Without a ref, Git takes the default branch, so there is nothing to check.
+ *
+ * @throws GitRefNameError when the ref is not a name
+ * @internal
+ */
+export function assertGitRef(ref: string | undefined, url: string): void {
+  if (ref !== undefined && NOT_A_REF_NAME.test(ref)) throw new GitRefNameError(ref, url);
 }
 
 /**
@@ -408,6 +438,7 @@ export class GitRegistry implements Registry {
    * @param commit - Commit hash to checkout
    */
   async checkoutCommit(targetDir: string, commit: string): Promise<void> {
+    assertGitRef(commit, this.url);
     const git = this.createGit(targetDir);
     try {
       await git.raw(['config', 'core.autocrlf', 'false']);
@@ -520,6 +551,7 @@ export class GitRegistry implements Registry {
     fallbackRepoUrl?: string,
     sparsePath?: string
   ): Promise<void> {
+    assertGitRef(tag, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -771,6 +803,7 @@ export class GitRegistry implements Registry {
     sparsePath: string,
     fallbackRepoUrl?: string
   ): Promise<void> {
+    assertGitRef(ref, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
     }
@@ -853,6 +886,7 @@ export class GitRegistry implements Registry {
    * Ensure the repository is cloned and at the correct ref.
    */
   private async ensureCloned(ref: string): Promise<string> {
+    assertGitRef(ref, this.url);
     // Check if we have a valid cache
     if (this.cacheEnabled) {
       const entry = await this.cacheManager.get(this.url, ref);
@@ -1032,12 +1066,27 @@ export class GitRegistry implements Registry {
    * of the default branch.
    */
   private async fetchRef(url: string, targetPath: string, ref: string): Promise<void> {
+    // A clone takes the hash format of the remote, an empty repository has to be told
+    const sha256 = /^[0-9a-f]{64}$/i.test(ref);
+    try {
+      await this.fetchIntoNew(url, targetPath, ref, sha256);
+    } catch (err) {
+      if (!(err instanceof Error && err.message.includes('mismatched algorithms'))) throw err;
+      await this.fetchIntoNew(url, targetPath, ref, !sha256);
+    }
+  }
+
+  private async fetchIntoNew(
+    url: string,
+    targetPath: string,
+    ref: string,
+    sha256: boolean
+  ): Promise<void> {
     await fs.rm(targetPath, { recursive: true, force: true });
     await fs.mkdir(targetPath, { recursive: true });
 
     const git = this.createGit(targetPath);
-    // A clone takes the hash format of the remote, an empty repository has to be told
-    await git.init(/^[0-9a-f]{64}$/i.test(ref) ? ['--object-format=sha256'] : []);
+    await git.init(sha256 ? ['--object-format=sha256'] : []);
     await git.addRemote('origin', url);
     await git.fetch(['origin', ref, '--depth=1']);
     // A new repository has no local name for the ref
@@ -1139,6 +1188,13 @@ export class GitRegistry implements Registry {
       const keyPath = sshKeyPath.replaceAll("'", String.raw`'\''`);
       // IdentitiesOnly: otherwise ssh offers every agent key before this one.
       overrides['GIT_SSH_COMMAND'] = `ssh -o IdentitiesOnly=yes -i '${keyPath}'`;
+    }
+
+    // Git stays in the folder: without a repository there it would use one above.
+    // It compares real paths.
+    if (baseDir) {
+      const folder = existsSync(baseDir) ? realpathSync(baseDir) : resolve(baseDir);
+      overrides['GIT_CEILING_DIRECTORIES'] = dirname(folder);
     }
 
     // Prevent interactive credential prompts from hanging indefinitely.
@@ -1295,6 +1351,8 @@ export class GitRegistry implements Registry {
     return (
       message.includes('could not find remote branch') ||
       message.includes("couldn't find remote ref") ||
+      // The answer for a commit hash which the remote does not have
+      message.includes('not our ref') ||
       message.includes('pathspec') ||
       message.includes('did not match any') ||
       message.includes('not found in upstream')
@@ -1545,6 +1603,20 @@ export async function validateRemoteAccess(
   repoUrl: string,
   ref?: string,
   options: RemoteValidationOptions = {}
+): Promise<RemoteValidation> {
+  try {
+    assertGitRef(ref, repoUrl);
+  } catch (error) {
+    return { accessible: false, error: (error as Error).message };
+  }
+  return probeRemote(repoUrl, ref, options);
+}
+
+/** Ask the remote for the commit of a ref which was checked. */
+async function probeRemote(
+  repoUrl: string,
+  ref: string | undefined,
+  options: RemoteValidationOptions
 ): Promise<RemoteValidation> {
   const timeout = normalizeGitTimeout(options.timeout);
   const git = createRemoteValidationGit(undefined, timeout);
