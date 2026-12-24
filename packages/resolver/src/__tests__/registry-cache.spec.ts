@@ -32,17 +32,19 @@ describe('RegistryCache', () => {
   describe('getCachePath', () => {
     it('returns correct hierarchical path for https URL', () => {
       const result = cache.getCachePath('https://github.com/org/repo', 'v1.0.0');
-      expect(result).toBe(join(testBaseDir, 'registries', 'github.com', 'org', 'repo', 'v1.0.0'));
+      expect(result).toBe(join(testBaseDir, 'repositories', 'github.com', 'org', 'repo', 'v1.0.0'));
     });
 
     it('returns correct hierarchical path for git@ URL', () => {
       const result = cache.getCachePath('git@github.com:org/repo', 'main');
-      expect(result).toBe(join(testBaseDir, 'registries', 'github.com', 'org', 'repo', 'main'));
+      expect(result).toBe(join(testBaseDir, 'repositories', 'github.com', 'org', 'repo', 'main'));
     });
 
     it('returns correct hierarchical path for http URL', () => {
       const result = cache.getCachePath('http://example.com/org/repo', 'develop');
-      expect(result).toBe(join(testBaseDir, 'registries', 'example.com', 'org', 'repo', 'develop'));
+      expect(result).toBe(
+        join(testBaseDir, 'repositories', 'example.com', 'org', 'repo', 'develop')
+      );
     });
   });
 
@@ -60,11 +62,12 @@ describe('RegistryCache', () => {
       expect(result).not.toContain('pwsecret');
       expect(result).not.toContain('bot:');
       expect(result).not.toContain(join('bot', 'pwsecret'));
-      expect(result.startsWith(join(testBaseDir, 'registries'))).toBe(true);
+      expect(result.startsWith(join(testBaseDir, 'repositories'))).toBe(true);
     });
 
     it('keeps the content of one account away from a URL without it', async () => {
       await cache.set(withPassword, 'v1.0.0', 'abc');
+      await fs.mkdir(join(cache.getCachePath(withPassword, 'v1.0.0'), '.git'));
 
       expect(await cache.has(withPassword, 'v1.0.0')).toBe(true);
       expect(await cache.has('http://127.0.0.1:7603/org/A.git', 'v1.0.0')).toBe(false);
@@ -99,6 +102,7 @@ describe('RegistryCache', () => {
       const repoUrl = 'https://github.com/org/repo';
       const version = 'v1.0.0';
       await cache.set(repoUrl, version, 'abc123');
+      await fs.mkdir(join(cache.getCachePath(repoUrl, version), '.git'));
 
       // Act
       const result = await cache.has(repoUrl, version);

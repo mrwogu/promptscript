@@ -405,8 +405,13 @@ Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one,
 `?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
 `promptscript.lock` and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
-Cache folders made by an older version can hold a password in their name. You can delete
-`~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.
+The registry cache is `~/.promptscript/cache/repositories`. `~/.promptscript/cache/registries`
+of an older version is not used, so repositories are fetched once more. Cache folders made by an
+older version can hold a password in their name. You can delete `~/.promptscript/cache/registries`
+and `~/.promptscript/.cache/git`.
+
+A repository URL has the form `host/owner/repo`, with more levels where the host has them. Write a
+local repository as a `file://` URL.
 
 #### Simple Form
 
