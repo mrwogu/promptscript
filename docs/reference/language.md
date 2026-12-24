@@ -1857,6 +1857,9 @@ In a path, the names after such a value are its fields. `text` is the text itsel
 has this name. `@extend` appends to the text and `@override` replaces it. Writing fields to `text`
 is an error.
 
+The field `value` is special for a text without fields: `@extend standards.naming { value: "NEW" }`
+makes `NEW` the text. Next to a text with fields, `value` is a field like any other.
+
 This is for `"""` texts. Fields written into a plain string such as `"Use clear names."` replace it.
 An object without fields changes neither of them.
 
@@ -1887,7 +1890,8 @@ error:
 
 Write such a field with a `!` in `@extend` to replace the text with an object.
 
-In other values of a skill, an object replaces a text, unless the object is empty.
+In other values of a skill, an object replaces a text, unless the object is empty. A text which has
+fields already keeps its text and gets the new fields.
 
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.

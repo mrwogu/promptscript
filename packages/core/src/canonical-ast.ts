@@ -1,4 +1,4 @@
-import { isNodeOfType } from './utils/content-nodes.js';
+import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 import type {
   ArrayContent,
   ArrayElementNode,
@@ -455,12 +455,13 @@ export function blockBodyToContent(body: BlockBody): BlockContent {
 export function isMixedContentNode(node: ObjectValueNode): boolean {
   const field = (name: string): ValueNode | undefined =>
     node.fields.find((candidate) => candidate.name === name)?.value;
-  const type = field('type');
+  const [type, loc] = [field('type'), field('loc')];
   return (
     type?.type === 'ScalarValueNode' &&
     type.value === 'MixedContent' &&
     field('properties')?.type === 'ObjectValueNode' &&
-    field('loc')?.type === 'ObjectValueNode'
+    loc !== undefined &&
+    isSourceLocation(valueNodeToValue(loc))
   );
 }
 
@@ -1486,7 +1487,8 @@ export function listContentAtPath(
   let target: unknown =
     base.type === 'ObjectContent' || base.type === 'MixedContent' ? base.properties : undefined;
   for (const key of path) {
-    target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+    const fields = authoredFields(target);
+    target = fields && Object.hasOwn(fields, key) ? fields[key] : undefined;
   }
   const isObject = isRecord(target) && !isTextContent(target as Value);
   const isList = items.length === 0 ? Array.isArray(target) : isListProperty || !isObject;

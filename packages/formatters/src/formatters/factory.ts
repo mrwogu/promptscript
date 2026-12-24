@@ -438,6 +438,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
               : undefined,
           rawFrontmatter:
             typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
       }
@@ -495,10 +496,13 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     lines.push('---');
     lines.push('');
 
-    if (factoryConfig.content) {
-      // Skill content is a standalone file - preserve verbatim without Prettier normalization
-      const dedentedContent = this.dedent(factoryConfig.content);
-      lines.push(dedentedContent);
+    // Skill content is a standalone file - preserve verbatim without Prettier normalization
+    const body = this.withSkillExamples(
+      factoryConfig.content ? this.dedent(factoryConfig.content) : '',
+      factoryConfig.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     const skillDirPath = this.resolveSkillDir(

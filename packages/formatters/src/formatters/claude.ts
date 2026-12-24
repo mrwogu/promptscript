@@ -4,7 +4,7 @@ import { trimText } from '../code-fences.js';
 import { splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
+import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
 import {
   extractHooks,
   generateClaudeHooks,
@@ -101,6 +101,8 @@ interface ClaudeSkillConfig {
   rawFrontmatter?: string;
   /** Optional relative output directory underneath .claude/ */
   outputDir?: string;
+  /** Examples from the `examples` property of the skill */
+  examples?: SkillExample[];
 }
 
 /**
@@ -676,6 +678,7 @@ export class ClaudeFormatter extends BaseFormatter {
               : undefined,
           rawFrontmatter:
             typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
       }
@@ -764,10 +767,13 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     lines.push('---');
     lines.push('');
-    if (config.content) {
-      // First dedent (using lines 2+ for indent calculation since line 1 may be trimmed)
-      // Then normalize for Prettier compatibility
-      lines.push(this.formatBody(config.content, options));
+    // Dedent (from line 2, line 1 may be trimmed), then normalize for Prettier
+    const body = this.withSkillExamples(
+      config.content ? this.formatBody(config.content, options) : '',
+      config.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     const skillDirPath = this.resolveSkillDir(
