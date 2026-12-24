@@ -254,6 +254,52 @@ describe('the bounds of a registry folder', () => {
       expect(errors).toContain(advice);
     });
 
+    it.each([
+      '//bob:s3cret@host/org/repo',
+      '//t0ken@host/org/repo',
+      '/bob:s3cret@host/org/repo',
+      './bob:s3cret@host/org/repo',
+      'C:\\bob:s3cret@host',
+      'https:/\\bob:s3cret@host/..',
+      '\\\\bob:s3cret@host\\repo',
+      'bob:s3cret@host/..',
+      'bob:s3cret@host\\..\\repo',
+      't0ken@host/..',
+      'https://t0ken@host/../repo',
+      '//bob:s3/cret@host/repo',
+      '//bob:s3#cret@host/repo',
+      '//host/repo?token=s3cret',
+      '/srv/repo?access_token=s3cret',
+      '/srv/repo?access_token=s3@cret',
+    ])('should keep the credentials of %s out of the message', async (url) => {
+      const cache = new RegistryCache(join(root, 'cache'));
+      const messages = [
+        await resolve('@use @loc/a', { registries: { '@loc': url } }).then((r) => r.errors),
+      ];
+      for (const path of [
+        () => cache.getCachePath(url, 'latest'),
+        () => getVendorRepositoryRelativePath(url),
+      ]) {
+        try {
+          path();
+        } catch (error) {
+          messages.push(String(error));
+        }
+      }
+
+      expect(messages[0]).toContain('Invalid Git repository URL');
+      expect(messages.join('\n')).not.toMatch(/bob|s3|cret|t0ken/);
+    });
+
+    it.each(['//host/org/repo', '/srv/bob@host/repo'])(
+      'should not call %s a local repository',
+      async (url) => {
+        const { errors } = await resolve('@use @loc/a', { registries: { '@loc': url } });
+
+        expect(errors).not.toContain('file://');
+      }
+    );
+
     it('should not use what has no Git data in its folder', async () => {
       const cache = new RegistryCache(join(root, 'cache'));
       const url = 'https://github.com/acme/repo';
