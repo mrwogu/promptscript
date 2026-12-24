@@ -180,8 +180,12 @@ export function repositionNode<T extends object>(
   after: T,
   source: SourceLocation | undefined
 ): T {
-  if (!isParsedNode(before)) return after;
   const written = after as Record<string, unknown>;
+  if (!isParsedNode(before)) {
+    // A value with a text and fields which got another type moves to the writing statement
+    const isRetyped = isNodeOfType(before, 'MixedContent') && written['type'] !== 'MixedContent';
+    return source && isRetyped ? { ...after, loc: source } : after;
+  }
   if (before.type !== 'TextContent') {
     const previous = before as unknown as Record<string, unknown>;
     const changed = Object.keys(written).some((key) => written[key] !== previous[key]);
