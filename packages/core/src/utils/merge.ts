@@ -1,7 +1,7 @@
 import { ErrorCode, PSError } from '../errors/base.js';
 import { ResolveError } from '../errors/resolve.js';
 import type { MixedContent, SourceLocation, TextContent, Value } from '../types/index.js';
-import { authoredFields, isNodeOfType, isParserNode } from './content-nodes.js';
+import { authoredFields, isNodeOfType, isParserNode, isReplacedByFields } from './content-nodes.js';
 import { isSourceLocation, joinedLocation } from './source-location.js';
 
 /**
@@ -288,6 +288,10 @@ function mergeValue(
 
   // Objects (recursive merge)
   if (isPlainObject(childVal)) {
+    // Fields take the place of a placeholder or a type name
+    if (isReplacedByFields(parentVal, Object.keys(childVal))) {
+      return mergeObjects({}, childVal, opts, path);
+    }
     const isWithText = isTextContent(parentVal) || isNodeOfType(parentVal, 'MixedContent');
     if (isPlainObject(parentVal) && !(isWithText && isParserNode(childVal))) {
       return mergeObjects(parentVal, childVal, opts, path);

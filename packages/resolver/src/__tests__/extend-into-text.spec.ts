@@ -120,6 +120,27 @@ describe('@extend into a text', () => {
   );
 
   it.each([
+    ['standards.n { m: "1" }', { m: '1' }],
+    ['standards { n: { m: "1" } }', { m: '1' }],
+    ['standards.n { m!: "1" }', { m: '1' }],
+    ['standards.n.m.b { """1""" }', { m: { b: '1' } }],
+    ['standards.n { name: "a" kind: "b" }', { name: 'a', kind: 'b' }],
+  ])('should put fields in the place of a placeholder or a type: %s', async (extend, expected) => {
+    for (const existing of ['{{who}}', 'string']) {
+      const source = `@standards { n: ${existing} }\n@extend ${extend}`;
+      expect(await resolve(source, 'standards.n')).toEqual(expected);
+    }
+  });
+
+  it.each(['standards.n { }', 'standards { n: { } }'])(
+    'should keep a placeholder without written fields: %s',
+    async (extend) => {
+      const source = `@standards { n: {{who}} }\n@extend ${extend}`;
+      expect(await resolve(source, 'standards.n')).toMatchObject({ name: 'who' });
+    }
+  );
+
+  it.each([
     ['@extend standards.a.y.z { m: "1" }', { $: 'TEXT', z: { q: '1', m: '1' } }],
     ['@extend standards.a.y.z.q { """2""" }', { $: 'TEXT', z: { q: '2' } }],
     ['@extend standards.a.y.n { m: "1" }', { $: 'TEXT', z: { q: '1' }, n: { m: '1' } }],

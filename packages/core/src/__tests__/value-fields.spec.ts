@@ -96,6 +96,12 @@ describe('stepIntoValue', () => {
     expect(replace!.write('1')).toEqual({ a: '1' });
   });
 
+  it('should put a new field in the place of a placeholder', () => {
+    const { existing, write } = step({ type: 'TemplateExpression', name: 'who', loc }, 'a')!;
+    expect(existing).toBeUndefined();
+    expect(write('1')).toEqual({ a: '1' });
+  });
+
   it('should only find own fields of a map', () => {
     expect(step({ a: '1' }, 'constructor')!.existing).toBeUndefined();
     expect(step({ a: '1' }, 'a')!.write('2')).toEqual({ a: '2' });
@@ -159,6 +165,19 @@ describe('mergeExtendFields', () => {
 
     expect(extend(target, ext, 'b', 'c')).toEqual({ a: { x: '1', y: '2' }, b: { y: '2' } });
     expect(extend(target, { d: '3' }, 'd')).toEqual({ ...target, d: '3' });
+  });
+
+  it('should put fields in the place of a type name, and still write its own fields', () => {
+    const type = { type: 'TypeExpression', kind: 'string', loc };
+
+    expect(extend(type, { a: '1' }, 'a')).toEqual({ a: '1' });
+    expect(merge(type, { a: '1' })).toEqual({ a: '1' });
+    expect(extend(type, { kind: 'number' })).toEqual({ ...type, kind: 'number', loc: source });
+    expect(merge(type, { type: 'TemplateExpression', name: 'who', loc })).toEqual({
+      type: 'TemplateExpression',
+      name: 'who',
+      loc,
+    });
   });
 
   it('should keep the text and its type when fields are written into it', () => {

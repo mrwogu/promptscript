@@ -888,7 +888,6 @@ ${statement}`,
     it.each([
       '@extend standards.a.constraints { options: ["x"] }',
       '@extend standards.a.constraints.options { - "x" }',
-      '@extend standards.a.other.deep { """x""" }',
     ])('should move a type annotation that is written into with %s', async (statement) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }

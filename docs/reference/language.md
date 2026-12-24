@@ -1847,6 +1847,9 @@ The `content`, `description` and `prompt` of an entry in `@agents`, `@skills`, `
 which is a text, and to `input`, `output` and `description` in `@examples`. In other values of a skill, an
 object replaces a text, unless the object is empty.
 
+A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
+take its place.
+
 ### Replacing Regular Block Fields
 
 Syntax `1.3.0` adds explicit replacement for regular block fields. Add `!` after a field name

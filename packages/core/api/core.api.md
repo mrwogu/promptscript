@@ -2956,6 +2956,9 @@ export function isPromptTarget(name: string): boolean;
 // @internal
 export function isRelativePath(path: string): boolean;
 
+// @internal
+export function isReplacedByFields(value: unknown, names: readonly string[]): boolean;
+
 // @public
 export function isReservedWord(word: string): word is ReservedWord;
 

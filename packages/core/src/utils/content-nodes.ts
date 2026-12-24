@@ -88,3 +88,20 @@ export function authoredFields(value: unknown): Record<string, Value> | undefine
   }
   return isMap(value) && !isParserNode(value) ? (value as Record<string, Value>) : undefined;
 }
+
+/** The fields of a placeholder and of a type name. Any other name is one of the author. */
+const EXPRESSION_FIELDS: ReadonlyMap<unknown, ReadonlySet<string>> = new Map([
+  ['TemplateExpression', new Set(['type', 'loc', 'name'])],
+  ['TypeExpression', new Set(['type', 'loc', 'kind', 'params', 'constraints'])],
+]);
+
+/**
+ * Whether written fields take the place of `value`, because it is a placeholder or a type name
+ * and one of the fields is not its own. Such a node cannot hold a field of an author.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function isReplacedByFields(value: unknown, names: readonly string[]): boolean {
+  const own = isParserNode(value) ? EXPRESSION_FIELDS.get(value.type) : undefined;
+  return own !== undefined && names.some((name) => !own.has(name));
+}

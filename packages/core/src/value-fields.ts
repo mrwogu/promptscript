@@ -7,7 +7,7 @@ import type {
   TextContent,
   Value,
 } from './types/index.js';
-import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
+import { authoredFields, isNodeOfType, isReplacedByFields } from './utils/content-nodes.js';
 import {
   addFieldsToText,
   deepClone,
@@ -57,7 +57,8 @@ function textStep(
 /**
  * Find the field `key` of a value for a path. A value with a text and fields has the fields of
  * the author, and `text` for its text when no field has this name. A text has `text` and `value`
- * for its text, and any other name is a new field next to it.
+ * for its text, and any other name is a new field next to it. A new
+ * field takes the place of a placeholder or a type name.
  *
  * @returns undefined when the author cannot write the field
  * @internal Shared by the resolvers and by `@override`.
@@ -68,6 +69,9 @@ export function stepIntoValue(
   source: SourceLocation,
   onText: FieldsOnText = 'keep-text'
 ): ValueStep | undefined {
+  if (isReplacedByFields(target, [key])) {
+    return { existing: undefined, write: (next) => ({ [key]: next }) };
+  }
   if (isFixedNodeField(target, key)) return undefined;
 
   if (isNodeOfType(target, 'MixedContent') || isNodeOfType(target, 'ObjectContent')) {
@@ -115,6 +119,9 @@ export function mergeExtendFields(
   replacementKeys: ReadonlySet<string>,
   source: SourceLocation
 ): Record<string, Value> {
+  if (isReplacedByFields(target, Object.keys(ext))) {
+    return mergeExtendFields({}, ext, replacementKeys, source);
+  }
   if (isTextContent(target)) {
     const { own, fields } = splitTextFields(ext);
     if (Object.keys(fields).length > 0) {
