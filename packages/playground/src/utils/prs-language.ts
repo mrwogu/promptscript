@@ -114,15 +114,12 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       // SSH paths (git@host:org/repo[/@scope/name][@version]), before URL paths
       // because the host part alone also looks like one.
       [
-        /git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+(?:@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?=@))?(?:@[a-zA-Z0-9^~./-]+)?/,
+        /git@[a-zA-Z0-9.-]+:[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_/.-]+(?:@[a-zA-Z0-9_^~./@-]+)?/,
         'string.url',
       ],
 
       // Registry paths (@scope/path[/@scope/name][@version])
-      [
-        /@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?:@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?=@))?(?:@[a-zA-Z0-9^~./-]+)?/,
-        'string.url',
-      ],
+      [/@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?:@[a-zA-Z0-9_^~./@-]+)?/, 'string.url'],
 
       // Contextual operations require a target path before the body.
       // Monarch reads a literal @word in a pattern as an attribute reference,
@@ -142,7 +139,7 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
 
       // URL paths (github.com/org/repo[/@scope/name][@version])
       [
-        /[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+(?:@[a-zA-Z_][a-zA-Z0-9_-]*\/[a-zA-Z0-9_/.-]*(?=@))?(?:@[a-zA-Z0-9^~./-]+)?/,
+        /[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z]{2,}\/[a-zA-Z0-9_./-]+(?:@[a-zA-Z0-9_^~./@-]+)?/,
         'string.url',
       ],
 

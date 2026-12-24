@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from '@promptscript/parser';
-import { detectContentType, FileLoader, parseRegistryMarker } from '@promptscript/resolver';
+import {
+  detectContentType,
+  FileLoader,
+  parseRegistryMarker,
+  redactRepoUrl,
+  redactUrl,
+} from '@promptscript/resolver';
 import type { PathReference, RegistriesConfig } from '@promptscript/core';
 
 /**
@@ -129,9 +135,11 @@ export async function collectRemoteImports(
       resolved = loader.resolveRef(path, sourceFile);
     } catch (error) {
       if (options.strict) {
-        throw new Error(`Cannot resolve import '${path.raw}' in ${sourceFile}`, {
-          cause: error,
-        });
+        const reason = redactUrl(error instanceof Error ? error.message : String(error));
+        throw new Error(
+          `Cannot resolve import '${redactRepoUrl(path.raw)}' in ${sourceFile}: ${reason}`,
+          { cause: error }
+        );
       }
       return;
     }

@@ -67,6 +67,7 @@ import {
   keepsText,
   isNodeOfType,
   isParserNode,
+  splitImportVersion,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -442,7 +443,7 @@ export class BrowserResolver {
 
     // Registry path: @namespace/path
     if (ref.raw.startsWith('@')) {
-      const match = ref.raw.match(/^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+?)(?:@[\d.]+)?$/);
+      const match = /^@([a-zA-Z_][a-zA-Z0-9_-]*)\/(.+)$/.exec(splitImportVersion(ref.raw).path);
       if (match && match[1] && match[2]) {
         const namespace = match[1];
         const segments = match[2];

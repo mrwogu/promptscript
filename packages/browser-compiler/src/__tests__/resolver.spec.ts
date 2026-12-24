@@ -3971,3 +3971,20 @@ describe('BrowserResolver mixed extension without a text', () => {
     expect(JSON.stringify(result)).toContain('"added":"yes"');
   });
 });
+
+describe('BrowserResolver version of a registry path', () => {
+  it.each(['@ns/base@v1.0.0', '@ns/base@^1.0.0', '@ns/base@1.0.0', '@ns/@2024-x'])(
+    'should find the file of %s',
+    async (path) => {
+      const fs = new VirtualFileSystem({
+        '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+        '@ns/@2024-x.prs': `@meta { id: "x" syntax: "1.0.0" }`,
+        'project.prs': `@meta { id: "p" syntax: "1.0.0" }\n@use ${path}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+    }
+  );
+});

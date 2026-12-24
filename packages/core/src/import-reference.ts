@@ -13,8 +13,11 @@ export interface VersionedImport {
 /** `git@host:` or `scheme://authority`: an `@` in it belongs to the address. */
 const AUTHORITY = /^(?:git@[^/:]*:|[a-z][a-z0-9+.-]*:\/\/[^/]*)/i;
 
-/** A segment such as `@1.2.0`, `@v2` or `@^1.0`. */
-const VERSION_SEGMENT = /^@[~^]?(?:v\d+|\d+\.\d+)(?![a-z])/i;
+/** Segments which are a whole version, such as `@1.2`, `@v1.2.0-beta.1`, `@1.x` or `@^1`. */
+const VERSION_SEGMENTS = [
+  /^@v?\d+\.(?:\d+|x)(?:\.(?:\d+|x)(?:-[\w.-]+)?)?$/i,
+  /^@[~^]v?\d[\w.-]*$/i,
+];
 
 /**
  * Split an import reference into its path and its version. The version starts at the first `@`
@@ -37,14 +40,16 @@ export function splitImportVersion(reference: string): VersionedImport {
 
 /**
  * Refuse a reference such as `repo/@1.2.0`. It reads as the folder `@1.2.0`, and the author
- * most likely meant a version.
+ * most likely meant a version. A last segment such as `@2024`, `@v2` or `@v2-legacy` is a
+ * folder.
  *
  * @throws {PSError} When the path ends in a segment which looks like a version
  * @internal Shared by the resolver and the CLI.
  */
 export function assertVersionPlace(reference: string): void {
   const [, ...segments] = splitImportVersion(reference).path.split('/');
-  if (!VERSION_SEGMENT.test(segments.at(-1) ?? '')) return;
+  const last = segments.at(-1) ?? '';
+  if (!VERSION_SEGMENTS.some((pattern) => pattern.test(last))) return;
   throw new PSError(
     'A version cannot follow "/". Write it behind a name, such as "path/name@1.2.0" ' +
       'or "github.com/owner/repo@1.2.0".',

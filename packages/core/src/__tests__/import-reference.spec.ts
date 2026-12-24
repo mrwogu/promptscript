@@ -26,7 +26,10 @@ describe('splitImportVersion', () => {
 describe('assertVersionPlace', () => {
   it.each([
     '@company/@1.2.0',
-    '@company/@v2',
+    '@company/@v1.2',
+    '@company/@1.x',
+    '@company/@^1',
+    '@company/@~v1.2',
     '@company/@^1.0',
     'github.com/acme/repo/@1.2.0',
     'git@github.com:acme/repo/@v1.0.0-beta.1',
@@ -34,10 +37,17 @@ describe('assertVersionPlace', () => {
     expect(() => assertVersionPlace(reference)).toThrow('A version cannot follow "/"');
   });
 
-  it.each(['@company/@org/base', '@company/base@1.2.0', '@company/@2024', '@a/@1.2.0/base'])(
-    'should accept %s',
-    (reference) => {
-      expect(() => assertVersionPlace(reference)).not.toThrow();
-    }
-  );
+  it.each([
+    '@company/@org/base',
+    '@company/base@1.2.0',
+    '@company/@2',
+    '@company/@2024',
+    '@company/@v2',
+    '@company/@v2024',
+    '@company/@v2-legacy',
+    '@company/@1.2-notes',
+    '@a/@1.2.0/base',
+  ])('should accept %s', (reference) => {
+    expect(() => assertVersionPlace(reference)).not.toThrow();
+  });
 });
