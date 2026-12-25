@@ -16,7 +16,7 @@ import {
   removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
-import { mergeOutput } from './mcp-settings-merge.js';
+import { mergeOutput, type McpMergeNote } from './mcp-settings-merge.js';
 import { isSameOutput, stripMarkers } from './markers.js';
 import {
   createOwnershipCheck,
@@ -266,7 +266,8 @@ function outputIdentity(
  */
 export function getPlannedContent(
   output: FormatterOutput,
-  existingContent: string | undefined
+  existingContent: string | undefined,
+  note?: McpMergeNote
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -276,7 +277,7 @@ export function getPlannedContent(
   const migratedCodexContent = migrateCodexConfig(output.path, existingContent, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
-    : (mergeOutput(output, existingContent) ?? migratedCodexContent);
+    : (mergeOutput(output, existingContent, note) ?? migratedCodexContent);
 
   return {
     content: mergedHookContent ?? output.content,
@@ -511,7 +512,9 @@ export async function buildCompilationDiff(
         });
       }
 
-      const planned = getPlannedContent(output, existingContent);
+      const planned = getPlannedContent(output, existingContent, (message, stays) => {
+        if (stays) warnings.push({ code: 'PS4002', message });
+      });
       const modeChanged = isExecutableBitDrift(output.mode, outputPath);
       const contentMatches =
         existingContent !== undefined &&

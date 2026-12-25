@@ -113,6 +113,50 @@ const MERGED_KEYS: ReadonlySet<string> = new Set(['env', 'environment', 'headers
 /** The keys which say how a tool connects to a server. */
 const CONNECTION_KEYS = ['command', 'url', 'httpUrl', 'tcp'];
 
+/** Keys which say what an entry connects to. */
+const TARGET_KEYS: ReadonlySet<string> = new Set([...CONNECTION_KEYS, 'args']);
+
+/** Keys of an entry which can hold what a tool signs in with. */
+const SIGN_IN_KEY =
+  /auth|token|secret|password|credential|api_?key|^target(?:Audience|ServiceAccount)$/i;
+
+/** The names of an entry which go to its server and are not generated. */
+function namesOfItsOwn(current: JsonObject, entry: JsonObject): string[] {
+  const merged = [...MERGED_KEYS].flatMap((key) => {
+    const own = current[key];
+    const written = entry[key];
+    return isObject(own)
+      ? Object.keys(own)
+          .filter((name) => !isObject(written) || !Object.hasOwn(written, name))
+          .map((name) => `${key}.${name}`)
+      : [];
+  });
+  const signIn = Object.keys(current).filter(
+    (key) => SIGN_IN_KEY.test(key) && !Object.hasOwn(entry, key)
+  );
+  return [...merged, ...signIn];
+}
+
+/** A server which moves must not get what the user keeps for the old one. */
+function refuseMove(
+  path: string,
+  name: string,
+  current: JsonObject,
+  entry: JsonObject,
+  edits: readonly Edit[]
+): void {
+  const connection = CONNECTION_KEYS.find((key) => Object.hasOwn(current, key));
+  const moved = edits.map((change) => change.keys[0] ?? '').filter((key) => TARGET_KEYS.has(key));
+  if (connection === undefined || moved.length === 0) return;
+  const kept = namesOfItsOwn(current, entry);
+  if (kept.length === 0) return;
+  throw unmergeable(
+    path,
+    `server "${name}" would get another "${moved.join('", "')}" and keep "${kept.join('", "')}" ` +
+      'of that file. --force does not change this; edit the entry by hand'
+  );
+}
+
 /**
  * The keys to change in an entry of the file, so that it holds the generated
  * ones. Every other key of the entry stays.
@@ -142,6 +186,7 @@ function entryEdits(path: string, name: string, current: JsonObject, entry: Json
   if (typeof entry['command'] === 'string' && !entry['args'] && Array.isArray(args)) {
     if (args.length > 0) edits.push({ keys: ['args'], value: [] });
   }
+  refuseMove(path, name, current, entry, edits);
   return edits;
 }
 
@@ -149,24 +194,26 @@ function isOff(entry: JsonObject): boolean {
   return entry['enabled'] === false || entry['disabled'] === true;
 }
 
-type Note = (message: string) => void;
+/** Takes a line about an entry; `stays` when the file goes on against @mcpServers. */
+export type McpMergeNote = (message: string, stays: boolean) => void;
 
 /** The edit for a server which the output leaves out, when compile wrote its entry. */
 function removalEdits(
   server: string,
   current: unknown,
   remove: JsonObject | null | undefined,
-  note: Note
+  note: McpMergeNote
 ): Edit[] {
   if (current === undefined) return [];
   if (isDeepStrictEqual(current, remove)) {
-    note(`Removed ${server}.`);
+    note(`Removed ${server}.`, false);
     return [{ keys: [], value: undefined }];
   }
   if (!isObject(current) || !isOff(current)) {
     note(
       `${server} is off or cannot be written in @mcpServers, but compile cannot ` +
-        'prove that it wrote this entry. It stays; remove it there.'
+        'prove that it wrote this entry. It stays; remove it there.',
+      true
     );
   }
   return [];
@@ -178,13 +225,14 @@ function updateEdits(
   current: JsonObject,
   edits: Edit[],
   write: JsonObject,
-  note: Note
+  note: McpMergeNote
 ): Edit[] {
   if (edits.length > 0) {
-    note(`Changed ${server}: ${edits.map((change) => change.keys.join('.')).join(', ')}.`);
+    const keys = edits.map((change) => change.keys.join('.'));
+    note(`Changed ${server}: ${keys.join(', ')}.`, false);
   }
   if (isOff(current) && !isOff(write)) {
-    note(`${server} is off there and stays off. Remove that key to turn it on.`);
+    note(`${server} is off there and stays off. Remove that key to turn it on.`, true);
   }
   return edits;
 }
@@ -195,7 +243,7 @@ function serverEdits(
   name: string,
   current: unknown,
   { write, remove }: ServerChange,
-  note: Note
+  note: McpMergeNote
 ): Edit[] {
   const server = `MCP server "${name}" in ${path}`;
   if (!write) return removalEdits(server, current, remove, note);
@@ -209,7 +257,7 @@ function editServers(
   path: string,
   text: string,
   { path: key, value }: StructuredMergeOperation,
-  note: Note
+  note: McpMergeNote
 ): string {
   const own = readObject(path, text)[key] ?? undefined;
   if (own !== undefined && !isObject(own)) throw unmergeable(path, `"${key}" is not an object`);
@@ -233,13 +281,14 @@ function editServers(
  * @param note - Takes one line for each entry of the user which changes or
  *   stays against @mcpServers.
  * @throws PSError when the file cannot be read, when it has a key twice, when an
- *   entry has another transport, or when a change would remove a comment.
+ *   entry has another transport or would move with names of its own, or when a
+ *   change would remove a comment.
  */
 export function mergeMcpSettings(
   path: string,
   existingContent: string,
   plan: StructuredMergePlan,
-  note: Note = () => undefined
+  note: McpMergeNote = () => undefined
 ): string {
   const bom = existingContent.startsWith('\uFEFF') ? '\uFEFF' : '';
   const original = existingContent.slice(bom.length);
@@ -262,7 +311,7 @@ export function mergeMcpSettings(
 export function mergeOutput(
   output: FormatterOutput,
   existing: string,
-  note?: Note
+  note?: McpMergeNote
 ): string | undefined {
   const { path, content, merge, retiredOutputFiles } = output;
   if (merge === undefined) return mergePromptScriptHookOutput(path, existing, content);

@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { diffCommand } from '../commands/diff.js';
 
 let directory: string;
 
@@ -124,6 +125,7 @@ describe('compile with MCP servers in a settings file', () => {
       JSON.stringify({ id: 'mcp-settings', syntax: '1.4.0', targets: [target] })
     );
     const own = {
+      command: target === 'kilo' ? ['run'] : 'run',
       env: { TOKEN: 'dummy-token' },
       headers: { Authorization: 'Bearer dummy-auth' },
       trust: true,
@@ -146,5 +148,51 @@ describe('compile with MCP servers in a settings file', () => {
     const output = vi.mocked(console.log).mock.calls.concat(vi.mocked(console.warn).mock.calls);
     expect(output.join('\n')).toContain('Changed MCP server "s"');
     expect(output.join('\n')).not.toContain('dummy');
+  });
+
+  it.each([
+    ['gemini', '.gemini/settings.json', 'mcpServers', 'url'],
+    ['qwen-code', '.qwen/settings.json', 'mcpServers', 'httpUrl'],
+    ['crush', 'crush.json', 'mcp', 'url'],
+    ['zed', '.zed/settings.json', 'context_servers', 'url'],
+    ['kilo', '.kilo/kilo.json', 'mcp', 'url'],
+  ])('should not move an entry with a header of %s', async (target, path, key, url) => {
+    await write(
+      'promptscript.yaml',
+      JSON.stringify({ id: 'mcp-settings', syntax: '1.4.0', targets: [target] })
+    );
+    const own = { [url]: 'https://a.example', headers: { Authorization: 'Bearer dummy' } };
+    const content = JSON.stringify({ [key]: { s: own } }, null, 2) + '\n';
+    await write(path, content);
+    await writeSource('  s: { transport: "http" url: "https://b.example" }');
+
+    await compileCommand({ cwd: directory, force: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(await read(path)).toBe(content);
+    const output = vi.mocked(console.log).mock.calls.concat(vi.mocked(console.error).mock.calls);
+    expect(output.join('\n')).toContain('headers.Authorization');
+    expect(output.join('\n')).not.toContain('dummy');
+  });
+
+  it('should say in diff which entry stays', async () => {
+    await write('.gemini/settings.json', '{ "mcpServers": { "s": { "command": "mine" } } }\n');
+    await writeSource('  s: { transport: "stdio" command: ["run"] disabled: true }');
+
+    // `prs diff` reads the project of the working folder.
+    vi.mocked(process.cwd).mockRestore();
+    const before = process.cwd();
+    process.chdir(directory);
+    try {
+      for (const format of ['json', 'text'] as const) {
+        vi.mocked(console.log).mockClear();
+        await diffCommand({ pager: false, format });
+        expect(vi.mocked(console.log).mock.calls.join('\n')).toContain(
+          'It stays; remove it there.'
+        );
+      }
+    } finally {
+      process.chdir(before);
+    }
   });
 });

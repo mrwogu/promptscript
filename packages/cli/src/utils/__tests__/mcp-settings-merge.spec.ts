@@ -40,8 +40,8 @@ describe('mergeMcpSettings', () => {
     const existing = JSON.stringify({
       mcp: {
         a: {
-          command: 'old',
-          args: ['-v'],
+          command: 'new',
+          args: [],
           env: { TOKEN: 'dummy', A: '1' },
           headers: { Authorization: 'Bearer dummy' },
           trust: true,
@@ -62,8 +62,35 @@ describe('mergeMcpSettings', () => {
         },
       },
     });
-    expect(notes).toEqual(['Changed MCP server "a" in kilo.json: command, env.A, args.']);
+    expect(notes).toEqual(['Changed MCP server "a" in kilo.json: env.A.']);
     expect(notes.join()).not.toContain('dummy');
+  });
+
+  it('should set a new command when the entry has no names of its own', () => {
+    const existing = '{"mcp":{"a":{"command":"old","args":["-v"],"env":{"A":"1"},"trust":true}}}';
+
+    const result = merge(existing, { a: { write: { command: 'new', env: { A: '1' } } } });
+
+    expect(read(result)).toEqual({
+      mcp: { a: { command: 'new', args: [], env: { A: '1' }, trust: true } },
+    });
+    expect(notes).toEqual(['Changed MCP server "a" in kilo.json: command, args.']);
+  });
+
+  it.each([
+    [{ url: 'https://a.example', headers: { Authorization: 'x' } }, { url: 'https://b.example' }],
+    [{ url: 'https://a.example?k=1', headers: { H: 'x' } }, { url: 'https://a.example?k=2' }],
+    [{ url: 'https://a.example', oauth: { clientSecret: 'x' } }, { url: 'https://b.example' }],
+    [{ command: 'old', env: { TOKEN: 'x' } }, { command: 'new' }],
+    [
+      { command: 'npx', args: ['a'], env: { TOKEN: 'x' } },
+      { command: 'npx', args: ['b'] },
+    ],
+    [{ command: ['old'], environment: { TOKEN: 'x' } }, { command: ['new'] }],
+  ])('should not move the entry %j', (own, write) => {
+    const existing = JSON.stringify({ mcp: { a: own } });
+
+    expect(() => merge(existing, { a: { write } })).toThrow(/server "a" would get another/);
   });
 
   it('should remove a server which is off only while its entry is the written one', () => {

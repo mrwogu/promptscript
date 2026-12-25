@@ -138,7 +138,9 @@ async function compareOutput(
   }
 
   const existingContent = await readFile(outputPath, 'utf-8');
-  const plannedContent = getPlannedContent(output, existingContent).content;
+  const plannedContent = getPlannedContent(output, existingContent, (message, stays) => {
+    if (stays) pager.write(chalk.yellow(`! ${message}`));
+  }).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
