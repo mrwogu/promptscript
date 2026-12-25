@@ -184,10 +184,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     // One answer of the remote for each set of versions, for all walks
     const resolvedPins = new Map<string, LockfileDependency>();
-    const resolvePin = async (
-      repoUrl: string,
-      versions: string[]
-    ): Promise<LockfileDependency> => {
+    const resolvePin = async (repoUrl: string, versions: string[]): Promise<LockfileDependency> => {
       const key = [repoUrl, ...versions].join('\0');
       const known = resolvedPins.get(key);
       if (known) return known;

@@ -31,11 +31,7 @@ let server: Server;
 let project: string;
 
 /** Commit the files and push them to `org/<name>.git`. */
-async function publishTo(
-  name: string,
-  files: Record<string, string>,
-  tag?: string
-): Promise<void> {
+async function publishTo(name: string, files: Record<string, string>, tag?: string): Promise<void> {
   const work = join(served, name);
   const bare = join(served, `org/${name}.git`);
   try {
@@ -100,7 +96,11 @@ describe('prs lock then prs compile', () => {
 
   it('reads every import again when a registry file holds the repository back', async () => {
     const skill = '@skills { s: { description: "d" content: "c" references: ["./refs/r.md"] } }';
-    await publishTo('y', { 'b.prs': prs('b', skill), 'refs/r.md': 'old\n', 'c.prs': prs('c') }, 'v1.0.0');
+    await publishTo(
+      'y',
+      { 'b.prs': prs('b', skill), 'refs/r.md': 'old\n', 'c.prs': prs('c') },
+      'v1.0.0'
+    );
     await publishTo('y', { 'refs/r.md': 'new\n' }, 'v2.0.0');
     await publishTo('x', { 'a.prs': prs('a', '@use @y/c@v1.0.0') });
     await writeEntry('@use @y/b\n@use @x/a');
@@ -172,7 +172,8 @@ describe('prs lock then prs compile', () => {
 
   it('locks the imports of every build entry', async () => {
     await publishTo('x', { 'a.prs': prs('a') });
-    await publishTo('y', { 'c.prs': prs('c') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    await publishTo('z', { 'c.prs': prs('c') });
     await writeConfig(
       ...ALIASES,
       'builds:',
@@ -181,7 +182,7 @@ describe('prs lock then prs compile', () => {
       '    targets:',
       '      - github'
     );
-    await writeFile('.promptscript/extra.prs', prs('extra', '@use @y/c'));
+    await writeFile('.promptscript/extra.prs', prs('extra', '@use github.com/org/z/c'));
     await writeEntry('@use @x/a');
 
     await lock();
