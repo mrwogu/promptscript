@@ -12,7 +12,7 @@ import {
   type LockfileDependency,
   type RegistriesConfig,
 } from '@promptscript/core';
-import { redactRepoUrl, redactUrl } from './git-url-utils.js';
+import { redactRepoUrl, stripUrlCredentials, redactUrl } from './git-url-utils.js';
 
 /** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
 const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
@@ -31,7 +31,7 @@ export function lockRepositoryUrl(url: string): string {
     return query < 0 ? url : url.slice(0, query) + redactUrl(url.slice(query));
   }
   const scp = SCP_WITH_USER.exec(url);
-  return scp ? `ssh://${scp[1]}/${scp[2]}` : redactRepoUrl(url);
+  return scp ? `ssh://${scp[1]}/${scp[2]}` : stripUrlCredentials(url);
 }
 
 /**
@@ -45,7 +45,9 @@ export function repositoryKey(url: string): string {
     .replace(/^(?:https?|git|ssh):\/\//i, '')
     .replace(/^git@/, '')
     .replace(/\.git(?=\/|$)/, '');
-  return path.endsWith('/') ? path.slice(0, -1) : path;
+  // A host name is the same in any case
+  const name = path.replace(/^[^/:]+/, (host) => host.toLowerCase());
+  return name.endsWith('/') ? name.slice(0, -1) : name;
 }
 
 /** What {@link findLockedDependency} accepts besides the repository itself. */
@@ -234,6 +236,43 @@ export function stripLockfileCredentials(
   onConflict?: LockConflictHandler
 ): Lockfile {
   return renameRepositories(lockfile, lockRepositoryUrl, onConflict);
+}
+
+/**
+ * The lockfile key of the hash of a reference file. `prs lock` can record it under another
+ * spelling of the repository than a reader asks for, so the repository is compared by
+ * {@link repositoryKey}. Path, version and pinned commit have to be the same.
+ *
+ * @returns The key, or nothing when the lockfile has no hash of this file
+ * @throws {ResolveError} When the spellings record different hashes
+ */
+export function findLockedReference(
+  lockfile: Lockfile,
+  repoUrl: string,
+  relativePath: string,
+  version: string
+): string | undefined {
+  const name = repositoryKey(repoUrl);
+  const commit = lockfile.dependencies[repoUrl]?.commit;
+  const matches = Object.entries(lockfile.references ?? {}).filter(([key]) => {
+    const [url = '', path, pinned] = key.split('\0');
+    return (
+      path === relativePath &&
+      pinned === version &&
+      repositoryKey(url) === name &&
+      lockfile.dependencies[url]?.commit === commit
+    );
+  });
+  if (new Set(matches.map(([, entry]) => entry.hash)).size > 1) {
+    throw new ResolveError(
+      `The lockfile has different hashes of reference file "${relativePath}" for ` +
+        `spellings of ${redactRepoUrl(repoUrl)}. Run \`prs lock --update\`.`,
+      undefined,
+      ErrorCode.LOCKFILE_INTEGRITY
+    );
+  }
+  const exact = `${repoUrl}\0${relativePath}\0${version}`;
+  return (matches.find(([key]) => key === exact) ?? matches[0])?.[0];
 }
 
 /** Whether a lockfile, as read from disk, holds a user name or a secret in a URL. */

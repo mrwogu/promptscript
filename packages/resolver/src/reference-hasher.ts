@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path';
+import { isRepositoryTarget } from './repository-files.js';
 
 /**
  * Compute SHA-256 hash of in-memory content.
@@ -45,7 +46,7 @@ export async function isRealPathInside(filePath: string, cachePath: string): Pro
       realpath(filePath),
       realpath(cachePath),
     ]);
-    return isInsideCachePath(realFilePath, realCachePath) && realFilePath !== realCachePath;
+    return isRepositoryTarget(realFilePath, realCachePath);
   } catch {
     return false;
   }

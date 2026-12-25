@@ -40,6 +40,9 @@ import {
   validateSkillFrontmatter,
   formatSkillValidationIssues,
   hashContent,
+  isRealPathInside,
+  hasUnsafePathParts,
+  shownRefusedUrl,
   createGitRegistry,
   repositoryKey,
   lockRepositoryUrl,
@@ -47,6 +50,7 @@ import {
   type LockConflictHandler,
   type SkillValidationIssue,
   redactRepoUrl,
+  stripUrlCredentials,
   redactUrl,
   stripLockfileCredentials,
 } from '@promptscript/resolver';
@@ -123,7 +127,7 @@ function parseSkillSource(source: string): ParsedSkillSource {
   assertVersionPlace(source);
   const { path, version } = splitImportVersion(source);
   if (version === '') {
-    throw new Error(`Invalid source: "${redactRepoUrl(source)}". Version after @ cannot be empty.`);
+    throw new Error('Invalid source: Version after @ cannot be empty.');
   }
   return { path, version: version ?? 'latest' };
 }
@@ -440,22 +444,26 @@ async function fetchAndValidateRemoteSkill(
     }
 
     const filePath = join(cloneDir, skillFilePath);
+    const refused = (message: string): FetchedSkill => ({
+      content: '',
+      integrity: '',
+      valid: false,
+      issues: [{ severity: 'error', code: 'SK000', message }],
+    });
+    const missing = `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`;
+    // A link of the clone must not lead the read to a file which is not of the repository.
+    if (!(await isRealPathInside(filePath, cloneDir))) {
+      return refused(
+        existsSync(filePath)
+          ? `File '${skillFilePath}' is not a file of ${redactRepoUrl(repoUrl)}.`
+          : missing
+      );
+    }
     let content: string;
     try {
       content = await readFile(filePath, 'utf-8');
     } catch {
-      return {
-        content: '',
-        integrity: '',
-        valid: false,
-        issues: [
-          {
-            severity: 'error',
-            code: 'SK000',
-            message: `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`,
-          },
-        ],
-      };
+      return refused(missing);
     }
     const integrity = hashContent(Buffer.from(content, 'utf-8'));
     if (!options.validateFrontmatter) {
@@ -532,9 +540,13 @@ async function acquireSkillsAddLock(): Promise<ProjectLock> {
  *   `github.com/owner/repo/path/to/skill` → `https://github.com/owner/repo`
  */
 function extractRepoUrl(source: string): string {
-  const parts = parseSkillSource(source)
-    .path.replace(/^https?:\/\//, '')
-    .split('/');
+  const { path } = parseSkillSource(source);
+  if (hasUnsafePathParts(stripUrlCredentials(path))) {
+    throw new Error(
+      `Invalid source: "${refusedSource(source)}". Path traversal segments are not allowed.`
+    );
+  }
+  const parts = path.replace(/^https?:\/\//, '').split('/');
   if (parts.length >= 3) {
     return `https://${parts[0]}/${parts[1]}/${parts[2]}`;
   }
@@ -552,6 +564,25 @@ function redactLine(line: string): string {
 }
 
 /**
+ * A refused source for a message. Only `host/path`, with a version or without, is sure to
+ * hold no user part. A number after `:` with an `@` behind it may be a user part instead of a
+ * port, and so may all before an `@` in a URL with a scheme.
+ */
+function refusedSource(source: string): string {
+  // A name which starts with `@` has nothing before it.
+  if (/^@[^@:?#]*$/.test(source)) return source;
+  const host = /^(?:https?:\/\/)?([^/@:?#\\]+)(?::\d+)?\/[^?#]*$/i.exec(source)?.[1];
+  const address =
+    /^(?:https?:\/\/)?[^/@:]*:\d[^@]*@/i.test(source) ||
+    (/^https?:\/\//i.test(source) && /@[^@]*\//.test(source));
+  const userPart =
+    /(?<!\/)@[^@]*\//.test(source) || /\/@(?:localhost(?![^/:])|\[|[^/@]*(?:\.|:\d))/i.test(source);
+  return host?.includes('.') && !address && !userPart
+    ? redactRepoUrl(source)
+    : shownRefusedUrl(source);
+}
+
+/**
  * Validate that a source string is a remote reference (not a local path).
  * Returns an error message string on failure, or `undefined` on success.
  */
@@ -559,7 +590,7 @@ function validateRemoteSource(source: string): string | undefined {
   if (source.startsWith('./') || source.startsWith('../')) {
     return 'Local paths are not supported. Use a remote source (e.g., github.com/owner/repo/path/SKILL.md)';
   }
-  const shown = redactRepoUrl(source);
+  const shown = refusedSource(source);
   if (!REMOTE_SOURCE_PATTERN.test(source)) {
     return `Invalid source: "${shown}". Expected a remote path (e.g., github.com/owner/repo/path/SKILL.md)`;
   }
@@ -568,7 +599,8 @@ function validateRemoteSource(source: string): string | undefined {
     return `Invalid source: "${shown}". Include the path to a skill file or directory inside the repository.`;
   }
   const pathSegments = sourcePath.replace(/\\/g, '/').split('/').slice(1);
-  if (pathSegments.some((segment) => segment === '.' || segment === '..')) {
+  const unsafe = hasUnsafePathParts(stripUrlCredentials(sourcePath));
+  if (unsafe || pathSegments.some((segment) => segment === '.' || segment === '..')) {
     return `Invalid source: "${shown}". Path traversal segments are not allowed.`;
   }
 

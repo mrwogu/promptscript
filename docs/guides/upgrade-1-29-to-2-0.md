@@ -10,14 +10,15 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
 
-| Change                                                                                        | You are affected when                                                                                  |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                                    |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`                |
-| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                             |
-| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill           |
-| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed` |
-| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                        |
+| Change                                                                                        | You are affected when                                                                                          |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                                            |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`                        |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                                     |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill                   |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
+| [Statements in registry files take effect](#statements-in-registry-files-take-effect)         | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
 
 ## Check Your Project
 
@@ -130,3 +131,24 @@ At syntax `1.6.0` and later the rules for `@use` did not run. Now they do, so `p
 - `PS021`: the filter of the import is wrong, for example `only` together with `exclude`.
 
 See [Registry](registry.md) for the forms of a path.
+
+## Statements in Registry Files Take Effect
+
+The `@use`, `@inherit`, `@extend` and `@override` of a `.prs` file from a Git repository were ignored.
+Now they work as in a local file. So the output can change, and an error in such a statement stops the
+compilation. Fix the file in its repository.
+
+When these files import other repositories and your project has a lockfile, `prs compile` stops with
+`Remote dependency is not pinned by the lockfile`. Run `prs lock` once and commit the lockfile.
+
+The registry cache has a new folder, so repositories are fetched once more. Without access to the
+network, run `prs vendor sync` before you update.
+
+A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
+checkout. When the folder lies inside your project, its links can lead to any file of the project. Copy
+the linked file into the folder, or link the whole registry folder instead.
+
+A registry address which starts with the name of a Git remote helper, such as
+`http::https://host/owner/repo`, is refused. Write `https://host/owner/repo` instead.
+
+See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file).

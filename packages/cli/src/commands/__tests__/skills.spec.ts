@@ -144,6 +144,8 @@ import type { LockfileDependency } from '@promptscript/core';
 
 import { ConsoleOutput } from '../../output/console.js';
 
+const mockIsRealPathInside = vi.hoisted(() => vi.fn(async () => true));
+
 vi.mock('../../output/console.js', () => ({
   createSpinner: vi.fn(() => mockSpinner),
   ConsoleOutput: {
@@ -208,6 +210,7 @@ vi.mock('@promptscript/resolver', async (importOriginal) => ({
   validateSkillFrontmatter: mockValidateSkillFrontmatter,
   formatSkillValidationIssues: mockFormatSkillValidationIssues,
   hashContent: mockHashContent,
+  isRealPathInside: mockIsRealPathInside,
   createGitRegistry: mockCreateGitRegistry,
   DEFAULT_GIT_TIMEOUT_MS: mockDefaultGitTimeoutMs,
   normalizeGitUrl: (url: string) => {
@@ -768,6 +771,48 @@ describe('skillsAddCommand', () => {
     expect(mockFail).toHaveBeenCalledWith(expect.stringContaining('Path traversal'));
     expect(mockWriteFile).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
+  });
+
+  it.each([
+    'https://u:pa/s3cret@github.com/a/b/c',
+    'https:/u:s3cret@github.com/a/b/c',
+    'git@t0ken@github.com/a/b/c',
+    'github.com/a/b/../c?x=s3cret',
+    'u:s3cret@github.com/a/b/c',
+    'https://u:s3cret@github.com',
+    'u:s3cret@github.com/a/b/tree/main/c',
+    'https://u:pa/s3cret@github.com/a/b/c@',
+    'https://j.doe:12/s3cret@gitlab/a/b/c',
+    'j.doe/s3cret@localhost/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab.com/a/b/c',
+    'j.doe:12/s3cret/@localhost/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab:8443/a/b/c',
+    'https://j.doe:12/s3cret/@gitlab/a/b/c',
+    'https://j.doe:12/s3cret@github.com',
+    'j.doe/s3cret/@gitlab.com/a/../c',
+  ])('keeps the user part and the query of %s out of the messages', async (source) => {
+    await skillsAddCommand(source, {});
+
+    const printed = JSON.stringify([
+      mockFail.mock.calls,
+      vi.mocked(ConsoleOutput.error).mock.calls,
+      vi.mocked(ConsoleOutput.muted).mock.calls,
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(printed).toMatch(/Invalid source|Version after @/);
+    expect(printed).not.toMatch(/s3cret|t0ken/);
+  });
+
+  it.each([
+    'github.com/a/b/../c@1.2.0',
+    'github.com/a/b/../@scope/c',
+    'github.com/a/b/../@scope@1.2.0',
+    'github.com/a/@scope',
+    '@scope/x',
+  ])('shows the refused source %s as it is', async (source) => {
+    await skillsAddCommand(source, {});
+
+    expect(JSON.stringify(mockFail.mock.calls)).toContain(source);
   });
 
   it('should reject an empty version suffix', async () => {
@@ -2319,6 +2364,28 @@ describe('skillsUpdateCommand', () => {
       'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
     );
     expect(typeof entry.fetchedAt).toBe('string');
+  });
+
+  it('should not fetch a lockfile entry with an unsafe repository path', async () => {
+    mockExistsSync.mockImplementation((p: string) => p === 'promptscript.lock');
+    mockReadFile.mockResolvedValue(
+      JSON.stringify({
+        version: 1,
+        dependencies: {
+          'github.com/org/../SKILL.md': {
+            version: 'v1.0.0',
+            commit: 'abc123',
+            integrity: 'sha256-xyz',
+            source: 'md',
+          },
+        },
+      })
+    );
+
+    await skillsUpdateCommand(undefined, {});
+
+    expect(mockResolveRemoteDependency).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
   });
 
   it('should skip md-sourced skills when the remote is unreachable', async () => {
@@ -3924,6 +3991,38 @@ describe('skillsAddCommand frontmatter validation', () => {
     expect(mockConsoleError).toHaveBeenCalledWith(
       expect.stringContaining('Could not fetch SKILL.md')
     );
+    expect(mockWriteFile).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it.each(['github.com/org/..', 'github.com/org/repo/../other', 'github.com/org/repo/%2e%2e'])(
+    'does not clone %s',
+    async (source) => {
+      await skillsAddCommand(source, { file: 'entry.prs', skipValidation: true });
+
+      expect(mockCloneAtTag).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    }
+  );
+
+  it('reads only files of the cloned repository', async () => {
+    mockExistsSync.mockImplementation((p: string) => {
+      if (p === 'promptscript.lock') return false;
+      if (p.includes('entry.prs')) return true;
+      return false;
+    });
+    mockReadFile.mockResolvedValue(SAMPLE_PRS_FOR_VALIDATION);
+    mockIsRealPathInside.mockResolvedValueOnce(false);
+
+    await skillsAddCommand('github.com/org/repo/skills/foo/SKILL.md', {
+      file: 'entry.prs',
+      skipValidation: true,
+    });
+
+    expect(mockReadFile.mock.calls.filter(([path]) => String(path).endsWith('SKILL.md'))).toEqual(
+      []
+    );
+    expect(mockValidateSkillFrontmatter).not.toHaveBeenCalled();
     expect(mockWriteFile).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
