@@ -1218,10 +1218,13 @@ export class Resolver {
     const marker = parseRegistryMarker(target);
     if (!marker) return target;
     // The root of a repository has no path, so it gets the name of the repository
-    const named = marker.path || posix.basename(repositoryKey(marker.repoUrl));
+    const named = marker.path || posix.basename(repositoryKey(redactRepoUrl(marker.repoUrl)));
     const fileName = /\.(?:prs|md)$/.test(named) ? named : `${named}.prs`;
-    // Another repository has no path on disk before it is fetched
-    if (marker.repoUrl !== origin?.repoUrl || marker.version !== origin.version) {
+    // Another repository has no path on disk before it is fetched, and a file of the
+    // repository can have the name which a root import gets
+    const isOwnFile =
+      marker.path !== '' && marker.repoUrl === origin?.repoUrl && marker.version === origin.version;
+    if (!isOwnFile) {
       return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
     }
     const path = join(origin.root, fileName);

@@ -696,6 +696,20 @@ describe('statements of a registry file', () => {
       expect(printed(result)).toContain('composed-from: rules.prs');
     });
 
+    it('should tell the root of a repository from a file with its name', async () => {
+      await seed(ACME, {
+        'SKILL.md': '---\nname: rooted\ndescription: d\n---\nROOT-BODY\n',
+        'standards.prs': `${META}\n${skill('./co/w')}`,
+        'co/w.prs': `${META}\n${skill('github.com/acme/standards')}`,
+      });
+
+      const result = await resolve('@use @acme/standards');
+
+      expect(result.errors).toEqual([]);
+      expect(printed(result)).toContain('composed-from: standards.prs');
+      expect(printed(result)).toContain('ROOT-BODY');
+    });
+
     it('should read it from a registry file', async () => {
       await seed(ACME, { 'standards.prs': `${META}\n${skill('@other/phase')}` });
       await seed(OTHER, { 'phase.prs': phase });
