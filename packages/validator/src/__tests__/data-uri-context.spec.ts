@@ -146,6 +146,8 @@ describe('data URIs in the obfuscated-content rule', () => {
     ['an image type without known first bytes', 'data:image/x-test;base64,', IMAGE],
     ['a type which is no text or image', 'data:font/woff2;base64,', HARMLESS],
     ['an unknown character set', 'data:text/plain;charset=other;base64,', HARMLESS],
+    ['a text which is Base64', 'data:text/plain;charset=utf-8;base64,', encode(encode(PAYLOAD))],
+    ['an SVG which is Base64', 'data:image/svg+xml;base64,', encode(encode(PAYLOAD))],
     ['two character sets', 'data:text/plain;charset=utf-8;charset=utf-8;base64,', HARMLESS],
     ['UTF-16 without its character set', 'data:text/plain;base64,', UTF16LE_HARMLESS],
   ])('warns about long content which does not fit %s', (_name, prefix, content) => {
@@ -204,6 +206,17 @@ describe('decoded Base64 in the obfuscated-content rule', () => {
   it('accepts a long path of technical words', () => {
     expect(findings('See docs/api/reference/components/buttons/primary.')).toEqual([]);
   });
+
+  it.each([
+    ['a run', 'QUJD'.repeat(2 * 1024 * 1024), ['long Base64 @1']],
+    ['an image', `data:image/png;base64,iVBORw0KGgo${'QUJD'.repeat(2 * 1024 * 1024)}`, []],
+  ])(
+    'reads %s of 8 MB',
+    (_name, value, expected) => {
+      expect(findings(value)).toEqual(expected);
+    },
+    60_000
+  );
 
   it('shows the text of a finding without the bytes before it', () => {
     const messages: string[] = [];

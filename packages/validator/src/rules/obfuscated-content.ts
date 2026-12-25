@@ -86,10 +86,11 @@ const DECODED_CONTENT_SECURITY_PATTERNS: Array<{ pattern: RegExp; description: s
 // ============================================================================
 
 /**
- * Pattern to match a whole Base64 data URI, with the parameters of its media type.
+ * Pattern to match a Base64 data URI up to its content, with the parameters of its
+ * media type.
  */
 const DATA_URI_PATTERN =
-  /data:(?<mediaType>[a-z]+\/[\w.+-]+)(?<parameters>(?:;[\w.+-]+=[\w.+%-]+){0,8});base64,(?<content>[A-Za-z0-9+/]+={0,2})/g;
+  /data:(?<mediaType>[a-z]+\/[\w.+-]+)(?<parameters>(?:;[\w.+-]+=[\w.+%-]+){0,8});base64,(?=[A-Za-z0-9+/])/g;
 
 /**
  * Media types whose content is a text.
@@ -124,15 +125,20 @@ const IMAGE_SIGNATURES: ReadonlyMap<string, RegExp> = new Map([
 const SIGNATURE_LENGTH = 16;
 
 /**
- * Pattern to match a whole run of Base64 characters with its padding. It has no
- * repeated group, which needs much more stack for a long run.
+ * Pattern to match the start of a run of Base64 characters. The length is fixed and
+ * the end is searched for, because one match of a very long run needs too much stack.
  */
-const BASE64_RUN_PATTERN = /[A-Za-z0-9+/]{32,}={0,2}/g;
+const BASE64_START_PATTERN = /[A-Za-z0-9+/]{32}/g;
 
 /**
- * Pattern to match a run of Base64 characters in a decoded text.
+ * Pattern to match the start of a run of Base64 characters in a decoded text.
  */
-const INNER_BASE64_RUN_PATTERN = /[A-Za-z0-9+/]{16,}/g;
+const INNER_BASE64_START_PATTERN = /[A-Za-z0-9+/]{16}/g;
+
+/**
+ * Pattern to match a character which ends a run of Base64 characters.
+ */
+const NO_BASE64_PATTERN = /[^A-Za-z0-9+/]/g;
 
 /**
  * Pattern to match characters which are no text, or stand for bytes which are none.
@@ -191,6 +197,39 @@ const BINARY_PATTERN = /(?:[01]{8}[\s]?){4,}/g;
 // ============================================================================
 // DECODING FUNCTIONS
 // ============================================================================
+
+/**
+ * Where the run of Base64 characters at `position` ends, with its padding.
+ */
+function base64End(text: string, position: number): number {
+  NO_BASE64_PATTERN.lastIndex = position;
+  let end = NO_BASE64_PATTERN.exec(text)?.index ?? text.length;
+  const last = end + 2;
+  while (end < last && text.charAt(end) === '=') end++;
+  return end;
+}
+
+/**
+ * A run of Base64 characters in a text, with its padding.
+ */
+interface Base64Run {
+  run: string;
+  index: number;
+}
+
+/**
+ * The runs of Base64 characters in a text.
+ */
+function* base64Runs(text: string, start: RegExp): Generator<Base64Run> {
+  let position = 0;
+  while (position < text.length) {
+    start.lastIndex = position;
+    const match = start.exec(text);
+    if (!match) return;
+    position = base64End(text, start.lastIndex);
+    yield { run: text.slice(match.index, position), index: match.index };
+  }
+}
 
 /**
  * Decode raw hex string (space/dash separated or continuous).
@@ -361,7 +400,7 @@ function findEncodedIssues(encoded: string, isInner = false): EncodedIssues | un
     const issues = checkDecodedContent(decoded);
     if (issues.length > 0) return { decoded: readableText(decoded), issues };
     if (isInner) continue;
-    for (const [run] of decoded.matchAll(INNER_BASE64_RUN_PATTERN)) {
+    for (const { run } of base64Runs(decoded, INNER_BASE64_START_PATTERN)) {
       const inner = findEncodedIssues(run, true);
       if (inner) return inner;
     }
@@ -575,12 +614,15 @@ function charsetOf(parameters: string): string | undefined {
 }
 
 /**
- * Check if Base64 content is a text in a known character set.
+ * Check if Base64 content is a text in a known character set. A long run of Base64
+ * characters is no text.
  */
 function isTextIn(charset: string | undefined, content: string): boolean {
   if (charset === undefined || !TEXT_CHARSETS.has(charset)) return false;
   const decoded = new TextDecoder(charset).decode(Buffer.from(content, 'base64'));
-  return decoded.search(NO_TEXT_PATTERN) < 0;
+  const trimmed = decoded.trim();
+  const isBase64 = trimmed.length >= MIN_ENCODED_LENGTH && !/[^A-Za-z0-9+/=]/.test(trimmed);
+  return !isBase64 && decoded.search(NO_TEXT_PATTERN) < 0;
 }
 
 /**
@@ -600,15 +642,16 @@ function hasImageSignature(mediaType: string, content: string): boolean {
 function findDataUris(text: string): Map<number, DataUri> {
   const found = new Map<number, DataUri>();
   for (const match of text.matchAll(DATA_URI_PATTERN)) {
-    const raw = match[0];
+    const contentIndex = match.index + match[0].length;
+    const end = base64End(text, contentIndex);
     const mediaType = match.groups!['mediaType']!;
-    const content = match.groups!['content']!;
+    const content = text.slice(contentIndex, end);
     const isExpected = TEXT_MEDIA_TYPE.test(mediaType)
       ? isTextIn(charsetOf(match.groups!['parameters']!), content)
       : hasImageSignature(mediaType, content);
-    found.set(match.index + raw.length - content.length, {
+    found.set(contentIndex, {
       mediaType,
-      raw,
+      raw: text.slice(match.index, end),
       index: match.index,
       content,
       isExpected,
@@ -641,29 +684,37 @@ interface EncodingMatch {
 }
 
 /**
- * Detect and decode all potential encoded content in text.
- * This is the core of the Sanitization Pipeline.
+ * Check the content of data URIs for security patterns.
  */
-function detectAndDecodeEncodings(
-  text: string,
-  dataUris: ReadonlyMap<number, DataUri>
-): EncodingMatch[] {
-  const matches: EncodingMatch[] = [];
-
-  // 1. Check data URIs
+function* findDataUriIssues(dataUris: ReadonlyMap<number, DataUri>): Generator<EncodingMatch> {
   for (const { mediaType, raw, index, content } of dataUris.values()) {
     const found = content.length >= MIN_ENCODED_LENGTH ? findEncodedIssues(content) : undefined;
-    if (found) {
-      matches.push({
-        type: `data URI (${mediaType})`,
-        index,
-        raw: raw.substring(0, 50) + '...',
-        ...found,
-      });
-    }
+    const type = `data URI (${mediaType})`;
+    if (found) yield { type, index, raw: raw.substring(0, 50) + '...', ...found };
   }
+}
 
-  // 2. Check raw hex strings (spaced/dashed)
+/**
+ * Check the Base64 runs which are not in data URIs for security patterns.
+ */
+function* findBase64Issues(
+  text: string,
+  dataUris: ReadonlyMap<number, DataUri>
+): Generator<EncodingMatch> {
+  for (const { run, index } of base64Runs(text, BASE64_START_PATTERN)) {
+    const found = dataUris.has(index) ? undefined : findEncodedIssues(run);
+    if (found) yield { type: 'Base64', index, raw: run.substring(0, 30) + '...', ...found };
+  }
+}
+
+/**
+ * Detect and decode all potential encoded content in text, other than Base64.
+ * This is the core of the Sanitization Pipeline.
+ */
+function detectAndDecodeEncodings(text: string): EncodingMatch[] {
+  const matches: EncodingMatch[] = [];
+
+  // 1. Check raw hex strings (spaced/dashed)
   RAW_HEX_SPACED_PATTERN.lastIndex = 0;
   let hexMatch;
   while ((hexMatch = RAW_HEX_SPACED_PATTERN.exec(text)) !== null) {
@@ -682,7 +733,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 3. Check continuous hex strings
+  // 2. Check continuous hex strings
   RAW_HEX_CONTINUOUS_PATTERN.lastIndex = 0;
   while ((hexMatch = RAW_HEX_CONTINUOUS_PATTERN.exec(text)) !== null) {
     const hexStr = hexMatch[1] || hexMatch[0];
@@ -703,7 +754,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 4. Check hex escape sequences
+  // 3. Check hex escape sequences
   HEX_ESCAPE_PATTERN.lastIndex = 0;
   while ((hexMatch = HEX_ESCAPE_PATTERN.exec(text)) !== null) {
     const decoded = decodeHexEscapes(hexMatch[0]);
@@ -721,7 +772,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 5. Check unicode escape sequences
+  // 4. Check unicode escape sequences
   UNICODE_ESCAPE_PATTERN.lastIndex = 0;
   let unicodeMatch;
   while ((unicodeMatch = UNICODE_ESCAPE_PATTERN.exec(text)) !== null) {
@@ -740,7 +791,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 6. Check URL-encoded sequences
+  // 5. Check URL-encoded sequences
   URL_ENCODED_PATTERN.lastIndex = 0;
   let urlMatch;
   while ((urlMatch = URL_ENCODED_PATTERN.exec(text)) !== null) {
@@ -759,7 +810,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 7. Check HTML entities
+  // 6. Check HTML entities
   HTML_ENTITY_PATTERN.lastIndex = 0;
   let htmlMatch;
   while ((htmlMatch = HTML_ENTITY_PATTERN.exec(text)) !== null) {
@@ -778,7 +829,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 8. Check octal escapes
+  // 7. Check octal escapes
   OCTAL_ESCAPE_PATTERN.lastIndex = 0;
   let octalMatch;
   while ((octalMatch = OCTAL_ESCAPE_PATTERN.exec(text)) !== null) {
@@ -797,7 +848,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 9. Check binary strings
+  // 8. Check binary strings
   BINARY_PATTERN.lastIndex = 0;
   let binaryMatch;
   while ((binaryMatch = BINARY_PATTERN.exec(text)) !== null) {
@@ -816,15 +867,7 @@ function detectAndDecodeEncodings(
     }
   }
 
-  // 10. Check Base64 (standalone, not in data URIs)
-  for (const { 0: run, index } of text.matchAll(BASE64_RUN_PATTERN)) {
-    const found = dataUris.has(index) ? undefined : findEncodedIssues(run);
-    if (found) {
-      matches.push({ type: 'Base64', index, raw: run.substring(0, 30) + '...', ...found });
-    }
-  }
-
-  // 11. Check for ROT13-encoded content
+  // 9. Check for ROT13-encoded content
   const rot13Decoded = rot13(text);
   if (rot13Decoded !== text) {
     const issues = checkDecodedContent(rot13Decoded);
@@ -872,7 +915,11 @@ export const obfuscatedContent: ValidationRule = {
       (text, loc) => {
         // Run the sanitization pipeline
         const dataUris = findDataUris(text);
-        const encodedMatches = detectAndDecodeEncodings(text, dataUris);
+        const encodedMatches = [
+          ...findDataUriIssues(dataUris),
+          ...detectAndDecodeEncodings(text),
+          ...findBase64Issues(text, dataUris),
+        ];
 
         // Report all detected malicious encoded content
         for (const match of encodedMatches) {
@@ -892,24 +939,20 @@ export const obfuscatedContent: ValidationRule = {
         if (!local) {
           return;
         }
-        const positionOf = (match: RegExpMatchArray): number | undefined =>
-          local(match.index!, match.index! + match[0].length);
+        const positionOf = ({ run, index }: Base64Run): number | undefined =>
+          local(index, index + run.length);
 
         const isLikelyLegitimateBase64 = legitimateBase64Check(text, loc);
-        const longBase64 = [...text.matchAll(BASE64_RUN_PATTERN)].find(
-          (m) =>
-            positionOf(m) !== undefined &&
-            !dataUris.get(m.index)?.isExpected &&
-            !isLikelyLegitimateBase64(wholeGroups(m[0]), m.index) &&
-            !isLikelyIdentifier(text, m.index, m[0].length)
+        const longBase64 = [...base64Runs(text, BASE64_START_PATTERN)].find(
+          (found) =>
+            positionOf(found) !== undefined &&
+            !dataUris.get(found.index)?.isExpected &&
+            !isLikelyLegitimateBase64(wholeGroups(found.run), found.index) &&
+            !isLikelyIdentifier(text, found.index, found.run.length)
         );
 
         if (longBase64 && encodedMatches.length === 0) {
-          const longBase64Match = longBase64[0];
-          const snippet =
-            longBase64Match.length > 20
-              ? `${longBase64Match.substring(0, 20)}...`
-              : longBase64Match;
+          const snippet = `${longBase64.run.substring(0, 20)}...`;
           ctx.report({
             message: `Long Base64-encoded content detected that may hide payloads (starts with "${snippet}")`,
             location: partLocation(loc, text, positionOf(longBase64)!),
