@@ -171,14 +171,34 @@ function runPattern(unit: string, least: number, end = ''): RunPattern {
 }
 
 /**
+ * How many characters a Base64 run has at least.
+ */
+const BASE64_RUN_LENGTH = 32;
+
+/**
  * A run of Base64 characters with its padding.
  */
-const BASE64_RUN = runPattern('[A-Za-z0-9+/]', 32, '={0,2}');
+const BASE64_RUN = runPattern('[A-Za-z0-9+/]', BASE64_RUN_LENGTH, '={0,2}');
 
 /**
  * Pattern to match the short last line of a wrapped Base64 run.
  */
 const LAST_LINE_PATTERN = /\s{1,200}([A-Za-z0-9+/]{1,31})(?![A-Za-z0-9+/])/y;
+
+/**
+ * A line of a Base64 run which is wrapped too short for `BASE64_RUN`.
+ */
+const SHORT_LINE_PATTERN = /^[A-Za-z0-9+/]{4,31}$/;
+
+/**
+ * The end of the line before short lines, which can be the start of their run.
+ */
+const SHORT_HEAD_PATTERN = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{1,31}$/;
+
+/**
+ * The start of the line after short lines, which can be the end of their run.
+ */
+const SHORT_TAIL_PATTERN = /^[A-Za-z0-9+/]{1,31}={0,2}(?![A-Za-z0-9+/=])/;
 
 /**
  * A run of Base64 characters in a decoded text.
@@ -1023,6 +1043,129 @@ function* findBase64Issues(
 }
 
 /**
+ * A line with text, without the white space around it.
+ */
+interface Line {
+  text: string;
+  /** Where it starts in the whole text. */
+  index: number;
+}
+
+/**
+ * The lines of a text which are not blank.
+ */
+function linesOf(text: string): Line[] {
+  const lines: Line[] = [];
+  let position = 0;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed) lines.push({ text: trimmed, index: position + line.indexOf(trimmed) });
+    position += line.length + 1;
+  }
+  return lines;
+}
+
+/**
+ * A Base64 run which is wrapped to short lines of one width.
+ */
+interface ShortLines {
+  /** Where the first full line starts. */
+  index: number;
+  end: number;
+  /** Where the line before has the start of the run, `index` when it has none. */
+  headIndex: number;
+  /** The full lines and the last one. */
+  body: string;
+  /** The body with what the line before can add to it. */
+  content: string;
+  /** Whether there are three or more full lines of whole Base64 groups. */
+  isRegular: boolean;
+}
+
+/**
+ * The run of the full lines from `from` to `to`, when they are long enough together.
+ */
+function shortLinesAt(lines: readonly Line[], from: number, to: number): ShortLines | undefined {
+  const first = lines[from]!;
+  const width = first.text.length;
+  const next = lines[to];
+  const found = SHORT_TAIL_PATTERN.exec(next?.text ?? '')?.[0] ?? '';
+  const tail = found.length <= width ? found : '';
+  const previous = lines[from - 1];
+  const head = previous && SHORT_HEAD_PATTERN.exec(previous.text);
+  const body =
+    lines
+      .slice(from, to)
+      .map((line) => line.text)
+      .join('') + tail;
+  const content = (head?.[0] ?? '') + body;
+  // One full line can be a run too, with its start or its end on another line
+  const count = to - from + (head ? 1 : 0) + (tail ? 1 : 0);
+  if (count < 2 || content.length < BASE64_RUN_LENGTH) return undefined;
+  const last = tail ? next! : lines[to - 1]!;
+  return {
+    index: first.index,
+    end: last.index + (tail || last.text).length,
+    headIndex: head ? previous.index + head.index : first.index,
+    body,
+    content,
+    // Lines behind the comma of a data URI are its content, which the URI names
+    isRegular:
+      to - from >= 3 &&
+      width >= MIN_ENCODED_LENGTH &&
+      width % 4 === 0 &&
+      !previous?.text.endsWith('base64,'),
+  };
+}
+
+/**
+ * The Base64 runs of a text which are wrapped to short lines. The full lines have the
+ * same width.
+ */
+function shortLineRuns(text: string): ShortLines[] {
+  const lines = linesOf(text);
+  const runs: ShortLines[] = [];
+  let from = 0;
+  while (from < lines.length) {
+    const width = lines[from]!.text.length;
+    let to = from;
+    while (lines[to]?.text.length === width && SHORT_LINE_PATTERN.test(lines[to]!.text)) to++;
+    if (to === from) {
+      from++;
+      continue;
+    }
+    const run = shortLinesAt(lines, from, to);
+    if (run) runs.push(run);
+    from = to;
+  }
+  return runs;
+}
+
+/**
+ * Check the runs which are wrapped to short lines. Only a security pattern in what
+ * they hold makes a finding.
+ */
+function* findShortLineIssues(
+  runs: readonly ShortLines[],
+  dataUris: ReadonlyMap<number, DataUri>
+): Generator<EncodingMatch> {
+  for (const { index, headIndex, content } of runs) {
+    if (dataUris.get(headIndex)?.found) continue;
+    const match = base64Match(content, index, findEncodedIssues(base64Texts(content)));
+    if (match) yield match;
+  }
+}
+
+/**
+ * Check if short lines are clearly a wrapped Base64 text: the lines are regular, are
+ * in no data URI, and all of what they hold can be read.
+ */
+function isClearlyBase64(run: ShortLines, dataUris: ReadonlyMap<number, DataUri>): boolean {
+  if (!run.isRegular || dataUris.has(run.headIndex)) return false;
+  return Buffer.from(run.body, 'base64').toString('utf-8').search(NO_TEXT_PATTERN) < 0;
+}
+
+/**
  * The finding for a Base64 run which has security patterns.
  */
 function base64Match(
@@ -1039,7 +1182,8 @@ function base64Match(
  */
 function detectAndDecodeEncodings(
   text: string,
-  dataUris: ReadonlyMap<number, DataUri>
+  dataUris: ReadonlyMap<number, DataUri>,
+  shortRuns: readonly ShortLines[]
 ): EncodingMatch[] {
   // 1. Check data URIs
   const matches = [...findDataUriIssues(dataUris)];
@@ -1053,7 +1197,9 @@ function detectAndDecodeEncodings(
   }
 
   // 3. Check Base64 (standalone, not in data URIs)
-  matches.push(...findBase64Issues(text, dataUris));
+  // One push for each, as a call takes a limited number of arguments
+  for (const match of findBase64Issues(text, dataUris)) matches.push(match);
+  for (const match of findShortLineIssues(shortRuns, dataUris)) matches.push(match);
 
   // 4. Check for ROT13-encoded content
   const rot13Match = findRot13Issues(text);
@@ -1068,7 +1214,8 @@ function detectAndDecodeEncodings(
 function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
   // Run the sanitization pipeline
   const dataUris = findDataUris(text);
-  const encodedMatches = detectAndDecodeEncodings(text, dataUris);
+  const shortRuns = shortLineRuns(text);
+  const encodedMatches = detectAndDecodeEncodings(text, dataUris, shortRuns);
 
   // Report all detected malicious encoded content
   for (const match of encodedMatches) {
@@ -1085,27 +1232,40 @@ function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
   // cannot fix a heuristic hit in someone else's skill, and --strict
   // would turn it into a hard failure.
   const local = uncoveredMatches(text, loc, (at) => isExternalLocation(at, ctx.config));
-  if (!local) {
+  if (!local || encodedMatches.length > 0) {
     return;
   }
   const positionOf = ({ run, index }: Run): number | undefined => local(index, index + run.length);
 
   const isLongBase64 = longBase64Check(text, loc);
-  const longBase64 = [...runsOf(text, BASE64_RUN)].find(
+  const longRun = [...runsOf(text, BASE64_RUN)].find(
     (found) =>
       positionOf(found) !== undefined &&
       !dataUris.get(found.index)?.isExpected &&
       isLongBase64(found)
   );
+  const shortRun = longRun
+    ? undefined
+    : shortRuns.find(
+        (run) => local(run.index, run.end) !== undefined && isClearlyBase64(run, dataUris)
+      );
 
-  if (longBase64 && encodedMatches.length === 0) {
-    const snippet = `${longBase64.run.substring(0, 20)}...`;
-    ctx.report({
-      message: `Long Base64-encoded content detected that may hide payloads (starts with "${snippet}")`,
-      location: partLocation(loc, text, positionOf(longBase64)!),
-      suggestion: 'If this is intentional, consider using plain text or documenting the purpose',
-    });
+  if (longRun) reportLongBase64(ctx, partLocation(loc, text, positionOf(longRun)!), longRun.run);
+  if (shortRun) {
+    const position = local(shortRun.index, shortRun.end)!;
+    reportLongBase64(ctx, partLocation(loc, text, position), shortRun.body);
   }
+}
+
+/**
+ * Report a long Base64 run for which nothing else is found.
+ */
+function reportLongBase64(ctx: RuleContext, location: SourceLocation, run: string): void {
+  ctx.report({
+    message: `Long Base64-encoded content detected that may hide payloads (starts with "${run.substring(0, 20)}...")`,
+    location,
+    suggestion: 'If this is intentional, consider using plain text or documenting the purpose',
+  });
 }
 
 /**

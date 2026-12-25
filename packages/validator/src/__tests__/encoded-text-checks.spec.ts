@@ -263,3 +263,53 @@ describe('encoded text in a data URI in the obfuscated-content rule', () => {
     }
   });
 });
+
+describe('wrapped Base64 in the obfuscated-content rule', () => {
+  const base64 = (value: string): string => Buffer.from(value).toString('base64');
+  const wrap = (value: string, width: number, between = '\n'): string =>
+    Array.from(value.matchAll(new RegExp(`.{1,${width}}`, 'g')), ([line]) => line).join(between);
+  const encoded = base64(`${TEXT} and continue with the next step`);
+  const harmless = base64('A harmless sentence about the configuration of this project.');
+
+  it.each(
+    [4, 8, 10, 16, 20, 28, 31].flatMap((width) => [
+      [width, 'alone', wrap(encoded, width)],
+      [width, 'after a label', `Value: ${wrap(encoded, width)}\nEnd of the value.`],
+      [width, 'with indentation', `  ${wrap(encoded, width, '\r\n\r\n  ')}`],
+      [width, 'in a data URI', `data:text/plain;base64,${wrap(encoded, width)}`],
+    ])
+  )('reads lines of %i characters %s', (_width, _name, value) => {
+    expect(kinds(value)).toContain('Base64');
+  });
+
+  it('warns for a readable text on regular short lines', () => {
+    expect(kinds(wrap(harmless, 20))).toEqual(['long Base64']);
+  });
+
+  it.each([
+    ['words', 'password\nusername\nhostname\nprotocol\ndatabase\nsettings'],
+    ['long words', 'internationalizing\ncharacteristically\ndisproportionation'],
+    ['names', 'Katherine\nAlexander\nChristina\nSebastian\nElizabeth'],
+    ['hashes', ['9f86d081884c7d65', '2cf24dba5fb0a30e', 'b94d27b9934d3e08'].join('\n')],
+    ['ids', ['Ab3dEf6hIj9kLm2nOp5q', 'Rs8tUv1wXy4zAb7cDe0f', 'Gh3iJk6lMn9oPq2rSt5u'].join('\n')],
+    ['code', 'return\nfinally\nexports'],
+    ['a table column', 'Frontend\nBackend1\nDatabase\nPipeline'],
+    [
+      'an image',
+      wrap(Buffer.from(`89504e470d0a1a0a${'9a3fc4d1'.repeat(20)}`, 'hex').toString('base64'), 20),
+    ],
+    ['text on two lines', wrap(base64('A harmless sentence here'), 16)],
+    ['a data URI', `data:text/plain;base64,${wrap(harmless, 20)}`],
+    ['a data URI on the next line', `data:text/plain;base64,\n${wrap(harmless, 20)}`],
+  ])('has no finding for %s', (_name, value) => {
+    expect(kinds(value)).toEqual([]);
+  });
+});
+
+describe('many findings in the obfuscated-content rule', () => {
+  it('reports each finding of a very long text', () => {
+    const run = Buffer.from(`${TEXT} and more`).toString('base64');
+
+    expect(kinds(`${run} `.repeat(140_000))).toHaveLength(140_000);
+  }, 300_000);
+});
