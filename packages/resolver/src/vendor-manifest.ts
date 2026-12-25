@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
-import { basename, dirname, join, posix, relative, sep } from 'node:path';
+import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
 import { isInsideCachePath } from './reference-hasher.js';
@@ -560,12 +560,15 @@ async function collectWorktreeFiles(
   return files;
 }
 
-/** Whether a file is missing which a sparse checkout does not leave out. */
+/**
+ * Whether a file is missing which a sparse checkout does not leave out. Git gets the folder as
+ * an argument: started in a subfolder, it would list the files of that one only.
+ */
 async function hasDeletedFiles({ directory, args, env }: GitCheckout): Promise<boolean> {
   const deleted = await execFileAsync(
     getGitCommand(),
-    [...args, '-c', 'core.fsmonitor=false', 'ls-files', '--deleted', '-z'],
-    { env, cwd: directory }
+    ['-C', directory, ...args, '-c', 'core.fsmonitor=false', 'ls-files', '--deleted', '-z'],
+    { env }
   );
   return deleted.stdout !== '';
 }
@@ -632,7 +635,8 @@ export async function verifyGitRepositoryCheckout(
     directory,
     gitDir,
     commit: expectedCommit,
-    args: [`--git-dir=${gitDir}`, `--work-tree=${directory}`],
+    // Absolute, because Git reads them relative to the folder of `-C`
+    args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
     env: {
       PATH: process.env['PATH'],
       GIT_CONFIG_GLOBAL: NULL_DEVICE,
@@ -653,10 +657,13 @@ export async function verifyGitRepositoryCheckout(
 
   const trackedFiles = await readTrackedFiles(checkout);
   const files = await collectWorktreeFiles(checkout, trackedFiles, allowedUntrackedFiles);
+  if (files.regular.some((path) => !trackedFiles.has(path))) {
+    throw contentMismatch(expectedCommit);
+  }
   const isIncomplete = allowPartial
     ? await hasDeletedFiles(checkout)
     : files.regular.length + files.symlinks.size !== trackedFiles.size;
-  if (isIncomplete || files.regular.some((path) => !trackedFiles.has(path))) {
+  if (isIncomplete) {
     throw contentMismatch(expectedCommit);
   }
   await verifyFileContents(checkout, trackedFiles, files);
