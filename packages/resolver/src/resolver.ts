@@ -24,7 +24,11 @@ import {
   interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
+  addedPhases,
   inlineUseSkillNames,
+  skillsWithoutPhases,
+  withInlineUses,
+  type AddedPhases,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -1083,6 +1087,35 @@ export class Resolver {
     const skillsText = (program: Program): string =>
       JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
 
+    const added: AddedPhases[] = [];
+    const compose = async (skillNames?: ReadonlySet<string>): Promise<void> => {
+      const { blocks: pending } = result;
+      result = await this.resolveComposition(
+        result,
+        absPath,
+        sources,
+        dependencies,
+        errors,
+        context,
+        provenanceEvents,
+        { ...compositionContext, skillNames }
+      );
+      const phases = addedPhases(pending, result.blocks);
+      if (phases) added.push(phases);
+    };
+    // The content of the parent takes the place of the one of a block above the @inherit
+    const composeAgain = async (before: readonly Block[]): Promise<void> => {
+      const { blocks: merged } = result;
+      for (const phases of [...added]) {
+        const skillNames = skillsWithoutPhases(phases, before, merged);
+        if (skillNames.size === 0) continue;
+        const { blocks } = result;
+        result = withInlineUses(result, phases);
+        await compose(skillNames);
+        errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
+      }
+    };
+
     for (const operation of operations) {
       const before = skillsText(result);
       const { blocks: blocksBefore } = result;
@@ -1104,6 +1137,7 @@ export class Resolver {
             { parentWins: true }
           );
           if (skillsText(result) !== before) declareFound.merged();
+          await composeAgain(blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1139,16 +1173,7 @@ export class Resolver {
           };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
-          result = await this.resolveComposition(
-            result,
-            absPath,
-            sources,
-            dependencies,
-            errors,
-            context,
-            provenanceEvents,
-            { ...compositionContext, skillNames: inlineUseSkillNames([block], this.logger) }
-          );
+          await compose(inlineUseSkillNames([block], this.logger));
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
@@ -1217,16 +1242,7 @@ export class Resolver {
                 }
               )
             );
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            await compose();
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1287,16 +1303,7 @@ export class Resolver {
                 )
               );
             }
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            await compose();
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(

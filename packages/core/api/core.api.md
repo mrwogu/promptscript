@@ -5,6 +5,17 @@
 ```ts
 
 // @internal
+export interface AddedPhases {
+    // (undocumented)
+    readonly contents: ReadonlyMap<string, string>;
+    // (undocumented)
+    readonly inlineUses: readonly [InlineUseDeclaration, ...InlineUseDeclaration[]];
+}
+
+// @internal
+export function addedPhases(pending: readonly Block[], composed: readonly Block[]): AddedPhases | undefined;
+
+// @internal
 export function addFieldsToText(text: TextContent, fields: Record<string, unknown>, source: SourceLocation | undefined): MixedContent;
 
 // @public
@@ -4735,6 +4746,9 @@ export interface SkillsSource {
     readonly loc: SourceLocation;
 }
 
+// @internal
+export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
+
 // @public
 export interface SourceAttribution {
     author?: string;
@@ -5406,6 +5420,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withInlineUses(ast: Program, input: AddedPhases): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;

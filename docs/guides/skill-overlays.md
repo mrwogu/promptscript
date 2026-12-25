@@ -67,8 +67,8 @@ Keep these limits in mind:
   text, and `validate` reports PS049.
 - Skill params such as `{{who}}` are not filled in appended text. From syntax `1.6.0`, `validate`
   reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
-- `prs compile` stops with an error, also with `--force`, when it would write an appended text into
-  the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
+- `prs compile` stops with an error, also with `--force`, when it would write an appended text or the phases
+  of an inline `@use` into the `SKILL.md` it was read from. A project with such a text, which was ignored before, must
   move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`.
 
 ## Resolution Order

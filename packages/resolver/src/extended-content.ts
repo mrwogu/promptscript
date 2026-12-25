@@ -117,6 +117,31 @@ export function recordContentChanges(
 }
 
 /**
+ * Record the phases which a composition added to the content of a skill, so they go after the
+ * body of `SKILL.md` too.
+ *
+ * @param skill - The skill before the composition
+ * @param phases - The text of the phases
+ */
+export function recordPhases(
+  skill: Record<string, Value>,
+  composed: Record<string, Value>,
+  phases: TextContent
+): Record<string, Value> {
+  if (hasReplacedContent(skill)) return composed;
+  const { content } = skill;
+  const value = (content as TextContent | undefined)?.value ?? '';
+  const appended = appendedContent(skill);
+  // A merge can bring the content of another layer without the text which was appended here
+  const isCurrent = appended !== undefined && value.includes(appended.value);
+  return {
+    ...composed,
+    [REPLACED_CONTENT]: false,
+    [APPENDED_CONTENT]: isCurrent ? joinSkillText(appended, phases) : phases,
+  };
+}
+
+/**
  * Record the skills of a `@skills` block whose content an `@override` replaced.
  *
  * @param path - The path below the block, empty when the whole block was replaced
