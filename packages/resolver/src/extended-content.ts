@@ -32,8 +32,8 @@ const REPLACED_CONTENT = '__replacedContent';
 const APPENDED_CONTENT = '__appendedContent';
 
 /**
- * The tools of a skill which come only from phases, so the ones of `SKILL.md` go before them. It
- * holds while the skill has the same tools.
+ * The tools which phases gave to a skill without tools of its own, so they go after the ones of
+ * `SKILL.md`. It is null when a layer writes `allowedTools`, also with the same tools.
  */
 const PHASE_TOOLS = '__phaseTools';
 
@@ -96,12 +96,19 @@ export function withAddedReferences(
 }
 
 /**
- * A skill which a file declares with a content of its own starts over: the merge of the layers
- * takes these keys over the ones of the layer below.
+ * A skill which a file declares with a content or tools of its own starts over: the merge of the
+ * layers takes these keys over the ones of the layer below.
  */
 export function withoutContentChanges(skill: Record<string, Value>): Record<string, Value> {
-  if (skill['content'] === undefined) return skill;
-  return { ...skill, [REPLACED_CONTENT]: false, [APPENDED_CONTENT]: null };
+  return {
+    ...skill,
+    ...(skill['content'] !== undefined && { [REPLACED_CONTENT]: false, [APPENDED_CONTENT]: null }),
+    ...(skill['allowedTools'] !== undefined && { [PHASE_TOOLS]: null }),
+  };
+}
+
+function withOwnTools(skill: Record<string, Value>): Record<string, Value> {
+  return { ...skill, [PHASE_TOOLS]: null };
 }
 
 function asReplaced(skill: Record<string, Value>): Record<string, Value> {
@@ -109,15 +116,15 @@ function asReplaced(skill: Record<string, Value>): Record<string, Value> {
 }
 
 /**
- * The skills whose content the extension writes, for a path below `@skills`. `applyExtend`
+ * The skills whose field the extension writes, for a path below `@skills`. `applyExtend`
  * takes only named objects above the fields of a skill.
  */
-function writtenSkills(path: readonly string[], ext: ExtendBlock): string[] {
+function writtenSkills(path: readonly string[], ext: ExtendBlock, field: string): string[] {
   const [name, property] = path;
-  if (property !== undefined) return property === 'content' ? [name!] : [];
+  if (property !== undefined) return property === field ? [name!] : [];
   const fields = (ext.content as ObjectContent).properties;
-  if (name !== undefined) return Object.hasOwn(fields, 'content') ? [name] : [];
-  return Object.keys(fields).filter((skill) => Object.hasOwn(fields[skill] as object, 'content'));
+  if (name !== undefined) return Object.hasOwn(fields, field) ? [name] : [];
+  return Object.keys(fields).filter((skill) => Object.hasOwn(fields[skill] as object, field));
 }
 
 /** Change each of the skills of a `@skills` content which `names` lists. */
@@ -138,8 +145,8 @@ function changeSkills(
 }
 
 /**
- * Record on the skills of a merged `@skills` block what the extension did to their content: a
- * text at the `content` path appends, anything else replaces.
+ * Record on the skills of a merged `@skills` block what the extension did to their content and
+ * their tools: a text at the `content` path appends, anything else replaces.
  *
  * @param target - The block which the extension was applied to
  */
@@ -149,9 +156,10 @@ export function recordContentChanges(
   path: readonly string[],
   ext: ExtendBlock
 ): BlockContent {
-  const names = writtenSkills(path, ext);
+  const names = writtenSkills(path, ext, 'content');
   if (path.length !== 2 || ext.content.type !== 'TextContent') {
-    return changeSkills(merged, names, asReplaced);
+    const withTools = writtenSkills(path, ext, 'allowedTools');
+    return changeSkills(changeSkills(merged, names, asReplaced), withTools, withOwnTools);
   }
 
   const text = ext.content;
@@ -168,13 +176,9 @@ export function recordContentChanges(
   });
 }
 
-/** Whether phases gave the skill all of its tools. */
-export function hasOnlyPhaseTools(skill: Record<string, Value>): boolean {
-  const { allowedTools } = skill;
-  return (
-    allowedTools !== undefined &&
-    JSON.stringify(skill[PHASE_TOOLS]) === JSON.stringify(allowedTools)
-  );
+/** The tools of the phases, or undefined when the skill has tools of its own. */
+export function phaseTools(skill: Record<string, Value>): string[] | undefined {
+  return Array.isArray(skill[PHASE_TOOLS]) ? textList(skill[PHASE_TOOLS]) : undefined;
 }
 
 /**
@@ -197,17 +201,21 @@ function placedInSkillFile(
  * `SKILL.md`, and their paths after its `references`.
  *
  * @param skill - The skill before the composition
- * @param phases - The text and the paths of the phases
+ * @param phases - The text, the paths and the tools of the phases
  */
 export function recordPhases(
   skill: Record<string, Value>,
   composed: Record<string, Value>,
-  phases: { readonly content: TextContent; readonly references: readonly string[] }
+  phases: {
+    readonly content: TextContent;
+    readonly references: readonly string[];
+    readonly tools: readonly string[];
+  }
 ): Record<string, Value> {
-  const hasOwnTools = skill['allowedTools'] !== undefined && !hasOnlyPhaseTools(skill);
+  const tools = skill['allowedTools'] === undefined ? [] : phaseTools(skill);
   const result = {
     ...recordAddedReferences(composed, phases.references),
-    [PHASE_TOOLS]: hasOwnTools ? null : (composed['allowedTools'] ?? null),
+    [PHASE_TOOLS]: tools ? [...new Set([...tools, ...phases.tools])] : null,
   };
   if (hasReplacedContent(skill)) return result;
   const content = skill['content'] as TextContent | undefined;
@@ -223,23 +231,25 @@ export function recordPhases(
 }
 
 /**
- * Record the skills of a `@skills` block whose content an `@override` replaced.
+ * Record the skills of a `@skills` block whose content or tools an `@override` replaced.
  *
  * @param path - The path below the block, empty when the whole block was replaced
  */
 export function recordOverriddenContent(blocks: Block[], path: readonly string[]): Block[] {
   const [name, property] = path;
-  if (property !== undefined && property !== 'content') return blocks;
+  const isWritten = (field: string): boolean => property === undefined || property === field;
+  if (!isWritten('content') && !isWritten('allowedTools')) return blocks;
 
   return blocks.map((block) => {
     if (block.name !== 'skills' || !('properties' in block.content)) return block;
     const skills = block.content;
     const names = name === undefined ? Object.keys(skills.properties) : [name];
-    const written = names.filter((skill) => {
-      const value = skills.properties[skill];
-      return isRecord(value) && value['content'] !== undefined;
+    const content = changeSkills(skills, names, (skill) => {
+      const replaced =
+        isWritten('content') && skill['content'] !== undefined ? asReplaced(skill) : skill;
+      return isWritten('allowedTools') ? withOwnTools(replaced) : replaced;
     });
-    return { ...block, content: changeSkills(block.content, written, asReplaced) };
+    return { ...block, content };
   });
 }
 

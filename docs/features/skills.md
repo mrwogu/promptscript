@@ -77,6 +77,9 @@ outputs:
 Review selected code and use bundled references when evaluating risk.
 ```
 
+`allowed-tools` is a list, or one text with spaces or commas between the tools. A space or a comma inside
+parentheses is part of the tool, for example `Bash(git add:*)`.
+
 PromptScript preserves the directory structure when producing native skill files. Script invocation
 and executable file modes remain platform and operating-system specific.
 

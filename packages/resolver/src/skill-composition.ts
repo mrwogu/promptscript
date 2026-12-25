@@ -202,6 +202,7 @@ async function resolveSkillsBlockComposition(
       return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
         content: added['content'] as TextContent,
         references: textList(added['references']),
+        tools: textList(added['allowedTools']),
       });
     }),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),

@@ -257,9 +257,10 @@ written.
 
 A path in `references` of a phase is relative to the file of the phase.
 
-For a skill with a `SKILL.md`, the tools and the references of the file come first, then the ones of
-the phases. `allowedTools` of the skill in the `.prs` file replaces the tools of the file. The
-`allowed-tools` in the frontmatter of the output is the joined list.
+When the skill which gets the phases has a `SKILL.md`, the tools and the references of the file come
+first, then the ones of the phases. When a `.prs` file gives this skill `allowedTools`, they are used in
+place of the tools of the file. An `@extend` with `allowedTools` replaces the whole list. The output has
+the same tools as the resolved skill.
 
 ### Context Block Extraction
 
