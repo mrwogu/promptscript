@@ -2084,7 +2084,7 @@ on append-strategy properties (`references`, `requires`).
 
 ### Sealed Properties
 
-Prevent `@extend` from overriding specific replace-strategy properties:
+Prevent higher layers from overriding specific replace-strategy properties:
 
 ```promptscript
 @skills {
@@ -2104,6 +2104,10 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
 name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
+change a sealed property or remove a name from `sealed`.
 
 ### Internal Keys
 

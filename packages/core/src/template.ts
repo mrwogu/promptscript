@@ -258,7 +258,8 @@ function variableText(
 
 /** Where the argument of a parameter is written, when it was not left to its default. */
 function placeOf(name: string, ctx: TemplateContext): SourceLocation | undefined {
-  return ctx.args?.find((arg) => arg.name === name)?.loc;
+  // As in `bindParams`, the last of a repeated argument is the one used
+  return [...(ctx.args ?? [])].reverse().find((arg) => arg.name === name)?.loc;
 }
 
 /**
