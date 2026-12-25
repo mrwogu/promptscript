@@ -1,5 +1,7 @@
 import {
   MCP_TRANSPORTS,
+  malformedToolLists,
+  mergeToolLists,
   normalizeMcpServerConfig,
   plainValue,
   type Block,
@@ -80,7 +82,9 @@ export function extractMcpServers(mcpServersBlock: {
 
   for (const [name, value] of Object.entries(mcpServersBlock.content.properties)) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-    const obj = value as Record<string, Value>;
+    // No file can say "no tool" for every target, so the server is left out
+    if (malformedToolLists(value as Record<string, Value>).length > 0) continue;
+    const obj = mergeToolLists(value as Record<string, Value>);
 
     const transport = obj['transport'];
     const command = obj['command'];
@@ -172,7 +176,9 @@ const LIMIT_KEYS: ReadonlySet<string> = new Set([
   'disabled',
   'enabledTools',
   'tools',
+  'enabled_tools',
   'disabledTools',
+  'disabled_tools',
 ]);
 
 /** Keys of an inline server config, under PromptScript and native names. */
@@ -187,6 +193,15 @@ const INLINE_SERVER_KEYS: ReadonlySet<string> = new Set([
   'env',
   'timeoutMs',
 ]);
+
+/** `enabled` is read as `disabled` when false, and true is the default. */
+function isKnownKey(
+  keys: ReadonlySet<string>,
+  config: Record<string, Value>,
+  key: string
+): boolean {
+  return keys.has(key) || (key === 'enabled' && typeof config[key] === 'boolean');
+}
 
 /** An `mcpServers` object holds the server configs themselves, not only names. */
 export function isInlineServerMap(
@@ -232,7 +247,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
     const enabled = properties['enabledTools'];
     if (Array.isArray(enabled)) limits.enabledTools = enabled as string[];
     if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools as string[];
-    const otherKeys = Object.keys(config).filter((key) => !LIMIT_KEYS.has(key));
+    const otherKeys = Object.keys(config).filter((key) => !isKnownKey(LIMIT_KEYS, config, key));
     return { name, limits, otherKeys, unknownTransport };
   }
 
@@ -242,7 +257,9 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
           content: { type: 'ObjectContent', properties: { [name]: properties } },
         })[0]
       : undefined;
-  const otherKeys = Object.keys(config).filter((key) => !INLINE_SERVER_KEYS.has(key));
+  const otherKeys = Object.keys(config).filter(
+    (key) => !isKnownKey(INLINE_SERVER_KEYS, config, key)
+  );
   return { name, server, limits: {}, otherKeys, unknownTransport };
 }
 

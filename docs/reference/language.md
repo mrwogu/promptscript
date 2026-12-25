@@ -187,7 +187,8 @@ A required skill parameter which gets no value is an error which names the skill
 and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
 imported or composed `SKILL.md`, including one from a third party, and to a skill
-with its own `content`. To keep that content, remove or rename the `SKILL.md`.
+with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
+the skill seals `content`, such a `SKILL.md` is an error.
 A composed file gets its values from itself and from the arguments of its
 `@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
@@ -1243,21 +1244,33 @@ depends on the agent file:
 
 | Target  | A limit                                                                                                   |
 | ------- | --------------------------------------------------------------------------------------------------------- |
-| Codex   | Is written in the server table                                                                            |
-| GitHub  | Narrows `tools`, or leaves the server out with `PS4003` when it cannot                                    |
 | Claude  | Goes to `disallowedTools` and `tools`, see below                                                          |
-| Factory | Leaves the server out with `PS4003`                                                                       |
+| GitHub  | Narrows `tools`, or leaves the server out with `PS4003` when it cannot                                    |
+| Codex   | Is written, but Codex does not apply it. The agent gets the servers of the session, with `PS4003`         |
 | Cursor  | Has no effect, with `PS4003`. Cursor subagents inherit all tools, and the server name is listed as before |
+| Grok    | Has no effect, with `PS4003`. Grok reads the Claude agent file but does not limit MCP tools by it         |
+| Factory | Leaves the server out with `PS4003`                                                                       |
+
+Codex agent files keep the server tables for older versions. An inline server of
+a Codex agent is also reported with `PS4003`.
+
+`enabledTools`, `enabled_tools` and `tools` can all be written, also in
+`@mcpServers`. Only a tool which every list has stays, and
+PS035 warns when they have none in common. A value which is no list, such as
+`tools: "read"` or `disabledTools: "read"`, is a PS035 error and allows no
+tool. `disabledTools` and
+`disabled_tools` add up. `enabled: false` is the same as `disabled: true`.
 
 Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
 out removes nothing. A disabled server is denied with `mcp__<server>` in
 `disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
-`enabledTools` adds its tools to the `tools` list of the agent. An agent without
-a `tools` list is denied the whole server, with `PS4003`. The same holds for a
-`tools` list with a pattern which also matches other names, such as `*` or
-`mcp__*`, and for a pattern such as `get_*` in a limit. `"*"` in `disabledTools`
-denies the server. Codex disables a server with a pattern in `disabledTools`,
-and GitHub leaves it out. Your own `disallowedTools` stay.
+`enabledTools` only narrows the `tools` list of the agent. A tool of the server
+stays when your list already grants it and the `@mcpServers` server allows it. An
+agent without a `tools` list, or one which would have nothing left, is denied the
+whole server, with `PS4003`. The same holds for a `tools` list with a pattern
+which also matches other names, such as `*` or `mcp__*`, and for a pattern such
+as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
+`disallowedTools` stay.
 
 The value of an inline header such as `Authorization` is written into the agent
 file as it is.
@@ -1418,6 +1431,7 @@ of one line and other tags, such as `<rules>`, stay behind the label.
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
 it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+Below such a block it stays text: its mark is escaped, as in `\> 5`.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
@@ -2146,7 +2160,8 @@ property is a compilation error. Append-strategy properties are not affected.
 
 The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
 imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
-change a sealed property or remove a name from `sealed`.
+change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
+sealed property which the skill has in a `.prs` file.
 
 ### Internal Keys
 

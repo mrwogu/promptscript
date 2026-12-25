@@ -15,6 +15,7 @@ import {
   mergePromptScriptCodexConfig,
   mergePromptScriptHookOutput,
   migrateCodexConfig,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
   removeHookOutputIfUnchanged,
@@ -1805,5 +1806,29 @@ describe('a merged line with a very long comment', () => {
     const merged = mergePromptScriptCodexConfig(existing, '[agents]\nmax_threads = 8\n', true);
 
     expect(merged).toBe(`[agents]\nmax_threads = 8${comment} # set by PromptScript\n`);
+  });
+});
+
+describe('the merged lines which are removed with their limits', () => {
+  const mark = ' # set by PromptScript';
+  const remove = (content: string): string | undefined =>
+    removeObsoleteCodexContent('.codex/config.toml', content)?.content;
+
+  it.each([
+    ['inside a multi-line string', `note = """\nmax_depth = 3${mark}\n"""\n`],
+    ['in a table of the user', `[profiles.p]\nmax_depth = 3${mark}\n`],
+    ['in a file which is not valid TOML', `max_depth = 3${mark}\nbroken = \n`],
+  ])('keeps a marked-looking line %s', (_name, content) => {
+    expect(remove(content)).toBeUndefined();
+  });
+
+  it.each(['\n', '\r\n'])('removes only the merged line with %j line endings', (eol) => {
+    const own =
+      `note = """\nmax_threads = 4${mark}\n"""\n\n[profiles.p]\nmax_depth = 3${mark}\n`.replaceAll(
+        '\n',
+        eol
+      );
+
+    expect(remove(`max_threads = 4${mark}${eol}${own}`)).toBe(own);
   });
 });

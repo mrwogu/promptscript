@@ -26,6 +26,7 @@ import {
 } from '../model-mapping.js';
 import {
   findMcpServersBlock,
+  type McpServerDefinition,
   extractMcpServers,
   serializeMcpServersToJsonString,
   serializeMcpServersToYamlInline,
@@ -33,7 +34,12 @@ import {
   type AgentMcpEntry,
   MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
-import { claudeMcpAccess, type DeniedMcpServer } from '../claude-mcp-access.js';
+import {
+  claudeMcpAccess,
+  type DeniedMcpServer,
+  type DroppedMcpTools,
+  type SharedMcpName,
+} from '../claude-mcp-access.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -169,6 +175,9 @@ interface ClaudeAgentConfig {
   omittedMcp: NonNullable<AgentMcpServers['omitted']>;
   /** Servers whose tools are all denied although only some were limited */
   deniedMcp: DeniedMcpServer[];
+  droppedMcp: DroppedMcpTools[];
+  /** Denied names which also match another server */
+  sharedMcp: SharedMcpName[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
@@ -359,11 +368,13 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      agents.map(({ name, mcpServers, omittedMcp, deniedMcp }) => ({
+      agents.map(({ name, mcpServers, omittedMcp, deniedMcp, droppedMcp, sharedMcp }) => ({
         agentName: name,
         servers: mcpServers.flatMap((entry) => entry.server ?? []),
         omitted: omittedMcp,
         denied: deniedMcp,
+        dropped: droppedMcp,
+        shared: sharedMcp,
       })),
       this.name,
       ['timeoutMs', 'headers']
@@ -934,12 +945,14 @@ export class ClaudeFormatter extends BaseFormatter {
     const agents: ClaudeAgentConfig[] = [];
     const props = this.getProps(agentsBlock.content);
     const nativeNames = this.getNativeAgentNameMap(ast);
+    const mcpBlock = findMcpServersBlock(ast);
+    const servers = mcpBlock ? extractMcpServers(mcpBlock) : [];
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         if (!this.isSafeAgentName(name)) continue;
         const obj = value as Record<string, Value>;
-        const agent = this.parseAgentConfig(nativeNames.get(name) ?? name, obj, options);
+        const agent = this.parseAgentConfig(nativeNames.get(name) ?? name, obj, servers, options);
         if (agent) {
           agents.push(agent);
         }
@@ -955,6 +968,7 @@ export class ClaudeFormatter extends BaseFormatter {
   private parseAgentConfig(
     name: string,
     obj: Record<string, Value>,
+    servers: readonly McpServerDefinition[],
     options?: FormatOptions
   ): ClaudeAgentConfig | null {
     const description = obj['description'] ? this.descriptionText(obj['description']) : '';
@@ -964,7 +978,8 @@ export class ClaudeFormatter extends BaseFormatter {
     const mcp = claudeMcpAccess(
       mcpEntries,
       this.parseStringArray(obj['tools']),
-      this.parseStringArray(obj['disallowedTools'])
+      this.parseStringArray(obj['disallowedTools']),
+      servers
     );
 
     return {
@@ -985,6 +1000,8 @@ export class ClaudeFormatter extends BaseFormatter {
         entry.otherKeys.map((field) => ({ server: entry.name, field }))
       ),
       deniedMcp: mcp.denied,
+      droppedMcp: mcp.dropped,
+      sharedMcp: mcp.shared,
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',

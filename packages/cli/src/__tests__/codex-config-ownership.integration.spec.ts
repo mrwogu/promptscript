@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
+import { diffCommand } from '../commands/diff.js';
 
 const CONFIG = '.codex/config.toml';
 const AGENT = '.codex/agents/a.toml';
@@ -358,5 +359,42 @@ describe('a merged limit which the config no longer has', () => {
 
     expect(lines).toContain('config.toml');
     expect(await read(CONFIG)).toBe('[features]\nweb_search = true\n');
+  });
+});
+
+describe('prs diff after a merged limit left the config', () => {
+  it.each(['static', 'none'])('agrees with compile with markers %s', async (markers) => {
+    const yaml = (limit: string): Promise<void> =>
+      write(
+        'promptscript.yaml',
+        `id: t\nsyntax: '1.6.0'\ntargets:\n  - ${limit}\n` +
+          `includePromptScriptSkill: false\noutput:\n  markers: ${markers}\n`
+      );
+    await enterDirectory();
+    await yaml('codex:\n      maxThreads: 4');
+    await project();
+    await write(
+      CONFIG,
+      'model = "x"\n\n[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\n' +
+        'type = "command"\ncommand = "echo # promptscript-generated:a"\n'
+    );
+    expect(await compile()).toBeUndefined();
+    await yaml('codex');
+    vi.mocked(console.log).mockClear();
+
+    await diffCommand({ pager: false });
+    const text = vi.mocked(console.log).mock.calls.flat().join('\n');
+    process.exitCode = undefined;
+    await diffCommand({ check: true, pager: false });
+    const outdated = process.exitCode;
+    process.exitCode = undefined;
+
+    expect(text).not.toContain('up to date');
+    expect(outdated).toBe(1);
+    expect(await compile()).toBeUndefined();
+    vi.mocked(console.log).mockClear();
+    await diffCommand({ check: true, pager: false });
+    expect(process.exitCode).toBeUndefined();
+    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('up to date');
   });
 });

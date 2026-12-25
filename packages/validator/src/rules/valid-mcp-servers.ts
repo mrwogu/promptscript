@@ -1,8 +1,10 @@
 import type { RuleContext, ValidationRule } from '../types.js';
 import {
   authoredFields,
+  mergeToolLists,
   isParserNode,
   isTemplateExpression,
+  isToolSettingsTable,
   MCP_TRANSPORTS,
   normalizeMcpServerConfig,
   plainValue,
@@ -21,8 +23,15 @@ const SECRET_FIELD_PATTERNS = [
 ];
 
 /** A count of tokens, such as `MAX_TOKENS: "4096"`, is no secret. */
+function isTokenCount(key: string, value: string): boolean {
+  if (!/tokens/i.test(key) || !/^\d{1,9}$/.test(value)) return false;
+  if (/access|refresh|api|auth/i.test(key)) return false;
+  const words = key.split(/[_-]|(?<=[a-z])(?=[A-Z])/);
+  return words.some((word) => /^(?:max|min|limit|budget)$/i.test(word));
+}
+
 function isSecret(key: string, value: string): boolean {
-  if (/tokens/i.test(key) && /^\d{1,9}$/.test(value)) return false;
+  if (isTokenCount(key, value)) return false;
   return SECRET_FIELD_PATTERNS.some((pattern) => pattern.test(key));
 }
 
@@ -43,22 +52,63 @@ function headerMessages(headers: Value | undefined): string[] {
 
 function toolMessages(name: string, tools: Value | undefined): string[] {
   if (tools === undefined || tools === null) return [];
+  if (name === 'tools' && isToolSettingsTable(tools)) return [];
   if (!Array.isArray(tools)) return [`${name} must be a list of strings`];
   const isValid = tools.every(isWrittenAsString);
   return isValid ? [] : [`the names in ${name} must be strings`];
 }
 
-/** What is wrong with the headers and the tool names of a server. No output has such a value. */
-function nonStringMessages(server: Record<string, Value>): string[] {
+const TOOL_LIST_NAMES = [
+  'enabledTools',
+  'enabled_tools',
+  'tools',
+  'disabledTools',
+  'disabled_tools',
+];
+
+function enabledMessages(enabled: Value | undefined): string[] {
+  const isValid = enabled === undefined || typeof enabled === 'boolean';
+  return isValid ? [] : ['enabled must be true or false'];
+}
+
+/** Checked on the config as written, because the normalized one has merged lists. */
+function toolListProblems(server: Record<string, Value>): ServerProblem[] {
   return [
-    ...headerMessages(server['headers']),
-    ...['enabledTools', 'disabledTools'].flatMap((name) => toolMessages(name, server[name])),
+    ...TOOL_LIST_NAMES.flatMap((name) => toolMessages(name, server[name])).map((message) => ({
+      message,
+    })),
+    ...enabledMessages(server['enabled']).map((message) => ({ message })),
+    ...disjointListProblems(server),
   ];
 }
 
 interface ServerProblem {
   message: string;
   suggestion?: string;
+  severity?: 'warning';
+}
+
+/** Allow lists which each name tools, but no tool in common, leave none. */
+function disjointListProblems(server: Record<string, Value>): ServerProblem[] {
+  const names = ['enabledTools', 'enabled_tools', 'tools'].filter((name) =>
+    Array.isArray(server[name])
+  );
+  // An empty list and a name which is no string have their own finding or meaning
+  const isComparable = names.every((name) => {
+    const list = server[name] as Value[];
+    return list.length > 0 && list.every(isWrittenAsString);
+  });
+  const allowLists = Object.fromEntries(names.map((name) => [name, server[name] as Value]));
+  const shared = mergeToolLists(allowLists)['enabledTools'];
+  if (names.length < 2 || !isComparable || !Array.isArray(shared) || shared.length > 0) return [];
+  const lists = names.map((name) => `"${name}"`).join(' and ');
+  return [
+    {
+      message: `${lists} have no tool in common, so no tool is allowed`,
+      suggestion: 'Keep one allow list.',
+      severity: 'warning',
+    },
+  ];
 }
 
 function transportProblems(transport: Value | undefined): ServerProblem[] {
@@ -117,7 +167,7 @@ function serverProblems(server: Record<string, Value>): ServerProblem[] {
   const messages = [
     ...(transport === 'stdio' ? commandMessages(server['command']) : []),
     ...(transport === 'http' || transport === 'sse' ? urlMessages(transport, server['url']) : []),
-    ...nonStringMessages(server),
+    ...headerMessages(server['headers']),
     ...envMessages(server['env']),
     ...timeoutMessages(server['timeoutMs']),
     ...argsMessages(server['args']),
@@ -131,7 +181,11 @@ function serverProblems(server: Record<string, Value>): ServerProblem[] {
  */
 function entryProblems(entry: Record<string, Value>): ServerProblem[] {
   const server = normalizeMcpServerConfig(entry);
-  const own = argsMessages(entry['args']).map((message) => ({ message }));
+  // The normalized config has one list already
+  const own: ServerProblem[] = [
+    ...toolListProblems(entry),
+    ...argsMessages(entry['args']).map((message) => ({ message })),
+  ];
   if (server['disabled'] !== undefined && typeof server['disabled'] !== 'boolean') {
     own.push({ message: 'disabled must be true or false' });
   }
@@ -141,7 +195,7 @@ function entryProblems(entry: Record<string, Value>): ServerProblem[] {
     return [...own, ...serverProblems(server)];
   }
   const messages = [
-    ...nonStringMessages(server),
+    ...headerMessages(server['headers']),
     ...envMessages(server['env']),
     ...timeoutMessages(server['timeoutMs']),
   ];
@@ -187,7 +241,7 @@ function reportEntries(
         ...problem,
         message: `Agent "${agentName}": MCP server "${serverName}": ${problem.message}`,
         location,
-        severity: 'error',
+        severity: problem.severity ?? 'error',
       });
     }
   }
@@ -203,6 +257,7 @@ function reportEntries(
  * - http/sse: `url` must be a valid http(s) URL
  * - `env` values must use `fromEnv` references, not plaintext secrets
  * - `headers` values, `enabledTools` and `disabledTools` must be strings
+ * - Warns when the allow lists of a server have no tool in common
  * - Rejects plaintext values in secret-bearing fields
  */
 export const validMcpServers: ValidationRule = {
@@ -234,12 +289,13 @@ export const validMcpServers: ValidationRule = {
         continue;
       }
 
-      for (const problem of serverProblems(serverValue as Record<string, Value>)) {
+      const server = serverValue as Record<string, Value>;
+      for (const problem of [...serverProblems(server), ...toolListProblems(server)]) {
         ctx.report({
           ...problem,
           message: `MCP server "${serverName}": ${problem.message}`,
           location: mcpBlock.loc,
-          severity: 'error',
+          severity: problem.severity ?? 'error',
         });
       }
     }

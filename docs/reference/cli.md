@@ -693,8 +693,9 @@ The printer keeps comments and declaration order.
 - A blank line between entries is kept. Several in a row become one. Blank lines at
   the start or end of a block, object, array or file are dropped.
 - Arrays that do not fit in 100 characters print one element per line.
-- Comments and blank lines inside `@meta` stay in place. A comment inside an array, object
-  or enum value of a `@meta` field moves after that field, and blank lines there are dropped.
+- Comments and blank lines inside `@meta` stay in place, also inside an array or object
+  value and inside a parameter default. A comment inside the value of an enum type there
+  moves after the field.
 - Blank lines inside `@use` and `@inherit` parameter lists are dropped.
 - Comments inside `@use` and `@inherit` parameter lists move to their own line.
 
@@ -871,6 +872,9 @@ prs diff [options]
 | `--no-pager`            | Disable pager output                      |
 | `--color`               | Force colored output                      |
 | `--no-color`            | Disable colored output                    |
+
+The diff also lists a file which `prs compile` would remove or rewrite although no
+target writes it any more.
 
 **Examples:**
 
