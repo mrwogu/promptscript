@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, Value } from '../types/index.js';
-import { assertNotSealed, findSealedMergeErrors, inheritedSkills } from '../block-override.js';
+import {
+  assertNotSealed,
+  findSealedFileErrors,
+  findSealedMergeErrors,
+  inheritedSkills,
+} from '../block-override.js';
 import { INHERITANCE_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import { blockContentToBody } from '../canonical-ast.js';
 
@@ -127,6 +132,53 @@ describe('findSealedMergeErrors', () => {
     ['an inherited skill which is a text', [skills({ s: 't' })], [skills({ s: 'n' })]],
   ])('should report nothing for %s', (_name, inherited, local) => {
     expect(errorsOf(inherited, local)).toEqual([]);
+  });
+});
+
+describe('mergeBlockCollections with one name in sealed', () => {
+  const text = (value: string): Value => ({ type: 'TextContent', value, loc }) as Value;
+
+  it.each<[Value, Value | undefined, Value]>([
+    ['content', 'description', ['content', 'description']],
+    ['content', ['description'], ['content', 'description']],
+    [['content'], 'description', ['content', 'description']],
+    ['content', text('description'), ['content', text('description')]],
+    ['content', 'content', 'content'],
+    ['content', undefined, 'content'],
+    ['content', true, true],
+  ])('should merge %j and %j', (sealed, local, expected) => {
+    const fields: Record<string, Value> = local === undefined ? {} : { sealed: local };
+
+    const [block] = merge(sealedBase(sealed), [skills({ s: fields })]);
+
+    expect(block?.content).toMatchObject({ properties: { s: { sealed: expected } } });
+  });
+
+  it('should leave a block without fields and a skill which is a text', () => {
+    const local: Block = { ...skills({}), content: { type: 'TextContent', value: 't', loc } };
+
+    expect(merge(sealedBase('content'), [local])[0]?.content).toMatchObject({ value: 't' });
+    expect(merge(sealedBase('content'), [skills({ s: 'x' })])[0]?.content).toMatchObject({
+      properties: { s: 'x' },
+    });
+  });
+});
+
+describe('findSealedFileErrors', () => {
+  it('should report a sealed property which the file changes, at the file', () => {
+    const errors = findSealedFileErrors(
+      's',
+      { content: 'c', description: 'd', sealed: ['content'] },
+      { content: 'n', description: 'n', sealed: ['content'] },
+      '/p/skills/s/SKILL.md'
+    );
+
+    expect(errors.map(({ message }) => message)).toEqual([
+      expect.stringContaining(
+        'Cannot change sealed property \'content\' on skill "s". Write the sealed value in this SKILL.md, or remove the file.'
+      ),
+    ]);
+    expect(errors[0]?.location).toEqual({ file: '/p/skills/s/SKILL.md', line: 1, column: 1 });
   });
 });
 

@@ -11,6 +11,7 @@ import {
   definedMcpServers,
   extractMcpServers,
   narrowServer,
+  parseAgentMcpEntries,
   serializeMcpServersToToml,
 } from '../mcp-helpers.js';
 import { appendResourceCapabilityWarnings } from '../resource-capability-warnings.js';
@@ -60,7 +61,8 @@ function format(formatter: Formatter, mcpServers: Value): { agent: string; warni
   const agent = output.additionalFiles?.find((f) => /(?:agents|droids)\/worker\./.test(f.path));
   const warnings = (output.warnings ?? [])
     .map((warning) => warning.message)
-    .filter((message) => message.includes('MCP server "'));
+    // What the file of @mcpServers loses is tested in codex-mcp-config.spec.ts
+    .filter((message) => message.startsWith('Agent ') && message.includes('MCP server "'));
   return { agent: agent?.content ?? '', warnings };
 }
 
@@ -535,6 +537,16 @@ describe('patterns in the MCP limits of an agent', () => {
     expect(warnings.some((message) => message.includes('The server is written as disabled'))).toBe(
       count === 2
     );
+  });
+});
+
+describe('an MCP transport which is not a string', () => {
+  it('is named as JSON', () => {
+    const block = {
+      s: { command: 'x', transport: { kind: 'pipe' } },
+    } as unknown as Record<string, Value>;
+
+    expect(parseAgentMcpEntries(block)[0]?.unknownTransport).toBe('{"kind":"pipe"}');
   });
 });
 

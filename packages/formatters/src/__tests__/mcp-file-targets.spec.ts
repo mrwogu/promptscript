@@ -55,7 +55,7 @@ const TOOL_KEYS: Record<string, [string | undefined, string | undefined]> = {
 };
 
 it('should check every target which writes an MCP file', () => {
-  expect(TARGETS).toEqual(expect.arrayContaining([...WRITES_OFF, 'continue', 'zed', 'codex']));
+  expect(TARGETS).toEqual(expect.arrayContaining([...WRITES_OFF, 'continue', 'zed']));
 });
 
 it.each([

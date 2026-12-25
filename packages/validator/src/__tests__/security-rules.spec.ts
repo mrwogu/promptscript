@@ -1508,8 +1508,8 @@ describe('obfuscated-content rule (PS012)', () => {
       expect(messages[0]!.message).toContain('application/json');
     });
 
-    it('should NOT check image data URIs (binary content)', () => {
-      // This is a valid image data URI - should not be decoded and checked
+    it('should NOT flag image data URIs (binary content)', () => {
+      // The start of a PNG image, which does not decode as text
       const ast = createTestProgram({
         blocks: [
           createTextBlock(
@@ -1522,7 +1522,7 @@ describe('obfuscated-content rule (PS012)', () => {
 
       obfuscatedContent.validate(ctx);
 
-      // Should not flag - image URIs are not decoded for content checking
+      // Should not flag - the content starts with the bytes of a PNG image
       expect(messages).toHaveLength(0);
     });
 

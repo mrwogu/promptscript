@@ -152,7 +152,8 @@ function quoteAll(names: readonly string[]): string {
 /** Tool lists which the MCP file of a target does not apply. */
 function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
   const block = findMcpServersBlock(ast);
-  if (!block) return [];
+  // Codex has its own writer, for `.codex/config.toml`
+  if (!block || target === 'codex') return [];
 
   const keys = MCP_FILE_KEYS[target] ?? {};
   return extractMcpServers(block).flatMap((server) => {
@@ -221,7 +222,8 @@ function getUnreadFileWarnings(ast: Program, target: KnownTarget): FormatterWarn
 /** `fromEnv` values which the MCP file of a target cannot express. */
 function getEnvReferenceWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
   const block = findMcpServersBlock(ast);
-  if (!block || MCP_ENV_REFERENCES[target]) return [];
+  // The Codex formatter reports what its own keys cannot hold
+  if (!block || target === 'codex' || MCP_ENV_REFERENCES[target]) return [];
   if (!TARGET_CAPABILITIES[target].resources.some((resource) => resource.kind === 'mcp')) return [];
 
   return extractMcpServers(block).flatMap((server) =>

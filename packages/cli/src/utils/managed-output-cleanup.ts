@@ -14,11 +14,18 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { parse as parseToml } from 'smol-toml';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
-import { compareCodeUnits, isPromptTarget, type OmittedManagedDirectory } from '@promptscript/core';
+import {
+  compareCodeUnits,
+  isPromptTarget,
+  isUneditedGeneratedFile,
+  type OmittedManagedDirectory,
+  type RetiredOutputFile,
+} from '@promptscript/core';
 import { MANAGED_OUTPUT_WORKER_COMMAND, WORKER_SERVE_OPERATION } from '../managed-output-worker.js';
 import { isVerifiedPromptBundleOutput } from './prompt-bundle-ownership.js';
 import { isFactoryHooksPath, unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
@@ -229,6 +236,8 @@ function requestWorkerOperation(
 }
 
 export interface ManagedOutputCleanupResult {
+  /** Generated files which stay because the user edited them. */
+  edited?: string[];
   /** Obsolete files removed, or that would be removed in dry-run mode */
   removed: string[];
   /** Mixed hook files rewritten to remove PromptScript-owned entries */
@@ -253,6 +262,8 @@ export interface ManagedOutputCleanupOptions {
    * their output when a program has no prompts, and their old files still need cleanup.
    */
   omittedDirectories?: readonly OmittedManagedDirectory[];
+  /** Hashes of the generated files manifest, by path. A file without a header is known by them. */
+  recorded?: Readonly<Record<string, { sha256: string }>>;
 }
 
 interface DirectoryGuard {
@@ -289,10 +300,23 @@ export async function cleanupManagedOutputs(
   const removed: string[] = [];
   const rewritten: string[] = [];
   const removedDirectories: string[] = [];
+  const edited: string[] = [];
   let unresolvedWorker = false;
   const reportUnresolvedWorker = (): void => {
     unresolvedWorker = true;
   };
+
+  // A config.toml which the user edited holds settings which only they can write again.
+  // Decided first, as the steps below take out hooks, after which the hash can match.
+  for (const file of await findEditedCodexConfigs(
+    managedFiles,
+    desiredFiles,
+    outputRoot,
+    options
+  )) {
+    edited.push(file);
+    desiredFiles.add(file);
+  }
 
   // An index under a custom name is not found by the walk below, which knows `index.json` only.
   await Promise.all(
@@ -338,6 +362,13 @@ export async function cleanupManagedOutputs(
     );
   }
 
+  removed.push(
+    ...(await removeRetiredFiles(outputs, desiredFiles, outputRoot, {
+      dryRun: options.dryRun === true,
+      onUnresolvedWorker: reportUnresolvedWorker,
+    }))
+  );
+
   // Prune managed directories left empty by the removals (e.g. .github/hooks
   // after the obsolete promptscript.json is deleted). Deepest first so a
   // parent can be pruned right after its last child directory disappears.
@@ -360,6 +391,7 @@ export async function cleanupManagedOutputs(
   return {
     removed,
     ...(rewritten.length > 0 ? { rewritten } : {}),
+    ...(edited.length > 0 ? { edited } : {}),
     removedDirectories,
     ...(unresolvedWorker ? { unresolvedSelfInvocation: true } : {}),
   };
@@ -588,6 +620,81 @@ function collectManagedFiles(outputs: Map<string, FormatterOutput>, outputRoot: 
   return [...files].sort();
 }
 
+/** Remove the files of earlier releases which this run does not write. */
+async function removeRetiredFiles(
+  outputs: Map<string, FormatterOutput>,
+  desiredFiles: ReadonlySet<string>,
+  outputRoot: string,
+  options: { dryRun: boolean; onUnresolvedWorker: () => void }
+): Promise<string[]> {
+  const removed: string[] = [];
+  for (const retired of [...outputs.values()].flatMap((o) => o.retiredOutputFiles ?? [])) {
+    if (desiredFiles.has(resolve(outputRoot, retired.path))) continue;
+    const path = await removeRetiredFile(
+      retired,
+      outputRoot,
+      options.dryRun,
+      options.onUnresolvedWorker
+    );
+    if (path !== undefined) removed.push(path);
+  }
+  return removed;
+}
+
+/** Remove a file of an earlier release while it holds what that release would write. */
+async function removeRetiredFile(
+  retired: RetiredOutputFile,
+  outputRoot: string,
+  dryRun: boolean,
+  onUnresolvedWorker: () => void
+): Promise<string | undefined> {
+  const absolutePath = containedDirectory(retired.path, outputRoot);
+  if (absolutePath === undefined || !(await safeLstat(absolutePath))?.isFile()) return undefined;
+  const content = await readFile(absolutePath);
+  if (content.toString('utf-8').replaceAll('\r\n', '\n') !== retired.content) return undefined;
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  return removeStaleFile({ path: retired.path, sha256 }, outputRoot, dryRun, onUnresolvedWorker);
+}
+
+/** The obsolete config.toml files which were changed since they were generated. */
+async function findEditedCodexConfigs(
+  managedFiles: Iterable<string>,
+  desiredFiles: ReadonlySet<string>,
+  outputRoot: string,
+  { recorded }: ManagedOutputCleanupOptions
+): Promise<string[]> {
+  const edited: string[] = [];
+  for (const file of managedFiles) {
+    if (desiredFiles.has(file) || !isCodexConfigPath(file)) continue;
+    const listed = recorded?.[relative(outputRoot, file).replaceAll('\\', '/')];
+    if (await isEditedCodexConfig(file, listed?.sha256)) edited.push(file);
+  }
+  return edited;
+}
+
+/** Whether content has that hash, also after a checkout with CRLF. */
+function hasHash(content: Buffer | string, sha256: string): boolean {
+  const text = content.toString();
+  return [content, text.replaceAll('\r\n', '\n')].some(
+    (candidate) => createHash('sha256').update(candidate).digest('hex') === sha256
+  );
+}
+
+/** A header line of a generated config.toml, wherever the user's edit left it. */
+const CODEX_CONFIG_HEADER =
+  /^\uFEFF?# (?:promptscript-generated: |PromptScript does not overwrite this file)/m;
+
+/**
+ * Whether a generated config.toml was changed since. The manifest knows the file which it
+ * lists, also without a header. A file which neither knows is not ours.
+ */
+async function isEditedCodexConfig(file: string, listed?: string): Promise<boolean> {
+  if (!(await safeLstat(file))?.isFile()) return false;
+  const content = await readFile(file, 'utf-8');
+  if (listed !== undefined) return !hasHash(content, listed);
+  return CODEX_CONFIG_HEADER.test(content) && !isUneditedGeneratedFile(content);
+}
+
 async function removeManagedFile(
   file: string,
   outputRoot: string,
@@ -600,7 +707,7 @@ async function removeManagedFile(
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return;
   const content = await readFile(file, 'utf-8');
   const prunedHooks =
-    removePromptScriptOwnedHooks(file, content) ?? removePromptScriptOwnedCodexHooks(file, content);
+    removePromptScriptOwnedHooks(file, content) ?? removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
   const guards = await openAncestorDirectories(outputRoot, file);
@@ -698,7 +805,11 @@ async function removeStaleFile(
   const fileStat = await safeLstat(absolutePath);
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return undefined;
   const content = await readFile(absolutePath);
-  if (createHash('sha256').update(content).digest('hex') !== file.sha256) return undefined;
+  // config.toml is compared like in the cleanup above, other files byte for byte
+  const unchanged = isCodexConfigPath(file.path)
+    ? hasHash(content, file.sha256)
+    : createHash('sha256').update(content).digest('hex') === file.sha256;
+  if (!unchanged) return undefined;
 
   // A file below a symlinked directory stays, so a dry run must not list it.
   const guards = await openAncestorDirectories(outputRoot, absolutePath);
@@ -1302,9 +1413,80 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
 
 export function isHookOutputPath(path: string): boolean {
   const normalized = path.replaceAll('\\', '/');
-  return (
-    getHookOutputContract(normalized) !== undefined || normalized.endsWith('.codex/config.toml')
-  );
+  return getHookOutputContract(normalized) !== undefined || isCodexConfigPath(normalized);
+}
+
+export function isCodexConfigPath(path: string): boolean {
+  return path.replaceAll('\\', '/').endsWith('.codex/config.toml');
+}
+
+/**
+ * Content to write over an existing `.codex/config.toml` which carries no marker,
+ * or undefined when the file belongs to the user.
+ */
+export function migrateCodexConfig(
+  path: string,
+  existingContent: string,
+  generatedContent: string
+): string | undefined {
+  const pruned = removePromptScriptOwnedCodexHooks(path, existingContent);
+  if (pruned) {
+    return pruned.empty
+      ? generatedContent
+      : mergePromptScriptCodexConfig(pruned.content, generatedContent);
+  }
+  if (!isCodexConfigPath(path)) return undefined;
+
+  // Earlier releases wrote the settings without a marker. Nothing is lost when
+  // each line of the file is generated again.
+  const generated = new Set(generatedContent.split('\n'));
+  const lines = existingContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  const settingsOnly =
+    lines.length > 0 &&
+    lines.every((line) => /^(?:max_threads|max_depth|agents_file) = /.test(line));
+  if (settingsOnly && lines.every((line) => generated.has(line))) return generatedContent;
+  return mergeAgain(existingContent, generatedContent);
+}
+
+/**
+ * The merge of a later run, over a file which holds settings of the user. A line
+ * which PromptScript merged in carries a mark and follows the config, a line of
+ * the user is never changed.
+ */
+function mergeAgain(existingContent: string, generatedContent: string): string | undefined {
+  // A file with the header is owned or refused as a whole
+  if (CODEX_CONFIG_HEADER.test(existingContent)) return undefined;
+  const existing = parseTomlTable(existingContent.replace(/\r$/, ''));
+  if (!existing) return undefined;
+  const marked = existingContent.split('\n').some(isMergedLine);
+  // Without a mark only a file which clearly is the user's: the settings alone or
+  // MCP servers can be what PromptScript wrote before, which the ownership check judges
+  const keys = Object.keys(existing);
+  if (!marked && (keys.includes('mcp_servers') || keys.every((key) => CODEX_SETTINGS.has(key)))) {
+    return undefined;
+  }
+  const merged = mergePromptScriptCodexConfig(existingContent, generatedContent, true);
+  if (merged === undefined) return undefined;
+  if (isDeepStrictEqual(parseTomlTable(merged), existing)) return existingContent;
+  return marked ? merged : undefined;
+}
+
+function parseTomlTable(content: string): Record<string, unknown> | undefined {
+  try {
+    return parseToml(content);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The top-level keys which PromptScript generates. */
+const CODEX_SETTINGS: ReadonlySet<string> = new Set(['max_threads', 'max_depth', 'agents_file']);
+
+/** Marks a line which PromptScript merged into a file of the user, as hooks carry one. */
+const MERGED_MARK = ' # set by PromptScript';
+
+function isMergedLine(line: string): boolean {
+  return line.trimEnd().endsWith(MERGED_MARK);
 }
 
 function getHookOutputContract(
@@ -1400,6 +1582,51 @@ export interface RemovedOwnedHooks {
   empty: boolean;
 }
 
+/**
+ * What stays of a config.toml which compile no longer writes, without the old hooks
+ * and the merged lines of PromptScript. Undefined when it holds neither.
+ */
+export function removeObsoleteCodexContent(
+  path: string,
+  content: string
+): RemovedOwnedHooks | undefined {
+  if (!isCodexConfigPath(path)) return undefined;
+  const hooks = removePromptScriptOwnedCodexHooks(path, content);
+  const lines = (hooks?.content ?? content).split('\n');
+  const kept = withoutMergedSettings(lines);
+  if (kept.length === lines.length) return hooks;
+  const remaining = kept.join('\n').replace(/^(?:\r?\n)+/, '');
+  return { content: remaining, empty: remaining.trim().length === 0 };
+}
+
+/**
+ * The lines without the settings which PromptScript merged in. The parsed file
+ * must only lose the top-level key of a line, so a marked line which is part of a
+ * string or of a table of the user stays.
+ */
+function withoutMergedSettings(lines: string[]): string[] {
+  const parse = (kept: string[]): Record<string, unknown> | undefined =>
+    parseTomlTable(kept.join('\n').replace(/\r$/, ''));
+  let kept = lines;
+  for (let index = 0; index < kept.length;) {
+    const line = kept[index]!;
+    const key = settingKey(line);
+    if (isMergedLine(line) && CODEX_SETTINGS.has(key)) {
+      const without = kept.filter((_, position) => position !== index);
+      const expected = parse(kept);
+      if (expected && Object.hasOwn(expected, key)) {
+        delete expected[key];
+        if (isDeepStrictEqual(parse(without), expected)) {
+          kept = without;
+          continue;
+        }
+      }
+    }
+    index += 1;
+  }
+  return kept;
+}
+
 export function removePromptScriptOwnedCodexHooks(
   path: string,
   content: string
@@ -1449,51 +1676,87 @@ export function removePromptScriptOwnedCodexHooks(
   };
 }
 
+/**
+ * The settings of the user with the generated ones above them.
+ *
+ * @param keepOwn - Keep each line without a mark, and give up when one of them
+ *   holds another value than the generated setting
+ */
 export function mergePromptScriptCodexConfig(
   existingContent: string,
-  generatedContent: string
+  generatedContent: string,
+  keepOwn = false
 ): string | undefined {
-  const managedRootKeys = new Set(['max_threads', 'max_depth', 'agents_file']);
-  const isManagedRootAssignment = (line: string): boolean => {
-    const trimmed = line.trimStart();
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0) return false;
-
-    let key = trimmed.slice(0, separatorIndex).trim();
-    if (
-      key.length >= 2 &&
-      ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'")))
-    ) {
-      key = key.slice(1, -1);
-    }
-    return managedRootKeys.has(key);
-  };
-  const isValidGeneratedAssignment = (line: string): boolean => {
-    const trimmed = line.trim();
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0 || separatorIndex === trimmed.length - 1) {
-      return false;
-    }
-    return (
-      managedRootKeys.has(trimmed.slice(0, separatorIndex).trim()) &&
-      trimmed.slice(separatorIndex + 1).trim().length > 0
-    );
-  };
-  const generatedLines = generatedContent.split('\n').filter((line) => line.trim().length > 0);
+  // The merged file holds settings of the user, so it does not take the marker
+  const generatedLines = generatedContent
+    .split('\n')
+    .filter((line) => line.trim().length > 0 && !line.startsWith('#'));
+  const generated = new Map(
+    generatedLines.map((line): [string, string] => [settingKey(line), line])
+  );
   if (
     generatedLines.length === 0 ||
-    generatedLines.some((line) => !isValidGeneratedAssignment(line))
+    generatedLines.some((line) => !CODEX_SETTINGS.has(settingKey(line)))
   ) {
     return undefined;
   }
 
+  const eol = existingContent.includes('\r\n') ? '\r\n' : '\n';
+  // Taking out the old hooks can leave a lone CR at the end
+  const text = existingContent.replace(/\r$/, '').replaceAll('\r\n', '\n');
+  const own = new Set<string>();
+  const comments = new Map<string, string>();
+  const dropped = new Set<string>();
   let insideTable = false;
-  const preserved = existingContent.split('\n').filter((line) => {
+  const preserved = text.split('\n').filter((line) => {
     if (/^\s*\[/.test(line)) insideTable = true;
-    return insideTable || !isManagedRootAssignment(line);
+    const key = insideTable ? '' : settingKey(line);
+    if (!CODEX_SETTINGS.has(key)) return true;
+    if (keepOwn && !isMergedLine(line)) {
+      own.add(key);
+      return true;
+    }
+    const unmarked = isMergedLine(line) ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
+    const comment = trailingComment(unmarked);
+    if (comment) comments.set(key, comment);
+    dropped.add(key);
+    return false;
   });
-  const preservedContent = preserved.join('\n').trim();
-  return `${generatedLines.join('\n')}${preservedContent ? `\n\n${preservedContent}` : ''}\n`;
+  const added = [...generated]
+    .filter(([key]) => !own.has(key))
+    .map(([key, line]) => `${line}${comments.get(key) ?? ''}${MERGED_MARK}`);
+  const rest = preserved.join('\n').trim();
+  const content = `${[added.join('\n'), rest].filter(Boolean).join('\n\n')}\n`;
+
+  // Only the generated settings may differ, also where a line based edit goes wrong
+  const expected = parseTomlTable(text);
+  const result = parseTomlTable(content);
+  const settings = parseTomlTable(generatedLines.join('\n'));
+  if (!expected || !result || !settings) return undefined;
+  for (const key of own) {
+    if (generated.has(key) && !isDeepStrictEqual(expected[key], settings[key])) return undefined;
+  }
+  for (const key of dropped) delete expected[key];
+  for (const key of generated.keys()) expected[key] = settings[key];
+  return isDeepStrictEqual(result, expected) ? content.replaceAll('\n', eol) : undefined;
+}
+
+/**
+ * The comment behind a number or a plain string of a `key = value` line, with the
+ * space before it. No regular expression, as one backtracks on a long line.
+ */
+function trailingComment(line: string): string | undefined {
+  const value = line.slice(line.indexOf('=') + 1).trimStart();
+  const quoted = value.startsWith('"');
+  const end = quoted ? value.indexOf('"', 1) + 1 : (/^\d+/.exec(value)?.[0].length ?? 0);
+  if (end === 0 || (quoted && value.slice(0, end).includes('\\'))) return undefined;
+  const rest = value.slice(end).trimEnd();
+  return rest.trimStart().startsWith('#') ? rest : undefined;
+}
+
+/** The key of a `key = value` line, or an empty string. */
+function settingKey(line: string): string {
+  return /^\s*(["']?)(\w+)\1\s*=/.exec(line)?.[2] ?? '';
 }
 
 export function removePromptScriptOwnedHooks(

@@ -135,6 +135,25 @@ describe('finalizeOutputPlan', () => {
       '<!-- PromptScript generated -->\n\n# Header\nchild content'
     );
   });
+
+  it('should keep the retired files which cleanup needs', async () => {
+    const output: FormatterOutput = {
+      path: 'AGENTS.md',
+      content: '# A\n',
+      retiredOutputFiles: [{ path: '.codex/mcp.json', content: '{}\n' }],
+    };
+    const outputs = new Map([[output.path, output]]);
+    const outputPlan = createOutputPlan([{ output, owner: 'codex' }]);
+
+    const finalized = await finalizeOutputPlan(
+      { outputs, outputPlan },
+      { projectRoot: '/tmp', logger: noopLogger, postFormat: false }
+    );
+
+    expect(finalized.outputs.get('AGENTS.md')?.retiredOutputFiles).toEqual(
+      output.retiredOutputFiles
+    );
+  });
 });
 
 describe('applyConfiguredHeader for prompt files', () => {

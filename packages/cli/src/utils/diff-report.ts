@@ -12,9 +12,9 @@ import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
-  mergePromptScriptCodexConfig,
+  migrateCodexConfig,
   mergePromptScriptHookOutput,
-  removePromptScriptOwnedCodexHooks,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
@@ -273,13 +273,7 @@ export function getPlannedContent(
   }
 
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
-  const prunedCodexConfig = removePromptScriptOwnedCodexHooks(output.path, existingContent);
-  const migratedCodexContent =
-    prunedCodexConfig === undefined
-      ? undefined
-      : prunedCodexConfig.empty
-        ? output.content
-        : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
+  const migratedCodexContent = migrateCodexConfig(output.path, existingContent, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
     : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
@@ -577,6 +571,7 @@ export async function buildCompilationDiff(
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      recorded: manifest?.files,
     });
     for (const removedPath of cleanup.removed) {
       // A file can disappear between the read-only cleanup scan and report.
@@ -607,7 +602,7 @@ export async function buildCompilationDiff(
       }
       const prunedHooks =
         removePromptScriptOwnedHooks(rewrittenPath, existingContent) ??
-        removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        removeObsoleteCodexContent(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

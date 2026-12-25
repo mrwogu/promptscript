@@ -226,7 +226,7 @@ PromptScript emits `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+
 | Claude Code    | `.mcp.json`                      | `.claude/settings.json`           | -                       |
 | Cursor         | `.cursor/mcp.json`               | `.cursor/hooks.json`              | `.cursor/plugins.json`  |
 | Factory Droid  | `.factory/mcp.json`              | `.factory/hooks.json`             | `.factory/plugins.json` |
-| Codex          | `.codex/mcp.json`                | `.codex/hooks.json`               | `.codex/plugins.json`   |
+| Codex          | `.codex/config.toml`             | `.codex/hooks.json`               | `.codex/plugins.json`   |
 | Grok Build     | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | GitHub Copilot | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | Antigravity    | `.agents/mcp_config.json`        | -                                 | -                       |
