@@ -193,8 +193,10 @@ describe('Codex MCP servers in .codex/config.toml', () => {
       const output = new CodexFormatter().format(ast);
 
       expect(file(output, '.codex/agents/a.toml')?.includes('[mcp_servers.q]')).toBe(written);
-      const warned = output.warnings?.some((w) => w.message.startsWith('Agent "a"')) ?? false;
-      expect(warned).toBe(!written);
+      const warned = output.warnings?.some(
+        (w) => w.message.startsWith('Agent "a"') && w.message.includes('transport "sse"')
+      );
+      expect(warned ?? false).toBe(!written);
     }
   );
 

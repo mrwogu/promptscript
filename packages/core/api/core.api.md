@@ -3056,6 +3056,9 @@ export function isTemplateExpression(value: unknown): value is TemplateExpressio
 // @public
 export function isTextContent(val: unknown): val is TextContent;
 
+// @public
+export function isToolSettingsTable(value: unknown): boolean;
+
 // @internal
 export function isUneditedGeneratedFile(content: string): boolean;
 
@@ -3205,6 +3208,9 @@ export interface Logger {
 }
 
 // @public
+export function malformedToolLists(config: Readonly<Record<string, Value>>): string[];
+
+// @public
 export type ManifestTarget = 'github' | 'claude' | 'cursor' | 'antigravity' | 'factory' | 'opencode' | 'gemini';
 
 // @public
@@ -3279,6 +3285,9 @@ export function mergeSkillField(base: Value | undefined, ext: Value, loc: Source
 // @internal
 export function mergeSkillFields(base: Record<string, Value>, ext: Record<string, Value>, loc: SourceLocation): Record<string, Value>;
 
+// @public
+export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<string, Value>;
+
 // @internal
 export function mergeValueNodeLocations(base: ValueNode | undefined, written: ValueNode | undefined, value: Value, precedence: 'base' | 'incoming', fallback: ValueNode, align?: (base: ValueNode | undefined, incoming: ValueNode | undefined, value: Value) => ValueNode | undefined): ValueNode;
 
@@ -3287,7 +3296,9 @@ export function mergeWithEntries<T extends Value | undefined>(target: Value | un
 
 // @public
 export interface MetaBlock extends BaseNode {
+    defaultNodes?: Record<string, ValueNode>;
     fieldLocs?: Record<string, SourceLocation>;
+    fieldNodes?: Record<string, ValueNode>;
     fields: Record<string, Value>;
     params?: ParamDefinition[];
     // (undocumented)

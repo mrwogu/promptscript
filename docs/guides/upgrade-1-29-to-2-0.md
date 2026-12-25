@@ -113,10 +113,32 @@ PS035 now also checks the MCP server configs of agents, including
 - `args` which is not a list, also in `@mcpServers`.
 - A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
 - `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- An inline `command` which is an empty list or has items which are not strings.
+- An `env` value which is an object without `fromEnv`.
+- `headers` which are not an object, or a header which is not a string.
+- `timeoutMs` as a string, and a `transport` which is not a string.
 - An inline transport other than `stdio`, `local`, `http`, `streamable-http` or
   `sse`, such as `type: "ws"` or `type: "remote"`.
 - An inline `url` which does not start with `http://` or `https://`, such as
   `url: "${MCP_URL}"`.
+
+The output changes too. Claude agents can now get `disallowedTools` and a
+shorter `tools` list from their MCP limits, so an agent can lose tools it had.
+
+`enabled_tools` and `disabled_tools` now count like `enabledTools` and
+`disabledTools`, so an output can have fewer tools than before.
+
+A GitHub agent no longer gets a server whose `disabledTools` cannot be taken
+from a list of names, for example without `enabledTools`. A warning says so.
+
+PS035 warns when the allow lists of one server (`enabledTools`,
+`enabled_tools`, `tools`) have no tool in common, because no tool is then
+allowed. A tool list which is no list, such as `tools: "read"` or
+`disabledTools: "read"`, is an error and allows no tool. The per-tool `tools` table of Codex stays valid.
+
+`enabled: false` now counts like `disabled: true`. The per-tool `tools` table
+takes only `approval_mode` and `output_token_limit`, and only the own config of
+a Codex agent writes it.
 
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.

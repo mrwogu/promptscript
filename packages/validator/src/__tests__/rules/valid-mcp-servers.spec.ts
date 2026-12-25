@@ -367,7 +367,8 @@ describe('PS035: MCP servers of an agent', () => {
       'env "API_TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
     ],
     [{ command: ['run'], timeoutMs: -1 }, 'timeoutMs must be a number above 0'],
-    [{ tools: 'read' }, 'enabledTools must be a list of strings'],
+    [{ tools: 'read' }, 'tools must be a list of strings'],
+    [{ disabled_tools: 'x' }, 'disabled_tools must be a list of strings'],
     [{ disabled: 'yes' }, 'disabled must be true or false'],
     [{ command: ['run'], args: 'x' }, 'args must be a list of strings'],
     [
@@ -410,6 +411,129 @@ describe('PS035: a count of tokens and top-level args', () => {
 
     expect(messages.map(({ message }) => message)).toEqual([
       'MCP server "s": args must be a list of strings',
+    ]);
+  });
+});
+
+describe('PS035: the exemption of token counts', () => {
+  const messages = (env: Record<string, Value>): number =>
+    validate({ s: { transport: 'stdio', command: ['run'], env } }).length;
+
+  it.each(['MAX_TOKENS', 'maxTokens', 'TOKENS_LIMIT', 'THINKING_BUDGET_TOKENS'])(
+    'should accept a number in %s',
+    (key) => {
+      expect(messages({ [key]: '4096' })).toBe(0);
+    }
+  );
+
+  it.each(['ACCESS_TOKENS', 'TOKENS', 'MAX_API_TOKENS', 'ADMIN_TOKENS', 'MAX_AUTH_TOKENS'])(
+    'should report a number in %s',
+    (key) => {
+      expect(messages({ [key]: '123456789' })).toBe(1);
+    }
+  );
+});
+
+describe('PS035: allow lists with no tool in common', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should warn once for a server', () => {
+    const messages = validate({ s: { ...server, enabledTools: ['a'], tools: ['b'] } });
+
+    expect(messages.map((m) => m.severity)).toEqual(['warning']);
+    expect(messages[0]!.message).toBe(
+      'MCP server "s": "enabledTools" and "tools" have no tool in common, so no tool is allowed'
+    );
+  });
+
+  it.each([
+    [{ enabledTools: [] }],
+    [{ enabledTools: [], tools: ['b'] }],
+    [{ enabledTools: ['a', 'b'], tools: ['b'] }],
+    [{ enabledTools: ['*'], tools: ['b'] }],
+  ])('should accept %j', (lists) => {
+    expect(validate({ s: { ...server, ...lists } })).toEqual([]);
+  });
+});
+
+describe('PS035: a list of tools which is no list of strings', () => {
+  const names = ['enabledTools', 'enabled_tools', 'tools', 'disabledTools', 'disabled_tools'];
+  const forms: Value[] = [
+    'read',
+    1,
+    [1],
+    { read: true },
+    {},
+    { type: 'TextContent', value: 'read', loc: { file: 'a.prs', line: 1, column: 1 } },
+  ];
+  const cases = names.flatMap((name) => forms.map((value) => ({ name, value })));
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it.each(cases)('should report $value in $name', ({ name, value }) => {
+    const messages = validate({ s: { ...server, [name]: value } });
+
+    expect(messages.map((m) => m.severity)).toEqual(['error']);
+    expect(messages[0]!.message).toContain(name);
+  });
+
+  it.each(cases)('should report $value in $name of an agent entry', ({ name, value }) => {
+    for (const entry of [{ [name]: value }, { ...server, [name]: value }]) {
+      const messages: string[] = [];
+      const severities: (string | undefined)[] = [];
+      validMcpServers.validate({
+        ast: {
+          type: 'Program',
+          uses: [],
+          extends: [],
+          loc,
+          blocks: [
+            {
+              type: 'Block',
+              name: 'agents',
+              loc,
+              content: {
+                type: 'ObjectContent',
+                properties: { a: { description: 'd', mcpServers: { s: entry } } },
+                loc,
+              },
+            },
+          ],
+        },
+        config: {},
+        report: ({ message, severity }) => {
+          messages.push(message);
+          severities.push(severity);
+        },
+      });
+
+      expect(severities).toEqual(['error']);
+      expect(messages[0]).toContain(name);
+    }
+  });
+
+  it('should accept the per-tool table of codex', () => {
+    const tools = { read: { approval_mode: 'approve' } };
+
+    expect(validate({ s: { ...server, tools } })).toEqual([]);
+  });
+});
+
+describe('PS035: a switch of a server', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should report "enabled" which is no boolean', () => {
+    const messages = validate({ s: { ...server, enabled: 'false' } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": enabled must be true or false',
+    ]);
+  });
+
+  it('should report a per-tool setting which codex does not have', () => {
+    const messages = validate({ s: { ...server, tools: { read: { enabled: false } } } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": tools must be a list of strings',
     ]);
   });
 });

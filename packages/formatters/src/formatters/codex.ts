@@ -1,5 +1,5 @@
 import type { ModelsConfig, Program, Value } from '@promptscript/core';
-import { isTextContent, plainValue } from '@promptscript/core';
+import { isTextContent, mergeToolLists, plainValue } from '@promptscript/core';
 import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
@@ -114,7 +114,7 @@ const CODEX_MCP_KEYS: Readonly<Record<string, string>> = {
  */
 function codexMcpServerConfig(config: object): Record<string, unknown> {
   const { command, args, url, headers, env, envFrom, disabled, timeoutMs, tools, ...rest } =
-    config as Record<string, unknown>;
+    mergeToolLists(config as Record<string, Value>);
   // Codex refuses command keys with a url, and header keys with a command
   const remote = command === undefined && url !== undefined;
   const result: Record<string, unknown> = remote
@@ -129,7 +129,7 @@ function codexMcpServerConfig(config: object): Record<string, unknown> {
   }
   Object.assign(result, codexTools(tools));
   // Codex is not known to match patterns, so a pattern disables the server
-  const patterns = hasToolPattern(textNames(rest['disabledTools'] ?? rest['disabled_tools']));
+  const patterns = hasToolPattern(textNames(rest['disabledTools']));
   if (disabled === true || patterns) result['enabled'] = false;
   if (typeof timeoutMs === 'number' && timeoutMs > 0) {
     result['startup_timeout_sec'] = timeoutMs / 1000;
