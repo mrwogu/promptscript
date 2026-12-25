@@ -77,9 +77,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     let content = block.name === 'skills' ? withoutSkillMetadata(block.content) : block.content;
     if (block.name === 'guards') content = withoutGuardCopies(content);
     if (skipResources) content = withoutSkillResources([block.name], content);
-    const body = skipResources
-      ? withoutDefaultResources([block.name], block.canonicalBody)
-      : block.canonicalBody;
+    const body = withoutDefaultResources([block.name], block.canonicalBody, skipResources);
     walkBlockContent(content, block.loc, callback, exclude, body);
     walkPresentationTitles(block.canonicalBody, callback);
   }
@@ -89,9 +87,8 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     const content = skipResources
       ? withoutSkillResources(ext.targetPath.split('.'), ext.content)
       : ext.content;
-    const body = skipResources
-      ? withoutDefaultResources(ext.targetPath.split('.'), ext.canonicalBody)
-      : ext.canonicalBody;
+    const path = ext.targetPath.split('.');
+    const body = withoutDefaultResources(path, ext.canonicalBody, skipResources);
     walkBlockContent(content, ext.loc, callback, exclude, body);
     walkPresentationTitles(ext.canonicalBody, callback);
   }
@@ -213,9 +210,10 @@ function withoutResourcesField([name, value]: [string, Value]): [string, Value] 
 /** Drop `resources` from the `= value` default of each skill, which only the canonical body holds. */
 function withoutDefaultResources(
   path: string[],
-  body: BlockBody | undefined
+  body: BlockBody | undefined,
+  skip: boolean
 ): BlockBody | undefined {
-  if (!body || path.length !== 1 || path[0] !== 'skills') return body;
+  if (!skip || !body || path.length !== 1 || path[0] !== 'skills') return body;
   const entries = body.entries.map((entry) => {
     if (entry.type !== 'FieldEntry' || entry.defaultValue?.type !== 'ObjectValueNode') return entry;
     const fields = entry.defaultValue.fields.filter((field) => field.name !== 'resources');
@@ -238,9 +236,7 @@ function walkOverrideReplacement(
       replacement.loc ?? override.loc,
       callback,
       exclude,
-      skipResources
-        ? withoutDefaultResources(override.targetPath.split('.'), replacement.body)
-        : replacement.body
+      withoutDefaultResources(override.targetPath.split('.'), replacement.body, skipResources)
     );
     walkPresentationTitles(replacement.body, callback);
     return;

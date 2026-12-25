@@ -1509,6 +1509,7 @@ describe('a part made by filling another one', () => {
           defaultValue: createValueNode({ resources: ['RES'], note: 'NOTE' }, defaultLoc),
           loc: defaultLoc,
         },
+        { type: 'ListEntry', value: createValueNode('ITEM', defaultLoc), loc: defaultLoc },
       ],
       defaultLoc
     );
@@ -1532,8 +1533,8 @@ describe('a part made by filling another one', () => {
       walkText(ast, (text) => scanned.push(text), { skipSkillResources: true });
       walkText(ast, (text) => all.push(text));
 
-      expect(scanned).toEqual(['v', 'NOTE']);
-      expect(all).toEqual(['v', 'RES', 'NOTE']);
+      expect(scanned).toEqual(['v', 'NOTE', 'ITEM']);
+      expect(all).toEqual(['v', 'RES', 'NOTE', 'ITEM']);
     });
   });
 });
