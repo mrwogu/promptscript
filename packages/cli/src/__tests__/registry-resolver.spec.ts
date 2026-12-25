@@ -992,6 +992,23 @@ describe('utils/registry-resolver', () => {
       }
     });
 
+    it.each(['Use a branch, a tag or a commit hash.', 'Network timeout'])(
+      'should end the reason "%s" with one full stop',
+      async (reason) => {
+        mockCacheManager.get.mockResolvedValue(null);
+        mockGitRegistry.fetch.mockRejectedValue(new Error(reason));
+
+        const result = resolveRegistryPath({
+          id: 'test',
+          syntax: '1.0.0',
+          targets: ['github'],
+          registry: { git: { url: 'https://github.com/org/registry.git' } },
+        });
+
+        await expect(result).rejects.toThrow(/[^.]\. Please check your network connection/);
+      }
+    );
+
     it('should not print the password of the registry URL', async () => {
       mockCacheManager.get.mockResolvedValue(null);
       const url = 'https://bot:dummy-secret@git.example/org/registry.git';
