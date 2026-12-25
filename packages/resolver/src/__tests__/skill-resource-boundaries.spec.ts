@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -54,5 +54,47 @@ describe('skill resource filesystem boundaries', () => {
     await expect(resolveSkillScripts(['run.sh'], directory)).rejects.toThrow(
       'Script file not found: run.sh'
     );
+  });
+
+  describe.each([
+    ['references', resolveSkillReferences],
+    ['scripts', resolveSkillScripts],
+  ])('the Git folders in %s', (kind, load) => {
+    it.each(['.git', '.promptscript-git', '.PromptScript-Git. ', 'GIT~1', '.git::$DATA'])(
+      'refuses the folder %s',
+      async (folder) => {
+        const directory = await mkdtemp(join(tmpdir(), 'skill-git-'));
+        temporaryDirectories.push(directory);
+
+        await expect(load([`${folder}/x.md`], directory)).rejects.toThrow(
+          `Unsafe path in ${kind}: ${folder}/x.md - the .git folder is not allowed`
+        );
+      }
+    );
+
+    it.each(['.git', '.promptscript-git'])('refuses a linked folder of %s', async (folder) => {
+      const directory = await mkdtemp(join(tmpdir(), 'skill-git-'));
+      temporaryDirectories.push(directory);
+      await mkdir(join(directory, folder, 'deep'), { recursive: true });
+      await writeFile(join(directory, folder, 'deep/x.md'), 'x');
+      await symlink(join(directory, folder), join(directory, 'docs'));
+
+      await expect(load(['docs/deep/x.md'], directory)).rejects.toThrow(
+        `Unsafe path in ${kind}: docs/deep/x.md - the .git folder is not allowed`
+      );
+    });
+
+    it('takes names which only look alike, and other linked folders', async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'skill-git-'));
+      temporaryDirectories.push(directory);
+      await mkdir(join(directory, '.github/git'), { recursive: true });
+      await writeFile(join(directory, '.github/git/x.md'), 'x');
+      await writeFile(join(directory, '.gitignore'), 'y');
+      await symlink(join(directory, '.github'), join(directory, 'docs'));
+
+      const loaded = await load(['docs/git/x.md', '.gitignore'], directory);
+
+      expect(loaded.map(({ content }) => content)).toEqual(['x', 'y']);
+    });
   });
 });

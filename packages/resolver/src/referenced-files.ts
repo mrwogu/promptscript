@@ -38,7 +38,9 @@ function isRecord(value: unknown): value is Record<string, Value> {
 
 /** Paths which differ only in case or in the form of their letters are one file on some systems. */
 function outputKey(path: string): string {
-  return (normalizeSafeRelativePath(path) ?? path).normalize('NFC').toLowerCase();
+  const name = (normalizeSafeRelativePath(path) ?? path).normalize('NFC');
+  // Upper case first, since some letters share only their upper case
+  return name.toUpperCase().toLowerCase().normalize('NFC');
 }
 
 /** The limit of the files of a skill, after which nothing more is read. */

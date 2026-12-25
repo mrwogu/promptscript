@@ -60,6 +60,7 @@ import {
   withNativeSources,
   withAppendedContent,
 } from './extended-content.js';
+import { VENDOR_GIT_DIR } from './vendor-manifest.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -1213,16 +1214,32 @@ export function normalizeSafeRelativePath(value: string): string | undefined {
   return normalized.length > 0 ? normalized.join('/') : undefined;
 }
 
-/** The folder of Git data, also in the forms in which some systems open it. */
-const GIT_FOLDER = /^(?:\.git|git~\d+)(?:[ .]*|[ .]*:.*)$/i;
+/** The folders of Git data: of a clone, and of a vendored copy. */
+const GIT_FOLDERS: ReadonlySet<string> = new Set(['.git', VENDOR_GIT_DIR]);
 
+/** Whether a folder name is one of Git data, also in the forms in which some systems open it. */
+function isGitFolder(name: string): boolean {
+  const [folder = ''] = name.split(':', 1);
+  let end = folder.length;
+  while (end > 0 && ' .'.includes(folder.charAt(end - 1))) end--;
+  const opened = folder.slice(0, end).toLowerCase();
+  return GIT_FOLDERS.has(opened) || /^git~\d+$/.test(opened);
+}
+
+/**
+ * Refuse a file in a folder of Git data.
+ *
+ * @param inFolder - The path in the skill folder, as written or with its links followed
+ * @param written - The path for the message
+ */
 function assertOutsideGitFolder(
-  path: string | undefined,
+  inFolder: string | undefined,
+  written: string,
   kind: 'references' | 'scripts',
   location: SourceLocation
 ): void {
-  if (!path?.split('/').some((segment) => GIT_FOLDER.test(segment))) return;
-  throw new ResolveError(`Unsafe path in ${kind}: ${path} - the .git folder is not allowed`, {
+  if (!inFolder?.split(/[\\/]/).some(isGitFolder)) return;
+  throw new ResolveError(`Unsafe path in ${kind}: ${written} - the .git folder is not allowed`, {
     ...location,
   });
 }
@@ -1916,7 +1933,7 @@ export async function resolveSkillReferences(
   for (const [index, ref] of references.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedRef = normalizeSafeRelativePath(ref);
-    assertOutsideGitFolder(normalizedRef, 'references', resourceLocation);
+    assertOutsideGitFolder(normalizedRef, ref, 'references', resourceLocation);
     if (!normalizedRef) {
       throw new ResolveError(`Unsafe path in references: ${ref} - path traversal not allowed`, {
         ...resourceLocation,
@@ -1953,6 +1970,8 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
+    const linkedRef = relative(realBasePath, realFullPath);
+    assertOutsideGitFolder(linkedRef, ref, 'references', resourceLocation);
     // Before the read, so a huge file is never in memory
     assertReferenceSize(referenceStat.size, normalizedRef, resourceLocation);
 
@@ -2043,7 +2062,7 @@ export async function resolveSkillScripts(
   for (const [index, scriptPath] of scripts.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedScriptPath = normalizeSafeRelativePath(scriptPath);
-    assertOutsideGitFolder(normalizedScriptPath, 'scripts', resourceLocation);
+    assertOutsideGitFolder(normalizedScriptPath, scriptPath, 'scripts', resourceLocation);
     if (!normalizedScriptPath) {
       throw new ResolveError(`Unsafe path in scripts: ${scriptPath} - path traversal not allowed`, {
         ...resourceLocation,
@@ -2089,6 +2108,8 @@ export async function resolveSkillScripts(
         ...resourceLocation,
       });
     }
+    const linkedScript = relative(realBasePath, realFullPath);
+    assertOutsideGitFolder(linkedScript, scriptPath, 'scripts', resourceLocation);
 
     let content: string;
     try {

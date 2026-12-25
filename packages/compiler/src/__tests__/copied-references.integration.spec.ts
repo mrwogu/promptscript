@@ -363,6 +363,7 @@ describe('the files in references of a skill in the output', () => {
       ],
       ['the .git folder', { 'project.prs': long('s', '.git/config') }, 'project.prs:7'],
       ['the generated file', { 'project.prs': long('s', 'SKILL.md') }, 'project.prs:7'],
+      ['a long s', { 'project.prs': long('s', '\u017fkill.md') }, 'project.prs:7'],
     ];
 
     it.each(
