@@ -1268,7 +1268,7 @@ JSON file, so it does not overwrite one whose content differs. Set
 `output.manifest: true` to let it rewrite its own files. Turned on before a
 change, it needs no `--force`: the unchanged file is recorded. For a file which
 already differs, save the edits you made to it, delete that file and run
-`prs compile`. The content of the file is lost.
+`prs compile`.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and

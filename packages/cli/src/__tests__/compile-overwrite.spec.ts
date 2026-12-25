@@ -969,6 +969,28 @@ command = "echo old # promptscript-generated:owned"
         );
       });
 
+      it('should name only the JSON files which the advice means', async () => {
+        const paths = ['.claude/settings.json', '.mcp.json'];
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map(paths.map((path) => [path, createMockOutput(path, '{}')])),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        mockReadFile.mockResolvedValue('// mine\n{ "a": 1 }');
+
+        await compileCommand({}, mockServices);
+
+        const note = consoleErrorSpy.mock.calls
+          .flat()
+          .join('\n')
+          .split('JSON files cannot carry a marker')[1]!;
+        expect(note).toContain('.mcp.json');
+        expect(note).not.toContain('settings.json');
+      });
+
       it('should ask about a JSON file without saying who did not write it', async () => {
         mockIsTTY.mockReturnValue(true);
         mockCompile.mockResolvedValue({

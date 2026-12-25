@@ -79,6 +79,18 @@ describe('a dry run over an own JSON file without a record', () => {
   });
 });
 
+describe('compile --check over an own JSON file without a record', () => {
+  it('ends with the way out', async () => {
+    await compileTwice('claude', false);
+
+    expect(await compile({ check: true })).toBe(1);
+
+    const last = String(vi.mocked(console.error).mock.calls.at(-1)?.join(' '));
+    expect(last).toContain('.mcp.json');
+    expect(last).toContain('`output.manifest: true`');
+  });
+});
+
 describe('a listed JSON file which the user edited', () => {
   it('gets no advice once the manifest is off again', async () => {
     await compileTwice('claude', true);
