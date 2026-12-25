@@ -74,7 +74,7 @@ function textFiles(node: ValueNode): string[] {
 }
 
 /** The values of a list or an object. */
-function partsOf(node: ValueNode): ValueNode[] {
+export function partsOf(node: ValueNode): ValueNode[] {
   if (node.type === 'ObjectValueNode') return node.fields.map(({ value }) => value);
   if (node.type === 'ArrayValueNode') return node.elements.map(({ value }) => value);
   return [];
@@ -98,8 +98,7 @@ export interface PhaseTools {
 
 /** Whether a phase gave a tool. A `.prs` file can also have one with the same name. */
 function isPhaseTool(tool: ValueNode, { only, all }: PhaseTools): boolean {
-  if (tool.type !== 'ScalarValueNode') return false;
-  const name = String(tool.value);
+  const name = String(valueNodeToValue(tool));
   return only.includes(name) || (all.includes(name) && isFromSkillFile(tool));
 }
 
@@ -125,11 +124,12 @@ function keptParts(node: ValueNode, isKept: (part: ValueNode) => boolean): Value
   if (parts.length === 0) return isKept(node) ? node : undefined;
   if (parts.every(isKept)) return node;
   if (!parts.some(isKept)) return undefined;
-  if (node.type === 'ObjectValueNode') {
-    return { ...node, fields: node.fields.filter(({ value }) => isKept(value)) };
+  if (node.type === 'ArrayValueNode') {
+    return { ...node, elements: node.elements.filter(({ value }) => isKept(value)) };
   }
-  if (node.type !== 'ArrayValueNode') return node;
-  return { ...node, elements: node.elements.filter(({ value }) => isKept(value)) };
+  return node.type === 'ObjectValueNode'
+    ? { ...node, fields: node.fields.filter(({ value }) => isKept(value)) }
+    : node;
 }
 
 /** The `SKILL.md` which a skill has. */

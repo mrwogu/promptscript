@@ -471,6 +471,26 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
       });
     });
 
+    it.each(['SKILL.md', 's.md'])(
+      'should name the imported file whose contract is used: %s',
+      async (name) => {
+        const contract = (text: string): string =>
+          `inputs: { a: { type: string, description: ${text} }, b: { type: string, description: ${text} } }`;
+        const path = await project.add(
+          `.promptscript/ext/${name}`,
+          skillFile(contract('Imported'))
+        );
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile(contract('Local')));
+
+        const { frontmatter, warnings } = await resolve(`@use ./ext/${name}`);
+
+        expect(frontmatter).toMatchObject({ inputs: { a: { description: 'Imported' } } });
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain(`Using the inputs from ${path}.`);
+        expect(warnings[0]).not.toContain('.prs');
+      }
+    );
+
     describe('one warning for a field', () => {
       const BASE = '@meta { id: "b" syntax: "1.7.0" }\n@skills { x: { agent: "Plan" } }\n';
       const own = (agent: string): string =>
@@ -611,7 +631,8 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
       ['name: x\ndescription: From the file\nlicense:', 'SKILL.md', 2],
       ['"Apache-2.0"', 'project.prs', 5],
       ['', 'SKILL.md', 4],
-      ['compatibility: "Needs git"', 'project.prs', 4],
+      ['compatibility:', 'project.prs', 4],
+      ['"Needs git"', 'project.prs', 4],
       ['', 'SKILL.md', 4],
     ]);
   });

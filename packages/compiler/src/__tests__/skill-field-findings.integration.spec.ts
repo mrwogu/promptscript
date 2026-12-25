@@ -98,4 +98,81 @@ describe('findings in a field of a .prs file for a skill with a SKILL.md', () =>
       expect(await findings(lines, files, true)).toEqual(['project.prs:4']);
     });
   });
+
+  describe('in a value which two files write', () => {
+    const TWO: [string, string, string, string][] = [
+      ['a list', 'allowed-tools: ["%s"]', 'allowedTools: ["%s"]', 'Read'],
+      ['an object', 'metadata: { $: "%s" }', 'metadata: { $: "%s" }', 'v1'],
+      [
+        'a contract',
+        'inputs: { $: { type: string, description: "%s" } }',
+        'inputs: { $: { type: "string" description: "%s" } }',
+        'Text',
+      ],
+    ];
+    const fill = (template: string, name: string, text: string): string =>
+      template.replace('$', name).replace('%s', text);
+    const nativeSkill = (line: string): string =>
+      `---\nname: y\ndescription: d\n${line}\n---\n\nBody.\n`;
+    // An @extend replaces a list, and a second @skills adds to it
+    const extend = (fields: string): string =>
+      fields.startsWith('allowedTools') ? declare(fields) : `@extend skills.y {\n  ${fields}\n}`;
+    const declare = (fields: string): string => `@skills {\n  y: { ${fields} }\n}`;
+
+    describe.each(TWO)('%s', (_kind, native, prs, plain) => {
+      describe.each([
+        ['@extend', extend],
+        ['@skills', declare],
+      ])('and %s', (_how, write) => {
+        it('should be at the imported SKILL.md', async () => {
+          const files = { 'imp/y/SKILL.md': nativeSkill(fill(native, 'a', PHRASE)) };
+          const lines = ['@use ./imp/y/SKILL.md', write(fill(prs, 'b', plain))];
+
+          expect(await findings(lines, files)).toEqual(['imp/y/SKILL.md:4']);
+          expect(await findings(lines, files, true)).toEqual([]);
+        });
+
+        it('should be at the project', async () => {
+          const files = { 'imp/y/SKILL.md': nativeSkill(fill(native, 'a', plain)) };
+          const lines = ['@use ./imp/y/SKILL.md', write(fill(prs, 'b', PHRASE))];
+
+          expect(await findings(lines, files)).toEqual(['project.prs:4']);
+          expect(await findings(lines, files, true)).toEqual(['project.prs:4']);
+        });
+      });
+
+      it.each([
+        [
+          'with a local SKILL.md',
+          { '.promptscript/skills/y/SKILL.md': nativeSkill('license: MIT') },
+        ],
+        ['without one', {}],
+      ])('should be at each of two .prs files %s', async (_name, local) => {
+        const files = {
+          ...local,
+          'imp/b.prs': file(
+            `@skills {\n  y: {\n    description: "d"\n    content: "c"\n    ${fill(prs, 'a', PHRASE)}\n  }\n}`
+          ),
+        };
+        const plainLines = ['@use ./imp/b', extend(fill(prs, 'b', plain))];
+        const bothLines = ['@use ./imp/b', extend(fill(prs, 'b', `${PHRASE} now`))];
+
+        expect(await findings(plainLines, files)).toEqual(['imp/b.prs:6']);
+        expect(await findings(plainLines, files, true)).toEqual([]);
+        expect((await findings(bothLines, files)).sort()).toEqual(['imp/b.prs:6', 'project.prs:4']);
+        expect(await findings(bothLines, files, true)).toEqual(['project.prs:4']);
+      });
+
+      it('should stay at the import when a file between them writes the value too', async () => {
+        const files = {
+          'imp/y/SKILL.md': nativeSkill(fill(native, 'a', PHRASE)),
+          'middle.prs': file('@use ./imp/y/SKILL.md', extend(fill(prs, 'm', `${plain}2`))),
+        };
+        const lines = ['@inherit ./middle', extend(fill(prs, 'b', plain))];
+
+        expect(await findings(lines, files)).toEqual(['imp/y/SKILL.md:4']);
+        expect(await findings(lines, files, true)).toEqual([]);
+      });
+    });
+  });
 });

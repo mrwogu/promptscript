@@ -77,8 +77,9 @@ outputs:
 Review selected code and use bundled references when evaluating risk.
 ```
 
-`allowed-tools`, and `allowedTools` in a `.prs` file, is a list, or one text with spaces or commas between the tools. A space or a comma inside
-parentheses is part of the tool, for example `Bash(git add:*)`.
+`allowed-tools`, and `allowedTools` in a `.prs` file, is a list, or one text with spaces or
+commas between the tools. A space or a comma inside parentheses is part of the tool, for example
+`Bash(git add:*)`.
 
 PromptScript preserves the directory structure when producing native skill files. Script invocation
 and executable file modes remain platform and operating-system specific.
@@ -109,7 +110,8 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
 | `inputs`, `outputs`      | `inputs`, `outputs`        |
 
 - When both files have the field with different values, one warning names the file and the line of
-  both. It is about the value which is used. To use the value of `SKILL.md`, remove the field from the `.prs` file.
+  both. It is about the value which is used. To use the value of `SKILL.md`, remove the field from
+  the `.prs` file.
 - When the values are equal, nothing changes and there is no warning. The order of `allowedTools`
   does not matter.
 - When `SKILL.md` does not have the field, it is added. A `model` is added only for the targets
@@ -120,7 +122,9 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
 - `references` and `scripts` of both files are kept. The ones of a `.prs` file are not written to
   the frontmatter, because their paths are relative to the `.prs` file.
 - When an imported file has the skill too, only what `.prs` files write counts. The fields of the
-  frontmatter of an imported `SKILL.md` are not mixed into the ones of your own `SKILL.md`.
+  frontmatter of an imported `SKILL.md` are not mixed into the ones of your own `SKILL.md`. The
+  exceptions are `description`, `inputs` and `outputs`: the ones of the imported skill are used, and
+  the warning names its file.
 - A blank text does not count as a value, and a blank name in `allowedTools` is left out.
 - The tools of an inline `@use` are added to the ones of `SKILL.md`, see
   [Skill Composition](../guides/skill-composition.md).

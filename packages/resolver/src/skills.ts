@@ -47,6 +47,7 @@ import type {
   SkillContractField,
   SourceLocation,
   BlockBody,
+  ObjectValueNode,
   ValueNode,
   TextPart,
 } from '@promptscript/core';
@@ -54,6 +55,7 @@ import {
   changedPrsFields,
   fieldsWithoutSkillFiles,
   isFromSkillFile,
+  partsOf,
   phaseToolsOf,
   writtenLoc,
   type NativeFile,
@@ -2439,17 +2441,17 @@ function warnReplacedKeys(
     const node = source.prsValue(name);
     const places = [...changedPlaces(node, native[key], current[key])];
     const prsPlaces = places.filter(([file]) => file.endsWith('.prs'));
-    const candidates = prsPlaces.length > 0 ? prsPlaces : places;
-    const only = candidates.length === 1 ? candidates[0] : undefined;
+    // The skill file of an import can give the value, so no .prs file has it
+    const imported = prsPlaces.length === 0 ? places[0] : undefined;
+    const only = prsPlaces.length === 1 ? prsPlaces[0] : undefined;
     // Of several files, the one which is resolved changed the value last
-    const [file, line] = candidates.find(([file]) => file === source.sourceFile) ??
+    const [file, line] = imported ??
+      prsPlaces.find(([file]) => file === source.sourceFile) ??
       only ?? ['the .prs file'];
     const isPlural = ['inputs', 'outputs', 'allowedTools'].includes(name);
-    // The SKILL.md of another layer can give the value, so no .prs file has it.
-    const used =
-      basename(file) === 'SKILL.md'
-        ? `the ${name} from ${file}.`
-        : `the .prs ${name}. To use the one of SKILL.md, remove it from the .prs file.`;
+    const used = imported
+      ? `the ${name} from ${file}.`
+      : `the .prs ${name}. To use the one of SKILL.md, remove it from the .prs file.`;
     const nativeName = name === key ? '' : `${key} in `;
     const nativeLine = lines?.get(key)?.line;
     logger.warn(
@@ -2583,16 +2585,91 @@ function insertedPart(text: string, written: SourceLocation, loc: SourceLocation
   return { text, loc: written, from: { part: { text: '', loc: written }, edits } };
 }
 
+/** A text in printed frontmatter, with the place of the value it is printed from. */
+interface PrintedText {
+  start: number;
+  end: number;
+  loc: SourceLocation;
+}
+
+/** The place of a key. A skill file is only known by the texts of its values. */
+function keyLoc(name: string, node: ObjectValueNode): SourceLocation {
+  const field = node.fields.find((candidate) => candidate.name === name);
+  if (!field) return node.loc;
+  return isFromSkillFile(field.value) ? firstTextLoc(field.value) : field.loc;
+}
+
+function firstTextLoc(node: ValueNode): SourceLocation {
+  const [first] = partsOf(node);
+  return first ? firstTextLoc(first) : writtenLoc(node);
+}
+
+/** The element of a list which has a text. The list which is printed has no blank or equal ones. */
+function elementOf(node: ValueNode, printed: unknown): ValueNode | undefined {
+  if (node.type !== 'ArrayValueNode' || !isScalar(printed)) return undefined;
+  const text = String(printed.value).trim();
+  return node.elements.find(({ value }) => textOf(valueNodeToValue(value)).trim() === text)?.value;
+}
+
+/**
+ * The texts of a printed value, each with the place where its own part of the value is written.
+ * Several files can write parts of one list or object.
+ */
+function printedTexts(printed: unknown, node: ValueNode): PrintedText[] {
+  if (isScalar(printed)) return printedScalar(printed, writtenLoc(node));
+  if (isSeq(printed)) {
+    return printed.items.flatMap((item) => printedTexts(item, elementOf(node, item) ?? node));
+  }
+  const pairs = isMap(printed) ? printed.items : [];
+  return pairs.flatMap(({ key, value }) => {
+    const name = isScalar(key) ? String(key.value) : '';
+    const isObject = node.type === 'ObjectValueNode';
+    return [
+      ...printedScalar(key, isObject ? keyLoc(name, node) : writtenLoc(node)),
+      ...printedTexts(value, fieldValue(node, name) ?? node),
+    ];
+  });
+}
+
+function printedScalar(printed: unknown, loc: SourceLocation): PrintedText[] {
+  const range = isScalar(printed) ? printed.range : undefined;
+  return range ? [{ start: range[0], end: range[1], loc }] : [];
+}
+
+/** The parts of a .prs value in raw frontmatter, which starts there at `offset`. */
+function valueParts(
+  edit: FrontmatterEdit,
+  offset: number,
+  root: unknown,
+  node: ValueNode,
+  toPart: (text: string, loc: SourceLocation) => TextPart
+): TextPart[] {
+  const pair = isMap(root)
+    ? root.items.find((item) => isScalar(item.key) && item.key.value === edit.key)
+    : undefined;
+  const parts: TextPart[] = [];
+  let position = 0;
+  for (const { start, end, loc } of printedTexts(pair?.value, node)) {
+    parts.push(
+      toPart(edit.text.slice(position, start - offset), node.loc),
+      toPart(edit.text.slice(start - offset, end - offset), loc)
+    );
+    position = end - offset;
+  }
+  parts.push(toPart(edit.text.slice(position), node.loc));
+  return parts.filter(({ text }) => text !== '');
+}
+
 /**
  * The parts of raw frontmatter in which .prs values replaced the ones of
- * SKILL.md. The new values are placed in the .prs file, and the text around
+ * SKILL.md. The new values are placed in the .prs files, and the text around
  * them where SKILL.md writes it.
  */
 function rawFrontmatterParts(
   update: FrontmatterUpdate,
   written: SourceLocation,
   holder: SourceLocation,
-  source: (key: string) => TextPart | undefined
+  { description, value }: PrsValuePlaces
 ): TextPart[] | undefined {
   const { original, text, edits, printedAgain, isOwnFile } = update;
   if (edits.length === 0) return undefined;
@@ -2604,17 +2681,27 @@ function rawFrontmatterParts(
     const column = lines.at(-1)!.length + 1;
     return { text: original.slice(start, end), loc: { file: written.file, line, column } };
   };
+  const prsPart = (part: string, loc: SourceLocation): TextPart =>
+    isOwnFile ? { text: part, loc, reshaped: true } : insertedPart(part, written, loc);
+  const root = parseDocument(text).contents;
   const parts: TextPart[] = [];
   let position = 0;
+  let offset = 0;
   for (const edit of edits) {
     parts.push(originalPart(position, edit.start));
-    const from = source(edit.key);
-    if (from && edit.key === 'description' && !printedAgain)
-      parts.push(quotedPart(from, edit.text));
-    else if (isOwnFile || !from)
-      parts.push({ text: edit.text, loc: from?.loc ?? written, reshaped: true });
-    else parts.push(insertedPart(edit.text, written, from.loc));
+    offset += edit.start - position;
+    const node = value(edit.key);
+    if (edit.key === 'description' && description && !printedAgain) {
+      parts.push(quotedPart(description, edit.text));
+    } else {
+      parts.push(
+        ...(node
+          ? valueParts(edit, offset, root, node, prsPart)
+          : [{ text: edit.text, loc: written, reshaped: true }])
+      );
+    }
     position = edit.end;
+    offset += edit.text.length;
   }
   parts.push(originalPart(position));
   // Without a part in it, the file of the text would hold text of other files only
@@ -2622,6 +2709,13 @@ function rawFrontmatterParts(
     parts.push({ text: '', loc: holder });
   }
   return parts;
+}
+
+/** Where the .prs values of a skill are written. */
+interface PrsValuePlaces {
+  description: TextPart | undefined;
+  /** The value of a frontmatter key. */
+  value: (key: string) => ValueNode | undefined;
 }
 
 /**
@@ -3605,11 +3699,9 @@ function withNativeLocations(
         if (field.name !== '__rawFrontmatter') return { ...field, value: placed };
         const update = frontmatterUpdates.get(name);
         if (update === undefined) return { ...field, value: placed };
-        const parts = rawFrontmatterParts(update, written, field.value.loc, (key) => {
-          if (key === 'description') return description;
-          const name = skillKeyOf(key);
-          const value = node.fields.find((candidate) => candidate.name === name)?.value;
-          return value && { text: '', loc: value.loc };
+        const parts = rawFrontmatterParts(update, written, field.value.loc, {
+          description,
+          value: (key) => fieldValue(node, skillKeyOf(key)),
         });
         if (!parts) return { ...field, value: placed };
         return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
