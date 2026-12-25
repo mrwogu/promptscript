@@ -1593,12 +1593,38 @@ export function removeObsoleteCodexContent(
   if (!isCodexConfigPath(path)) return undefined;
   const hooks = removePromptScriptOwnedCodexHooks(path, content);
   const lines = (hooks?.content ?? content).split('\n');
-  const kept = lines.filter(
-    (line) => !(isMergedLine(line) && CODEX_SETTINGS.has(settingKey(line)))
-  );
+  const kept = withoutMergedSettings(lines);
   if (kept.length === lines.length) return hooks;
   const remaining = kept.join('\n').replace(/^(?:\r?\n)+/, '');
   return { content: remaining, empty: remaining.trim().length === 0 };
+}
+
+/**
+ * The lines without the settings which PromptScript merged in. The parsed file
+ * must only lose the top-level key of a line, so a marked line which is part of a
+ * string or of a table of the user stays.
+ */
+function withoutMergedSettings(lines: string[]): string[] {
+  const parse = (kept: string[]): Record<string, unknown> | undefined =>
+    parseTomlTable(kept.join('\n').replace(/\r$/, ''));
+  let kept = lines;
+  for (let index = 0; index < kept.length;) {
+    const line = kept[index]!;
+    const key = settingKey(line);
+    if (isMergedLine(line) && CODEX_SETTINGS.has(key)) {
+      const without = kept.filter((_, position) => position !== index);
+      const expected = parse(kept);
+      if (expected && Object.hasOwn(expected, key)) {
+        delete expected[key];
+        if (isDeepStrictEqual(parse(without), expected)) {
+          kept = without;
+          continue;
+        }
+      }
+    }
+    index += 1;
+  }
+  return kept;
 }
 
 export function removePromptScriptOwnedCodexHooks(
