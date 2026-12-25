@@ -164,12 +164,12 @@ allowed-tools: [Read]
 
 Now it is:
 
-```yaml
+```text
 name: review
 description: Review the code
 allowed-tools:
-  - 'Read'
-  - 'Grep'
+  - "Read"
+  - "Grep"
 user-invocable: false
 ```
 

@@ -38,6 +38,9 @@ const APPENDED_CONTENT = '__appendedContent';
  */
 const PHASE_TOOLS = '__phaseTools';
 
+/** The tools of all phases, also of a skill with tools of its own. */
+const COMPOSED_TOOLS = '__composedTools';
+
 /**
  * The paths in `references` which `@extend` blocks and phases added, so they stay when the
  * `references` of `SKILL.md` take the place of the ones in the `.prs` file.
@@ -179,6 +182,19 @@ export function recordContentChanges(
   });
 }
 
+/** The tools of all phases of a skill. */
+export function composedToolNames(skill: Record<string, Value>): string[] {
+  return textList(skill[COMPOSED_TOOLS]);
+}
+
+/** The skill with the given tools as the ones of its phases, or without when it has its own. */
+export function withPhaseTools(
+  skill: Record<string, Value>,
+  tools: readonly string[] | undefined
+): Record<string, Value> {
+  return { ...skill, [PHASE_TOOLS]: tools ? [...tools] : null };
+}
+
 /** The tools of the phases, or undefined when the skill has tools of its own. */
 export function phaseTools(skill: Record<string, Value>): string[] | undefined {
   return Array.isArray(skill[PHASE_TOOLS]) ? textList(skill[PHASE_TOOLS]) : undefined;
@@ -219,6 +235,7 @@ export function recordPhases(
   const result = {
     ...recordAddedReferences(composed, phases.references),
     [PHASE_TOOLS]: tools ? [...new Set([...tools, ...phases.tools])] : null,
+    [COMPOSED_TOOLS]: [...new Set([...composedToolNames(skill), ...phases.tools])],
   };
   if (hasReplacedContent(skill)) return result;
   const content = skill['content'] as TextContent | undefined;
@@ -257,7 +274,7 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
 }
 
 const isContentKey = (key: string): boolean =>
-  [REPLACED_CONTENT, APPENDED_CONTENT, PHASE_TOOLS, ADDED_REFERENCES].includes(key);
+  [REPLACED_CONTENT, APPENDED_CONTENT, PHASE_TOOLS, COMPOSED_TOOLS, ADDED_REFERENCES].includes(key);
 
 /** The node of a skill, without the content keys among its fields. */
 function withoutContentFields(node: ValueNode): ValueNode {

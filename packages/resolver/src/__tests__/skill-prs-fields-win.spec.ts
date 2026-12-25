@@ -220,6 +220,7 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
 
     it.each([
       ['an empty list', 'allowedTools: []', 'allowed-tools: [Read]', { 'allowed-tools': [] }, 1],
+      ['a blank tool', 'allowedTools: ["Bash", " "]', '', { 'allowed-tools': ['Bash'] }, 0],
       ['a blank text', 'license: " "', 'license: MIT', { license: 'MIT' }, 0],
       ['a model', 'model: "opus"', 'model: haiku', { model: 'opus' }, 1],
       // Only some targets have a model for a skill, and they map it
@@ -376,9 +377,142 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
       );
 
       expect(frontmatter).toMatchObject({ agent: 'Review', license: 'MIT' });
-      // The parent warns about its own value first
-      expect(warnings).toHaveLength(2);
-      expect(warnings[1]).toContain('project.prs:3 differs from');
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('project.prs:3 differs from');
+    });
+
+    describe('the parts of .prs files of a merged value', () => {
+      const EXT =
+        '---\nname: x\ndescription: From the file\nallowed-tools: [Bash]\nmetadata: { imp: "1" }\n---\n\nImported.\n';
+      const EMPTY = EXT.replace('[Bash]', '[]').replace('{ imp: "1" }', '{}');
+      const MINE = 'allowedTools: ["Grep"] metadata: { prs: "1" }';
+      const PHASE = '@extend skills.x {\n  @use ./phase\n}';
+
+      const compose = async (
+        source: string,
+        ext: string,
+        local: string | undefined
+      ): Promise<SkillResult> => {
+        await project.add('.promptscript/ext/s.md', ext);
+        await project.add(
+          '.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/s.md\n'
+        );
+        await project.add(
+          '.promptscript/phase.prs',
+          '@meta { id: "f" syntax: "1.7.0" }\n' +
+            '@skills { phase: { description: "P" content: "P." allowedTools: ["P"] } }\n'
+        );
+        if (local) await project.add('.promptscript/skills/x/SKILL.md', skillFile(local));
+        return resolve(source);
+      };
+      const LOCAL = 'allowed-tools: [Read]\nmetadata: { loc: "1" }';
+
+      const written = { tools: ['Grep'], metadata: { prs: '1' }, count: 2 };
+      const native = { tools: ['Read'], metadata: { loc: '1' }, count: 0 };
+      describe.each([
+        ['values', EXT],
+        ['empty values', EMPTY],
+      ])('with %s in the import', (_kind, ext) => {
+        it.each([
+          ['@use and @skills', `@use ./ext/s.md\n@skills { x: { ${MINE} } }`, written],
+          ['@use and @extend', `@use ./ext/s.md\n@extend skills.x { ${MINE} }`, written],
+          ['@inherit and @skills', `@inherit ./base\n@skills { x: { ${MINE} } }`, written],
+          ['@inherit and @extend', `@inherit ./base\n@extend skills.x { ${MINE} }`, written],
+          ['the import alone', '@use ./ext/s.md', native],
+          ['the import of a parent', '@inherit ./base', native],
+          [
+            'the import and a phase',
+            `@use ./ext/s.md\n${PHASE}`,
+            { ...native, tools: ['Read', 'P'] },
+          ],
+          [
+            'tools of a .prs file and a phase',
+            `@use ./ext/s.md\n@extend skills.x { allowedTools: ["Grep"] }\n${PHASE}`,
+            { ...native, tools: ['Grep', 'P'], count: 1 },
+          ],
+          [
+            'merged tools and a phase',
+            '@use ./ext/s.md\n@skills {\n  x: { allowedTools: ["Grep"] }\n  @use ./phase\n}',
+            { ...native, tools: ['Grep', 'P'], count: 1 },
+          ],
+        ])('should be used over a local file: %s', async (_name, source, expected) => {
+          const { skill, frontmatter, warnings } = await compose(source, ext, LOCAL);
+
+          expect(frontmatter['allowed-tools']).toEqual(expected.tools);
+          expect(frontmatter['metadata']).toEqual(expected.metadata);
+          // Some targets write the fields of the skill
+          expect(skill['allowedTools']).toEqual(expected.tools);
+          expect(skill['metadata']).toEqual(expected.metadata);
+          expect(warnings).toHaveLength(expected.count);
+        });
+      });
+
+      it('should be merged with the import when there is no local file', async () => {
+        const { skill, frontmatter } = await compose(
+          `@use ./ext/s.md\n@skills { x: { ${MINE} } }`,
+          EXT,
+          undefined
+        );
+
+        expect(frontmatter).toMatchObject({
+          'allowed-tools': ['Bash', 'Grep'],
+          metadata: { imp: '1', prs: '1' },
+        });
+        expect(skill['allowedTools']).toEqual(['Bash', 'Grep']);
+      });
+
+      it('should not add a field which only the import has', async () => {
+        const { skill, frontmatter } = await compose('@use ./ext/s.md', EXT, 'version: 1');
+
+        expect(frontmatter).toEqual({ name: 'x', description: 'From the file', version: 1 });
+        expect(skill).not.toHaveProperty('allowedTools');
+        expect(skill).not.toHaveProperty('metadata');
+      });
+    });
+
+    describe('one warning for a field', () => {
+      const BASE = '@meta { id: "b" syntax: "1.7.0" }\n@skills { x: { agent: "Plan" } }\n';
+      const own = (agent: string): string =>
+        `@inherit ./base\n@extend skills.x { agent: "${agent}" }`;
+
+      it.each([
+        ['a value in both files', own('Review'), ['project.prs:3']],
+        ['a value of the parent', '@inherit ./base', ['base.prs:2']],
+        ['a value of the project which is equal to the file', own('Explore'), []],
+        ['two imports of one file', '@use ./one\n@use ./two', ['base.prs:2']],
+      ])('should be about the value which is used: %s', async (_name, source, expected) => {
+        await project.add('.promptscript/base.prs', BASE);
+        for (const name of ['one', 'two']) {
+          await project.add(
+            `.promptscript/${name}.prs`,
+            `@meta { id: "${name}" syntax: "1.7.0" }\n@use ./base\n`
+          );
+        }
+        await project.add('.promptscript/skills/x/SKILL.md', skillFile('agent: Explore'));
+
+        const { warnings } = await resolve(source);
+
+        expect(warnings.map((text) => /[^/]+\.prs:\d+/.exec(text)?.[0])).toEqual(expected);
+      });
+
+      it('should be kept for an imported skill whose body is replaced in a parent', async () => {
+        const path = await project.add('.promptscript/ext/x/SKILL.md', IMPORTED);
+        await project.add(
+          '.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n' +
+            '@extend skills.x { content: "Mine" allowedTools: ["Bash"] }\n'
+        );
+
+        const parent = await resolve('@inherit ./base');
+        const equal = await resolve('@inherit ./base\n@extend skills.x { allowedTools: ["Glob"] }');
+
+        expect(parent.frontmatter).toMatchObject({ 'allowed-tools': ['Bash'] });
+        expect(parent.warnings).toHaveLength(1);
+        expect(parent.warnings[0]).toContain(`base.prs:3 differ from allowed-tools in ${path}:4.`);
+        expect(equal.frontmatter).toMatchObject({ 'allowed-tools': ['Glob'] });
+        expect(equal.warnings).toEqual([]);
+      });
     });
   });
 

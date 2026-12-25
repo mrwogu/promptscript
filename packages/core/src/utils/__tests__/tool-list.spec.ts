@@ -115,6 +115,7 @@ describe('skillTools', () => {
       ['Read', 'Bash(a b)'],
     ],
     [[], []],
+    [['', 'Read', ' '], ['Read']],
     ['Read Grep', ['Read', 'Grep']],
     ['Read, Bash(git add:*, x (y z)) Grep', ['Read', 'Bash(git add:*, x (y z))', 'Grep']],
     ['Read Bash(git add', ['Read', 'Bash(git', 'add']],

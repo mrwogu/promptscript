@@ -130,6 +130,14 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       ['Read', 'T1'],
     ],
     [
+      'an entry over a parent with another tool',
+      {
+        ...WITH_PHASE,
+        'project.prs': '@inherit ./base\n@skills { disk: { allowedTools: ["New"] } }\n',
+      },
+      ['T1', 'New'],
+    ],
+    [
       'an extend of another field',
       { 'project.prs': `${block('', 'one')}@extend skills.disk { license: "MIT" }\n` },
       ['Read', 'T1'],

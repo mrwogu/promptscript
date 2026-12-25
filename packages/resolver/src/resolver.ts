@@ -535,10 +535,17 @@ function deferral(
   isEntry: boolean,
   composition: CompositionResolutionContext | undefined,
   errors: readonly ResolveError[]
-): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+): Required<
+  Pick<NativeSkillOptions, 'deferParams' | 'deferTemplates' | 'deferWarnings' | 'composed'>
+> {
   const failed = errors.length > 0;
   const later = failed || !isEntry;
-  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+  return {
+    deferParams: later,
+    deferTemplates: later,
+    deferWarnings: !isEntry && composition === undefined,
+    composed: !failed && Boolean(composition),
+  };
 }
 
 /**

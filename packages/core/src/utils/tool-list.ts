@@ -76,12 +76,12 @@ function splitAtSpaces(item: string): string[] {
 
 /**
  * The tools of a skill, written as a list or as one text with spaces, commas or line breaks
- * between them. Undefined for a blank text and for any other value.
+ * between them. A blank name is left out. Undefined for a blank text and for any other value.
  *
  * @internal
  */
 export function skillTools(value: Value | undefined): string[] | undefined {
-  if (Array.isArray(value)) return textList(value);
+  if (Array.isArray(value)) return textList(value).filter((tool) => tool.trim() !== '');
   const tools = splitToolList(textField(value) ?? '').flatMap(splitAtSpaces);
   return tools.length > 0 ? tools : undefined;
 }

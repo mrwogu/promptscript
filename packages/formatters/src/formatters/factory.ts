@@ -1209,7 +1209,6 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   private static readonly FACTORY_SKILL_FRONTMATTER_FIELDS = new Set([
     'name',
     'description',
-    'argument-hint',
     'user-invocable',
     'disable-model-invocation',
   ]);

@@ -38,10 +38,10 @@ const FACTORY = {
   'allowed-tools': ['Read', 'Bash'],
   'user-invocable': false,
   'disable-model-invocation': true,
-  'argument-hint': '[file]',
 };
 const ALL = {
   ...FACTORY,
+  'argument-hint': '[file]',
   context: 'fork',
   agent: 'team.reviewer',
   license: 'MIT',

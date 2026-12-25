@@ -494,7 +494,6 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
         const { errors } = await resolveProject(files);
 
         expect(errors).toEqual([]);
-        // A parent warns about its own values first.
         const last = warnings.slice(-Object.keys(expected).length);
         expect(last).toHaveLength(Object.keys(expected).length);
         for (const [key, file] of Object.entries(expected)) {

@@ -108,8 +108,8 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
 | `metadata`               | `metadata`                 |
 | `inputs`, `outputs`      | `inputs`, `outputs`        |
 
-- When both files have the field with different values, a warning names the file and the line of
-  both. To use the value of `SKILL.md`, remove the field from the `.prs` file.
+- When both files have the field with different values, one warning names the file and the line of
+  both. It is about the value which is used. To use the value of `SKILL.md`, remove the field from the `.prs` file.
 - When the values are equal, nothing changes and there is no warning. The order of `allowedTools`
   does not matter.
 - When `SKILL.md` does not have the field, it is added. A `model` is added only for the targets
@@ -119,12 +119,14 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
   `inputs` and `outputs`.
 - `references` and `scripts` of both files are kept. The ones of a `.prs` file are not written to
   the frontmatter, because their paths are relative to the `.prs` file.
-- A blank text does not count as a value.
+- When an imported file has the skill too, only what `.prs` files write counts. The fields of the
+  frontmatter of an imported `SKILL.md` are not mixed into the ones of your own `SKILL.md`.
+- A blank text does not count as a value, and a blank name in `allowedTools` is left out.
 - The tools of an inline `@use` are added to the ones of `SKILL.md`, see
   [Skill Composition](../guides/skill-composition.md).
 
-Factory skills get only `name`, `description`, `allowed-tools`, `argument-hint`, `user-invocable`
-and `disable-model-invocation`, whichever file sets them.
+Factory skills with a `SKILL.md` get only `name`, `description`, `allowed-tools`, `user-invocable` and
+`disable-model-invocation`, whichever file sets them.
 
 An imported or inherited skill can bring the `description` of its own `SKILL.md`. When no `.prs`
 file gives one, that description is used over the one of another `SKILL.md` for the same skill,

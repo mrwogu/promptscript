@@ -1626,13 +1626,14 @@ describe('FactoryFormatter', () => {
       }
     );
 
-    it('should write the tools and the hint of a skill with raw frontmatter once', () => {
+    it('should write the tools of a skill with raw frontmatter once', () => {
       const ast = createObjectBlockProgram('skills', {
         migrate: {
           description: 'Migrates one module.',
           content: 'Body.',
           allowedTools: ['Read', 'Grep'],
           argumentHint: '[file]',
+          // The docs of Factory have no argument-hint for skills
           __rawFrontmatter:
             'name: migrate\ndescription: D\nallowed-tools: [Read, Grep]\nargument-hint: "[file]"',
         },
@@ -1646,7 +1647,6 @@ describe('FactoryFormatter', () => {
           '---',
           'name: migrate',
           'description: D',
-          'argument-hint: "[file]"',
           'allowed-tools: ["Read", "Grep"]',
           '---',
           '',

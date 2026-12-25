@@ -1,5 +1,11 @@
-import { isNodeOfType, isTextContent, skillTools, TEXT_PARTS } from '@promptscript/core';
-import type { Value, ValueNode } from '@promptscript/core';
+import {
+  isNodeOfType,
+  isTextContent,
+  skillTools,
+  TEXT_PARTS,
+  valueNodeToValue,
+} from '@promptscript/core';
+import type { ObjectValueNode, SourceLocation, Value, ValueNode } from '@promptscript/core';
 
 /** The fields of a skill in a `.prs` file, with their names in the frontmatter of `SKILL.md`. */
 const PRS_FIELDS: ReadonlyMap<string, string> = new Map([
@@ -55,12 +61,23 @@ export function toFrontmatterValue(value: unknown): unknown {
   return result;
 }
 
-/** The files in which the texts of a value are written. */
+/** Where the text of a value is written, which can differ from the place of the value. */
+export function writtenLoc(node: ValueNode): SourceLocation {
+  return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
+}
+
+/** The files in which the texts of a value are written, or the one of a value without parts. */
 function textFiles(node: ValueNode): string[] {
-  if (node.type === 'ObjectValueNode') return node.fields.flatMap(({ value }) => textFiles(value));
-  if (node.type === 'ArrayValueNode') return node.elements.flatMap(({ value }) => textFiles(value));
   if (node.type === 'ScalarValueNode' && typeof node.value !== 'string') return [];
-  return [(node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc).file];
+  const parts = partsOf(node);
+  return parts.length > 0 ? parts.flatMap(textFiles) : [writtenLoc(node).file];
+}
+
+/** The values of a list or an object. */
+function partsOf(node: ValueNode): ValueNode[] {
+  if (node.type === 'ObjectValueNode') return node.fields.map(({ value }) => value);
+  if (node.type === 'ArrayValueNode') return node.elements.map(({ value }) => value);
+  return [];
 }
 
 /**
@@ -70,6 +87,88 @@ function textFiles(node: ValueNode): string[] {
 export function isFromSkillFile(node: ValueNode | undefined): boolean {
   const files = node ? textFiles(node) : [];
   return files.length > 0 && files.every((file) => file.endsWith('.md'));
+}
+
+/** The names of the tools which phases gave to a skill. */
+export interface PhaseTools {
+  /** The ones of a skill without tools of its own. */
+  readonly only: readonly string[];
+  readonly all: readonly string[];
+}
+
+/** Whether a phase gave a tool. A `.prs` file can also have one with the same name. */
+function isPhaseTool(tool: ValueNode, { only, all }: PhaseTools): boolean {
+  if (tool.type !== 'ScalarValueNode') return false;
+  const name = String(tool.value);
+  return only.includes(name) || (all.includes(name) && isFromSkillFile(tool));
+}
+
+/**
+ * The tools of the phases of a skill, or undefined when a `.prs` file gives the skill tools of
+ * its own. An entry which only repeats the tools of phases next to the ones of a skill file does
+ * not.
+ */
+export function phaseToolsOf(
+  tools: ValueNode | undefined,
+  { only, all }: PhaseTools
+): string[] | undefined {
+  const parts = tools ? partsOf(tools) : [];
+  const phases = new Set(parts.some(isFromSkillFile) ? all : only);
+  const names = parts.map((tool) => ({ tool, name: String(valueNodeToValue(tool)) }));
+  if (names.some(({ tool, name }) => !phases.has(name) && !isFromSkillFile(tool))) return undefined;
+  return names.filter(({ name }) => phases.has(name)).map(({ name }) => name);
+}
+
+/** The parts of a value which `isKept` takes, or undefined when it takes none. */
+function keptParts(node: ValueNode, isKept: (part: ValueNode) => boolean): ValueNode | undefined {
+  const parts = partsOf(node);
+  if (parts.length === 0) return isKept(node) ? node : undefined;
+  if (parts.every(isKept)) return node;
+  if (!parts.some(isKept)) return undefined;
+  if (node.type === 'ObjectValueNode') {
+    return { ...node, fields: node.fields.filter(({ value }) => isKept(value)) };
+  }
+  if (node.type !== 'ArrayValueNode') return node;
+  return { ...node, elements: node.elements.filter(({ value }) => isKept(value)) };
+}
+
+/** The `SKILL.md` which a skill has. */
+export interface NativeFile {
+  readonly file: string;
+  /** Whether the file is one of the project itself. */
+  readonly isOwnFile: boolean;
+  readonly phaseTools: PhaseTools;
+}
+
+/**
+ * The fields of a skill without what skill files gave, for a skill which has the given `SKILL.md`.
+ * Of a merged list or object, the parts of the `.prs` files stay, and so do the tools of phases.
+ * What the file itself gave stays when an import brought that file.
+ *
+ * @returns The changed fields. One without a value is not a field of the skill any more.
+ */
+export function fieldsWithoutSkillFiles(
+  skill: ObjectValueNode,
+  native: NativeFile,
+  isSealed: (key: string) => boolean
+): Map<string, ValueNode | undefined> {
+  const changed = new Map<string, ValueNode | undefined>();
+  const isKept = (part: ValueNode): boolean => !isFromSkillFile(part);
+  const isOfFile = (part: ValueNode): boolean => textFiles(part).includes(native.file);
+  const isComposed = skill.fields.some(({ name }) => name === '__composedFrom');
+  for (const { name, value } of skill.fields) {
+    if (!PRS_FIELDS.has(name) || isSealed(name)) continue;
+    const hasPhases = isComposed && name === 'allowedTools';
+    const kept = keptParts(
+      value,
+      (part) =>
+        isKept(part) ||
+        (!native.isOwnFile && isOfFile(part)) ||
+        (hasPhases && isPhaseTool(part, native.phaseTools))
+    );
+    if (kept !== value) changed.set(name, kept);
+  }
+  return changed;
 }
 
 /** The value which the frontmatter gets, or undefined for a field without a value. */
