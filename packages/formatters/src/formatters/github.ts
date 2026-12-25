@@ -1482,7 +1482,7 @@ export class GitHubFormatter extends BaseFormatter {
   }
 
   private formatRestriction(text: string): string {
-    const formatted = text.replace(/^Never\s+/i, "Don't ");
+    const formatted = text.replace(/^Never[ \t]+/i, "Don't ");
 
     return formatted;
   }

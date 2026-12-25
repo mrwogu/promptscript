@@ -42,6 +42,12 @@ describe('textEntries', () => {
     expect(bulletList(textEntries(text))).toBe(expected);
   });
 
+  it('takes very many blank lines into an entry', () => {
+    const [entry] = textEntries(`- a${'\n'.repeat(150_000)}  b`);
+
+    expect(entry).toHaveLength(150_002);
+  });
+
   it('has no entry for a line which is read as none', () => {
     const readLine = (line: string): string => (line === '---' ? '' : line);
 
@@ -53,6 +59,7 @@ describe('textEntries', () => {
     ['- a\n  ---\n  b', ['a', 'b']],
     ['- ```\n---\n  a', ['```', 'a']],
     ['- a\n---\n\n    b\n    c', ['a', 'b', 'c']],
+    ['a\n---\n\n    ---\nc', ['a', 'c']],
   ])('ends the entry above at such a line in %j', (text, expected) => {
     expect(textEntries(text, (line) => (line === '---' ? '' : line.replace(/^- /, '')))).toEqual(
       expected

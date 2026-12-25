@@ -48,7 +48,8 @@ export function textEntries(
     if (kind === 'open') fence = { count, column: fenceColumnOf(line) };
     const columns = isInFence ? fence.count : count;
     const isCode = isInFence && kind === 'code';
-    target.lines.push(...blanks, removeFencedColumns(line, columns, fence.column, isCode));
+    for (const blank of blanks) target.lines.push(blank);
+    target.lines.push(removeFencedColumns(line, columns, fence.column, isCode));
   };
 
   const start = (line: SourceLine, head: string): TextEntry => {
@@ -68,9 +69,9 @@ export function textEntries(
     }
     const head = readLine(line.text.trim());
     // A line of text which is no entry ends the one above
-    if (line.kind === 'text' && !head) entry = undefined;
-    else if (entry && belongsTo(entry, line)) add(entry, line);
-    else entry = start(line, head);
+    const isPart = line.kind !== 'text' || head !== '';
+    if (isPart && entry && belongsTo(entry, line)) add(entry, line);
+    else entry = head ? start(line, head) : undefined;
     blanks = [];
   }
   return entries.map(({ lines }) => lines.join('\n'));
