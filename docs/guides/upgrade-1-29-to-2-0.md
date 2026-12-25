@@ -51,8 +51,8 @@ See [Token Authentication](registry.md#token-authentication-github_token).
 ## Some Lockfiles Need `prs lock` Once
 
 Earlier versions could miss the hash of a registry skill reference in a project with its own
-`@skills` block. Nothing was printed about it. Now `prs compile` and `prs validate --strict` stop
-with `has no integrity hash in lockfile`.
+`@skills` block, also when it has a skill with the name of a registry skill. Nothing was printed
+about it. Now `prs compile` and `prs validate --strict` stop with `has no integrity hash in lockfile`.
 
 Run this once and commit the lockfile:
 
