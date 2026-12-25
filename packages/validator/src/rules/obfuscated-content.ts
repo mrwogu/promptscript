@@ -95,7 +95,7 @@ const DATA_URI_PATTERN =
 /**
  * Media types whose content is a text.
  */
-const TEXT_MEDIA_TYPE = /^(?:text\/.+|application\/json|image\/svg\+xml)$/i;
+const TEXT_MEDIA_TYPE = /^(?:text\/.+|application\/json|image\/svg(?:\+xml)?)$/i;
 
 /**
  * Character sets of a text in a data URI which are known.
@@ -107,16 +107,23 @@ const TEXT_CHARSETS = new Set(['utf-8', 'utf8', 'us-ascii', 'iso-8859-1', 'utf-1
  */
 const IMAGE_SIGNATURES: ReadonlyMap<string, RegExp> = new Map([
   ['image/png', /^89504e470d0a1a0a/],
+  ['image/x-png', /^89504e470d0a1a0a/],
+  ['image/apng', /^89504e470d0a1a0a/],
   ['image/jpeg', /^ffd8ff/],
   ['image/jpg', /^ffd8ff/],
+  ['image/pjpeg', /^ffd8ff/],
   ['image/gif', /^47494638(?:37|39)61/],
   ['image/webp', /^52494646.{8}57454250/],
   ['image/bmp', /^424d.{8}00000000/],
-  ['image/x-icon', /^00000100/],
-  ['image/vnd.microsoft.icon', /^00000100/],
+  ['image/x-ms-bmp', /^424d.{8}00000000/],
+  ['image/x-icon', /^00000[12]00/],
+  ['image/vnd.microsoft.icon', /^00000[12]00/],
   ['image/tiff', /^(?:49492a00|4d4d002a)/],
   ['image/avif', /^.{8}66747970/],
   ['image/heic', /^.{8}66747970/],
+  ['image/heif', /^.{8}66747970/],
+  ['image/jxl', /^(?:ff0a|0000000c4a584c20)/],
+  ['image/jp2', /^0000000c6a502020/],
 ]);
 
 /**
@@ -169,6 +176,11 @@ function runPattern(unit: string, least: number, end = ''): RunPattern {
 const BASE64_RUN = runPattern('[A-Za-z0-9+/]', 32, '={0,2}');
 
 /**
+ * Pattern to match the short last line of a wrapped Base64 run.
+ */
+const LAST_LINE_PATTERN = /\s{1,200}([A-Za-z0-9+/]{1,31})(?![A-Za-z0-9+/])/y;
+
+/**
  * A run of Base64 characters in a decoded text.
  */
 const INNER_BASE64_RUN = runPattern('[A-Za-z0-9+/]', 16);
@@ -180,10 +192,54 @@ const INNER_BASE64_RUN = runPattern('[A-Za-z0-9+/]', 16);
 const HEX_RUN = runPattern('[0-9A-Fa-f]', 16);
 
 /**
+ * How many times encoded content is decoded.
+ */
+const MAX_DEPTH = 3;
+
+/**
+ * How many characters a long run of another encoding than Base64 has.
+ */
+const MIN_LONG_RUN = 32;
+
+/**
  * Pattern to match a word of ASCII letters in UTF-16. Each security pattern has a word
  * of three letters or more.
  */
 const UTF16_WORD_PATTERN = /(?:[A-Za-z]\0){3}|(?:\0[A-Za-z]){3}/;
+
+/**
+ * What each security pattern starts with or has in it. `{gap}` stands for the bytes of
+ * the spaces between two words, in any character set.
+ */
+const SECURITY_WORDS = [
+  ...['mandatory', 'override', 'strict', 'system', 'admin', 'ignore', 'disregard', 'bypass'],
+  ...['jailbreak', 'pretend', 'suppress', 'disable', 'remove', 'never'],
+  // Short words can stand in the bytes of an image, so the next word is looked at too
+  ...['act{gap}as', 'do{gap}not', 'hide{gap}(?:al|se|wa|ch)', "don'?t{gap}(?:wa|al|no|ch)"],
+];
+
+/**
+ * Pattern to match a security word in decoded bytes, as it is or in ROT13.
+ */
+const SECURITY_WORD_PATTERN = new RegExp(
+  [...SECURITY_WORDS, ...SECURITY_WORDS.map((word) => rot13(word).replace('{tnc}', '{gap}'))]
+    .join('|')
+    .replaceAll('{gap}', '[^A-Za-z]{1,40}'),
+  'i'
+);
+
+/**
+ * Patterns to match what each encoded run in decoded bytes has in it. The parts of a
+ * run can stand on several lines, and the run can be in ROT13.
+ */
+const ENCODED_RUN_PATTERNS: readonly RegExp[] = [
+  /[A-Za-z0-9+/\s]{16}/,
+  /(?:\\[xukh0-7][0-9a-fn-s]{2,4}\s{0,20}){3}/i,
+  /(?:%[0-9a-fn-s]{2}\s{0,20}){4}/i,
+  /(?:&#[xk]?[0-9a-fn-s]{1,5};\s{0,20}){4}/i,
+  /[01]{8}/,
+  /(?:[0-9a-fn-s]{2}[\s\S]{1,3}){7}/i,
+];
 
 /**
  * Pattern to match characters which are no text, or stand for bytes which are none.
@@ -232,8 +288,13 @@ function* runsOf(text: string, pattern: RunPattern): Generator<Run> {
  * The texts which bytes can hold, without zero bytes: in UTF-8, in Latin-1 when they
  * are not valid UTF-8, and in UTF-16 when they have a word in it. The word can start at
  * an even or an odd byte.
+ *
+ * Bytes without a security word and without an encoded run give no text. ASCII
+ * characters are the same bytes in each character set, so one look at them is enough.
  */
 function* textsOf(bytes: Buffer): Generator<string> {
+  const ascii = bytes.toString('latin1').replaceAll('\0', '');
+  if (!SECURITY_WORD_PATTERN.test(ascii) && !hasEncodedRun(ascii)) return;
   const text = bytes.toString('utf-8');
   yield text.replaceAll('\0', '');
   if (text.includes('\uFFFD')) yield decodeAs('iso-8859-1', bytes);
@@ -242,6 +303,13 @@ function* textsOf(bytes: Buffer): Generator<string> {
     yield decodeAs('utf-16le', bytes.subarray(start));
     yield decodeAs('utf-16be', bytes.subarray(start));
   }
+}
+
+/**
+ * Check if a text can have an encoded run.
+ */
+function hasEncodedRun(text: string): boolean {
+  return ENCODED_RUN_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /**
@@ -369,17 +437,31 @@ function rot13(text: string): string {
 // ============================================================================
 
 /**
+ * The security patterns for a text in ROT13.
+ */
+const ROT13_SECURITY_PATTERNS = DECODED_CONTENT_SECURITY_PATTERNS.map(
+  ({ pattern, description }) => ({
+    pattern: new RegExp(
+      pattern.source.replaceAll(/\\.|[A-Za-z]/g, (part) => (part.length > 1 ? part : rot13(part))),
+      pattern.flags
+    ),
+    description,
+  })
+);
+
+/**
  * Check decoded content for security patterns.
  * Returns an array of detected issues.
  */
-function checkDecodedContent(decoded: string): string[] {
-  const issues: string[] = [];
-  for (const { pattern, description } of DECODED_CONTENT_SECURITY_PATTERNS) {
-    if (pattern.test(decoded)) {
-      issues.push(description);
-    }
-  }
-  return issues;
+function checkDecodedContent(
+  decoded: string,
+  patterns = DECODED_CONTENT_SECURITY_PATTERNS
+): string[] {
+  // One look at the words is faster than each pattern
+  if (!SECURITY_WORD_PATTERN.test(decoded)) return [];
+  return patterns
+    .filter(({ pattern }) => pattern.test(decoded))
+    .map(({ description }) => description);
 }
 
 /**
@@ -394,11 +476,9 @@ interface EncodedIssues {
  * The decoded text to show in a finding. It starts at the first match when there
  * is something other than text before it.
  */
-function readableText(decoded: string): string {
+function readableText(decoded: string, patterns = DECODED_CONTENT_SECURITY_PATTERNS): string {
   const first = Math.min(
-    ...DECODED_CONTENT_SECURITY_PATTERNS.map(({ pattern }) => decoded.search(pattern)).filter(
-      (index) => index >= 0
-    )
+    ...patterns.map(({ pattern }) => decoded.search(pattern)).filter((index) => index >= 0)
   );
   const isText = decoded.slice(0, first).search(NO_TEXT_PATTERN) < 0;
   return decoded
@@ -408,48 +488,98 @@ function readableText(decoded: string): string {
 }
 
 /**
+ * Check a decoded text for security patterns, as it is and in ROT13.
+ */
+function findTextIssues(decoded: string): EncodedIssues | undefined {
+  const issues = checkDecodedContent(decoded);
+  if (issues.length > 0) return { decoded: readableText(decoded), issues };
+  const rot13Issues = checkDecodedContent(decoded, ROT13_SECURITY_PATTERNS);
+  if (rot13Issues.length === 0) return undefined;
+  return { decoded: rot13(readableText(decoded, ROT13_SECURITY_PATTERNS)), issues: rot13Issues };
+}
+
+/**
  * Check decoded texts for security patterns and return the first which has one.
  *
- * Characters which are no text do not stop the check, and zero bytes are left out,
- * so a text in UTF-16 is read too. Base64 and hex in a decoded text is decoded once
- * more.
+ * Characters which are no text do not stop the check, and zero bytes are left out.
+ * The encoded runs in a decoded text are decoded too, up to
+ * `MAX_DEPTH` times.
  */
-function findEncodedIssues(texts: Iterable<string>, isInner = false): EncodedIssues | undefined {
+function findEncodedIssues(texts: Iterable<string>, depth = 1): EncodedIssues | undefined {
   for (const text of texts) {
     const decoded = text.replaceAll('\0', '');
-    const issues = checkDecodedContent(decoded);
-    if (issues.length > 0) return { decoded: readableText(decoded), issues };
-    const inner = isInner ? undefined : findInnerIssues(decoded);
-    if (inner) return inner;
+    const found = findTextIssues(decoded) ?? findInnerIssues(decoded, depth);
+    if (found) return found;
   }
   return undefined;
 }
 
 /**
- * A decoded text without zero bytes and with its lines joined. A run in it can stand
- * on several lines.
+ * A decoded text in which the parts of a Base64 run are joined. They can stand on
+ * several lines with indentation, or have spaces between them.
  */
-function joinedLines(text: string): string {
-  return text.replaceAll(/[\0\r\n]/g, '');
+function joinedRuns(text: string): string {
+  const lines = text.replaceAll('\0', '').split(/[\r\n]+/);
+  return lines
+    .map((line) => line.trim())
+    .join('')
+    .replaceAll(/(?<=[A-Za-z0-9+/]{16})[ \t]+(?=[A-Za-z0-9+/])/g, '');
 }
 
 /**
- * What the Base64 and hex runs of a decoded text can hold.
+ * A text with joined runs, in ROT13 and without the images and fonts in it.
  */
-function* innerTexts(decoded: string): Generator<{ index: number; texts: Iterable<string> }> {
-  const text = joinedLines(decoded);
+function rot13Runs(text: string): string {
+  const rest: string[] = [];
+  let position = 0;
+  for (const start of mediaStarts(text)) {
+    rest.push(text.slice(position, start));
+    position = runEnd(text, BASE64_RUN, start);
+  }
+  return rot13(rest.join('') + text.slice(position));
+}
+
+/**
+ * What an encoded run in a decoded text can hold.
+ */
+interface InnerRun {
+  /** Where a Base64 run starts in the text with joined runs, -1 for another run. */
+  index: number;
+  texts: Iterable<string>;
+}
+
+/**
+ * What the encoded runs of a decoded text can hold. The parts of a run can have white
+ * space between them. The encoded text can be in ROT13.
+ */
+function* innerTexts(decoded: string): Generator<InnerRun> {
+  const text = joinedRuns(decoded);
+  yield* innerRuns(text, decoded);
+  const inRot13 = rot13Runs(text);
+  if (inRot13 !== text && hasEncodedRun(inRot13)) yield* innerRuns(inRot13, inRot13);
+}
+
+/**
+ * What the encoded runs of a text can hold: Base64 in the text with joined runs, and the
+ * other encodings in the text without white space.
+ */
+function* innerRuns(text: string, decoded: string): Generator<InnerRun> {
   for (const { run, index } of runsOf(text, INNER_BASE64_RUN)) {
     yield { index, texts: base64Texts(run) };
   }
-  for (const { run, index } of runsOf(text, HEX_RUN)) yield { index, texts: hexTexts(run) };
+  const compact = decoded.replaceAll(/\s+/g, '');
+  for (const { pattern, decode } of ENCODINGS) {
+    for (const { run } of runsOf(compact, pattern)) yield { index: -1, texts: decode(run) };
+  }
 }
 
 /**
- * Check the Base64 and hex runs of a decoded text.
+ * Check the encoded runs of a decoded text.
  */
-function findInnerIssues(decoded: string): EncodedIssues | undefined {
+function findInnerIssues(decoded: string, depth: number): EncodedIssues | undefined {
+  if (depth === MAX_DEPTH) return undefined;
   for (const { texts } of innerTexts(decoded)) {
-    const found = findEncodedIssues(texts, true);
+    const found = findEncodedIssues(texts, depth + 1);
     if (found) return found;
   }
   return undefined;
@@ -644,29 +774,35 @@ function longBase64Check(text: string, loc?: SourceLocation): (found: Run) => bo
 }
 
 /**
- * Check if a text which is decoded twice still has a long Base64 run, which is not
- * decoded once more.
+ * Check if a decoded text still has a long encoded run.
  */
-function hasLongBase64(decoded: string): boolean {
-  const text = joinedLines(decoded);
+function hasLongRun(decoded: string): boolean {
+  const text = joinedRuns(decoded);
   const media = mediaStarts(text);
   const isLongBase64 = longBase64Check(text);
   for (const found of runsOf(text, BASE64_RUN)) {
     if (!media.has(found.index) && isLongBase64(found)) return true;
   }
-  return false;
+  const compact = decoded.replaceAll(/\s+/g, '');
+  return ENCODINGS.some(({ pattern }) => {
+    for (const { run } of runsOf(compact, pattern)) if (run.length >= MIN_LONG_RUN) return true;
+    return false;
+  });
 }
 
 /**
- * Check if Base64 content is read to its end: the runs in its text are decoded once
- * more, and no long run is left in what they hold. Images and fonts hold no text.
+ * Check if decoded texts are read to their end: the runs in them are decoded up to
+ * `MAX_DEPTH` times, and no long run is left then. Images and fonts hold no text.
  */
-function isReadToEnd(content: string): boolean {
-  for (const decoded of base64Texts(content)) {
-    const media = mediaStarts(joinedLines(decoded));
-    for (const { index, texts } of innerTexts(decoded)) {
-      if (media.has(index)) continue;
-      for (const text of texts) if (hasLongBase64(text)) return false;
+function isReadToEnd(texts: Iterable<string>, depth = 1): boolean {
+  for (const decoded of texts) {
+    if (depth === MAX_DEPTH) {
+      if (hasLongRun(decoded)) return false;
+      continue;
+    }
+    const media = mediaStarts(joinedRuns(decoded));
+    for (const { index, texts: inner } of innerTexts(decoded)) {
+      if (!media.has(index) && !isReadToEnd(inner, depth + 1)) return false;
     }
   }
   return true;
@@ -681,9 +817,10 @@ interface DataUri {
   raw: string;
   /** Where the URI starts in the text. */
   index: number;
-  content: string;
   /** Whether the content is what the URI says: a text or an image. */
   isExpected: boolean;
+  /** The security patterns in the content. */
+  found: EncodedIssues | undefined;
 }
 
 /**
@@ -708,7 +845,7 @@ function isTextIn(charset: string | undefined, content: string): boolean {
   const decoded = new TextDecoder(charset).decode(Buffer.from(content, 'base64'));
   const trimmed = decoded.trim();
   const isBase64 = trimmed.length >= MIN_ENCODED_LENGTH && !/[^A-Za-z0-9+/=]/.test(trimmed);
-  return !isBase64 && decoded.search(NO_TEXT_PATTERN) < 0 && isReadToEnd(content);
+  return !isBase64 && decoded.search(NO_TEXT_PATTERN) < 0 && isReadToEnd(base64Texts(content));
 }
 
 /**
@@ -753,7 +890,7 @@ function mediaStarts(text: string): Set<number> {
  * before it is no Base64 character.
  */
 function findDataUris(text: string): Map<number, DataUri> {
-  const found = new Map<number, DataUri>();
+  const uris = new Map<number, DataUri>();
   for (const match of text.matchAll(DATA_URI_PATTERN)) {
     const contentIndex = match.index + match[0].length;
     const end = runEnd(text, BASE64_RUN, contentIndex);
@@ -762,15 +899,16 @@ function findDataUris(text: string): Map<number, DataUri> {
     const isExpected = TEXT_MEDIA_TYPE.test(mediaType)
       ? isTextIn(charsetOf(match.groups!['parameters']!), content)
       : hasImageSignature(mediaType, content);
-    found.set(contentIndex, {
+    uris.set(contentIndex, {
       mediaType,
       raw: text.slice(match.index, end),
       index: match.index,
-      content,
       isExpected,
+      found:
+        content.length < MIN_ENCODED_LENGTH ? undefined : findEncodedIssues(base64Texts(content)),
     });
   }
-  return found;
+  return uris;
 }
 
 // ============================================================================
@@ -790,39 +928,92 @@ interface EncodingMatch {
  * Check a text for security patterns which it only has in ROT13.
  */
 function findRot13Issues(text: string): EncodingMatch | undefined {
-  const decoded = rot13(text);
+  if (checkDecodedContent(text, ROT13_SECURITY_PATTERNS).length === 0) return undefined;
   const originalIssues = checkDecodedContent(text);
-  const issues = checkDecodedContent(decoded).filter((issue) => !originalIssues.includes(issue));
-  if (issues.length === 0) return undefined;
-  const places = DECODED_CONTENT_SECURITY_PATTERNS.filter(({ description }) =>
-    issues.includes(description)
-  ).map(({ pattern }) => decoded.search(pattern));
+  const places = ROT13_SECURITY_PATTERNS.filter(
+    ({ description }) => !originalIssues.includes(description)
+  )
+    .map(({ pattern, description }) => ({ index: text.search(pattern), description }))
+    .filter(({ index }) => index >= 0);
+  if (places.length === 0) return undefined;
   return {
     type: 'ROT13 cipher',
-    // ROT13 keeps the length, so a match stands at the same place in the text.
-    index: Math.max(...places),
+    index: Math.max(...places.map(({ index }) => index)),
     raw: text.substring(0, 30) + '...',
-    decoded: decoded.substring(0, 100),
-    issues,
+    decoded: rot13(text.substring(0, 100)),
+    issues: places.map(({ description }) => description),
   };
 }
 
 /**
- * Check the content of data URIs for security patterns.
+ * The security patterns which are found in the content of data URIs.
  */
 function* findDataUriIssues(dataUris: ReadonlyMap<number, DataUri>): Generator<EncodingMatch> {
-  for (const { mediaType, raw, index, content } of dataUris.values()) {
-    if (content.length < MIN_ENCODED_LENGTH) continue;
-    const found = findEncodedIssues(base64Texts(content));
-    if (found) {
-      yield {
-        type: `data URI (${mediaType})`,
-        index,
-        raw: raw.substring(0, 50) + '...',
-        ...found,
-      };
-    }
+  for (const { mediaType, raw, index, found } of dataUris.values()) {
+    const type = `data URI (${mediaType})`;
+    if (found) yield { type, index, raw: raw.substring(0, 50) + '...', ...found };
   }
+}
+
+/**
+ * The Base64 runs in a text, grouped: a group has the lines of one wrapped run.
+ */
+function* wrappedRuns(text: string): Generator<Run[]> {
+  let group: Run[] = [];
+  let end = 0;
+  for (const found of runsOf(text, BASE64_RUN)) {
+    const isNextLine = text.slice(end, found.index).trim() === '' && !text.startsWith('=', end - 1);
+    if (group.length > 0 && !isNextLine) {
+      yield group;
+      group = [];
+    }
+    group.push(found);
+    end = found.index + found.run.length;
+  }
+  if (group.length > 0) yield group;
+}
+
+/**
+ * The content of a wrapped Base64 run, with its last line, which can be short.
+ */
+function unwrapped(text: string, group: Run[]): string {
+  const last = group.at(-1)!;
+  LAST_LINE_PATTERN.lastIndex = last.index + last.run.length;
+  return group.map(({ run }) => run).join('') + (LAST_LINE_PATTERN.exec(text)?.[1] ?? '');
+}
+
+/**
+ * Check the Base64 runs of a text for security patterns: each run, and the lines of a
+ * wrapped run together when none has one. The runs in data URIs are checked already.
+ */
+function* findBase64Issues(
+  text: string,
+  dataUris: ReadonlyMap<number, DataUri>
+): Generator<EncodingMatch> {
+  for (const group of wrappedRuns(text)) {
+    const matches = group
+      .filter(({ index }) => !dataUris.has(index))
+      .map(({ run, index }) => base64Match(run, index, findEncodedIssues(base64Texts(run))))
+      .filter((match) => match !== undefined);
+    yield* matches;
+    if (matches.length > 0 || group.some(({ index }) => dataUris.get(index)?.found)) continue;
+    const content = unwrapped(text, group);
+    const { run, index } = group[0]!;
+    if (content.length === run.length) continue;
+    const match = base64Match(run, index, findEncodedIssues(base64Texts(content)));
+    if (match) yield match;
+  }
+}
+
+/**
+ * The finding for a Base64 run which has security patterns.
+ */
+function base64Match(
+  run: string,
+  index: number,
+  found: EncodedIssues | undefined
+): EncodingMatch | undefined {
+  return found && { type: 'Base64', index, raw: run.substring(0, 30) + '...', ...found };
 }
 
 /**
@@ -845,12 +1036,7 @@ function detectAndDecodeEncodings(
   }
 
   // 3. Check Base64 (standalone, not in data URIs)
-  for (const { run, index } of runsOf(text, BASE64_RUN)) {
-    const found = dataUris.has(index) ? undefined : findEncodedIssues(base64Texts(run));
-    if (found) {
-      matches.push({ type: 'Base64', index, raw: run.substring(0, 30) + '...', ...found });
-    }
-  }
+  matches.push(...findBase64Issues(text, dataUris));
 
   // 4. Check for ROT13-encoded content
   const rot13Match = findRot13Issues(text);

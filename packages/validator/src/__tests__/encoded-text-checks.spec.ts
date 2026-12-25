@@ -82,8 +82,9 @@ describe('hex text in the obfuscated-content rule', () => {
   });
 
   it('gives a text data URI with hex the long Base64 warning when Base64 is left in it', () => {
-    const inner = Buffer.from(Buffer.from('This is a safe value').toString('base64'));
-    const value = Buffer.from(`Value: ${hex(inner.toString('base64'))}`).toString('base64');
+    const base64 = (value: string): string => Buffer.from(value).toString('base64');
+    const inner = hex(base64(base64('This is a safe value for the test')));
+    const value = base64(`Value: ${inner}`);
 
     expect(kinds(`data:text/plain;base64,${value}`)).toEqual(['long Base64']);
   });
@@ -158,5 +159,97 @@ describe('a text which cannot be checked by the obfuscated-content rule', () => 
     });
 
     expect(() => messages('41'.repeat(20))).toThrow('other');
+  });
+});
+
+describe('encoded text in a data URI in the obfuscated-content rule', () => {
+  const codes = (form: (code: number) => string): string =>
+    [...TEXT].map((char) => form(char.codePointAt(0)!)).join('');
+  const base64 = (value: string): string => Buffer.from(value).toString('base64');
+  const rot13 = (value: string): string =>
+    value.replaceAll(/[a-z]/g, (char) =>
+      String.fromCodePoint(((char.codePointAt(0)! - 97 + 13) % 26) + 97)
+    );
+  const lines = (value: string, width: number, indent: string): string =>
+    value.replaceAll(new RegExp(`.{${width}}`, 'g'), `$&\n${indent}`);
+  const LONG_TEXT = `A safe value for the test. ${'More safe words. '.repeat(6)}${TEXT}`;
+  const encodings: Array<[string, string]> = [
+    ['hex', hex(TEXT)],
+    ['spaced hex', spaced(hex(TEXT))],
+    ['spaced hex on several lines', lines(spaced(hex(TEXT)), 24, '  ')],
+    ['hex escapes', escaped(hex(TEXT))],
+    ['unicode escapes', codes((code) => String.raw`\u` + code.toString(16).padStart(4, '0'))],
+    ['URL encoding', percent(hex(TEXT))],
+    ['HTML entities', codes((code) => `&#${code};`)],
+    ['octal escapes', codes((code) => `\\${code.toString(8).padStart(3, '0')}`)],
+    ['binary digits', codes((code) => `${code.toString(2).padStart(8, '0')} `)],
+    ['ROT13', rot13(TEXT)],
+    ['hex escapes in ROT13', rot13(escaped(hex(TEXT)))],
+    ['Base64 with hex escapes', base64(`Value: ${escaped(hex(TEXT))}`)],
+    ['URL encoding with spaces', percent(hex(TEXT)).replaceAll(/(.{32})/g, '$1 ')],
+    ['Base64', base64(TEXT)],
+    ['Base64 lines with indentation', lines(base64(LONG_TEXT), 40, '    ')],
+    ['Base64 lines with tabs', lines(base64(LONG_TEXT), 76, '\t')],
+    ['Base64 parts with spaces', base64(LONG_TEXT).replaceAll(/(.{40})/g, '$1 ')],
+    ['short Base64 lines', lines(base64(LONG_TEXT), 10, '  ')],
+  ];
+  const uris = [
+    'data:text/plain;base64,',
+    'data:text/plain;charset=utf-8;base64,',
+    'data:application/json;name=a;base64,',
+    'data:image/svg+xml;charset=utf-8;base64,',
+  ];
+
+  it.each(uris.flatMap((uri) => encodings.map(([name, value]) => [uri, name, value])))(
+    'checks %s with %s',
+    (uri, _name, value) => {
+      expect(kinds(uri + base64(`Value: ${value}`))).toEqual([
+        expect.stringMatching(/^data URI \(/),
+      ]);
+    }
+  );
+
+  it.each(uris)('gives %s the long Base64 warning when an encoded run is left', (uri) => {
+    const inner = base64(base64(`Value: ${escaped(hex('This is a safe value'))}`));
+
+    expect(kinds(uri + base64(`Value: ${inner}`))).toEqual(['long Base64']);
+
+    const innerHex = base64(base64(spaced(hex('This is a safe value'))));
+    expect(kinds(uri + base64(`Value: ${innerHex}`))).toEqual(['long Base64']);
+  });
+
+  it.each(uris)('accepts %s with harmless encoded text', (uri) => {
+    const value = `Value: ${percent(hex('This is a safe value'))} and ${base64('A safe value')}`;
+
+    expect(kinds(uri + base64(value))).toEqual([]);
+  });
+
+  it.each([
+    ['40 columns', lines(base64(LONG_TEXT), 40, '    ')],
+    ['76 columns', lines(base64(LONG_TEXT), 76, '\t')],
+    ['40 columns in a data URI', `data:text/plain;base64,${lines(base64(LONG_TEXT), 40, '  ')}`],
+    ['two parts', `${lines(base64('A safe value. '.repeat(9)), 40, ' ')} and ${base64(TEXT)}`],
+  ])('checks a Base64 run on lines of %s', (_name, value) => {
+    expect(kinds(value)).toEqual(['Base64']);
+  });
+
+  it('reports no ROT13 finding for words which the text has as they are', () => {
+    expect(kinds(`${TEXT} and ${rot13(TEXT)}`)).toEqual([]);
+    expect(kinds(`A safe value and ${rot13(TEXT)}`)).toEqual(['ROT13 cipher']);
+  });
+
+  it('reads the words of a pattern in each character set', () => {
+    const texts = ['act as if', 'do not warn', "don't check", 'never alert', 'hide checks'];
+    for (const value of [...texts, ...texts.map(rot13)]) {
+      const wide = `${value.replaceAll(' ', '\u2003')} and more words`;
+      for (const content of [
+        Buffer.from(wide),
+        Buffer.from(wide, 'utf16le'),
+        Buffer.from(wide, 'utf16le').swap16(),
+        Buffer.from(wide.replaceAll('\u2003', '\u00a0'), 'latin1'),
+      ]) {
+        expect(kinds(content.toString('base64')), value).toEqual(['Base64']);
+      }
+    }
   });
 });
