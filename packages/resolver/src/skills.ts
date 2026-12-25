@@ -2338,11 +2338,13 @@ function warnReplacedKeys(
     const files = [...changedFiles(source.prsValue(key), previous[key], current[key])];
     const prsFiles = files.filter((file) => file.endsWith('.prs'));
     const named = prsFiles.length > 0 ? prsFiles : files;
-    const prsFile = named.length === 1 ? named[0] : 'the .prs file';
+    const file = named.length === 1 ? named[0]! : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
+    // The SKILL.md of another layer can give the value, so no .prs file has it.
+    const used = basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
     logger.warn(
-      `Skill '${source.skillName}': ${key} in ${prsFile} ${verb} from ${source.skillMdPath}. ` +
-        `Using the .prs ${key}.`
+      `Skill '${source.skillName}': ${key} in ${file} ${verb} from ${source.skillMdPath}. ` +
+        `Using ${used}.`
     );
   }
 }
@@ -2363,8 +2365,14 @@ function changedFiles(
       for (const file of changedFiles(value, before[name], current[name])) files.add(file);
     }
   }
-  if (files.size === 0) files.add(node.loc.file);
+  if (files.size === 0) files.add(authoredFile(node));
   return files;
+}
+
+/** The file of a value. One read from SKILL.md is placed in the project, but written in that file. */
+function authoredFile(node: ValueNode): string {
+  const written = writtenLoc(node).file;
+  return basename(written) === 'SKILL.md' ? written : node.loc.file;
 }
 
 /** The value of each key of the skills of a block, with its place. */
@@ -2713,9 +2721,14 @@ function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
   if (node.type === 'ArrayValueNode') {
     return node.elements.some((element) => isWrittenOutside(element.value, file));
   }
-  const written = node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
+  const written = writtenLoc(node);
   const isText = node.type !== 'ScalarValueNode' || typeof node.value === 'string';
   return isText && written.file !== file;
+}
+
+/** Where the text of a value is written, which can differ from the place of the value. */
+function writtenLoc(node: ValueNode): SourceLocation {
+  return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
 /** The SKILL.md a skill's content was already read from, if any. */
