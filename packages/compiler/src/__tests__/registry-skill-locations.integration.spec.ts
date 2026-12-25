@@ -8,7 +8,7 @@ const COMMIT = 'a'.repeat(40);
 const LONG = Buffer.from(
   'All of this is just a long string of plain words which has no meaning at all. '.repeat(3)
 ).toString('base64');
-const CACHE = 'home/.promptscript/cache/registries/github.com/o/r/v1.0.0';
+const CACHE = 'home/.promptscript/cache/repositories/github.com/o/r/v1.0.0';
 const SKILL = `${CACHE}/@skills/lic/SKILL.md`;
 const FRONTMATTER = [
   'name: lic',
