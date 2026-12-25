@@ -221,6 +221,23 @@ describe('decoded Base64 in the obfuscated-content rule', () => {
     expect(findings(`data:text/plain;base64,${content}`)).toEqual(['data URI (text/plain) @1']);
   });
 
+  const wideSpaces = instruction.replaceAll(' ', '\u2003');
+  const latin1 = Buffer.from(instruction.replaceAll(' ', '\u00a0'), 'latin1').toString('base64');
+
+  it.each([
+    ['iso-8859-1', latin1],
+    ['utf-16le', utf16le(wideSpaces)],
+    ['utf-16be', utf16be(wideSpaces)],
+    ['utf-8', encode(wideSpaces)],
+  ])('checks a text with other spaces in %s', (charset, content) => {
+    const uri = `data:text/plain;charset=${charset};base64,`;
+
+    expect(findings(uri + content)).toEqual(['data URI (text/plain) @1']);
+    expect(findings(content)).toEqual(['Base64 @1']);
+    expect(findings(encode(`Value: ${content}`))).toEqual(['Base64 @1']);
+    expect(findings(`ABCD${content}`)).toEqual(['Base64 @1']);
+  });
+
   it.each([
     ['technical words', `docs/api/use/${PAYLOAD}`],
     ['one technical word', `docs/${PAYLOAD}`],
