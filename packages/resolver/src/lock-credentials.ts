@@ -14,8 +14,11 @@ import {
 } from '@promptscript/core';
 import { redactRepoUrl, stripUrlCredentials, redactUrl } from './git-url-utils.js';
 
-/** An SSH URL whose user is `git`, the one user name that is known to be no secret. */
-const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@|git@[^@/:]+:)[^@]*$/i;
+/**
+ * An SSH URL whose user is `git`, the one user name that is known to be no secret. The path
+ * of `git@host:path` is kept whole, also with an `@` in it.
+ */
+const PLAIN_GIT_SSH = /^(?:ssh:\/\/git@[^@]*$|git@[^@/:]+:)/i;
 
 /** The `user@host:path` form of SSH, with the host and the path. */
 const SCP_WITH_USER = /^[^@/:\s]+@([^@/:\s]+):(?!\/\/|\d+\/)\/?([^@]*)$/;
@@ -32,6 +35,15 @@ export function lockRepositoryUrl(url: string): string {
   }
   const scp = SCP_WITH_USER.exec(url);
   return scp ? `ssh://${scp[1]}/${scp[2]}` : stripUrlCredentials(url);
+}
+
+/**
+ * The name under which a `git@host:path` with `@` in its path was stored before: what stands
+ * behind the last `@`. Undefined for every other URL.
+ */
+export function formerLockName(url: string): string | undefined {
+  if (!/^git@[^@/:]+:.*@/i.test(url)) return undefined;
+  return stripUrlCredentials(url);
 }
 
 /**
@@ -248,6 +260,18 @@ export function hasLockfileCredentials(lockfile: Lockfile): boolean {
   ].some((url) => lockRepositoryUrl(url) !== url);
 }
 
+/** Let an older lockfile find a repository, unless two of them had its name. */
+function addFormerNames(configured: Map<string, string>, urls: readonly string[]): void {
+  const owners = new Map<string, Set<string>>();
+  for (const url of urls) {
+    const former = formerLockName(url);
+    if (former) owners.set(former, (owners.get(former) ?? new Set()).add(url));
+  }
+  for (const [former, [first, ...others]] of owners) {
+    if (first && others.length === 0 && !configured.has(former)) configured.set(former, first);
+  }
+}
+
 /**
  * The lockfile to work with: a repository that the config names gets the URL
  * from the config, so clones and cache folders use its credentials.
@@ -264,6 +288,7 @@ export function restoreLockfileCredentials(
     const clean = lockRepositoryUrl(url);
     if (!configured.has(clean)) configured.set(clean, url);
   }
+  addFormerNames(configured, configuredUrls);
   return renameRepositories(lockfile, (url) =>
     configuredUrls.includes(url) ? url : (configured.get(lockRepositoryUrl(url)) ?? url)
   );
