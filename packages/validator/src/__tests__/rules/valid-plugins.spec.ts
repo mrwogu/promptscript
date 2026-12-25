@@ -99,6 +99,24 @@ describe('PS036: valid-plugins', () => {
     expect(messages[0]!.message).toContain('invalid version');
   });
 
+  it.each(['01.0.0', '1.0.0-01', '1.0.0-beta..1', '1.0.0+'])(
+    'should reject the version %s, which is not SemVer',
+    (version) => {
+      const messages = validate({ bad: { version } });
+
+      expect(messages.map(({ message }) => message)).toEqual([
+        `Plugin "bad": invalid version "${version}"`,
+      ]);
+    }
+  );
+
+  it.each(['1.0.0+build', '1.0.0-rc.1+build.5'])(
+    'should accept the version %s, which has build metadata',
+    (version) => {
+      expect(validate({ good: { version } })).toEqual([]);
+    }
+  );
+
   it('should accept valid semver with prerelease', () => {
     const messages = validate({
       good: { version: '1.0.0-beta.1' },
