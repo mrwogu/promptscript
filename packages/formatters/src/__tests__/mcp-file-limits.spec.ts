@@ -99,6 +99,12 @@ describe('the suggestion for a claude MCP file', () => {
     );
   });
 
+  it('should not name other tools when "*" enables all of them', () => {
+    expect(suggestion({ enabledTools: ['*'], disabledTools: ['drop'] })).toBe(
+      'Add "mcp__my_api__drop" to "settings.permissions.deny" of the claude target.'
+    );
+  });
+
   it('should say how to deny tools which the enabled list does not have', () => {
     expect(suggestion({ enabledTools: ['read'] })).toContain('as "mcp__my_api__<tool>".');
   });

@@ -184,9 +184,10 @@ function describeDenyRules(server: McpServerDefinition): string {
   );
   const place = '"settings.permissions.deny" of the claude target';
   if (rules.length === 0) return `Add each tool to turn off to ${place}, as "${prefix}<tool>".`;
-  const others = enabledTools
-    ? ` Also deny each other tool which "enabledTools" does not name, as "${prefix}<tool>".`
-    : '';
+  const others =
+    enabledTools && !enabledTools.includes('*')
+      ? ` Also deny each other tool which "enabledTools" does not name, as "${prefix}<tool>".`
+      : '';
   return `Add ${rules.join(', ')} to ${place}.${others}`;
 }
 
