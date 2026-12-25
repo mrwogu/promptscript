@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { endsInBlock, ownLine, startsBelowMarker, startsWithLevel } from '../block-start.js';
+import {
+  endsInBlock,
+  isParagraph,
+  ownLine,
+  startsBelowMarker,
+  startsWithLevel,
+} from '../block-start.js';
 import { listItem } from '../list-item.js';
 import { blockText, labelled } from '../node-text.js';
 
@@ -45,6 +51,10 @@ describe('ownLine', () => {
     a thematic break of dashes: "---\nText."
     an empty list item: "-\n  a\n- b"
     an empty numbered item: "1.\n   a"
+    a link reference: "[a]: https://a.example\nSee [a]."
+    a link reference with a title: "[the docs]: ./docs \"Docs\"\nSee."
+    a link reference in angle brackets: "[a]: <docs/a.md> 'A'\nSee."
+    a footnote: "[^1]: Note.\n\nSee[^1]."
     a list which counts from two: "2. a\n3. b"
     a list with a number of nine digits: "123456789. a\nb"
     `)
@@ -56,6 +66,10 @@ describe('ownLine', () => {
     examples(String.raw`
     prose: "Text.\nMore."
     a number of ten digits: "1234567890. release\nMore."
+    a label in brackets: "[Format]: json\nMore."
+    a label in brackets before prose: "[Path]: ./src is the source\nMore."
+    empty brackets: "[ ]: ./src\nMore."
+    a link reference on one line: "[a]: https://a.example"
     a hash in prose: "#1 is first.\nMore."
     pipes in prose: "a | b\nc | d"
     a row with another count of cells: "a | b\n--- | --- | ---"
@@ -75,6 +89,19 @@ describe('ownLine', () => {
   )('leaves %s behind the label', (_name, text) => {
     expect(ownLine(text)).toBeUndefined();
   });
+});
+
+describe('isParagraph', () => {
+  it.each(['a', '- a', 'a\nb', 'a\n2. b', '<b>a</b>\nb'])('is true for %j', (text) => {
+    expect(isParagraph(text)).toBe(true);
+  });
+
+  it.each(['- a\n- b', 'a\n\nb', 'a\n- b', 'a\n===', 'a\nb | c\n- | -', '```\na\n```'])(
+    'is false for %j',
+    (text) => {
+      expect(isParagraph(text)).toBe(false);
+    }
+  );
 });
 
 describe('a named field which starts with a block', () => {

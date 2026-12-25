@@ -11,6 +11,10 @@ const HEADING = /^#{1,6}(?:\s|$)/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const HEADING_UNDERLINE = /^(?:=+|-+)$/;
 const DELIMITER_CELL = /^:?-+:?$/;
+const FOOTNOTE = /^\[\^[^\]\s]+\]:\s/;
+/** The label of a link reference, and what is behind it. */
+const LINK_REFERENCE = /^\[([^[\]]+)\]:(.*)$/;
+const LINK_TITLE = /^(?:"[^"]*"|'[^']*'|\([^()]*\))?$/;
 /** The tags which open an HTML block of CommonMark, also below text. */
 const BLOCK_TAGS = new Set(
   (
@@ -37,6 +41,18 @@ function startsWithBlockTag(line: string): boolean {
 function opensHtml(line: string): boolean {
   if (startsWithBlockTag(line)) return true;
   return RAW_HTML.some(([open, close]) => open.test(line) && !close.test(line));
+}
+
+/**
+ * Whether a line is a footnote or a link reference, which is only one below a blank line.
+ * Its target looks like a URL, a path or an anchor, so `[Format]: json` stays text.
+ */
+function isDefinition(line: string): boolean {
+  if (FOOTNOTE.test(line)) return true;
+  const [, label = '', link = ''] = LINK_REFERENCE.exec(line) ?? [];
+  const [target = ''] = link.trim().split(/\s/, 1);
+  const title = link.trim().slice(target.length).trim();
+  return label.trim() !== '' && /[./#:]/.test(target) && LINK_TITLE.test(title);
 }
 
 /** Whether a line starts a block, also right below a line of text. */
@@ -95,10 +111,22 @@ export function ownLine(text: string): '\n' | '\n\n' | undefined {
     DASHES.test(first) ||
     EMPTY_ITEM.test(first) ||
     (isListLine(first) && LATER_NUMBER.test(first)) ||
+    isDefinition(first) ||
     startsTable(first, second);
   if (needsBlank) return '\n\n';
   if (interruptsText(first)) return '\n';
   return startsUnderlined(lines) ? '\n\n' : undefined;
+}
+
+/** Whether a text is one paragraph, so it can stand in a link or in inline code. */
+export function isParagraph(text: string): boolean {
+  const lines = text.split('\n').map((line) => line.trim());
+  if (lines.length === 1) return true;
+  return (
+    ownLine(text) === undefined &&
+    lines.every((line) => line !== '' && !interruptsText(line)) &&
+    !lines.some((line, index) => startsTable(line, lines[index + 1] ?? ''))
+  );
 }
 
 /**
@@ -167,6 +195,8 @@ export function endsInBlock(text: string): boolean {
     /^(?:>|#{1,6}(?:\s|$))/.test(last) ||
     THEMATIC_BREAK.test(last) ||
     (paragraph.length > 1 && HEADING_UNDERLINE.test(last)) ||
+    FOOTNOTE.test(String(paragraph[0])) ||
+    paragraph.every(isDefinition) ||
     endsRawHtml(lines, last) ||
     (start > 0 && LONE_TAG.test(String(paragraph[0]))) ||
     paragraph.some(

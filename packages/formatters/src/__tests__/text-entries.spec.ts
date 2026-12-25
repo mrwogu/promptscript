@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bulletList } from '../list-item.js';
-import { textEntries } from '../text-entries.js';
+import { textEntries, textValues } from '../text-entries.js';
 
 /** The name of each case in a file, its text and the list of its entries. */
 function readCases(file: string): (readonly [string, string, string])[] {
@@ -57,5 +57,20 @@ describe('textEntries', () => {
     expect(textEntries(text, (line) => (line === '---' ? '' : line.replace(/^- /, '')))).toEqual(
       expected
     );
+  });
+});
+
+describe('textValues', () => {
+  it.each([
+    ['one value on each line', '- a\n  - b\n\nc', ['a', 'b', 'c']],
+    [
+      'a fence as a part of the value above',
+      'a\n```sh\nb\n\nc\n```\nd',
+      ['a\n```sh\nb\n\nc\n```', 'd'],
+    ],
+    ['code at the start as one value', '    a\n    b\n\nc', ['    a\n    b\n\nc']],
+    ['each line of a fence without a closer', '```sh\na', ['```sh', 'a']],
+  ])('reads %s', (_name, text, expected) => {
+    expect(textValues(text)).toEqual(expected);
   });
 });

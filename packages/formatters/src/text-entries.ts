@@ -7,6 +7,7 @@ import {
 } from '@promptscript/core';
 import { createIndentCleaner, fenceMarker, type TextLine } from './code-fences.js';
 import { stripListMarker } from './list-item.js';
+import { blockText } from './node-text.js';
 
 interface SourceLine extends TextLine {
   /** Set on a line of a fence without a closer. It is an entry of its own and takes no lines. */
@@ -73,6 +74,17 @@ export function textEntries(
     blanks = [];
   }
   return entries.map(({ lines }) => lines.join('\n'));
+}
+
+/**
+ * The values of a text which has one on each line. Code is no list of values, so a
+ * fence stays with the value above, and a text which starts with code is one value.
+ */
+export function textValues(text: string): string[] {
+  const lines = readLines(text);
+  if (lines.find((line) => line.text)?.indented) return [blockText(text)];
+  if (lines.some((line) => line.kind !== 'text')) return textEntries(text);
+  return lines.map((line) => stripListMarker(line.text.trim())).filter((line) => line.length > 0);
 }
 
 /** The lines of a text. A fence without a closer is none, so its lines are text at the margin. */

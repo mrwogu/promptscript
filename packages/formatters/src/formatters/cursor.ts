@@ -23,7 +23,7 @@ import {
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { applyAgentTargeting } from '../agent-targeting.js';
-import { stripListMarker } from '../list-item.js';
+import { textValues } from '../text-entries.js';
 
 /**
  * Supported Cursor format versions.
@@ -1293,10 +1293,7 @@ ${fullText}`;
       return items;
     }
     if (typeof value === 'string') {
-      return value
-        .split('\n')
-        .map((l) => stripListMarker(l.trim()))
-        .filter((l) => l.length > 0);
+      return textValues(value);
     }
     return [this.valueToString(value)];
   }
