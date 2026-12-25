@@ -21,18 +21,20 @@ const COMPARED_DATA: ReadonlySet<string> = new Set([
 /** The fields of a skill which name files, relative to the file that lists them. */
 const PATH_FIELDS = ['references', 'scripts'] as const;
 
-/** The file which a path of a skill names. */
-function namedFile(skill: Record<string, unknown>, writtenIn: string, path: string): string {
-  const [source = ''] = skillReferenceSources(skill, writtenIn, path);
-  const file = source.replaceAll('\\', '/');
-  const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
-  return normalizePath(path.startsWith('/') ? path : `${folder}/${path}`);
+/** The files which a path of a skill names, one for each file which lists it. */
+function namedFiles(skill: Record<string, unknown>, writtenIn: string, path: string): string[] {
+  return skillReferenceSources(skill, writtenIn, path).map((source) => {
+    const file = source.replaceAll('\\', '/');
+    const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
+    return normalizePath(path.startsWith('/') ? path : `${folder}/${path}`);
+  });
 }
 
 /** Without the places of nodes, and with the keys of each map in one order. */
 function comparable(_key: string, value: unknown): unknown {
   if (!isPlainObject(value)) return value;
-  const isNode = isParserNode(value);
+  // A parameter definition of `SKILL.md` has a place, but is no node of the parser
+  const isNode = isParserNode(value) || value['type'] === 'ParamDefinition';
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => !(isNode && key === 'loc'))
@@ -65,7 +67,7 @@ export function skillDefinition(skill: Value | undefined, writtenIn: string): st
     ([key]) => !isInternalSkillKey(key) || COMPARED_DATA.has(key)
   );
   const files = PATH_FIELDS.map((field) =>
-    textList(skill[field]).map((path) => namedFile(skill, writtenIn, path))
+    textList(skill[field]).map((path) => namedFiles(skill, writtenIn, path))
   );
   return JSON.stringify([Object.fromEntries(fields), files, layerOf(skill, writtenIn)], comparable);
 }

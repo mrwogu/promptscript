@@ -828,7 +828,7 @@ export const blockedPatterns: ValidationRule = {
           });
         }
       },
-      { skipSkillResources: true }
+      { skipSkillResources: true, equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0 }
     );
   },
 };

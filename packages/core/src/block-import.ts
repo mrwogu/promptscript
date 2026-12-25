@@ -4,6 +4,7 @@ import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
 import { deepClone, isTextContent } from './utils/index.js';
 import { skillDefinition } from './skill-definition.js';
+import { entryFile, withoutEqualSkills } from './equal-skills.js';
 import {
   findAgentConflicts,
   getAgentProperties,
@@ -48,18 +49,6 @@ function entryProperties(
   const content = program.blocks.find((block) => block.name === blockName)?.content;
   if (content?.type === 'ObjectContent') return content.properties;
   return allowMixed && content?.type === 'MixedContent' ? content.properties : undefined;
-}
-
-/**
- * The file which writes an entry of a block. A block which is composed of several files has
- * the place of one of them.
- */
-function entryFile(program: Program, blockName: string, name: string): string {
-  const block = program.blocks.find((candidate) => candidate.name === blockName);
-  const entry = [...(block?.canonicalBody?.entries ?? [])]
-    .reverse()
-    .find((candidate) => candidate.type === 'FieldEntry' && candidate.name === name);
-  return (entry ?? block)?.loc.file ?? '';
 }
 
 function findConflictingEntries(
@@ -230,7 +219,8 @@ export function resolveUseImport(
   }
   assertNoDuplicateEntries(target, source, declaration);
 
-  const blocks = mergeBlockCollections(qualified.program.blocks, target.blocks, {
+  const distinct = withoutEqualSkills(target, source, qualified.program);
+  const blocks = mergeBlockCollections(distinct.source.blocks, distinct.target.blocks, {
     content: IMPORT_MERGE_POLICY,
     outputOrder: 'incoming',
     localFile: declaration.loc.file,

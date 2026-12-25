@@ -743,8 +743,21 @@ export function ensureAgentProvenance(program: Program, source: string, action?:
 // @internal
 export function entriesFirst(entries: readonly Value[], field: Value | undefined): Value[];
 
+// @internal
+export function entryFile(program: Program, blockName: string, name: string): string;
+
 // @public (undocumented)
 export type EnvironmentVariableProvider = (name: string) => string | undefined;
+
+// @internal
+export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
+
+// @internal
+export interface EqualSkillDefinition {
+    entry?: FieldEntry;
+    file: string;
+    value: Value;
+}
 
 // @public
 export enum ErrorCode {
@@ -5452,6 +5465,12 @@ export function widthOf(text: string, start?: number): number;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
+
+// @internal
+export function withoutEqualSkills(target: Program, source: Program, merged: Program): {
+    target: Program;
+    source: Program;
+};
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

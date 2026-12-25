@@ -16,6 +16,23 @@ const TABLE = JSON.parse(
   readFileSync(new URL('./fixtures/skill-definitions.json', import.meta.url), 'utf8')
 ) as Row[];
 
+/** The skills of a resolved program, without places and records of the resolver. */
+function writtenSkills(program: unknown): unknown {
+  const { blocks = [] } = (program ?? {}) as { blocks?: { name: string; content: unknown }[] };
+  const content = blocks.find(({ name }) => name === 'skills')?.content;
+  return JSON.parse(
+    JSON.stringify(content ?? null, (key, value: unknown) =>
+      key === 'loc' || key.startsWith('__') ? undefined : value
+    )
+  );
+}
+
+/** The project without its last `@use`. */
+function withOneDefinition(files: Record<string, string>): Record<string, string> {
+  const project = files['project.prs']!;
+  return { ...files, 'project.prs': project.slice(0, project.lastIndexOf('@use ')) };
+}
+
 describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (syntax) => {
   let root: string;
 
@@ -41,6 +58,16 @@ describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (synt
       duplicate ? [expect.stringContaining('Duplicate skill name(s) detected')] : []
     );
   });
+
+  it.each(TABLE.filter(({ duplicate }) => !duplicate))(
+    '$name: the skill of one definition',
+    async ({ files }) => {
+      const both = await resolveProject(files);
+      const one = await resolveProject(withOneDefinition(files));
+
+      expect(writtenSkills(both.ast)).toEqual(writtenSkills(one.ast));
+    }
+  );
 
   it('keeps the seal of two equal definitions', async () => {
     const sealed = TABLE.find(({ name }) => name === 'equal sealed definitions')!.files;

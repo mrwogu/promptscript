@@ -7,14 +7,14 @@
  * @internal Shared by the policy engine and the resolvers.
  */
 export function extractRegistry(source: string): string | null {
+  const path = source.replaceAll('\\', '/');
   // Direct registry reference: @core/skills.prs
-  if (source.startsWith('@')) {
-    const slash = source.indexOf('/');
-    if (slash === -1) return source;
-    return source.slice(0, slash);
+  if (path.startsWith('@')) {
+    const slash = path.indexOf('/');
+    if (slash === -1) return path;
+    return path.slice(0, slash);
   }
   // Resolved cache path containing a registry namespace: /.../@core/skills.prs
-  const match = /\/(@[a-zA-Z_][a-zA-Z0-9_-]*)\//.exec(source);
-  if (match) return match[1] ?? null;
-  return null;
+  const match = /\/(@[a-zA-Z_][a-zA-Z0-9_-]*)\//.exec(path);
+  return match ? match[1]! : null;
 }

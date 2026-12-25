@@ -15,8 +15,10 @@ import type {
   UseDeclaration,
   TextEdit,
   TextPart,
+  EqualSkillDefinition,
 } from '@promptscript/core';
 import {
+  EQUAL_DEFINITIONS_KEY,
   TEXT_PARTS,
   blockBodyToContent,
   findTextPart,
@@ -60,6 +62,11 @@ export interface WalkTextOptions {
    * any other block or property is still scanned.
    */
   skipSkillResources?: boolean;
+  /**
+   * Walk also the equal definitions of a skill which are not part of the output, so that an
+   * exclude of one file says nothing about the text of another one.
+   */
+  equalDefinitions?: boolean;
 }
 
 /**
@@ -80,6 +87,9 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     const body = withoutDefaultResources([block.name], block.canonicalBody, skipResources);
     walkBlockContent(content, block.loc, callback, exclude, body);
     walkPresentationTitles(block.canonicalBody, callback);
+    if (block.name === 'skills' && options?.equalDefinitions) {
+      walkEqualDefinitions(block.content, callback, exclude, skipResources);
+    }
   }
 
   // Walk extend blocks
@@ -101,6 +111,35 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
   }
 }
 
+/** The texts of the equal definitions of each skill, at their places. */
+function walkEqualDefinitions(
+  content: BlockContent,
+  callback: TextCallback,
+  exclude: Set<string> | undefined,
+  skipResources: boolean
+): void {
+  if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return;
+  for (const skill of Object.values(content.properties)) {
+    const fields = asRecord(skill);
+    const definitions: unknown = fields?.[EQUAL_DEFINITIONS_KEY];
+    if (!fields || !Array.isArray(definitions)) continue;
+    // A field which an @extend replaced is not part of the output
+    const trace = fields['__layerTrace'];
+    const replaced = (Array.isArray(trace) ? trace : []).flatMap((item) => {
+      const record = asRecord(item);
+      return record?.['action'] === 'replaced' ? [record['property']] : [];
+    });
+    for (const { value, entry } of definitions as EqualSkillDefinition[]) {
+      const rest = { ...asRecord(value) };
+      for (const key of RESOLVER_SKILL_METADATA) delete rest[key];
+      for (const key of replaced) delete rest[String(key)];
+      if (skipResources) delete rest['resources'];
+      const loc = entry?.loc;
+      if (loc) walkField(rest, loc, callback, exclude, entry);
+    }
+  }
+}
+
 /**
  * Keys the resolver writes on skill records. They hold file paths and merge
  * bookkeeping, no formatter emits them, and the resolver sets them itself:
@@ -115,6 +154,7 @@ const RESOLVER_SKILL_METADATA = [
   '__composedFrom',
   '__replacedContent',
   '__appendedContent',
+  EQUAL_DEFINITIONS_KEY,
 ];
 
 /**

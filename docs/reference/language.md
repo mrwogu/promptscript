@@ -312,7 +312,9 @@ A skill name that is already there is allowed only with an equal definition: the
 same fields, the same files for `references` and `scripts`, the same `into`
 folder, the same registry folder (`@name`) of the file and the same history of
 `@extend` blocks. Texts are equal by their value, not by the place where they are written.
-Another definition is the error `Duplicate skill name(s) detected`. A block below
+Another definition is the error `Duplicate skill name(s) detected`. Of two equal
+definitions the first one stays, their lists are not joined, and the order of
+`@use` does not change the findings of the validator. A block below
 the `@use` can still change the skill, from syntax `1.5.0`.
 
 For incompatible block shapes, the existing target body wins. Under syntax

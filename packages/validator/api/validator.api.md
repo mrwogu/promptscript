@@ -414,6 +414,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
 
 // @internal
 export interface WalkTextOptions {
+    equalDefinitions?: boolean;
     excludeProperties?: string[];
     skipSkillResources?: boolean;
 }

@@ -219,5 +219,23 @@
       "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/skills\n@use @core/skills\n"
     }
+  },
+  {
+    "name": "equal lists of texts",
+    "duplicate": false,
+    "files": {
+      "one.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"\"\"Read\"\"\", \"\"\"Grep\"\"\"] }\n}\n",
+      "two.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"\"\"Read\"\"\", \"\"\"Grep\"\"\"] }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n@use ./two\n"
+    }
+  },
+  {
+    "name": "equal lists with a repeated name",
+    "duplicate": false,
+    "files": {
+      "one.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"Read\", \"Read\"] }\n}\n",
+      "two.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"Read\", \"Read\"] }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n@use ./two\n"
+    }
   }
 ]
