@@ -106,6 +106,13 @@ another skill, an `@extend` or an `@override` changes such a property.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
+## Factory Skills Have No `argument-hint`
+
+A skill with `argumentHint` got `argument-hint` in `.factory/skills/<name>/SKILL.md`. Factory has this
+field only for custom slash commands, so the skill file does not have it any more. The next
+`prs compile` removes the line. Commands in `.factory/commands` keep it, and so do the skills for
+Claude Code and GitHub Copilot.
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of

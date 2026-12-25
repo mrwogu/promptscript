@@ -1440,7 +1440,7 @@ describe('FactoryFormatter', () => {
       expect(skill?.content).toContain('disable-model-invocation: true');
     });
 
-    it('should emit argument-hint in skill frontmatter when specified', () => {
+    it('should leave argument-hint out of a skill file', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1466,7 +1466,10 @@ describe('FactoryFormatter', () => {
       const result = formatter.format(ast, { version: 'multifile' });
       const skill = result.additionalFiles?.find((f) => f.path.includes('deploy/SKILL.md'));
       expect(skill).toBeDefined();
-      expect(skill?.content).toContain('argument-hint: <environment>');
+      expect(skill?.content).toContain('description: Deploy to production');
+      expect(skill?.content).toContain('Deploy instructions.');
+      expect(skill?.content).not.toContain('argument-hint');
+      expect(skill?.content).not.toContain('<environment>');
     });
 
     it('should not emit default values for user-invocable and disable-model-invocation', () => {

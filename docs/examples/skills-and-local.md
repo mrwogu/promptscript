@@ -382,6 +382,7 @@ Example local file (`CLAUDE.local.md`):
 | ------------------------ | -------- | :----: | :----: | :-----: | ---------------------------------------- |
 | `description`            | string   |  Yes   |  Yes   |   Yes   | Human-readable description               |
 | `content`                | string   |  Yes   |  Yes   |   Yes   | Detailed skill instructions              |
+| `argumentHint`           | string   |  Yes   |  Yes   |   No    | Hint for the arguments, such as `[file]` |
 | `disableModelInvocation` | boolean  |  Yes   |  Yes   |   Yes   | Prevent model from auto-invoking         |
 | `userInvocable`          | boolean  |  Yes   |  Yes   |   Yes   | Allow user to manually invoke            |
 | `context`                | string   |   No   |  Yes   |   No    | Context mode: `"fork"` or `"inherit"`    |

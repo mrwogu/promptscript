@@ -1076,6 +1076,7 @@ Define reusable skills that AI assistants can invoke:
 | ------------------------ | -------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
 | `description`            | string   | All                                                        | Human-readable description                                         |
 | `content`                | string   | All                                                        | Detailed skill instructions                                        |
+| `argumentHint`           | string   | Claude, GitHub                                             | Hint for the arguments, such as `[file]`                           |
 | `disableModelInvocation` | boolean  | [Most](../guides/building-skills.md#who-can-start-a-skill) | Prevent model from auto-invoking skill                             |
 | `userInvocable`          | boolean  | [Some](../guides/building-skills.md#who-can-start-a-skill) | `false` hides the skill from the user, in Grok also from the model |
 | `context`                | string   | Claude                                                     | Context mode: `"fork"` or `"inherit"`                              |
