@@ -1,6 +1,12 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { TEXT_PARTS, textPartSpans } from '@promptscript/core';
-import type { Lockfile, SourceLocation, TextPart, ValidationExclude } from '@promptscript/core';
+import { TEXT_PARTS, textPartSpans, textPieces } from '@promptscript/core';
+import type {
+  Lockfile,
+  SourceLocation,
+  TextPart,
+  TextPiece,
+  ValidationExclude,
+} from '@promptscript/core';
 import type { ImportRoot, ValidatorConfig } from './types.js';
 
 /**
@@ -223,13 +229,40 @@ export function uncoveredMatches(
   if (!parts) return excluded ? undefined : EVERY_MATCH;
 
   const held = !parts.some((part) => part.loc.file === loc.file);
-  const covered = new Set<TextPart>(
-    parts.filter((part) => isCovered(part.loc) && (!held || excluded))
-  );
-  if (covered.size === 0) return EVERY_MATCH;
-  if (excluded && parts.every((part) => covered.has(part))) return undefined;
+  const isPieceCovered = (at: SourceLocation): boolean => isCovered(at) && (!held || excluded);
+  const pieces = [...textPartSpans(parts, text)].map(({ part, start, end }) => ({
+    start,
+    end,
+    inner: placedPieces(part, start, end),
+  }));
+  const all = pieces.flatMap((span) => span.inner);
+  const covered = all.map((piece) => isPieceCovered(piece.loc));
+  if (!covered.includes(true)) return EVERY_MATCH;
+  if (excluded && !covered.includes(false)) return undefined;
 
-  return filterRanges(text, reportableRanges(text, parts, covered, excluded), excluded);
+  const uncovered = all.filter((_piece, index) => !covered[index]);
+  return filterRanges(text, reportableRanges(text, pieces, uncovered, excluded), excluded);
+}
+
+/** The pieces of a part, at their positions in the joined text where it stands. */
+function placedPieces(part: TextPart, start: number, end: number): TextPiece[] {
+  // A part with no location of its own for a replacement is one piece
+  const pieces = hasPlacedText(part)
+    ? textPieces(part)
+    : [{ start: 0, end: part.text.length, loc: part.loc }];
+  const shift = start - (part.text.length - part.text.trimStart().length);
+  return pieces
+    .map((piece) => ({
+      start: Math.max(piece.start + shift, start),
+      end: Math.min(piece.end + shift, end),
+      loc: piece.loc,
+    }))
+    .filter((piece) => piece.start < piece.end);
+}
+
+function hasPlacedText(part: TextPart): boolean {
+  if (!part.from) return false;
+  return part.from.edits.some((edit) => edit.loc ?? edit.value) || hasPlacedText(part.from.part);
 }
 
 interface TextRange {
@@ -237,25 +270,27 @@ interface TextRange {
   end: number;
 }
 
-/** The ranges of a joined text which are not covered, in order. */
+/**
+ * The ranges of a joined text which are not covered, in order: the uncovered pieces, and
+ * the text which no part holds.
+ */
 function reportableRanges(
   text: string,
-  parts: readonly TextPart[],
-  covered: ReadonlySet<TextPart>,
+  spans: readonly TextRange[],
+  uncovered: readonly TextRange[],
   excluded: boolean
 ): TextRange[] {
-  const ranges: TextRange[] = [];
-  const add = (start: number, end: number): void => {
-    if (text.slice(start, end).trim() !== '') ranges.push({ start, end });
-  };
-  let from = 0;
-  for (const { part, start, end } of textPartSpans(parts, text)) {
-    if (!excluded) add(from, start);
-    if (!covered.has(part)) add(start, end);
-    from = end;
+  const ranges: TextRange[] = [...uncovered];
+  if (!excluded) {
+    let from = 0;
+    for (const span of [...spans, { start: text.length, end: text.length }]) {
+      ranges.push({ start: from, end: span.start });
+      from = span.end;
+    }
   }
-  if (!excluded) add(from, text.length);
-  return ranges;
+  return ranges
+    .filter((range) => text.slice(range.start, range.end).trim() !== '')
+    .sort((first, second) => first.start - second.start);
 }
 
 /** Where the first character other than white space is, from `start` and before `end`. */

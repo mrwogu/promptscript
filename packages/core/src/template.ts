@@ -40,6 +40,8 @@ export interface TemplateContext {
   params: Map<string, Value>;
   /** Source file being interpolated (for error messages) */
   sourceFile: string;
+  /** The arguments which were written, so that a filled parameter keeps its place */
+  args?: readonly ParamArgument[];
 }
 
 /**
@@ -236,10 +238,18 @@ function variableText(match: string, varName: string, ctx: TemplateContext): str
   return valueToString(value);
 }
 
+/** Where the argument of a parameter is written, when it was not left to its default. */
+function placeOf(name: string, ctx: TemplateContext): SourceLocation | undefined {
+  return ctx.args?.find((arg) => arg.name === name)?.loc;
+}
+
 /** Fill a part, and remember where its variables were. */
 function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
-  return replacedText(part, TEMPLATE_VARIABLE_PATTERN, (match, varName) =>
-    variableText(match, varName, ctx)
+  return replacedText(
+    part,
+    TEMPLATE_VARIABLE_PATTERN,
+    (match, varName) => variableText(match, varName, ctx),
+    (varName) => placeOf(varName, ctx)
   );
 }
 
@@ -291,7 +301,13 @@ function placeFilledScalar(node: ValueNode, ctx: TemplateContext): ValueNode {
   }
   if (node.type !== 'TemplateValueNode') return node;
   const value = interpolateValue(valueNodeToValue(node), ctx);
-  if (typeof value !== 'string' || !value.includes('\n')) return node;
+  if (typeof value !== 'string') return node;
+  const place = placeOf(node.name, ctx);
+  if (place) {
+    const part = { text: value, loc: place, reshaped: true };
+    return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
+  }
+  if (!value.includes('\n')) return node;
   // The whole value is the parameter, so it has one place in the file
   return { ...node, loc: reshapedLocation(value, node.loc) };
 }
