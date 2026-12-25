@@ -1,4 +1,6 @@
 import type { Program, Value, Block } from '@promptscript/core';
+import { escapeTomlString, tomlKey } from './toml.js';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 
 /**
  * MCP server transport type.
@@ -226,7 +228,7 @@ export function serializeMcpServersToToml(
   for (const server of servers) {
     if (options?.omitDisabled && server.disabled) continue;
 
-    lines.push(`[${tablePrefix}.${server.name}]`);
+    lines.push(`[${tablePrefix}.${tomlKey(server.name)}]`);
 
     if (server.transport === 'stdio') {
       if (server.command && server.command.length > 0) {
@@ -240,16 +242,16 @@ export function serializeMcpServersToToml(
     }
 
     if (server.env) {
-      lines.push('[mcp_servers.' + server.name + '.env]');
+      lines.push(`[mcp_servers.${tomlKey(server.name)}.env]`);
       for (const [k, v] of Object.entries(server.env)) {
-        lines.push(`${k} = "${escapeTomlString(v)}"`);
+        lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
 
     if (server.headers) {
-      lines.push('[mcp_servers.' + server.name + '.headers]');
+      lines.push(`[mcp_servers.${tomlKey(server.name)}.headers]`);
       for (const [k, v] of Object.entries(server.headers)) {
-        lines.push(`${k} = "${escapeTomlString(v)}"`);
+        lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
 
@@ -269,11 +271,14 @@ export function serializeMcpServersToToml(
 export function serializeMcpServerNamesToYaml(servers: McpServerDefinition[]): string {
   const names = getMcpServerNames(servers);
   if (names.length === 0) return '[]';
-  return `[${names.map((n) => `"${n}"`).join(', ')}]`;
+  return `[${names.map(yamlDoubleQuotedScalar).join(', ')}]`;
 }
 
 function serializeYamlScalar(value: string): string {
-  return /^[a-zA-Z0-9_./-]+$/.test(value) ? value : JSON.stringify(value);
+  // Bare text such as `8080` or `true` is not a string for a YAML reader
+  return /^[a-zA-Z0-9_./-]+$/.test(value)
+    ? yamlScalarKeptIfExact(value, value)
+    : yamlDoubleQuotedScalar(value);
 }
 
 /**
@@ -314,13 +319,6 @@ export function serializeMcpServersToYamlInline(
   }
 
   return lines.join('\n');
-}
-
-/**
- * Escape a string for TOML double-quoted values.
- */
-function escapeTomlString(s: string): string {
-  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 /**
