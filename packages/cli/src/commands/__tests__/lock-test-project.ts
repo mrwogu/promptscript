@@ -74,6 +74,42 @@ export async function publish(
   return commit;
 }
 
+/** Commit the files and push them to `org/<name>.git` under `served`. */
+export async function publishNamed(
+  served: string,
+  name: string,
+  files: Record<string, string>,
+  tag?: string
+): Promise<void> {
+  const work = join(served, name);
+  const bare = join(served, `org/${name}.git`);
+  try {
+    gitIn(served)('init', '--quiet', '--initial-branch=main', name);
+    gitIn(served)('init', '--quiet', '--bare', '--initial-branch=main', `org/${name}.git`);
+  } catch {
+    // The repository is there already
+  }
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(work, path, '..'), { recursive: true });
+    await writeFile(join(work, path), content);
+  }
+  gitIn(work)('add', '.');
+  gitIn(work)(
+    '-c',
+    'user.name=t',
+    '-c',
+    'user.email=t@t.invalid',
+    '-c',
+    'commit.gpgSign=false',
+    'commit',
+    '--quiet',
+    '-m',
+    'c'
+  );
+  if (tag) gitIn(work)('tag', tag);
+  gitIn(work)('push', '--quiet', '--tags', bare, 'main');
+}
+
 /** Serve the repositories under `served` on a local port. */
 export async function listen(
   served: string,

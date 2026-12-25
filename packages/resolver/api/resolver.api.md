@@ -180,6 +180,8 @@ export class FileLoader {
     getLocalPath(): string;
     getProjectRoot(): string;
     getRegistryPath(): string;
+    // @internal
+    linkOutOfFolder(path: string, shown: string): string | undefined;
     load(path: string): Promise<string>;
     // @internal
     mayRead(path: string): boolean;

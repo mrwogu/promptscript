@@ -19,6 +19,7 @@ fixes until you update them.
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed`         |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                                |
 | [Statements in registry files take effect](#statements-in-registry-files-take-effect)         | you import a `.prs` file from a Git repository and it has its own `@use`, `@inherit`, `@extend` or `@override` |
+| [A link out of a registry folder is refused](#statements-in-registry-files-take-effect)       | a registry folder which is no Git checkout has a link to a file or folder outside it                           |
 
 ## Check Your Project
 
@@ -145,7 +146,7 @@ The registry cache has a new folder, so repositories are fetched once more. With
 network, run `prs vendor sync` before you update.
 
 A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
-checkout. When the folder lies inside your project, its links can lead to any file of the project. Copy
+checkout. The error says `is a link out of the registry folder`. When the folder lies inside your project, its links can lead to any file of the project. Copy
 the linked file into the folder, or link the whole registry folder instead.
 
 A registry address which starts with the name of a Git remote helper, such as

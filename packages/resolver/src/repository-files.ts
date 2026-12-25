@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** A link which leads to a file that may not be read. */
 export class LinkRefusedError extends ResolveError {
-  constructor(path: string) {
+  constructor(readonly path: string) {
     super(`Path traversal detected: ${path} links outside the repository.`);
   }
 }
@@ -126,4 +126,22 @@ export function isRegistryRead(path: string, registry: string, projectRoot?: str
   } catch {
     return false;
   }
+}
+
+/**
+ * The message for a refused path of a registry folder without Git, when a link leads out
+ * of the folder. Undefined for every other refusal.
+ */
+export function linkOutOfFolder(
+  path: string,
+  shown: string,
+  registry: string,
+  projectRoot: string
+): string | undefined {
+  if (hasGitSegment(relative(registry, path)) || !existsSync(path)) return undefined;
+  if (checkoutOf(registry, projectRoot) !== undefined) return undefined;
+  return (
+    `Path traversal detected: ${shown} is a link out of the registry folder. ` +
+    'Copy the file into the folder or link the whole registry folder.'
+  );
 }

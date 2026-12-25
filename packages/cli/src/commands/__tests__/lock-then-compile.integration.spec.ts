@@ -1,5 +1,5 @@
 /** Every lockfile which `prs lock` writes must work with `prs compile`. */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,11 +13,11 @@ import {
   compile,
   createRepository,
   enterProject,
-  gitIn,
   leaveProject,
   listen,
   lock,
   printed,
+  publishNamed,
   readLockfile,
   redirectToHost,
   succeeds,
@@ -41,25 +41,8 @@ let served: string;
 let server: Server;
 let project: string;
 
-/** Commit the files and push them to `org/<name>.git`. */
-async function publishTo(name: string, files: Record<string, string>, tag?: string): Promise<void> {
-  const work = join(served, name);
-  const bare = join(served, `org/${name}.git`);
-  try {
-    gitIn(served)('init', '--quiet', '--initial-branch=main', name);
-    gitIn(served)('init', '--quiet', '--bare', '--initial-branch=main', `org/${name}.git`);
-  } catch {
-    // The repository is there already
-  }
-  for (const [path, content] of Object.entries(files)) {
-    await mkdir(join(work, path, '..'), { recursive: true });
-    await writeFile(join(work, path), content);
-  }
-  gitIn(work)('add', '.');
-  gitIn(work)('-c', 'commit.gpgSign=false', 'commit', '--quiet', '-m', 'c');
-  if (tag) gitIn(work)('tag', tag);
-  gitIn(work)('push', '--quiet', '--tags', bare, 'main');
-}
+const publishTo = (name: string, files: Record<string, string>, tag?: string): Promise<void> =>
+  publishNamed(served, name, files, tag);
 
 const prs = (name: string, body = ''): string =>
   `@meta { id: "${name}" syntax: "1.0.0" }\n${body}\n@standards { ${name}: ["rule ${name}"] }\n`;
@@ -202,6 +185,69 @@ describe('prs lock then prs compile', () => {
     );
     expect(versions['https://github.com/org/b']).toBe('v1.0.0');
     expect(await compiled()).not.toContain('rule b2');
+  });
+
+  // Only the newest `a` asks for a range which no tag of `b` meets
+  async function publishUnmetRange(imports: string): Promise<void> {
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', '@use github.com/org/b/m@v1.0.0') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a2', '@use github.com/org/b/m@^9.0.0') });
+    await publishTo('x', { 'm.prs': prs('x', '@use github.com/org/a/m@v1.0.0') });
+    await writeConfig();
+    await writeEntry(imports);
+  }
+
+  it('drops a version of a file which is not selected when nothing matches it', async () => {
+    await publishUnmetRange('@use github.com/org/a/m\n@use github.com/org/x/m');
+
+    await lockThenCompile();
+
+    expect((await readLockfile()).dependencies['https://github.com/org/b']?.version).toBe('v1.0.0');
+  });
+
+  it('names the selected file which asks for a version which nothing matches', async () => {
+    await publishUnmetRange('@use github.com/org/a/m');
+
+    const output = await failingLock();
+
+    expect(output).toContain('^9.0.0');
+    expect(output).toContain(`m.prs in https://github.com/org/a asks for ^9.0.0`);
+    await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+  });
+
+  it.each([
+    ['is dropped with the version which is not selected', '\n@use github.com/org/x/m', 0],
+    ['is named with the file which asks', '', 1],
+  ])('a tag which is not there %s', async (_name, more, code) => {
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', '@use github.com/org/b/m@v1.0.0') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a2', '@use github.com/org/b/m@release-9') });
+    await publishTo('x', { 'm.prs': prs('x', '@use github.com/org/a/m@v1.0.0') });
+    await writeConfig();
+    await writeEntry(`@use github.com/org/a/m${more}`);
+    clearOutput();
+
+    await lockCommand({});
+
+    expect(process.exitCode ?? 0).toBe(code);
+    if (code === 1) {
+      expect(printed()).toContain('m.prs in https://github.com/org/a asks for release-9');
+    }
+  });
+
+  it('names the file which asks for a commit which is not there', async () => {
+    // Letters, so that it is not read as a version number
+    const commit = 'deadbeef'.repeat(5);
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', `@use github.com/org/b/m@${commit}`) });
+    await writeConfig();
+    await writeEntry('@use github.com/org/a/m');
+
+    const output = await failingLock();
+
+    expect(output).toContain(`m.prs in https://github.com/org/a asks for ${commit}`);
+    expect(output).toContain(`Commit ${commit} is not in https://github.com/org/b. `);
+    expect(output).not.toContain('Failed to reach');
   });
 
   it('refuses two versions which the selected files ask for', async () => {

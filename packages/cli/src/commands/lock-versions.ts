@@ -103,7 +103,12 @@ export async function chooseVersion<T extends { version: string }>(
       return { pin: await resolvePin(all), overridden: [] };
     } catch (error) {
       onlyNoMatch(error);
-      if (all.length === 1) throw error;
+      if (all.length === 1) {
+        throw new NoFittingVersionError(
+          `${(error as Error).message}. ${listed(files)}. ` +
+            'Write the version to use in an @use of your project.'
+        );
+      }
       throw unfit(files, 'Write the version to use in an @use of your project.');
     }
   }

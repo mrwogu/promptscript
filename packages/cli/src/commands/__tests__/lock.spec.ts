@@ -124,6 +124,8 @@ vi.mock('yaml', () => ({
   stringify: (o: unknown) => JSON.stringify(o),
 }));
 
+import { GitRefNotFoundError } from '@promptscript/resolver';
+import { NoFittingVersionError } from '../lock-versions.js';
 import { lockCommand, resolveRemoteDependency } from '../lock.js';
 import { ConsoleOutput } from '../../output/console.js';
 import { ResolveError, type LockfileDependency } from '@promptscript/core';
@@ -1609,6 +1611,19 @@ describe('lockCommand', () => {
     await expect(
       resolveRemoteDependency('github.com/company/base', ['latest'], undefined, false)
     ).rejects.toThrow('Could not resolve a commit for github.com/company/base');
+  });
+
+  it('should take a tag which a token clone does not find for a version which fits nothing', async () => {
+    mockGetCommitHash.mockRejectedValueOnce(
+      new GitRefNotFoundError('v9', 'https://github.com/company/base.git')
+    );
+
+    await expect(
+      resolveRemoteDependency('github.com/company/base', ['v9'], undefined, false, undefined, {
+        type: 'token',
+        token: 't',
+      })
+    ).rejects.toBeInstanceOf(NoFittingVersionError);
   });
 
   it('should normalize non-Error remote failures', async () => {

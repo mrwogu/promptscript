@@ -10,7 +10,7 @@ import {
 } from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
-import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
+import { isWithin, linkOutOfFolder, mayReadPath, registryBoundOf } from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -116,7 +116,7 @@ export class FileLoader {
         ? 'is not a file of the registry'
         : 'is a link and its target is missing';
       throw new ResolveError(
-        `Path traversal detected: ${path} ${reason}.`,
+        this.linkOutOfFolder(path, path) ?? `Path traversal detected: ${path} ${reason}.`,
         undefined,
         ErrorCode.FILE_NOT_FOUND
       );
@@ -129,6 +129,15 @@ export class FileLoader {
       }
       throw err;
     }
+  }
+
+  /**
+   * The message for a path which `mayRead` refuses as a link out of the registry folder.
+   *
+   * @internal
+   */
+  linkOutOfFolder(path: string, shown: string): string | undefined {
+    return linkOutOfFolder(path, shown, this.registryPath, this.projectRoot);
   }
 
   /**
@@ -194,13 +203,7 @@ export class FileLoader {
         ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
       const resolved = resolve(dir, rawPath);
 
-      // Path traversal check: resolved path must remain under the project root.
-      // Uses relative() instead of startsWith() so the check works with both
-      // forward-slash (Unix) and backslash (Windows) path separators.
-      const rel = relative(this.projectRoot, resolved);
-      if (rel.startsWith('..') || isAbsolute(rel)) {
-        throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
-      }
+      this.assertInProject(resolved, fromFile, ref.raw);
 
       return this.assertRegistryBound(resolved, fromFile, ref.raw);
     }
@@ -244,6 +247,19 @@ export class FileLoader {
     }
 
     return this.assertRegistryBound(this.toAbsolutePath(ref.raw), fromFile, ref.raw);
+  }
+
+  /**
+   * A relative path stays under the project root. A file of a registry keeps to its
+   * registry instead, which `assertRegistryBound` checks.
+   */
+  private assertInProject(resolved: string, fromFile: string, raw: string): void {
+    if (registryBoundOf(fromFile, this.registryPath, this.projectRoot)) return;
+    // relative() works with both forward-slash and backslash path separators
+    const rel = relative(this.projectRoot, resolved);
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      throw new Error(`Path traversal outside project root is not allowed: ${raw}`);
+    }
   }
 
   /** A file of the registry must not import a file from outside its bound. */

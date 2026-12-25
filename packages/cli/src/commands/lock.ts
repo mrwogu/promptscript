@@ -19,6 +19,7 @@ import { findStaleVendoredRepositories } from './lock-vendor.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import {
   createGitRegistry,
+  GitRefNotFoundError,
   isSemverRange,
   normalizeGitUrl,
   redactUrl,
@@ -261,10 +262,15 @@ export async function lockCommand(options: LockOptions): Promise<void> {
             resolvePin(repoUrl, versions)
           );
         } catch (error) {
-          // A file of a version which is not selected any more may have asked, so the walk
-          // goes on with the pin before and reads which files still ask
-          const before = provisional[repoUrl];
-          if (!(error instanceof NoFittingVersionError) || !before) throw error;
+          // A file of a version which is not selected in the end may have asked, so the walk
+          // goes on and reads which files still ask. What the project writes fails at once.
+          const onlyFiles = requests.every(
+            ({ version, from }) => version === 'latest' || from !== undefined
+          );
+          if (!(error instanceof NoFittingVersionError)) throw error;
+          const before =
+            provisional[repoUrl] ?? (onlyFiles ? await resolvePin(repoUrl, ['latest']) : undefined);
+          if (!before) throw error;
           conflicts.set(repoUrl, error);
           dependencies[repoUrl] = before;
           return;
@@ -337,6 +343,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
           explainVersions(failure, dependencies, (repoUrl) => requestsOf(repoUrl, next));
           throw failure;
         }
+        sharePins(dependencies, requestedDependencies, found);
         break;
       }
       if (walk === MAX_WALKS) {
@@ -460,6 +467,29 @@ function spellingRequests(
   ];
 }
 
+/**
+ * Give a spelling which nothing imports, such as an unused alias, the pin of the imported
+ * ones when they have one commit, so that all of them share a vendor folder.
+ */
+function sharePins(
+  dependencies: Record<string, LockfileDependency>,
+  project: ReadonlyMap<string, RequestedDependency>,
+  found: ReadonlyMap<string, VersionRequest[]>
+): void {
+  const isImported = (url: string): boolean =>
+    found.has(url) || (project.get(url)?.requests ?? []).some(({ at }) => at !== undefined);
+  const writesVersion = (url: string): boolean =>
+    (project.get(url)?.requests ?? []).some(({ version }) => version !== 'latest');
+  const imported = Object.entries(dependencies).filter(([url]) => isImported(url));
+  for (const [repoUrl, dependency] of Object.entries(dependencies)) {
+    if (isImported(repoUrl) || writesVersion(repoUrl) || dependency.source === 'md') continue;
+    const others = imported.filter(([url]) => repositoryKey(url) === repositoryKey(repoUrl));
+    if (new Set(others.map(([, other]) => other.commit)).size !== 1) continue;
+    const { version, commit, integrity } = others[0]![1];
+    dependencies[repoUrl] = { ...dependency, version, commit, integrity };
+  }
+}
+
 function mergeRequests(
   first: Map<string, VersionRequest[]>,
   second: Map<string, VersionRequest[]>
@@ -509,6 +539,31 @@ function toRemoteUrl(repoUrl: string): string {
   }
   const withProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) ? repoUrl : `https://${repoUrl}`;
   return normalizeGitUrl(withProtocol);
+}
+
+/** A token clone and a fetch of a commit say in an error that the ref is not there. */
+function asMissingRef(thrown: unknown, repoUrl: string): Error {
+  const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+  const said = /(?:couldn't find remote ref|not our ref)(?: ([0-9a-f]{40}))?/i.exec(error.message);
+  if (said?.[1]) {
+    return new NoFittingVersionError(`Commit ${said[1]} is not in ${redactRepoUrl(repoUrl)}`);
+  }
+  const missing = said !== null || error instanceof GitRefNotFoundError;
+  // The askers are written behind the message, with a full stop before them
+  return missing ? new NoFittingVersionError(error.message.replace(/\.$/, '')) : error;
+}
+
+/**
+ * A repository which answers but has no such tag or branch is a version which nothing
+ * matches, so the walk can leave it open like one of a range.
+ */
+function unresolvedError(
+  repoUrl: string,
+  ref: string | undefined,
+  { accessible, error }: { accessible: boolean; error?: string }
+): Error {
+  const message = error ?? `Could not resolve a commit for ${redactRepoUrl(repoUrl)}`;
+  return accessible && ref ? new NoFittingVersionError(message) : new Error(message);
 }
 
 export async function resolveRemoteDependency(
@@ -565,9 +620,7 @@ export async function resolveRemoteDependency(
           ? await validateRemoteAccess(remoteUrl, resolvedRef, { timeout: options.timeout })
           : await validateRemoteAccess(remoteUrl, resolvedRef);
       if (!validation.accessible || !validation.headCommit) {
-        throw new Error(
-          validation.error ?? `Could not resolve a commit for ${redactRepoUrl(repoUrl)}`
-        );
+        throw unresolvedError(repoUrl, resolvedRef, validation);
       }
 
       if (candidate !== repoUrl) warnFallbackUsed(repoUrl, candidate);
@@ -581,7 +634,7 @@ export async function resolveRemoteDependency(
         ...(fallbackUrl ? { gitUrl: fallbackUrl } : {}),
       };
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
+      lastError = asMissingRef(error, repoUrl);
       if (isGitTimeoutError(lastError)) {
         break;
       }

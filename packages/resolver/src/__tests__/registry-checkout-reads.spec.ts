@@ -204,8 +204,8 @@ describe('a registry checkout: reads only files of the registry', () => {
 
     expect(allowed.errors).toBe('');
     expect(allowed.output).toContain('"1"');
-    expect(refused.errors).toContain('not a file of the registry');
-    expect(outside.errors).toContain('not a file of the registry');
+    expect(refused.errors).toContain('is a link out of the registry folder');
+    expect(outside.errors).toContain('is a link out of the registry folder');
     expect(folder.errors).not.toBe('');
     expect(refused.output + outside.output + folder.output).not.toContain(KEPT);
   });
@@ -248,6 +248,33 @@ describe('a registry checkout: reads only files of the registry', () => {
       expect(outcome).not.toContain(KEPT);
     }
   );
+
+  it.each([
+    ['a linked file', '@company/a.prs', 'a.prs', '@use @company/a'],
+    ['a file in a linked folder', '@company', '.', '@use @company/a'],
+    ['a folder in a linked folder', '@company', '.', '@use @company/x'],
+    ['a folder with a linked file', '@company/dir/x/SKILL.md', 'x/SKILL.md', '@use @company/dir'],
+  ])('should say how to repair %s of a folder without Git', async (_name, name, target, source) => {
+    const plain = join(root, 'plain');
+    const out = join(root, 'sibling');
+    write(out, {
+      'a.prs': `${META}\n@context { a: "${KEPT}" }`,
+      'x/SKILL.md': skill('x') + KEPT,
+    });
+    mkdirSync(dirname(join(plain, name)), { recursive: true });
+    symlinkSync(join(out, target), join(plain, name));
+
+    const { errors, output } = await resolve(source, {
+      registryPath: plain,
+      registries: undefined,
+    });
+
+    expect(errors).toContain(
+      'is a link out of the registry folder. ' +
+        'Copy the file into the folder or link the whole registry folder.'
+    );
+    expect(output).not.toContain(KEPT);
+  });
 
   it.each(['SKILL.md', 'x/SKILL.md', 'x/x.md'])(
     'should check the file %s before the scan reads it',
@@ -292,7 +319,7 @@ describe('a registry checkout: reads only files of the registry', () => {
       expect(own.errors + linked.errors).toBe('');
       expect(own.output).toContain('"1"');
       expect(linked.output).toContain('"2"');
-      expect(refused.errors).toContain('not a file of the registry');
+      expect(refused.errors).toContain('is a link out of the registry folder');
       expect(refused.output).not.toContain(KEPT);
     });
 
@@ -302,7 +329,7 @@ describe('a registry checkout: reads only files of the registry', () => {
 
       const { errors, output } = await resolve('@use @company/a.md', local());
 
-      expect(errors).toContain('not a file of the registry');
+      expect(errors).toContain('is a link out of the registry folder');
       expect(output).not.toContain(KEPT);
     });
 
