@@ -26,6 +26,8 @@ describe('a relative import of a registry file outside the project', () => {
   });
 
   it.each(['../../secret', '../../../work/project/notes'])('does not leave it with %s', (raw) => {
-    expect(() => loader.resolveRef(relativeRef(raw), FILE)).toThrow(/Path traversal/);
+    expect(() => loader.resolveRef(relativeRef(raw), FILE)).toThrow(
+      /Path traversal outside the registry/
+    );
   });
 });

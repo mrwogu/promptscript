@@ -250,12 +250,11 @@ export class FileLoader {
   }
 
   /**
-   * A relative path stays under the project root. A file of a registry outside the
-   * project stays within the registry instead.
+   * A relative path stays under the project root. A file of a registry keeps to its
+   * registry instead, which `assertRegistryBound` checks.
    */
   private assertInProject(resolved: string, fromFile: string, raw: string): void {
-    const bound = registryBoundOf(fromFile, this.registryPath, this.projectRoot);
-    if (bound && isWithin(bound, resolved)) return;
+    if (registryBoundOf(fromFile, this.registryPath, this.projectRoot)) return;
     // relative() works with both forward-slash and backslash path separators
     const rel = relative(this.projectRoot, resolved);
     if (rel.startsWith('..') || isAbsolute(rel)) {

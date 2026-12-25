@@ -150,6 +150,20 @@ describe('the spellings of one repository', () => {
     await compile();
   });
 
+  it.each(['@^1.0.0', ''])(
+    'gives an unused alias the pin of an import of v1.0.0 and one of "%s"',
+    async (second) => {
+      await publishRepository('v2.0.0', 'second text');
+      await writeConfig('registries:', `  '@y': ${SPELLINGS['https with .git']}`);
+      await writeEntry(`@use github.com/org/y/c@v1.0.0\n@use github.com/org/y/c${second} as other`);
+      await lockThenCompile();
+
+      await succeeds(() => vendorSyncCommand({}));
+      await emptyCache();
+      await compile();
+    }
+  );
+
   it('lets an unused alias decide nothing about two versions of the project', async () => {
     await publishRepository('v2.0.0', 'second text');
     await writeConfig(

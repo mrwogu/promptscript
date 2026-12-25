@@ -342,6 +342,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
           explainVersions(failure, dependencies, (repoUrl) => requestsOf(repoUrl, next));
           throw failure;
         }
+        sharePins(dependencies, requestedDependencies, found);
         break;
       }
       if (walk === MAX_WALKS) {
@@ -455,23 +456,37 @@ function spellingRequests(
   const named = (url: string): VersionRequest[] =>
     (project.get(url)?.requests ?? []).filter(({ version }) => version !== 'latest');
   const own = project.get(repoUrl)?.requests ?? [];
-  // A spelling which nothing imports, such as an unused alias, takes the version of the other
-  // spellings when they agree on one, so that all of them share a vendor folder
-  if (!found.has(repoUrl) && !own.some(({ at }) => at !== undefined)) {
-    if (named(repoUrl).length > 0) return own;
-    const written = spellings.flatMap(named);
-    const others =
-      written.length > 0
-        ? written
-        : spellings.flatMap((url) => (found.get(url) ?? []).filter(({ from }) => from));
-    return new Set(others.map(({ version }) => version)).size === 1 ? [...own, ...others] : own;
-  }
+  // A spelling which nothing imports, such as an unused alias, decides nothing
+  if (!found.has(repoUrl) && !own.some(({ at }) => at !== undefined)) return own;
   return [
     ...own,
     ...(named(repoUrl).length > 0 ? [] : spellings.flatMap(named)),
     ...(found.get(repoUrl) ?? []).filter(({ from }) => from === undefined),
     ...spellings.flatMap((url) => (found.get(url) ?? []).filter(({ from }) => from !== undefined)),
   ];
+}
+
+/**
+ * Give a spelling which nothing imports, such as an unused alias, the pin of the imported
+ * ones when they have one commit, so that all of them share a vendor folder.
+ */
+function sharePins(
+  dependencies: Record<string, LockfileDependency>,
+  project: ReadonlyMap<string, RequestedDependency>,
+  found: ReadonlyMap<string, VersionRequest[]>
+): void {
+  const isImported = (url: string): boolean =>
+    found.has(url) || (project.get(url)?.requests ?? []).some(({ at }) => at !== undefined);
+  const writesVersion = (url: string): boolean =>
+    (project.get(url)?.requests ?? []).some(({ version }) => version !== 'latest');
+  const imported = Object.entries(dependencies).filter(([url]) => isImported(url));
+  for (const [repoUrl, dependency] of Object.entries(dependencies)) {
+    if (isImported(repoUrl) || writesVersion(repoUrl) || dependency.source === 'md') continue;
+    const others = imported.filter(([url]) => repositoryKey(url) === repositoryKey(repoUrl));
+    if (new Set(others.map(([, other]) => other.commit)).size !== 1) continue;
+    const { version, commit, integrity } = others[0]![1];
+    dependencies[repoUrl] = { ...dependency, version, commit, integrity };
+  }
 }
 
 function mergeRequests(
@@ -523,6 +538,19 @@ function toRemoteUrl(repoUrl: string): string {
   }
   const withProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) ? repoUrl : `https://${repoUrl}`;
   return normalizeGitUrl(withProtocol);
+}
+
+/**
+ * A repository which answers but has no such tag or branch is a version which nothing
+ * matches, so the walk can leave it open like one of a range.
+ */
+function unresolvedError(
+  repoUrl: string,
+  ref: string | undefined,
+  { accessible, error }: { accessible: boolean; error?: string }
+): Error {
+  const message = error ?? `Could not resolve a commit for ${redactRepoUrl(repoUrl)}`;
+  return accessible && ref ? new NoFittingVersionError(message) : new Error(message);
 }
 
 export async function resolveRemoteDependency(
@@ -579,9 +607,7 @@ export async function resolveRemoteDependency(
           ? await validateRemoteAccess(remoteUrl, resolvedRef, { timeout: options.timeout })
           : await validateRemoteAccess(remoteUrl, resolvedRef);
       if (!validation.accessible || !validation.headCommit) {
-        throw new Error(
-          validation.error ?? `Could not resolve a commit for ${redactRepoUrl(repoUrl)}`
-        );
+        throw unresolvedError(repoUrl, resolvedRef, validation);
       }
 
       if (candidate !== repoUrl) warnFallbackUsed(repoUrl, candidate);

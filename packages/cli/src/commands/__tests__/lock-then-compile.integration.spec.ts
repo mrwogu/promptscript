@@ -232,6 +232,26 @@ describe('prs lock then prs compile', () => {
     await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
   });
 
+  it.each([
+    ['is dropped with the version which is not selected', '\n@use github.com/org/x/m', 0],
+    ['is named with the file which asks', '', 1],
+  ])('a tag which is not there %s', async (_name, more, code) => {
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', '@use github.com/org/b/m@v1.0.0') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a2', '@use github.com/org/b/m@release-9') });
+    await publishTo('x', { 'm.prs': prs('x', '@use github.com/org/a/m@v1.0.0') });
+    await writeConfig();
+    await writeEntry(`@use github.com/org/a/m${more}`);
+    clearOutput();
+
+    await lockCommand({});
+
+    expect(process.exitCode ?? 0).toBe(code);
+    if (code === 1) {
+      expect(printed()).toContain('m.prs in https://github.com/org/a asks for release-9');
+    }
+  });
+
   it('refuses two versions which the selected files ask for', async () => {
     await publishOutdatedRequest('@use github.com/org/b/m@v2.0.0');
 
