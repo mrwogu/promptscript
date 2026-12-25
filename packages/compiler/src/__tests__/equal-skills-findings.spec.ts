@@ -85,8 +85,11 @@ describe.each(ORDERS)('findings of two equal definitions, %s', (_order, uses) =>
   });
 });
 
-/** The files of the PS005 findings, with an exclude of `vendor`, of a project of these files. */
-async function projectFindings(files: Record<string, string>): Promise<string[]> {
+/**
+ * The files of the findings of a rule, for a project of these files. PS005 has an exclude of
+ * `vendor`, the other rules have it as external content.
+ */
+async function projectFindings(files: Record<string, string>, rule = 'PS005'): Promise<string[]> {
   const root = mkdtempSync(join(tmpdir(), 'promptscript-equal-findings-'));
   directories.push(root);
   for (const [name, text] of Object.entries(files)) {
@@ -97,12 +100,16 @@ async function projectFindings(files: Record<string, string>): Promise<string[]>
     join(root, 'project.prs')
   );
   expect(errors).toEqual([]);
-  return new Validator({
-    excludes: [{ import: 'vendor', commit: 'c', rules: ['PS005'] }],
-    importRoots: [{ import: 'vendor', path: join(root, 'vendor'), commit: 'c' }],
-  })
+  const config =
+    rule === 'PS005'
+      ? {
+          excludes: [{ import: 'vendor', commit: 'c', rules: [rule] }],
+          importRoots: [{ import: 'vendor', path: join(root, 'vendor'), commit: 'c' }],
+        }
+      : { externalRoots: [join(root, 'vendor')] };
+  return new Validator(config)
     .validate(ast!)
-    .all.filter(({ ruleId }) => ruleId === 'PS005')
+    .all.filter(({ ruleId }) => ruleId === rule)
     .map(({ location }) => location!.file.slice(root.length + 1));
 }
 
@@ -181,6 +188,44 @@ describe.each([
       'vendor/s.prs': '@inherit ./base\n@skills { a: { whenToUse: "w" } }\n',
       'project.prs': uses,
     });
+
+    expect(found).toEqual(['own.prs']);
+  });
+
+  it('stays when only one file of the other definition is not excluded', async () => {
+    const whole = body.replace('description: "d"', 'description: "d" whenToUse: "w"');
+    const mine = uses.replace('./own', './vendor/t');
+    const found = await projectFindings({
+      'own/base.prs': body,
+      'vendor/s.prs': whole,
+      'vendor/t.prs': '@inherit ../own/base\n@skills { a: { whenToUse: "w" } }\n',
+      'project.prs': mine,
+    });
+
+    expect(found).toEqual(['own/base.prs']);
+  });
+
+  it('names the SKILL.md of a skill folder', async () => {
+    const skillMd = `---\nname: a\ndescription: d\n---\n\n${BAD}\n`;
+    const folders = uses.replace('./own', './own/a').replace('./vendor/s', './vendor/a');
+
+    const found = await projectFindings({
+      'own/a/SKILL.md': skillMd,
+      'vendor/a/SKILL.md': skillMd,
+      'project.prs': folders,
+    });
+
+    expect(found).toEqual(['own/a/SKILL.md']);
+  });
+
+  it('keeps an obfuscation finding of the definition which is not external', async () => {
+    const bytes = Array.from({ length: 150 }, (_, index) => (index * 37 + 11) % 256);
+    const encoded = body.replace(BAD, Buffer.from(bytes).toString('base64'));
+
+    const found = await projectFindings(
+      { 'own.prs': encoded, 'vendor/s.prs': encoded, 'project.prs': uses },
+      'PS012'
+    );
 
     expect(found).toEqual(['own.prs']);
   });

@@ -4,25 +4,25 @@
 
 ```ts
 
-import type { Block } from '@promptscript/core';
-import type { BlockContent } from '@promptscript/core';
+import { Block } from '@promptscript/core';
+import { BlockContent } from '@promptscript/core';
 import type { CanonicalProgram } from '@promptscript/core';
 import { EqualSkillCopies } from '@promptscript/core';
-import type { ExtendBlock } from '@promptscript/core';
+import { ExtendBlock } from '@promptscript/core';
 import type { GovernanceConfig } from '@promptscript/core';
-import type { Lockfile } from '@promptscript/core';
+import { Lockfile } from '@promptscript/core';
 import type { Logger } from '@promptscript/core';
 import type { ModelsConfig } from '@promptscript/core';
 import { PolicyDefinition } from '@promptscript/core';
 import { PolicySubject } from '@promptscript/core';
 import { PolicyViolation } from '@promptscript/core';
-import type { Program } from '@promptscript/core';
+import { Program } from '@promptscript/core';
 import { ProgramInput } from '@promptscript/core';
 import { PromptPolicyMatch } from '@promptscript/core';
 import type { ReleasesConfig } from '@promptscript/core';
 import { RiskLevel } from '@promptscript/core';
-import type { SourceLocation } from '@promptscript/core';
-import type { UseDeclaration } from '@promptscript/core';
+import { SourceLocation } from '@promptscript/core';
+import { UseDeclaration } from '@promptscript/core';
 import type { ValidationExclude } from '@promptscript/core';
 
 // @public

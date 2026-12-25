@@ -210,29 +210,39 @@ export function reportableMatches(
   config: ValidatorConfig,
   copies?: readonly EqualSkillCopies[]
 ): MatchFilter | undefined {
-  // A text of an equal definition is covered only when every file which defines it is
-  return uncoveredMatches(
-    text,
-    loc,
-    (at) =>
-      isRuleExcludedForLocation(rule, at, config) &&
-      otherPlaces(at, copies).every((place) => isRuleExcludedForLocation(rule, place, config))
-  );
-}
-
-/** The places of the definitions which are equal to the one that holds a location. */
-function otherPlaces(
-  loc: SourceLocation,
-  copies: readonly EqualSkillCopies[] | undefined
-): SourceLocation[] {
-  return (copies ?? [])
-    .filter((group) => group.files.includes(loc.file))
-    .flatMap((group) => group.places);
+  return uncoveredMatches(text, loc, (at) => isRuleExcludedForLocation(rule, at, config), copies);
 }
 
 /**
- * Where to report a match: at `loc`, or, when an exclude covers its file, at an equal
- * definition which no exclude covers.
+ * The places of the definitions which are equal to the one that holds a location. When no
+ * record lists the file, these are all recorded places, so the text counts as covered only if
+ * every one of them is.
+ */
+function otherPlaces(
+  loc: SourceLocation,
+  copies: readonly EqualSkillCopies[] = []
+): SourceLocation[] {
+  const listed = copies.filter((group) => group.files.includes(loc.file));
+  return (listed.length > 0 ? listed : copies).flatMap((group) => group.places);
+}
+
+/**
+ * Where to report a match: at `loc`, or, when its file is covered, at an equal definition
+ * which is not.
+ *
+ * @internal
+ */
+export function openPlace(
+  loc: SourceLocation,
+  isCovered: (at: SourceLocation) => boolean,
+  copies: readonly EqualSkillCopies[] | undefined
+): SourceLocation {
+  if (!isCovered(loc)) return loc;
+  return otherPlaces(loc, copies).find((place) => !isCovered(place)) ?? loc;
+}
+
+/**
+ * `openPlace` for the excludes of a rule.
  *
  * @internal
  */
@@ -242,16 +252,13 @@ export function reportedPlace(
   config: ValidatorConfig,
   copies: readonly EqualSkillCopies[] | undefined
 ): SourceLocation {
-  if (!isRuleExcludedForLocation(rule, loc, config)) return loc;
-  const open = otherPlaces(loc, copies).find(
-    (place) => !isRuleExcludedForLocation(rule, place, config)
-  );
-  return open ?? loc;
+  return openPlace(loc, (at) => isRuleExcludedForLocation(rule, at, config), copies);
 }
 
 /**
  * Which matches of a text are outside the files which `isCovered` names, or `undefined` when
- * all of the text is in them.
+ * all of the text is in them. A text of an equal definition is in them only when every file
+ * which defines it is.
  *
  * Each part of a joined text is checked against its own file. A location in a file which has
  * no part holds text of another file, so such a part is covered only when both files are.
@@ -262,8 +269,11 @@ export function reportedPlace(
 export function uncoveredMatches(
   text: string,
   loc: SourceLocation,
-  isCovered: (at: SourceLocation) => boolean
+  isInFiles: (at: SourceLocation) => boolean,
+  copies?: readonly EqualSkillCopies[]
 ): MatchFilter | undefined {
+  const isCovered = (at: SourceLocation): boolean =>
+    isInFiles(at) && otherPlaces(at, copies).every(isInFiles);
   const excluded = isCovered(loc);
   const parts = loc[TEXT_PARTS];
   if (!parts) return excluded ? undefined : EVERY_MATCH;

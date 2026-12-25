@@ -5,6 +5,7 @@ import {
   createValueNode,
   resolveUseImport,
   interpolateAST,
+  TEXT_PARTS,
   type Block,
   type Program,
   type UseDeclaration,
@@ -178,5 +179,56 @@ describe('two equal definitions of a skill', () => {
     const filled = interpolateAST(program, { params: new Map(), sourceFile: 'one.prs' });
 
     expect(skillsOf(filled)['a']!['__equalDefinitions']).toEqual(copies);
+  });
+});
+
+describe.each([
+  ['one.prs', 'two.prs'],
+  ['two.prs', 'one.prs'],
+])('the records of an equal skill, %s before %s', (first, second) => {
+  const equal = (a: Value, b: Value): Record<string, unknown> =>
+    skillsOf(resolveUseImport(skills(first, { a }), use(), skills(second, { a: b })))['a']!;
+
+  const text = (file: string, parts?: string): Value => ({
+    content: {
+      type: 'TextContent',
+      value: 'x',
+      loc: parts ? { ...at(file), [TEXT_PARTS]: [{ text: 'x', loc: at(parts) }] } : at(file),
+    },
+  });
+
+  it('lists the files of the parts of a joined text', () => {
+    const merged = equal(text(first, 'part.prs'), text(second));
+
+    expect(equalCopies(merged as Value)[0]!.files).toContain('part.prs');
+  });
+
+  it('keeps a place of each file of the other definition', () => {
+    const merged = equal(text(first), text('base.prs'));
+
+    expect(equalCopies(merged as Value)[0]!.places.map(({ file }) => file)).toEqual([
+      second,
+      'base.prs',
+    ]);
+  });
+
+  it('keeps the phase records of both sides, one for each set of files', () => {
+    const record = (file: string, other: string): Value =>
+      [{ files: [file], places: [at(other)] }] as unknown as Value;
+
+    const merged = equal(
+      { __equalDefinitions: record('phase.prs', 'x.prs') },
+      { __equalDefinitions: record('phase.prs', 'y.prs') }
+    );
+    const single = equal({}, { __equalDefinitions: record('other.prs', 'z.prs') });
+
+    expect(equalCopies(merged as Value)).toContainEqual({
+      files: ['phase.prs'],
+      places: [at('x.prs'), at('y.prs')],
+    });
+    expect(equalCopies(single as Value)).toContainEqual({
+      files: ['other.prs'],
+      places: [at('z.prs')],
+    });
   });
 });

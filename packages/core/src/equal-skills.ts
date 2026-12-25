@@ -63,33 +63,71 @@ export function equalCopies(skill: Value | undefined): EqualSkillCopies[] {
   return Array.isArray(value) ? (value as EqualSkillCopies[]) : [];
 }
 
-/** Add the files of all places in a value or a canonical node. */
-function addFiles(value: unknown, files: Set<string>): void {
+/**
+ * Add the first place of each file of a value or a canonical node, with the places which a
+ * joined text keeps under a symbol.
+ */
+function addPlaces(value: unknown, places: Map<string, SourceLocation>): void {
   if (typeof value !== 'object' || value === null) return;
-  const { file } = value as { file?: unknown };
-  if (typeof file === 'string' && 'offset' in value) files.add(file);
-  for (const item of Object.values(value)) addFiles(item, files);
+  const { file, line, column, offset } = value as Partial<SourceLocation>;
+  if (typeof file === 'string' && typeof line === 'number' && !places.has(file)) {
+    // A place may have no offset, and a skill value holds no `undefined`
+    const at = { file, line, column: column ?? 1 };
+    places.set(file, offset === undefined ? at : { ...at, offset });
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    addPlaces((value as Record<PropertyKey, unknown>)[key], places);
+  }
 }
 
 /**
- * The place of the definition of a skill, and the files which hold its texts. A definition can
- * be made up of several files, such as one with `@inherit`.
+ * A place in each file which holds a part of the definition of a skill, the one of its entry
+ * first. A definition can be made up of several files, such as one with `@inherit`.
  */
-function definitionOf(
+function definitionPlaces(
   program: Program,
   name: string,
   skill: Record<string, Value>
-): { place: SourceLocation; files: string[] } {
+): SourceLocation[] {
   const block = program.blocks.find((candidate) => candidate.name === 'skills')!;
-  const { file, line, column, offset } = (fieldEntry(block, name) ?? block).loc;
-  const files = new Set([file]);
-  const base = skill['__baseSource'];
-  if (typeof base === 'string') files.add(base);
-  addFiles(skill['content'], files);
+  const places = new Map<string, SourceLocation>();
+  addPlaces((fieldEntry(block, name) ?? block).loc, places);
+  addPlaces(skill['content'], places);
   for (const entry of block.canonicalBody?.entries ?? []) {
-    if (entry.type === 'FieldEntry' && entry.name === name) addFiles(entry, files);
+    if (entry.type === 'FieldEntry' && entry.name === name) addPlaces(entry, places);
   }
-  return { place: { file, line, column, offset }, files: [...files] };
+  const base = skill['__baseSource'];
+  if (typeof base === 'string') addPlaces({ file: base, line: 1, column: 1, offset: 0 }, places);
+  return [...places.values()];
+}
+
+/** The places of records, each file once and none of the files which are left out. */
+function placesOfOtherFiles(
+  places: readonly SourceLocation[],
+  leftOut: readonly string[]
+): SourceLocation[] {
+  const known = new Set(leftOut);
+  // A skill folder is named where its `SKILL.md` is, which is the place to report
+  const isFolder = ({ file }: SourceLocation): boolean =>
+    places.some((other) =>
+      other.file.replaceAll('\\', '/').startsWith(`${file.replaceAll('\\', '/')}/`)
+    );
+  return places.filter((place) => {
+    if (known.has(place.file) || isFolder(place)) return false;
+    known.add(place.file);
+    return true;
+  });
+}
+
+/** The records with one for each set of files. */
+function joinedByFiles(records: readonly EqualSkillCopies[]): EqualSkillCopies[] {
+  const joined = new Map<string, EqualSkillCopies>();
+  for (const { files, places } of records) {
+    const key = JSON.stringify([...files].sort((a, b) => a.localeCompare(b)));
+    const all = [...(joined.get(key)?.places ?? []), ...places];
+    joined.set(key, { files, places: placesOfOtherFiles(all, []) });
+  }
+  return [...joined.values()];
 }
 
 /** The copies of a skill with the ones of an equal skill of an imported program. */
@@ -100,23 +138,20 @@ function joinedCopies(
   skill: Record<string, Value>,
   other: Record<string, Value>
 ): EqualSkillCopies[] {
-  const kept = definitionOf(target, name, skill);
-  const added = definitionOf(source, name, other);
-  const isOf = (files: string[]) => (copies: EqualSkillCopies) =>
-    copies.files.some((file) => files.includes(file));
-  const places = [
-    ...equalCopies(skill).filter(isOf(kept.files)),
-    { files: added.files, places: [added.place] },
-    ...equalCopies(other).filter(isOf(added.files)),
-  ].flatMap((copies) => copies.places);
-  const known = new Set(kept.files);
-  const unique = places.filter((place) => {
-    if (known.has(place.file)) return false;
-    known.add(place.file);
-    return true;
-  });
-  const rest = equalCopies(skill).filter((copies) => !isOf(kept.files)(copies));
-  return unique.length > 0 ? [{ files: kept.files, places: unique }, ...rest] : rest;
+  const kept = definitionPlaces(target, name, skill).map(({ file }) => file);
+  const added = definitionPlaces(source, name, other);
+  const defined = new Set([...kept, ...added.map(({ file }) => file)]);
+  const records = [...equalCopies(skill), ...equalCopies(other)];
+  const isOfSkill = ({ files }: EqualSkillCopies): boolean =>
+    files.some((file) => defined.has(file));
+  const placesIn = (copies: EqualSkillCopies[]): SourceLocation[] =>
+    copies.filter(isOfSkill).flatMap((record) => record.places);
+  const places = placesOfOtherFiles(
+    [...placesIn(equalCopies(skill)), ...added, ...placesIn(equalCopies(other))],
+    kept
+  );
+  const rest = joinedByFiles(records.filter((copies) => !isOfSkill(copies)));
+  return places.length > 0 ? [{ files: kept, places }, ...rest] : rest;
 }
 
 /**

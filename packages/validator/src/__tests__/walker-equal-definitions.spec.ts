@@ -71,4 +71,15 @@ describe('an exclude and equal definitions', () => {
     expect(reportableMatches(rule, 't', kept, config, group) !== undefined).toBe(reports);
     expect(reportedPlace(rule, kept, config, group)).toEqual(place);
   });
+
+  it.each([
+    ['all places', ['added', 'other'], false],
+    ['not all places', ['added'], true],
+  ])('covers a file which no record lists only with %s excluded', (_name, excluded, reports) => {
+    const config = excluding(...excluded);
+    const added = at('/added/s.prs');
+
+    expect(reportableMatches(rule, 't', added, config, group) !== undefined).toBe(reports);
+    expect(reportedPlace(rule, added, config, group)).toEqual(reports ? other : added);
+  });
 });

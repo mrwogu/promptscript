@@ -1,6 +1,7 @@
+import type { SourceLocation } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
-import { uncoveredMatches } from '../import-exclusions.js';
+import { openPlace, uncoveredMatches } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 
 /**
@@ -686,7 +687,8 @@ export const obfuscatedContent: ValidationRule = {
   validate: (ctx) => {
     walkText(
       ctx.ast,
-      (text, loc) => {
+      (text, loc, _inDefault, copies) => {
+        const isExternal = (at: SourceLocation): boolean => isExternalLocation(at, ctx.config);
         // Run the sanitization pipeline
         const encodedMatches = detectAndDecodeEncodings(text);
 
@@ -694,7 +696,7 @@ export const obfuscatedContent: ValidationRule = {
         for (const match of encodedMatches) {
           ctx.report({
             message: `Malicious content detected in ${match.type}: ${match.issues.join(', ')}. Decoded: "${match.decoded.substring(0, 50)}${match.decoded.length > 50 ? '...' : ''}"`,
-            location: partLocation(loc, text, match.index),
+            location: openPlace(partLocation(loc, text, match.index), isExternal, copies),
             suggestion:
               'Encoded content is automatically decoded and checked for security patterns. Remove the malicious payload or use plain text.',
           });
@@ -704,7 +706,7 @@ export const obfuscatedContent: ValidationRule = {
         // Skipped for imported (registry cache / vendored) content: a project
         // cannot fix a heuristic hit in someone else's skill, and --strict
         // would turn it into a hard failure.
-        const local = uncoveredMatches(text, loc, (at) => isExternalLocation(at, ctx.config));
+        const local = uncoveredMatches(text, loc, isExternal, copies);
         if (!local) {
           return;
         }
@@ -727,13 +729,20 @@ export const obfuscatedContent: ValidationRule = {
               : longBase64Match;
           ctx.report({
             message: `Long Base64-encoded content detected that may hide payloads (starts with "${snippet}")`,
-            location: partLocation(loc, text, positionOf(longBase64)!),
+            location: openPlace(
+              partLocation(loc, text, positionOf(longBase64)!),
+              isExternal,
+              copies
+            ),
             suggestion:
               'If this is intentional, consider using plain text or documenting the purpose',
           });
         }
       },
-      { skipSkillResources: true }
+      {
+        skipSkillResources: true,
+        equalDefinitions: (ctx.config.externalRoots?.length ?? 0) > 0,
+      }
     );
   },
 };
