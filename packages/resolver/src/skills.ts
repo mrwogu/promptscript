@@ -2242,13 +2242,16 @@ function warnReplacedKeys(
     const named = prsFiles.length > 0 ? prsFiles : files;
     const file = named.length === 1 ? named[0]! : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
-    // The SKILL.md of another layer can give the value, so no .prs file has it.
-    const used = basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
     logger.warn(
       `Skill '${source.skillName}': ${key} in ${file} ${verb} from ${source.skillMdPath}. ` +
-        `Using ${used}.`
+        `Using ${usedValue(key, file)}.`
     );
   }
+}
+
+/** Names the used value. The SKILL.md of another layer can give it, so no .prs file has it. */
+function usedValue(key: string, file: string): string {
+  return basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
 }
 
 /** The files in which the changed parts of a value are written. */
