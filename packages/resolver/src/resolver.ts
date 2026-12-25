@@ -389,7 +389,7 @@ export interface ResolverOptions extends LoaderOptions {
    * Called before each import from a Git repository is looked up in the lockfile,
    * also for the imports of registry files. `prs lock` adds the pin here.
    */
-  onRegistryImport?: (repoUrl: string, version: string) => Promise<void>;
+  onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
   /** Whether to cache resolved ASTs. Defaults to true. */
   cache?: boolean;
   /** Refuse remote registry clones and cache metadata writes. */
@@ -2141,7 +2141,12 @@ export class Resolver {
     let resolvingFile: string | undefined;
 
     try {
-      await this.options.onRegistryImport?.(repoUrl, version);
+      const importer = [...context.resolving].at(-1) ?? '';
+      const origin = context.registryFiles.get(importer);
+      const from =
+        origin &&
+        `${relative(origin.root, importer).split(sep).join('/')} in ${redactRepoUrl(origin.repoUrl)}`;
+      await this.options.onRegistryImport?.(repoUrl, version, from);
 
       // Check lockfile for pinned commit
       const lockEntry = findLockedDependency(this.options.lockfile?.dependencies ?? {}, repoUrl, {

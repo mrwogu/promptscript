@@ -6,9 +6,12 @@ import { parseYaml } from '../utils/yaml.js';
 import type { LockOptions } from '../types.js';
 import { loadConfig, loadEffectiveConfig, findConfigFile } from '../config/loader.js';
 import { createSpinner, ConsoleOutput } from '../output/console.js';
-import type { Lockfile, LockfileDependency } from '@promptscript/core';
+import type { Lockfile, LockfileDependency, PromptScriptConfig } from '@promptscript/core';
 import { LOCKFILE_VERSION, isGitTimeoutError, isValidLockfile } from '@promptscript/core';
-import { collectRemoteImports } from './lock-scanner.js';
+import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
+import { chooseVersion, versionSignature, type VersionRequest } from './lock-versions.js';
+import { findStaleVendoredRepositories } from './lock-vendor.js';
+import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import {
   createGitRegistry,
   isSemverRange,
@@ -37,8 +40,11 @@ import {
 export const LOCKFILE_PATH = 'promptscript.lock';
 const UNRESOLVED_COMMIT = '0000000000000000000000000000000000000000';
 
+/** Walks of the imports until their versions stop changing */
+const MAX_WALKS = 10;
+
 interface RequestedDependency {
-  versions: Set<string>;
+  requests: VersionRequest[];
   fallbackUrl?: string;
   auth?: GitAuthOptions;
   timeout?: number;
@@ -104,21 +110,26 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     // Scan .prs files for remote @use imports
     const projectRoot = process.cwd();
     const localPath = resolve(projectRoot, '.promptscript');
-    const entryPath = config.input?.entry
-      ? resolve(projectRoot, config.input.entry)
-      : resolve(localPath, 'project.prs');
+    const entryPaths = findEntryPaths(config, projectRoot);
     const registry = await resolveRegistryPath(config, {
       allowMissingLockEntry: true,
       ...(!options.update && Object.keys(existing.dependencies).length > 0
         ? { lockfile: existing }
         : {}),
     });
-    const scannedImports = await collectRemoteImports(entryPath, {
-      localPath,
-      registryPath: resolve(registry.path),
-      registries: config.registries,
-      strict: true,
-    });
+    const scannedByEntry = new Map<string, RemoteImport[]>();
+    for (const entryPath of entryPaths) {
+      scannedByEntry.set(
+        entryPath,
+        await collectRemoteImports(entryPath, {
+          localPath,
+          registryPath: resolve(registry.path),
+          registries: config.registries,
+          strict: true,
+        })
+      );
+    }
+    const scannedImports = [...scannedByEntry.values()].flat();
 
     if (aliasEntries.length === 0 && scannedImports.length === 0 && !defaultGitRegistry) {
       spinner.warn('No remote dependencies found');
@@ -138,7 +149,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     if (defaultGitRegistry) {
       requestedDependencies.set(requestKey(defaultGitRegistry.url), {
-        versions: new Set([defaultGitRegistry.ref ?? 'main']),
+        requests: [{ version: defaultGitRegistry.ref ?? 'main' }],
         ...(defaultGitRegistry.fallbackUrl ? { fallbackUrl: defaultGitRegistry.fallbackUrl } : {}),
         ...(defaultGitRegistry.auth ? { auth: defaultGitRegistry.auth } : {}),
         ...(defaultGitRegistry.timeout !== undefined
@@ -149,10 +160,8 @@ export async function lockCommand(options: LockOptions): Promise<void> {
 
     for (const [, entry] of aliasEntries) {
       const repoUrl = requestKey(typeof entry === 'string' ? entry : entry.url);
-      const requested = requestedDependencies.get(repoUrl) ?? {
-        versions: new Set<string>(),
-      };
-      requested.versions.add('latest');
+      const requested = requestedDependencies.get(repoUrl) ?? { requests: [] };
+      requested.requests.push({ version: 'latest' });
       if (typeof entry !== 'string' && entry.fallbackUrl) {
         requested.fallbackUrl = entry.fallbackUrl;
       }
@@ -163,95 +172,147 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     for (const imp of scannedImports) {
-      const requestedVersion = imp.version || 'latest';
       const repoUrl = requestKey(imp.repoUrl);
-      const requested = requestedDependencies.get(repoUrl) ?? {
-        versions: new Set<string>(),
-      };
-      requested.versions.add(requestedVersion);
+      const requested = requestedDependencies.get(repoUrl) ?? { requests: [] };
+      requested.requests.push({ version: imp.version || 'latest' });
       requestedDependencies.set(repoUrl, requested);
     }
 
     const updatePackage = options.updatePackage;
     const isUpdated = (repoUrl: string): boolean =>
       options.update === true && (!updatePackage || repoUrl.includes(updatePackage));
-    const assertUpdateMatches = (): void => {
-      if (updatePackage && ![...requestedDependencies.keys()].some(isUpdated)) {
-        throw new Error(`No dependency matched: ${updatePackage}`);
-      }
-    };
 
-    const dependencies: Record<string, LockfileDependency> = {};
-    const pin = async (repoUrl: string, requested: RequestedDependency): Promise<void> => {
+    // One answer of the remote for each set of versions, for all walks
+    const resolvedPins = new Map<string, LockfileDependency>();
+    const resolvePin = async (
+      repoUrl: string,
+      versions: string[]
+    ): Promise<LockfileDependency> => {
+      const key = [repoUrl, ...versions].join('\0');
+      const known = resolvedPins.get(key);
+      if (known) return known;
+      const requested = requestedDependencies.get(repoUrl);
       const previous = findLockedDependency(existing.dependencies, repoUrl, {
         onConflict: (message) => ConsoleOutput.warning(`${message} It is resolved again.`),
       })?.[1];
       const resolved = await resolveRemoteDependency(
         repoUrl,
-        [...requested.versions],
+        versions,
         previous,
         isUpdated(repoUrl),
-        requested.fallbackUrl,
-        requested.auth,
-        { timeout: requested.timeout }
+        requested?.fallbackUrl,
+        requested?.auth,
+        { timeout: requested?.timeout }
       );
       if (previous?.skills?.length && previous.commit !== resolved.commit) {
         throw new Error(
           `${redactRepoUrl(repoUrl)} contains managed skills. Run "prs skills update" to refresh it atomically.`
         );
       }
-      dependencies[repoUrl] = resolved;
-    };
-    for (const [repoUrl, requested] of requestedDependencies) {
-      await pin(repoUrl, requested);
-    }
-
-    // The scan reads local files only. The imports of registry files get their pins
-    // while the references are resolved.
-    const pinImport = async (importUrl: string, version: string): Promise<void> => {
-      const repoUrl = requestKey(importUrl);
-      // An entry of `prs skills add` which no file here imports keeps its pin.
-      if (dependencies[repoUrl] && !requestedDependencies.has(repoUrl)) return;
-      const requested = requestedDependencies.get(repoUrl) ?? { versions: new Set<string>() };
-      const requestedVersion = version || 'latest';
-      if (requested.versions.has(requestedVersion)) return;
-      requested.versions.add(requestedVersion);
-      requestedDependencies.set(repoUrl, requested);
-      await pin(repoUrl, requested);
+      resolvedPins.set(key, resolved);
+      return resolved;
     };
 
-    // Preserve .md-sourced entries from previous lock (managed by `prs skills add`)
-    if (existing.dependencies) {
-      for (const [key, dep] of Object.entries(existing.dependencies)) {
-        if (dep.source === 'md') {
-          const name = requestKey(key);
-          const resolved = dependencies[name];
-          dependencies[name] = resolved
-            ? {
-                ...resolved,
-                source: 'md',
-                ...(dep.skills ? { skills: dep.skills } : {}),
-                ...(dep.gitUrl ? { gitUrl: dep.gitUrl } : {}),
-              }
-            : dep;
+    // The scan reads local files only. The imports of registry files are found by the
+    // walk which hashes the references. A version which changes the pin starts it again,
+    // so that nothing in the lockfile comes from another commit.
+    let fileRequests = new Map<string, VersionRequest[]>();
+    let dependencies: Record<string, LockfileDependency> = {};
+    let references: NonNullable<Lockfile['references']> = {};
+    let overrides: string[] = [];
+    for (let walk = 1; ; walk++) {
+      dependencies = {};
+      overrides = [];
+      const signatures = new Map<string, string>();
+      const requestsOf = (
+        repoUrl: string,
+        found: Map<string, VersionRequest[]>
+      ): VersionRequest[] => [
+        ...(requestedDependencies.get(repoUrl)?.requests ?? []),
+        ...(found.get(repoUrl) ?? []),
+      ];
+      const pin = async (repoUrl: string, requests: VersionRequest[]): Promise<void> => {
+        signatures.set(repoUrl, versionSignature(requests));
+        const chosen = await chooseVersion(repoUrl, requests, (versions) =>
+          resolvePin(repoUrl, versions)
+        );
+        dependencies[repoUrl] = chosen.pin;
+        for (const { version, from } of chosen.overridden) {
+          overrides.push(
+            `${from} asks for ${version} of ${redactRepoUrl(repoUrl)}. ` +
+              `The version of your project is used: ${chosen.pin.version}.`
+          );
         }
+      };
+      const repositories = new Set([...requestedDependencies.keys(), ...fileRequests.keys()]);
+      for (const repoUrl of repositories) {
+        await pin(repoUrl, requestsOf(repoUrl, fileRequests));
       }
-    }
-    refreshManagedSkillOwnerIntegrity(dependencies);
+      preserveSkillEntries(existing, dependencies, requestKey);
 
-    const references = await generateLockfileReferences(
-      config,
-      entryPath,
-      localPath,
-      {
-        version: LOCKFILE_VERSION,
-        dependencies,
-        ...(existing.references ? { references: existing.references } : {}),
-      },
-      scannedImports,
-      pinImport
-    );
-    assertUpdateMatches();
+      const found = new Map<string, VersionRequest[]>();
+      const onImport = async (importUrl: string, version: string, from?: string): Promise<void> => {
+        const repoUrl = requestKey(importUrl);
+        // An entry of `prs skills add` which no file here imports keeps its pin.
+        if (dependencies[repoUrl] && !signatures.has(repoUrl)) return;
+        const request = { version: version || 'latest', ...(from ? { from } : {}) };
+        found.set(repoUrl, [...(found.get(repoUrl) ?? []), request]);
+        if (!signatures.has(repoUrl)) await pin(repoUrl, requestsOf(repoUrl, found));
+      };
+
+      let failure: unknown;
+      try {
+        references = {};
+        for (const [entryPath, imports] of scannedByEntry) {
+          Object.assign(
+            references,
+            await generateLockfileReferences(
+              config,
+              entryPath,
+              localPath,
+              {
+                version: LOCKFILE_VERSION,
+                dependencies,
+                ...(existing.references ? { references: existing.references } : {}),
+              },
+              imports,
+              onImport
+            )
+          );
+        }
+      } catch (error) {
+        failure = error;
+      }
+
+      // A walk which failed saw only a part of the imports
+      const next = failure ? mergeRequests(fileRequests, found) : found;
+      const settled = [...new Set([...signatures.keys(), ...next.keys()])].every(
+        (repoUrl) => signatures.get(repoUrl) === versionSignature(requestsOf(repoUrl, next))
+      );
+      if (settled) {
+        if (failure) {
+          explainVersions(failure, dependencies, (repoUrl) => requestsOf(repoUrl, next));
+          throw failure;
+        }
+        break;
+      }
+      if (walk === MAX_WALKS) {
+        throw new Error('The versions which the imports ask for do not settle.', {
+          cause: failure,
+        });
+      }
+      fileRequests = next;
+    }
+    for (const message of overrides) ConsoleOutput.warning(message);
+
+    if (
+      updatePackage &&
+      ![...requestedDependencies.keys(), ...fileRequests.keys(), ...Object.keys(dependencies)].some(
+        isUpdated
+      )
+    ) {
+      throw new Error(`No dependency matched: ${updatePackage}`);
+    }
 
     const lockfile: Lockfile = {
       version: LOCKFILE_VERSION,
@@ -276,11 +337,89 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     if (!isUpdateCommand) {
       ConsoleOutput.muted('Run "prs update" to re-resolve versions against the remote');
     }
+    const stale = await findStaleVendoredRepositories(stored);
+    if (stale.length > 0) {
+      ConsoleOutput.warning(
+        `The vendor directory does not match the lockfile for ${stale.join(', ')}. ` +
+          'Run `prs vendor sync`, else `prs compile` fails.'
+      );
+    }
   } catch (error) {
     spinner.fail(isUpdateCommand ? 'Failed to update lockfile' : 'Failed to generate lockfile');
     // A Git error can name a URL with a token in its query
     printError(error, { cleanText: redactUrl });
     process.exitCode = 1;
+  }
+}
+
+/**
+ * The files which a build starts from. A build entry which is not there fails its build
+ * with or without a lockfile, so it is left out.
+ */
+function findEntryPaths(config: PromptScriptConfig, projectRoot: string): string[] {
+  const configured = getEffectiveEntryPaths(config).map((path) => resolve(projectRoot, path));
+  const main = resolve(projectRoot, config.input?.entry ?? '.promptscript/project.prs');
+  const present = [...new Set([...configured, main])].filter((path) => existsSync(path));
+  if (present.length === 0) return [configured[0]!];
+  for (const path of configured.filter((path) => !present.includes(path))) {
+    ConsoleOutput.warning(`Build entry not found, its imports are not locked: ${path}`);
+  }
+  return present;
+}
+
+/** Keep the entries which `prs skills add` wrote for Markdown sources. */
+function preserveSkillEntries(
+  existing: Lockfile,
+  dependencies: Record<string, LockfileDependency>,
+  requestKey: (url: string) => string
+): void {
+  for (const [key, dep] of Object.entries(existing.dependencies)) {
+    if (dep.source === 'md') {
+      const name = requestKey(key);
+      const resolved = dependencies[name];
+      dependencies[name] = resolved
+        ? {
+            ...resolved,
+            source: 'md',
+            ...(dep.skills ? { skills: dep.skills } : {}),
+            ...(dep.gitUrl ? { gitUrl: dep.gitUrl } : {}),
+          }
+        : dep;
+    }
+  }
+  refreshManagedSkillOwnerIntegrity(dependencies);
+}
+
+function mergeRequests(
+  first: Map<string, VersionRequest[]>,
+  second: Map<string, VersionRequest[]>
+): Map<string, VersionRequest[]> {
+  const merged = new Map(first);
+  for (const [repoUrl, requests] of second) {
+    merged.set(repoUrl, [...(merged.get(repoUrl) ?? []), ...requests]);
+  }
+  return merged;
+}
+
+/** Say which version a failed walk read and who asked for it. */
+function explainVersions(
+  failure: unknown,
+  dependencies: Record<string, LockfileDependency>,
+  requestsOf: (repoUrl: string) => VersionRequest[]
+): void {
+  const message = failure instanceof Error ? failure.message : String(failure);
+  const pinned = Object.entries(dependencies).filter(([, { version }]) => version !== 'latest');
+  const named = pinned.filter(([repoUrl]) => message.includes(redactRepoUrl(repoUrl)));
+  for (const [repoUrl, { version }] of named.length > 0 ? named : pinned) {
+    const asking = new Set(
+      requestsOf(repoUrl)
+        .filter((request) => request.version !== 'latest')
+        .map((request) => request.from ?? 'your project')
+    );
+    if (asking.size === 0) continue;
+    ConsoleOutput.warning(
+      `${redactRepoUrl(repoUrl)} is read at ${version}, asked for by ${[...asking].join(', ')}.`
+    );
   }
 }
 
