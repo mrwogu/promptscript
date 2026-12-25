@@ -1317,6 +1317,11 @@ describe('BaseFormatter', () => {
       expect(formatter.testYamlPreferredQuoted(value)).toBe(expected);
     });
 
+    it('should not keep a quoted scalar which is not closed', () => {
+      expect(formatter.testYamlPreferredQuoted("a.'")).toBe(`"a.'"`);
+      expect(formatter.testYamlPlain("'a.''")).toBe(`"'a.''"`);
+    });
+
     it.each(['=', '<<'])('should quote %j in yamlString for PyYAML', (value) => {
       expect(formatter.testYamlString(value)).toBe(`'${value}'`);
     });
@@ -1328,6 +1333,15 @@ describe('BaseFormatter', () => {
       ['OFF', "'OFF'"],
       ['.inf', "'.inf'"],
       ['.NaN', "'.NaN'"],
+      ['y', "'y'"],
+      ['N', "'N'"],
+      ['.', "'.'"],
+      ['._', "'._'"],
+      ['._1', "'._1'"],
+      ['._5', "'._5'"],
+      ['.e1', "'.e1'"],
+      ['e1', "'e1'"],
+      ['0x_', "'0x_'"],
       ['42', "'42'"],
       ['2026-08-06', "'2026-08-06'"],
       ['# heading', "'# heading'"],

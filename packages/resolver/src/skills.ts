@@ -48,6 +48,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -1994,8 +1995,11 @@ export interface NativeSkillOptions {
    * from another SKILL.md. It is read only when no other source has the skill.
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
-  /** Called with each SKILL.md that is read as the source of a skill. */
-  onSkillSource?: (skillMdPath: string, skillName: string) => void;
+  /**
+   * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
+   * that an `@extend` appended a text which goes after the body of the file.
+   */
+  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
 }
@@ -2236,11 +2240,13 @@ function warnReplacedKeys(
     const files = [...changedFiles(source.prsValue(key), previous[key], current[key])];
     const prsFiles = files.filter((file) => file.endsWith('.prs'));
     const named = prsFiles.length > 0 ? prsFiles : files;
-    const prsFile = named.length === 1 ? named[0] : 'the .prs file';
+    const file = named.length === 1 ? named[0]! : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
+    // The SKILL.md of another layer can give the value, so no .prs file has it.
+    const used = basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
     logger.warn(
-      `Skill '${source.skillName}': ${key} in ${prsFile} ${verb} from ${source.skillMdPath}. ` +
-        `Using the .prs ${key}.`
+      `Skill '${source.skillName}': ${key} in ${file} ${verb} from ${source.skillMdPath}. ` +
+        `Using ${used}.`
     );
   }
 }
@@ -2261,8 +2267,14 @@ function changedFiles(
       for (const file of changedFiles(value, before[name], current[name])) files.add(file);
     }
   }
-  if (files.size === 0) files.add(node.loc.file);
+  if (files.size === 0) files.add(authoredFile(node));
   return files;
+}
+
+/** The file of a value. One read from SKILL.md is placed in the project, but written in that file. */
+function authoredFile(node: ValueNode): string {
+  const written = writtenLoc(node).file;
+  return basename(written) === 'SKILL.md' ? written : node.loc.file;
 }
 
 /** The value of each key of the skills of a block, with its place. */
@@ -2611,9 +2623,14 @@ function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
   if (node.type === 'ArrayValueNode') {
     return node.elements.some((element) => isWrittenOutside(element.value, file));
   }
-  const written = node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
+  const written = writtenLoc(node);
   const isText = node.type !== 'ScalarValueNode' || typeof node.value === 'string';
   return isText && written.file !== file;
+}
+
+/** Where the text of a value is written, which can differ from the place of the value. */
+function writtenLoc(node: ValueNode): SourceLocation {
+  return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
 /** The SKILL.md a skill's content was already read from, if any. */
@@ -2806,7 +2823,8 @@ export async function resolveNativeSkills(
           // and shared files apply. The registry does not outrank it.
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
-          if (copy && skillObj['content'] === undefined && !(await fileExists(other))) return copy;
+          const writesContent = skillObj['content'] !== undefined;
+          if (copy && !writesContent && !(await fileExists(other))) return copy;
           return other;
         })();
 
@@ -2823,7 +2841,7 @@ export async function resolveNativeSkills(
           continue;
         }
 
-        options?.onSkillSource?.(skillMdPath, skillName);
+        options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skillObj) !== undefined);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
@@ -2833,18 +2851,20 @@ export async function resolveNativeSkills(
         // Extract skill arguments from .prs for interpolation
         const skillArgs = extractSkillArgs(skillObj);
 
-        // Use native content (with interpolation if params defined)
-        if (parsed.content) {
+        // Use native content (with interpolation if params defined). The content of an
+        // @extend is an overlay on it, so it stays, and what one appended goes after it.
+        if (parsed.content && !hasReplacedContent(skillObj)) {
           const interpolated = parsed.params
             ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
             : parsed.content;
           const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
           const filled = filledSkillPart({ text: parsed.content, loc }, parsed.params, skillArgs);
-          updatedSkill['content'] = {
+          const body = {
             type: 'TextContent',
             value: interpolated,
             loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
           } as TextContent;
+          updatedSkill['content'] = withAppendedContent(body, skillObj);
         }
 
         // Use native description only as fallback when not set in .prs

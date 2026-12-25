@@ -56,6 +56,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
 export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
 
 // @internal
@@ -2966,6 +2969,9 @@ export function isGitTimeoutError(error: Error): boolean;
 // @public
 export function isInModelSet(resolution: ModelResolution, set: ModelSet): boolean;
 
+// @internal
+export function isInternalSkillKey(name: string | undefined): name is string;
+
 // @public
 export function isKnownSyntaxVersion(version: string): boolean;
 
@@ -3040,6 +3046,9 @@ export function isValidVersion(version: string): boolean;
 
 // @internal
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
+
+// @internal
+export function joinSkillText(first: TextContent, second: TextContent): TextContent;
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
@@ -3472,7 +3481,11 @@ export interface ObjectContent extends BaseNode {
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
     // (undocumented)
+    readonly defaultValue?: ValueNode;
+    // (undocumented)
     readonly name: string;
+    // (undocumented)
+    readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
     // (undocumented)
@@ -5366,6 +5379,11 @@ export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string)
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
+
+// @internal
+export function withoutResolverData<T extends {
+    readonly blocks: readonly Pick<CanonicalBlock, 'name' | 'content'>[];
+}>(ast: T): T;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;

@@ -187,7 +187,9 @@ describe('keys in TOML files', () => {
       `${SERVERS}\n@agents { a: { description: "A" mcpServers: ["team.fs", "web"] content: "B." } }`
     );
 
-    expect(parseToml(read('.codex/agents/a.toml'))).toMatchObject({ mcp_servers: EXPECTED });
+    expect(parseToml(read('.codex/agents/a.toml'))).toMatchObject({
+      mcp_servers: { ...EXPECTED, web: { http_headers: { 'X.Y': '4' } } },
+    });
   });
 
   it('keeps the keys of an inline server of a codex agent', async () => {
