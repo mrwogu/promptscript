@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
+import { skillsAddCommand } from '../skills.js';
 import { validateCommand } from '../validate.js';
 import { vendorSyncCommand } from '../vendor.js';
 import {
@@ -60,16 +61,32 @@ const lockfileText = async (): Promise<string> =>
 
 const compiled = (): Promise<string> => readFile('CLAUDE.md', 'utf-8');
 
-/** Lock, compile with an empty cache, validate, and lock again without a change. */
+const emptyCache = (): Promise<void> => rm('home/.promptscript', { recursive: true, force: true });
+
+/**
+ * Lock, compile and validate with an empty cache, lock again without a change, and get the
+ * same lockfile without an old one and without a cache.
+ */
 async function lockThenCompile(): Promise<void> {
   await lock();
   const first = await lockfileText();
-  await rm('home/.promptscript', { recursive: true, force: true });
+  await emptyCache();
   await compile();
   await succeeds(() => validateCommand({ strict: true }));
   await lock();
   expect(await lockfileText()).toBe(first);
+  await emptyCache();
+  await rm('promptscript.lock');
+  await lock();
+  expect(await lockfileText()).toBe(first);
 }
+
+const skill = (name: string, references: string): string =>
+  prs(name, `@skills { ${name}: { description: "d" content: "c" references: ["${references}"] } }`);
+
+const SKILL_MD = '---\nname: m\ndescription: d\n---\nBody\n';
+
+const DEFAULT_REGISTRY = ['registry:', '  git:', `    url: ${BASE}reg`, '    ref: main'];
 
 async function failingLock(): Promise<string> {
   clearOutput();
@@ -84,7 +101,11 @@ describe('prs lock then prs compile', () => {
     const listening = await listen(served);
     server = listening.server;
     project = await enterProject('prs-lock-compile-project-');
-    await redirectToHost(listening.host, ['https://git.example.com/', 'https://github.com/']);
+    await redirectToHost(listening.host, [
+      'https://git.example.com/',
+      'https://github.com/',
+      'git@git.example.com:',
+    ]);
     await writeConfig(...ALIASES);
   });
 
@@ -213,6 +234,135 @@ describe('prs lock then prs compile', () => {
     await lock();
 
     await succeeds(() => compileCommand({ allBuilds: true, force: true }));
+  });
+
+  it('hashes the references of an imported repository which also gives an added skill', async () => {
+    await publishTo('z', { 'sk/m/SKILL.md': SKILL_MD, 'c.prs': skill('c', './refs/r.md') });
+    await publishTo('z', { 'refs/r.md': 'r\n' });
+    await publishTo('x', { 'a.prs': prs('a', '@use github.com/org/z/c') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    await writeEntry('@use @x/a');
+    await succeeds(() => skillsAddCommand('github.com/org/z/sk/m/SKILL.md', {}));
+    await writeEntry('@use @x/a');
+
+    await lock();
+    await compile();
+
+    expect(Object.keys((await readLockfile()).references ?? {})).toHaveLength(1);
+  });
+
+  it.each([
+    ['its own folder', './refs/r.md', 'sk/refs/r.md', 'sk/c'],
+    ['a nested folder', './refs/deep/r.md', 'sk/refs/deep/r.md', 'sk/c'],
+    ['a folder next to an import at the root', './refs/r.md', 'refs/r.md', 'c'],
+  ])('reads a reference in %s with any state of the cache', async (_name, ref, file, path) => {
+    await publishTo('z', { [`${path}.prs`]: skill('c', ref), 'other/o.prs': prs('o') });
+    await publishTo('z', { [file]: 'r\n' });
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    // A first import of another folder leaves a sparse checkout without the reference
+    await writeEntry(`@use github.com/org/z/other/o\n@use github.com/org/z/${path}`);
+
+    await lockThenCompile();
+  });
+
+  it.each([
+    ['a .git suffix', `${BASE}y.git`],
+    ['SSH', 'git@git.example.com:org/y'],
+    ['a trailing slash', `${BASE}y/`],
+  ])('takes %s in a registry file for the repository of the project', async (_name, url) => {
+    await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
+    await publishTo('y', { 'c.prs': prs('c2'), 'n.prs': prs('n') }, 'v2.0.0');
+    await publishTo('x', { 'a.prs': prs('a', '@use @other/c@v1.0.0') });
+    await writeConfig(...ALIASES, `  '@other': ${url}`);
+    await writeEntry('@use @y/n@v2.0.0\n@use @x/a');
+
+    const output = await lock();
+
+    expect(output).toContain('asks for v1.0.0');
+    await compile();
+    expect(await compiled()).toContain('rule c2');
+  });
+
+  it('counts the files of the default registry as registry files', async () => {
+    await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
+    await publishTo('y', { 'c.prs': prs('c2'), 'n.prs': prs('n') }, 'v2.0.0');
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('reg', { '@core/base.prs': prs('base', '@use @y/c@v1.0.0') });
+    await writeConfig(...ALIASES, ...DEFAULT_REGISTRY);
+    await writeEntry('@use @y/n@v2.0.0\n@use @core/base');
+
+    const output = await lock();
+
+    expect(output).toContain(`@core/base.prs in ${BASE}reg asks for v1.0.0 of ${BASE}y`);
+    await compile();
+    expect(await compiled()).toContain('rule c2');
+  });
+
+  it('reads the default registry at the pin of an update', async () => {
+    await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
+    await publishTo('y', { 'c.prs': prs('c2') }, 'v2.0.0');
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('reg', { '@core/base.prs': prs('base', '@use github.com/org/y/c@v1.0.0') });
+    await writeConfig(...DEFAULT_REGISTRY);
+    await writeEntry('@use @core/base');
+    await lock();
+    await publishTo('reg', { '@core/base.prs': prs('base', '@use github.com/org/y/c@v2.0.0') });
+
+    await lock(true);
+
+    await compile();
+    expect(await compiled()).toContain('rule c2');
+  });
+
+  it('names the file which asks for an older version of its own repository', async () => {
+    await publishTo('y', { 'a.prs': prs('a'), 'c.prs': prs('c') }, 'v1.0.0');
+    await publishTo('y', { 'a.prs': prs('a', '@use @y/c@v1.0.0') }, 'v2.0.0');
+    await publishTo('x', { 'a.prs': prs('a') });
+    await writeEntry('@use @y/a');
+
+    const output = await failingLock();
+
+    expect(output).toContain(`a.prs in ${BASE}y asks for v1.0.0`);
+    expect(output).toContain('@use of your project');
+  });
+
+  it('names the files of the project which ask for two versions', async () => {
+    await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
+    await publishTo('y', { 'c.prs': prs('c2') }, 'v2.0.0');
+    await publishTo('x', { 'a.prs': prs('a') });
+    await writeFile('.promptscript/other.prs', prs('other', '@use @y/c@v2.0.0'));
+    await writeEntry('@use @y/c@v1.0.0\n@use ./other');
+
+    const output = await failingLock();
+
+    expect(output).toContain('.promptscript/project.prs asks for v1.0.0');
+    expect(output).toContain('.promptscript/other.prs asks for v2.0.0');
+  });
+
+  it('does not take an unreachable repository for a version conflict', async () => {
+    await publishTo('x', { 'a.prs': prs('a', '@use github.com/org/gone/c@v1.0.0') });
+    await publishTo('y', { 'c.prs': prs('c') });
+    await writeEntry('@use @x/a');
+
+    const output = await failingLock();
+
+    expect(output).not.toContain('No single version');
+  });
+
+  it('does not say it updated a skill which prs update leaves alone', async () => {
+    await publishTo('z', { 'sk/m/SKILL.md': SKILL_MD });
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    await writeEntry('@use @x/a');
+    await succeeds(() => skillsAddCommand('github.com/org/z/sk/m/SKILL.md', {}));
+    await writeEntry('@use @x/a');
+    clearOutput();
+
+    await lockCommand({ update: true, command: 'update', updatePackage: 'org/z' });
+
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain('No dependency matched');
   });
 
   it.each([

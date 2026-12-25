@@ -1,11 +1,17 @@
 /** One version of a repository for all the statements which import from it. */
+import { ResolveError } from '@promptscript/core';
 import { isSemverRange, redactRepoUrl, versionSatisfiesRange } from '@promptscript/resolver';
+
+/** No version of the repository meets all that is asked for. */
+export class NoFittingVersionError extends ResolveError {}
 
 export interface VersionRequest {
   /** The version as written, `latest` when the statement names none */
   version: string;
   /** The registry file which asks, absent for the project itself */
   from?: string;
+  /** The file of the project which asks */
+  at?: string;
 }
 
 export interface ChosenVersion<T> {
@@ -34,6 +40,11 @@ export function versionSignature(requests: VersionRequest[]): string {
     .join('\n');
 }
 
+const listed = (requests: VersionRequest[]): string =>
+  requests
+    .map(({ version, from, at }) => `${from ?? at ?? 'your project'} asks for ${version}`)
+    .join(', ');
+
 /**
  * Pick the version of a repository. Ranges are combined. A version which the project
  * writes wins over the ones of registry files.
@@ -55,26 +66,39 @@ export async function chooseVersion<T extends { version: string }>(
     ),
   });
 
+  const unfit = (requests: VersionRequest[], advice: string): Error =>
+    new NoFittingVersionError(
+      `No single version of ${redactRepoUrl(repoUrl)} fits all imports: ` +
+        `${listed(requests)}. ${advice}`
+    );
+  const onlyNoMatch = (error: unknown): void => {
+    if (!(error instanceof NoFittingVersionError)) throw error;
+  };
+
   if (files.length === 0) {
-    return meetsAll(await resolvePin(own.length > 0 ? own : ['latest']));
+    try {
+      return meetsAll(await resolvePin(own.length > 0 ? own : ['latest']));
+    } catch (error) {
+      onlyNoMatch(error);
+      if (own.length === 1) throw error;
+      const asked = explicit(requests).filter((request) => request.from === undefined);
+      throw unfit(asked, 'Write one version in your project.');
+    }
   }
   if (own.length === 0) {
     try {
       return { pin: await resolvePin(all), overridden: [] };
     } catch (error) {
+      onlyNoMatch(error);
       if (all.length === 1) throw error;
-      const asked = files.map(({ version, from }) => `${from} asks for ${version}`);
-      throw new Error(
-        `No single version of ${redactRepoUrl(repoUrl)} fits all imports: ${asked.join(', ')}. ` +
-          'Write the version to use in an @use of your project.',
-        { cause: error }
-      );
+      throw unfit(files, 'Write the version to use in an @use of your project.');
     }
   }
   if (all.every(isSemverRange)) {
     try {
       return meetsAll(await resolvePin(all));
-    } catch {
+    } catch (error) {
+      onlyNoMatch(error);
       return meetsAll(await resolvePin(own));
     }
   }

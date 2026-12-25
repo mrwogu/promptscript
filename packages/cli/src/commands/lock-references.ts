@@ -31,13 +31,18 @@ export async function generateLockfileReferences(
 ): Promise<NonNullable<Lockfile['references']>> {
   const registry = await resolveRegistryPath(config, { lockfile });
   const cacheDir = join(homedir(), '.promptscript', 'cache');
+  // The repositories which registry files import are roots too
+  const walked: RemoteImport[] = [];
   const resolver = new Resolver({
     registryPath: resolve(registry.path),
     localPath,
     lockfile,
     registries: config.registries,
     cacheDir,
-    onRegistryImport,
+    onRegistryImport: async (repoUrl, version, from) => {
+      await onRegistryImport?.(repoUrl, version, from);
+      walked.push({ repoUrl, version, path: '' });
+    },
     referenceRoots:
       registry.repositoryUrl && registry.repositoryPath
         ? { [registry.repositoryUrl]: [registry.repositoryPath] }
@@ -81,7 +86,7 @@ export async function generateLockfileReferences(
       cachePath: registry.repositoryPath,
     });
   }
-  for (const remoteImport of imports) {
+  for (const remoteImport of [...imports, ...walked]) {
     const dependency = findLockedDependency(lockfile.dependencies, remoteImport.repoUrl, {
       path: remoteImport.path,
     });

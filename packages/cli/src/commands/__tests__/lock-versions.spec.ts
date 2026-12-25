@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chooseVersion, versionSignature } from '../lock-versions.js';
+import { chooseVersion, NoFittingVersionError, versionSignature } from '../lock-versions.js';
 
 const REPO = 'https://git.example.com/org/repo';
 
@@ -65,7 +65,7 @@ describe('chooseVersion', () => {
   it('falls back to the range of the project when no version meets all ranges', async () => {
     const resolvePin = vi
       .fn<(versions: string[]) => Promise<{ version: string }>>()
-      .mockRejectedValueOnce(new Error('no match'))
+      .mockRejectedValueOnce(new NoFittingVersionError('no match'))
       .mockResolvedValue({ version: 'v2.0.0' });
 
     const chosen = await chooseVersion(
@@ -84,5 +84,29 @@ describe('chooseVersion', () => {
     await expect(
       chooseVersion(REPO, [{ version: 'v1.0.0', from: 'a.prs' }], resolvePin)
     ).rejects.toThrow('unreachable');
+  });
+
+  it('does not fall back to the range of the project when the remote fails', async () => {
+    const resolvePin = vi.fn().mockRejectedValue(new Error('unreachable'));
+
+    await expect(
+      chooseVersion(REPO, [{ version: '^2.0.0' }, { version: '^1.0.0', from: 'a.prs' }], resolvePin)
+    ).rejects.toThrow('unreachable');
+    expect(resolvePin).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the files of the project when their versions do not fit', async () => {
+    const resolvePin = vi.fn().mockRejectedValue(new NoFittingVersionError('no match'));
+
+    await expect(
+      chooseVersion(
+        REPO,
+        [
+          { version: 'v1.0.0', at: 'a.prs' },
+          { version: 'v2.0.0', at: 'b.prs' },
+        ],
+        resolvePin
+      )
+    ).rejects.toThrow('a.prs asks for v1.0.0, b.prs asks for v2.0.0');
   });
 });

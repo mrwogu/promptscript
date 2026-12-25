@@ -1,6 +1,6 @@
 import { writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { stringify as stringifyYaml } from 'yaml';
 import { parseYaml } from '../utils/yaml.js';
 import type { LockOptions } from '../types.js';
@@ -9,7 +9,12 @@ import { createSpinner, ConsoleOutput } from '../output/console.js';
 import type { Lockfile, LockfileDependency, PromptScriptConfig } from '@promptscript/core';
 import { LOCKFILE_VERSION, isGitTimeoutError, isValidLockfile } from '@promptscript/core';
 import { collectRemoteImports, type RemoteImport } from './lock-scanner.js';
-import { chooseVersion, versionSignature, type VersionRequest } from './lock-versions.js';
+import {
+  chooseVersion,
+  NoFittingVersionError,
+  versionSignature,
+  type VersionRequest,
+} from './lock-versions.js';
 import { findStaleVendoredRepositories } from './lock-vendor.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import {
@@ -25,6 +30,7 @@ import {
   redactRepoUrl,
   stripLockfileCredentials,
   lockRepositoryUrl,
+  repositoryKey,
 } from '@promptscript/resolver';
 import { printableLockfile } from '../utils/printable-config.js';
 import { printError } from '../utils/located-errors.js';
@@ -126,6 +132,9 @@ export async function lockCommand(options: LockOptions): Promise<void> {
           registryPath: resolve(registry.path),
           registries: config.registries,
           strict: true,
+          includeLocations: true,
+          // The imports of the default registry are read by the walk, at its pin
+          ...(registry.repositoryUrl ? { skipFolder: resolve(registry.path) } : {}),
         })
       );
     }
@@ -174,7 +183,10 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     for (const imp of scannedImports) {
       const repoUrl = requestKey(imp.repoUrl);
       const requested = requestedDependencies.get(repoUrl) ?? { requests: [] };
-      requested.requests.push({ version: imp.version || 'latest' });
+      requested.requests.push({
+        version: imp.version || 'latest',
+        ...(imp.sourceFile ? { at: relative(projectRoot, imp.sourceFile) } : {}),
+      });
       requestedDependencies.set(repoUrl, requested);
     }
 
@@ -217,6 +229,8 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     let dependencies: Record<string, LockfileDependency> = {};
     let references: NonNullable<Lockfile['references']> = {};
     let overrides: string[] = [];
+    let asked: string[] = [];
+    const everAsked = new Map<string, Set<string>>();
     for (let walk = 1; ; walk++) {
       dependencies = {};
       overrides = [];
@@ -224,10 +238,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
       const requestsOf = (
         repoUrl: string,
         found: Map<string, VersionRequest[]>
-      ): VersionRequest[] => [
-        ...(requestedDependencies.get(repoUrl)?.requests ?? []),
-        ...(found.get(repoUrl) ?? []),
-      ];
+      ): VersionRequest[] => spellingRequests(repoUrl, requestedDependencies, found);
       const pin = async (repoUrl: string, requests: VersionRequest[]): Promise<void> => {
         signatures.set(repoUrl, versionSignature(requests));
         const chosen = await chooseVersion(repoUrl, requests, (versions) =>
@@ -281,6 +292,14 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         failure = error;
       }
 
+      asked = [...signatures.keys()];
+      for (const [repoUrl, requests] of found) {
+        for (const { version, from } of requests) {
+          if (version === 'latest' || !from) continue;
+          const lines = everAsked.get(repoUrl) ?? new Set<string>();
+          everAsked.set(repoUrl, lines.add(`${from} asks for ${version}`));
+        }
+      }
       // A walk which failed saw only a part of the imports
       const next = failure ? mergeRequests(fileRequests, found) : found;
       const settled = [...new Set([...signatures.keys(), ...next.keys()])].every(
@@ -294,20 +313,21 @@ export async function lockCommand(options: LockOptions): Promise<void> {
         break;
       }
       if (walk === MAX_WALKS) {
-        throw new Error('The versions which the imports ask for do not settle.', {
-          cause: failure,
-        });
+        const unsettled = [...everAsked].map(
+          ([repoUrl, lines]) => `${redactRepoUrl(repoUrl)}: ${[...lines].join(', ')}`
+        );
+        throw new Error(
+          'The versions which the imports ask for do not settle, because the files of one ' +
+            `version ask for another one. ${unsettled.join('; ')}. ` +
+            'Write the version to use in an @use of your project.',
+          { cause: failure }
+        );
       }
       fileRequests = next;
     }
     for (const message of overrides) ConsoleOutput.warning(message);
 
-    if (
-      updatePackage &&
-      ![...requestedDependencies.keys(), ...fileRequests.keys(), ...Object.keys(dependencies)].some(
-        isUpdated
-      )
-    ) {
+    if (updatePackage && ![...requestedDependencies.keys(), ...asked].some(isUpdated)) {
       throw new Error(`No dependency matched: ${updatePackage}`);
     }
 
@@ -385,6 +405,28 @@ function preserveSkillEntries(
     }
   }
   refreshManagedSkillOwnerIntegrity(dependencies);
+}
+
+/**
+ * The requests for one URL. A repository has one version however it is written, so the
+ * requests of registry files count for every spelling. A spelling for which the project
+ * writes no version takes the one which the project writes for another spelling.
+ */
+function spellingRequests(
+  repoUrl: string,
+  project: ReadonlyMap<string, RequestedDependency>,
+  found: ReadonlyMap<string, VersionRequest[]>
+): VersionRequest[] {
+  const spellings = [...new Set([...project.keys(), ...found.keys(), repoUrl])].filter(
+    (url) => repositoryKey(url) === repositoryKey(repoUrl)
+  );
+  const named = (url: string): VersionRequest[] =>
+    (project.get(url)?.requests ?? []).filter(({ version }) => version !== 'latest');
+  return [
+    ...(project.get(repoUrl)?.requests ?? []),
+    ...(named(repoUrl).length > 0 ? [] : spellings.flatMap(named)),
+    ...spellings.flatMap((url) => found.get(url) ?? []),
+  ];
 }
 
 function mergeRequests(
@@ -540,7 +582,7 @@ async function resolveRequestedVersion(
     });
     const matchedVersion = await registry.resolveVersion(remoteUrl, explicitVersions);
     if (!matchedVersion) {
-      throw new Error(
+      throw new NoFittingVersionError(
         `No remote version of ${redactRepoUrl(repoUrl)} matches ${explicitVersions.join(', ')}`
       );
     }
@@ -549,7 +591,7 @@ async function resolveRequestedVersion(
     return explicitVersions[0]!;
   }
 
-  throw new Error(
+  throw new NoFittingVersionError(
     `Conflicting versions requested for ${redactRepoUrl(repoUrl)}: ${explicitVersions.join(', ')}`
   );
 }
