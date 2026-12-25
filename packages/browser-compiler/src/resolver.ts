@@ -590,6 +590,8 @@ export class BrowserResolver {
         ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
           provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
+          // The composition skips a skill which is only a text, so warn about it
+          inlineUseSkillNames(extended.blocks, this.logger);
           const composed = await this.resolveComposition(
             extended,
             absPath,
@@ -783,6 +785,8 @@ export class BrowserResolver {
               blocks: this.applyExtend(result.blocks, extension),
             };
             provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(result.blocks, this.logger);
             result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
@@ -833,6 +837,8 @@ export class BrowserResolver {
                 )
               );
             }
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(result.blocks, this.logger);
             result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {

@@ -1542,6 +1542,8 @@ export class Resolver {
                 }
               )
             );
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(result.blocks, this.logger);
             result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
@@ -1606,6 +1608,8 @@ export class Resolver {
                 )
               );
             }
+            // The composition skips a skill which is only a text, so warn about it
+            inlineUseSkillNames(result.blocks, this.logger);
             result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
@@ -2110,6 +2114,8 @@ export class Resolver {
     run: CompositionRun
   ): Promise<Program> {
     if (!hasPendingComposition(extended.blocks)) return extended;
+    // The composition skips a skill which is only a text, so warn about it
+    inlineUseSkillNames(extended.blocks, this.logger);
     const composed = await this.resolveComposition(
       extended,
       run.absPath,

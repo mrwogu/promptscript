@@ -180,6 +180,53 @@ export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Progr
   return { ...ast, blocks };
 }
 
+/** The skill lists which `!` can remove entries from. */
+const REMOVABLE_LISTS = ['references', 'requires'] as const;
+
+/**
+ * Composing phases again adds their list entries again. An entry which is neither in the
+ * skill before the merge nor after it was removed, so it stays away.
+ */
+function withoutRemovedEntries(
+  composed: Program,
+  before: readonly Block[],
+  merged: readonly Block[]
+): Program {
+  const kept = [...before, ...merged];
+  const blocks = composed.blocks.map((block) => {
+    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    const properties = Object.entries(block.content.properties).map(([skill, value]) => [
+      skill,
+      withKeptEntries(value, skill, kept),
+    ]);
+    const content = { ...block.content, properties: Object.fromEntries(properties) };
+    return { ...block, content };
+  });
+  return { ...composed, blocks };
+}
+
+function withKeptEntries(value: Value, skill: string, kept: readonly Block[]): Value {
+  const fields = authoredFields(value);
+  if (!fields) return value;
+  const filtered = { ...fields };
+  for (const list of REMOVABLE_LISTS) {
+    const entries = fields[list];
+    if (!Array.isArray(entries)) continue;
+    const allowed = new Set(listEntries(kept, skill, list).map((entry) => JSON.stringify(entry)));
+    filtered[list] = entries.filter((entry) => allowed.has(JSON.stringify(entry)));
+  }
+  // A text with fields holds them in `properties`
+  return fields === value ? filtered : ({ ...(value as object), properties: filtered } as Value);
+}
+
+function listEntries(blocks: readonly Block[], skill: string, list: string): Value[] {
+  return blocks.flatMap(({ name, content }) => {
+    if (name !== 'skills' || content.type !== 'ObjectContent') return [];
+    const entries = authoredFields(content.properties[skill])?.[list];
+    return Array.isArray(entries) ? entries : [];
+  });
+}
+
 /**
  * Composes the inline uses of one file, step by step.
  *
@@ -228,7 +275,7 @@ export function createPhaseComposer(
       result = await compose(withInlineUses(result, phases), skillNames);
       errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
     }
-    return result;
+    return result === ast ? ast : withoutRemovedEntries(result, before, ast.blocks);
   }
 
   return { compose, composeAgain };

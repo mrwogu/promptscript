@@ -222,6 +222,33 @@
         "own": ["PHASE"]
       },
       "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@skills {\n  text: \"a text\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "text": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.4.0",
+      "project": "@skills {\n  text: \"a text\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "text": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.6.0",
+      "project": "@skills {\n  text: \"a text\"\n  own: { description: \"o\" content: \"o\" }\n}\n@extend skills {\n  @use ./phase\n}\n",
+      "phases": {
+        "text": [],
+        "own": ["PHASE"]
+      },
+      "warnings": 1
     }
   ]
 }
