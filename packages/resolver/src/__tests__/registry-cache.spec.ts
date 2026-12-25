@@ -262,6 +262,8 @@ describe('RegistryCache', () => {
     it.each([
       ['https://host.example/a-b/c', 'https://host.example/a/b-c'],
       ['https://host.example/a/b%2Fc', 'https://host.example/a/b/c'],
+      ['https://host.example:8443/o/r', 'https://host.example/8443/o/r'],
+      ['https://host.example/o/R', 'https://host.example/o/r'],
     ])('keeps the tags of %s and %s apart', async (first, second) => {
       // Arrange
       await cache.setTagsMeta(first, ['v9.0.0']);
@@ -274,6 +276,17 @@ describe('RegistryCache', () => {
       expect(before).toBeNull();
       expect((await cache.getTagsMeta(first))?.tags).toEqual(['v9.0.0']);
       expect((await cache.getTagsMeta(second))?.tags).toEqual(['v1.0.0']);
+    });
+
+    it('keeps the tags of a long address with many groups', async () => {
+      // Arrange
+      const repoUrl = `https://host.example/${'group/'.repeat(60)}repo`;
+
+      // Act
+      await cache.setTagsMeta(repoUrl, ['v1.0.0']);
+
+      // Assert
+      expect((await cache.getTagsMeta(repoUrl))?.tags).toEqual(['v1.0.0']);
     });
 
     it('does not read a tag list under the file name of an older version', async () => {

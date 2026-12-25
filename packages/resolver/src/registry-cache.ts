@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { cacheIdentity } from './git-url-utils.js';
@@ -30,9 +31,10 @@ function cacheName(repoUrl: string): string {
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 
-/** The file name of a tag list. Every repository has its own: `/` is written as `%2F`. */
+/** The file name of a tag list: a hash, so every repository has its own and its length is fixed. */
 function tagListFile(repoUrl: string): string {
-  return `${cacheName(repoUrl).replaceAll('%', '%25').replaceAll('/', '%2F')}.json`;
+  const { url, accountKey = '' } = cacheIdentity(repoUrl);
+  return `${createHash('sha256').update(`${accountKey} ${url}`).digest('hex')}.json`;
 }
 
 /**
