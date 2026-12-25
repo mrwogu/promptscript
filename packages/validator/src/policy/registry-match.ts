@@ -1,0 +1,132 @@
+import {
+  OriginRecord,
+  POLICY_SCOPE,
+  repositoryAddress,
+  type FileOrigin,
+  type PolicyDefinition,
+  type PolicyScope,
+  type RegistryAliasEntry,
+  type ScopedPolicy,
+} from '@promptscript/core';
+
+/**
+ * How many of the addresses a file may come from a name has to cover: `every` to accept a
+ * file, `some` to find what a policy protects.
+ */
+export type AddressMatch = 'every' | 'some';
+
+/** What one policy knows about files: the record, and the registries its names stand for. */
+export interface PolicyOrigins {
+  of(file: string): FileOrigin | undefined;
+  scope: PolicyScope;
+}
+
+/** The record for a program which was not read by a resolver: virtual registry paths. */
+export function virtualOrigins(): OriginRecord {
+  return new OriginRecord({ registryDirectory: '' });
+}
+
+export function policyOrigins(policy: PolicyDefinition, record: OriginRecord): PolicyOrigins {
+  const scope = (policy as ScopedPolicy)[POLICY_SCOPE] ?? { registries: record.registries };
+  return { of: (file) => record.of(file), scope };
+}
+
+interface AliasPlace {
+  /** The addresses which the declaring config accepts for the name */
+  addresses: Set<string>;
+  root: string;
+}
+
+function aliasPlace(entry: string | RegistryAliasEntry): AliasPlace {
+  const { url, fallbackUrl, root }: RegistryAliasEntry =
+    typeof entry === 'string' ? { url: entry } : entry;
+  const urls = fallbackUrl === undefined ? [url] : [url, fallbackUrl];
+  return {
+    addresses: new Set(urls.map(repositoryAddress)),
+    root: (root ?? '').replace(/^\/+|\/+$/g, ''),
+  };
+}
+
+function ownAlias(scope: PolicyScope, name: string): AliasPlace | undefined {
+  return Object.hasOwn(scope.registries, name) ? aliasPlace(scope.registries[name]!) : undefined;
+}
+
+function covers(
+  accepted: ReadonlySet<string>,
+  addresses: readonly string[],
+  match: AddressMatch
+): boolean {
+  return addresses[match]((address) => accepted.has(address));
+}
+
+/** The addresses an address entry accepts: itself, and the fallbacks declared for it. */
+function addressesOf(entry: string, scope: PolicyScope): Set<string> {
+  const address = repositoryAddress(entry);
+  const accepted = new Set([address]);
+  for (const declared of Object.values(scope.registries)) {
+    const place = aliasPlace(declared);
+    if (place.addresses.has(address)) place.addresses.forEach((other) => accepted.add(other));
+  }
+  return accepted;
+}
+
+/** The `@name` folder of the configured registry which holds the file, when a name means it. */
+function registryFolder(origin: FileOrigin, scope: PolicyScope): string | undefined {
+  if (origin.kind !== 'registry' || scope.registryRepointed) return undefined;
+  const folder = origin.path.split('/')[0]!;
+  return Object.hasOwn(scope.registries, folder) ? undefined : folder;
+}
+
+/**
+ * Whether a file comes from the registry which an entry of a policy names: an address, or an
+ * `@name`.
+ */
+export function isFromRegistry(
+  origin: FileOrigin,
+  entry: string,
+  scope: PolicyScope,
+  match: AddressMatch = 'every'
+): boolean {
+  if (origin.kind === 'local') return false;
+  const addresses = origin.repository?.addresses;
+  if (!entry.startsWith('@')) {
+    return addresses !== undefined && covers(addressesOf(entry, scope), addresses, match);
+  }
+  const alias = ownAlias(scope, entry);
+  if (alias) return addresses !== undefined && covers(alias.addresses, addresses, match);
+  return registryFolder(origin, scope) === entry;
+}
+
+/**
+ * The names a `targetPattern` can reach a file by: the path of a local file, the folder of
+ * the configured registry, the address of a repository, and each alias of the declaring
+ * config which covers it. A local file has no name which starts with `@`.
+ */
+export function patternNames(
+  origin: FileOrigin,
+  scope: PolicyScope,
+  match: AddressMatch
+): string[] {
+  if (origin.kind === 'local') return origin.path.startsWith('@') ? [] : [origin.path];
+  const names =
+    registryFolder(origin, scope) === undefined ? [] : [(origin as { path: string }).path];
+  const { repository } = origin;
+  if (!repository) return names;
+  names.push(`${repository.addresses[0]}/${repository.path}`);
+  for (const name of Object.keys(scope.registries)) {
+    const alias = aliasPlace(scope.registries[name]!);
+    if (!covers(alias.addresses, repository.addresses, match)) continue;
+    const inRoot = alias.root !== '' && repository.path.startsWith(`${alias.root}/`);
+    names.push(
+      `${name}/${inRoot ? repository.path.slice(alias.root.length + 1) : repository.path}`
+    );
+  }
+  return names;
+}
+
+/** How a finding names where a file comes from. No address holds a user part. */
+export function originLabel(origin: FileOrigin): string {
+  if (origin.kind === 'local') return origin.path;
+  if (origin.repository) return origin.repository.addresses.join(', ');
+  return (origin as { path: string }).path.split('/')[0]!;
+}

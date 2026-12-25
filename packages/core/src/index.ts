@@ -36,6 +36,7 @@ export * from './shortcut-extend.js';
 export * from './skill-extend.js';
 export * from './skill-layers.js';
 export * from './equal-skills.js';
+export * from './file-origin.js';
 export * from './guard-requires.js';
 export * from './value-fields.js';
 export * from './provenance-files.js';

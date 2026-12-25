@@ -55,6 +55,7 @@ import {
   isContentNode,
   resolveGuardRequires,
   stampSkillBaseSource,
+  OriginRecord,
   SKILL_APPEND_PROPERTIES,
   SKILL_MERGE_PROPERTIES,
 } from '@promptscript/core';
@@ -353,6 +354,8 @@ export interface ResolverOptions extends LoaderOptions {
   guardRequiresDepth?: number;
   /** Base directory for the registry cache (defaults to ~/.promptscript/cache) */
   cacheDir?: string;
+  /** The Git repository which `registryPath` is a checkout of, when the registry is one */
+  registryRepository?: { directory: string; url: string };
   /** Vendored registry directory to prefer over cache and network access */
   vendorDir?: string;
   /** Repository roots that use a cache layout other than RegistryCache */
@@ -383,6 +386,8 @@ export interface ResolvedAST {
   ast: Program | null;
   /** List of all source files involved in resolution */
   sources: string[];
+  /** Where each source file comes from. Policies read this record only */
+  origins?: OriginRecord;
   /** Public source and composition provenance for final values */
   provenance: ProvenanceTrace;
   /** Files and directories read while resolving the AST */
@@ -516,6 +521,7 @@ export class Resolver {
   /** Lazy per-repository Git registries (carry per-entry timeout settings). */
   private readonly gitRegistries = new Map<string, GitRegistry>();
   private readonly registryCache: RegistryCache;
+  private readonly origins: OriginRecord;
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -529,6 +535,16 @@ export class Resolver {
       'cache'
     );
     this.registryCache = new RegistryCache(options.cacheDir ?? defaultCacheDir);
+    this.origins = new OriginRecord({
+      projectRoot: this.loader.getProjectRoot(),
+      registries: options.registries,
+      registryDirectory: resolve(options.registryPath),
+      registryRepository: options.registryRepository,
+      fetchedDirectories: [
+        options.cacheDir ?? defaultCacheDir,
+        ...(options.vendorDir ? [options.vendorDir] : []),
+      ].map((directory) => resolve(directory)),
+    });
   }
 
   /**
@@ -573,6 +589,17 @@ export class Resolver {
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
     await gitRegistry.cloneAtTag(repoUrl, tag, cachePath, fallbackRepoUrl, sparseCone);
     return gitRegistry;
+  }
+
+  /** Every URL the content of an import may come from, the one of the import first. */
+  private sourceUrls(
+    repoUrl: string,
+    lockEntry: Lockfile['dependencies'][string] | undefined
+  ): string[] {
+    const configured = this.options.registries
+      ? findFallbackUrl(repoUrl, this.options.registries)
+      : undefined;
+    return [repoUrl, lockEntry?.gitUrl, configured].filter((url) => url !== undefined);
   }
 
   /**
@@ -625,7 +652,12 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    return this.resolveWithContext(entryPath, createResolutionContext(), compositionContext);
+    const result = await this.resolveWithContext(
+      entryPath,
+      createResolutionContext(),
+      compositionContext
+    );
+    return { ...result, origins: this.origins };
   }
 
   private async resolveWithContext(
@@ -2047,6 +2079,7 @@ export class Resolver {
         }
       }
       dependencies.add(cachePath);
+      this.origins.addRepository(cachePath, this.sourceUrls(repoUrl, lockEntry));
 
       // Resolve the file path within the cached repo. An empty sub-path means
       // the import targets the repository root (e.g. `@use github.com/foo/bar`)

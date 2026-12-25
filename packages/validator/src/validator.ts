@@ -5,6 +5,7 @@ import {
   toLegacyProgram,
   type CanonicalProgram,
   type Logger,
+  type OriginRecord,
   type ProgramInput,
 } from '@promptscript/core';
 import type {
@@ -85,7 +86,7 @@ export class Validator {
    * @param ast - The resolved AST to validate
    * @returns Validation result with all messages
    */
-  validate(input: ProgramInput): ValidationResult {
+  validate(input: ProgramInput, origins?: OriginRecord): ValidationResult {
     const canonicalAst: CanonicalProgram = isCanonicalProgram(input)
       ? input
       : normalizeProgram(input);
@@ -119,6 +120,7 @@ export class Validator {
       // Create rule context
       const ctx: RuleContext = {
         ast,
+        origins,
         canonicalAst,
         config: this.config,
         report: (msg) => {

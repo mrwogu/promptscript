@@ -559,7 +559,9 @@ export class Compiler {
     // Check for resolve errors
     if (resolved.errors.length > 0 || !canonicalAst) {
       stats.totalTime = Date.now() - startTotal;
-      const compatibility = canonicalAst ? this.validator.validate(canonicalAst) : undefined;
+      const compatibility = canonicalAst
+        ? this.validator.validate(canonicalAst, resolved.origins)
+        : undefined;
       const compatibilityErrors =
         compatibility?.errors.filter((message) => message.ruleId === 'PS018') ?? [];
       const compatibilityWarnings =
@@ -767,7 +769,7 @@ export class Compiler {
     // Stage 2: Validate
     this.logger.verbose('=== Stage 2: Validate ===');
     const startValidate = Date.now();
-    const validation = this.validator.validate(canonicalAst);
+    const validation = this.validator.validate(canonicalAst, resolved.origins);
 
     // Check for validation errors
     if (!validation.valid) {

@@ -6,9 +6,10 @@ import {
   ErrorCode,
   interpolateEnvVars as interpolateEnvironmentVariables,
   isPlainObject,
+  POLICY_SCOPE,
   PSError,
 } from '@promptscript/core';
-import type { PromptScriptConfig } from '@promptscript/core';
+import type { PromptScriptConfig, RegistriesConfig, ScopedPolicy } from '@promptscript/core';
 import { parseConfigYaml } from './env-yaml.js';
 import { loadUserAndSystemConfig } from './user-config.js';
 import { loadEnvOverrides } from './env-config.js';
@@ -174,6 +175,7 @@ async function loadConfigFile(
 
   const basePath = config['extends'];
   if (typeof basePath !== 'string') {
+    if (extendedFrom !== undefined) scopePolicies(config);
     return config;
   }
 
@@ -200,7 +202,25 @@ async function loadConfigFile(
   }
   if (policies !== undefined) merged['policies'] = policies;
   if (governance !== undefined) merged['governance'] = governance;
+  if (extendedFrom !== undefined) scopePolicies(merged);
   return merged;
+}
+
+/**
+ * Keep, on each policy which an extended config declares, what that config means by a
+ * registry name. A file which extends it cannot change it. Policies of its own bases
+ * already have theirs, and policies of the project use the effective config.
+ */
+function scopePolicies(config: Record<string, unknown>): void {
+  const { policies, registries, registry } = config;
+  if (!Array.isArray(policies)) return;
+  for (const policy of policies) {
+    if (!isPlainObject(policy)) continue;
+    (policy as ScopedPolicy)[POLICY_SCOPE] ??= {
+      registries: isPlainObject(registries) ? (registries as RegistriesConfig) : {},
+      ...(registry === undefined ? {} : { registry }),
+    };
+  }
 }
 
 /** Merge an extended config pair; a reserved key is reported at the extending file. */

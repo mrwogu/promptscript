@@ -1,6 +1,7 @@
 import {
   findClosestMatch,
   getModelCatalog,
+  POLICY_SCOPE,
   PROMPT_SCALAR_TYPES,
   resolveModelSet,
   RISK_LEVELS,
@@ -24,6 +25,7 @@ import {
   type RiskFloorPolicy,
   type RiskFloorRow,
   type RiskLevel,
+  type ScopedPolicy,
 } from '@promptscript/core';
 import { CONTENT_CHECK_RULES, normalizeDenyText } from './content-rules.js';
 import type { ParsedPolicies, PolicyContext } from './types.js';
@@ -654,6 +656,9 @@ function parseOnePolicy(
     ...(typeof description === 'string' ? { description } : {}),
   };
   const policy = validateKind(raw, kind, base, context, bad);
+  // The loader keeps what the declaring config means by a registry name under a symbol
+  const scope = (raw as ScopedPolicy)[POLICY_SCOPE];
+  if (policy && scope) (policy as ScopedPolicy)[POLICY_SCOPE] = scope;
   return { policy: errors.length === 0 ? policy : null, errors };
 }
 

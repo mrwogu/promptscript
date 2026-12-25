@@ -7,9 +7,18 @@ import type {
   Program,
   Value,
 } from '@promptscript/core';
-import { equalCopies, extractRegistry } from '@promptscript/core';
+import { equalCopies, extractRegistry, type OriginRecord } from '@promptscript/core';
 import { minimatch } from 'minimatch';
 import { blockEntries } from '../rules/skill-fields.js';
+import {
+  isFromRegistry,
+  originLabel,
+  patternNames,
+  policyOrigins,
+  virtualOrigins,
+  type AddressMatch,
+  type PolicyOrigins,
+} from './registry-match.js';
 
 export { extractRegistry };
 
@@ -73,27 +82,43 @@ function withoutExtension(path: string): string {
 }
 
 /**
- * The path of a file from its registry folder (`@name`), without the extension. A skill folder
- * is named without its `SKILL.md`. Null for a file without a registry folder.
- */
-function registryPath(source: string): string | null {
-  const registry = extractRegistry(source);
-  if (registry === null) return null;
-  const path = source.replaceAll('\\', '/');
-  const start = path.startsWith('@') ? 0 : path.indexOf(`/${registry}/`) + 1;
-  return withoutExtension(path.slice(start));
-}
-
-/**
  * Whether a file matches a `targetPattern`. A pattern which is a registry or ends with `/*`
  * covers all folders below it: `@core` and `@core/*` are `@core/**`.
  */
-function matchesPattern(source: string, pattern: string): boolean {
-  const path = registryPath(source);
-  if (path === null) return false;
+function matchesPattern(
+  file: string,
+  pattern: string,
+  origins: PolicyOrigins,
+  match: AddressMatch
+): boolean {
+  const origin = origins.of(file);
+  const names = origin ? patternNames(origin, origins.scope, match) : [file];
   const named = withoutExtension(pattern);
   const glob = named.includes('/') ? named.replace(/\/\*$/, '/**') : `${named}/**`;
-  return minimatch(path, glob, { dot: true });
+  return names.some((name) => minimatch(withoutExtension(name), glob, { dot: true }));
+}
+
+/** Whether a file of a registry, as a resolver read it, is one the pattern accepts. */
+function isRegistryTarget(file: string, pattern: string, origins: PolicyOrigins): boolean {
+  const origin = origins.of(file);
+  return (
+    origin !== undefined &&
+    origin.kind !== 'local' &&
+    matchesPattern(file, pattern, origins, 'every')
+  );
+}
+
+/** The layer of a file, when it comes from a registry which the policy names. */
+function layerOf(
+  file: string,
+  policy: LayerBoundaryPolicy,
+  origins: PolicyOrigins,
+  match: AddressMatch
+): string | undefined {
+  const origin = origins.of(file);
+  return (
+    origin && policy.layers.find((layer) => isFromRegistry(origin, layer, origins.scope, match))
+  );
 }
 
 /**
@@ -117,34 +142,31 @@ function evaluateLayerBoundary(
   policy: LayerBoundaryPolicy,
   skillName: string,
   skill: Record<string, unknown>,
-  baseSource: string | null
+  baseSource: string | null,
+  origins: PolicyOrigins
 ): PolicyViolation[] {
   const violations: PolicyViolation[] = [];
   const trace = getLayerTrace(skill);
   if (trace.length === 0) return violations;
 
-  const baseRegistry = baseSource !== null ? extractRegistry(baseSource) : null;
+  const baseLayer = baseSource === null ? undefined : layerOf(baseSource, policy, origins, 'some');
 
   const maxDistance = policy.maxDistance ?? 1;
 
   for (const entry of trace) {
-    const sourceRegistry = extractRegistry(entry.source);
-    if (sourceRegistry === null) continue;
+    const sourceLayer = layerOf(entry.source, policy, origins, 'every');
+    if (sourceLayer === undefined) continue;
+    const targetLayer = baseLayer ?? sourceLayer;
 
-    const targetRegistry = baseRegistry ?? sourceRegistry;
-
-    const sourceIdx = policy.layers.indexOf(sourceRegistry);
-    const targetIdx = policy.layers.indexOf(targetRegistry);
-
-    if (sourceIdx === -1 || targetIdx === -1) continue;
-
-    const distance = Math.abs(sourceIdx - targetIdx);
+    const distance = Math.abs(
+      policy.layers.indexOf(sourceLayer) - policy.layers.indexOf(targetLayer)
+    );
     if (distance > maxDistance) {
       violations.push({
         policyName: policy.name,
         kind: policy.kind,
         severity: policy.severity,
-        message: `Skill '${skillName}' property '${entry.property}' was overridden by '${sourceRegistry}' which is ${distance} layer(s) away from '${targetRegistry}' (max allowed: ${maxDistance})`,
+        message: `Skill '${skillName}' property '${entry.property}' was overridden by '${sourceLayer}' which is ${distance} layer(s) away from '${targetLayer}' (max allowed: ${maxDistance})`,
         suggestion: `Ensure overrides come from adjacent layers. Allowed distance is ${maxDistance}.`,
         source: entry.source,
       });
@@ -157,23 +179,29 @@ function evaluateLayerBoundary(
 function evaluatePropertyProtection(
   policy: PropertyProtectionPolicy,
   skillName: string,
-  skill: Record<string, unknown>
+  skill: Record<string, unknown>,
+  origins: PolicyOrigins
 ): PolicyViolation[] {
   const violations: PolicyViolation[] = [];
   const trace = getLayerTrace(skill);
   if (trace.length === 0) return violations;
 
   // With a targetPattern, the policy protects the skills which a matching file defines, and
-  // those files can change them
+  // matching files of a registry can change them
   const { targetPattern } = policy;
-  const isTarget = (file: string): boolean =>
-    targetPattern !== undefined && matchesPattern(file, targetPattern);
-  if (targetPattern !== undefined && !definingFiles(skill).some(isTarget)) return violations;
+  if (
+    targetPattern !== undefined &&
+    !definingFiles(skill).some((file) => matchesPattern(file, targetPattern, origins, 'some'))
+  ) {
+    return violations;
+  }
+  const isExempt = (file: string): boolean =>
+    targetPattern !== undefined && isRegistryTarget(file, targetPattern, origins);
 
   const protectedSet = new Set(policy.properties);
 
   for (const entry of trace) {
-    if (protectedSet.has(entry.property) && !isTarget(entry.source)) {
+    if (protectedSet.has(entry.property) && !isExempt(entry.source)) {
       violations.push({
         policyName: policy.name,
         kind: policy.kind,
@@ -191,27 +219,28 @@ function evaluatePropertyProtection(
 function evaluateRegistryAllowlist(
   policy: RegistryAllowlistPolicy,
   skillName: string,
-  skill: Record<string, unknown>
+  skill: Record<string, unknown>,
+  origins: PolicyOrigins
 ): PolicyViolation[] {
   const violations: PolicyViolation[] = [];
-  const trace = getLayerTrace(skill);
-  if (trace.length === 0) return violations;
 
-  const allowedSet = new Set(policy.allowed);
-
-  for (const entry of trace) {
-    const sourceRegistry = extractRegistry(entry.source);
-    if (sourceRegistry === null) continue;
-    if (!allowedSet.has(sourceRegistry)) {
-      violations.push({
-        policyName: policy.name,
-        kind: policy.kind,
-        severity: policy.severity,
-        message: `Skill '${skillName}' was modified by registry '${sourceRegistry}' which is not in the allowed list`,
-        suggestion: `Only these registries may contribute overrides: ${policy.allowed.join(', ')}.`,
-        source: entry.source,
-      });
+  for (const entry of getLayerTrace(skill)) {
+    const origin = origins.of(entry.source);
+    if (origin?.kind === 'local') continue;
+    if (origin && policy.allowed.some((name) => isFromRegistry(origin, name, origins.scope))) {
+      continue;
     }
+    const from = origin
+      ? `registry '${originLabel(origin)}' which is not in the allowed list`
+      : `a file of unknown origin '${entry.source}', which no allowed list covers,`;
+    violations.push({
+      policyName: policy.name,
+      kind: policy.kind,
+      severity: policy.severity,
+      message: `Skill '${skillName}' was modified by ${from} of policy '${policy.name}'`,
+      suggestion: `Only these registries may contribute overrides: ${policy.allowed.join(', ')}.`,
+      source: entry.source,
+    });
   }
 
   return violations;
@@ -230,9 +259,14 @@ function evaluateRegistryAllowlist(
  *
  * @param policies - Parsed policy definitions
  * @param ast      - Resolved program AST
+ * @param record   - Where each file comes from, as the resolver recorded it
  * @returns Array of policy violations (empty when compliant)
  */
-export function evaluatePolicies(policies: PolicyDefinition[], ast: Program): PolicyViolation[] {
+export function evaluatePolicies(
+  policies: PolicyDefinition[],
+  ast: Program,
+  record: OriginRecord = virtualOrigins()
+): PolicyViolation[] {
   if (policies.length === 0) return [];
 
   const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
@@ -246,15 +280,16 @@ export function evaluatePolicies(policies: PolicyDefinition[], ast: Program): Po
     const baseSource = typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : null;
 
     for (const policy of policies) {
+      const origins = policyOrigins(policy, record);
       switch (policy.kind) {
         case 'layer-boundary':
-          violations.push(...evaluateLayerBoundary(policy, skillName, skill, baseSource));
+          violations.push(...evaluateLayerBoundary(policy, skillName, skill, baseSource, origins));
           break;
         case 'property-protection':
-          violations.push(...evaluatePropertyProtection(policy, skillName, skill));
+          violations.push(...evaluatePropertyProtection(policy, skillName, skill, origins));
           break;
         case 'registry-allowlist':
-          violations.push(...evaluateRegistryAllowlist(policy, skillName, skill));
+          violations.push(...evaluateRegistryAllowlist(policy, skillName, skill, origins));
           break;
       }
     }

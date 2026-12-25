@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Block, ObjectContent, Program } from '@promptscript/core';
+import { OriginRecord } from '@promptscript/core';
 import { evaluatePolicies } from '../evaluator.js';
 
 // ============================================================
@@ -311,9 +312,15 @@ describe('evaluatePolicies – property-protection', () => {
     expect(violations).toHaveLength(0);
   });
 
-  it.each(['@core/lint.prs', '/home/user/cache/@core/lint.prs'])(
-    'matches targetPattern against the record of a resolver, from %s',
-    (source) => {
+  const registryAt = (directory: string): OriginRecord =>
+    new OriginRecord({ registryDirectory: directory });
+
+  it.each([
+    ['', '@core/lint.prs'],
+    ['/home/user/cache', '/home/user/cache/@core/lint.prs'],
+  ])(
+    'matches targetPattern against the record of a resolver, registry at "%s"',
+    (directory, source) => {
       const ast = makeAst([
         makeSkillsBlock({
           mySkill: {
@@ -325,7 +332,11 @@ describe('evaluatePolicies – property-protection', () => {
         }),
       ]);
 
-      const violations = evaluatePolicies([{ ...policy, targetPattern: '@core/*' }], ast);
+      const violations = evaluatePolicies(
+        [{ ...policy, targetPattern: '@core/*' }],
+        ast,
+        registryAt(directory)
+      );
 
       expect(violations).toHaveLength(1);
     }
@@ -337,18 +348,22 @@ describe('evaluatePolicies – property-protection', () => {
     strategy: 'replace',
     action: 'replaced',
   });
-  const found = (targetPattern: string, skill: Record<string, unknown>): number => {
+  const found = (
+    targetPattern: string,
+    skill: Record<string, unknown>,
+    record?: OriginRecord
+  ): number => {
     const ast = makeAst([makeSkillsBlock({ mySkill: skill })]);
-    return evaluatePolicies([{ ...policy, targetPattern }], ast).length;
+    return evaluatePolicies([{ ...policy, targetPattern }], ast, record).length;
   };
 
   it.each([
     ['@platform/core/*', '@platform/core/lint.prs', 1],
-    ['@platform/core/*', '/r/@platform/core/security/lint.prs', 1],
+    ['@platform/core/*', '@platform/core/security/lint.prs', 1],
     ['@platform/core/*', '@platform/other/lint.prs', 0],
     ['@core/lint', '@core/lint.prs', 1],
-    ['@core/lint', '/r/@core/lint/SKILL.md', 1],
-    ['@core/lint.prs', String.raw`C:\r\@core\lint.prs`, 1],
+    ['@core/lint', '@core/lint/SKILL.md', 1],
+    ['@core/lint.prs', String.raw`@core\lint.prs`, 1],
     ['@core/lint', '@core/sec/lint.prs', 0],
     ['@core', '@core/sec/lint.prs', 1],
     ['@co*/*', '@core/lint.prs', 1],
@@ -369,13 +384,45 @@ describe('evaluatePolicies – property-protection', () => {
     expect(found('@core/*', skill)).toBe(1);
   });
 
+  it.each([
+    ['/r', '/r/@core/lint/SKILL.md'],
+    [String.raw`C:\r`, String.raw`C:\r\@core\lint.prs`],
+  ])('reads the registry folder below the root %s', (directory, file) => {
+    const skill = { __baseSource: file, __layerTrace: [change('/project/local.prs')] };
+
+    expect(found('@core/lint', skill, registryAt(directory))).toBe(1);
+  });
+
+  it('does not read a registry name from the folders of a disk path', () => {
+    const skill = {
+      __baseSource: '/srv/@core/project/.promptscript/skills/lint/SKILL.md',
+      __layerTrace: [change('/srv/@core/project/.promptscript/local.prs')],
+    };
+    const record = new OriginRecord({ projectRoot: '/srv/@core/project' });
+
+    expect(found('@core/*', skill, record)).toBe(0);
+  });
+
+  it('does not exempt a file of a project folder which has the name of a registry', () => {
+    const skill = {
+      __baseSource: '/project/registry/@core/skills.prs',
+      __layerTrace: [change('/project/@core/fix.prs')],
+    };
+    const record = new OriginRecord({
+      projectRoot: '/project',
+      registryDirectory: '/project/registry',
+    });
+
+    expect(found('@core/*', skill, record)).toBe(1);
+  });
+
   it('reads the files of equal definitions', () => {
     const skill = {
-      __baseSource: '/r/@platform/other/a.prs',
+      __baseSource: '@platform/other/a.prs',
       __equalDefinitions: [
         {
-          files: ['/r/@platform/other/a.prs'],
-          places: [{ file: '/r/@platform/core/a.prs', line: 1, column: 1 }],
+          files: ['@platform/other/a.prs'],
+          places: [{ file: '@platform/core/a.prs', line: 1, column: 1 }],
         },
       ],
       __layerTrace: [change('/project/local.prs')],

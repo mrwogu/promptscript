@@ -64,11 +64,23 @@ export function projectResolverOptions(
     projectRoot,
     vendorDir: context.vendorDir,
     referenceRoots: registryReferenceRoots(registry),
+    registryRepository: registryRepository(registry),
     lockfile: context.lockfile,
     registries: config?.registries,
     skillTargets: config?.skillTargets,
     skills: resolveUniversalDir(config?.universalDir, context.skillHooks),
   };
+}
+
+/** The repository a Git registry is a checkout of. */
+function registryRepository(registry: {
+  repositoryUrl?: string;
+  repositoryPath?: string;
+}): ResolverOptions['registryRepository'] {
+  const { repositoryUrl, repositoryPath } = registry;
+  return repositoryUrl && repositoryPath
+    ? { directory: repositoryPath, url: repositoryUrl }
+    : undefined;
 }
 
 /** Reference roots of a Git registry checkout, keyed by its repository URL. */
