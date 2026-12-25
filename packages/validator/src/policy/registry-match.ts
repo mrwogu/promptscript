@@ -3,6 +3,7 @@ import {
   OriginRecord,
   POLICY_SCOPE,
   policyAddress,
+  trimSlashes,
   type FileOrigin,
   type PolicyDefinition,
   type PolicyScope,
@@ -56,7 +57,7 @@ function aliasPlace(entry: string | RegistryAliasEntry): AliasPlace {
   const urls = fallbackUrl === undefined ? [url] : [url, fallbackUrl];
   return {
     addresses: new Set(urls.map(policyAddress)),
-    root: (root ?? '').replace(/^\/+|\/+$/g, ''),
+    root: trimSlashes(root ?? ''),
   };
 }
 
@@ -66,8 +67,9 @@ function aliasPlace(entry: string | RegistryAliasEntry): AliasPlace {
  * root.
  */
 function ownPlaces(scope: MatchScope, name: string, match: AddressMatch): AliasPlace[] {
-  if (!Object.hasOwn(scope.registries, name)) return [];
-  const declared = aliasPlace(scope.registries[name]!);
+  const entry = Object.hasOwn(scope.registries, name) ? scope.registries[name] : undefined;
+  if (entry === undefined) return [];
+  const declared = aliasPlace(entry);
   const redefined = scope.projectRegistries ?? {};
   if (match === 'every' || !Object.hasOwn(redefined, name)) return [declared];
   return [declared, aliasPlace(redefined[name]!)];
@@ -157,15 +159,24 @@ export function patternNames(
     (address) => `${match === 'every' ? address : anyTransport(address)}/${repository.path}`
   );
   names.push(...(match === 'every' ? [addressed] : addressed.map((name) => [name])));
-  for (const name of Object.keys(scope.registries)) {
-    for (const alias of ownPlaces(scope, name, match)) {
-      if (!covers(alias.addresses, repository.addresses, match)) continue;
-      const inRoot = alias.root !== '' && repository.path.startsWith(`${alias.root}/`);
-      const path = inRoot ? repository.path.slice(alias.root.length + 1) : repository.path;
-      names.push([`${name}/${path}`]);
-    }
-  }
+  names.push(...aliasNames(repository, scope, match));
   return names;
+}
+
+/** The names of a repository file by each alias of the declaring config which covers it. */
+function aliasNames(
+  repository: { addresses: readonly string[]; path: string },
+  scope: MatchScope,
+  match: AddressMatch
+): string[][] {
+  return Object.keys(scope.registries).flatMap((name) =>
+    ownPlaces(scope, name, match)
+      .filter((alias) => covers(alias.addresses, repository.addresses, match))
+      .map(({ root }) => {
+        const inRoot = root !== '' && repository.path.startsWith(`${root}/`);
+        return [`${name}/${inRoot ? repository.path.slice(root.length + 1) : repository.path}`];
+      })
+  );
 }
 
 /** How a finding names where a file comes from. No address holds a user part. */

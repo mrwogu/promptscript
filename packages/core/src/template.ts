@@ -1,5 +1,5 @@
 import { EQUAL_DEFINITIONS_KEY } from './equal-skills.js';
-import { DEFINITION_BASES_KEY } from './skill-layers.js';
+import { DEFINITION_BASES_KEY, definitionBases, type SkillLayerEntry } from './skill-layers.js';
 import { isTextContent } from './utils/merge.js';
 import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
@@ -516,6 +516,52 @@ function interpolateOverride(override: OverrideBlock, ctx: TemplateContext): Ove
   };
 }
 
+/** Whether a value holds a placeholder of one of the parameters. */
+function usesParam(value: unknown, names: ReadonlySet<string>): boolean {
+  if (typeof value === 'string') {
+    return [...value.matchAll(TEMPLATE_VARIABLE_PATTERN)].some((match) => names.has(match[1]!));
+  }
+  if (isTemplateExpression(value)) return names.has(value.name);
+  if (typeof value !== 'object' || value === null) return false;
+  return Object.values(value).some((entry) => usesParam(entry, names));
+}
+
+/**
+ * Record on a skill each property which an argument fills, so a policy judges the file which
+ * gives the value.
+ */
+function recordArgumentValues(raw: Block, filled: Block, ctx: TemplateContext): Block {
+  if (raw.name !== 'skills' || !ctx.args?.length) return filled;
+  if (raw.content.type !== 'ObjectContent' || filled.content.type !== 'ObjectContent')
+    return filled;
+  const written = raw.content.properties;
+  const properties = Object.fromEntries(
+    Object.entries(filled.content.properties).map(([name, skill]): [string, Value] => {
+      const before = written[name];
+      if (typeof before !== 'object' || before === null || Array.isArray(before)) {
+        return [name, skill];
+      }
+      const own = skill as Record<string, Value>;
+      const entries = ctx.args!.flatMap((arg) =>
+        Object.entries(before)
+          .filter(([key, value]) => !key.startsWith('__') && usesParam(value, new Set([arg.name])))
+          .map(([property]): SkillLayerEntry => ({
+            property,
+            source: arg.loc.file,
+            strategy: 'replace',
+            action: 'replaced',
+            bases: definitionBases(own),
+            argument: true,
+          }))
+      );
+      if (entries.length === 0) return [name, skill];
+      const trace = Array.isArray(own['__layerTrace']) ? own['__layerTrace'] : [];
+      return [name, { ...own, __layerTrace: [...trace, ...(entries as unknown as Value[])] }];
+    })
+  );
+  return { ...filled, content: { ...filled.content, properties } };
+}
+
 /**
  * Interpolate the entire AST with template parameters.
  *
@@ -542,7 +588,7 @@ export function interpolateAST(ast: Program, ctx: TemplateContext): Program {
         }
       : undefined,
     // Interpolate blocks
-    blocks: ast.blocks.map((b) => interpolateBlock(b, ctx)),
+    blocks: ast.blocks.map((b) => recordArgumentValues(b, interpolateBlock(b, ctx), ctx)),
     // Interpolate override replacements
     overrides: ast.overrides?.map((override) => interpolateOverride(override, ctx)),
     // Interpolate extend blocks

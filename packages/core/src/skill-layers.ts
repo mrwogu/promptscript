@@ -47,6 +47,8 @@ export interface SkillLayerEntry {
   action: string;
   /** Bases of the definitions the change was made to. Without them it changes every one */
   bases?: string[];
+  /** The change is an argument which the line of `source` gives to a parameter */
+  argument?: boolean;
 }
 
 /** Skill data with the files whose definitions a skill is: more than one after a join. */
@@ -204,8 +206,9 @@ function phaseSources(skill: Record<string, Value>): string[] {
 }
 
 /**
- * The files a change of a property comes from: the statement, or for a skill which it only
- * passes on, the files which define that skill and the ones which changed the property.
+ * The files a change of a property comes from: the statement which replaces the value, and
+ * for a skill which it brings from other files, the files which define that skill and the
+ * ones which changed the property.
  */
 function changeSources(
   incoming: Record<string, Value> | undefined,
@@ -219,7 +222,7 @@ function changeSources(
     ...phaseSources(incoming),
     ...changes.filter((entry) => entry.property === property).map((entry) => entry.source),
   ];
-  return files.length > 0 ? [...new Set(files)] : [source];
+  return [...new Set([source, ...files])];
 }
 
 /** A skill which a later statement of another file writes again. */
@@ -238,7 +241,7 @@ function redefinedSkill(
   const before = traceOf(old).map((entry) => {
     const { bases } = entry as unknown as SkillLayerEntry;
     return bases && lost.length > 0
-      ? ({ ...(entry as object), bases: [...new Set([...bases, ...lost])] } as unknown as Value)
+      ? { ...(entry as object), bases: [...new Set([...bases, ...lost])] }
       : entry;
   });
   const known = new Set(traceOf(old).map((entry) => JSON.stringify(entry)));
@@ -257,7 +260,7 @@ function redefinedSkill(
   ];
   return {
     ...now,
-    ...(trace.length > 0 && { __layerTrace: trace as unknown as Value }),
+    ...(trace.length > 0 && { __layerTrace: trace }),
     [DEFINITION_BASES_KEY]: [...new Set([...previous, ...definitionBases(now), ...lost])],
   };
 }
@@ -265,7 +268,8 @@ function redefinedSkill(
 /**
  * Record on each skill which a statement writes again the change of each property and the
  * files which defined the skill before, so a policy still checks it. An equal value is no
- * change.
+ * change. A change is judged by every file which gives the value, and by the file whose
+ * statement replaces it.
  *
  * @param before - Blocks before the statement
  * @param after - Blocks after it

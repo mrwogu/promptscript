@@ -4811,6 +4811,7 @@ export interface SkillDefinition {
 export interface SkillLayerEntry {
     // (undocumented)
     action: string;
+    argument?: boolean;
     bases?: string[];
     // (undocumented)
     property: string;
@@ -5310,6 +5311,9 @@ export function toolListItem(item: string): string | undefined;
 
 // @internal
 export function traceSkillProperty(before: BlockContent, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
+export function trimSlashes(path: string, only?: 'end'): string;
 
 // @internal
 export function trimText(text: string): string;

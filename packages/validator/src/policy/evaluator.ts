@@ -8,6 +8,7 @@ import type {
 } from '@promptscript/core';
 import {
   definitionBases,
+  trimSlashes,
   extractRegistry,
   type FileOrigin,
   type OriginRecord,
@@ -45,6 +46,8 @@ interface LayerTraceEntry {
   action: string;
   /** Bases of the definitions the change was made to. Without them it changes every one */
   bases?: string[];
+  /** An argument which the line of `source` gives to a parameter of the template */
+  argument?: boolean;
 }
 
 /** The record of a phase of a composed skill. Its source is the one field a policy reads. */
@@ -109,7 +112,7 @@ function matchesPattern(
 
 /** A pattern without braces, as the glob which the names of a file match. */
 function globOf(pattern: string): string {
-  const named = withoutExtension(pattern.replace(/\/+$/, ''));
+  const named = withoutExtension(trimSlashes(pattern, 'end'));
   return named.includes('/') ? named.replace(/\/\*$/, '/**') : `${named}/**`;
 }
 
@@ -232,13 +235,17 @@ function evaluatePropertyProtection(
   const phases = getComposedFrom(skill).map(({ source }) => source);
   const isExempt = (file: string): boolean =>
     targetPattern !== undefined && isRegistryTarget(file, targetPattern, origins);
+  // The project gives an argument only where the template asks for one
+  const isOwnArgument = (entry: LayerTraceEntry): boolean =>
+    !!entry.argument && origins.of(entry.source)?.kind === 'local';
 
   const protectedSet = new Set(policy.properties);
 
   for (const entry of trace) {
     // A change made to one of several definitions counts when that one is protected
     const changesProtected = !entry.bases || [...entry.bases, ...phases].some(isProtected);
-    if (protectedSet.has(entry.property) && changesProtected && !isExempt(entry.source)) {
+    if (!protectedSet.has(entry.property) || !changesProtected || isOwnArgument(entry)) continue;
+    if (!isExempt(entry.source)) {
       violations.push({
         policyName: policy.name,
         kind: policy.kind,

@@ -92,6 +92,12 @@ A change of a property is an `@extend`, an `@override`, or a `@skills` block ove
 A statement which writes the value the property already has is no change for `@override` and
 `@skills`.
 
+A change is judged by every file which gives the value, and by the file whose statement replaces
+it. So a registry which only passes a skill on, and whose statement replaces your value with it, is
+checked too. An argument which a `@use` or `@inherit` line of another registry gives to a template
+parameter is a change of each property which holds the placeholder. An argument on a line of your
+project is not: the template asks for it.
+
 With `targetPattern`, the policy protects a skill when a file that matches the pattern defines it, or
 when a phase of the skill comes from such a file. A change made by a registry file that matches the
 pattern is not reported. A change by a file of the project is.

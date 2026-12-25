@@ -1904,6 +1904,11 @@ export class Resolver {
     return ast;
   }
 
+  private configuredFallback(repoUrl: string): string | undefined {
+    const { registries } = this.options;
+    return registries ? findFallbackUrl(repoUrl, registries) : undefined;
+  }
+
   /**
    * Resolve a remote registry import from a `__registry__:` marker path.
    *
@@ -2085,10 +2090,10 @@ export class Resolver {
         }
       }
       dependencies.add(cachePath);
-      const fallback = this.options.registries
-        ? findFallbackUrl(repoUrl, this.options.registries)
-        : undefined;
-      this.origins.addRepository(cachePath, sourceUrls(lockEntry, repoUrl, fallback));
+      this.origins.addRepository(
+        cachePath,
+        sourceUrls(lockEntry, repoUrl, this.configuredFallback(repoUrl))
+      );
 
       // Resolve the file path within the cached repo. An empty sub-path means
       // the import targets the repository root (e.g. `@use github.com/foo/bar`)

@@ -538,4 +538,27 @@ describe('commands/inspect', () => {
     expect(parsed.layers).toHaveLength(1);
     expect(parsed.composedFrom).not.toBeNull();
   });
+
+  it('leaves the data of the policies out of the layers', async () => {
+    const entry = { property: 'content', source: '/a.prs', strategy: 'replace' };
+    mockResolve.mockResolvedValue(
+      makeResolvedAst({
+        'code-review': {
+          description: 'd',
+          __layerTrace: [
+            { ...entry, action: 'replaced', bases: ['/core.prs'] },
+            { ...entry, action: 'replaced', argument: true },
+          ],
+        },
+      })
+    );
+
+    const { inspectCommand } = await import('../commands/inspect.js');
+    await inspectCommand('code-review', { format: 'json' } as InspectOptions);
+
+    const parsed = JSON.parse((console.log as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
+    expect(parsed.layers).toEqual([
+      { source: 'a.prs', type: 'extend', changes: [{ ...entry, action: 'replaced' }] },
+    ]);
+  });
 });

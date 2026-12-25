@@ -180,8 +180,7 @@ async function loadConfigFile(
 
   const basePath = config['extends'];
   if (typeof basePath !== 'string') {
-    if (extendedFrom !== undefined) scopePolicies(config, absolutePath);
-    return config;
+    return scopedWhenExtended(config, absolutePath, extendedFrom);
   }
 
   const own = { ...config };
@@ -207,8 +206,17 @@ async function loadConfigFile(
   }
   if (policies !== undefined) merged['policies'] = policies;
   if (governance !== undefined) merged['governance'] = governance;
-  if (extendedFrom !== undefined) scopePolicies(merged, absolutePath);
-  return merged;
+  return scopedWhenExtended(merged, absolutePath, extendedFrom);
+}
+
+/** A config which another extends keeps what it means by a registry name on its policies. */
+function scopedWhenExtended(
+  config: Record<string, unknown>,
+  configFile: string,
+  extendedFrom: unknown
+): Record<string, unknown> {
+  if (extendedFrom !== undefined) scopePolicies(config, configFile);
+  return config;
 }
 
 /**

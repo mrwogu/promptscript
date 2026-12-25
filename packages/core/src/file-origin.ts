@@ -55,10 +55,7 @@ const DEFAULT_PORTS: Record<string, string> = {
  * which is not the `host:path` form of SSH is a local path, as Git reads it.
  */
 export function repositoryAddress(url: string): string {
-  const text = url
-    .trim()
-    .replaceAll('\\', '/')
-    .replace(/[?#].*$/, '');
+  const text = url.trim().replaceAll('\\', '/').split(/[?#]/, 1)[0]!;
   const written = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text);
   if (written) {
     return hostAndPath(written[1]!.toLowerCase(), text.slice(written[0].length));
@@ -100,7 +97,7 @@ function hostAndPath(scheme: string, rest: string): string {
 }
 
 function trimmed(path: string): string {
-  return path.replace(/\/+$/, '').replace(/\.git(?=\/|$)/, '');
+  return trimSlashes(path, 'end').replace(/\.git(?=\/|$)/, '');
 }
 
 /** Settings of an {@link OriginRecord}. Every directory and file is an absolute or virtual path. */
@@ -161,7 +158,7 @@ export class OriginRecord {
     const inRepository = below(slashed(directory), slashed(source.directory)) ?? '';
     return (
       source.urls.every((url) => accepted.has(repositoryAddress(url))) &&
-      inRepository === declared.path.replace(/^\/+|\/+$/g, '')
+      inRepository === trimSlashes(declared.path)
     );
   }
 
@@ -255,7 +252,7 @@ function isAbsolutePath(path: string): boolean {
 
 function slashed(path: string): string {
   const forward = path.replaceAll('\\', '/');
-  return forward.length > 1 ? forward.replace(/\/+$/, '') : forward;
+  return forward.length > 1 ? trimSlashes(forward, 'end') : forward;
 }
 
 /** The path below a directory, or undefined when the path is not below it. */
@@ -279,4 +276,17 @@ export function sourceUrls(
 ): string[] {
   const [first, ...others] = urls;
   return [first, entry?.gitUrl, ...others].filter((url) => url !== undefined);
+}
+
+/**
+ * A path without the slashes around it, or only without the ones it ends with.
+ *
+ * @internal Used by the record of file origins and the policies.
+ */
+export function trimSlashes(path: string, only?: 'end'): string {
+  let start = 0;
+  let end = path.length;
+  while (end > start && path[end - 1] === '/') end--;
+  while (only !== 'end' && start < end && path[start] === '/') start++;
+  return path.slice(start, end);
 }

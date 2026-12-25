@@ -84,10 +84,14 @@ function showSkill(
   }
 
   const skill = skillValue as Record<string, unknown>;
-  // The bases of a change are data of the policies
+  // The bases and the arguments of a change are data of the policies
   const trace = (
-    (Array.isArray(skill['__layerTrace']) ? skill['__layerTrace'] : []) as LayerTraceEntry[]
-  ).map(({ property, source, strategy, action }) => ({ property, source, strategy, action }));
+    (Array.isArray(skill['__layerTrace']) ? skill['__layerTrace'] : []) as (LayerTraceEntry & {
+      argument?: boolean;
+    })[]
+  )
+    .filter((entry) => !entry.argument)
+    .map(({ property, source, strategy, action }) => ({ property, source, strategy, action }));
   const sealed =
     skill['sealed'] === true
       ? ['(all replace)']
