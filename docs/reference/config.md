@@ -322,6 +322,9 @@ registry:
     tokenEnvVar: REGISTRY_TOKEN
 ```
 
+The token is sent only over `https://`, to the host of `url`. With an `http://` URL `prs pull`
+says that the token is not sent.
+
 #### Git Registry
 
 ```yaml
@@ -400,6 +403,7 @@ Defines short aliases for Git repository URLs. Aliases are used as scope prefixe
 
 Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
 `?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+`promptscript.lock` and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
 Cache folders made by an older version can hold a password in their name. You can delete
 `~/.promptscript/cache/registries` and `~/.promptscript/.cache/git`.
@@ -510,7 +514,7 @@ Once aliases are configured, use them in any import path:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4AJXhmKAA3A35dTFZHBXl1Exw3ACMKXQB6DEYhbppmMlNGagg0LABadow4GB9+CFYcGHGsATqMBu7+Zmp1btn5otY+ADU1uAg2aTEoCDnjMn2sRbd5zeH6x124EUYAGs4N1qDA+lh+AA9dLZHIgfJ0dDYPCIEC1b7bX57A5HOYwKi0EAMFjsThYHi8ADKbjQ5AgdzkClWvCIpHIdmoHmUqzBFF4ADlmBtMNQNswwMy7OJmIw3FoRFgbqw6GJPLxWMKxLwwRgoPY+oCNATFkIRLxAlYQil0VsdjjDscFiA4nAEiJkuEQOksrkXVaSBBCMswlguQsCot-ttxBhqOJlJbgiwpGFkBEAApQPowHAVKTUWQiTxx7wgAC6cQ4-2W6jTmezjFz+bWRZjpYilcjvjB-3GjCVbETcSmXqzObzUALOvgYYgA+VeXyCKRIEwuHwGLIWL+AOBoPBA+hsJyhPoTDYHC4aL4NLpD0Z8lsrKiHJ13N4vIJgq1ovFkufGU5QVbBlVVGMNS1URdX1TAgWNChTX8C04ggUIvS3H5d0NEFdSPGFTz9V13SSG0fRyPJgkDYNWFDcMfEKXxoxLeNhytFMYHrEBxybSdp2Y2N407KtZ1rLieObKdWwEjsKwYxZeznBchxQq1RwbCcW0LRT+0HVglwRcsGHJahHHwNlogJGhz2qWhlXwVIESAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4AJXhmKAA3A35dTFZHBXl1Exw3ACMKXQB6DEYhbppmMlNGagg0LABadow4GB9+CFYcGHGsATqMBu7+Zmp1btn5otY+ADU1uAg2aTEoCDnjMn2sRbd5zeH6x124EUYAGs4N1qDA+lh+AA9dLZHIgfJ0dDYPCIEC1b7bX57A5HOYwKi0EAMFjsThYHi8ADKbjQ5AgdzkClWvCIpHIdmoHmUqzBFF4ADlmBtMNQNswwMy7OJmIw3FoRFgbqw6GJPLxWMKxLwwRgoPY+oCNATFkIRLxAlYQil0VsdjjDscFiA4nAEiJkuEQOksrkXVaSBBCMswlguQsCot-ttxBhqOJlJbgiwpGFkBEAApQPowHAVKTUWQiTxx7wgAC6cQ4-2W6jTmezjFz+bWRZjpYilcjvjB-3GjCVbETcSmXqzObzUALOvgYYgA+VeXyCKRIEwuHwGLIWL+AOBoPBA8J9CYbA4XDRfBpdIejPktlZUQ5Ou5vF5BMFWtF4slD5lcoVbBlVVGMNS1URdX1TAgWNChTX8C04ggUIvS3H5d0NEFdQHaFYRyPJgjdRJPTSTJ8P9YJA2DVhQ3DHxCl8aMS3jYcrRTGB6xAccm0nacmNjeNOyrWda047jmynVt+I7Ct6MWXs5wXIdEKtUcGwnFtCwU-tB1YJcEXLBhyWoRx8DZaICRoE9qloZV8FSBEgA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -856,7 +860,7 @@ its default directory. For example, this writes Factory skills under
 | `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, maps to .codex/config.toml)                                                                                      |
 | `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer)                                                                                                      |
 | `agentsFile`        | `codex`             | string | Override agents file name (default: AGENTS.md, scoped builds: AGENTS.override.md)                                                                              |
-| `agentsFrontmatter` | AGENTS.md targets   | string | `experimental` - emit AGENTS.md v1.1 YAML frontmatter (description, tags from @meta)                                                                           |
+| `agentsFrontmatter` | `codex`             | string | `experimental` - YAML frontmatter in AGENTS.md from `description` (200 characters) and `tags` of `@meta`                                                       |
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |
@@ -1247,13 +1251,15 @@ templates, references and scripts) never get a marker.
 
 `manifest: true` writes `.promptscript-generated.json` in the output directory.
 It lists every generated file with its SHA-256 hash, target and build profile.
-On the next compile, files that are in the manifest but no longer generated,
-for example the files of a removed skill or agent, are deleted, and directories
-left empty go too. A stale file that was edited after it was generated is kept
-with a warning. `--target` and `--build` runs only touch entries of their own
-target and build. Commit the manifest when CI runs `prs compile --check`, so
-the check also finds stale files. Hook files that PromptScript merges with your
-own entries are not listed; managed cleanup handles them.
+On the next compile, files that are in the manifest but no longer generated, for
+example the files of a removed skill or agent, are deleted, and directories left
+empty go too. A stale file that was edited after it was generated is kept with a
+warning. `--target` and `--build` runs only touch entries of their own target
+and build. Commit the manifest when CI runs `prs compile --check`, so the check
+also finds stale files. Hook files that PromptScript merges with your own
+entries are not listed; managed cleanup handles them. After the manifest is
+turned on or lost, `prs compile` can ask for `--force` for a skill resource that
+differs from the new output.
 
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
@@ -1264,6 +1270,99 @@ a second compile with PromptScript 1.29.1 or older, after a compile with
 your own skill. If the bundled skill stays on the old text, delete the
 `promptscript` directory in the universal skills directory (by default
 `.agents/skills/promptscript`) and compile once.
+
+The manifest also records the `origin` of every other `SKILL.md` in the
+universal directory:
+
+| `origin` | Meaning                                 | When its source is removed |
+| -------- | --------------------------------------- | -------------------------- |
+| `inline` | Generated from a skill in a `.prs` file | The copy is removed        |
+| `copy`   | Generated from another file             | The copy is kept           |
+| `file`   | The file is its own source              | -                          |
+
+A copy is not read back while its source exists, so an edit reaches it. When the
+`SKILL.md` it came from is gone, for example because you moved your skill
+directory into the universal directory, and no other source has the skill,
+`prs compile` keeps the copy, warns, and reads it as your own skill from then on.
+Delete its directory if you do not need it. When a `.prs` file or a registry also
+has the skill, `prs compile` reports a conflict instead and keeps the directory.
+`--force` writes the other content to `SKILL.md` and leaves the other files.
+They stay in the universal directory: `prs compile` names their directory once
+and no longer lists them, so delete them if you do not need them.
+
+A source outside the output directory is not recorded: a registry outside the
+project, or, for a build with its own `output`, a source in the project. An
+unchanged copy from such a source is replaced without `--force` when a registry
+or another `SKILL.md` has the skill. Before you move such a source onto its copy,
+keep another copy of it elsewhere.
+
+With `markers: none`, a source that you move into a skill directory of a target,
+such as `.claude/skills`, looks like its generated copy and can be deleted.
+Commit the moved source before the next compile, or use markers.
+
+A skill that you wrote there by hand stays a source while no other source has
+the skill, with any marker mode: it gets no marker, and it is not removed when
+you remove the target that writes into the universal directory. So does a
+generated `SKILL.md` that you edited. When a skill of the same name in
+`.promptscript/skills` replaces your own skill, `prs compile` does not overwrite
+its files without `--force`. `universalDir: false` stops discovery only: the
+cleanup still keeps files that an earlier release listed without an origin in
+`.agents/skills`. It does not know a custom directory that you turn off, so keep
+that setting until one compile has written the origins.
+
+While a generated `SKILL.md` is unchanged, it stays a copy, whatever else is in
+its directory. A file that you add there is not copied to other targets, and
+`prs compile` never deletes it.
+
+In a project that keeps a manifest (`manifest: true` or `markers: none`), a
+resource file next to a `SKILL.md` is overwritten without `--force` only when
+the manifest lists it unchanged. So after the manifest is turned on or lost, a
+resource that differs from the new output is refused: it has no record, and it
+can be your edit or an older output. Save your edits first. One `--force` covers
+every file of that run. A later run can ask again, for example after a
+`--target` run, or with `markers: none` for a resource that no run has written
+since. A manifest left over from earlier settings does not count. In a project
+that keeps no manifest, an edited resource next to an unchanged `SKILL.md` is
+overwritten. A difference in CRLF line endings does not make a
+file yours: it needs no `--force`. In a project that keeps a manifest, a file
+without a marker that was not listed before keeps its line endings and stays
+unlisted. A file with a marker, like a marked `SKILL.md`, is rewritten with LF
+and listed. In a project that keeps no manifest, a resource next to its
+`SKILL.md` is rewritten with LF too. A stale file with CRLF line endings is kept
+with a warning.
+
+The kept copy with a warning applies to `markers: none` only. With `static` or
+`timestamp` markers the copy carries a marker: the marked copy goes with its
+source. A file that an earlier release already marked counts as generated, so
+remove the marker to make it your own again. In a skill directory, a file that
+equals the output is listed in the manifest only when `prs compile` wrote it, or
+when it was listed before. There is one exception, with markers: when the
+manifest has no record of the skill, a marked `SKILL.md` that was there already
+also lists the files beside it. A file that is not listed stays when you remove
+the skill. `prs compile` names its directory in a warning, so you can delete it.
+A build with its own output directory has its own manifest and copies. While the source exists, it
+does not read a generated copy from the universal directory of the project back.
+When the source is gone, the build reads that copy and warns.
+
+When you turn `universalDir` off and the source of a copy without a marker is
+gone, `prs compile` keeps the copy in the universal directory and warns.
+
+A manifest of an earlier release records no origin, so PromptScript keeps those
+files. A skill that has its own `SKILL.md` in `.promptscript/skills` gets its
+origin on the next compile. A skill that is only written in a `.prs` file stays on
+the old text. The same happens when the manifest was deleted and you then edit the
+skill: `--force` writes the old text back, because the copy is read as the source.
+When the manifest was deleted, or on a clone without it, `prs compile` can need
+`--force` once after an edit of a skill, also for a skill with its own
+`SKILL.md` in `.promptscript/skills` and for its files in `.claude/skills`. You
+need it once too when one registry inside the project replaces another and the
+old directory is gone.
+
+For a skill that stays on the old text, delete the directory of the skill in the
+universal skills directory once, for example `.agents/skills/my-skill`, and
+compile. Do this only for a directory that PromptScript generated. The first
+`prs compile --check` after an upgrade can report the manifest as out of date
+until one compile has written the origins.
 
 ### formatting
 
@@ -1363,6 +1462,11 @@ universalDir: '.my-agents'
 # Disable universal directory discovery
 universalDir: false
 ```
+
+These commands use this setting: `prs compile`, `prs validate`,
+`prs check`, `prs diff`, `prs explain`, `prs inspect` and `prs governance codeowners`, and the
+release and eval commands. `prs validate --fix` adds these files to the
+entry files only, of the project and of its `builds`.
 
 | Value    | Type    | Default     | Description                          |
 | -------- | ------- | ----------- | ------------------------------------ |

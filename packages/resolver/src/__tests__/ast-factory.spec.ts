@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { TEXT_PARTS } from '@promptscript/core';
 import type { ObjectContent, TextContent } from '@promptscript/core';
 import {
   bodyLoc,
@@ -170,7 +171,106 @@ describe('bodyLoc', () => {
     expect(bodyLoc(source, 'One.\nTwo.', 'a.md')).toEqual({ file: 'a.md', line: 4, column: 1 });
   });
 
+  it.each([
+    ['spaces', '---\nname: a\n---\n\n    One.\n        Two.\n', 'One.\n    Two.', 5],
+    ['CRLF', '---\r\nname: a\r\n---\r\n\r\n    One.\r\n        Two.\r\n', 'One.\r\n    Two.', 5],
+    ['a byte order mark', '\uFEFF    One.\n        Two.\n', 'One.\n    Two.', 1],
+  ])('gives the written column of a body which lost its indentation, with %s', (...row) => {
+    const [, source, body, line] = row;
+
+    expect(bodyLoc(source, body, 'a.md')).toMatchObject({ file: 'a.md', line, column: 5 });
+  });
+
+  it('keeps the line when the lines of the body are not those of the source', () => {
+    const source = '---\nname: a\n---\n\n    One.\n    Two.\n';
+
+    expect(bodyLoc(source, 'One.\nChanged.', 'a.md')).toEqual({ file: 'a.md', line: 5, column: 1 });
+  });
+
   it('is used by makeTextContent when the source is given', () => {
     expect(makeTextContent('Body.', 'a.md', frontmatter.join('\n')).loc.line).toBe(5);
+  });
+
+  it.each([
+    [
+      'the tab behind a marker',
+      '  -\tText',
+      '- Text',
+      3,
+      [
+        [0, 0, 2],
+        [1, 1, 1],
+      ],
+    ],
+    [
+      'every tab behind two markers',
+      '  -\t1.\tText',
+      '- 1.  Text',
+      3,
+      [
+        [0, 0, 2],
+        [1, 1, 1],
+        [4, 2, 1],
+      ],
+    ],
+    [
+      'a no-break space behind a tab',
+      '  -\t\u00A0a\n  \t\u00A0\n  b',
+      '- \u00A0a\n\nb',
+      3,
+      [
+        [0, 0, 2],
+        [1, 1, 1],
+        [5, 0, 4],
+        [6, 0, 2],
+      ],
+    ],
+    [
+      'a no-break space at the start and the end of the text',
+      '  \u00A0a\n  b\u00A0',
+      'a\nb',
+      4,
+      [
+        [0, 0, 3],
+        [2, 0, 2],
+      ],
+    ],
+    [
+      'a zero width no-break space at the start of the text',
+      '  \uFEFF- a\n  - b',
+      '- a\n- b',
+      3,
+      [
+        [0, 0, 2],
+        [4, 0, 2],
+      ],
+    ],
+    [
+      'a zero width no-break space behind a tab',
+      '  -\t\uFEFFx',
+      '- \uFEFFx',
+      3,
+      [
+        [0, 0, 2],
+        [1, 1, 1],
+      ],
+    ],
+    [
+      'a tab in the first line only',
+      '-\ta\n-\tb',
+      '- a\n- b',
+      1,
+      [
+        [1, 1, 1],
+        [5, 1, 1],
+      ],
+    ],
+  ])('should keep the words outside the edits, for %s', (_name, source, body, column, edits) => {
+    const loc = bodyLoc(source, body, 'a.md');
+
+    expect(loc.column).toBe(column);
+    expect(loc[TEXT_PARTS]?.[0]?.from?.edits).toEqual(
+      edits.map(([at, length, sourceLength]) => ({ at, length, sourceLength }))
+    );
   });
 });

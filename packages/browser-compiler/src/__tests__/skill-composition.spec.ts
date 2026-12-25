@@ -105,6 +105,7 @@ function makeMixedBlock(name: string, text: string): Block {
     name,
     content: {
       type: 'MixedContent',
+      properties: {},
       text: { type: 'TextContent', value: text, loc: defaultLoc },
       elements: [],
       loc: defaultLoc,

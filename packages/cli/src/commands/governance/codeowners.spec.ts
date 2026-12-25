@@ -1108,3 +1108,21 @@ describe('prs governance codeowners', () => {
     expect(process.exitCode).toBe(1);
   });
 });
+
+describe('prs governance codeowners resolver warnings', () => {
+  const TYPO = '@extend promts.refund { reviewers: ["@acme/legal"] }\n';
+
+  it.each(['text', 'json'] as const)('prints each one once on stderr (%s)', async (format) => {
+    const root = await project(CONFIG, `${PROJECT}${TYPO}${TYPO}`);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    process.exitCode = undefined;
+
+    await governanceCodeownersCommand({ cwd: root, format });
+
+    const stderr = vi.mocked(console.error).mock.calls.flat().join('\n');
+    expect(stderr).toContain('Resolver warnings (1):');
+    expect(stderr).toContain('@extend target "promts.refund" not found');
+    expect(log.mock.calls.flat().join('\n')).not.toContain('promts');
+    expect(process.exitCode).toBe(0);
+  });
+});

@@ -62,6 +62,33 @@ describe('PS035: valid-mcp-servers', () => {
     expect(messages).toHaveLength(0);
   });
 
+  const text: Value = { type: 'TextContent', value: 'v', loc };
+  const mixed = { ...text, type: 'MixedContent', properties: {} } as unknown as Value;
+  const notMaps: Value[] = [text, 'a', ['A'], mixed];
+  const placeholder: Value = { type: 'TemplateExpression', name: 'p', loc };
+  const headersMessage = 'headers must be an object with string values';
+  it.each<[Record<string, Value>, string[]]>([
+    [{ headers: { A: 'v' }, enabledTools: ['t'], disabledTools: [] }, []],
+    [{ headers: null, enabledTools: null }, []],
+    [{ headers: { A: placeholder }, enabledTools: ['a', placeholder] }, []],
+    [{ disabledTools: [placeholder] }, []],
+    [{ headers: { A: text, B: 'v' } }, ['header "A" must be a string']],
+    ...notMaps.map((headers): [Record<string, Value>, string[]] => [{ headers }, [headersMessage]]),
+    ...['enabledTools', 'disabledTools'].flatMap((name): [Record<string, Value>, string[]][] => [
+      [{ [name]: ['t', text] }, [`the names in ${name} must be strings`]],
+      ...[text, 'a', true, { a: true }].map((value): [Record<string, Value>, string[]] => [
+        { [name]: value },
+        [`${name} must be a list of strings`],
+      ]),
+    ]),
+  ])('should report the headers and the tools which no output can have: %j', (fields, expected) => {
+    const messages = validate({ s: { transport: 'http', url: 'https://a.example', ...fields } });
+
+    expect(messages.map(({ message, severity }) => `${severity} ${message}`)).toEqual(
+      expected.map((message) => `error MCP server "s": ${message}`)
+    );
+  });
+
   it('should accept a valid http server', () => {
     const messages = validate({
       'remote-api': {

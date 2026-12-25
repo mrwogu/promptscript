@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { createTestProgram } from './object-block-helper.js';
+import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 import {
   blockBodyToContent,
   createBlockBody,
@@ -9,14 +11,157 @@ import {
   type ValueNode,
   type Program,
   type SourceLocation,
+  TEXT_PARTS,
 } from '@promptscript/core';
-import { createTestProgram } from './object-block-helper.js';
-import { walkText, walkBlocks, walkUses, hasContent, offsetLocation } from '../walker.js';
 
 describe('walker', () => {
   const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
 
   describe('walkText', () => {
+    const position = { file: '/a/path/project.prs', line: 2, column: 3 };
+
+    it.each([
+      [
+        'a type expression',
+        { type: 'TypeExpression', kind: 'enum', constraints: { options: ['opt'] } },
+      ],
+      ['a template expression', { type: 'TemplateExpression', name: 'opt' }],
+      ['a parameter definition', { type: 'ParamDefinition', name: 'n', defaultValue: 'opt' }],
+    ])('should walk the texts of %s but not its position', (_form, value) => {
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'standards',
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: { a: { ...value, loc: position } },
+              loc: defaultLoc,
+            },
+          },
+        ],
+      });
+
+      walkText(ast, (text) => texts.push(text));
+
+      expect(texts).toContain('opt');
+      expect(texts).not.toContain(position.file);
+    });
+
+    it('should not walk the position of an override which is a type expression', () => {
+      const texts: string[] = [];
+      const ast: Program = {
+        ...createTestProgram(),
+        overrides: [
+          {
+            type: 'OverrideBlock',
+            targetPath: 'standards.a',
+            loc: defaultLoc,
+            replacement: {
+              type: 'ValueReplacement',
+              loc: defaultLoc,
+              value: createValueNode(
+                { type: 'TypeExpression', kind: 'string', loc: position },
+                defaultLoc
+              ),
+            },
+          },
+        ],
+      };
+
+      walkText(ast, (text) => texts.push(text), { skipSkillResources: true });
+
+      expect(texts).toContain('TypeExpression');
+      expect(texts).not.toContain(position.file);
+    });
+
+    it.each([
+      ['ObjectContent', { properties: { n: 'opt' } }],
+      ['ArrayContent', { elements: ['opt'] }],
+      ['MixedContent', { properties: { n: 'opt' } }],
+      ['InlineUseDeclaration', { alias: 'opt' }],
+      ['PathReference', { raw: 'opt' }],
+      ['ParamArgument', { name: 'opt' }],
+      ['TextContent', { value: 'opt' }],
+    ])('should read a %s without its position keys', (type, rest) => {
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'standards',
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: { a: { type, ...rest, loc: { ...position, note: 'written' } } },
+              loc: defaultLoc,
+            },
+          },
+        ],
+      });
+
+      walkText(ast, (text) => texts.push(text));
+
+      expect(texts).toEqual(expect.arrayContaining(['opt', 'written']));
+      expect(texts).not.toContain(position.file);
+    });
+
+    it('should walk the other keys of a position', () => {
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'standards',
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: {
+                a: {
+                  type: 'TypeExpression',
+                  kind: 'string',
+                  loc: { ...position, note: 'written' },
+                },
+              },
+              loc: defaultLoc,
+            },
+          },
+        ],
+      });
+
+      walkText(ast, (text) => texts.push(text));
+
+      expect(texts).toContain('written');
+      expect(texts).not.toContain(position.file);
+    });
+
+    it.each(['TypeExpression', 'TemplateExpression', 'ParamDefinition'])(
+      'should walk a loc of %s which is not a position',
+      (type) => {
+        const texts: string[] = [];
+        const ast = createTestProgram({
+          blocks: [
+            {
+              type: 'Block',
+              name: 'standards',
+              loc: defaultLoc,
+              content: {
+                type: 'ObjectContent',
+                properties: { a: { type, loc: 'written' } },
+                loc: defaultLoc,
+              },
+            },
+          ],
+        });
+
+        walkText(ast, (text) => texts.push(text));
+
+        expect(texts).toContain('written');
+      }
+    );
+
     it('should walk text content in blocks', () => {
       const texts: string[] = [];
       const ast = createTestProgram({
@@ -433,6 +578,31 @@ describe('walker', () => {
         expect(collect(ast)).toEqual(['a-notes', 'b-notes', 'd-params', 'e-ctx']);
       });
 
+      it.each(['TextContent', 'Other'])('keeps the place of a field in a %s map', (type) => {
+        const at = (line: number): SourceLocation => ({ ...defaultLoc, line });
+        const field = (name: string, text: string, line: number): unknown => ({
+          type: 'ObjectFieldNode',
+          name,
+          value: createValueNode(text, at(line)),
+          loc: at(line),
+        });
+        const fields = [field('type', type, 21), field('value', 'text', 24)];
+        const value = { type: 'ObjectValueNode', fields, loc: at(20) };
+        const replacement = { type: 'ValueReplacement', loc: at(20), value };
+        const found: [string, number][] = [];
+
+        walkText(
+          createTestProgram({ overrides: [override('skills.review', replacement)] }),
+          (text, loc) => found.push([text, loc.line]),
+          { skipSkillResources: true }
+        );
+
+        expect(found).toEqual([
+          [type, 21],
+          ['text', 24],
+        ]);
+      });
+
       it('applies to block overrides on skills and skills.<name>.resources', () => {
         const entry = (name: string, text: string): unknown => ({
           type: 'FieldEntry',
@@ -480,6 +650,17 @@ describe('walker', () => {
         expect(collect(ast)).toEqual(['d', 'ok', 'prompt']);
       });
 
+      it('skips resources next to a type with the name of a node', () => {
+        const skill = { type: 'TextContent', value: 'a field', resources: ['hidden'] };
+        const ast = createTestProgram({
+          overrides: [override('skills.review', valueReplacement(skill))],
+        });
+
+        const texts = collect(ast);
+        expect(texts).toContain('a field');
+        expect(texts).not.toContain('hidden');
+      });
+
       it('keeps text of a value override that is a TextContent node', () => {
         const ast = createTestProgram({
           overrides: [
@@ -493,7 +674,7 @@ describe('walker', () => {
         expect(collect(ast)).toEqual(['node-text']);
       });
 
-      it('falls back to the override location when the replacement has none', () => {
+      it('falls back to the override location when the replacement and its fields have none', () => {
         const locs: number[] = [];
         const ast = createTestProgram({
           overrides: [
@@ -502,8 +683,9 @@ describe('walker', () => {
               targetPath: 'context',
               loc: { file: 'test.prs', line: 9, column: 1 },
               replacement: {
-                ...(valueReplacement({ note: 'x' }) as object),
+                type: 'ValueReplacement',
                 loc: undefined,
+                value: createValueNode({ note: 'x' }, undefined as never),
               } as never,
             },
           ],
@@ -1035,5 +1217,153 @@ describe('walkText on text content nodes', () => {
     } as unknown as BlockContent;
 
     expect(visit(content)).toEqual([['intro', 1]]);
+  });
+});
+
+describe('offsetLocation in a joined text', () => {
+  const base: SourceLocation = {
+    file: 'b.prs',
+    line: 20,
+    column: 1,
+    [TEXT_PARTS]: [
+      { text: 'one', loc: { file: 'a.prs', line: 3, column: 5 } },
+      { text: 'two', loc: { file: 'b.prs', line: 20, column: 1 } },
+    ],
+  };
+
+  it('should use the position of the part which holds the character', () => {
+    expect(offsetLocation(base, 'one\n\ntwo', 1)).toMatchObject({
+      file: 'a.prs',
+      line: 3,
+      column: 6,
+    });
+  });
+
+  it('should count from the base for a character outside every part', () => {
+    expect(offsetLocation(base, 'one\n\ntwo ', 8)).toMatchObject({
+      file: 'b.prs',
+      line: 22,
+      column: 4,
+    });
+  });
+});
+
+describe('a part made by filling another one', () => {
+  const written = { file: 'b.prs', line: 3, column: 1 };
+  // "{{p}} x" with a value of two lines for p
+  const part = {
+    text: 'a\nb x',
+    loc: written,
+    from: {
+      part: { text: '{{p}} x', loc: written },
+      edits: [{ at: 0, length: 3, sourceLength: 5 }],
+    },
+  };
+  const at = (index: number): [number, number] => {
+    const loc = { file: 'a.prs', line: 1, column: 1, [TEXT_PARTS]: [part] };
+    const found = offsetLocation(loc, part.text, index);
+    return [found.line, found.column];
+  };
+
+  it.each([
+    ['inside the value', 2, [3, 1]],
+    ['after the value', 4, [3, 7]],
+  ])('should trace a position %s to the file', (_form, index, expected) => {
+    expect(at(index)).toEqual(expected);
+  });
+
+  it('should keep a position before the first replacement', () => {
+    const later = {
+      text: 'x a',
+      loc: written,
+      from: {
+        part: { text: 'x {{p}}', loc: written },
+        edits: [{ at: 2, length: 1, sourceLength: 5 }],
+      },
+    };
+    const loc = { file: 'a.prs', line: 1, column: 1, [TEXT_PARTS]: [later] };
+
+    expect(offsetLocation(loc, later.text, 0)).toMatchObject({ line: 3, column: 1 });
+  });
+
+  describe('walkText on the copies of required guards', () => {
+    const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
+
+    const textsOfA = (items: unknown): string[] => {
+      const properties = {
+        a: { content: 'A', requires: ['b', 'c'], __resolvedRequires: items },
+        b: { content: { type: 'TextContent', value: 'B', loc: defaultLoc } },
+        c: {},
+      };
+      const texts: string[] = [];
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: 'guards',
+            loc: defaultLoc,
+            content: { type: 'ObjectContent', properties, loc: defaultLoc },
+          },
+        ],
+      } as unknown as Partial<Program>);
+      walkText(ast, (text) => texts.push(text));
+      return texts;
+    };
+    const without = textsOfA([]);
+
+    it.each([
+      ['the text of a guard', { name: 'b', content: 'B' }],
+      ['the empty text of a guard without content', { name: 'c', content: '' }],
+    ])('skips a copy of %s', (_case, item) => {
+      expect(textsOfA([item])).toEqual(without);
+    });
+
+    it.each([
+      ['another text than the guard has', { name: 'b', content: 'other' }],
+      ['the name of no guard', { name: 'constructor', content: 'other' }],
+      ['another field', { name: 'b', content: 'B', note: 'other' }],
+    ])('walks an item with %s', (_case, item) => {
+      expect(textsOfA([item]).length).toBeGreaterThan(without.length);
+    });
+
+    it('walks the name of a copy which no guard requires', () => {
+      const texts = textsOfA([{ name: 'a', content: 'A' }]);
+
+      expect(texts.filter((text) => text === 'a')).toHaveLength(1);
+      expect(texts.filter((text) => text === 'A')).toHaveLength(1);
+    });
+
+    it('walks a required name once, in the list which names it', () => {
+      const texts = textsOfA([{ name: 'b', content: 'B' }]);
+
+      expect(texts.filter((text) => text === 'b')).toHaveLength(1);
+    });
+
+    it.each(['guards', 'skills'])('walks an entry of @%s which is named __proto__', (block) => {
+      const entry = { content: 'under a special name', resources: [] };
+      const ast = createTestProgram({
+        blocks: [
+          {
+            type: 'Block',
+            name: block,
+            loc: defaultLoc,
+            content: {
+              type: 'ObjectContent',
+              properties: Object.fromEntries([['__proto__', entry]]),
+              loc: defaultLoc,
+            },
+          },
+        ],
+      } as unknown as Partial<Program>);
+      const texts: string[] = [];
+
+      walkText(ast, (text) => texts.push(text), { skipSkillResources: true });
+
+      expect(texts).toContain('under a special name');
+    });
+
+    it('walks an item which is a text', () => {
+      expect(textsOfA(['other'])).toContain('other');
+    });
   });
 });

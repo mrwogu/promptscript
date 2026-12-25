@@ -68,7 +68,8 @@ Different blocks merge differently during inheritance:
 
 ### Text Blocks (Concatenate)
 
-`@identity`, `@knowledge`, and text content in other blocks concatenate:
+`@identity`, `@knowledge`, and text content in other blocks concatenate. The added text keeps its
+indentation, so a list that starts deeper than the last list of the parent is nested in it:
 
 ::::tabs
 :::tab[Parent File]
@@ -442,6 +443,11 @@ Example — overlay content and add a reference file without replacing the base 
 The overlay's `references` list is appended to the base skill's list. The `content` field replaces
 the base skill's content entirely.
 
+`examples` are merged by name: the examples of both sides stay, and for an equal name the overlay's
+example replaces the whole example of the base skill. A deeper `@extend`, such as
+`@extend skills.code-review.examples`, merges the fields of an equal name and joins its text blocks,
+like `@extend` does for other objects.
+
 #### Reference Negation
 
 Use the `!` prefix to remove entries added by a lower layer:
@@ -736,6 +742,12 @@ Use semantic versioning for registry files:
 ```promptscript
 @inherit @company/frontend@1.0.0
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6VTYOT3507JyQfLp0bDxEEH4ajDrG13ZOcSpaEAYWCa4BvgBlNzRyCGlZeVteIlJyO2oPZXLqGApeADlmLHsMajvmMAVy3nFmRjctESwINjoYk8vFYtzEvHOGCg90YAGsNBdikIRLxAlYQilBsNRk0FuI2jkcnlgnAEiJkuEQOksrkQHESBBCKUwlhjjAfIVfHARJ4HuJlGjgiwpGFkBEAApQDCMGA4ZhQKTUWQ88R8iIAXTiHG5pXUoolUplcoVFWVI1V1G8IE1BWK525lUYfzYAriAFpKZLpbL5YqIfBWRAnf9WHl8l11QxOKzHPh9tELjR6CAAG4VOAh-CpLpAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 ### 5. Document Inheritance Chains
 

@@ -863,6 +863,35 @@ command = "echo old # promptscript-generated:owned"
     expect(process.exitCode).toBe(1);
   });
 
+  it('should print the place of a compilation error', async () => {
+    // Arrange
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockLoadConfig.mockResolvedValue({ targets: ['github'] });
+    mockResolveRegistryPath.mockResolvedValue({
+      path: './registry',
+      isRemote: false,
+      source: 'local',
+    });
+    mockExistsSync.mockImplementation((path) => !String(path).endsWith('promptscript.lock'));
+    mockCompile.mockResolvedValue({
+      success: false,
+      errors: [
+        { message: 'Bad extension', location: { file: '/project/a.prs', line: 3, column: 1 } },
+      ],
+      warnings: [],
+      outputs: new Map(),
+    });
+
+    // Act
+    await diffCommand({ pager: false });
+
+    // Assert
+    expect(ConsoleOutput.error).toHaveBeenCalledWith('Bad extension');
+    expect(consoleError.mock.calls).toEqual([['    at /project/a.prs:3:1']]);
+    expect(process.exitCode).toBe(1);
+    consoleError.mockRestore();
+  });
+
   it('should set exitCode on unexpected error', async () => {
     // Arrange
     mockLoadConfig.mockRejectedValue(new Error('Config load failure'));
@@ -1132,7 +1161,7 @@ command = "echo old # promptscript-generated:owned"
         ],
         resolver: expect.objectContaining({
           readOnly: true,
-          skills: { universalDir: '.workspace' },
+          skills: expect.objectContaining({ universalDir: '.workspace' }),
           skillTargets: { 'github.com/acme/registry': '.github/skills' },
           registries: { acme: { url: 'https://github.com/acme/registry.git' } },
         }),

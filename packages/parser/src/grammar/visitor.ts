@@ -31,6 +31,7 @@ import type {
   ValueNode,
 } from '@promptscript/core';
 import { longFenceLength } from '../lexer/text-block.js';
+import { readTextBlockValue, type TextBlockValue } from './text-block-value.js';
 import {
   createBlockBody,
   createCanonicalBlock,
@@ -38,11 +39,14 @@ import {
   createCanonicalOverrideBlock,
   createCanonicalProgram,
   createValueNode,
+  reshapedLocation,
+  TEXT_PARTS,
   findPositionKey,
   isPositionKey,
   interpolateEnvVars,
   normalizeLegacyHeadingEntries,
   SYNTAX_FEATURES,
+  splitImportVersion,
 } from '@promptscript/core';
 
 // ============================================================
@@ -315,6 +319,8 @@ class PromptScriptVisitor extends BaseVisitor {
   private directBlockFields = new Set<string>();
   private useAliases = new Set<string>();
   private syntaxFeatures: SyntaxFeatureUsage[] = [];
+  /** The text block read last, whose value and location are both asked for. */
+  private lastTextBlock: { token: IToken; block: TextBlockValue } | undefined;
   private syntaxVersion: string | undefined;
 
   constructor() {
@@ -819,10 +825,11 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   restrictionItem(ctx: RestrictionItemCstCtx): ParsedRestrictionItem {
     const token = ctx.StringLiteral[0]!;
+    const value = this.parseStringLiteral(token.image);
     return {
-      value: this.parseStringLiteral(token.image),
+      value,
       markerLoc: this.loc(ctx.Dash[0]!),
-      valueLoc: this.loc(token),
+      valueLoc: this.stringLoc(token, value),
     };
   }
 
@@ -1299,10 +1306,20 @@ class PromptScriptVisitor extends BaseVisitor {
       };
     }
 
-    return createValueNode(value, this.valueCstLocation(ctx, fallbackLoc));
+    return createValueNode(value, this.valueCstLocation(ctx, value, fallbackLoc));
   }
 
-  private valueCstLocation(ctx: ValueCstCtx, fallbackLoc: SourceLocation): SourceLocation {
+  /** A string with escaped line breaks has more lines than the file. */
+  private stringLoc(token: IToken, value: string): SourceLocation {
+    const escaped = value.split('\n').length > token.image.split('\n').length;
+    return escaped ? reshapedLocation(value, this.loc(token)) : this.loc(token);
+  }
+
+  private valueCstLocation(
+    ctx: ValueCstCtx,
+    value: Value,
+    fallbackLoc: SourceLocation
+  ): SourceLocation {
     const token =
       ctx.StringLiteral?.[0] ??
       ctx.NumberLiteral?.[0] ??
@@ -1311,6 +1328,9 @@ class PromptScriptVisitor extends BaseVisitor {
       ctx.Null?.[0] ??
       ctx.TextBlock?.[0] ??
       ctx.Identifier?.[0];
+    if (token && token === ctx.StringLiteral?.[0]) {
+      return this.stringLoc(token, value as string);
+    }
     if (token) return token === ctx.TextBlock?.[0] ? this.textBlockLoc(token) : this.loc(token);
 
     // Both expression kinds locate themselves by their first token. Reading it from the CST
@@ -1319,21 +1339,35 @@ class PromptScriptVisitor extends BaseVisitor {
     return nested ? this.loc(firstToken(nested)) : fallbackLoc;
   }
 
-  /** Location of the first text character after the opening quotes, or of the quotes when empty. */
+  /** Location of the first character of the text, or of the quotes when it is empty. */
   private textBlockLoc(token: IToken): SourceLocation {
     const loc = this.loc(token);
     const quotes = longFenceLength(token.image) ?? 3;
     const body = token.image.slice(quotes, -quotes);
     if (body.trim() === '') return loc;
-    const before = token.image.slice(0, quotes + body.length - body.trimStart().length);
+    const { value, offset, moved } = this.readTextBlock(token);
+    const before = token.image.slice(0, quotes + offset);
     const breaks = before.split('\n');
     const last = breaks.at(-1)!;
-    return {
+    const start = {
       ...loc,
       line: loc.line + breaks.length - 1,
       column: breaks.length === 1 ? loc.column + before.length : last.length + 1,
       offset: token.startOffset + before.length,
     };
+    if (!moved) return start;
+    const from = { part: { text: moved.source, loc: start }, edits: moved.edits };
+    return { ...start, [TEXT_PARTS]: [{ text: value, loc: start, from }] };
+  }
+
+  /** Read a text block once for its value and its location, which are asked for in a row. */
+  private readTextBlock(token: IToken): TextBlockValue {
+    if (this.lastTextBlock?.token !== token) {
+      const quotes = longFenceLength(token.image) ?? 3;
+      const block = readTextBlockValue(token.image.slice(quotes, -quotes));
+      this.lastTextBlock = { token, block };
+    }
+    return this.lastTextBlock.block;
   }
 
   private parseTextBlock(token: IToken): string {
@@ -1344,40 +1378,11 @@ class PromptScriptVisitor extends BaseVisitor {
         location: this.loc(token),
       });
     }
-    const quotes = fence ?? 3;
-    let value = this.normalizeTextBlockIndent(token.image.slice(quotes, -quotes));
+    let { value } = this.readTextBlock(token);
     if (this.interpolateEnv) {
       value = this.interpolateEnvVars(value);
     }
     return value;
-  }
-
-  /**
-   * Strip the common leading whitespace shared by the non-empty lines of a
-   * text block, then trim. A plain trim() would leave the first line at
-   * column 0 while every following line keeps its source indentation, so
-   * markdown consumers read the block body indent as list nesting. Stripping
-   * the common indent keeps relative (nested) indentation intact.
-   */
-  private normalizeTextBlockIndent(raw: string): string {
-    let minIndent = Infinity;
-    for (const line of raw.split('\n')) {
-      if (line.trim().length === 0) continue;
-      const match = /^([ \t]*)/.exec(line);
-      const indent = match?.[1]?.length ?? 0;
-      if (indent < minIndent) {
-        minIndent = indent;
-        if (minIndent === 0) break;
-      }
-    }
-    if (minIndent === Infinity || minIndent === 0) {
-      return raw.trim();
-    }
-    return raw
-      .split('\n')
-      .map((line) => line.slice(minIndent))
-      .join('\n')
-      .trim();
   }
 
   /**
@@ -1424,7 +1429,7 @@ class PromptScriptVisitor extends BaseVisitor {
     const raw = token.image;
     const withoutAt = raw.slice(1); // Remove leading @
 
-    const { pathPart, version } = splitVersionSuffix(withoutAt);
+    const { path: pathPart, version } = splitImportVersion(withoutAt);
     const segments = pathPart.split('/');
     const namespace = segments[0];
 
@@ -1460,7 +1465,7 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   private parseUrlPath(token: IToken): PathReference {
     const raw = token.image;
-    const { pathPart, version } = splitVersionSuffix(raw);
+    const { path: pathPart, version } = splitImportVersion(raw);
 
     const segments = pathPart.split('/');
     return {
@@ -1478,7 +1483,7 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   private parseSshPath(token: IToken): PathReference {
     const raw = token.image;
-    const { pathPart, version } = splitVersionSuffix(raw);
+    const { path: pathPart, version } = splitImportVersion(raw);
     const [host, repoPath = ''] = splitOnce(pathPart, ':');
 
     return {
@@ -1490,22 +1495,6 @@ class PromptScriptVisitor extends BaseVisitor {
       loc: this.loc(token),
     };
   }
-}
-
-/**
- * Split a path into its body and trailing `@version`.
- *
- * A suffix holding a slash is a scope segment such as `@org/base`, not a
- * version, so it stays part of the path.
- */
-function splitVersionSuffix(path: string): { pathPart: string; version?: string } {
-  const lastAtIndex = path.lastIndexOf('@');
-  if (lastAtIndex <= 0) return { pathPart: path };
-
-  const suffix = path.slice(lastAtIndex + 1);
-  if (suffix.length === 0 || suffix.includes('/')) return { pathPart: path };
-
-  return { pathPart: path.slice(0, lastAtIndex), version: suffix };
 }
 
 /** Split on the first occurrence of a separator. */

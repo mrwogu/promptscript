@@ -587,6 +587,15 @@ describe('bundle target', () => {
       );
     });
 
+    it('starts a fence below the label of its field', () => {
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ run: '```sh\nls\n```' }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe('## Context\n\n- run:\n  ```sh\n  ls\n  ```');
+    });
+
     it('escapes every {{ in composed blocks and leaves the own text live', () => {
       const ast = program({
         blocks: [
@@ -651,7 +660,7 @@ describe('bundle target', () => {
         [
           '## Context',
           '',
-          'Intro\nindented line',
+          'Intro\n    indented line',
           '',
           '- matrix:',
           '    - a',
@@ -663,13 +672,76 @@ describe('bundle target', () => {
           '  - deep:',
           '    - leaf: v',
           '- note: first',
-          '  second',
+          '    second',
+          '- expr: range',
           '- items: not a list',
         ].join('\n')
       );
     });
 
-    it('skips empty text, unreadable items, internal names and incomplete examples', () => {
+    describe('type names and placeholders', () => {
+      const range: Value = {
+        type: 'TypeExpression',
+        kind: 'range',
+        constraints: { min: 1, max: 5 },
+        loc: createLoc(2),
+      };
+      const slot: Value = { type: 'TemplateExpression', name: 'team', loc: createLoc(2) };
+      const every = (value: Value, extra: Record<string, Value> = {}): Program =>
+        program({
+          blocks: [
+            createBlock('context', objectContent({ flat: value, list: [value] }), 2),
+            createBlock('standards', objectContent({ a: { b: { c: value } } }), 3),
+            createBlock('restrictions', objectContent({ items: [value], ...extra }), 4),
+            createBlock('examples', objectContent({ one: { input: value, output: 'out' } }), 5),
+          ],
+          prompts: reply({ compose: ['context', 'standards', 'restrictions', 'examples'] }),
+        });
+      const message = (value: string): string =>
+        [
+          `## Context\n\n- flat: ${value}\n- list:\n  - ${value}`,
+          `## Standards\n\n- a:\n  - b:\n    - c: ${value}`,
+          `## Restrictions\n\n- ${value}`,
+          `## Examples\n\n### Example: one\n\n**Input:**\n\n\`\`\`\n${value}\n\`\`\`\n\n**Output:**\n\n\`\`\`\nout\n\`\`\``,
+        ].join('\n\n');
+
+      it('prints a type name as its source text at every level', () => {
+        expect(system(bundleOf(every(range)))).toBe(message('range(1..5)'));
+      });
+
+      it('prints an unresolved placeholder as text, never as a live slot', () => {
+        expect(system(bundleOf(every(slot)))).toBe(message(String.raw`\{{team}}`));
+      });
+
+      it('moves only the hash of a bundle that has such a value', () => {
+        const without = bundleOf(every('text'));
+        const withType = bundleOf(every('text', { limit: range }));
+
+        // Released bundles are pinned by this hash, so it must never change.
+        expect(without.contentHash).toBe(
+          'sha256-386607f0880b8987810f56041638f09b0a4c0a820044c6148115372ca467c399'
+        );
+        expect(withType.contentHash).not.toBe(without.contentHash);
+      });
+
+      it('pins the hash of a bundle with a range and an enum', () => {
+        const options: Value = {
+          type: 'TypeExpression',
+          kind: 'enum',
+          constraints: { options: ['p', 'a "b"'] },
+          loc: createLoc(2),
+        };
+
+        const bundle = bundleOf(every(range, { mode: options }));
+
+        expect(system(bundle)).toContain(String.raw`- mode: enum("p", "a \"b\"")`);
+        expect(bundle.contentHash).toBe(
+          'sha256-2af792142c854d16b41dda2da188759a8b7739d3654e926340cf7b91471c7cfb'
+        );
+      });
+    });
+
+    it('skips empty text, null items, internal names and incomplete examples', () => {
       const ast = program({
         blocks: [
           createBlock(
@@ -677,7 +749,9 @@ describe('bundle target', () => {
             {
               type: 'MixedContent',
               text: { type: 'TextContent', value: '   ', loc: createLoc(2) },
-              properties: { list: ['kept', null, { type: 'TypeExpression', kind: 'range' }] },
+              properties: {
+                list: ['kept', null, { type: 'TypeExpression', kind: 'range', loc: createLoc(2) }],
+              },
               loc: createLoc(2),
             } as BlockContent,
             2
@@ -704,7 +778,7 @@ describe('bundle target', () => {
 
       expect(system(bundleOf(ast))).toBe(
         [
-          '## Context\n\n- list:\n  - kept',
+          '## Context\n\n- list:\n  - kept\n  - range',
           '## Knowledge\n\n- first',
           '## Examples\n\n### Example: ok\n\nMulti line  description\n\n**Input:**\n\n```\nin\n```\n\n**Output:**\n\n```\nout\n```',
         ].join('\n\n')
@@ -759,16 +833,59 @@ describe('bundle target', () => {
       );
     });
 
-    it('dedents continuation lines and ignores blank ones', () => {
+    it('keeps the indentation below the first line and ignores blank lines', () => {
       const ast = program({
         blocks: [
           createBlock('knowledge', textContent('Title\n    indented\n      deeper\n\n'), 3),
-          createBlock('identity', textContent('One\n\n'), 4),
+          createBlock('identity', textContent('  One\n\n    two\n'), 4),
         ],
         prompts: reply({ compose: ['knowledge', 'identity'] }),
       });
 
-      expect(system(bundleOf(ast))).toBe('One\n\n## Knowledge\n\nTitle\nindented\n  deeper');
+      expect(system(bundleOf(ast))).toBe(
+        'One\n\n  two\n\n## Knowledge\n\nTitle\n    indented\n      deeper'
+      );
+    });
+
+    it.each([
+      ['a first line above a line with less', '    - a\n      - b\n  End.', '  - a\n    - b\nEnd.'],
+      ['columns, not characters', '  - a\n\n\tb', '- a\n\n  b'],
+    ])('keeps the indentation of %s', (_name, text, expected) => {
+      const ast = program({
+        blocks: [createBlock('identity', textContent(text), 3)],
+        prompts: reply({ compose: ['identity'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(expected);
+    });
+
+    it('starts an indented fence and a list below the label of a field', () => {
+      const run = '  ```sh\n  ls\n  ```\nEnd.';
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ run, list: '  - a\nEnd.' }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(
+        '## Context\n\n- run:\n    ```sh\n    ls\n    ```\n  End.\n- list:\n    - a\n  End.'
+      );
+    });
+
+    it('starts code below a blank line and a marker which stands alone', () => {
+      const code = '    let c;\n\nEnd.';
+      const steps = ['  - a\n  - b\nEnd.', '- c\n- d', 'Text.\nMore.'];
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ code, steps }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(
+        [
+          '## Context\n\n- code:\n\n      let c;\n\n  End.',
+          '- steps:\n\n  -\n      - a\n      - b\n    End.',
+          '  - - c\n    - d\n  - Text.\n    More.',
+        ].join('\n')
+      );
     });
 
     it('fences an example with more backticks than its content holds', () => {

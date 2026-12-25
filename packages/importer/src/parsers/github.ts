@@ -1,6 +1,17 @@
 import { basename } from 'node:path';
-import { isScalar, isSeq, parseDocument, type Document } from 'yaml';
-import { parseMarkdownSections } from './markdown.js';
+import {
+  isAlias,
+  isCollection,
+  isMap,
+  isScalar,
+  isSeq,
+  LineCounter,
+  parseDocument,
+  type Document,
+} from 'yaml';
+import { describeYamlError } from '@promptscript/core';
+import { withoutByteOrderMark } from '../byte-order-mark.js';
+import { parseMarkdownSections, readHeadings, trimBlankLines } from './markdown.js';
 import type { FormatParser } from './types.js';
 import type { MarkdownSection } from './markdown.js';
 
@@ -18,6 +29,8 @@ export interface Frontmatter {
 interface Yaml {
   data: unknown;
   notes: string[];
+  /** Notes of the keys which were left out of `data` */
+  keyNotes: string[];
 }
 
 const FRONTMATTER = /^---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)([\s\S]*)$/;
@@ -88,12 +101,46 @@ function loneTagNotes(document: Document): string[] {
   return notes;
 }
 
+/**
+ * A key which is a map or a list becomes a string that holds its text, so it is left out.
+ * Its note gives the place only.
+ */
+function dropCollectionKeys(document: Document, lines: LineCounter): Yaml {
+  const data = document.toJS() as unknown;
+  const places: string[] = [];
+  for (const { key } of isMap(document.contents) ? document.contents.items : []) {
+    const node = isAlias(key) ? key.resolve(document) : key;
+    if (!isCollection(node)) continue;
+    // The range of a block map starts at the colon of its first pair
+    const start = isMap(key) && !key.flow ? key.items[0]!.key : key;
+    const { line, col } = lines.linePos((start as { range: [number] }).range[0]);
+    places.push(`at line ${line}, column ${col}`);
+  }
+  if (places.length === 0) return { data, notes: [], keyNotes: [] };
+
+  const keyed = document.toJS({ mapAsMap: true }) as Map<unknown, unknown>;
+  const names = [...keyed.keys()]
+    .filter(
+      (key): key is string | number | boolean | null => key === null || typeof key !== 'object'
+    )
+    .map((key) => String(key ?? ''));
+  const values = data as Record<string, unknown>;
+  return {
+    data: Object.fromEntries(names.map((name) => [name, values[name]])),
+    notes: [],
+    keyNotes: places.map((place) => `a key that is a map or a list was not imported ${place}`),
+  };
+}
+
 /** Parse without the warnings that Node would print. Throws on broken YAML. */
 function loadYaml(yaml: string): Yaml {
-  const document = parseDocument(yaml);
+  const lineCounter = new LineCounter();
+  // The empty line stands for the opening `---`, so places count the lines of the file
+  const document = parseDocument(`\n${yaml}`, { logLevel: 'error', lineCounter });
   if (document.errors.length > 0) throw document.errors[0];
-  const notes = document.warnings.map((warning) => warning.message.split('\n')[0]!);
-  return { data: document.toJS() as unknown, notes: [...notes, ...loneTagNotes(document)] };
+  const notes = document.warnings.map((warning) => describeYamlError(warning));
+  const read = dropCollectionKeys(document, lineCounter);
+  return { ...read, notes: [...notes, ...loneTagNotes(document)] };
 }
 
 /** Try the text as it is, and with quoted globs when that gives a problem. */
@@ -118,9 +165,13 @@ export function readFrontmatter(content: string): Frontmatter {
   const text = { data: {}, body: content, notes: [] };
   const match = FRONTMATTER.exec(content);
   if (!match) return text;
-  const [, yaml = '', body = ''] = match;
+  const [, yaml = '', rest = ''] = match;
+  // Some tools write the frontmatter above the mark of the file
+  const body = withoutByteOrderMark(rest);
   try {
-    const { data, notes } = parseYaml(yaml);
+    const parsed = parseYaml(yaml);
+    const { data } = parsed;
+    const notes = [...parsed.notes, ...parsed.keyNotes];
     if (data === null || data === undefined) return { data: {}, body, notes };
     return typeof data === 'object' && !Array.isArray(data)
       ? { data: data as Record<string, unknown>, body, notes }
@@ -195,7 +246,7 @@ function instructionSection(
   const { data, body } = frontmatter;
   const entryName = deriveEntryName(filename);
   const description = textOf(data?.['description']) || extractDescription(body, entryName);
-  const content = body.trim();
+  const content = trimBlankLines(body);
   const warnings = instructionWarnings(frontmatter, applyTo);
 
   return {
@@ -220,8 +271,8 @@ function deriveEntryName(filename: string): string {
 }
 
 export function extractDescription(body: string, entryName: string): string {
-  const headingMatch = /^#\s+(.+)$/m.exec(body);
-  return headingMatch ? headingMatch[1]!.trim() : `${entryName} rules`;
+  const title = readHeadings(body.split(/\r?\n/)).find((heading) => heading?.level === 1);
+  return title?.text || `${entryName} rules`;
 }
 
 export const githubParser: FormatParser = {
@@ -237,7 +288,7 @@ export const githubParser: FormatParser = {
   },
 
   parse(content: string, filename?: string): MarkdownSection[] {
-    const text = content.replace(/^\uFEFF/, '');
+    const text = withoutByteOrderMark(content);
 
     if (filename) {
       const frontmatter = readFrontmatter(text);

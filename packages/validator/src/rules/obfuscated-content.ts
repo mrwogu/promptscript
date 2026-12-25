@@ -1,6 +1,7 @@
 import type { ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
-import { walkText } from '../walker.js';
+import { uncoveredMatches } from '../import-exclusions.js';
+import { walkText, partLocation } from '../walker.js';
 
 /**
  * Minimum length for encoded content to be checked.
@@ -430,6 +431,8 @@ function isLikelyHashOrUuid(hex: string): boolean {
 interface EncodingMatch {
   type: string;
   raw: string;
+  /** Where the encoded content starts in the text. */
+  index: number;
   decoded: string;
   issues: string[];
 }
@@ -453,6 +456,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
         if (issues.length > 0) {
           matches.push({
             type: `data URI (${dataUriMatch[1]})`,
+            index: dataUriMatch.index,
             raw: dataUriMatch[0].substring(0, 50) + '...',
             decoded: decoded.substring(0, 100),
             issues,
@@ -472,6 +476,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'raw hex (spaced)',
+          index: hexMatch.index,
           raw: hexMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -492,6 +497,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'raw hex (continuous)',
+          index: hexMatch.index,
           raw: hexStr.substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -509,6 +515,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'hex escapes',
+          index: hexMatch.index,
           raw: hexMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -527,6 +534,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'unicode escapes',
+          index: unicodeMatch.index,
           raw: unicodeMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -545,6 +553,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'URL encoding',
+          index: urlMatch.index,
           raw: urlMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -563,6 +572,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'HTML entities',
+          index: htmlMatch.index,
           raw: htmlMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -581,6 +591,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'octal escapes',
+          index: octalMatch.index,
           raw: octalMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -599,6 +610,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
       if (issues.length > 0) {
         matches.push({
           type: 'binary string',
+          index: binaryMatch.index,
           raw: binaryMatch[0].substring(0, 30) + '...',
           decoded: decoded.substring(0, 100),
           issues,
@@ -619,6 +631,7 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
         if (issues.length > 0) {
           matches.push({
             type: 'Base64',
+            index: base64Match.index,
             raw: match.substring(0, 30) + '...',
             decoded: decoded.substring(0, 100),
             issues,
@@ -637,6 +650,12 @@ function detectAndDecodeEncodings(text: string): EncodingMatch[] {
     if (newIssues.length > 0) {
       matches.push({
         type: 'ROT13 cipher',
+        // ROT13 keeps the length, so a match stands at the same place in the text.
+        index: Math.max(
+          ...DECODED_CONTENT_SECURITY_PATTERNS.filter(({ description }) =>
+            newIssues.includes(description)
+          ).map(({ pattern }) => rot13Decoded.search(pattern))
+        ),
         raw: text.substring(0, 30) + '...',
         decoded: rot13Decoded.substring(0, 100),
         issues: newIssues,
@@ -675,7 +694,7 @@ export const obfuscatedContent: ValidationRule = {
         for (const match of encodedMatches) {
           ctx.report({
             message: `Malicious content detected in ${match.type}: ${match.issues.join(', ')}. Decoded: "${match.decoded.substring(0, 50)}${match.decoded.length > 50 ? '...' : ''}"`,
-            location: loc,
+            location: partLocation(loc, text, match.index),
             suggestion:
               'Encoded content is automatically decoded and checked for security patterns. Remove the malicious payload or use plain text.',
           });
@@ -685,25 +704,30 @@ export const obfuscatedContent: ValidationRule = {
         // Skipped for imported (registry cache / vendored) content: a project
         // cannot fix a heuristic hit in someone else's skill, and --strict
         // would turn it into a hard failure.
-        if (isExternalLocation(loc, ctx.config)) {
+        const local = uncoveredMatches(text, loc, (at) => isExternalLocation(at, ctx.config));
+        if (!local) {
           return;
         }
+        const positionOf = (match: RegExpMatchArray): number | undefined =>
+          local(match.index!, match.index! + match[0].length);
 
-        const longBase64Match = [...text.matchAll(BASE64_PATTERN)].find(
+        const longBase64 = [...text.matchAll(BASE64_PATTERN)].find(
           (m) =>
             m[0].length >= MIN_ENCODED_LENGTH * 2 &&
+            positionOf(m) !== undefined &&
             !isLikelyLegitimateBase64(text, m[0]) &&
             !isLikelyIdentifier(text, m.index, m[0].length)
-        )?.[0];
+        );
 
-        if (longBase64Match && encodedMatches.length === 0) {
+        if (longBase64 && encodedMatches.length === 0) {
+          const longBase64Match = longBase64[0];
           const snippet =
             longBase64Match.length > 20
               ? `${longBase64Match.substring(0, 20)}...`
               : longBase64Match;
           ctx.report({
             message: `Long Base64-encoded content detected that may hide payloads (starts with "${snippet}")`,
-            location: loc,
+            location: partLocation(loc, text, positionOf(longBase64)!),
             suggestion:
               'If this is intentional, consider using plain text or documenting the purpose',
           });

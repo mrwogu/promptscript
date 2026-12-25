@@ -1,4 +1,5 @@
 export * from './merge.js';
+export * from './content-nodes.js';
 export * from './package.js';
 export * from './path.js';
 export * from './realpath.js';
@@ -11,4 +12,19 @@ export * from './sha256.js';
 export * from './runtime-slots.js';
 export * from './path-tokens.js';
 export * from './tool-list.js';
-export { findPositionKey, isPositionKey } from './source-location.js';
+export * from './dedent-text.js';
+export * from './indent-columns.js';
+export * from './text-field.js';
+export * from './trim-text.js';
+export * from './plain-value.js';
+export {
+  appendText,
+  findPositionKey,
+  findTextPart,
+  textPartSpans,
+  isPositionKey,
+  joinedLocation,
+  reshapedLocation,
+  replacedText,
+} from './source-location.js';
+export { describeYamlError } from './yaml-reason.js';

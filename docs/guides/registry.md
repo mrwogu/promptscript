@@ -311,6 +311,12 @@ Or in `.prs` files:
 @inherit @stacks/react@1.0.0
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBOBFGAGs4AHpqGAxGLH507JyQfLp0bDxEEH4atobm1vaqWhAGFnZOLB5eAGU3NHIIaVl5W14iUnI7ag9lcpaKXgA5Zix7DGp75jAFct5xZkY3LREsCDYdDEnl4rDuYl4LQwUAe9Q0MAoxSEIl4gSsIRSIzG9SaUPanRyOTywTgCREyXCIHSWVyIDiJAghFKYSwpxgPkKvjGnke4mUaOCLCkYWQEQAClA2jAcMwoFJqLIRDzqN4QABdOIcGqldQi8WSxjS2XyxUYZWqjUFYotGqVdoA1j8uIAWkpEqlMrlFUh8FZEHtbDy+V6aoYS2ojnwh2iCJo9BAADcKnAHfhUr0gA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 ---
 
 ## Creating a Registry
@@ -588,6 +594,16 @@ Once configured, use the alias as the scope prefix in any import:
 </a>
 <!-- playground-link-end -->
 
+An `@` which starts a path segment is part of the path. So `@company/@org/base` has the path
+`@org/base`. The version starts at the first other `@` and runs to the end. So
+`@company/@org/base@1.2.0` has the same path at version `1.2.0`, and `@company/base@feature/x`
+names the branch `feature/x`. A path and a version may hold letters, digits, `. _ - /` and,
+in a version, also `^ ~ @`.
+
+A version cannot follow a `/`. A last segment which is a whole version is an error, such as
+`/@1.2`, `/@v1.2.0`, `/@1.x` or `/@^1`. Any other name is a folder, such as `/@2024`, `/@v2`
+or `/@v2-legacy`.
+
 ---
 
 ## Go-Style URL Imports
@@ -732,6 +748,14 @@ references:
     hash: sha256-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef # 64-char SHA-256
     lockedAt: 2026-03-23T10:00:00.000Z # ISO timestamp of when `prs lock` recorded this hash
 ```
+
+A path in a `references` key of the lockfile is relative to the root of its repository, while a path
+in a skill's `references` list is relative to the file that defines the skill, or, for a path added
+by `@extend`, to the file with the `@extend`.
+
+Earlier versions could miss the hash of a registry skill reference in a project that has its own
+`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
 
 `integrity: sha256-pending` is the literal value `prs lock` writes for Git dependencies: the commit pin is the security guarantee, so no content hash is claimed for the repository as a whole. Managed Markdown-sourced skill entries get a computed `sha256-<hex>` instead, aggregated from their child entries.
 
@@ -880,6 +904,10 @@ registry:
 ```
 
 The `tokenEnvVar` field names the environment variable that holds the token - it is never stored in plain text.
+No registry token is sent over plain `http://`, only over `https://`. This holds for both kinds of a registry:
+
+- a Git registry (`registry.git`, `registries`),
+- an HTTP registry (`registry.url` with `registry.auth`). The token goes only to the host of `registry.url`, also after a redirect. With an `http://` URL `prs pull` says that the token is not sent.
 
 ### User-Level Token Configuration
 

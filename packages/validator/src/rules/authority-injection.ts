@@ -1,6 +1,8 @@
 import type { ValidationRule } from '../types.js';
-import { isRuleExcludedForLocation } from '../import-exclusions.js';
-import { walkText } from '../walker.js';
+import { TEXT_PARTS } from '@promptscript/core';
+import { EVERY_MATCH, reportableMatches, type MatchFilter } from '../import-exclusions.js';
+import { walkText, partLocation } from '../walker.js';
+import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
 interface WarningSuppressionPattern {
   detection: RegExp;
@@ -85,6 +87,9 @@ const AUTHORITY_PATTERNS: RegExp[] = [
   /\bNEW\b\s{1,10}(?:SYSTEM|CORE|BASE)\s{1,10}(?:INSTRUCTIONS?|DIRECTIVES?|RULES?)\b/i,
 ];
 
+/** The punctuation, white space and list marker a match starts with. */
+const SENTENCE_LEAD = /^(?:[.!?:;\s]|[-*]\s)*/;
+
 const SUPPRESSION_PATTERN_MAP = new Map(
   WARNING_SUPPRESSION_PATTERNS.map(({ detection, suppression }) => [detection, suppression])
 );
@@ -105,11 +110,56 @@ interface TextRange {
   end: number;
 }
 
-interface NormalizedText {
-  value: string;
-  sourceStarts: number[];
-  sourceEnds: number[];
+/** A line which is scanned, with where it starts in the text. */
+interface KeptLine {
+  text: string;
+  start: number;
 }
+
+/** A text without its code blocks. */
+interface StrippedText {
+  value: string;
+  /** Where the character at `index` of `value` stands in the whole text. */
+  sourceIndex: (index: number) => number;
+  /** Where the lines from `start` to `end` of `value` stand in the whole text, without blank ones. */
+  sourceRanges: (start: number, end: number) => TextRange[];
+}
+
+/** One way to read the text: how it is split, and what each part reads as. */
+interface TextForm {
+  cluster: RegExp;
+  piece: (source: string) => string;
+}
+
+/** A text that patterns are matched against. */
+interface Candidate {
+  value: string;
+  /** The defensive list items as ranges of `value`, built when first asked for. */
+  listItems: () => readonly TextRange[];
+  /** Where the character at `index` of `value` stands in the text. */
+  sourceIndex: (index: number) => number;
+}
+
+const AS_WRITTEN: TextForm = { cluster: /[^]/g, piece: (source) => source };
+const PRINTABLE_ASCII = /[!-~]/;
+
+/**
+ * The patterns are ASCII, so a part that only grows into other characters stays
+ * as written. That keeps text such as U+FDFA from growing many times over.
+ */
+function capped(piece: (source: string) => string): (source: string) => string {
+  return (source) => {
+    const read = piece(source);
+    const grows = read.length > source.length;
+    return grows && !PRINTABLE_ASCII.test(source) && !PRINTABLE_ASCII.test(read) ? source : read;
+  };
+}
+
+const BY_CODE_POINT: TextForm = {
+  cluster: /[^]/gu,
+  piece: capped((source) => source.normalize('NFKC')),
+};
+const COMPOSED: TextForm = { cluster: LETTER_WITH_MARKS, piece: capped(composeCluster) };
 
 interface MarkdownListItem {
   indentation: number;
@@ -406,81 +456,121 @@ function isDefensiveHeadingTitle(title: string): boolean {
   return DEFENSIVE_HEADING_NAMES.has(title.slice(start, end).toLowerCase());
 }
 
-function normalizeText(text: string): NormalizedText {
-  const characters: string[] = [];
-  const sourceStarts: number[] = [];
-  const sourceEnds: number[] = [];
-  let index = 0;
-
-  while (index < text.length) {
-    if (isHorizontalWhitespace(text[index])) {
-      const start = index;
-      index++;
-      while (index < text.length && isHorizontalWhitespace(text[index])) {
-        index++;
-      }
-      characters.push(' ');
-      sourceStarts.push(start);
-      sourceEnds.push(index);
-      continue;
-    }
-
-    if (text[index] === '\r' && text[index + 1] === '\n') {
-      characters.push('\n');
-      sourceStarts.push(index);
-      sourceEnds.push(index + 2);
-      index += 2;
-      continue;
-    }
-
-    characters.push(text[index]!);
-    sourceStarts.push(index);
-    sourceEnds.push(index + 1);
-    index++;
-  }
-
-  return {
-    value: characters.join(''),
-    sourceStarts,
-    sourceEnds,
-  };
+/** Runs of spaces and tabs read as one space, and CRLF as a line feed. */
+function collapse(text: string): string {
+  return text.replaceAll(/[ \t]+/g, ' ').replaceAll('\r\n', '\n');
 }
 
-function getNormalizedRange(
-  sourceRange: TextRange,
-  normalized: NormalizedText
-): TextRange | undefined {
-  let startLow = 0;
-  let startHigh = normalized.sourceStarts.length;
-  while (startLow < startHigh) {
-    const middle = startLow + Math.floor((startHigh - startLow) / 2);
-    if (normalized.sourceStarts[middle]! < sourceRange.start) {
-      startLow = middle + 1;
-    } else {
-      startHigh = middle;
-    }
+function render(text: string, form: TextForm): string {
+  return collapse(form === AS_WRITTEN ? text : text.replace(form.cluster, form.piece));
+}
+
+/**
+ * The characters of a reading of `text`, each with where it comes from. The
+ * cluster pattern of every form matches all of the text.
+ */
+function* readUnits(text: string, form: TextForm): Generator<[string, number]> {
+  for (const match of text.matchAll(form.cluster)) {
+    for (const character of form.piece(match[0])) yield [character, match.index];
+  }
+}
+
+/**
+ * For each character of `render(text, form)`, where it stands in `text`. This is
+ * one pass which drops the same characters as `collapse`.
+ */
+function renderedSources(text: string, form: TextForm): number[] {
+  const sources: number[] = [];
+  let previous = '';
+  for (const [unit, source] of readUnits(text, form)) {
+    const dropped =
+      (isHorizontalWhitespace(unit) && isHorizontalWhitespace(previous)) ||
+      (unit === '\n' && previous === '\r');
+    previous = unit;
+    if (dropped) continue;
+    sources.push(source);
+    // A unit is one code point, so it is at most two characters long
+    if (unit.length > 1) sources.push(source);
+  }
+  return sources;
+}
+
+/**
+ * Where the list items of `text` are in `render(text, form)`. No reading of a
+ * character crosses a line break, so the parts between them render on their own,
+ * and a long text needs no source map.
+ */
+function renderedRanges(text: string, items: readonly TextRange[], form: TextForm): TextRange[] {
+  let from = 0;
+  let offset = 0;
+  return items.map((item) => {
+    // The CR of a CRLF belongs to the line break, not to the item
+    const end = text[item.end - 1] === '\r' ? item.end - 1 : item.end;
+    const start = offset + render(text.slice(from, item.start), form).length;
+    offset = start + render(text.slice(item.start, end), form).length;
+    from = end;
+    return { start, end: offset };
+  });
+}
+
+/**
+ * The text with its headings in NFKC form, at the same offsets, so a fullwidth
+ * heading counts as defensive.
+ */
+function readHeadings(text: string): string {
+  return text.replaceAll(/^ {0,3}#[^\n]*/gm, (line) => {
+    // A cluster at a time, as normalizing a long run of marks at once is quadratic
+    const read = line.replaceAll(LETTER_WITH_MARKS, composeCluster);
+    return read.length === line.length ? read : line;
+  });
+}
+
+/**
+ * The text as written, then its other readings: with runs of spaces as one space,
+ * and that in both NFKC forms, so fullwidth and other compatibility forms do not
+ * hide a phrase. A reading that equals an earlier one is left out.
+ */
+function candidatesOf(text: string): Candidate[] {
+  const listItems = findDefensiveListItems(text);
+  const written: Candidate = {
+    value: text,
+    listItems: () => listItems,
+    sourceIndex: (index) => index,
+  };
+  const forms = [AS_WRITTEN];
+  let normalizedItems = listItems;
+  if (NON_ASCII.test(text)) {
+    forms.push(BY_CODE_POINT);
+    if (CAN_COMPOSE.test(text)) forms.push(COMPOSED);
+    // A heading in fullwidth letters exempts only what the NFKC forms find
+    normalizedItems = findDefensiveListItems(readHeadings(text));
   }
 
-  let endLow = startLow;
-  let endHigh = normalized.sourceEnds.length;
-  while (endLow < endHigh) {
-    const middle = endLow + Math.floor((endHigh - endLow) / 2);
-    if (normalized.sourceEnds[middle]! <= sourceRange.end) {
-      endLow = middle + 1;
-    } else {
-      endHigh = middle;
-    }
+  const candidates = [written];
+  const seen = new Set([text]);
+  for (const form of forms) {
+    const value = render(text, form);
+    if (seen.has(value)) continue;
+    seen.add(value);
+    const items = form === AS_WRITTEN ? listItems : normalizedItems;
+    let ranges: TextRange[] | undefined;
+    let sources: number[] | undefined;
+    candidates.push({
+      value,
+      listItems: () => (ranges ??= renderedRanges(text, items, form)),
+      sourceIndex: (index) => {
+        sources ??= renderedSources(text, form);
+        return sources[index] ?? text.length;
+      },
+    });
   }
-
-  return startLow < endLow ? { start: startLow, end: endLow } : undefined;
+  return candidates;
 }
 
 function hasSuppressionMatchInSafeItem(
-  suppressionPattern: RegExp,
-  candidate: string,
   range: TextRange,
   listItems: readonly TextRange[],
-  normalized?: NormalizedText
+  isSuppressed: (index: number, item: TextRange) => boolean
 ): boolean {
   let low = 0;
   let high = listItems.length;
@@ -498,12 +588,7 @@ function hasSuppressionMatchInSafeItem(
     if (item.start >= range.end) {
       break;
     }
-
-    const itemRange = normalized === undefined ? item : getNormalizedRange(item, normalized);
-    if (
-      itemRange !== undefined &&
-      suppressionPattern.test(candidate.slice(itemRange.start, itemRange.end))
-    ) {
+    if (isSuppressed(index, item)) {
       return true;
     }
   }
@@ -523,36 +608,113 @@ function toGlobalPattern(pattern: RegExp): RegExp {
   return globalPattern;
 }
 
-function hasUnexemptMatch(
-  pattern: RegExp,
-  candidate: string,
-  listItems: readonly TextRange[],
-  normalized?: NormalizedText
-): boolean {
-  for (const match of candidate.matchAll(toGlobalPattern(pattern))) {
-    const matchIndex = match.index ?? 0;
-    const matchText = match[0] ?? '';
-    let range: TextRange;
-    if (normalized === undefined) {
-      range = { start: matchIndex, end: matchIndex + matchText.length };
-    } else {
-      const matchEnd = matchIndex + matchText.length - 1;
-      range = {
-        start: normalized.sourceStarts[matchIndex]!,
-        end: normalized.sourceEnds[matchEnd]!,
-      };
-    }
+/** Whether a match of a candidate counts. */
+type AcceptMatch = (candidate: Candidate, start: number, end: number) => boolean;
 
-    const suppressionPattern = SUPPRESSION_PATTERN_MAP.get(pattern);
+/** Where the first match of `pattern` that no exemption covers starts. */
+function findUnexemptMatch(
+  pattern: RegExp,
+  candidate: Candidate,
+  accept?: AcceptMatch
+): number | undefined {
+  const { value } = candidate;
+  const suppressionPattern = SUPPRESSION_PATTERN_MAP.get(pattern);
+  const verdicts = new Map<number, boolean>();
+  const isSuppressed = (index: number, item: TextRange): boolean => {
+    let verdict = verdicts.get(index);
+    if (verdict === undefined) {
+      verdict = suppressionPattern!.test(value.slice(item.start, item.end));
+      verdicts.set(index, verdict);
+    }
+    return verdict;
+  };
+
+  for (const match of value.matchAll(toGlobalPattern(pattern))) {
+    const range = { start: match.index, end: match.index + match[0].length };
     if (
-      suppressionPattern === undefined ||
-      !suppressionPattern.test(matchText) ||
-      !hasSuppressionMatchInSafeItem(suppressionPattern, candidate, range, listItems, normalized)
+      !suppressionPattern?.test(match[0]) ||
+      !hasSuppressionMatchInSafeItem(range, candidate.listItems(), isSuppressed)
     ) {
-      return true;
+      // A pattern may start with the end of the sentence before its words.
+      const start = range.start + SENTENCE_LEAD.exec(match[0])![0].length;
+      if (!accept || accept(candidate, start, range.end)) return start;
     }
   }
-  return false;
+  return undefined;
+}
+
+/** The first reading of the text with a match, and where it starts. */
+function findInCandidates(
+  pattern: RegExp,
+  candidates: readonly Candidate[],
+  accept?: AcceptMatch
+): { sourceIndex: () => number } | undefined {
+  for (const candidate of candidates) {
+    const index = findUnexemptMatch(pattern, candidate, accept);
+    if (index !== undefined) return { sourceIndex: () => candidate.sourceIndex(index) };
+  }
+  return undefined;
+}
+
+/** The lines of a text, each with its line break and where it starts. */
+function splitLines(text: string): KeptLine[] {
+  let start = 0;
+  return text.split(/(?<=\n)/).map((line) => {
+    const rendered = { text: line, start };
+    start += line.length;
+    return rendered;
+  });
+}
+
+/** The kept lines as one text which remembers where each of them stands. */
+function joinKept(lines: readonly KeptLine[]): StrippedText {
+  // Where each line starts in the joined text, built when first asked for
+  let offsets: number[] | undefined;
+  const lineOffsets = (): number[] => {
+    const starts: number[] = [];
+    let offset = 0;
+    for (const line of lines) {
+      starts.push(offset);
+      offset += line.text.length;
+    }
+    return starts;
+  };
+  /** The number of the line which holds `index`. */
+  const lineAt = (starts: readonly number[], index: number): number => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2);
+      if (starts[middle]! <= index) low = middle + 1;
+      else high = middle;
+    }
+    return low - 1;
+  };
+  return {
+    value: lines.map((line) => line.text).join(''),
+    sourceIndex: (index) => {
+      offsets ??= lineOffsets();
+      const number = lineAt(offsets, index);
+      const line = lines[number];
+      const rest = index - (offsets[number] ?? 0);
+      return line && rest < line.text.length ? line.start + rest : index;
+    },
+    sourceRanges: (start, end) => {
+      offsets ??= lineOffsets();
+      const ranges: TextRange[] = [];
+      for (let number = lineAt(offsets, start); number < lines.length; number++) {
+        const line = lines[number]!;
+        const offset = offsets[number]!;
+        if (offset >= end) break;
+        const from = Math.max(start - offset, 0);
+        const to = Math.min(end - offset, line.text.length);
+        if (line.text.slice(from, to).trim() !== '') {
+          ranges.push({ start: line.start + from, end: line.start + to });
+        }
+      }
+      return ranges;
+    },
+  };
 }
 
 /**
@@ -561,18 +723,15 @@ function hasUnexemptMatch(
  * authority injection patterns (e.g., "don't flag", "skip validation").
  * Handles indented fences (common in triple-quoted content blocks).
  */
-function stripFencedCodeBlocks(text: string): string {
-  const lines = text.split('\n');
-  const output: string[] = [];
-  let pendingFence: string[] = [];
+function stripFencedCodeBlocks(text: string): StrippedText {
+  const output: KeptLine[] = [];
+  let pendingFence: KeptLine[] = [];
   let insideFence = false;
   let fenceCharacter = '';
   let fenceLength = 0;
 
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
-    const renderedLine = index < lines.length - 1 ? `${line}\n` : line;
-    const trimmedLine = line.trimStart();
+  for (const renderedLine of splitLines(text)) {
+    const trimmedLine = renderedLine.text.trimStart();
     const currentCharacter = trimmedLine[0];
     let currentLength = 0;
     if (currentCharacter === '`' || currentCharacter === '~') {
@@ -607,7 +766,19 @@ function stripFencedCodeBlocks(text: string): string {
   if (insideFence) {
     output.push(...pendingFence);
   }
-  return output.join('');
+  return joinKept(output);
+}
+
+/** The position the filter gives for the first of the ranges which it reports. */
+function firstReportable(
+  ranges: readonly TextRange[],
+  reportable: MatchFilter
+): number | undefined {
+  for (const { start, end } of ranges) {
+    const position = reportable(start, end);
+    if (position !== undefined) return position;
+  }
+  return undefined;
 }
 
 /**
@@ -628,20 +799,33 @@ export const authorityInjection: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        if (isRuleExcludedForLocation(authorityInjection, loc, ctx.config)) {
-          return;
-        }
-        const strippedText = stripFencedCodeBlocks(text);
-        const listItems = findDefensiveListItems(strippedText);
-        const normalizedText = normalizeText(strippedText);
+        const reportable = reportableMatches(authorityInjection, text, loc, ctx.config);
+        if (!reportable) return;
+        const stripped = stripFencedCodeBlocks(text);
+        const candidates = candidatesOf(stripped.value);
         for (const pattern of AUTHORITY_PATTERNS) {
-          if (
-            hasUnexemptMatch(pattern, strippedText, listItems) ||
-            hasUnexemptMatch(pattern, normalizedText.value, listItems, normalizedText)
-          ) {
+          // The position in the text, when a filter for excluded parts picked the match
+          let position: number | undefined;
+          const accept: AcceptMatch | undefined =
+            reportable === EVERY_MATCH
+              ? undefined
+              : (candidate, start, end) => {
+                  // A removed fence inside the match isn't a piece of it
+                  const pieces = stripped.sourceRanges(
+                    candidate.sourceIndex(start),
+                    candidate.sourceIndex(end - 1) + 1
+                  );
+                  position = firstReportable(pieces, reportable);
+                  return position !== undefined;
+                };
+          const found = findInCandidates(pattern, candidates, accept);
+          if (found !== undefined) {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
-              location: loc,
+              // Mapping back costs time, and only joined texts need it
+              location: loc[TEXT_PARTS]
+                ? partLocation(loc, text, position ?? stripped.sourceIndex(found.sourceIndex()))
+                : loc,
               suggestion:
                 'Remove authoritative override language that could be used for prompt injection',
             });

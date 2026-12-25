@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ResolveError } from '@promptscript/core';
 import type { CheckOptions } from '../types.js';
 
 // Mock ora
@@ -670,6 +671,57 @@ describe('commands/check', () => {
       await checkCommand({} as CheckOptions);
 
       expect(process.exitCode).toBe(1);
+    });
+
+    it.each([
+      ['reports', (errors: unknown[]) => mockCompile.mockResolvedValue({ errors, warnings: [] })],
+      ['throws', ([error]: unknown[]) => mockCompile.mockRejectedValue(error)],
+    ])('should print the place of an error which the resolver %s', async (_name, fail) => {
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({
+        id: 'test',
+        syntax: '1.0.0',
+        input: { entry: './project.prs' },
+        targets: ['github'],
+      });
+      mockExistsSync.mockImplementation((path: string) => path.endsWith('project.prs'));
+      fail([
+        new ResolveError('Bad extension', { file: '/project/a.prs', line: 3, column: 1 }),
+        new ResolveError('No place'),
+      ]);
+
+      const { checkCommand } = await import('../commands/check.js');
+      await checkCommand({} as CheckOptions);
+
+      expect(process.exitCode).toBe(1);
+      const printed = vi.mocked(console.error).mock.calls.map(([line]) => String(line));
+      expect(printed.join('\n')).toMatch(
+        /Project resolution.*: Bad extension\n +at \/project\/a\.prs:3:1/
+      );
+    });
+
+    it('should print each error of the project on its own', async () => {
+      mockFindConfigFile.mockReturnValue('promptscript.yaml');
+      mockLoadConfig.mockResolvedValue({
+        id: 'test',
+        syntax: '1.0.0',
+        input: { entry: './project.prs' },
+        targets: ['github'],
+      });
+      mockExistsSync.mockImplementation((path: string) => path.endsWith('project.prs'));
+      mockCompile.mockResolvedValue({
+        errors: [{ message: 'First' }, { message: 'Second' }],
+        warnings: [],
+      });
+
+      const { checkCommand } = await import('../commands/check.js');
+      await checkCommand({} as CheckOptions);
+
+      const printed = vi.mocked(console.error).mock.calls.map(([line]) => String(line));
+      expect(printed).toEqual([
+        expect.stringMatching(/Project resolution.*: First$/),
+        expect.stringMatching(/Project resolution.*: Second$/),
+      ]);
     });
 
     it('should report project resolution warnings without failing', async () => {

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { BlockBody, BlockEntry, Program } from '../types/ast.js';
+import type {
+  Block,
+  BlockBody,
+  BlockContent,
+  BlockEntry,
+  ObjectFieldNode,
+  Program,
+  ValueNode,
+} from '../types/ast.js';
+import type { SourceLocation, Value } from '../types/index.js';
 import { SYNTAX_FEATURES } from '../syntax-versions.js';
+import { IMPORT_MERGE_POLICY, mergeBlockCollections } from '../block-merge.js';
 import {
   composeBlockBodies,
   createBlockBody,
@@ -19,6 +29,8 @@ import {
   normalizeProgram,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  listContentAtPath,
+  listContentOverList,
   reconcileBlockBody,
   reconcileValueNode,
   mergeValueNodeLocations,
@@ -1525,6 +1537,359 @@ describe('canonical AST compatibility', () => {
     });
   });
 
+  it('keeps the place of an object when an empty one is merged into it', () => {
+    const at = (file: string): SourceLocation => ({ file, line: 1, column: 1 });
+    const base = createValueNode({ one: 'text' }, at('base.prs'));
+    const empty = createValueNode({}, at('incoming.prs'));
+
+    const kept = mergeValueNodeLocations(base, empty, { one: 'text' }, 'incoming', empty);
+    const cleared = mergeValueNodeLocations(base, empty, {}, 'incoming', empty);
+
+    expect(kept).toEqual(base);
+    expect(cleared).toEqual(empty);
+  });
+
+  describe('entries which a path adds to the dash entries of a block', () => {
+    const at = (file: string, line: number): SourceLocation => ({ file, line, column: 1 });
+    const entryAt = (text: string, loc: SourceLocation): BlockEntry => ({
+      type: 'ListEntry',
+      value: createValueNode(text, loc),
+      loc,
+    });
+    const baseLoc = at('base.prs', 1);
+    const loc = at('project.prs', 1);
+    const baseBody = createBlockBody(
+      [
+        entryAt('a', at('base.prs', 2)),
+        { type: 'TextEntry', text: 'Text', loc: at('base.prs', 3) },
+        entryAt('b', at('base.prs', 4)),
+      ],
+      baseLoc
+    );
+    const incomingBody = createBlockBody(
+      [entryAt('b', at('project.prs', 2)), entryAt('c', at('project.prs', 3))],
+      loc
+    );
+    const incoming: BlockContent = { type: 'ArrayContent', elements: ['b', 'c'], loc };
+    const merge = (
+      base: BlockBody | undefined,
+      written: BlockBody | undefined,
+      writtenContent: BlockContent,
+      items: Value,
+      path: string[] = ['items']
+    ): string[] => {
+      const baseContent: BlockContent = base
+        ? blockBodyToContent(base)
+        : { type: 'ObjectContent', properties: { items: ['a', 'b'] }, loc: baseLoc };
+      const fields = 'properties' in baseContent ? baseContent.properties : {};
+      const merged: BlockContent = {
+        ...baseContent,
+        type: 'ObjectContent',
+        properties: { ...fields, [path[0]!]: items },
+        loc: baseLoc,
+      };
+      const body = reconcileBlockBodyAtPath(
+        base,
+        written,
+        baseContent,
+        writtenContent,
+        merged,
+        path
+      );
+      const places: string[] = [];
+      const collect = (node: ValueNode): void => {
+        if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
+        else places.push(`${String(valueNodeToValue(node))} ${node.loc.file}:${node.loc.line}`);
+      };
+      for (const entry of body.entries) {
+        if (entry.type === 'ListEntry' || entry.type === 'FieldEntry') collect(entry.value);
+      }
+      return places;
+    };
+    const joined = ['a', 'b', 'c'];
+    const placed = ['a base.prs:2', 'b project.prs:2', 'c project.prs:3'];
+
+    it('have their own place, also an entry which is there already', () => {
+      expect(merge(baseBody, incomingBody, incoming, joined)).toEqual(placed);
+    });
+
+    it('have their own place when the block has a legacy text', () => {
+      const legacy = createBlockBody(baseBody.entries, baseLoc, {
+        projection: 'MixedContent',
+        text: { type: 'TextContent', value: 'Text', loc: at('base.prs', 3) },
+      });
+
+      expect(merge(legacy, incomingBody, incoming, joined)).toEqual(placed);
+    });
+
+    it('have the place of the statement when it has no body', () => {
+      expect(merge(baseBody, undefined, incoming, joined)).toEqual([
+        'a base.prs:2',
+        'b project.prs:1',
+        'c project.prs:1',
+      ]);
+    });
+
+    it('have their own place in a field `items`', () => {
+      expect(merge(undefined, incomingBody, incoming, joined)).toEqual([
+        'a base.prs:1',
+        'b project.prs:2',
+        'c project.prs:3',
+      ]);
+    });
+
+    it('stay apart from the dash entries next to a field `items`', () => {
+      const withField = createBlockBody(
+        [
+          entryAt('b', at('base.prs', 2)),
+          {
+            type: 'FieldEntry',
+            name: 'items',
+            value: createValueNode(['a'], at('base.prs', 3)),
+            loc: at('base.prs', 3),
+          },
+        ],
+        baseLoc
+      );
+
+      expect(merge(withField, incomingBody, incoming, joined)).toEqual([
+        'b base.prs:2',
+        'a base.prs:3',
+        'b project.prs:2',
+        'c project.prs:3',
+      ]);
+    });
+
+    it('do not change the block for an object or another path', () => {
+      const object: BlockContent = { type: 'ObjectContent', properties: { k: 'v' }, loc };
+      const kept = ['a base.prs:2', 'b base.prs:4'];
+
+      expect(merge(baseBody, undefined, object, joined).slice(0, 2)).toEqual(kept);
+      expect(merge(baseBody, incomingBody, incoming, ['b', 'c'], ['other'])).toEqual([
+        ...kept,
+        'b project.prs:2',
+        'c project.prs:3',
+      ]);
+    });
+  });
+
+  it('keeps the place of `items` which replaces the dash entries next to it', () => {
+    const at = (file: string, line: number): SourceLocation => ({ file, line, column: 1 });
+    const loc = at('project.prs', 1);
+    const written = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('e', at('project.prs', 2)), loc },
+        {
+          type: 'FieldEntry',
+          name: 'items',
+          value: createValueNode('S', at('project.prs', 3)),
+          loc: at('project.prs', 3),
+        },
+      ],
+      loc
+    );
+    const incoming = prepareBlockContentForMerge(written, blockBodyToContent(written));
+    const place = (items: Value): unknown => {
+      const content = (skill: Value): BlockContent => ({
+        type: 'ObjectContent',
+        properties: { skill },
+        loc: at('base.prs', 1),
+      });
+      const body = reconcileBlockBodyAtPath(
+        undefined,
+        written,
+        content({ items: 'old' }),
+        incoming,
+        content({ items }),
+        ['skill']
+      );
+      return body.entries[0];
+    };
+    const field = (value: object): object => ({ value: { fields: [{ name: 'items', value }] } });
+
+    expect(place('S')).toMatchObject(field({ value: 'S', loc: at('project.prs', 3) }));
+    expect(place(['e', 'S'])).toMatchObject(
+      field({
+        elements: [
+          { value: { value: 'e', loc: at('project.prs', 2) } },
+          { value: { value: 'S', loc: at('project.prs', 3) } },
+        ],
+      })
+    );
+  });
+
+  it('reads a dash list as the value of a path', () => {
+    const loc: SourceLocation = { file: 'x.prs', line: 1, column: 1 };
+    const base = {
+      type: 'ObjectContent' as const,
+      properties: { list: ['a'], object: { k: 1 } },
+      loc,
+    };
+    const body = blockContentToBody({ type: 'ArrayContent', elements: ['b'], loc });
+    const empty = blockContentToBody({ type: 'ObjectContent', properties: {}, loc });
+    const list = { type: 'ArrayContent', elements: ['b'], loc };
+
+    expect(listContentAtPath(body, base, ['list'], loc)).toEqual(list);
+    expect(listContentAtPath(body, base, ['none', 'deep'], loc)).toEqual(list);
+    expect(listContentAtPath(body, base, ['object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, base, ['object'], loc, true)).toEqual(list);
+    expect(listContentAtPath(empty, base, ['list'], loc)).toEqual({ ...list, elements: [] });
+    expect(listContentAtPath(empty, base, ['none'], loc, true)).toBeUndefined();
+    expect(listContentAtPath(blockContentToBody(base), base, ['list'], loc)).toBeUndefined();
+    expect(listContentOverList(body, base, ['list'], loc)).toEqual(list);
+    expect(listContentOverList(body, base, ['none'], loc)).toBeUndefined();
+    expect(listContentOverList(body, base, ['object'], loc)).toBeUndefined();
+    expect(listContentAtPath(undefined, base, ['list'], loc)).toBeUndefined();
+
+    const text = { type: 'TextContent' as const, value: 'Text', loc };
+    const mixed = { ...base, type: 'MixedContent' as const, text };
+    expect(listContentAtPath(empty, mixed, ['list'], loc)).toEqual({ ...list, elements: [] });
+    expect(listContentAtPath(body, mixed, ['object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, text, ['object'], loc)).toEqual(list);
+    expect(listContentAtPath(empty, text, ['list'], loc)).toBeUndefined();
+
+    const nested = { ...base, properties: { a: mixed as unknown as Value } };
+    expect(listContentAtPath(body, nested, ['a', 'object'], loc)).toBeUndefined();
+    expect(listContentAtPath(body, nested, ['a', 'none'], loc)).toEqual(list);
+    expect(listContentAtPath(empty, nested, ['a', 'list'], loc)).toEqual({ ...list, elements: [] });
+  });
+
+  it.each([
+    ['an object', { n: 'new' }, { n: 'new' }, undefined],
+    ['a field next to the properties', { m: 'new' }, {}, 'new'],
+  ])('places %s written into a text with fields', (_name, written, properties, beside) => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (fields: Record<string, Value>, rest: Record<string, Value> = {}): Value => ({
+      type: 'MixedContent',
+      properties: fields,
+      loc: baseLoc,
+      ...rest,
+    });
+    const base = createValueNode(mixed({ n: 'old' }), baseLoc);
+    const incoming = createValueNode(written, incomingLoc);
+    const value = mixed({ n: 'old', ...properties }, beside ? { m: beside } : {});
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+
+    expect(valueNodeToValue(merged)).toEqual(value);
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
+  });
+
+  it('places a field called text below the properties', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (text: Value): Value => ({
+      type: 'MixedContent',
+      properties: { text },
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed('old'), baseLoc);
+    const incoming = createValueNode({ text: { b: 'new' } }, incomingLoc);
+
+    const merged = mergeValueNodeLocations(
+      base,
+      incoming,
+      mixed({ b: 'new' }),
+      'incoming',
+      incoming
+    );
+
+    expect(valueNodeToValue(merged)).toEqual(mixed({ b: 'new' }));
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
+  });
+
+  it.each([
+    ['below the properties', { k2: 'o', k: 'new' }, {}],
+    ['next to the properties', { k2: 'o' }, { k2: 'new' }],
+  ])('has each name once for a field written %s', (_where, properties, beside) => {
+    const mixed = (fields: Record<string, Value>, rest: Record<string, Value>): Value => ({
+      type: 'MixedContent',
+      properties: fields,
+      loc: LOC,
+      ...rest,
+    });
+    const base = createValueNode(mixed({ k: 'old' }, {}), LOC);
+    const incoming = createValueNode({ properties: { k2: 'o' }, k2: 'new' }, LOC);
+    const value = mixed({ k: 'old', ...properties }, beside);
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+    const names = (node: unknown): string[][] =>
+      typeof node === 'object' && node !== null
+        ? [
+            ...('fields' in node ? [(node.fields as { name: string }[]).map((f) => f.name)] : []),
+            ...Object.values(node).flatMap(names),
+          ]
+        : [];
+
+    for (const list of names(merged)) expect(list).toEqual([...new Set(list)]);
+  });
+
+  it.each([
+    ['a string', 'new'],
+    ['a list', ['new']],
+    ['a number', 5],
+  ])('keeps a value with fields and no text when %s is not taken', (_kind, written) => {
+    const kept = { type: 'MixedContent', properties: { a: '1' }, loc: LOC };
+    const block = (n: unknown): Block => {
+      const content = {
+        type: 'ObjectContent' as const,
+        properties: { c: { n: n as Value } },
+        loc: LOC,
+      };
+      const canonicalBody = blockContentToBody(content);
+      return { type: 'Block', name: 'standards', content, canonicalBody, loc: LOC };
+    };
+
+    const [merged] = mergeBlockCollections([block(kept)], [block(written)], {
+      content: IMPORT_MERGE_POLICY,
+      outputOrder: 'base',
+    });
+
+    expect(merged!.content).toMatchObject({ properties: { c: { n: kept } } });
+  });
+
+  it('places a text written into a text with fields', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const text = (value: string, loc: SourceLocation): Value => ({
+      type: 'TextContent',
+      value,
+      loc,
+    });
+    const mixed = (value: Value): Value => ({
+      type: 'MixedContent',
+      text: value,
+      properties: {},
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed(text('old', baseLoc)), baseLoc);
+    const incoming = createValueNode(text('new', incomingLoc), incomingLoc);
+    const value = mixed(text('new', incomingLoc));
+
+    const merged = mergeValueNodeLocations(base, incoming, value, 'incoming', incoming);
+
+    expect(merged.type === 'ObjectValueNode' && merged.fields[1]?.value.loc.file).toBe(
+      'incoming.prs'
+    );
+  });
+
+  it('places fields written into a field called properties', () => {
+    const baseLoc = { ...LOC, file: 'base.prs' };
+    const incomingLoc = { ...LOC, file: 'incoming.prs' };
+    const mixed = (k: string): Value => ({
+      type: 'MixedContent',
+      properties: { properties: { k } },
+      loc: baseLoc,
+    });
+    const base = createValueNode(mixed('old'), baseLoc);
+    const incoming = createValueNode({ properties: { k: 'new' } }, incomingLoc);
+
+    const merged = mergeValueNodeLocations(base, incoming, mixed('new'), 'incoming', incoming);
+
+    expect(JSON.stringify(merged)).toContain('"value":"new","loc":{"file":"incoming.prs"');
+  });
+
   it('merges array and scalar locations by precedence and value match', () => {
     const baseLoc = { ...LOC, file: 'base.prs', offset: 2 };
     const incomingLoc = { ...LOC, file: 'incoming.prs', offset: 12 };
@@ -2237,5 +2602,159 @@ describe('canonical AST compatibility', () => {
         loc: LOC,
       })
     ).toEqual([]);
+  });
+});
+
+describe('the places of a list entry next to `items`', () => {
+  const at = (line: number): SourceLocation => ({ file: 'p.prs', line, column: 1, offset: 0 });
+  const field = (name: string, value: ValueNode, line: number): ObjectFieldNode => ({
+    type: 'ObjectFieldNode',
+    name,
+    value,
+    loc: at(line),
+  });
+  const map = (fields: ObjectFieldNode[], line: number): ValueNode => ({
+    type: 'ObjectValueNode',
+    fields,
+    loc: at(line),
+  });
+  const incoming = (items: ValueNode): BlockBody =>
+    createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('entry', at(11)), loc: at(11) },
+        { type: 'FieldEntry', name: 'items', value: items, loc: at(12) },
+        { type: 'FieldEntry', name: 'other', value: createValueNode('o', at(15)), loc: at(15) },
+      ],
+      at(10)
+    );
+  const content = (items: Value): BlockContent => ({
+    type: 'ObjectContent',
+    properties: { items, other: 'o' },
+    listItems: ['entry'],
+    loc: at(10),
+  });
+
+  /** The lines of the `items` list of the value `a` after the merge. */
+  function lines(baseItems: ValueNode, written: ValueNode, merged: Value[]): unknown[] {
+    const base = createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 'a',
+          value: map([field('items', baseItems, 2)], 1),
+          loc: at(1),
+        },
+      ],
+      at(1)
+    );
+    const body = reconcileBlockBodyAtPath(
+      base,
+      incoming(written),
+      blockBodyToContent(base),
+      content(valueNodeToValue(written)),
+      { type: 'ObjectContent', properties: { a: { items: merged } }, loc: at(1) },
+      ['a']
+    );
+    const entry = body.entries[0] as { value: ValueNode };
+    const result: unknown[] = [];
+    const collect = (node: ValueNode): void => {
+      if (node.type === 'ObjectValueNode') node.fields.forEach((item) => collect(item.value));
+      else if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
+      else result.push([valueNodeToValue(node), node.loc.line]);
+    };
+    collect(entry.value);
+    return result;
+  }
+
+  it('are kept next to the value of the field', () => {
+    const written = map([field('k', createValueNode('value', at(13)), 13)], 12);
+
+    expect(lines(createValueNode('old', at(3)), written, ['entry', { k: 'value' }])).toEqual([
+      ['entry', 11],
+      ['value', 13],
+    ]);
+  });
+
+  it('keep the places of a base map which the map joins', () => {
+    const base = map([field('m', createValueNode('base', at(3)), 3)], 2);
+    const written = map([field('k', createValueNode('value', at(13)), 13)], 12);
+
+    expect(lines(base, written, ['entry', { m: 'base', k: 'value' }])).toEqual([
+      ['entry', 11],
+      ['base', 3],
+      ['value', 13],
+    ]);
+  });
+
+  it('leave the other fields of the statement as written', () => {
+    const written = createValueNode(['listed'], at(14));
+    const base = map([field('m', createValueNode('base', at(3)), 3)], 2);
+
+    expect(lines(base, written, ['entry', 'listed'])).toEqual([
+      ['entry', 11],
+      ['listed', 14],
+    ]);
+  });
+
+  it('are kept before the elements of a list', () => {
+    const written = createValueNode(['listed'], at(14));
+
+    expect(lines(createValueNode('old', at(3)), written, ['entry', 'listed'])).toEqual([
+      ['entry', 11],
+      ['listed', 14],
+    ]);
+  });
+});
+
+describe('the places of a list entry next to fields of a text', () => {
+  const at = (line: number): SourceLocation => ({ file: 'p.prs', line, column: 1, offset: 0 });
+  const mixed = (properties: Record<string, Value>, listItems?: Value[]): Value =>
+    ({
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'T', loc: at(1) },
+      properties,
+      ...(listItems ? { listItems } : {}),
+      loc: at(1),
+    }) as unknown as Value;
+  const block = (properties: Record<string, Value>): BlockContent => ({
+    type: 'ObjectContent',
+    properties,
+    loc: at(1),
+  });
+
+  it('are in `listItems`, also below a text with fields', () => {
+    const baseContent = block({ a: mixed({ n: mixed({}) }) });
+    const items = { k: 'v' };
+    const incomingContent: BlockContent = {
+      type: 'ObjectContent',
+      properties: { items },
+      listItems: ['entry'],
+      loc: at(10),
+    };
+    const written = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('entry', at(11)), loc: at(11) },
+        { type: 'FieldEntry', name: 'items', value: createValueNode(items, at(12)), loc: at(12) },
+      ],
+      at(10)
+    );
+
+    const body = reconcileBlockBodyAtPath(
+      blockContentToBody(baseContent),
+      written,
+      baseContent,
+      incomingContent,
+      block({ a: mixed({ n: mixed({ items }, ['entry']) }) }),
+      ['a', 'n']
+    );
+
+    const lines: Record<string, number> = {};
+    const collect = (node: ValueNode): void => {
+      if (node.type === 'ObjectValueNode') node.fields.forEach((field) => collect(field.value));
+      else if (node.type === 'ArrayValueNode') node.elements.forEach((item) => collect(item.value));
+      else lines[String(valueNodeToValue(node))] = node.loc.line;
+    };
+    collect((body.entries[0] as { value: ValueNode }).value);
+    expect(lines['entry']).toBe(11);
   });
 });

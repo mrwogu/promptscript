@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TEXT_PARTS } from '@promptscript/core';
 import type { BlockContent, SourceLocation, Value } from '@promptscript/core';
 import {
   StandardsExtractor,
@@ -120,6 +121,19 @@ describe('StandardsExtractor', () => {
       expect(tsItems).toContain('strictMode');
       expect(tsItems).toContain('noAny');
       expect(tsItems).toContain('exports: named only');
+    });
+
+    it('should add list and string sections to the code section entries only when not empty', () => {
+      const extractor = new StandardsExtractor();
+      const content: BlockContent = {
+        type: 'ObjectContent',
+        properties: { git: ['Sign commits'], config: '', documentation: [] },
+        loc: createLoc(),
+      };
+
+      const entries = extractor.codeSectionEntries(content);
+
+      expect(entries.map((entry) => entry.key)).toEqual(['git']);
     });
 
     it('should exclude non-code keys from codeStandards', () => {
@@ -689,6 +703,7 @@ describe('StandardsExtractor', () => {
               type: 'TypeExpression',
               kind: 'range',
               params: [1, 100],
+              loc: createLoc(),
             },
           ],
         },
@@ -729,7 +744,8 @@ describe('StandardsExtractor', () => {
           types: [
             {
               type: 'TypeExpression',
-              kind: 'any',
+              kind: 'string',
+              loc: createLoc(),
             },
           ],
         },
@@ -738,7 +754,7 @@ describe('StandardsExtractor', () => {
 
       const result = extractor.extract(content);
 
-      expect(result.codeStandards.get('types')?.items).toEqual(['any']);
+      expect(result.codeStandards.get('types')?.items).toEqual(['string']);
     });
 
     it('should handle plain objects as values', () => {
@@ -954,5 +970,29 @@ describe('StandardsExtractor', () => {
         'type: SomeOtherType, someValue: test',
       ]);
     });
+  });
+});
+
+describe('StandardsExtractor and the parts of a position', () => {
+  const at = { file: 'a.prs', line: 1, column: 1 };
+  const loc = { ...at, [TEXT_PARTS]: [{ text: 'twice', loc: at }] };
+  const items = (value: unknown): string[] =>
+    new StandardsExtractor()
+      .extract({
+        type: 'ObjectContent',
+        properties: { a: value, config: value },
+        loc,
+      } as never)
+      .codeStandards.get('a')!.items;
+
+  it('should not print them with the position of a text node', () => {
+    const node = { type: 'TextContent', value: 'one', loc };
+
+    expect(items(node)).toContain('loc: file: a.prs, line: 1, column: 1');
+    expect(items(node).join()).not.toContain('twice');
+  });
+
+  it('should keep a key named parts which an author wrote', () => {
+    expect(items({ pos: { ...at, parts: 'mine' } }).join()).toContain('parts: mine');
   });
 });

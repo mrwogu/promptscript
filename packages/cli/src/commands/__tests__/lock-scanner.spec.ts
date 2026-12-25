@@ -398,7 +398,10 @@ describe('collectRemoteImports', () => {
         localPath: LOCAL_PATH,
         strict: true,
       })
-    ).rejects.toThrow("Cannot resolve import '../../../../etc/passwd'");
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("Cannot resolve import '../../../../etc/passwd'"),
+      location: { line: expect.any(Number) },
+    });
   });
 
   it('should handle circular local imports without infinite loop', async () => {
@@ -518,7 +521,12 @@ describe('collectRemoteImports', () => {
     mockReadFile.mockResolvedValue('@use ???');
     mockParse.mockReturnValue({
       ast: program([]),
-      errors: [{ message: 'invalid import' }],
+      errors: [
+        {
+          message: 'invalid import',
+          location: { file: '/project/project.prs', line: 1, column: 6 },
+        },
+      ],
     });
 
     await expect(
@@ -526,7 +534,10 @@ describe('collectRemoteImports', () => {
         localPath: LOCAL_PATH,
         strict: true,
       })
-    ).rejects.toThrow('invalid PromptScript file');
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('invalid PromptScript file'),
+      location: { file: '/project/project.prs', line: 1, column: 6 },
+    });
   });
 
   it('should retain duplicate imports and locations when requested', async () => {
