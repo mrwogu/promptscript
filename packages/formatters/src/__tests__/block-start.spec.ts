@@ -31,12 +31,15 @@ describe('ownLine', () => {
     ['a thematic break of dashes', '---\nText.'],
     ['an empty list item', '-\n  a\n- b'],
     ['an empty numbered item', '1.\n   a'],
+    ['a list which counts from two', '2. a\n3. b'],
+    ['a list with a number of nine digits', '123456789. a\nb'],
   ])('starts %s below a blank line', (_name, text) => {
     expect(ownLine(text)).toBe('\n\n');
   });
 
   it.each([
     ['prose', 'Text.\nMore.'],
+    ['a number of ten digits', '1234567890. release\nMore.'],
     ['a hash in prose', '#1 is first.\nMore.'],
     ['pipes in prose', 'a | b\nc | d'],
     ['a row with another count of cells', 'a | b\n--- | --- | ---'],

@@ -5,7 +5,7 @@ const FENCE = /^(?:```|~~~)/;
 const EMPTY_ITEM = /^(?:[-+*]|\d{1,9}[.)])$/;
 /** A thematic break which would make a heading of the text above. */
 const DASHES = /^-{3,}$/;
-/** A list which does not count from one. */
+/** A list which does not count from one. The number of a list line has at most nine digits. */
 const LATER_NUMBER = /^0*(?:[2-9]|[1-9]\d+|0(?=[.)]))[.)]\s/;
 const HEADING = /^#{1,6}(?:\s|$)/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
@@ -90,7 +90,7 @@ export function ownLine(text: string): '\n' | '\n\n' | undefined {
     indentWidth(line) >= 4 ||
     DASHES.test(first) ||
     EMPTY_ITEM.test(first) ||
-    LATER_NUMBER.test(first) ||
+    (isListLine(first) && LATER_NUMBER.test(first)) ||
     startsTable(first, second);
   if (needsBlank) return '\n\n';
   if (interruptsText(first)) return '\n';
