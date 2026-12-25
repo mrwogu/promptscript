@@ -90,6 +90,29 @@ export function withAddedReferences(
 }
 
 /**
+ * The fields for the `references` of a skill whose `SKILL.md` was read before. A path which a layer
+ * removed and another one added again is still the file next to the `SKILL.md`.
+ *
+ * @param references - The paths in the `SKILL.md`
+ * @param file - The path of the `SKILL.md`
+ */
+export function withNativeSources(
+  references: readonly string[],
+  file: string,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const recorded = skill['__referenceSources'];
+  if (!isRecord(recorded)) return {};
+  const paths = references.filter((path) => Object.hasOwn(recorded, path));
+  if (paths.length === 0) return {};
+  const own = new Map(paths.map((path) => [path, [file]]));
+  const files = skillReferenceFiles({ ...skill, references: paths }, '');
+  return {
+    __referenceSources: { ...recorded, ...Object.fromEntries(joinReferenceFiles(own, files)) },
+  };
+}
+
+/**
  * A skill which a file declares with a content of its own starts over: the merge of the layers
  * takes these keys over the ones of the layer below.
  */

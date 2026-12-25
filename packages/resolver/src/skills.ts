@@ -30,6 +30,8 @@ import {
   findNodeOfType,
   isNodeOfType,
   textField,
+  textList,
+  normalizePath,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -54,6 +56,7 @@ import {
   appendedContent,
   hasReplacedContent,
   withAddedReferences,
+  withNativeSources,
   withAppendedContent,
 } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -2327,13 +2330,15 @@ interface SkillValueSource {
   skillMdPath: string;
   /** The .prs value of a key. */
   prsValue: (key: string) => ValueNode | undefined;
+  /** The references which are left when a .prs file removed one of the SKILL.md. */
+  references?: readonly string[];
 }
 
 /**
  * The .prs description, inputs and outputs win over the SKILL.md ones.
  * Formatters copy the raw SKILL.md frontmatter, so the values in it are
  * replaced too, and a warning names both files when they differ. A contract
- * that only the .prs file has is added.
+ * that only the .prs file has is added. A removed reference is left out.
  */
 function rawFrontmatterWithPrsValues(
   parsed: ParsedSkillMd,
@@ -2365,7 +2370,11 @@ function rawFrontmatterWithPrsValues(
     if (contract !== undefined) values[key] = contract;
   }
 
-  const update = setFrontmatterValues(rawFrontmatter, values);
+  const { references } = source;
+  const update = setFrontmatterValues(rawFrontmatter, {
+    ...values,
+    ...(references && { references }),
+  });
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
   warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
@@ -2800,6 +2809,42 @@ function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
+/** The `references` of a SKILL.md which the skill still has, with the place of each. */
+function keptReferences(
+  native: readonly string[],
+  locations: readonly SourceLocation[],
+  skill: Record<string, Value>
+): { paths: string[]; locations: SourceLocation[]; removed: string[] } {
+  const current = new Set(textList(skill['references']).map(normalizePath));
+  const isKept = (path: string | undefined): boolean =>
+    path !== undefined && current.has(normalizePath(path));
+  return {
+    paths: native.filter(isKept),
+    locations: locations.filter((_, index) => isKept(native[index])),
+    removed: native.filter((path) => !isKept(path)),
+  };
+}
+
+/**
+ * A skill whose SKILL.md is not read again, because a layer replaced its content, without the
+ * files and the frontmatter entries of the references which a layer removed.
+ */
+function withoutRemovedReferences(skill: Record<string, Value>): Record<string, Value> {
+  const { resources, references, __rawFrontmatter: raw } = skill;
+  if (typeof raw !== 'string' || references === undefined) return skill;
+  const kept = keptReferences(textList(frontmatterValues(raw)['references'] as Value), [], skill);
+  if (kept.removed.length === 0) return skill;
+  const removed = new Set(kept.removed.map(normalizePath));
+  const files = Array.isArray(resources) ? resources : [];
+  return {
+    ...skill,
+    __rawFrontmatter: setFrontmatterValues(raw, { references: kept.paths }).text,
+    resources: files.filter(
+      (file) => !isRecord(file) || !removed.has(normalizePath(String(file['relativePath'])))
+    ) as Value[],
+  };
+}
+
 /**
  * The `references` and `scripts` of a SKILL.md for the skill. The lists of a skill which was read
  * from this file before hold the ones of the file, with the changes of the layers above it.
@@ -2811,8 +2856,9 @@ function nativeLists(
 ): Record<string, Value> {
   const readBefore = nativeSkillFile(skill) === file;
   const reads = (key: string): boolean => !readBefore || skill[key] === undefined;
+  const withReferences = reads('references') ? withAddedReferences : withNativeSources;
   return {
-    ...(references && reads('references') && withAddedReferences(references, file, skill)),
+    ...(references && withReferences(references, file, skill)),
     ...(scripts && reads('scripts') && { scripts }),
   };
 }
@@ -3046,6 +3092,10 @@ export async function resolveNativeSkills(
 
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+    if (!found) {
+      updatedProperties[skillName] = withoutRemovedReferences(skillObj);
+      hasUpdates ||= updatedProperties[skillName] !== skillObj;
+    }
 
     if (skillMdPath && found) {
       const rawContent = await readSkillFile(skillMdPath, logger);
@@ -3117,13 +3167,23 @@ export async function resolveNativeSkills(
           updatedSkill['allowedTools'] = parsed.allowedTools as unknown as Value;
         }
 
+        const kept = keptReferences(
+          parsed.references ?? [],
+          frontmatterLocations?.items.get('references') ?? [],
+          updatedSkill
+        );
         if (parsed.rawFrontmatter !== undefined) {
           const update = rawFrontmatterWithPrsValues(
             parsed,
             parsed.rawFrontmatter,
             skillObj,
             await readImportedContracts(skillObj, skillMdPath, skillNode(skillsBlock, skillName)),
-            { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
+            {
+              skillName,
+              skillMdPath,
+              prsValue: (key) => valueNode(skillName, key),
+              ...(kept.removed.length > 0 && { references: kept.paths }),
+            },
             logger
           );
           frontmatterUpdates.set(skillName, update);
@@ -3180,17 +3240,15 @@ export async function resolveNativeSkills(
         }
 
         // Load reference files listed in the SKILL.md frontmatter
-        const skillRefs = parsed.references;
-        if (skillRefs && skillRefs.length > 0) {
-          const refResources = await resolveSkillReferences(
-            skillRefs,
+        allResources.push(
+          ...(await resolveSkillReferences(
+            kept.paths,
             skillDir,
             logger,
             frontmatterLocations?.frontmatter,
-            frontmatterLocations?.items.get('references')
-          );
-          allResources.push(...refResources);
-        }
+            kept.locations
+          ))
+        );
 
         // Load script files listed in the SKILL.md frontmatter
         const skillScripts = parsed.scripts;
@@ -3206,8 +3264,10 @@ export async function resolveNativeSkills(
         }
 
         if (allResources.length > 0) {
+          const removed = new Set(kept.removed.map((path) => resolve(skillDir, path)));
           const resourcesByPath = new Map<string, SkillResource>();
           for (const resource of allResources) {
+            if (resource.origin !== undefined && removed.has(resource.origin)) continue;
             resourcesByPath.set(resource.relativePath, resource);
           }
           const limited = limitSkillResources([...resourcesByPath.values()], {

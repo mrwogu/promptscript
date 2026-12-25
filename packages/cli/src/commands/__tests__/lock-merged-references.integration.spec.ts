@@ -224,6 +224,25 @@ describe('the files of reference paths after a merge or an @override', () => {
     }
   );
 
+  it.each([
+    ['is removed', '', []],
+    [
+      'is removed and added again',
+      '@extend skills.s { references: ["refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+  ])(
+    'should ask for the hash of a file of a skill folder which %s',
+    async (_name, extend, expected) => {
+      const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./mid\n${extend}`, {
+        'mid.prs': `${NEW}@use ./imp/s\n@extend skills.s { references: ["!refs/base.md"] }\n`,
+      });
+
+      expect(locked).toEqual(expected);
+      expect(asked).toEqual(expected);
+    }
+  );
+
   const overrides = (paths: string): [string, string][] => [
     ['the list', `@override skills.s.references { [${paths}] }`],
     [
