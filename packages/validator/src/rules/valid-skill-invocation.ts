@@ -1,3 +1,4 @@
+import { isMap, isNode, isScalar, parseDocument, type YAMLMap } from 'yaml';
 import type { Value } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { skillObjects, textOf } from './skill-fields.js';
@@ -16,22 +17,29 @@ function describeValue(value: Value | undefined): string {
   return JSON.stringify(value);
 }
 
-/** The entries of a frontmatter. One in `{ }` has them in one line. */
-function frontmatterEntries(raw: string): string[] {
-  if (!raw.trimStart().startsWith('{')) return raw.split('\n');
-  return raw.split(/[{},\n]/).map((entry) => entry.trim());
+/** The text of a field in a frontmatter which is one `{ }` mapping. */
+function flowText(fields: YAMLMap, raw: string, key: string): string | undefined {
+  const field = fields.items.find((item) => isScalar(item.key) && item.key.value === key);
+  if (!field) return undefined;
+  const range = isNode(field.value) ? field.value.range : undefined;
+  return range ? raw.slice(range[0], range[1]).trim() : '';
+}
+
+/** The text of a field in a frontmatter with a line for each field. */
+function lineText(raw: string, key: string): string | undefined {
+  for (const line of raw.split('\n')) {
+    const found = /^["']?([\w-]+)["']?\s*:/.exec(line);
+    if (found?.[1] === key) return line.slice(found[0].length).split(' #')[0]!.trim();
+  }
+  return undefined;
 }
 
 /** The value of a field in the frontmatter of a SKILL.md, unless it is empty or a boolean. */
 function frontmatterText(raw: unknown, key: string): string | undefined {
   if (typeof raw !== 'string') return undefined;
-  for (const entry of frontmatterEntries(raw)) {
-    const found = /^["']?([\w-]+)["']?\s*:/.exec(entry);
-    if (found?.[1] !== key) continue;
-    const text = entry.slice(found[0].length).split(' #')[0]!.trim();
-    return !text || /^(?:true|false|null|~)$/i.test(text) ? undefined : text;
-  }
-  return undefined;
+  const fields = parseDocument(raw, { logLevel: 'silent' }).contents;
+  const text = isMap(fields) && fields.flow ? flowText(fields, raw, key) : lineText(raw, key);
+  return !text || /^(?:true|false|null|~)$/i.test(text) ? undefined : text;
 }
 
 /** What is wrong with a setting. The value of a `.prs` file wins over the one of SKILL.md. */
