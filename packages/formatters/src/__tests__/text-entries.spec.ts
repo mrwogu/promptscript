@@ -1,8 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bulletList } from '../list-item.js';
 import { textEntries } from '../text-entries.js';
 
+/** The name of a case, its text and the list of its entries. */
+const CASES = readFileSync(join(__dirname, 'fixtures/text-entries.txt'), 'utf8')
+  .trimEnd()
+  .split(/^=== /m)
+  .slice(1)
+  .map((entry) => {
+    const [, name = '', text = '', expected = ''] =
+      /^(.*)\n([^]*)\n--->\n([^]*?)\n?$/.exec(entry) ?? [];
+    return [name, text, expected] as const;
+  });
+
 describe('textEntries', () => {
+  it('has cases', () => {
+    expect(CASES).toHaveLength(12);
+  });
+
   it.each([
     ['prose', 'Never push.\nNever force.\n\nNever lie.'],
     ['list items', '- Never push.\n- Never force.\n\n- Never lie.'],
@@ -11,24 +28,7 @@ describe('textEntries', () => {
     expect(textEntries(text)).toEqual(['Never push.', 'Never force.', 'Never lie.']);
   });
 
-  it.each([
-    ['nested items', '- a:\n  - b\n    - c\n- d', '- a:\n  - b\n    - c\n- d'],
-    ['a wrapped line of an item', '- a\n  b\n- d', '- a\n  b\n- d'],
-    ['a paragraph of an item', '- a\n\n  b\n- d', '- a\n\n  b\n- d'],
-    ['items of a number', '1. a:\n   - b\n2. d', '- 1. a:\n     - b\n- 2. d'],
-    [
-      'indented code',
-      'a:\n\n    b\n      c\n\n    c\n\nd',
-      '- a:\n\n      b\n        c\n\n      c\n- d',
-    ],
-    ['indented code of an item', '- a:\n\n      b\n- d', '- a:\n\n      b\n- d'],
-    ['a fence', 'a:\n```sh\nb\n  c\n\nc\n```\nd', '- a:\n  ```sh\n  b\n    c\n\n  c\n  ```\n- d'],
-    ['a fence of an item', '- a:\n  ```sh\n  b\n  ```\n- d', '- a:\n  ```sh\n  b\n  ```\n- d'],
-    ['a fence below a list', '- a:\n```sh\nb\n```\n- d', '- a:\n  ```sh\n  b\n  ```\n- d'],
-    ['a fence behind a marker', '- ```sh\n  b\n  ```\n- d', '- ```sh\n  b\n  ```\n- d'],
-    ['a fence at the start', '```sh\nb\n```\nd', '- ```sh\n  b\n  ```\n- d'],
-    ['a marker with a tab', '-\ta:\n\t- b\n- d', '- a:\n  - b\n- d'],
-  ])('keeps %s in one entry', (_name, text, expected) => {
+  it.each(CASES)('keeps %s in one entry', (_name, text, expected) => {
     expect(bulletList(textEntries(text))).toBe(expected);
   });
 
