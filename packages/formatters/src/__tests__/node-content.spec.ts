@@ -110,6 +110,7 @@ describe('joinValues with a block in the middle', () => {
   it.each([
     [['[a]: /a\n[b]: /b', '[V]: 1.2\nmore'], '[a]: /a\n[b]: /b\n\n\\[V]: 1.2\nmore'],
     [['- a\n- b', '[V]: 1.2\nmore'], '- a\n- b\n\n\\[V]: 1.2\nmore'],
+    [['- a\n- b', '[V]: 1\n[T]: 2\n[U]: 3'], '- a\n- b\n\n\\[V]: 1\n[T]: 2\n[U]: 3'],
     [['- a\n- b', '[V]: 1.2\nSee [v].'], '- a\n- b\n\n[V]: 1.2\nSee [v].'],
     [['[V]: 1.2', '[a]: /a\nSee [a].'], '\\[V]: 1.2,\n\n[a]: /a\nSee [a].'],
     [['[V]: 1.2', 'a', '- b\n- c'], '[V]: 1.2, a,\n- b\n- c'],
@@ -119,6 +120,12 @@ describe('joinValues with a block in the middle', () => {
     [['Text.\n\n[a]: /a', 'b'], 'Text.\n\n[a]: /a\n\nb'],
   ])('shows a line in brackets in %j', (values, expected) => {
     expect(joinValues(values)).toBe(expected);
+  });
+
+  it('keeps values which start with the same label behind a field label', () => {
+    const joined = joinValues(['[Type]: bug\nFix it.', '[Type]: feature\nAdd it.']);
+
+    expect(labelled('Types', joined)).toBe('Types: [Type]: bug\nFix it., [Type]: feature\nAdd it.');
   });
 
   it('uses its mark only between texts', () => {

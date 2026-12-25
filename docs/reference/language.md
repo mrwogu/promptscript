@@ -1389,7 +1389,7 @@ a code fence, indented code, a heading, a table, a quote, a thematic break, a li
 There is a blank line between them when Markdown needs one. A text of one line and other tags, such as
 `<rules>`, stay behind the label. A line such as `[Version]: 1.2.3` stays behind the label too, unless
 its target starts with a scheme such as `https://`, with `/`, `./` or `../`, or other text uses
-`[Version]`.
+`[Version]`. With a `<` in the text, no use counts.
 
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below

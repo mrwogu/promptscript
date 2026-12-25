@@ -19,8 +19,8 @@ const LINK_REFERENCE = /^\[((?:\\.|[^[\]\\])+)\]:(.*)$/;
 const LINK_TITLE = /^(?:"[^"]*"|'[^']*'|\([^()]*\))?$/;
 /** A target which is one without a doubt: a scheme, a path or `<...>`. */
 const LINK_TARGET = /^(?:[a-z][a-z\d+.-]+:\/\/\S|mailto:\S|<[^<>]*>$|\.{0,2}\/)/i;
-/** A label in use: `[a]`, `[a][]` or the last part of `[text][a]`, but not `[a](url)`. */
-const USED_LABEL = /(?<!\\)\[((?:\\.|[^[\]\\])+)\](?!\(|\[(?!\]))/g;
+/** A label in use: `[a]`, `[a][]` or the last part of `[text][a]`, but not `[a](url)` or `[a]:`. */
+const USED_LABEL = /(?<!\\)\[((?:\\.|[^[\]\\])+)\](?!\(|:|\[(?!\]))/g;
 /** The address of a link, in which brackets are no label. */
 const LINK_ADDRESS = /\]\([^()\n]*\)/g;
 /** The tags which open an HTML block of CommonMark, also below text. */
@@ -195,7 +195,9 @@ const LINK_DEFINITION = /^\[(?:\\.|[^\]\\])+\]:/;
  */
 export function plainLine(text: string): string {
   const line = text.trim();
-  if (line.includes('\n')) return isHiddenText(text) ? text.replace('[', String.raw`\[`) : text;
+  // The lines below it are then a part of its paragraph, where no link reference can start
+  if (line.includes('\n'))
+    return isHiddenText(text) ? text.replace(/^(\s*)\[/, String.raw`$1\[`) : text;
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
   // The rest of a fence could open inline code or struck text, which ends in a later value
   if (OPEN_FENCE.test(line))

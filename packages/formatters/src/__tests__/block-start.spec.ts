@@ -125,6 +125,7 @@ describe('a line in brackets whose label is used', () => {
     '[Version]: 1.2.3\nA lone `.\n\nRun `[version]`.',
     '[Version]: 1.2.3\nSee [version](https://a.example).',
     '[Version]: 1.2.3\nSee [a](b[version]).',
+    '[Version]: 1.2.3\nNew, [Version]: 1.2.4',
     '[Version]: 1.2.3\nSee ![version](a.png).',
     '[Version]: 1.2.3\nSee [version][docs].',
     '[Version]: 1.2.3\nSee [version][`docs`].',
