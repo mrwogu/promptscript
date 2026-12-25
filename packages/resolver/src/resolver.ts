@@ -2218,7 +2218,7 @@ export class Resolver {
 
     try {
       if (this.options.onRegistryImport) {
-        const importer = [...context.resolving].at(-1) ?? '';
+        const importer = [...context.resolving].slice(-1).join('');
         const origin = context.registryFiles.get(importer) ?? this.defaultRegistryOrigin(importer);
         const from =
           origin &&

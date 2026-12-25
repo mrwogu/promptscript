@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,10 +48,11 @@ describe('statements of a registry file', () => {
   async function seed(
     repoUrl: string,
     files: Record<string, string>,
-    links: Record<string, string> = {}
+    links: Record<string, string> = {},
+    version = 'latest'
   ): Promise<string> {
     const cache = new RegistryCache(cacheDir);
-    const checkout = cache.getCachePath(repoUrl, 'latest');
+    const checkout = cache.getCachePath(repoUrl, version);
     write(checkout, files);
     for (const [name, target] of Object.entries(links)) {
       symlinkSync(target, join(checkout, name));
@@ -65,13 +66,22 @@ describe('statements of a registry file', () => {
     git('add', '.');
     git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'fixture');
     const commit = git('rev-parse', 'HEAD').trim();
-    await cache.set(repoUrl, 'latest', commit);
-    dependencies[repoUrl] = { version: 'latest', commit, integrity: 'sha256-test' };
+    await cache.set(repoUrl, version, commit);
+    dependencies[repoUrl] = { version, commit, integrity: 'sha256-test' };
     return checkout;
   }
 
-  async function resolve(source: string, options: Partial<ResolverOptions> = {}): Promise<Outcome> {
-    write(project, { 'project.prs': `${META}\n${source}\n` });
+  /** Make the checkout sparse, with one folder beside the files of the root. */
+  function narrow(checkout: string, folder: string): void {
+    execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--cone', folder]);
+  }
+
+  async function resolve(
+    source: string,
+    options: Partial<ResolverOptions> = {},
+    meta = META
+  ): Promise<Outcome> {
+    write(project, { 'project.prs': `${meta}\n${source}\n` });
     const lockfile: Lockfile = { version: 1, dependencies };
     const resolver = new Resolver({
       registryPath: join(project, 'registry'),
@@ -160,6 +170,84 @@ describe('statements of a registry file', () => {
       expect(result.errors).toEqual([]);
       expect(context(result)).toEqual({ p: '1', m: '1', b: '2' });
     });
+  });
+
+  it('should name an inline import of another repository without its user part', async () => {
+    const ACCOUNT = 'https://bot@github.com/other/rules';
+    const skill = '---\nname: phase\ndescription: d\n---\nPHASE\n';
+    await seed(OTHER, { 'phase/SKILL.md': skill });
+    await seed(ACCOUNT, { 'phase/SKILL.md': skill });
+
+    const result = await resolve(
+      '@skills {\n  @use @other/phase\n  @use @alt/phase as second\n  ops: { description: "o" content: "c" }\n}',
+      { registries: { '@other': OTHER, '@alt': ACCOUNT } }
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(printed(result)).toContain('github.com/other/rules~2/phase.prs');
+    expect(printed(result)).not.toContain('bot@');
+  });
+
+  it('should keep the version in the name of an inline import of another repository', async () => {
+    const skill = '---\nname: phase\ndescription: d\n---\nPHASE\n';
+    await seed(OTHER, { 'phase/SKILL.md': skill }, {}, '1.0.0');
+
+    const result = await resolve(
+      '@skills {\n  @use @other/phase@1.0.0\n  ops: { description: "o" content: "c" }\n}'
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(printed(result)).toContain('github.com/other/rules@1.0.0/phase.prs');
+  });
+
+  it('should report an import of a local file once, without an importer', async () => {
+    await seed(OTHER, { 'o.prs': `${LEGACY}\n@context { o: "1" }` });
+    write(project, { 'mid.prs': `${LEGACY}\n@use @other/o` });
+    const onRegistryImport = vi.fn();
+
+    const result = await resolve('@use ./mid', { onRegistryImport }, LEGACY);
+
+    expect(result.errors).toEqual([]);
+    expect(onRegistryImport.mock.calls).toEqual([[OTHER, '', undefined]]);
+  });
+
+  it('should report which file of the default Git registry imports a repository', async () => {
+    const DEFAULT = 'https://github.com/acme/registry';
+    const checkout = await seed(DEFAULT, { '@org/base.prs': `${META}\n@use @acme/more` });
+    await seed(ACME, { 'more.prs': `${META}\n@context { m: "1" }` });
+    const onRegistryImport = vi.fn();
+
+    await seed(OTHER, { 'o.prs': `${META}\n@context { o: "1" }` });
+
+    const result = await resolve('@use @org/base\n@use @other/o', {
+      registryPath: checkout,
+      referenceRoots: { [DEFAULT]: [checkout] },
+      onRegistryImport,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(onRegistryImport).toHaveBeenCalledWith(ACME, '', `@org/base.prs in ${DEFAULT}`);
+  });
+
+  it.each([
+    ['a sparse checkout', true],
+    ['a full checkout', false],
+  ])('should look for a skill reference in %s', async (_name, sparse) => {
+    const checkout = await seed(ACME, {
+      'standards.prs': `${META}\n@skills { s: { description: "d" content: "c" references: ["refs/r.md", "refs/gone.md", "top.md"] } }`,
+      'refs/r.md': 'r\n',
+      'dir/x.md': 'x\n',
+    });
+    await seed(OTHER, { 'o.prs': `${META}\n@context { o: "1" }` });
+    if (sparse) narrow(checkout, 'dir');
+
+    const result = await resolve('@use @other/o\n@use @acme/standards', {
+      lockfile: undefined,
+      readOnly: false,
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(existsSync(join(checkout, 'refs/r.md'))).toBe(true);
   });
 
   it('should apply its @override', async () => {
@@ -368,7 +456,7 @@ describe('statements of a registry file', () => {
         'a/standards.prs': `${META}\n@use @core/base`,
         '@core/base.prs': core,
       });
-      execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--cone', 'a']);
+      narrow(checkout, 'a');
 
       const result = await resolve('@use @acme/a/standards', {
         lockfile: undefined,
@@ -384,7 +472,7 @@ describe('statements of a registry file', () => {
     const checkout = await seed(ACME, {
       'dir/x/SKILL.md': '---\nname: x\ndescription: d\n---\nFOLDER\n',
     });
-    execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--cone', 'dir']);
+    narrow(checkout, 'dir');
 
     const result = await resolve('@use @acme/dir', { lockfile: undefined, readOnly: false });
 
@@ -418,7 +506,7 @@ describe('statements of a registry file', () => {
       { 'a/standards.prs': `${META}\n@use ../b/link`, 'b/keep.prs': META },
       { 'b/link.prs': join(project, 'outside.prs') }
     );
-    execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--cone', 'a']);
+    narrow(checkout, 'a');
 
     const result = await resolve('@use @acme/a/standards', {
       lockfile: undefined,

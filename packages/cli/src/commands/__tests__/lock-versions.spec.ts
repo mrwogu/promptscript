@@ -31,6 +31,15 @@ describe('versionSignature', () => {
 });
 
 describe('chooseVersion', () => {
+  it('keeps the error when the only version of a file has no match', async () => {
+    const error = new NoFittingVersionError('no match');
+    const resolvePin = vi.fn<() => Promise<{ version: string }>>().mockRejectedValue(error);
+
+    const chosen = chooseVersion(REPO, [{ version: '^9.0.0', from: 'a.prs' }], resolvePin);
+
+    await expect(chosen).rejects.toBe(error);
+  });
+
   it('asks for latest when no statement names a version', async () => {
     const resolvePin = resolveTo('latest');
 

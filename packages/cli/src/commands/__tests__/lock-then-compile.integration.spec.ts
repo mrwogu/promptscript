@@ -226,6 +226,24 @@ describe('prs lock then prs compile', () => {
     await succeeds(() => compileCommand({ allBuilds: true, force: true }));
   });
 
+  it('warns about a build entry which does not exist', async () => {
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('y', { 'c.prs': prs('c') });
+    await writeConfig(
+      ...ALIASES,
+      'builds:',
+      '  extra:',
+      '    entry: .promptscript/gone.prs',
+      '    targets:',
+      '      - github'
+    );
+    await writeEntry('@use @x/a');
+
+    const output = await lock();
+
+    expect(output).toContain('Build entry not found');
+  });
+
   it('locks a project which only has builds', async () => {
     await publishTo('x', { 'a.prs': prs('a') });
     await publishTo('y', { 'c.prs': prs('c') });

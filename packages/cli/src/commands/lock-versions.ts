@@ -29,7 +29,6 @@ const distinct = (requests: VersionRequest[]): string[] => [
 
 // Not by locale, so that every machine writes the same lockfile
 function byCodeUnit(first: string, second: string): number {
-  if (first === second) return 0;
   return first < second ? -1 : 1;
 }
 
