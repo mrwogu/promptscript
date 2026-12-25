@@ -1461,7 +1461,14 @@ function mergeAgain(existingContent: string, generatedContent: string): string |
   const marked = existingContent.split('\n').some(isMergedLine);
   // Without a mark only a file which clearly is the user's: the settings alone or
   // MCP servers can be what PromptScript wrote before, which the ownership check judges
-  if (!marked && looksGenerated(existing)) return undefined;
+  // A file which holds just what is generated has nothing left over from the config
+  if (
+    !marked &&
+    looksGenerated(existing) &&
+    !isDeepStrictEqual(existing, parseTomlTable(generatedContent))
+  ) {
+    return undefined;
+  }
   const merged = mergePromptScriptCodexConfig(existingContent, generatedContent, true);
   if (merged === undefined) return undefined;
   if (isDeepStrictEqual(parseTomlTable(merged), existing)) return existingContent;
@@ -1610,30 +1617,36 @@ export function removeObsoleteCodexContent(
 
 /**
  * The lines without the settings which PromptScript merged in. The parsed file
- * must only lose the top-level key of a line, so a marked line which is part of a
- * string or of a table of the user stays.
+ * must only lose that setting, at the root or in [agents], so a marked line which
+ * is part of a string or of another table of the user stays.
  */
 function withoutMergedSettings(lines: string[]): string[] {
-  const parse = (kept: string[]): Record<string, unknown> | undefined =>
-    parseTomlTable(kept.join('\n').replace(/\r$/, ''));
   let kept = lines;
   for (let index = 0; index < kept.length;) {
-    const line = kept[index]!;
-    const key = settingKey(line);
-    if (isMergedLine(line) && CODEX_SETTINGS.has(key)) {
+    const key = settingKey(kept[index]!);
+    if (isMergedLine(kept[index]!) && CODEX_SETTINGS.has(key)) {
       const without = kept.filter((_, position) => position !== index);
-      const expected = parse(kept);
-      if (expected && Object.hasOwn(expected, key)) {
-        delete expected[key];
-        if (isDeepStrictEqual(parse(without), expected)) {
-          kept = without;
-          continue;
-        }
+      const result = parseLines(without);
+      const losesOnly = (inAgents: boolean): boolean => {
+        const expected = parseLines(kept);
+        const table = inAgents ? getJsonObject(expected?.['agents']) : expected;
+        if (!table || !Object.hasOwn(table, key)) return false;
+        delete table[key];
+        return isDeepStrictEqual(result, expected);
+      };
+      if (losesOnly(false) || losesOnly(true)) {
+        kept = without;
+        continue;
       }
     }
     index += 1;
   }
   return kept;
+}
+
+/** The parsed lines of a file, where pruned hooks can have left a lone CR at the end. */
+function parseLines(lines: string[]): Record<string, unknown> | undefined {
+  return parseTomlTable(lines.join('\n').replace(/\r$/, ''));
 }
 
 export function removePromptScriptOwnedCodexHooks(
@@ -1830,16 +1843,27 @@ export function describeCodexMergeObstacle(
   return planCodexMerge(pruned?.content ?? existingContent, generatedContent, !pruned).obstacle;
 }
 
-/** An [agents] table without a line says nothing, and can be the one of a merge. */
+/**
+ * An [agents] table without a line says nothing, and can be the one of a merge.
+ * A header with a comment is the user's, as a merge writes none.
+ */
 function withoutEmptyAgentsTable(lines: string[]): string[] {
-  const at = lines.findIndex((line) => tableOfHeader(line) === 'agents');
-  if (at < 0) return lines;
-  const next = lines.findIndex((line, index) => index > at && line.trim().length > 0);
-  if (next >= 0 && tableOfHeader(lines[next]!) === undefined) return lines;
-  const before = lines.slice(0, at);
-  if (next >= 0) return [...before, ...lines.slice(next)];
-  while (before.at(-1)?.trim() === '') before.pop();
-  return [...before, ''];
+  const expected = parseLines(lines);
+  const agents = getJsonObject(expected?.['agents']);
+  if (!expected || !agents || Object.keys(agents).length > 0) return lines;
+  delete expected['agents'];
+  for (const [at, line] of lines.entries()) {
+    if (line.includes('#') || tableOfHeader(line) !== 'agents') continue;
+    const next = lines.findIndex((other, index) => index > at && other.trim().length > 0);
+    const before = lines.slice(0, at);
+    if (next < 0) {
+      while (before.at(-1)?.trim() === '') before.pop();
+    }
+    const without = [...before, ...(next < 0 ? [''] : lines.slice(next))];
+    // A header which is part of a string is not the table
+    if (isDeepStrictEqual(parseLines(without), expected)) return without;
+  }
+  return lines;
 }
 
 /** The name of the table which a line opens, in any spelling TOML allows for it. */

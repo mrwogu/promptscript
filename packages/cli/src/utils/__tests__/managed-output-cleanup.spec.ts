@@ -1832,3 +1832,37 @@ describe('the merged lines which are removed with their limits', () => {
     expect(remove(`max_threads = 4${mark}${eol}${own}`)).toBe(own);
   });
 });
+
+describe('the [agents] table of a merge whose limits are removed', () => {
+  const mark = ' # set by PromptScript';
+  const remove = (content: string): string | undefined =>
+    removeObsoleteCodexContent('.codex/config.toml', content)?.content;
+
+  it('takes the merged lines out of the table and drops the empty header', () => {
+    const content = `model = "x"\n\n[agents]\nmax_threads = 4${mark}\nmax_depth = 2${mark}\n`;
+
+    expect(remove(content)).toBe('model = "x"\n');
+  });
+
+  it.each(['[agents] # my header', '[agents]# my header'])(
+    'keeps the header %s of the user',
+    (header) => {
+      expect(remove(`${header}\nmax_threads = 4${mark}\n\n[features]\na = 1\n`)).toBe(
+        `${header}\n\n[features]\na = 1\n`
+      );
+    }
+  );
+
+  it('keeps an empty [agents] header inside a string and drops the real one', () => {
+    const note = 'note = """\n[agents]\n\n[x]\n"""\n';
+
+    expect(remove(`${note}\n[agents]\nmax_threads = 4${mark}\n`)).toBe(note);
+  });
+
+  it.each([
+    ['in a string of the table', `[agents]\nnote = """\nmax_depth = 3${mark}\n"""\n`],
+    ['in a nested table', `[agents.a]\nmax_depth = 3${mark}\n`],
+  ])('keeps a marked-looking line %s', (_name, content) => {
+    expect(remove(content)).toBeUndefined();
+  });
+});
