@@ -224,6 +224,28 @@ describe.each([AGENT, COMMAND])('the generated file %s', (path) => {
     expect(await read(path)).toBe(content);
   });
 
+  it('is removed when the last one is dropped', async () => {
+    await compiled();
+    await write('.promptscript/project.prs', '@meta { id: "t" syntax: "1.6.0" }\n');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('is not overwritten without markers when line 1 is all that differs', async () => {
+    await createProject('  markers: none\n', ['codex', 'gemini']);
+    await project(undefined, 'one');
+    expect(await compile()).toBeUndefined();
+    const content = await read(path);
+    const own = content.slice(content.indexOf('\n') + 1);
+    await write(path, own);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(path)).toBe(own);
+  });
+
   it('is refused when it was written by hand', async () => {
     const own = (await compiled()).replace(marker, '').replace('one', 'mine');
     await write(path, own);

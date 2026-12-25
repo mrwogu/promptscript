@@ -538,7 +538,8 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     // Collect additional files (config + agents)
     const extraFiles: FormatterOutput[] = [];
-    const managedDirs: string[] = [];
+    // Also without agents, so that the file of the last dropped one is removed
+    const managedDirs: string[] = ['.codex/agents'];
 
     // Emit project config and hooks through their dedicated native files.
     const targetConfig = options?.targetConfig;
@@ -611,9 +612,6 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
           content: toml,
         });
       }
-      if (extraFiles.some((f) => f.path.startsWith('.codex/agents/'))) {
-        managedDirs.push('.codex/agents');
-      }
     }
 
     const warnings = [
@@ -682,6 +680,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     return {
       ...result,
       ...(warnings.length > 0 ? { warnings: [...(result.warnings ?? []), ...warnings] } : {}),
+      managedOutputDirectories: [...(result.managedOutputDirectories ?? []), ...managedDirs],
       managedOutputFiles: [
         ...new Set([
           ...(result.managedOutputFiles ?? []),

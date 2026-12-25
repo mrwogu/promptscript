@@ -105,6 +105,8 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
 - An `sse` server is left out, because Codex cannot connect to it.
 - `maxThreads` and `maxDepth` are now written under `[agents]`. Before, they stood at the top of
   the file, where Codex ignores them, so these limits start to apply. `agentsFile` is not written.
+- An old `.codex/config.toml` without a marker which holds `agents_file` is refused once, even if
+  you never edited it. Delete the file and run `prs compile` again.
 - `.codex/agents/*.toml` and `.gemini/commands/*.toml` now start with the marker. A file of an
   earlier release is taken over while it holds exactly what compile writes now, else `prs compile`
   stops. Delete it or use `--force`.

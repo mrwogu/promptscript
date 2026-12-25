@@ -372,6 +372,8 @@ async function findOwnedSkillFiles(
  */
 function isUnmarkedToml(planned: FormatterOutput | undefined, existing: string): boolean {
   if (!planned || !isMarkedTomlPath(planned.path)) return false;
+  // Without a marker line 1 is content, which the user's file has to hold too
+  if (!planned.content.startsWith('# promptscript-generated: ')) return false;
   const body = planned.content.slice(planned.content.indexOf('\n') + 1);
   return body === existing.replaceAll('\r\n', '\n');
 }
