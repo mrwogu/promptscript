@@ -115,6 +115,7 @@ const RESOLVER_SKILL_METADATA = [
   '__composedFrom',
   '__replacedContent',
   '__appendedContent',
+  '__addedTools',
 ];
 
 /**

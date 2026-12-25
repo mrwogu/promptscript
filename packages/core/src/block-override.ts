@@ -612,6 +612,27 @@ function sealedMergeMessages(
 }
 
 /**
+ * The errors for a `SKILL.md` which changes a sealed property of a skill written elsewhere.
+ *
+ * @internal Used by the resolver.
+ */
+export function findSealedFileErrors(
+  name: string,
+  skill: Record<string, Value>,
+  fromFile: Record<string, Value>,
+  file: string
+): ResolveError[] {
+  const location = { file, line: 1, column: 1 };
+  return sealedMergeMessages(name, skill, fromFile, location).map(
+    (message) =>
+      new ResolveError(
+        `${message}. Write the sealed value in this SKILL.md, or remove the file.`,
+        location
+      )
+  );
+}
+
+/**
  * A local block or operation, which an error is placed at.
  *
  * @internal Shared by the resolvers.
