@@ -284,6 +284,22 @@ describe('prs lock then prs compile', () => {
     expect(await compiled()).toContain('rule c2');
   });
 
+  it.each([
+    ['the project', '@skills { @use @z/sk@v1.0.0 }'],
+    ['a registry file', '@use @x/a'],
+  ])('reads an inline use of another repository in %s', async (_name, entry) => {
+    await publishTo('z', { 'sk/SKILL.md': SKILL_MD }, 'v1.0.0');
+    await publishTo('x', { 'a.prs': prs('a', '@skills { @use @z/sk@v1.0.0 }') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    await writeConfig(...ALIASES, `  '@z': ${BASE}z`);
+    await writeEntry(entry);
+
+    await lock();
+    await compile();
+
+    expect(Object.keys((await readLockfile()).dependencies)).toContain(`${BASE}z`);
+  });
+
   it('counts the files of the default registry as registry files', async () => {
     await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
     await publishTo('y', { 'c.prs': prs('c2'), 'n.prs': prs('n') }, 'v2.0.0');

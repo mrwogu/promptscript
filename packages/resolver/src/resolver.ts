@@ -1178,6 +1178,8 @@ export class Resolver {
     const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
     if (!origin || marker?.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
+      // A repository is not a path on disk, so composition asks for it by its marker
+      if (marker) context.inlineRegistryImports.set(target, target);
       return target;
     }
     const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
