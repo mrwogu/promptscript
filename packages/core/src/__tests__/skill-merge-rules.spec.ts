@@ -7,6 +7,7 @@ import {
   mergeWithEntries,
   mergeIntoItems,
   stepIntoItems,
+  mergeSkillItems,
   itemsPartFor,
   itemsPartIndex,
   plainFields,
@@ -262,6 +263,17 @@ describe('the element of a list `items` which takes the next write', () => {
     expect(stepIntoItems('items', list, mark)).toEqual(['e', 'written']);
     expect(stepIntoItems('items', ['a'], mark)).toBeUndefined();
     expect(stepIntoItems('other', list, mark)).toBeUndefined();
+  });
+
+  it('has the same rules for the `items` of a skill', () => {
+    const list: Value = ['e', { q: 'Q' }];
+    const mark = (): Value => 'written';
+
+    expect(mergeSkillItems('items', list, ['f'], loc, mark)).toEqual(['e', 'f', { q: 'Q' }]);
+    expect(mergeSkillItems('items', list, { j: 'J' }, loc, mark)).toEqual(['e', 'written']);
+    expect(mergeSkillItems('items', list, 'f', loc, mark)).toBeUndefined();
+    expect(mergeSkillItems('items', ['a'], ['f'], loc, mark)).toBeUndefined();
+    expect(mergeSkillItems('other', list, ['f'], loc, mark)).toBeUndefined();
   });
 
   it('keeps the new entries in front of it', () => {
