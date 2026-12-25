@@ -47,7 +47,7 @@ export class WindsurfFormatter extends MarkdownInstructionFormatter {
       hasAgents: false,
       hasCommands: false,
       hasSkills: true,
-      mcpConfigPath: '.windsurf/mcp_config.json',
+      mcpConfigPath: '.devin/mcp_config.json',
     });
   }
 

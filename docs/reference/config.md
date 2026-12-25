@@ -626,10 +626,10 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `github`      | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | `antigravity` | `.agents/mcp_config.json`        | -                                 | -                       |
 | `gemini`      | `.gemini/mcp_config.json`        | `.gemini/settings.json`           | -                       |
-| `windsurf`    | `.windsurf/mcp_config.json`      | `.windsurf/hooks.json`            | -                       |
+| `windsurf`    | `.devin/mcp_config.json`         | `.windsurf/hooks.json`            | -                       |
 | `cline`       | `.cline/cline_mcp_settings.json` | -                                 | -                       |
-| `roo`         | `.roo/mcp_settings.json`         | -                                 | -                       |
-| `continue`    | `.continue/config.json`          | -                                 | -                       |
+| `roo`         | `.roo/mcp.json`                  | -                                 | -                       |
+| `continue`    | `.continue/mcpServers/mcp.json`  | -                                 | -                       |
 | `goose`       | `.goose/mcp_config.json`         | -                                 | -                       |
 | `kilo`        | `.kilocode/mcp_settings.json`    | -                                 | -                       |
 | `openhands`   | `.openhands/mcp_config.toml`     | -                                 | -                       |
@@ -651,6 +651,7 @@ this.
 | `crush`                  | `disabled: true`    | `enabled_tools` | `disabled_tools` |
 | `gemini`                 | left out            | `includeTools`  | `excludeTools`   |
 | `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
+| `windsurf`               | `disabled: true`    | not written     | `disabledTools`  |
 | `cline`                  | `disabled: true`    | not written     | not written      |
 | Other targets            | left out            | not written     | not written      |
 

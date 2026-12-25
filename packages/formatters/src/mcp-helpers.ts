@@ -371,6 +371,7 @@ export const MCP_FILE_KEYS: Readonly<Partial<Record<string, McpFileKeys>>> = {
   gemini: { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
   'qwen-code': { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
   roo: { off: true, disabledTools: 'disabledTools' },
+  windsurf: { off: true, disabledTools: 'disabledTools' },
 };
 
 /**

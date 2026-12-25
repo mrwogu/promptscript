@@ -40,25 +40,25 @@ targets:
 
 ## Output Files
 
-| File              | Path                         | Purpose                                           |
-| ----------------- | ---------------------------- | ------------------------------------------------- |
-| Main instructions | `.continue/rules/project.md` | Primary rule file                                 |
-| MCP servers       | `.continue/config.json`      | MCP server config in `multifile` and `full` modes |
+| File              | Path                            | Purpose                                           |
+| ----------------- | ------------------------------- | ------------------------------------------------- |
+| Main instructions | `.continue/rules/project.md`    | Primary rule file                                 |
+| MCP servers       | `.continue/mcpServers/mcp.json` | MCP server config in `multifile` and `full` modes |
 
 ## Output Versions
 
-| Version          | Output                                             |
-| ---------------- | -------------------------------------------------- |
-| `simple`         | Single .continue/rules/project.md file             |
-| `multifile`      | .continue/rules/project.md + .continue/config.json |
-| `full` (default) | .continue/rules/project.md + .continue/config.json |
+| Version          | Output                                                     |
+| ---------------- | ---------------------------------------------------------- |
+| `simple`         | Single .continue/rules/project.md file                     |
+| `multifile`      | .continue/rules/project.md + .continue/mcpServers/mcp.json |
+| `full` (default) | .continue/rules/project.md + .continue/mcpServers/mcp.json |
 
 ## MCP and Hooks
 
-| Block         | Support                        |
-| ------------- | ------------------------------ |
-| `@mcpServers` | `.continue/config.json` (json) |
-| `@hooks`      | Not supported                  |
+| Block         | Support                                |
+| ------------- | -------------------------------------- |
+| `@mcpServers` | `.continue/mcpServers/mcp.json` (json) |
+| `@hooks`      | Not supported                          |
 
 Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 

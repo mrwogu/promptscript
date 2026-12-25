@@ -138,6 +138,22 @@ Check the `tools` list of MCP servers. An MCP server without tools is now
 written as disabled, or left out of the MCP file, and some targets get their own
 key names for the tool lists. See [MCP files](../reference/config.md).
 
+Three targets write their MCP file where the tool reads it:
+
+| Target     | Before                      | Now                             |
+| ---------- | --------------------------- | ------------------------------- |
+| `roo`      | `.roo/mcp_settings.json`    | `.roo/mcp.json`                 |
+| `windsurf` | `.windsurf/mcp_config.json` | `.devin/mcp_config.json`        |
+| `continue` | `.continue/config.json`     | `.continue/mcpServers/mcp.json` |
+
+The Devin Local agent of Devin Desktop reads `.devin/mcp_config.json`. Cascade
+reads only the file in your home folder. `prs compile` stops when a file at a
+new path exists and it did not write it. Move your servers into `@mcpServers`, or
+drop the target.
+
+With `output.manifest: true` the next compile removes the old file. Without it,
+delete the old file yourself.
+
 ## A Seal Holds for a Local Skill
 
 `sealed` now also applies when a local skill has the name of an inherited or imported skill.

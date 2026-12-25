@@ -124,7 +124,7 @@ export interface MarkdownFormatterConfig {
   sectionNames?: Partial<Record<SectionNameKey, string>>;
   /** Transform function for restriction items */
   restrictionsTransform?: (s: string) => string;
-  /** MCP config file path (e.g. '.windsurf/mcp_config.json'). If set, @mcpServers block is emitted to this path. */
+  /** MCP config file path (e.g. '.devin/mcp_config.json'). If set, @mcpServers block is emitted to this path. */
   mcpConfigPath?: string;
   /** MCP config format (default: 'json') */
   mcpConfigFormat?: 'json' | 'toml';

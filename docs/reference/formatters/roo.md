@@ -39,25 +39,25 @@ targets:
 
 ## Output Files
 
-| File              | Path                     | Purpose                                           |
-| ----------------- | ------------------------ | ------------------------------------------------- |
-| Main instructions | `.roorules`              | Primary rule file                                 |
-| MCP servers       | `.roo/mcp_settings.json` | MCP server config in `multifile` and `full` modes |
+| File              | Path            | Purpose                                           |
+| ----------------- | --------------- | ------------------------------------------------- |
+| Main instructions | `.roorules`     | Primary rule file                                 |
+| MCP servers       | `.roo/mcp.json` | MCP server config in `multifile` and `full` modes |
 
 ## Output Versions
 
-| Version          | Output                             |
-| ---------------- | ---------------------------------- |
-| `simple`         | Single .roorules file              |
-| `multifile`      | .roorules + .roo/mcp_settings.json |
-| `full` (default) | .roorules + .roo/mcp_settings.json |
+| Version          | Output                    |
+| ---------------- | ------------------------- |
+| `simple`         | Single .roorules file     |
+| `multifile`      | .roorules + .roo/mcp.json |
+| `full` (default) | .roorules + .roo/mcp.json |
 
 ## MCP and Hooks
 
-| Block         | Support                         |
-| ------------- | ------------------------------- |
-| `@mcpServers` | `.roo/mcp_settings.json` (json) |
-| `@hooks`      | Not supported                   |
+| Block         | Support                |
+| ------------- | ---------------------- |
+| `@mcpServers` | `.roo/mcp.json` (json) |
+| `@hooks`      | Not supported          |
 
 Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 

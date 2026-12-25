@@ -31,9 +31,7 @@ function compile(
 ): { file: string | undefined; warnings: string[] } {
   const ast = program(limits);
   const output = FormatterRegistry.get(target)!.format(ast, { version });
-  const file = (output.additionalFiles ?? []).find((candidate) =>
-    /mcp|\.zed|\.continue\/config/.test(candidate.path)
-  );
+  const file = (output.additionalFiles ?? []).find((candidate) => /mcp|\.zed/.test(candidate.path));
   const warnings = getResourceCapabilityWarnings(ast, target, version)
     .map((warning) => warning.message)
     .filter((message) => /does not apply/.test(message));
@@ -43,7 +41,7 @@ function compile(
 const TARGETS = FormatterRegistry.list().filter((target) => compile(target, {}).file !== undefined);
 
 /** How each target says that a server is off. A target which is not here leaves it out. */
-const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'roo'];
+const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'roo', 'windsurf'];
 
 /** The keys of the enabled and disabled tools which a target reads. */
 const TOOL_KEYS: Record<string, [string | undefined, string | undefined]> = {
@@ -53,10 +51,21 @@ const TOOL_KEYS: Record<string, [string | undefined, string | undefined]> = {
   gemini: ['includeTools', 'excludeTools'],
   'qwen-code': ['includeTools', 'excludeTools'],
   roo: [undefined, 'disabledTools'],
+  windsurf: [undefined, 'disabledTools'],
 };
 
 it('should check every target which writes an MCP file', () => {
-  expect(TARGETS).toEqual(expect.arrayContaining([...WRITES_OFF, 'windsurf', 'zed', 'codex']));
+  expect(TARGETS).toEqual(expect.arrayContaining([...WRITES_OFF, 'continue', 'zed', 'codex']));
+});
+
+it.each([
+  ['roo', '.roo/mcp.json'],
+  ['windsurf', '.devin/mcp_config.json'],
+  ['continue', '.continue/mcpServers/mcp.json'],
+])('should write the MCP file of %s where the tool reads it', (target, path) => {
+  const output = FormatterRegistry.get(target)!.format(program({}), { version: 'full' });
+
+  expect(output.additionalFiles?.map((file) => file.path)).toContain(path);
 });
 
 describe.each(TARGETS)('the MCP file of %s', (target) => {

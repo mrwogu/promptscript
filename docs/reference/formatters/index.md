@@ -231,10 +231,10 @@ PromptScript emits `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+
 | GitHub Copilot | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | Antigravity    | `.agents/mcp_config.json`        | -                                 | -                       |
 | Gemini CLI     | `.gemini/mcp_config.json`        | `.gemini/settings.json`           | -                       |
-| Windsurf       | `.windsurf/mcp_config.json`      | `.windsurf/hooks.json`            | -                       |
+| Windsurf       | `.devin/mcp_config.json`         | `.windsurf/hooks.json`            | -                       |
 | Cline          | `.cline/cline_mcp_settings.json` | -                                 | -                       |
-| Roo Code       | `.roo/mcp_settings.json`         | -                                 | -                       |
-| Continue       | `.continue/config.json`          | -                                 | -                       |
+| Roo Code       | `.roo/mcp.json`                  | -                                 | -                       |
+| Continue       | `.continue/mcpServers/mcp.json`  | -                                 | -                       |
 | Goose          | `.goose/mcp_config.json`         | -                                 | -                       |
 | Kilo Code      | `.kilocode/mcp_settings.json`    | -                                 | -                       |
 | OpenHands      | `.openhands/mcp_config.toml`     | -                                 | -                       |
