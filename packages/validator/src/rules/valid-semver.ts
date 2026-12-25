@@ -1,8 +1,15 @@
 import type { ValidationRule } from '../types.js';
 
+const SEMVER_CORE = '(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)';
+const SEMVER_PRERELEASE =
+  '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*';
+const SEMVER_BUILD = '[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*';
+const SEMVER_RE = new RegExp(`^${SEMVER_CORE}(?:-${SEMVER_PRERELEASE})?(?:\\+${SEMVER_BUILD})?$`);
+
 /**
- * Check if a string is a valid semantic version.
- * Validates MAJOR.MINOR.PATCH format with optional prerelease and build metadata.
+ * Check if a string is a valid semantic version (SemVer 2.0.0).
+ * Validates MAJOR.MINOR.PATCH with optional prerelease and build metadata,
+ * rejecting leading zeros in numeric core and prerelease identifiers.
  *
  * @internal
  */
@@ -11,33 +18,7 @@ export function isValidSemver(version: string): boolean {
     return false;
   }
 
-  // Split into main version and prerelease/build parts
-  const parts = version.split(/[-+]/);
-  const mainVersion = parts[0];
-
-  if (!mainVersion) {
-    return false;
-  }
-
-  // Check main version format (MAJOR.MINOR.PATCH)
-  const versionParts = mainVersion.split('.');
-  if (versionParts.length !== 3) {
-    return false;
-  }
-
-  // Each part must be a non-negative integer
-  for (const part of versionParts) {
-    // Must be all digits
-    if (!/^\d+$/.test(part)) {
-      return false;
-    }
-    // No leading zeros (except for 0 itself)
-    if (part.length > 1 && part.startsWith('0')) {
-      return false;
-    }
-  }
-
-  return true;
+  return SEMVER_RE.test(version);
 }
 
 /**
