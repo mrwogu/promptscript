@@ -60,7 +60,14 @@ describe('statements of a registry file', () => {
     const git = (...args: string[]): string =>
       execFileSync('git', ['-C', checkout, ...args], {
         encoding: 'utf-8',
-        env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+        env: {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_CONFIG_NOSYSTEM: '1',
+          // Equal content gives an equal commit, whatever second it is made in
+          GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+          GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
+        },
       });
     git('init', '-q');
     git('add', '.');
@@ -400,7 +407,13 @@ describe('statements of a registry file', () => {
       const source = statement.includes('..') ? '@use github.com/acme/standards/outer' : statement;
 
       const result = await resolve(source, {
-        registries: { '@mono': { url: ACME, root: 'pkg/prs/' } },
+        // Only a root of this repository which holds the file counts, the longest of them
+        registries: {
+          '@mono': { url: ACME, root: 'pkg/prs/' },
+          '@short': { url: ACME, root: 'pkg' },
+          '@theirs': { url: OTHER, root: 'pkg/prs' },
+          '@plain': OTHER,
+        },
       });
 
       expect(result.errors).toEqual([]);

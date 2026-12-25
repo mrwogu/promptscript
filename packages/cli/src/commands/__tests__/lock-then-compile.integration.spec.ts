@@ -162,6 +162,20 @@ describe('prs lock then prs compile', () => {
     await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
   });
 
+  it('names nobody for the pin of an added skill when another repository fails', async () => {
+    await publishTo('z', { 'sk/m/SKILL.md': SKILL_MD }, 'v1.0.0');
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    await writeEntry('');
+    await succeeds(() => skillsAddCommand('github.com/org/z/sk/m/SKILL.md@v1.0.0', {}));
+    await writeEntry('@use @y/n');
+
+    const output = await failingLock();
+
+    expect(output).toContain("path 'n' does not exist");
+    expect(output).not.toContain('is read at');
+  });
+
   it('keeps the version of the project and warns about the one of a registry file', async () => {
     await publishTo('y', { 'c.prs': prs('c') }, 'v1.0.0');
     await publishTo('y', { 'c.prs': prs('c2'), 'n.prs': prs('n') }, 'v2.0.0');
