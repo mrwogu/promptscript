@@ -27,9 +27,10 @@ import {
 } from '@promptscript/core';
 
 /**
- * Callback function for text content.
+ * Callback function for text content. `inDefault` is true for a text in the `= value` default of
+ * a field, which no target prints.
  */
-export type TextCallback = (text: string, loc: SourceLocation) => void;
+export type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
 
 /**
  * Callback function for blocks.
@@ -357,7 +358,7 @@ function walkContentProperties(
     if (!field && key === 'items' && Array.isArray(value)) {
       walkArrayElements(value, loc, callback, exclude, items);
     } else {
-      walkValue(value, field?.loc ?? loc, callback, exclude, field?.value);
+      walkField(value, loc, callback, exclude, field);
     }
   }
   if (content.listItems) walkArrayElements(content.listItems, loc, callback, exclude, items);
@@ -484,14 +485,23 @@ function walkObjectFields(
   );
   for (const [key, item] of Object.entries(value)) {
     if (exclude?.has(key)) continue;
-    const field = fields.get(key);
-    walkValue(item, field?.loc ?? loc, callback, exclude, field?.value);
-    // A typed field's default lives on the AST, outside the projected object value.
-    const fallback = field?.defaultValue;
-    if (fallback) {
-      walkValue(valueNodeToValue(fallback), fallback.loc, callback, exclude, fallback);
-    }
+    walkField(item, loc, callback, exclude, fields.get(key));
   }
+}
+
+/** Walk the value of a field, and its default, which only the canonical node holds. */
+function walkField(
+  value: Value,
+  loc: SourceLocation,
+  callback: TextCallback,
+  exclude?: Set<string>,
+  field?: Pick<FieldEntry, 'value' | 'defaultValue' | 'loc'>
+): void {
+  walkValue(value, field?.loc ?? loc, callback, exclude, field?.value);
+  const fallback = field?.defaultValue;
+  if (!fallback) return;
+  const inDefault: TextCallback = (text, at) => callback(text, at, true);
+  walkValue(valueNodeToValue(fallback), fallback.loc, inDefault, exclude, fallback);
 }
 
 /**

@@ -202,7 +202,6 @@ function valueReplacementToBlockBody(
   }
   if (node.type === 'ObjectValueNode') {
     return createBlockBody(
-      // The whole field, so that its optional mark and its default stay
       node.fields.map((field) => ({ ...deepClone(field), type: 'FieldEntry' })),
       node.loc,
       { projection: 'ObjectContent' }
