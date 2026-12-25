@@ -146,7 +146,7 @@ Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKIL
 
 Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of
 your file. An `@override skills.review.inputs` is an error when your file has no `inputs`. Write
-`@override skills.review { inputs: { ... } }` or an `@extend` instead. A value which a `.prs`
+`@extend skills.review { inputs: { ... } }` instead. A value which a `.prs`
 file of your project writes stays. A local file without frontmatter replaces only the body. The
 `references` and `scripts` of the imported skill stay when your file does not have them.
 
