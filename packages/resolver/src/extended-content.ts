@@ -35,6 +35,12 @@ const REPLACED_CONTENT = '__replacedContent';
 const APPENDED_CONTENT = '__appendedContent';
 
 /**
+ * The start of the appended texts which is from the files below the one with the last text. The
+ * joined text has one location, so it does not tell where the texts of a parent end.
+ */
+const INHERITED_CONTENT = '__inheritedContent';
+
+/**
  * The paths in `references` which `@extend` blocks and phases added, so they stay when the
  * `references` of `SKILL.md` take the place of the ones in the `.prs` file.
  */
@@ -74,6 +80,29 @@ export function recordListsFile(file: string): Record<string, Value> {
 /** The texts which `@extend` blocks appended to the content of the skill. */
 export function appendedContent(skill: Record<string, Value>): TextContent | undefined {
   return (skill[APPENDED_CONTENT] ?? undefined) as TextContent | undefined;
+}
+
+/** The fields for a text which its file appends to the content, after the ones of the skill. */
+function withAppendedText(
+  appended: TextContent | undefined,
+  text: TextContent,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const isSameFile = appended?.loc.file === text.loc.file;
+  const inherited = isSameFile ? skill[INHERITED_CONTENT] : appended?.value;
+  return {
+    [REPLACED_CONTENT]: false,
+    [APPENDED_CONTENT]: appended ? joinSkillText(appended, text) : text,
+    [INHERITED_CONTENT]: inherited ?? null,
+  };
+}
+
+/** The appended texts of the skill which `file` adds, without the ones of its parents. */
+function ownAppendedText(skill: Record<string, Value>, file: string): string {
+  const appended = appendedContent(skill);
+  if (appended?.loc.file !== file) return '';
+  const inherited = skill[INHERITED_CONTENT];
+  return appended.value.slice(typeof inherited === 'string' ? inherited.length : 0);
 }
 
 /** The body of `SKILL.md` with the appended texts of the skill after it. */
@@ -120,11 +149,21 @@ export function withAddedReferences(
  */
 export function withoutContentChanges(skill: Record<string, Value>): Record<string, Value> {
   if (skill['content'] === undefined) return skill;
-  return { ...skill, [REPLACED_CONTENT]: false, [APPENDED_CONTENT]: null };
+  return {
+    ...skill,
+    [REPLACED_CONTENT]: false,
+    [APPENDED_CONTENT]: null,
+    [INHERITED_CONTENT]: null,
+  };
 }
 
 function asReplaced(skill: Record<string, Value>): Record<string, Value> {
-  return { ...skill, [REPLACED_CONTENT]: true, [APPENDED_CONTENT]: null };
+  return {
+    ...skill,
+    [REPLACED_CONTENT]: true,
+    [APPENDED_CONTENT]: null,
+    [INHERITED_CONTENT]: null,
+  };
 }
 
 /**
@@ -178,12 +217,7 @@ export function recordContentChanges(
     const previous = (target.content as ObjectContent).properties[name];
     const before = isRecord(previous) ? previous : {};
     if (hasReplacedContent(before)) return asReplaced(skill);
-    const appended = appendedContent(before);
-    return {
-      ...skill,
-      [REPLACED_CONTENT]: false,
-      [APPENDED_CONTENT]: appended ? joinSkillText(appended, text) : text,
-    };
+    return { ...skill, ...withAppendedText(appendedContent(before), text, before) };
   });
 }
 
@@ -274,7 +308,7 @@ export function keepSeals(before: readonly Block[], after: Block[]): Block[] {
 
 /**
  * The skill without the text and the tools of the phases which `file` composed into it, to compare
- * it with its `SKILL.md`. The phases of another file are a part of the skill which that file gives.
+ * it with its `SKILL.md`. A phase of a parent is compared as part of the skill.
  * A property which another file seals stays as it is, because that file can have the same phases.
  */
 export function withoutOwnPhases(
@@ -285,16 +319,16 @@ export function withoutOwnPhases(
   const seals = sealsOfOthers(skill, file);
   const content = hasSeal(seals, 'content') ? undefined : skill['content'];
   const text = isTextContent(content) ? content.value : undefined;
-  const appended = appendedContent(skill);
-  if (appended?.loc.file === file && text?.endsWith(appended.value)) {
-    const own = text.slice(0, -appended.value.length).trimEnd();
-    if (own === '') delete result['content'];
-    else result['content'] = own;
+  const added = ownAppendedText(skill, file);
+  if (added !== '' && text?.endsWith(added)) {
+    const rest = text.slice(0, -added.length).trimEnd();
+    if (rest === '') delete result['content'];
+    else result['content'] = rest;
   }
   const files = hasSeal(seals, 'allowedTools') ? undefined : skill[ADDED_TOOLS];
-  const added = new Set(isRecord(files) ? textList(files[file]) : []);
-  if (added.size > 0) {
-    const tools = textList(skill['allowedTools']).filter((tool) => !added.has(tool));
+  const addedTools = new Set(isRecord(files) ? textList(files[file]) : []);
+  if (addedTools.size > 0) {
+    const tools = textList(skill['allowedTools']).filter((tool) => !addedTools.has(tool));
     if (tools.length === 0) delete result['allowedTools'];
     else result['allowedTools'] = tools;
   }
@@ -323,8 +357,7 @@ export function recordPhases(
   const isCurrent = appended !== undefined && value.includes(appended.value);
   return {
     ...placedInSkillFile(content, result),
-    [REPLACED_CONTENT]: false,
-    [APPENDED_CONTENT]: isCurrent ? joinSkillText(appended, phases.content) : phases.content,
+    ...withAppendedText(isCurrent ? appended : undefined, phases.content, skill),
   };
 }
 
@@ -353,6 +386,7 @@ const isContentKey = (key: string): boolean =>
   [
     REPLACED_CONTENT,
     APPENDED_CONTENT,
+    INHERITED_CONTENT,
     ADDED_REFERENCES,
     ADDED_TOOLS,
     LISTS_FILE,
