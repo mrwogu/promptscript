@@ -632,6 +632,11 @@ Things the AI should never do:
 
 Restrictions are concatenated during inheritance.
 
+In a text block, each line is one list item. Nested items, the indented lines of an item, indented code
+below a blank line and code fences stay in the item above them. Indented code at the start of the text
+has no item above it, so each of its lines is an item. So is each line of a code fence which is never
+closed. A `---` line is left out and ends the item above.
+
 A named field in this block is printed as one more list item, after the list and with its name as a
 label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
 Fields that are `false`, `null` or empty are not printed.
@@ -1388,7 +1393,8 @@ value ends with a list, a heading, a table, a quote or another such block, the n
 it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
-and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
+list item above. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
 closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
 Cursor prints most text as written.

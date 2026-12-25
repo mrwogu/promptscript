@@ -258,6 +258,17 @@ interface ParsedBlockContent {
 
 const LOC_FIELD = 'under "loc"';
 
+/** The arrays and objects among the named nodes, undefined when there is none. */
+function containerNodes(
+  nodes: ReadonlyArray<[string, ValueNode | undefined]>
+): Record<string, ValueNode> | undefined {
+  const containers = nodes.filter(
+    (entry): entry is [string, ValueNode] =>
+      entry[1]?.type === 'ArrayValueNode' || entry[1]?.type === 'ObjectValueNode'
+  );
+  return containers.length > 0 ? Object.fromEntries(containers) : undefined;
+}
+
 function fieldNames(entries: readonly BlockEntry[]): string[] {
   return entries.flatMap((entry) => (entry.type === 'FieldEntry' ? [entry.name] : []));
 }
@@ -341,6 +352,7 @@ class PromptScriptVisitor extends BaseVisitor {
   private diagnostics: VisitorDiagnostic[] = [];
   private fieldCache = new Map<string, ParsedField>();
   private directBlockFields = new Set<string>();
+  private readonly defaultNodes = new WeakMap<ParamDefinition, ValueNode>();
   private useAliases = new Set<string>();
   private syntaxFeatures: SyntaxFeatureUsage[] = [];
   /** The text block read last, whose value and location are both asked for. */
@@ -512,6 +524,7 @@ class PromptScriptVisitor extends BaseVisitor {
   metaBlock(ctx: MetaBlockCstCtx): MetaBlock {
     const fields: Record<string, Value> = {};
     const fieldLocs: Record<string, SourceLocation> = {};
+    const fieldNodes: [string, ValueNode][] = [];
     let params: ParamDefinition[] | undefined;
 
     if (ctx.field) {
@@ -528,6 +541,7 @@ class PromptScriptVisitor extends BaseVisitor {
           this.rejectUnreadParams({ name, value, loc }, reported);
           this.rejectNestedMetaMarks(field.valueNode, reported);
           fields[name] = value;
+          fieldNodes.push([name, field.valueNode]);
         }
       }
     }
@@ -541,7 +555,11 @@ class PromptScriptVisitor extends BaseVisitor {
 
     if (params) {
       meta.params = params;
+      meta.defaultNodes = containerNodes(
+        params.map((param) => [param.name, this.defaultNodes.get(param)])
+      );
     }
+    meta.fieldNodes = containerNodes(fieldNodes);
 
     return meta;
   }
@@ -1294,7 +1312,7 @@ class PromptScriptVisitor extends BaseVisitor {
       this.loc(ctx.Identifier[0]!)
     );
 
-    return {
+    const definition: ParamDefinition = {
       type: 'ParamDefinition',
       name,
       paramType,
@@ -1302,6 +1320,13 @@ class PromptScriptVisitor extends BaseVisitor {
       defaultValue,
       loc: this.loc(ctx.Identifier[0]!),
     };
+    if (defaultValue !== undefined) {
+      this.defaultNodes.set(
+        definition,
+        this.createValueNodeFromCst(ctx.value![0]!, defaultValue, definition.loc)
+      );
+    }
+    return definition;
   }
 
   /**
