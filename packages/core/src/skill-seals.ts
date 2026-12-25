@@ -26,7 +26,7 @@ type SkillFields = Record<string, Value>;
  *
  * @internal Shared by the resolvers.
  */
-export function skillSeals(skill: SkillFields): SkillSeal[] {
+export function skillSeals(skill: Record<string, Value>): SkillSeal[] {
   const seals = skill[SEALED_BY_KEY];
   return Array.isArray(seals) ? (seals as unknown as SkillSeal[]) : [];
 }

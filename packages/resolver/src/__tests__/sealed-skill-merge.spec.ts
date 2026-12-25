@@ -484,7 +484,8 @@ describe('sealed when a skill is merged by name', () => {
 
     it('should tell that a skill keeps its content when the registry file is not read', async () => {
       await resolveProject({
-        'project.prs': META + skill('description: "d" content: "c" sealed: true'),
+        'base.prs': META + skill('description: "d" content: "c" sealed: true'),
+        'project.prs': `${META}@use ./base\n`,
         '@skills/s/SKILL.md': md('n'),
       });
       const inline: string[] = [];
@@ -492,12 +493,14 @@ describe('sealed when a skill is merged by name', () => {
         registryPath: root,
         projectRoot: root,
         localPath: root,
+        referenceRoots: { base: [join(root, 'base.prs')] },
         skills: { onInlineSkill: (name) => inline.push(name) },
       });
 
       await resolver.resolve(join(root, 'project.prs'));
 
-      expect(inline).toEqual(['s']);
+      // Both files have the skill
+      expect(inline).toEqual(['s', 's']);
     });
 
     it('should skip a registry file which changes another sealed property', async () => {

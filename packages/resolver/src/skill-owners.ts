@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { skillSeals, type SkillSeal, type Value } from '@promptscript/core';
 
@@ -28,6 +28,29 @@ function promptscriptProject(path: string): string | undefined {
   return index < 0 ? undefined : folders.slice(0, index).join(sep) || sep;
 }
 
+/** The folders below the root which lead to the file. */
+function foldersBelow(root: string, path: string): string[] {
+  return isInside(root, path) ? relative(root, dirname(path)).split(sep).filter(Boolean) : [];
+}
+
+/** The installed package below the root which has the file. */
+function packageOf(root: string, path: string): string | undefined {
+  const folders = foldersBelow(root, path);
+  const index = folders.lastIndexOf('node_modules');
+  if (index < 0) return undefined;
+  const depth = folders[index + 1]?.startsWith('@') ? 3 : 2;
+  return join(root, ...folders.slice(0, index + depth));
+}
+
+/** The nearest folder below the root which has the file and is a Git repository, or a submodule. */
+function repositoryOf(root: string, path: string): string | undefined {
+  const folders = foldersBelow(root, path);
+  return folders
+    .map((_, index) => join(root, ...folders.slice(0, index + 1)))
+    .reverse()
+    .find((folder) => existsSync(join(folder, '.git')));
+}
+
 /** Host, owner and repository. */
 const REPOSITORY_DEPTH = 3;
 /** The folder `registries` is above them in the cache. */
@@ -54,6 +77,8 @@ function ownerOf(path: string, roots: OwnerRoots): string | undefined {
   if (vendorDir && holds(vendorDir)) return firstFolders(vendorDir, path, REPOSITORY_DEPTH);
   if (holds(cacheDir)) return firstFolders(cacheDir, path, CACHED_REPOSITORY_DEPTH);
   if (holds(registryPath)) return registryPath;
+  const nested = packageOf(projectRoot, path) ?? repositoryOf(projectRoot, path);
+  if (nested !== undefined) return nested;
   const project = promptscriptProject(path);
   // The folder of the sources can be above another project, when it is the project folder
   const isAbove = project !== undefined && project !== localPath && isInside(localPath, project);
@@ -78,9 +103,11 @@ export class SkillOwners {
     };
   }
 
-  /** Whether the file belongs to someone else than the project. */
+  /** Whether the file belongs to someone else than the sources of the project. */
   isForeign(file: string): boolean {
-    return this.owner(file) !== undefined;
+    const owner = this.owner(file);
+    // The folder with the sources can be a repository of its own
+    return owner !== undefined && owner !== this.owner(join(this.roots.localPath, 'project.prs'));
   }
 
   /** Whether someone else than the owner of the reading file seals with the other file. */
@@ -94,6 +121,11 @@ export class SkillOwners {
     return skillSeals(skill).filter(({ file }) => this.isSealOfOther(file, reader));
   }
 
+  /** The seals of files which are not sources of the project. */
+  foreignSeals(skill: Record<string, Value>): SkillSeal[] {
+    return skillSeals(skill).filter(({ file }) => this.isForeign(file));
+  }
+
   /** A file of the project as a short path. */
   shown(path: string): string {
     const { projectRoot } = this.roots;
@@ -101,14 +133,16 @@ export class SkillOwners {
     return (isOwn ? relative(projectRoot, path) : path).split(sep).join('/');
   }
 
-  /** The owner of the file which a symlink points to. */
+  /** The owner of the file which a symlink points to. A package can be such a symlink. */
   private owner(file: string): string | undefined {
-    return ownerOf(realPathOf(file), this.real);
+    return packageOf(this.roots.projectRoot, file) ?? ownerOf(realPathOf(file), this.real);
   }
 
   /** A symlink in the project to a file of someone else is a file of the project. */
   private ownerWhereFound(path: string): string | undefined {
-    const isOwn = [this.roots, this.real].some((roots) => ownerOf(path, roots) === undefined);
+    const isOwn =
+      packageOf(this.roots.projectRoot, path) === undefined &&
+      [this.roots, this.real].some((roots) => ownerOf(path, roots) === undefined);
     return isOwn ? undefined : this.owner(path);
   }
 }

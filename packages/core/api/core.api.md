@@ -670,7 +670,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 export function createPathReference(path: string, loc: SourceLocation): PathReference;
 
 // @internal
-export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[]): PhaseComposer;
+export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[], foreignSeals?: (blocks: readonly Block[]) => readonly Block[]): PhaseComposer;
 
 // @internal
 export function createTargetCapability(target: KnownTarget, seed: TargetCapabilitySeed): TargetCapability;
@@ -4803,7 +4803,7 @@ export interface SkillSeal {
 }
 
 // @internal
-export function skillSeals(skill: SkillFields): SkillSeal[];
+export function skillSeals(skill: Record<string, Value>): SkillSeal[];
 
 // @internal
 export interface SkillsSource {

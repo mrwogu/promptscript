@@ -76,7 +76,7 @@ describe('sealed when a skill is merged by name in the browser', () => {
       [CONTENT],
     ],
     ['1.7.0', BASE, `${COMPOSED}@inherit ./base\n`, []],
-    ['1.7.0', BASE, `${SAME}@inherit ./base\n`, [CONTENT]],
+    ['1.7.0', BASE, `${SAME}@inherit ./base\n`, []],
     ['1.2.0', OWN, '@inherit ./base\n', []],
     ['1.7.0', OWN, '@inherit ./base\n', []],
   ])('should check an inline @use: %s, base %s, %s', async (syntax, base, body, expected) => {
@@ -128,5 +128,24 @@ describe('sealed when a skill is merged by name in the browser', () => {
     expect(errors.map(({ message }) => message)).toEqual([
       expect.stringContaining("the name '{{q}}' in 'sealed' has no value yet"),
     ]);
+  });
+
+  const PHASES = '@skills {\n  s: { description: "d" }\n  @use ./phase\n}\n';
+  it.each<[string, string, string, string[]]>([
+    ['./base', PHASES.replace('"d"', '"d" content: "n" sealed: ["content"]'), '', []],
+    ['./base', PHASES, 'sealed: ["content"]', []],
+    ['@co/base', PHASES, 'sealed: ["content"]', [CONTENT]],
+    ['./node_modules/base/base', PHASES, 'sealed: ["content"]', [CONTENT]],
+  ])('should check phases above %s: %j, %s', async (parent, block, sealed, expected) => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const fs = new VirtualFileSystem({
+      'phase.prs': `${meta}@skills { p: { description: "p" content: "PHASE" } }\n`,
+      [`${parent.replace('./', '')}.prs`]: `${meta}@skills { s: { content: "c" ${sealed} } }\n`,
+      'project.prs': `${meta}${block}@inherit ${parent}\n`,
+    });
+
+    const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(errors.map(({ message }) => message)).toEqual(expected);
   });
 });

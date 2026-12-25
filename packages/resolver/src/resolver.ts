@@ -783,6 +783,12 @@ export class Resolver {
     });
   }
 
+  /** The blocks with only the seals which the file must not change. */
+  private withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
+    const owners = this.skillOwners(this.nativeDiscovery(absPath, false, false));
+    return withForeignSeals(blocks, (file) => owners.isSealOfOther(file, absPath));
+  }
+
   /**
    * An @extend runs before the discovery of the skills on disk, so this declares the ones
    * it targets.
@@ -1173,7 +1179,8 @@ export class Resolver {
           provenanceEvents,
           { ...compositionContext, skillNames }
         ),
-      errors
+      errors,
+      (blocks) => this.withSealsOfOthers(blocks, absPath)
     );
 
     for (const operation of operations) {
@@ -1691,12 +1698,11 @@ export class Resolver {
             )
           : inherited.blocks;
         if (parentWins) {
-          const owners = this.skillOwners(this.nativeDiscovery(absPath, false, false));
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
             // The parent wins here, so it can change a skill which an earlier @use imported
             ...findSealedMergeErrors(
-              withForeignSeals(ast.blocks, (file) => owners.isSealOfOther(file, absPath)),
+              this.withSealsOfOthers(ast.blocks, absPath),
               blocks,
               ast.inherit
             )

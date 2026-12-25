@@ -111,7 +111,11 @@ error names the file which seals the property. Write the sealed value in the `SK
 or give your skill another name.
 
 A skill which only your own files seal works as before. Your `SKILL.md` still wins over `content` and
-`sealed` in your own `.prs` file.
+`sealed` in your own `.prs` file. Files in `node_modules`, and in a folder of your project with its own
+`.git`, such as a submodule, are not your own.
+
+A library which seals `allowedTools` in one file and adds a tool with a phase in another one is an error,
+also when your `SKILL.md` lists that tool. Fix it in the library.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
@@ -126,7 +130,7 @@ from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` a
 block names no skill, the compiler warns that the inline `@use` has no effect.
 
 In syntax `1.5.0` and later, a block above an `@inherit` lost its phases when the parent has content or phases
-for the skill. Now they are added. When the parent seals `content`, this is the error
+for the skill. Now they are added. When an imported parent seals `content`, this is the error
 `Cannot change sealed property 'content'`. Remove the inline `@use` from the block, or give your skill
 another name.
 

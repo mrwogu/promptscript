@@ -363,9 +363,19 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
-/** Whether the file is of a registry, and not of the project. */
-function isOfRegistry(path: string): boolean {
-  return path.startsWith('@');
+/** The registry or the installed package which has the file, or undefined for the project. */
+function ownerOf(path: string): string | undefined {
+  if (path.startsWith('@')) return '@';
+  return /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(path)?.[0];
+}
+
+/** The blocks with only the seals which the file must not change. */
+function withSealsOfOthers(blocks: readonly Block[], absPath: string): Block[] {
+  const reader = ownerOf(absPath);
+  return withForeignSeals(blocks, (file) => {
+    const owner = ownerOf(file);
+    return owner !== undefined && owner !== reader;
+  });
 }
 
 /**
@@ -717,7 +727,8 @@ export class BrowserResolver {
     const composer = createPhaseComposer(
       (program, skillNames) =>
         this.resolveComposition(program, absPath, sources, errors, provenanceEvents, skillNames),
-      errors
+      errors,
+      (blocks) => withSealsOfOthers(blocks, absPath)
     );
 
     for (const operation of operations) {
@@ -990,11 +1001,7 @@ export class BrowserResolver {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
             // The parent wins here, so it can change a skill which an earlier @use imported
-            ...findSealedMergeErrors(
-              withForeignSeals(ast.blocks, (file) => isOfRegistry(file) && !isOfRegistry(absPath)),
-              blocks,
-              ast.inherit
-            )
+            ...findSealedMergeErrors(withSealsOfOthers(ast.blocks, absPath), blocks, ast.inherit)
           );
         } else {
           onParent?.(resolvedParent.blocks);

@@ -522,6 +522,65 @@ describe('sealed when a SKILL.md has the name of an imported skill', () => {
     ]);
   });
 
+  describe('in a package or a repository inside the project', () => {
+    it.each<[string, string, Files]>([
+      ['a package', 'node_modules/base', {}],
+      ['a repository', 'lib/shared/skills', { 'app/lib/shared/.git/HEAD': 'ref: x' }],
+      ['a submodule', 'lib/shared', { 'app/lib/shared/.git': 'gitdir: x' }],
+    ])('should check the seal of %s', async (_name, folder, files) => {
+      const { messages } = await run({
+        ...project(`@use ../${folder}/base\n`),
+        ...files,
+        [`app/${folder}/base.prs`]: sealedBase('["content"]'),
+        [LOCAL]: skillMd('n'),
+      });
+
+      expect(messages).toEqual([message('content', `${folder}/base.prs`)]);
+    });
+
+    it('should check the seal of a package which is a symlink', async () => {
+      await write({ 'packages/base/base.prs': sealedBase('["content"]') });
+      await mkdir(join(root, 'app/node_modules'), { recursive: true });
+      await symlink(join(root, 'packages/base'), join(root, 'app/node_modules/base'));
+
+      const { messages } = await run({
+        ...project('@use ../node_modules/base/base\n'),
+        [LOCAL]: skillMd('n'),
+      });
+
+      expect(messages).toEqual([message('content', 'node_modules/base/base.prs')]);
+    });
+
+    it.each<[string, Files]>([
+      ['the repository of the project', { 'app/.git/HEAD': 'ref: x' }],
+      ['a repository with all sources', { 'app/.promptscript/.git': 'gitdir: x' }],
+    ])('should accept a change in %s', async (_name, files) => {
+      const { messages, skills } = await run({
+        ...project('@use ./lib/base\n'),
+        ...files,
+        'app/.promptscript/lib/base.prs': sealedBase('["content"]'),
+        [LOCAL]: skillMd('n'),
+      });
+
+      expect(messages).toEqual([]);
+      expect(field(skills, 'content')).toBe('n');
+    });
+  });
+
+  it.each<[string, Files, string]>([
+    ['own seal', project(skill('description: "d" allowedTools: ["Read"] sealed: true')), 'n'],
+    ['own content', project(skill('description: "d" content: "c" sealed: true')), 'n'],
+    ['seal of the base', { ...project('@use @co/base\n'), [BASE]: sealedBase('true') }, 'c'],
+  ])('should read the fallback of the registry with an %s', async (_name, files, expected) => {
+    const { messages, skills } = await run({
+      ...files,
+      'app/registry/@skills/s/SKILL.md': skillMd('n'),
+    });
+
+    expect(messages).toEqual([]);
+    expect(field(skills, 'content')).toBe(expected);
+  });
+
   describe('with an inline @use', () => {
     const composed = `@skills {\n  t: { description: "t" content: "t" }\n  @use ./phase\n}\n`;
 
@@ -535,6 +594,46 @@ describe('sealed when a SKILL.md has the name of an imported skill', () => {
 
       expect(messages).toHaveLength(1);
       expect(messages[0]).toContain(message('content'));
+    });
+
+    const own = (fields: string): string => `@skills {\n  s: { ${fields} }\n  @use ./phase\n}\n`;
+    const ownSeal = own('description: "d" content: "n" sealed: ["content"]');
+    it.each<[string, string, string, string, string?]>([
+      ['own parent', ownSeal, './base', skill('content: "c"'), 'c'],
+      ['registry parent', ownSeal, '@co/base', skill('content: "c"'), 'c'],
+      ['SKILL.md', ownSeal, './base', skill('description: "d"'), 'f', skillMd('f')],
+      [
+        'own parent with a seal',
+        own('description: "d"'),
+        './base',
+        skill('content: "c" sealed: ["content"]'),
+        'c',
+      ],
+    ])(
+      'should add the phases of the project to its own sealed skill: %s',
+      async (_name, block, parent, base, expected, local) => {
+        const { messages, skills } = await run({
+          ...project(`${block}@inherit ${parent}\n`),
+          'app/.promptscript/phase.prs': meta() + skill('description: "p" content: "PHASE"', 'p'),
+          [parent === '@co/base' ? BASE : 'app/.promptscript/base.prs']: meta() + base,
+          ...(local ? { [LOCAL]: local } : {}),
+        });
+
+        expect(messages).toEqual([]);
+        expect(field(skills, 'content')).toMatch(new RegExp(`^${expected}\\n\\n[^]*PHASE`));
+      }
+    );
+
+    it('should report the phases of the project which change the seal of the registry', async () => {
+      const { messages } = await run({
+        ...project(`${own('description: "d"')}@inherit @co/base\n`),
+        'app/.promptscript/phase.prs': meta() + skill('description: "p" content: "PHASE"', 'p'),
+        [BASE]: sealedBase('["content"]'),
+      });
+
+      expect(messages).toEqual([
+        expect.stringContaining(`Cannot change sealed property 'content' on skill "s"`),
+      ]);
     });
 
     it('should check a composed skill of the owner', async () => {

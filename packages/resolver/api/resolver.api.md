@@ -755,6 +755,7 @@ export function skillNameFromPath(filePath: string): string;
 class SkillOwners {
     // Warning: (ae-forgotten-export) The symbol "OwnerRoots" needs to be exported by the entry point index.d.ts
     constructor(roots: OwnerRoots);
+    foreignSeals(skill: Record<string, Value>): SkillSeal[];
     isForeign(file: string): boolean;
     isSealOfOther(file: string, reader: string): boolean;
     sealsOfOthers(skill: Record<string, Value>, reader: string): SkillSeal[];

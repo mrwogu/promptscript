@@ -32,7 +32,6 @@ import {
   findNodeOfType,
   findSealedFileErrors,
   isPlainObject,
-  skillSeals,
   type SkillSeal,
   isNodeOfType,
   textField,
@@ -2845,9 +2844,14 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
 type SkillValues = Record<string, Value>;
 
 /** Whether a SKILL.md has another body than the sealed content of a skill. */
-function isOtherBody(skill: SkillValues, body: string, file: string): boolean {
+function isOtherBody(
+  skill: SkillValues,
+  seals: readonly SkillSeal[],
+  body: string,
+  file: string
+): boolean {
   if (skill['content'] === undefined || nativeSkillFile(skill) === file) return false;
-  if (!sealedProperties(skill['sealed']).has('content')) return false;
+  if (!seals.some(({ sealed }) => sealedProperties(sealed).has('content'))) return false;
   return !isSameText(skill['content'], body);
 }
 
@@ -3324,6 +3328,17 @@ interface ReadSkillFile {
   readonly fill: SkillFill;
 }
 
+/** The seals which hold for a SKILL.md. The project can change what it seals itself. */
+function sealsAgainst(
+  { path, isRegistry }: SkillFilePlace,
+  skill: Record<string, Value>,
+  owners: SkillOwners | undefined
+): SkillSeal[] {
+  if (!owners) return [];
+  // The registry is only a fallback, so it does not change its own seals either
+  return isRegistry ? owners.foreignSeals(skill) : owners.sealsOfOthers(skill, path);
+}
+
 /** The error for a SKILL.md which changes what someone else seals. */
 async function sealErrorOf(
   skillName: string,
@@ -3333,10 +3348,7 @@ async function sealErrorOf(
   pass: NativeSkillPass
 ): Promise<ResolveError | undefined> {
   const { owners } = pass.options;
-  // The project can change what it seals itself, but the registry is only a fallback for it
-  const seals = place.isRegistry
-    ? skillSeals(skill)
-    : (owners?.sealsOfOthers(skill, place.path) ?? []);
+  const seals = sealsAgainst(place, skill, owners);
   if (seals.length === 0) return undefined;
 
   const source = nativeSkillFile(skill);
@@ -3473,10 +3485,9 @@ async function fillFromSkillFile(
   const ignoreForSeal = (): undefined => {
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };
-  // The registry is a fallback, so a param of its file must not stop a skill which seals its own
-  if (place.isRegistry && isOtherBody(skillToCompare(skill, pass), parsed.content, path)) {
-    return ignoreForSeal();
-  }
+  // The registry is a fallback, so a param of its file must not stop a skill with a sealed content
+  const seals = place.isRegistry ? sealsAgainst(place, skill, options.owners) : [];
+  if (isOtherBody(skillToCompare(skill, pass), seals, parsed.content, path)) return ignoreForSeal();
 
   const composed = skillName === pass.picked;
   const fill = fillOfSkill(skillName, skill, parsed, pass);

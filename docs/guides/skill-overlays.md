@@ -298,19 +298,21 @@ your project whose folder has the same name in another case, such as `Compliance
 
 Your project can change what it seals itself. A skill with `content` and `sealed` in your own `.prs`
 file takes its content from your `SKILL.md`, without an error. The files of a registry, a repository or
-another project are not your own.
+another project are not your own. The same is true for files in `node_modules`, and for a folder of your
+project with its own `.git`, such as a submodule.
 
 A skill without `content` still takes it from the `SKILL.md`, with each property which the skill does not
 have. The output has the frontmatter of the `SKILL.md`, so a sealed `allowedTools`, `context` or `agent`
 must be there too.
 
 A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is ignored when it would change a
-sealed property. When the sealed content comes from a `SKILL.md` with `params`, a later layer can still
-pass their values.
+property which an imported file seals. When the sealed content comes from a `SKILL.md` with `params`, a
+later layer can still pass their values.
 
 The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
 when the block names an inherited or imported skill that seals `content` or `allowedTools`. A skill which
-seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`.
+seals its own values in the same file still gets the phases, also after the body of its `SKILL.md`. A block
+above an `@inherit` can also add phases to a skill which only your own files seal.
 
 ### Rules
 
