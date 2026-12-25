@@ -53,7 +53,11 @@ export const SHARED_SKILL_DIRECTORY = '.agents/skills/';
 /** Where Codex reads the settings of a skill, in the directory of the skill. */
 export const CODEX_SKILL_CONFIG_PATH = 'agents/openai.yaml';
 
-/** Whether a file with the settings for Codex keeps the model from using the skill. */
+/**
+ * Whether a file with the settings for Codex keeps the model from using the skill.
+ *
+ * @internal Shared with the CLI.
+ */
 export function hasCodexUserPolicy(content: string): boolean {
   const policy = parsedYaml(content)['policy'];
   return isRecord(policy) && policy['allow_implicit_invocation'] === false;

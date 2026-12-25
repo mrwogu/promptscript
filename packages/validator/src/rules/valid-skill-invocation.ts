@@ -16,15 +16,22 @@ function describeValue(value: Value | undefined): string {
   return JSON.stringify(value);
 }
 
+/** The entries of a frontmatter. One in `{ }` has them in one line. */
+function frontmatterEntries(raw: string): string[] {
+  if (!raw.trimStart().startsWith('{')) return raw.split('\n');
+  return raw.split(/[{},\n]/).map((entry) => entry.trim());
+}
+
 /** The value of a field in the frontmatter of a SKILL.md, unless it is empty or a boolean. */
 function frontmatterText(raw: unknown, key: string): string | undefined {
   if (typeof raw !== 'string') return undefined;
-  const line = raw.split('\n').find((candidate) => candidate.startsWith(`${key}:`));
-  const text = line
-    ?.slice(key.length + 1)
-    .split(' #')[0]!
-    .trim();
-  return !text || /^(?:true|false|null|~)$/i.test(text) ? undefined : text;
+  for (const entry of frontmatterEntries(raw)) {
+    const found = /^["']?([\w-]+)["']?\s*:/.exec(entry);
+    if (found?.[1] !== key) continue;
+    const text = entry.slice(found[0].length).split(' #')[0]!.trim();
+    return !text || /^(?:true|false|null|~)$/i.test(text) ? undefined : text;
+  }
+  return undefined;
 }
 
 /** What is wrong with a setting. The value of a `.prs` file wins over the one of SKILL.md. */

@@ -91,6 +91,18 @@ describe('PS050: valid-skill-invocation', () => {
       expect(validate(raw(line))).toEqual([]);
     });
 
+    it.each([
+      `"user-invocable": 'no'`,
+      `'user-invocable' : 'no'`,
+      `{ name: deploy, user-invocable: 'no', license: MIT }`,
+      `{\n  "user-invocable": 'no'\n}`,
+    ])('should read each form of a key: %s', (raw) => {
+      expect(validate({ __rawFrontmatter: raw }).map(({ message }) => message)).toEqual([
+        expect.stringContaining(`has 'no' for "user-invocable"`),
+      ]);
+      expect(validate({ __rawFrontmatter: raw.replace("'no'", 'false') })).toEqual([]);
+    });
+
     it('should report the value of a .prs file once', () => {
       const skill = { userInvocable: 'no', __rawFrontmatter: 'user-invocable: "no"' };
 

@@ -105,6 +105,9 @@ export type { SectionInfo } from './section-registry.js';
 export { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 export type { SectionTitleOptions } from './section-title-resolver.js';
 
+/** @internal The policy of a skill for Codex, shared with the CLI */
+export { hasCodexUserPolicy } from './skill-invocation.js';
+
 /** @internal Parity Matrix for formatter consistency testing */
 export {
   PARITY_MATRIX,

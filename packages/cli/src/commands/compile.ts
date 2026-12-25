@@ -23,6 +23,7 @@ import { loadEffectiveConfig } from '../config/loader.js';
 import { resolvePrettierOptions } from '../prettier/loader.js';
 import { createSpinner, ConsoleOutput, isVerbose, isDebug } from '../output/console.js';
 import { Compiler } from '@promptscript/compiler';
+import { hasCodexUserPolicy } from '@promptscript/formatters';
 import { isTTY } from '../output/pager.js';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { resolveRegistryPath } from '../utils/registry-resolver.js';
@@ -428,7 +429,7 @@ function warnFilesLeftOfSkills(removed: readonly string[], named: ReadonlySet<st
 function warnKeptSkillFiles(kept: ReadonlyMap<string, string>): void {
   for (const [path, content] of kept) {
     // The file does the same as the generated one
-    if (/^\s+allow_implicit_invocation:\s*false\b/m.test(content)) continue;
+    if (hasCodexUserPolicy(content)) continue;
     ConsoleOutput.warning(
       `Kept ${path}: PromptScript did not generate it, so "disableModelInvocation: true" has no ` +
         'effect there. Set "allow_implicit_invocation: false" below "policy" in the file, or ' +

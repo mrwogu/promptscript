@@ -1278,6 +1278,9 @@ export class GrokFormatter extends BaseFormatter {
 // @public
 export type GrokVersion = 'simple' | 'multifile' | 'full';
 
+// @internal
+export function hasCodexUserPolicy(content: string): boolean;
+
 // @public
 export function hasFormatter(name: string): boolean;
 
