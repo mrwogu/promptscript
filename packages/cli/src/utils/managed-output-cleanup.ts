@@ -1638,18 +1638,32 @@ export function removePromptScriptOwnedCodexHooks(
   };
 }
 
+/** The merged text, or why the settings cannot be written into the file. */
+interface CodexMerge {
+  content?: string;
+  obstacle?: string;
+}
+
 /**
  * The user's `.codex/config.toml` with the generated `[agents]` keys, or undefined
  * when that cannot be written without changing anything else in the file.
  *
- * @param keepOwn - Keep each line without a mark, and give up when one of them
- *   holds another value than the generated setting
+ * @param keepOwn - Keep each line without a mark. A line without one in a table is
+ *   always kept, as no release wrote a table
  */
 export function mergePromptScriptCodexConfig(
   existingContent: string,
   generatedContent: string,
   keepOwn = false
 ): string | undefined {
+  return planCodexMerge(existingContent, generatedContent, keepOwn).content;
+}
+
+function planCodexMerge(
+  existingContent: string,
+  generatedContent: string,
+  keepOwn: boolean
+): CodexMerge {
   // The merged file holds settings of the user, so it does not take the marker
   const [header, ...settings] = generatedContent
     .split('\n')
@@ -1659,7 +1673,7 @@ export function mergePromptScriptCodexConfig(
     header !== '[agents]' ||
     !settings.every((line) => /^max_(?:threads|depth) = \d+$/.test(line))
   ) {
-    return undefined;
+    return {};
   }
 
   const keys = new Set(settings.map(settingKey));
@@ -1682,7 +1696,7 @@ export function mergePromptScriptCodexConfig(
     const merged = isMergedLine(line) && CODEX_SETTINGS.has(key);
     // Before the first table Codex ignores the settings, earlier releases wrote them there
     if (!merged && !keys.has(table === undefined ? key : nameOf(key))) return true;
-    if (!merged && keepOwn) {
+    if (!merged && (keepOwn || table !== undefined)) {
       if (table !== undefined) own.add(key);
       return true;
     }
@@ -1706,20 +1720,49 @@ export function mergePromptScriptCodexConfig(
   // Only the generated settings may differ, also where a line based edit goes wrong.
   // The expected tables are edited copies of parsed ones, as smol-toml gives no plain objects
   const expected = parseTomlTable(text);
-  const result = parseTomlTable(content);
   const generated = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
   const fresh = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
-  if (!expected || !result || !generated || !fresh) return undefined;
-  const agents = getJsonObject(expected['agents'] ?? fresh);
-  if (!agents) return undefined;
+  if (!expected) return { obstacle: 'The file is not valid TOML.' };
+  if (!generated || !fresh) return {};
+  const value = expected['agents'] ?? fresh;
+  const agents = getJsonObject(value);
+  if (!agents) {
+    const found = Array.isArray(value)
+      ? '"agents" is an array of tables in it, not a table.'
+      : '"agents" is not a table in it.';
+    return { obstacle: found };
+  }
   for (const key of droppedRoot) delete expected[key];
   if (expected['agents'] !== undefined) for (const key of droppedAgents) delete agents[key];
   for (const key of own) {
-    if (agents[key] !== generated[nameOf(key)]) return undefined;
+    if (agents[key] !== generated[nameOf(key)]) {
+      return {
+        obstacle:
+          `Your "${key}" has another value than ${nameOf(key)} in the config. ` +
+          'Remove it or set the same value.',
+      };
+    }
   }
   for (const key of held) delete generated[key];
   if (added.length > 0) expected['agents'] = Object.assign(agents, generated);
-  return isDeepStrictEqual(result, expected) ? content.replaceAll('\n', eol) : undefined;
+  const result = parseTomlTable(content);
+  return result && isDeepStrictEqual(result, expected)
+    ? { content: content.replaceAll('\n', eol) }
+    : { obstacle: describeUnwritable(text, at >= 0) };
+}
+
+/** Which form of the file a line based edit cannot add the limits to. */
+function describeUnwritable(text: string, hasTable: boolean): string {
+  if (!hasTable && /^\s*["']?agents["']?\s*\./m.test(text)) {
+    return 'It sets "agents" with dotted keys, and the limits need an [agents] table.';
+  }
+  if (!hasTable && /^\s*["']?agents["']?\s*=/m.test(text)) {
+    return 'It sets "agents" as an inline table, and the limits need an [agents] table.';
+  }
+  if (/"""|'''/.test(text)) {
+    return 'A multi-line string in it holds what reads like a table or a limit.';
+  }
+  return 'The limits cannot be added without changing something else in it.';
 }
 
 /**
@@ -1730,18 +1773,14 @@ export function describeCodexMergeObstacle(
   existingContent: string,
   generatedContent: string
 ): string | undefined {
-  if (!generatedContent.split('\n').includes('[agents]')) return undefined;
-  if (!parseTomlTable(existingContent.replace(/\r$/, ''))) return 'The file is not valid TOML.';
+  const servers = /^\[mcp_servers\b/m.test(generatedContent);
+  if (!servers && !generatedContent.split('\n').includes('[agents]')) return undefined;
   const merged = existingContent.split('\n').some(isMergedLine);
   const pruned = removePromptScriptOwnedCodexHooks('.codex/config.toml', existingContent);
   if (!merged && !pruned) return undefined;
-  const content = pruned?.content ?? existingContent;
-  if (mergePromptScriptCodexConfig(content, generatedContent) === undefined) {
-    return 'The limits can only be added to an [agents] table, not to dotted keys or an inline table.';
-  }
-  return mergePromptScriptCodexConfig(content, generatedContent, true) === undefined
-    ? 'A limit which you wrote has another value than the config. Remove it or set the same value.'
-    : undefined;
+  if (!parseTomlTable(existingContent.replace(/\r$/, ''))) return 'The file is not valid TOML.';
+  if (servers) return 'The MCP servers of @mcpServers are not merged into a file of yours.';
+  return planCodexMerge(pruned?.content ?? existingContent, generatedContent, !pruned).obstacle;
 }
 
 /** The name of the table which a line opens, in any spelling TOML allows for it. */

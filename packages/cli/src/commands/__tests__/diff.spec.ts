@@ -644,7 +644,7 @@ describe('diffCommand', () => {
     const existingContent = `model = "gpt-5"
 
 [agents]
-max_threads = 4
+max_threads = 4 # set by PromptScript
 
 [[hooks.PreToolUse]]
 [[hooks.PreToolUse.hooks]]

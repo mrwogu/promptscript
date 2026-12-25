@@ -730,9 +730,7 @@ matcher = "Edit"
         '[agents]\nmax_concurrent_threads_per_session = 2\njob_max_runtime_seconds = 9\n\n[features]\nmax_depth = 1\n',
         '[agents]\nmax_threads = 8\n'
       )
-    ).toBe(
-      '[agents]\nmax_threads = 8 # set by PromptScript\njob_max_runtime_seconds = 9\n\n[features]\nmax_depth = 1\n'
-    );
+    ).toBeUndefined();
     expect(
       mergePromptScriptCodexConfig('agents.max_depth = 1\n', '[agents]\nmax_threads = 8\n')
     ).toBeUndefined();
@@ -1697,20 +1695,104 @@ describe('Codex config.toml and mcp.json', () => {
 
 describe('mergePromptScriptCodexConfig with the tables of a user', () => {
   const generated = '[agents]\nmax_threads = 8\n';
+  const mark = ' # set by PromptScript';
+  const hooks =
+    '[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\ntype = "command"\n' +
+    'command = "echo # promptscript-generated:a"\n';
+  const migrate = (existing: string, planned = generated): string | undefined =>
+    migrateCodexConfig('.codex/config.toml', existing, planned);
 
   it.each(['[agents] # mine', '[ agents ]', '["agents"]'])('writes into the table %s', (header) => {
-    const merged = mergePromptScriptCodexConfig(`${header}\nmax_threads = 2\n`, generated);
+    const merged = mergePromptScriptCodexConfig(`${header}\njob = 1\n`, generated);
 
-    expect(parseToml(merged!)).toEqual({ agents: { max_threads: 8 } });
+    expect(parseToml(merged!)).toEqual({ agents: { max_threads: 8, job: 1 } });
   });
 
-  const mark = ' # set by PromptScript';
+  it.each([
+    ['dotted keys', 'agents.max_depth = 1\n'],
+    ['an inline table', 'agents = {}\n'],
+    ['an array of tables', '[[agents]]\nname = "a"\n'],
+    ['text which is not TOML', '[agents\n'],
+    ['a header which is only text of a string', 'note = """\n[agents]\n"""\n'],
+  ])('writes nothing over %s', (_name, existing) => {
+    expect(mergePromptScriptCodexConfig(existing, generated)).toBeUndefined();
+  });
+
+  it('keeps the limits which it does not write', () => {
+    const merged = mergePromptScriptCodexConfig(
+      'max_depth = 5\n\n[agents]\nmax_depth = 3\n',
+      generated
+    );
+
+    expect(parseToml(merged!)).toEqual({ max_depth: 5, agents: { max_depth: 3, max_threads: 8 } });
+  });
 
   it.each([
-    ['dotted keys', `agents.max_depth = 1\nmax_depth = 2${mark}\n`, 'dotted keys'],
-    ['text which is not TOML', '[agents\n', 'not valid TOML'],
-    ['another value of the user', `[agents]\nmax_threads = 2\n[x]\ny = 1${mark}\n`, 'another'],
-  ])('says why it is not merged into %s', (_name, existing, reason) => {
+    ['the alias when it does not write max_threads', '[agents]\nmax_depth = 1\n', 2],
+    ['the alias which has the value it writes', generated, 8],
+  ])('keeps %s', (_name, planned, value) => {
+    const existing = `[agents]\nmax_concurrent_threads_per_session = ${value}\n`;
+
+    const merged = mergePromptScriptCodexConfig(existing, planned);
+
+    const agents = parseToml(merged!)['agents'];
+    expect(agents).toMatchObject({ max_concurrent_threads_per_session: value });
+    expect(merged).not.toContain('max_threads = ');
+  });
+
+  it.each(['max_threads = 2 # mine', 'max_concurrent_threads_per_session = 2'])(
+    'does not overwrite the line %s of a table with old hooks',
+    (line) => {
+      const existing = `[agents]\n${line}\n\n${hooks}`;
+
+      expect(migrate(existing)).toBeUndefined();
+      expect(describeCodexMergeObstacle(existing, generated)).toContain('max_threads');
+      expect(describeCodexMergeObstacle(existing, generated)).toContain('another value');
+    }
+  );
+
+  it('keeps a line of a table which has the value it writes, without a mark', () => {
+    expect(migrate(`[agents]\nmax_threads = 8 # mine\n\n${hooks}`)).toBe(
+      '[agents]\nmax_threads = 8 # mine\n'
+    );
+  });
+
+  it.each([
+    ['an empty line', 'model = "x"\n\n'],
+    ['a table', 'model = "x"\n\n[agents]\nmax_depth = 3\n\n'],
+  ])('keeps CRLF when the old hooks stand at the end after %s', (_name, user) => {
+    const merged = migrate(`${user}${hooks}`.replaceAll('\n', '\r\n'));
+
+    expect(parseToml(merged!)).toMatchObject({ model: 'x', agents: { max_threads: 8 } });
+    expect(merged!.replaceAll('\r\n', '')).not.toMatch(/[\r\n]/);
+  });
+
+  it('keeps the comment of a replaced key', () => {
+    const existing = `[agents]\nmax_threads = 2 # why${mark}\n`;
+
+    expect(mergePromptScriptCodexConfig(existing, generated, true)).toBe(
+      `[agents]\nmax_threads = 8 # why${mark}\n`
+    );
+  });
+
+  const merged = `[x]\ny = 1${mark}\n`;
+
+  it.each([
+    ['dotted keys', `agents.max_depth = 1\n${merged}`, 'dotted keys'],
+    ['an inline table', `agents = {}\n${merged}`, 'an inline table'],
+    ['an array of tables', `[[agents]]\n${merged}`, 'array of tables'],
+    ['a value which is no table', `agents = 1\n${merged}`, 'not a table'],
+    ['a multi-line string', `note = """\n[agents]\n"""\n${merged}`, 'multi-line string'],
+    ['text which is not TOML', `[agents\nx = 1${mark}\n`, 'not valid TOML'],
+    ['another value of the user', `[agents]\nmax_threads = 2\n${merged}`, 'another value'],
+  ])('names what it found in %s', (_name, existing, reason) => {
     expect(describeCodexMergeObstacle(existing, generated)).toContain(reason);
+  });
+
+  it.each([
+    ['limits', `${generated}\n[mcp_servers.a]\ncommand = "x"\n`],
+    ['servers only', '[mcp_servers.a]\ncommand = "x"\n'],
+  ])('names the MCP servers as the reason with %s', (_name, planned) => {
+    expect(describeCodexMergeObstacle(merged, planned)).toContain('MCP servers');
   });
 });
