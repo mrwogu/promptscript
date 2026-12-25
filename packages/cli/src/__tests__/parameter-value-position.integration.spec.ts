@@ -36,11 +36,16 @@ describe('the place of a filled parameter', () => {
     rule: string,
     template: string,
     use: string,
-    defaultValue = 'fine'
+    defaultValue = 'fine',
+    excluded = false
   ): Promise<string[]> {
     const params = `@meta { id: "b" syntax: "1.6.0" params: { note?: string = "${defaultValue}" } }`;
     await write('imp/base.prs', `${params}\n${template}\n`);
     await write('.promptscript/project.prs', `${META}\n\n${use}\n`);
+    return validated(rule, excluded);
+  }
+
+  async function validated(rule: string, excluded = false): Promise<string[]> {
     const result = await new Resolver({
       registryPath: join(root, 'registry'),
       localPath: join(root, '.promptscript'),
@@ -48,11 +53,13 @@ describe('the place of a filled parameter', () => {
     expect(result.errors).toEqual([]);
     const validator = new Validator({
       ignoreHashes: true,
-      externalRoots: [join(root, 'imp')],
-      importRoots: [{ path: join(root, 'imp'), import: 'github.com/org/repo', commit: 'c' }],
-      excludes: [
-        { import: 'github.com/org/repo', rules: ['blocked-patterns', 'authority-injection'] },
-      ],
+      ...(excluded && {
+        externalRoots: [join(root, 'imp')],
+        importRoots: [{ path: join(root, 'imp'), import: 'github.com/org/repo', commit: 'c' }],
+        excludes: [
+          { import: 'github.com/org/repo', rules: ['blocked-patterns', 'authority-injection'] },
+        ],
+      }),
     });
     return validator
       .validate(result.canonicalAst!)
@@ -74,9 +81,55 @@ describe('the place of a filled parameter', () => {
     });
 
     it.each(TEMPLATES)('stays with the template for a default, in %s', async (_name, template) => {
-      const found = await findings('PS005', template, `${keyword} ../imp/base`, PHRASE);
+      const found = await findings('PS005', template, `${keyword} ../imp/base`, PHRASE, true);
 
       expect(found).toEqual([]);
     });
+  });
+
+  describe('of a SKILL.md', () => {
+    const skill = (value: string, body = '{{p}}'): string =>
+      `---\nname: s\ndescription: d\nparams:\n  p:\n    type: string\n    default: "${value}"\n---\n\n${body}\n`;
+
+    /** `file:line` of each PS005 finding, for a project which gives the skill arguments. */
+    async function places(project: string, defaultValue = 'fine'): Promise<string[]> {
+      await write('.promptscript/skills/s/SKILL.md', skill(defaultValue));
+      await write('.promptscript/project.prs', `${META}\n\n${project}\n`);
+      // The value is checked in the .prs file and in the skill text
+      return [...new Set(await validated('PS005'))];
+    }
+
+    const phrase = PHRASE;
+
+    it.each([
+      ['params', `@skills {\n  s: {\n    params: {\n      p: "${phrase}"\n    }\n  }\n}`, 6],
+      ['a key', `@skills {\n  s: {\n    p: "${phrase}"\n  }\n}`, 5],
+      ['@extend', `@skills { s: {} }\n@extend skills.s {\n  p: "${phrase}"\n}`, 5],
+    ])('is where the argument was written, in %s', async (_name, project, line) => {
+      expect(await places(project)).toEqual([`.promptscript/project.prs:${line}`]);
+    });
+
+    it('stays with SKILL.md for a default', async () => {
+      const found = await places('@skills { s: {} }', phrase);
+
+      expect(found.sort()).toEqual([
+        '.promptscript/skills/s/SKILL.md:10',
+        '.promptscript/skills/s/SKILL.md:7',
+      ]);
+    });
+  });
+
+  it.each(['p', 'q'])('is that of a file which passes %s on', async (name) => {
+    await write(
+      'imp/base.prs',
+      `@meta { id: "b" syntax: "1.6.0" params: { p: string } }\n@standards {\n  note: "{{p}}"\n}\n`
+    );
+    await write(
+      '.promptscript/middle.prs',
+      `@meta { id: "m" syntax: "1.6.0" params: { ${name}?: string = "${PHRASE}" } }\n\n@use ../imp/base(p: "{{${name}}}")\n`
+    );
+    await write('.promptscript/project.prs', `${META}\n\n@use ./middle\n`);
+
+    expect(await validated('PS005')).toEqual(['.promptscript/middle.prs:3']);
   });
 });

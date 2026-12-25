@@ -104,8 +104,9 @@ export function replacedText(
   let grown = 0;
   const text = part.text.replace(pattern, (match, name: string, offset: number) => {
     const value = replace(match, name);
-    if (value === match) return match;
     const loc = placeOf?.(name);
+    // A value which is written like its variable still has its own place
+    if (value === match && !loc) return match;
     edits.push({
       at: offset + grown,
       length: value.length,
