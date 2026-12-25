@@ -14,6 +14,7 @@ description: >-
   Antigravity, Factory AI, and AGENTS.md-based platforms, or about the
   bundle and prompt-text targets for application prompts.
 user-invocable: true
+allowed-tools: ['Read', 'Write', 'Glob', 'Grep', 'Bash']
 ---
 
 # PromptScript Language Guide
@@ -261,6 +262,13 @@ The `references` property attaches external files to the skill's context:
 
 Allowed file types: `.md`, `.json`, `.yaml`, `.yml`, `.txt`, `.csv`. Paths are resolved relative
 to the `.prs` file. Formatters emit referenced files alongside SKILL.md in the output directory.
+
+### Skills with a SKILL.md
+
+A field of a skill in a `.prs` file always wins over the frontmatter of its SKILL.md, also through
+`@extend`, `@override` and inheritance: `allowedTools` over `allowed-tools`, `userInvocable` over
+`user-invocable`, and so on. The value replaces the whole one of SKILL.md, and the compiler warns when
+the two differ. A field which SKILL.md does not have is added.
 
 ### Parameterized Skills
 
@@ -911,8 +919,10 @@ Import sub-skills within a `@skills` block to compose multi-phase workflows:
 ```
 
 Each `@use` resolves the referenced `.prs` file, extracts its skill definition and context
-blocks, and flattens them as numbered phase sections into the parent skill's content. The
-`as alias` form controls the phase display name. Validator PS027 checks composition validity.
+blocks, and flattens them as numbered phase sections into the content of each skill that the same
+block names. An inherited skill gets the phases only when the block names it, such as `ops: {}`. For
+a skill from a top-level `@use`, do this in syntax 1.5.0 or later, below the `@use`. The `as alias`
+form controls the phase display name. Validator PS027 checks composition validity.
 
 ### Parameterized Inheritance (Template Variables)
 

@@ -20,6 +20,31 @@ describe('a finding in a composed skill', () => {
   });
 });
 
+describe('a finding in the tools of a composed skill', () => {
+  it.each([
+    ['a phase', 'Read', [['ph.prs', 5]]],
+    [
+      'a phase and the skill',
+      BAD,
+      [
+        ['project.prs', 5],
+        ['ph.prs', 5],
+      ],
+    ],
+  ])('should name the line in %s', async (_name, tool, places) => {
+    const skill = (name: string, item: string, use = ''): string =>
+      `${META}\n@skills {\n  ${name}: {\n    content: "c"\n    allowedTools: ["${item}"]\n  }\n${use}}\n`;
+    const project = {
+      'project.prs': skill('demo', tool, '  @use ./ph\n'),
+      'ph.prs': skill('ph', BAD),
+    };
+
+    const { errors } = await compile(new Map(Object.entries(project)), 'project.prs');
+
+    expect(errors.map(({ location }) => [location?.file, location?.line])).toEqual(places);
+  });
+});
+
 describe('a template in a context block of a phase', () => {
   const composed = (use: string, block: string): Map<string, string> =>
     new Map([

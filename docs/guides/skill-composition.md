@@ -133,23 +133,89 @@ All existing `@use` features work inside skill blocks:
 @skills {
   ops: {
     description: "Production operations"
-
-    # Relative path
-    @use ./phases/health-scan
-
-    # With parameters
-    @use ./phases/triage(severity: "critical")
-
-    # With alias (determines phase name)
-    @use ./phases/code-fix as autofix
-
-    # Registry path
-    @use @shared/phases/monitoring
   }
+
+  # Relative path
+  @use ./phases/health-scan
+
+  # With parameters
+  @use ./phases/triage(severity: "critical")
+
+  # With alias (determines phase name)
+  @use ./phases/code-fix as autofix
+
+  # Registry path
+  @use @shared/phases/monitoring
 }
 ```
 
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH344AGtoKGVAq0M0ODDq4OCpOEZqCDQsCDYUkAAFV3E3Ri6jZjQYNVHWODzgwtY4vgAlGChsCAA3O0xcOP43ODsKAHo0HAwjuBOcGAwoXABaVoxFt+C+AHUTHHsMNSEHFo+0OxzOFyuJyw7Q0MAAFEdtu0sI5em0TBBGPcIgBKIo1L4-MRQCCXXhwqRAkgQVgGc6XOysUgwPE1A5HXinemQlhSR6QQhiZQYNxYZgC-EfXirdRKaGOP57NmggRwC7UaTghnXEhsEzMdqsdQ+fIgfJ0dDYPCIEDc+A3O4PHDPLGsKi0EAMFjsThYHi8ADKbjQ5Ag0lk8lsvCIpHIdmoHmUtw1FF4ADlmFg-tQs+KFLdeOJmIw3FoRNM6GJPLxWJmxLwNfc-oxSrCKMVAQE4hBQuFbRD7bd7k8XosQHE4AkRMk++ksrlxzVqYQaWFoW4YCbinARJ5-uIqnFeTAwsgIn11owYDhmFApNRZLvxPuIgBdOIcHc09Sn8+X6+3vej6vM+1DeCA74FMUGo7u0IzdDMvCNLwjx9heGBXjed6TA28DQpi0x5Ka5qWrg+B2tc+FtjQ9BMGwHBcDafBBiGJLhnI+Z2DG0TxomvDJjAqYZlmmA5oYYCcYWxalr6GxsJWIE1nWoiNlAzatuogkdv4SHdr2EQUVCMKaXM8SJDOaSZDkpnLquCgJpuNSiaQ9S6TUwSIpMJiOAA-GEsHfrwAC8fbcXGpkLAsJRPvuh41Mev79P+WFATuIEvhBH54d+iXoZhgE4Wle5gW+W6+DB+HwWwcXBKhf4YQB2EPhVcGEYuxEWraVrkQO1zHvyECEO6tHegxfpMYGwahuxkYFmFsANnxAlCXWom5hJUZFiWZZyawCnVrWWYqY66lttpIhucEPa9IZ-USouHlTkkvRztZD28LZrBrg5ZXRelYE1TozBSLlyUFQ+RWgeBkHBJ+XRGqDDUpYVMUlZlUHlXhrUIYDdVJUj4O4QFVVjiaZqdbs1ogCU6qaoZuqsPqhrqMNnp0T6jEgMxU1sTIHFRvNvGIct6arf862SVtMmJBWVYyId9aqadmntr4naXSEvQ0-8dO9ScDNM9+pmTuZL1WQucSfd9G6-ZDsUawlvBnvj+VNcBxXQ1lX4I079Wu6lqOexj-AtQROMa3jeWNUBock0RZqvgwvrUI4+CC6zDBInACH4KkZpAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 Params passed to a composed phase are bound against the `params` declared in the phase's `@meta`. Declared defaults apply when an argument is omitted, and `{{name}}` is replaced in the phase's skill content, `@restrictions`, `@knowledge` and `@standards`. An unknown argument, a value of the wrong type, or a required param with no default and no argument is a compile error.
+
+## Which Skills Get the Phases
+
+The phases go into each skill that the same `@skills` block names. An inherited or imported skill that
+the block does not name does not change.
+
+To add phases to an inherited skill, name it in the block:
+
+```promptscript
+@inherit @company/base
+
+@skills {
+  review: {}
+  @use ./phases/security-check
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6ACMMOBgi3zgAa2goZUCrXmoYADcIGHMw4EKB-jdW3gp6tBwW+HrWxjdKrEcAWkZyxk6ffJB8unRsPEQQfhqMOqbVqloQBhZ2TiweXgBlNzQ5DGMjkCnKvCIpHIdmoHmU5SGFF4ADlmFh7BhqOjmGAwXZxMxNloRFgIGw6GJPLxWGixIMYBgoBijhoYBRikIRLx+sEIKFwrd7o9mq08sE4AkRMkBeksrkQHESBBCKUwlhYW0CsU4CJPJjxH04iwpGFkBEAApQDCMGA4ZhQKTUWS68T6iIAXTiHB1pXUpotVptdodFWdD1d1G8IE9Wt8Qx1lUYpLYhoGuwFluttvtjvpCYgSbJrDyp3Ol1w+GWqzg6xgm22ewOdc6L3oTDYHC4Nz4-0BUGBsnktghUWhgzhvARbJRtMwWMMuOHBKJX2wRYp4eptNEQ0ZzM6rPZvk5ATifJSICrrRrGy2Jkbh2OCoGEsS0rSmRyYt4SpVrDVGonNqLr6qmwTGjA-ogJmQY5qGOrhm60ZevApKsH6vBmtBgbZiGToIXqkYekBcaoYmyasGBvDpgGWbBrm8bqgWFElmc7oMF81COPgkLRGyNBtsMFRwEW+CpGcQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+The `@inherit` can be above or below the block. In both cases the phases follow the content of the
+inherited skill.
+
+A skill from a top-level `@use ./base` can be named only in syntax `1.5.0` or later, in a block below
+the `@use`. In other cases the two skills with one name are an error.
+
+When the text of the skill comes from a `SKILL.md`, the phases follow its body.
+
+An inline `@use` in a block that names no skill has no effect, and the compiler prints a warning. A
+skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write
+the text in its `content`.
+
+An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
+ones that the `@extend` does not name.
+
+To add phases to one skill only, write the `@use` in the `@extend` of that skill:
+
+```promptscript
+@inherit @company/base
+
+@extend skills.review {
+  @use ./phases/security-check
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6ACMMOBgi3yIOT1kAa2goOApqGAA3CBhzXkCrATdW3gp6tBwW+HrWxjdKrEcAWkZyxh6ffJB8unRsPEQQfhqMOqbVqloQBhZ2TiweXgBlNzQ5HGMjkCnKvCIpHIdmoHmU5WGFF4ADlmFh7BhqOjmGAwXZxMxNloRFgIGw6GJuqw0WJeMMMFAMUcNDAKMUhCIpnEIKFwrd7o9mq08sE4AkRMk+eksrkQHESBBCKUwlhYW0CsU4CJPJjxMppsEWFIwsgIgAFKAYRgwHDMKBSaiybXiXURAC6cQ4WtK6hN5st1tt9oqToeLuo3hAHo1vmGWsqjFJbH1cV2fItVptdoddPgqogibJrDyp3Ol1w+GWqzg6xgm22ewOdZ6L3oTDYXW+Nz4-0BUGBsnktghUWhdLhvARrJRNMwWMMuOHBKJX2wRYpYd41PRonpjMwzPUrPZ-i5Mx5KRAVdaNY2WxMjcOxzlMzFiUlaUyORFvAVStYKpqicmrOrqKYzEaMB+iAGaBtmIZamGrpRp6eY+tBsFZsGjqITqEbusBsZ5gmSasOBwRpv6mZBjmcb5oWbAlmcboMF81COPgkLRKyNBtiMFRwEW+CpGcQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+The phases follow the content that the skill has after the `@extend`. This also works for a skill with a
+`SKILL.md`. The compiler prints a warning when the `@use` has no effect: in the path of a field, such as
+`@extend skills.review.metadata`, and for a skill that is only a text.
+
+When there is no skill with this name, the `@extend` creates one with the phases as its content. The CLI
+prints a warning.
 
 ## How Composition Works
 
@@ -213,6 +279,11 @@ written.
 | `trigger`      | Parent wins | Only parent defines trigger                       |
 
 A path in `references` of a phase is relative to the file of the phase.
+
+When the skill which gets the phases has a `SKILL.md`, the tools and the references of the file come
+first, then the ones of the phases. When a `.prs` file gives this skill `allowedTools`, they are used in
+place of the tools of the file. An entry over an inherited skill adds to its list. Use `@extend` or
+`@override` to replace it. The output has the same tools as the resolved skill.
 
 ### Context Block Extraction
 

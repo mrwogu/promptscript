@@ -50,6 +50,7 @@ import {
   buildGeneratedManifest,
   createOwnershipCheck,
   withoutReplacedSources,
+  keepAddedSkillFiles,
   unmarkSkillSources,
   universalSkillsKeys,
   withRecordedHashes,
@@ -423,6 +424,19 @@ function warnFilesLeftOfSkills(removed: readonly string[], named: ReadonlySet<st
   }
 }
 
+/** Say which skill files of the user stay in the place of a generated one. */
+function warnKeptSkillFiles(kept: ReadonlyMap<string, string>): void {
+  for (const [path, content] of kept) {
+    // The file does the same as the generated one
+    if (/^\s+allow_implicit_invocation:\s*false\b/m.test(content)) continue;
+    ConsoleOutput.warning(
+      `Kept ${path}: PromptScript did not generate it, so "disableModelInvocation: true" has no ` +
+        'effect there. Set "allow_implicit_invocation: false" below "policy" in the file, or ' +
+        'replace it with --force.'
+    );
+  }
+}
+
 /**
  * Remove generated files the manifest lists but this run no longer produces,
  * then write the new manifest. In dry-run mode nothing changes and the result
@@ -606,8 +620,8 @@ async function writeOutputs(
     );
   }
 
-  // Pre-flight: a text appended to a SKILL.md must not go into that file, or it
-  // is added again on each run. --force does not change this.
+  // Pre-flight: a text or phases added to a SKILL.md must not go into that file, or they
+  // are added again on each run. --force does not change this.
   const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
   const grown: string[] = [];
   for (const output of appended.size > 0 ? plannedOutputs : []) {
@@ -620,7 +634,7 @@ async function writeOutputs(
   if (grown.length > 0) {
     const grownList = grown.map((path) => `  - ${path}`).join('\n');
     throw new PSError(
-      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
+      `Refusing to write an appended text or the phases of an inline @use into the SKILL.md they were added to:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
       ErrorCode.INVALID_PATH
     );
   }
@@ -1310,6 +1324,11 @@ async function compileCommandWithResult(
     // An existing manifest proves ownership even when this run does not write one,
     // for example right after markers change from none.
     const previousManifest = await readGeneratedManifest(effectiveOptions.output);
+    if (!effectiveOptions.force) {
+      warnKeptSkillFiles(
+        await keepAddedSkillFiles(effectiveOutputs, effectiveOptions.output, previousManifest)
+      );
+    }
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
       keepsManifest: useManifest,

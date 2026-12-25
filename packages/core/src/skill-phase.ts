@@ -17,6 +17,7 @@ import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 import { entriesFirst, plainValue, valueText } from './utils/plain-value.js';
 import { textParts } from './utils/source-location.js';
 import { textField, textList } from './utils/text-field.js';
+import { skillTools } from './utils/tool-list.js';
 
 /** The resolved content needed to render one composed skill phase. */
 export interface SkillPhaseContent {
@@ -144,7 +145,7 @@ export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillP
   return {
     description: textField(skill['description']),
     content: ownText(skill['content']),
-    allowedTools: textList(skill['allowedTools']),
+    allowedTools: skillTools(skill['allowedTools']) ?? [],
     references: textList(skill['references']),
     requires: textList(skill['requires']),
     inputs: authoredFields(skill['inputs']),

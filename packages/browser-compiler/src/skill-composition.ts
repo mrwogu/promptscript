@@ -9,20 +9,25 @@
 import type {
   Program,
   Block,
+  BlockBody,
   ObjectContent,
   Value,
   InlineUseDeclaration,
   ResolvedPhase,
   SyntaxFeatureUsage,
   TextPart,
+  SkillListPlaces,
 } from '@promptscript/core';
 import {
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
+  composedBody,
   composeSkill,
+  composeSkills,
   phaseContextBlocks,
   ResolveError,
   skillContentParts,
+  skillListPlaces,
   skillPhaseFields,
   bindParams,
   interpolateAST,
@@ -52,6 +57,8 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** The skills which get the phases. Every skill of the block when it is not set. */
+  skillNames?: ReadonlySet<string>;
 }
 
 // ── Local helpers ──────────────────────────────────────────────────
@@ -129,6 +136,7 @@ export async function resolveSkillComposition(
     updatedBlocks[idx] = {
       ...skillsBlock,
       content: resolvedComposition.content,
+      canonicalBody: resolvedComposition.canonicalBody,
     };
     syntaxFeatures.push(...resolvedComposition.syntaxFeatures);
   }
@@ -144,11 +152,6 @@ export async function resolveSkillComposition(
 
 /**
  * Process all inline @use declarations in a @skills ObjectContent block.
- *
- * The inlineUses are at the block level (not per-skill-property), so we
- * resolve them and compose their content into every skill property in
- * the block. In practice, a @skills block with inline uses usually
- * contains a single skill definition.
  */
 async function resolveSkillsBlockComposition(
   skillsBlock: Block,
@@ -157,7 +160,11 @@ async function resolveSkillsBlockComposition(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<{ content: ObjectContent; syntaxFeatures: SyntaxFeatureUsage[] }> {
+): Promise<{
+  content: ObjectContent;
+  canonicalBody: BlockBody;
+  syntaxFeatures: SyntaxFeatureUsage[];
+}> {
   // Collect resolved phases
   const phases: ResolvedPhase[] = [];
 
@@ -171,38 +178,20 @@ async function resolveSkillsBlockComposition(
 
   if (phases.length === 0) {
     // Nothing resolved — just clear inlineUses
+    const cleared = { ...content, properties: { ...content.properties }, inlineUses: undefined };
     return {
-      content: {
-        ...content,
-        properties: { ...content.properties },
-        inlineUses: undefined,
-      },
+      content: cleared,
+      canonicalBody: composedBody(skillsBlock, cleared, phases, options.skillNames),
       syntaxFeatures: [],
     };
   }
 
-  // Apply phases to each skill property in the block
-  const updatedProperties: Record<string, Value> = {};
-
-  for (const [skillName, skillValue] of Object.entries(content.properties)) {
-    if (isSkillObject(skillValue)) {
-      updatedProperties[skillName] = composeSkill(
-        skillValue as Record<string, Value>,
-        phases,
-        options.currentFile,
-        { name: skillName, block: skillsBlock }
-      );
-    } else {
-      updatedProperties[skillName] = skillValue;
-    }
-  }
-
+  const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
+    composeSkill(skill, phases, options.currentFile, place)
+  );
   return {
-    content: {
-      ...content,
-      properties: updatedProperties,
-      inlineUses: undefined,
-    },
+    content: composed,
+    canonicalBody: composedBody(skillsBlock, composed, phases, options.skillNames),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
@@ -298,6 +287,7 @@ async function resolveInlineUse(
     description: skillDef.description,
     skillContent: skillDef.content,
     skillParts: skillDef.skillParts ?? [],
+    ...(skillDef.listPlaces ? { listPlaces: skillDef.listPlaces } : {}),
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
     requires: skillDef.requires,
@@ -316,6 +306,7 @@ interface ExtractedSkillDef {
   description?: string;
   content?: string;
   skillParts?: readonly TextPart[];
+  listPlaces?: SkillListPlaces;
   allowedTools: string[];
   references: string[];
   requires: string[];
@@ -376,6 +367,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     ...skillPhaseFields(obj),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
+    listPlaces: skillListPlaces(matchName, skillsBlock),
   };
 }
 

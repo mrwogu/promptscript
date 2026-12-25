@@ -1081,7 +1081,7 @@ Define reusable skills that AI assistants can invoke:
 | `context`                | string   | Claude                                                     | Context mode: `"fork"` or `"inherit"`                              |
 | `agent`                  | string   | Claude                                                     | Agent type: `"general-purpose"`, etc.                              |
 | `model`                  | string   | Claude, Grok                                               | Model to use while the skill is active                             |
-| `allowedTools`           | string[] | Claude, Factory                                            | Tools the skill can use                                            |
+| `allowedTools`           | string[] | Claude, Factory                                            | Tools the skill can use, also as one text                          |
 
 Skills are output differently based on the formatter:
 

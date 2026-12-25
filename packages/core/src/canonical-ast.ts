@@ -43,7 +43,7 @@ import type {
   Value,
   ValueNode,
 } from './types/index.js';
-import { TEXT_PARTS } from './types/source.js';
+import { OTHER_PLACES, TEXT_PARTS } from './types/source.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone, itemsPartIndex } from './utils/index.js';
 import { isSourceLocation } from './utils/source-location.js';
@@ -620,7 +620,12 @@ function moveToHolder(node: ValueNode, holder: SourceLocation): ValueNode {
     return { ...item, value, loc: value.loc };
   };
   const parts = node.loc[TEXT_PARTS];
-  const loc = { ...deepClone(holder), ...(parts && { [TEXT_PARTS]: parts }) };
+  const others = node.loc[OTHER_PLACES];
+  const loc = {
+    ...deepClone(holder),
+    ...(parts && { [TEXT_PARTS]: parts }),
+    ...(others && { [OTHER_PLACES]: others }),
+  };
   if (node.type === 'ObjectValueNode') {
     const moved = node.fields.every((field) => holdsSkillFileText(field.value));
     return { ...node, loc: moved ? loc : node.loc, fields: node.fields.map(move) };

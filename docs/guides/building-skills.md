@@ -128,7 +128,7 @@ The validator checks that referenced files use allowed extensions (PS025) and do
 
 ## Behavior Properties (in .prs)
 
-Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent` control how AI agents handle the skill. These are set in your `.prs` file. `allowedTools` can be set in `.prs`; native `SKILL.md` files use the Agent Skills `allowed-tools` frontmatter field:
+Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent` control how AI agents handle the skill. These are set in your `.prs` file. `allowedTools` can be set in `.prs`; native `SKILL.md` files use the Agent Skills `allowed-tools` frontmatter field. When both files set a field, [the `.prs` value wins](../features/skills.md#fields-in-both-files):
 
 ```promptscript
 @skills {
@@ -164,7 +164,8 @@ Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent
 
 With `userInvocable: false` only the agent can use the skill, and it is not in the `/` menu. With
 `disableModelInvocation: true` only the user can start the skill. Both must be `true` or `false`
-without quotes. `prs validate` reports another value as `PS050`.
+without quotes. `prs validate` reports another value as `PS050`, also in the frontmatter of a
+`SKILL.md`. A value in a `.prs` file wins over the one of the `SKILL.md`.
 
 A target gets these settings when its documentation has a field for them:
 
@@ -175,17 +176,25 @@ A target gets these settings when its documentation has a field for them:
 | Windsurf                                                                                          | `triggers: [user]`                             | `triggers: [model]`                |
 | Codex                                                                                             | `agents/openai.yaml` with an invocation policy | Warning                            |
 | Cursor, OpenCode, Pi                                                                              | `disable-model-invocation: true`               | Warning                            |
-| GitLab Duo                                                                                        | Warning                                        | Default, nothing is written        |
+| GitLab Duo                                                                                        | Warning                                        | Default for the menu, see below    |
 | Other targets with skills                                                                         | Warning                                        | Warning                            |
 
 For the cells with a warning, and for `userInvocable: false` with Grok, `prs compile` reports one
 `PS4002` which names the skills. To keep such a skill out of a target, use
 [`includeSkills`](../reference/config.md).
 
-- Codex, Cursor and Amp share `.agents/skills`, so all three write the same `SKILL.md`. When a skill brings
-  its own `agents/openai.yaml`, that file is kept.
+- Codex, Cursor and Amp share `.agents/skills`, so all three write the same `SKILL.md`. Another target
+  with `skillBaseDir: .agents/skills` writes that file too. When the target needs a field which the file
+  does not have, `prs compile` reports `PS4002`.
+- When a skill brings its own `agents/openai.yaml`, that file is kept. A file which you wrote in the
+  generated folder is kept too, and `prs compile` says so when it has no invocation policy. Use
+  `--force` to replace it.
 - Crush makes a skill a command only with `user-invocable: true`. It is written when `userInvocable` is
-  `true`, and for a skill with `disableModelInvocation: true`.
+  `true`, and for a skill with `disableModelInvocation: true`, also when the skill has a `SKILL.md`.
+- The `triggers` field is documented for the Devin CLI, which reads the skills of Windsurf. A `SKILL.md`
+  with its own `triggers` keeps them, and `PS4002` says when they differ from the settings.
+- GitLab Duo leaves a skill out of the slash command menu unless its metadata says otherwise, so nothing
+  is written. This is only about the menu: a user can still ask for the skill.
 
 ## Writing Good Instructions
 

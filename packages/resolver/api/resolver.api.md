@@ -116,6 +116,7 @@ export interface CompositionOptions {
     // Warning: (ae-forgotten-export) The symbol "ResolvedCompositionFile" needs to be exported by the entry point index.d.ts
     resolveFile: (absPath: string, context?: CompositionResolutionContext) => Promise<Program | ResolvedCompositionFile>;
     resolvePath: (ref: string, fromFile: string) => string;
+    skillNames?: ReadonlySet<string>;
 }
 
 // @public
@@ -461,6 +462,7 @@ export interface NativeSkillOptions {
     composed?: boolean;
     deferParams?: boolean;
     deferTemplates?: boolean;
+    deferWarnings?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;

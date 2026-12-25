@@ -5,6 +5,12 @@
 export const TEXT_PARTS: unique symbol = Symbol.for('promptscript.textParts');
 
 /**
+ * Key of the other places of a value which several files write. It is a symbol for the same
+ * reason as `TEXT_PARTS`.
+ */
+export const OTHER_PLACES: unique symbol = Symbol.for('promptscript.otherPlaces');
+
+/**
  * Represents a location in source code.
  */
 export interface SourceLocation {
@@ -18,6 +24,8 @@ export interface SourceLocation {
   offset?: number;
   /** The texts a joined text was made of, so that each keeps its own position. */
   [TEXT_PARTS]?: readonly TextPart[];
+  /** Where the same value is written too, for example an equal item of two joined lists. */
+  [OTHER_PLACES]?: readonly SourceLocation[];
 }
 
 /**

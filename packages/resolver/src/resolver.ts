@@ -24,6 +24,10 @@ import {
   interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
+  createPhaseComposer,
+  inlineUseSkillNames,
+  splitSkillExtension,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -93,6 +97,7 @@ import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
   resolveSkillComposition,
+  type CompositionOptions,
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
@@ -326,11 +331,31 @@ type CompositionBlock = Program['blocks'][number] & {
   content: Extract<BlockContent, { type: 'ObjectContent' | 'MixedContent' }>;
 };
 
+/** What a composition takes from the resolution of its file. */
+interface CompositionRun {
+  absPath: string;
+  sources: string[];
+  dependencies: Set<string>;
+  errors: ResolveError[];
+  context: ResolutionContext;
+  provenanceEvents: ProvenanceEvent[];
+  compositionContext?: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'>;
+}
+
 function isCompositionBlock(block: Program['blocks'][number]): block is CompositionBlock {
   return (
     block.name === 'skills' &&
     (block.content.type === 'ObjectContent' || block.content.type === 'MixedContent')
   );
+}
+
+/** The skills with phases, each with its `__composedFrom`. */
+function composedSkills(ast: Program): [string, Value[]][] {
+  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
+  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
+    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+    return Array.isArray(composed) ? [[name, composed]] : [];
+  });
 }
 
 function addParsedSkillMetadata(
@@ -510,10 +535,17 @@ function deferral(
   isEntry: boolean,
   composition: CompositionResolutionContext | undefined,
   errors: readonly ResolveError[]
-): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+): Required<
+  Pick<NativeSkillOptions, 'deferParams' | 'deferTemplates' | 'deferWarnings' | 'composed'>
+> {
   const failed = errors.length > 0;
   const later = failed || !isEntry;
-  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+  return {
+    deferParams: later,
+    deferTemplates: later,
+    deferWarnings: !isEntry && composition === undefined,
+    composed: !failed && Boolean(composition),
+  };
 }
 
 /**
@@ -845,6 +877,7 @@ export class Resolver {
 
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
+      const skillNames = inlineUseSkillNames(localBlocks, this.logger);
       const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
       ast = await this.resolveComposition(
         ast,
@@ -854,7 +887,7 @@ export class Resolver {
         errors,
         context,
         provenanceEvents,
-        compositionContext
+        { ...compositionContext, skillNames }
       );
       errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
@@ -864,18 +897,22 @@ export class Resolver {
       this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
     }
     if (!sequentialOperations) {
-      const syntaxFeatures = getSyntaxFeatureUsages(ast);
-      let extended = ast;
+      let extended: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
       for (const written of ast.extends) {
+        const { blocks: blocksBefore } = extended;
         const declared = declareFound.declare(
           extended.blocks,
           written,
           effectiveCompositionPath(extended.blocks, written.targetPath)
         );
         extended = { ...extended, blocks: declared.blocks };
-        const { extension } = declared;
-        if (!extension) continue;
-        const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
+        if (!declared.extension) continue;
+        const targetPath = effectiveCompositionPath(extended.blocks, declared.extension.targetPath);
+        const { extension, addUses, skillNames } = splitSkillExtension(
+          declared.extension,
+          targetPath,
+          this.logger
+        );
         const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
         extended = {
           ...extended,
@@ -903,12 +940,20 @@ export class Resolver {
             }
           )
         );
+        extended = await this.composeExtended(addUses(extended), extension, blocksBefore, {
+          absPath,
+          sources,
+          dependencies,
+          errors,
+          context,
+          provenanceEvents,
+          compositionContext: { ...compositionContext, skillNames },
+        });
       }
       ast = {
         ...extended,
         blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
         extends: [],
-        syntaxFeatures,
       };
     }
 
@@ -1097,6 +1142,21 @@ export class Resolver {
     const skillsText = (program: Program): string =>
       JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
 
+    const composer = createPhaseComposer(
+      (program, skillNames) =>
+        this.resolveComposition(
+          program,
+          absPath,
+          sources,
+          dependencies,
+          errors,
+          context,
+          provenanceEvents,
+          { ...compositionContext, skillNames }
+        ),
+      errors
+    );
+
     for (const operation of operations) {
       const before = skillsText(result);
       const { blocks: blocksBefore } = result;
@@ -1118,6 +1178,7 @@ export class Resolver {
             { parentWins: true }
           );
           if (skillsText(result) !== before) declareFound.merged();
+          result = await composer.composeAgain(result, blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1153,16 +1214,7 @@ export class Resolver {
           };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
-          result = await this.resolveComposition(
-            result,
-            absPath,
-            sources,
-            dependencies,
-            errors,
-            context,
-            provenanceEvents,
-            compositionContext
-          );
+          result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
@@ -1190,8 +1242,12 @@ export class Resolver {
             effectiveCompositionPath(result.blocks, written.targetPath)
           );
           result = { ...result, blocks: declared.blocks };
-          const { extension } = declared;
-          if (!extension) break;
+          if (!declared.extension) break;
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            declared.extension,
+            effectiveCompositionPath(result.blocks, declared.extension.targetPath),
+            this.logger
+          );
           try {
             const baseBlock = result.blocks.find(
               (block) =>
@@ -1231,16 +1287,7 @@ export class Resolver {
                 }
               )
             );
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            result = await composer.compose(addUses(result), skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1301,16 +1348,7 @@ export class Resolver {
                 )
               );
             }
-            result = await this.resolveComposition(
-              result,
-              absPath,
-              sources,
-              dependencies,
-              errors,
-              context,
-              provenanceEvents,
-              compositionContext
-            );
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
@@ -1798,6 +1836,28 @@ export class Resolver {
     return result;
   }
 
+  /** Compose the inline @use which an @extend added, when it added one. */
+  private async composeExtended(
+    extended: Program,
+    extension: ExtendBlock,
+    blocksBefore: readonly Block[],
+    run: CompositionRun
+  ): Promise<Program> {
+    if (!hasPendingComposition(extended.blocks)) return extended;
+    const composed = await this.resolveComposition(
+      extended,
+      run.absPath,
+      run.sources,
+      run.dependencies,
+      run.errors,
+      run.context,
+      run.provenanceEvents,
+      run.compositionContext
+    );
+    run.errors.push(...findSealedMergeErrors(blocksBefore, composed.blocks, extension));
+    return composed;
+  }
+
   /**
    * Resolve inline @use declarations within @skills blocks (skill composition).
    */
@@ -1809,7 +1869,7 @@ export class Resolver {
     errors: ResolveError[],
     context: ResolutionContext,
     provenanceEvents: ProvenanceEvent[] = [],
-    compositionContext?: CompositionResolutionContext
+    composition: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'> = {}
   ): Promise<Program> {
     try {
       const inlineUses = ast.blocks
@@ -1820,12 +1880,7 @@ export class Resolver {
       ast = await resolveSkillComposition(ast, {
         currentFile: absPath,
         projectRoot: this.loader.getProjectRoot(),
-        ...(compositionContext
-          ? {
-              resolutionStack: compositionContext.resolutionStack,
-              depth: compositionContext.depth,
-            }
-          : {}),
+        ...composition,
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference from the raw string, matching how the parser does it
           const isRelative = ref.startsWith('./') || ref.startsWith('../');
@@ -1862,24 +1917,16 @@ export class Resolver {
           };
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
+      provenanceEvents.push(
+        ...composedSkills(ast).flatMap(([skillName, composed]) =>
+          collectCompositionProvenanceEvents(
+            composed,
+            inlineUses,
+            (declaration) => this.loader.resolveRef(declaration.path, absPath),
+            skillName
+          )
+        )
       );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-          if (!isValueRecord(skillValue)) continue;
-          const composed = skillValue['__composedFrom'];
-          if (!Array.isArray(composed)) continue;
-          provenanceEvents.push(
-            ...collectCompositionProvenanceEvents(
-              composed,
-              inlineUses,
-              (declaration) => this.loader.resolveRef(declaration.path, absPath),
-              skillName
-            )
-          );
-        }
-      }
     } catch (err) {
       if (err instanceof ResolveError) {
         errors.push(err);

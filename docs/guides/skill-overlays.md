@@ -52,8 +52,9 @@ The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, an
 `@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
 the skill has, which is the body of `SKILL.md` or what an `@extend` or `@override` wrote before it.
 Each of them works the same in the same file and through `@inherit` or `@use`. A `content` in the
-declaration of a skill does not take the place of the body of `SKILL.md`. The files and the
-frontmatter beside `SKILL.md` stay.
+declaration of a skill does not take the place of the body of `SKILL.md`. The files beside `SKILL.md`
+stay. The frontmatter stays too, except the fields which a `.prs` file writes, see
+[Fields in Both Files](../features/skills.md#fields-in-both-files).
 
 Keep these limits in mind:
 
@@ -67,8 +68,8 @@ Keep these limits in mind:
   text, and `validate` reports PS049.
 - Skill params such as `{{who}}` are not filled in appended text. From syntax `1.6.0`, `validate`
   reports them as PS045, except in code spans, fenced blocks and escaped `\{{`.
-- `prs compile` stops with an error, also with `--force`, when it would write an appended text into
-  the `SKILL.md` it was read from. A project with such an append, which was ignored before, must
+- `prs compile` stops with an error, also with `--force`, when it would write an appended text or the phases
+  of an inline `@use` into the `SKILL.md` it was read from. A project with such a text, which was ignored before, must
   move the whole skill folder, with its resources, to `.promptscript/skills/<name>/`.
 
 ## Resolution Order
@@ -283,9 +284,8 @@ ResolveError: Cannot change sealed property 'content' on skill "compliance-check
 
 The local skill can repeat a sealed value, change any other property and seal more properties.
 
-The phases of an [inline `@use`](skill-composition.md) go into every skill of the merged block, so they
-also stop with this error when an inherited or imported skill seals `content` or `allowedTools`. Put
-your composed skill in its own file and import that file with `@use`.
+The phases of an [inline `@use`](skill-composition.md) follow the same rule. They stop with this error
+when the block names a skill that seals `content` or `allowedTools`.
 
 ### Rules
 

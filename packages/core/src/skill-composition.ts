@@ -13,11 +13,13 @@ import {
 import type {
   Block,
   ComposedPhase,
+  ObjectContent,
   Program,
   ProvenanceTrace,
   SourceLocation,
   Value,
 } from './types/index.js';
+import type { SkillListPlaces } from './skill-list-places.js';
 import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { findNodeOfType } from './utils/content-nodes.js';
@@ -43,6 +45,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   alias?: string;
   /** The files which each path in `references` is relative to. */
   referenceFiles?: ReadonlyMap<string, string[]>;
+  /** Where the items of its lists are written. */
+  listPlaces?: SkillListPlaces;
   /** Source location of the composed skill definition. */
   definitionLoc?: SourceLocation;
   /** Versioned syntax used by the resolved sub-skill. */
@@ -96,6 +100,16 @@ function composedPhase(phase: ResolvedPhase): ComposedPhase {
 }
 
 /**
+ * A skill of a `@skills` block.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillPlace {
+  readonly name: string;
+  readonly block: Block;
+}
+
+/**
  * Compose resolved phases into a skill of a `@skills` block.
  *
  * @throws ResolveError when the composed content is too large
@@ -105,7 +119,7 @@ export function composeSkill(
   skill: Record<string, Value>,
   phases: readonly ResolvedPhase[],
   currentFile: string,
-  { name, block }: { readonly name: string; readonly block: Block }
+  { name, block }: SkillPlace
 ): Record<string, Value> {
   const own = skillPhaseFields(skill);
   const sections = phases.map((phase) => buildSkillPhaseSection(phase, phase.label));
@@ -136,4 +150,31 @@ export function composeSkill(
   }
   result['__composedFrom'] = phases.map(composedPhase) as unknown as Value;
   return result;
+}
+
+/**
+ * The content of a `@skills` block after a composition, without its inline uses. They are at the
+ * level of the block, so each of its skills can get their phases.
+ *
+ * @param skillNames - The skills which get the phases. Every skill of the block when it is not set.
+ * @param compose - Adds the phases to one skill
+ * @internal Shared by the resolvers.
+ */
+export function composeSkills(
+  block: Block,
+  content: ObjectContent,
+  skillNames: ReadonlySet<string> | undefined,
+  compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>
+): ObjectContent {
+  const properties = Object.fromEntries(
+    Object.entries(content.properties).map(([name, value]): [string, Value] => {
+      const getsPhases = isSkill(value) && (skillNames?.has(name) ?? true);
+      return [name, getsPhases ? compose(value, { name, block }) : value];
+    })
+  );
+  return { ...content, properties, inlineUses: undefined };
+}
+
+function isSkill(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

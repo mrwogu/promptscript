@@ -1612,6 +1612,50 @@ describe('FactoryFormatter', () => {
       return result.additionalFiles?.find((f) => f.path.endsWith('migrate/SKILL.md'))?.content;
     }
 
+    it.each(['full', 'multifile'] as const)(
+      'should write tools given as one text: %s',
+      (version) => {
+        const ast = createObjectBlockProgram('skills', {
+          migrate: { description: 'D', content: 'Body.', allowedTools: 'Read, Bash(git add:*)' },
+        });
+
+        const result = formatter.format(ast, { version });
+        const skill = result.additionalFiles?.find((f) => f.path.endsWith('migrate/SKILL.md'));
+
+        expect(skill?.content).toContain('allowed-tools: ["Read", "Bash(git add:*)"]\n');
+      }
+    );
+
+    it('should write the tools of a skill with raw frontmatter once', () => {
+      const ast = createObjectBlockProgram('skills', {
+        migrate: {
+          description: 'Migrates one module.',
+          content: 'Body.',
+          allowedTools: ['Read', 'Grep'],
+          argumentHint: '[file]',
+          // The docs of Factory have no argument-hint for skills
+          __rawFrontmatter:
+            'name: migrate\ndescription: D\nallowed-tools: [Read, Grep]\nargument-hint: "[file]"',
+        },
+      });
+
+      const result = formatter.format(ast, { version: 'multifile' });
+      const skill = result.additionalFiles?.find((f) => f.path.endsWith('migrate/SKILL.md'));
+
+      expect(skill?.content).toBe(
+        [
+          '---',
+          'name: migrate',
+          'description: D',
+          'allowed-tools: ["Read", "Grep"]',
+          '---',
+          '',
+          'Body.',
+          '',
+        ].join('\n')
+      );
+    });
+
     it('should keep continuation lines of a folded description', () => {
       const content = factorySkill(
         `name: migrate
