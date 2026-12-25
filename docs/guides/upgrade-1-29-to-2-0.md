@@ -51,8 +51,8 @@ See [Token Authentication](registry.md#token-authentication-github_token).
 ## Some Lockfiles Need `prs lock` Once
 
 Earlier versions could miss the hash of a registry skill reference in a project with its own
-`@skills` block. Nothing was printed about it. Now `prs compile` and `prs validate --strict` stop
-with `has no integrity hash in lockfile`.
+`@skills` block, also when it has a skill with the name of a registry skill. Nothing was printed
+about it. Now `prs compile` and `prs validate --strict` stop with `has no integrity hash in lockfile`.
 
 Run this once and commit the lockfile:
 
@@ -88,6 +88,23 @@ Fields written into other `"""` texts were lost too. Now they are in the output,
 of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
+
+## MCP Server Configs Are Checked More Strictly
+
+PS035 now also checks the MCP server configs of agents, including
+`targets.<target>.mcpServers`. These are new errors:
+
+- `timeoutMs` of 0 or below, also in `@mcpServers`.
+- `args` which is not a list, also in `@mcpServers`.
+- A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
+- `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- An inline transport other than `stdio`, `local`, `http`, `streamable-http` or
+  `sse`, such as `type: "ws"` or `type: "remote"`.
+- An inline `url` which does not start with `http://` or `https://`, such as
+  `url: "${MCP_URL}"`.
+
+An inline server is now written into the agent file, together with the value of
+an inline header such as `Authorization`. Check that no secret is in it.
 
 ## Import Paths Are Checked More Strictly
 

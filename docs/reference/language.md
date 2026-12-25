@@ -1210,8 +1210,26 @@ under mapping:
 
 An agent entry can also configure a server itself, with a `command` or a `url`.
 An entry without them names a `@mcpServers` server, and `disabled`,
-`enabledTools` (or `tools`) and `disabledTools` limit it. A file which cannot
-express a limit leaves the server out with `PS4003`.
+`enabledTools` (or `tools`) and `disabledTools` limit it. What a limit does
+depends on the agent file:
+
+| Target  | A limit                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------- |
+| Codex   | Is written in the server table                                                                            |
+| GitHub  | Narrows `tools`, or leaves the server out with `PS4003` when it cannot                                    |
+| Claude  | Goes to `disallowedTools` and `tools`, see below                                                          |
+| Factory | Leaves the server out with `PS4003`                                                                       |
+| Cursor  | Has no effect, with `PS4003`. Cursor subagents inherit all tools, and the server name is listed as before |
+
+Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
+out removes nothing. A disabled server is denied with `mcp__<server>` in
+`disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
+`enabledTools` adds its tools to the `tools` list of the agent. An agent without
+a `tools` list is denied the whole server, with `PS4003`. Your own
+`disallowedTools` stay.
+
+The value of an inline header such as `Authorization` is written into the agent
+file as it is.
 
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
@@ -1365,6 +1383,10 @@ A named field is written as `Label: text`. When its text has more than one line 
 a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
 `<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
 of one line and other tags, such as `<rules>`, stay behind the label.
+
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
@@ -1989,6 +2011,8 @@ Dash entries join the list also when the same statement writes more than them:
 This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
 `@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
 `skills.review.items`, does not have this rule.
+Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
 
 ### Replacing Regular Block Fields
 

@@ -3057,7 +3057,13 @@ export function itemsPartIndex(list: unknown): number;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
+
+// @internal
 export function joinSkillText(first: TextContent, second: TextContent): TextContent;
+
+// @internal
+export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
@@ -4355,6 +4361,12 @@ export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomi
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
 
 // @internal
+export function recordCreatedReferenceSources(before: Block, after: Block, file: string): Block;
+
+// @internal
+export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
+
+// @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;
 
 // @public
@@ -4428,7 +4440,7 @@ export function removeMargin(lines: readonly string[], margin: number, read: Lin
 export function removeTextColumns(line: string, count: number): string;
 
 // @internal
-export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined): TextPart;
 
 // @public
 export interface ReplaceModifier extends BaseNode {
@@ -4495,6 +4507,7 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
     definitionLoc?: SourceLocation;
     label: string;
     provenance?: ProvenanceTrace;
+    referenceFiles?: ReadonlyMap<string, string[]>;
     source: string;
     syntaxFeatures: SyntaxFeatureUsage[];
 }
@@ -4716,6 +4729,9 @@ export interface SkillPhaseFields {
 
 // @internal
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
+
+// @internal
+export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
@@ -5029,6 +5045,7 @@ export const TEMPLATE_VARIABLE_PATTERN: RegExp;
 
 // @public
 export interface TemplateContext {
+    args?: readonly ParamArgument[];
     params: Map<string, Value>;
     sourceFile: string;
 }
@@ -5064,8 +5081,10 @@ export interface TextEdit {
     readonly at: number;
     // (undocumented)
     readonly length: number;
+    readonly loc?: SourceLocation;
     // (undocumented)
     readonly sourceLength: number;
+    readonly value?: TextPart;
 }
 
 // @public
@@ -5102,6 +5121,19 @@ export function textPartSpans(parts: readonly TextPart[], value: string): Genera
     start: number;
     end: number;
 }>;
+
+// @internal
+export interface TextPiece {
+    // (undocumented)
+    end: number;
+    // (undocumented)
+    loc: SourceLocation;
+    // (undocumented)
+    start: number;
+}
+
+// @internal
+export function textPieces(part: TextPart): TextPiece[];
 
 // @public
 export interface TextValueNode extends CanonicalNode {

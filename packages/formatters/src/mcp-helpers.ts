@@ -61,6 +61,11 @@ function readEnv(server: McpServerDefinition, env: Value | undefined): void {
   }
 }
 
+function commandList(command: readonly Value[], args: Value | undefined): string[] {
+  const list = [...command, ...(Array.isArray(args) ? args : [])];
+  return list.filter((part): part is string => typeof part === 'string');
+}
+
 /**
  * Extract MCP server definitions from a parsed @mcpServers block.
  */
@@ -98,9 +103,7 @@ export function extractMcpServers(mcpServersBlock: {
       transport: inferredTransport,
     };
 
-    if (Array.isArray(command)) {
-      server.command = command.filter((c): c is string => typeof c === 'string');
-    }
+    if (Array.isArray(command)) server.command = commandList(command, obj['args']);
 
     if (typeof url === 'string') {
       server.url = url;
@@ -158,6 +161,12 @@ export interface AgentMcpEntry {
   unknownTransport?: string;
 }
 
+/** A value of an `mcpServers` object which says nothing about its server. */
+export function isUnreadableMcpEntry(config: unknown): boolean {
+  if (typeof config === 'boolean') return false;
+  return typeof config !== 'object' || config === null || Array.isArray(config);
+}
+
 /** Keys of an entry which `limits` holds. */
 const LIMIT_KEYS: ReadonlySet<string> = new Set([
   'disabled',
@@ -194,10 +203,10 @@ export function parseAgentMcpEntries(mcpServers: Value | undefined): AgentMcpEnt
   }
   const entries = plainValue(mcpServers) as Record<string, unknown>;
   return Object.entries(entries).flatMap(([name, config]): AgentMcpEntry[] => {
+    if (isUnreadableMcpEntry(config)) return [];
     if (typeof config === 'boolean') {
       return [{ name, limits: config ? {} : { disabled: true }, otherKeys: [] }];
     }
-    if (typeof config !== 'object' || config === null || Array.isArray(config)) return [];
     return [parseEntry(name, config as Record<string, Value>)];
   });
 }
@@ -264,26 +273,20 @@ export function narrowServer(
 }
 
 /**
- * Whether a file which only names servers can hold the entry: a name alone
- * would give the agent the server without its limits.
+ * The names such a file lists, and whether it leaves any entry out. A name
+ * alone would give the agent the server without the limits of its entry.
  */
-export function isWritableByName(entry: AgentMcpEntry): boolean {
-  const limits = entry.server ?? entry.limits;
-  return entry.unknownTransport === undefined && limitKeys(limits).length === 0;
-}
-
-/** The names such a file lists, and whether it leaves any entry out. */
 export function writableMcpNames(mcpServers: Value | undefined): {
   names: string[];
   leftOut: boolean;
 } {
-  const excluded = new Set(
-    parseAgentMcpEntries(mcpServers)
-      .filter((entry) => !isWritableByName(entry))
-      .map((entry) => entry.name)
-  );
-  const names = nameList(mcpServers).filter((name) => !excluded.has(name));
-  return { names, leftOut: excluded.size > 0 };
+  const names = parseAgentMcpEntries(mcpServers)
+    .filter(
+      ({ server, limits, unknownTransport }) =>
+        unknownTransport === undefined && limitKeys(server ?? limits).length === 0
+    )
+    .map((entry) => entry.name);
+  return { names, leftOut: names.length < nameList(mcpServers).length };
 }
 
 /** Env of a server file, with each `fromEnv` in the reference form of the file. */
