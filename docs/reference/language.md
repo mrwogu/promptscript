@@ -1356,7 +1356,13 @@ heading which is outside code blocks, indented code and list items. A section wi
 stays with the rest of the text.
 
 A named field is written as `Label: text`. When its text has more than one line and starts with a list,
-a code fence or indented code, it starts below the label, so the list keeps its levels.
+a code fence, indented code, a heading, a table, a quote, a thematic break or an HTML block such as
+`<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
+of one line and other tags, such as `<rules>`, stay behind the label.
+
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
@@ -1821,7 +1827,8 @@ themselves.
 | PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
-PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
+PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
+`= value` default of a field, which no target prints and no prompt composes.
 
 ## @extend Block
 
@@ -1950,6 +1957,27 @@ fields already keeps its text and gets the new fields.
 
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.
+
+An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
+it is the only map there and has at least one field. In a list without a map, a `"""` text at the end
+takes the next map or text, also in the values of a skill. This also holds for a list which you wrote
+yourself, such as `items: ["a", { b: "1" }]`. Dash entries and a list without maps go in front of that
+map or text. A list which holds a text of its own goes after a text, so that the texts keep their
+order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
+the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
+
+Dash entries join the list also when the same statement writes more than them:
+
+- `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the
+  entries does the same.
+- `@extend x { - "e" items: { b: "B" } }`: the map goes into that map or text. A text in `items` goes
+  into that text. Over a list with a map it is an entry of its own, in front of the map.
+
+This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
+Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
 
 ### Replacing Regular Block Fields
 
