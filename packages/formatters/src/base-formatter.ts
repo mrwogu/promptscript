@@ -47,10 +47,17 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { textEntries } from './text-entries.js';
-import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
+import {
+  blockText,
+  entriesFirst,
+  joinValues,
+  labelled,
+  nodeContent,
+  nodeText,
+} from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
+import { textEntries } from './text-entries.js';
 import type {
   FormatOptions,
   Formatter,
@@ -177,7 +184,7 @@ export abstract class BaseFormatter implements Formatter {
   private plainValue(value: Value, isData: boolean): Value {
     if (Array.isArray(value)) return value.map((item) => this.plainValue(item, isData));
     if (value === null || typeof value !== 'object') return value;
-    if (isTextContent(value)) return isData ? value.value.trim() : value;
+    if (isTextContent(value)) return isData ? blockText(value.value) : value;
     const node = nodeText(value);
     if (node !== undefined) return node;
     const content = nodeContent(value);
@@ -615,7 +622,7 @@ export abstract class BaseFormatter implements Formatter {
   protected documentationItem(value: Value | undefined, defaultText: string): string | null {
     if (value === undefined || value === null || value === false) return null;
     if (typeof value === 'string' || isParserNode(value)) {
-      const authored = this.valueToString(value).trim();
+      const authored = blockText(this.valueToString(value));
       return authored.length > 0 ? authored : null;
     }
     return value ? defaultText : null;
@@ -680,7 +687,7 @@ export abstract class BaseFormatter implements Formatter {
     }
     items.push('Format: `<type>(<scope>): <description>`');
     if (Array.isArray(types)) items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
     if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
 
     const known = ['format', 'maxSubjectLength', 'scope', 'example'];
@@ -697,9 +704,9 @@ export abstract class BaseFormatter implements Formatter {
   protected gitFieldItems(git: Record<string, Value>): string[] {
     const items: string[] = [];
     const { format, types, scope, example } = git;
-    if (format) items.push(`Format: ${this.valueToString(format)}`);
-    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
-    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (format) items.push(labelled('Format', this.valueToString(format)));
+    if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
+    if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
     if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
 
     const known = ['format', 'scope', 'example'];
@@ -720,7 +727,7 @@ export abstract class BaseFormatter implements Formatter {
       );
     }
     if (Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
+      items.push(labelled('Supported diagram types', joinValues([...types.map(String), 'etc.'])));
     }
 
     const known = ['format', 'example'];
@@ -740,7 +747,7 @@ export abstract class BaseFormatter implements Formatter {
     const items: string[] = [];
     const { format, types } = diagrams;
     if (format) items.push(`Use ${this.valueToString(format)} for diagrams`);
-    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+    if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
 
     const known = ['format'];
     if (Array.isArray(types)) known.push('types');
@@ -947,9 +954,13 @@ export abstract class BaseFormatter implements Formatter {
     return trimBlankLines(format(section).replace(header, ''));
   }
 
-  /** Indented code needs a blank line below the text which introduces it. */
+  /**
+   * Indented code needs a blank line below the text which introduces it. So does a
+   * marker alone on its line, or it would underline the text as a heading.
+   */
   protected introduce(intro: string, content: string): string {
-    return `${intro}${indentWidth(content.split('\n', 1)[0] ?? '') >= 4 ? '\n\n' : '\n'}${content}`;
+    const [first = ''] = content.split('\n', 1);
+    return `${intro}${indentWidth(first) >= 4 || first === '-' ? '\n\n' : '\n'}${content}`;
   }
 
   /**
