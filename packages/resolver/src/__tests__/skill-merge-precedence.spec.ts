@@ -117,6 +117,61 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     expect(warnings).toEqual([]);
   });
 
+  it.each([
+    ['inherited', '@inherit ./ext/skills/base\n'],
+    ['used', '@use ./ext/skills/base\n'],
+  ])('should name the SKILL.md of an %s layer as the description used', async (_how, take) => {
+    const shared = join(local, 'ext', 'skills', 'x', 'SKILL.md');
+    await mkdir(join(local, 'ext', 'skills', 'x'), { recursive: true });
+    await writeFile(shared, '---\nname: x\ndescription: X shared\n---\nShared body.');
+
+    const { errors, skills } = await resolveProject({
+      'ext/skills/base.prs': `${META('base')}@skills {\n  x: {}\n}\n`,
+      'project.prs': `${META('project')}${take}`,
+    });
+
+    expect(errors).toEqual([]);
+    expect(skills['x']?.['description']).toBe('X shared');
+    expect(warnings).toEqual([
+      `Skill 'x': description in ${shared} differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the description from ${shared}.`,
+    ]);
+  });
+
+  it('should name an imported SKILL.md as the description used', async () => {
+    const imported = join(local, 'ext', 'x', 'SKILL.md');
+    await mkdir(join(local, 'ext', 'x'), { recursive: true });
+    await writeFile(imported, '---\nname: x\ndescription: X imported\n---\nImported body.');
+
+    const { errors } = await resolveProject({
+      'project.prs': `${META('project')}@use ./ext/x/SKILL.md\n`,
+    });
+
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      `Skill 'x': description in ${imported} differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the description from ${imported}.`,
+    ]);
+  });
+
+  it('should name the .prs file which writes the description of a SKILL.md', async () => {
+    await mkdir(join(local, 'ext', 'skills', 'x'), { recursive: true });
+    await writeFile(
+      join(local, 'ext', 'skills', 'x', 'SKILL.md'),
+      '---\nname: x\ndescription: X shared\n---\nShared body.'
+    );
+
+    await resolveProject({
+      'ext/skills/base.prs': `${META('base')}@skills {\n  x: { description: "X shared" }\n}\n`,
+      'project.prs': `${META('project')}@inherit ./ext/skills/base\n`,
+    });
+
+    expect(warnings).toEqual([
+      `Skill 'x': description in ${join(local, 'ext', 'skills', 'base.prs')} differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the .prs description.`,
+    ]);
+  });
+
   describe('inputs and outputs', () => {
     const NATIVE = [
       'name: x',
