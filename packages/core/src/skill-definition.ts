@@ -19,10 +19,14 @@ const COMPARED_DATA: ReadonlySet<string> = new Set([
 ]);
 
 /** The fields of a skill which name files, relative to the file that lists them. */
-const PATH_FIELDS = ['references', 'scripts'] as const;
+export const PATH_FIELDS = ['references', 'scripts'] as const;
 
 /** The files which a path of a skill names, one for each file which lists it. */
-function namedFiles(skill: Record<string, unknown>, writtenIn: string, path: string): string[] {
+export function namedFiles(
+  skill: Record<string, unknown>,
+  writtenIn: string,
+  path: string
+): string[] {
   return skillReferenceSources(skill, writtenIn, path).map((source) => {
     const file = source.replaceAll('\\', '/');
     const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
@@ -31,7 +35,7 @@ function namedFiles(skill: Record<string, unknown>, writtenIn: string, path: str
 }
 
 /** Without the places of nodes, and with the keys of each map in one order. */
-function comparable(_key: string, value: unknown): unknown {
+export function comparable(_key: string, value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   // A parameter definition of `SKILL.md` has a place, but is no node of the parser
   const isNode = isParserNode(value) || value['type'] === 'ParamDefinition';

@@ -1,4 +1,5 @@
 import { EQUAL_DEFINITIONS_KEY } from './equal-skills.js';
+import { DEFINITION_BASES_KEY } from './skill-layers.js';
 import { isTextContent } from './utils/merge.js';
 import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
@@ -368,7 +369,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 function interpolateFields(fields: Record<string, Value>, ctx: TemplateContext): Value {
   const result: Record<string, Value> = {};
   for (const [key, val] of Object.entries(fields)) {
-    if (key === EQUAL_DEFINITIONS_KEY) result[key] = val;
+    if (key === EQUAL_DEFINITIONS_KEY || key === DEFINITION_BASES_KEY) result[key] = val;
     else if (key === '__referenceSources') result[key] = interpolatePaths(val, ctx);
     else result[key] = interpolateValue(val, ctx);
   }

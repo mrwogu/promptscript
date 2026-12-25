@@ -368,7 +368,8 @@ describe('evaluatePolicies – property-protection', () => {
     ['@core', '@core/sec/lint.prs', 1],
     ['@co*/*', '@core/lint.prs', 1],
     ['*', '@core/lint.prs', 1],
-    ['*', '/project/lint.prs', 0],
+    ['@*', 'project/lint.prs', 0],
+    ['*', '/project/lint.prs', 1],
   ])('matches %s against a skill defined in %s', (pattern, file, expected) => {
     const skill = { __baseSource: file, __layerTrace: [change('/project/local.prs')] };
 
@@ -419,12 +420,7 @@ describe('evaluatePolicies – property-protection', () => {
   it('reads the files of equal definitions', () => {
     const skill = {
       __baseSource: '@platform/other/a.prs',
-      __equalDefinitions: [
-        {
-          files: ['@platform/other/a.prs'],
-          places: [{ file: '@platform/core/a.prs', line: 1, column: 1 }],
-        },
-      ],
+      __definitionBases: ['@platform/other/a.prs', '@platform/core/a.prs'],
       __layerTrace: [change('/project/local.prs')],
     };
 

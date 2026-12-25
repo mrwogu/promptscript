@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { isValidLockfile, type Lockfile, type PromptScriptConfig } from '@promptscript/core';
+import { sourceUrls } from '@promptscript/core';
 import type { NativeSkillOptions, ResolverOptions } from '@promptscript/resolver';
 import type { ResolvedRegistry } from './registry-resolver.js';
 import { openLockfile } from './lock-credentials.js';
@@ -64,7 +65,7 @@ export function projectResolverOptions(
     projectRoot,
     vendorDir: context.vendorDir,
     referenceRoots: registryReferenceRoots(registry),
-    registryRepository: registryRepository(registry, config),
+    registryRepository: registryRepository(registry, config, context.lockfile),
     lockfile: context.lockfile,
     registries: config?.registries,
     skillTargets: config?.skillTargets,
@@ -73,17 +74,19 @@ export function projectResolverOptions(
 }
 
 /**
- * The repository a Git registry is a checkout of, with every URL it may come from: the one
- * of the lockfile, the configured one and its fallback.
+ * The repository a Git registry is a checkout of, with every URL it may come from: the
+ * configured one, the ones of the lockfile and the fallback.
  */
 function registryRepository(
   registry: { repositoryUrl?: string; repositoryPath?: string },
-  config: PromptScriptConfig | undefined
+  config: PromptScriptConfig | undefined,
+  lockfile: Lockfile | undefined
 ): ResolverOptions['registryRepository'] {
   const { repositoryUrl, repositoryPath } = registry;
   if (!repositoryUrl || !repositoryPath) return undefined;
   const git = config?.registry?.git;
-  const urls = [git?.url, repositoryUrl, git?.fallbackUrl].filter((url) => url !== undefined);
+  const entry = lockfile?.dependencies[repositoryUrl];
+  const urls = sourceUrls(entry, git?.url ?? repositoryUrl, repositoryUrl, git?.fallbackUrl);
   return { directory: repositoryPath, urls };
 }
 

@@ -80,6 +80,14 @@ export function policyAddress(entry: string): string {
   return repositoryAddress(isShorthand ? `https://${text}` : text);
 }
 
+/**
+ * An address without its transport, so `http://` and `git://` find what HTTPS and SSH fetch.
+ * For what a policy protects only: it accepts no other transport.
+ */
+export function anyTransport(address: string): string {
+  return address.replace(/^(?:http|git):\/\//, '');
+}
+
 function hostAndPath(scheme: string, rest: string): string {
   if (scheme === 'file') return `file://${trimmed(rest)}`;
   const slash = rest.indexOf('/');
@@ -118,7 +126,16 @@ interface Checkout {
 }
 
 /**
- * The record of where each file of one resolution comes from.
+ * The record of where each file of one resolution comes from. Every file is one of these:
+ *
+ * - `local`: below the project, and outside every registry, cache and vendor folder. A
+ *   registry folder which holds the project itself counts by its `@name` folders only.
+ * - `registry`: in an `@name` folder of the configured registry.
+ * - `repository`: in a checkout of a Git repository, with every address its content may
+ *   come from.
+ * - unknown: every other file. A policy reports what it cannot tell.
+ *
+ * A record without a project is the virtual one: a relative path is local.
  */
 export class OriginRecord {
   private readonly checkouts: Checkout[] = [];
@@ -172,45 +189,68 @@ export class OriginRecord {
    */
   of(file: string): FileOrigin | undefined {
     const path = slashed(file);
+    // A path which climbs out of a folder is below none
+    if (path.split('/').includes('..')) return undefined;
     for (const checkout of this.checkouts) {
       const inside = below(path, checkout.directory);
       if (inside !== undefined) {
         return { kind: 'repository', repository: { addresses: checkout.addresses, path: inside } };
       }
     }
-    return this.ofRegistry(path) ?? this.ofOther(path);
+    const inRegistry = this.inRegistry(path);
+    // Only a `@name` folder of the registry has a name
+    if (inRegistry?.startsWith('@')) return this.registryFile(path, inRegistry);
+    return this.ofGitRegistry(path) ?? this.ofProject(path, inRegistry !== undefined);
   }
 
-  private ofRegistry(path: string): FileOrigin | undefined {
+  /** The path from the registry root, or undefined for a file outside it. */
+  private inRegistry(path: string): string | undefined {
     const directory = this.options.registryDirectory;
     if (directory === undefined) return undefined;
-    const inside = directory === '' ? path : below(path, slashed(directory));
-    // Only a `@name` folder of the registry has a name
-    if (!inside?.startsWith('@')) return undefined;
-    const source = this.options.registryRepository;
-    const inRepository = source && below(path, slashed(source.directory));
+    return directory === '' ? path : below(path, slashed(directory));
+  }
+
+  private registryFile(path: string, inside: string): FileOrigin {
+    const repository = this.ofGitRegistry(path);
     return {
       kind: 'registry',
       path: inside,
-      ...(source && inRepository !== undefined
-        ? {
-            repository: {
-              addresses: [...new Set(source.urls.map(repositoryAddress))],
-              path: inRepository,
-            },
-          }
-        : {}),
+      ...(repository?.kind === 'repository' ? { repository: repository.repository } : {}),
     };
   }
 
-  private ofOther(path: string): FileOrigin | undefined {
+  /** A file of the checkout of a Git registry. */
+  private ofGitRegistry(path: string): FileOrigin | undefined {
+    const source = this.options.registryRepository;
+    const inside = source && below(path, slashed(source.directory));
+    if (!source || inside === undefined) return undefined;
+    const addresses = [...new Set(source.urls.map(repositoryAddress))];
+    return { kind: 'repository', repository: { addresses, path: inside } };
+  }
+
+  private ofProject(path: string, isInRegistry: boolean): FileOrigin | undefined {
     const fetched = this.options.fetchedDirectories ?? [];
     if (fetched.some((directory) => below(path, slashed(directory)) !== undefined)) {
       return undefined;
     }
-    const root = this.options.projectRoot;
-    return { kind: 'local', path: root === undefined ? path : relativeTo(path, slashed(root)) };
+    const { projectRoot, registryDirectory } = this.options;
+    if (projectRoot === undefined) {
+      return isAbsolutePath(path) ? undefined : { kind: 'local', path };
+    }
+    const root = slashed(projectRoot);
+    const inside = below(path, root);
+    if (inside === undefined) return undefined;
+    // A registry folder of its own holds no file of the project
+    const holdsProject =
+      !!registryDirectory &&
+      (slashed(registryDirectory) === root ||
+        below(root, slashed(registryDirectory)) !== undefined);
+    return isInRegistry && !holdsProject ? undefined : { kind: 'local', path: inside };
   }
+}
+
+function isAbsolutePath(path: string): boolean {
+  return path.startsWith('/') || /^[a-z]:\//i.test(path);
 }
 
 function slashed(path: string): string {
@@ -224,14 +264,19 @@ function below(path: string, directory: string): string | undefined {
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
 }
 
-function relativeTo(path: string, root: string): string {
-  const inside = below(path, root);
-  if (inside !== undefined) return inside;
-  const from = root.split('/');
-  const to = path.split('/');
-  let shared = 0;
-  while (shared < from.length && from[shared] === to[shared]) shared++;
-  return shared === 0
-    ? path
-    : [...from.slice(shared).map(() => '..'), ...to.slice(shared)].join('/');
+/**
+ * Every URL the content of a repository may come from: the given ones, and the one the
+ * lockfile stores to clone it from.
+ *
+ * @param entry - Lock entry of the repository
+ * @param urls - URLs of the repository, the one of the import first
+ *
+ * @internal Used by the resolver and the CLI for the record of file origins.
+ */
+export function sourceUrls(
+  entry: { gitUrl?: string } | undefined,
+  ...urls: (string | undefined)[]
+): string[] {
+  const [first, ...others] = urls;
+  return [first, entry?.gitUrl, ...others].filter((url) => url !== undefined);
 }

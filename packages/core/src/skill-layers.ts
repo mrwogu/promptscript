@@ -12,6 +12,9 @@ import type {
   Value,
 } from './types/index.js';
 import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
+import { textList } from './utils/text-field.js';
+import { comparable, namedFiles, PATH_FIELDS } from './skill-definition.js';
+import { isInternalSkillKey } from './skill-internal-keys.js';
 
 /**
  * Properties where array elements are appended (deduplicated), and examples by name.
@@ -42,6 +45,24 @@ export interface SkillLayerEntry {
   source: string;
   strategy: string;
   action: string;
+  /** Bases of the definitions the change was made to. Without them it changes every one */
+  bases?: string[];
+}
+
+/** Skill data with the files whose definitions a skill is: more than one after a join. */
+export const DEFINITION_BASES_KEY = '__definitionBases';
+
+/**
+ * The files which define a skill: the base of each definition it was joined from, or of the
+ * one it replaced. Without a record it is the file of the skill.
+ *
+ * @internal Used by the resolvers and the validator.
+ */
+export function definitionBases(skill: Record<string, unknown>): string[] {
+  const recorded = skill[DEFINITION_BASES_KEY];
+  if (Array.isArray(recorded)) return recorded.filter((file) => typeof file === 'string');
+  const base = skill['__baseSource'];
+  return typeof base === 'string' ? [base] : [];
 }
 
 /**
@@ -160,4 +181,86 @@ export function stampSkillBaseSource(
   });
 
   return changed ? { ...ast, blocks } : ast;
+}
+
+/** The values of a property, or for a path field the files which it names. */
+function written(skill: Record<string, Value>, key: string): string {
+  const value = skill[key];
+  if ((PATH_FIELDS as readonly string[]).includes(key)) {
+    const base = definitionBases(skill)[0] ?? '';
+    return JSON.stringify(textList(value).map((path) => namedFiles(skill, base, path)));
+  }
+  const text = value !== undefined && isNodeOfType(value, 'TextContent') ? value.value : value;
+  return JSON.stringify(text ?? null, comparable);
+}
+
+function traceOf(skill: Record<string, Value>): Value[] {
+  const trace = skill['__layerTrace'];
+  return Array.isArray(trace) ? trace : [];
+}
+
+/** A skill which a later statement of another file writes again. */
+function redefinedSkill(
+  old: Record<string, Value>,
+  now: Record<string, Value>,
+  source: string
+): Record<string, Value> {
+  const previous = definitionBases(old);
+  const changed = [...new Set([...Object.keys(old), ...Object.keys(now)])].filter(
+    (key) => !isInternalSkillKey(key) && written(old, key) !== written(now, key)
+  );
+  const phases = Array.isArray(old['__composedFrom']) ? old['__composedFrom'] : [];
+  const lost = now['__composedFrom'] === undefined ? phases : [];
+  const bases = [
+    ...new Set([
+      ...previous,
+      ...definitionBases(now),
+      ...lost.map((phase) => (phase as { source: string }).source),
+    ]),
+  ];
+  const known = new Set(traceOf(old).map((entry) => JSON.stringify(entry)));
+  const trace = [
+    ...traceOf(old),
+    ...traceOf(now).filter((entry) => !known.has(JSON.stringify(entry))),
+    ...changed.map((property) => ({
+      property,
+      source,
+      ...(now[property] === undefined
+        ? { strategy: 'replace', action: 'negated' }
+        : { strategy: 'replace', action: 'replaced' }),
+      bases: previous,
+    })),
+  ];
+  return {
+    ...now,
+    ...(trace.length > 0 && { __layerTrace: trace as unknown as Value }),
+    [DEFINITION_BASES_KEY]: bases,
+  };
+}
+
+/**
+ * Record on each skill which a statement writes again the change of each property and the
+ * files which defined the skill before, so a policy still checks it. An equal value is no
+ * change.
+ *
+ * @param before - Blocks before the statement
+ * @param after - Blocks after it
+ * @param source - File of the statement
+ *
+ * @internal Used by the resolvers.
+ */
+export function recordRedefinedSkills(before: Block[], after: Block[], source: string): Block[] {
+  const previous = before.find(isSkillsBlock)?.content.properties;
+  if (!previous) return after;
+  return after.map((block) => {
+    if (!isSkillsBlock(block)) return block;
+    const properties = Object.fromEntries(
+      Object.entries(block.content.properties).map(([name, now]): [string, Value] => {
+        const old = Object.hasOwn(previous, name) ? previous[name] : undefined;
+        if (old === now || !isSkill(old) || !isSkill(now)) return [name, now];
+        return [name, redefinedSkill(old, now, source)];
+      })
+    );
+    return { ...block, content: { ...block.content, properties } };
+  });
 }

@@ -55,6 +55,8 @@ import {
   isContentNode,
   resolveGuardRequires,
   stampSkillBaseSource,
+  recordRedefinedSkills,
+  sourceUrls,
   OriginRecord,
   SKILL_APPEND_PROPERTIES,
   SKILL_MERGE_PROPERTIES,
@@ -589,17 +591,6 @@ export class Resolver {
       (this.options.registries ? findFallbackUrl(repoUrl, this.options.registries) : undefined);
     await gitRegistry.cloneAtTag(repoUrl, tag, cachePath, fallbackRepoUrl, sparseCone);
     return gitRegistry;
-  }
-
-  /** Every URL the content of an import may come from, the one of the import first. */
-  private sourceUrls(
-    repoUrl: string,
-    lockEntry: Lockfile['dependencies'][string] | undefined
-  ): string[] {
-    const configured = this.options.registries
-      ? findFallbackUrl(repoUrl, this.options.registries)
-      : undefined;
-    return [repoUrl, lockEntry?.gitUrl, configured].filter((url) => url !== undefined);
   }
 
   /**
@@ -1145,14 +1136,18 @@ export class Resolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : keepMergedReferenceSources(
+              : recordRedefinedSkills(
                   result.blocks,
-                  [block],
-                  mergeBlockCollections(result.blocks, [block], {
-                    content: INHERITANCE_MERGE_POLICY,
-                    outputOrder: 'base',
-                    localFile: block.loc.file,
-                  })
+                  keepMergedReferenceSources(
+                    result.blocks,
+                    [block],
+                    mergeBlockCollections(result.blocks, [block], {
+                      content: INHERITANCE_MERGE_POLICY,
+                      outputOrder: 'base',
+                      localFile: block.loc.file,
+                    })
+                  ),
+                  block.loc.file
                 ),
           };
           localBlockNames.add(block.name);
@@ -1276,7 +1271,11 @@ export class Resolver {
             });
             result = {
               ...replaced,
-              blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+              blocks: recordRedefinedSkills(
+                result.blocks,
+                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+                absPath
+              ),
             };
             const [overridden, ...below] = effectiveCompositionPath(
               result.blocks,
@@ -1628,16 +1627,20 @@ export class Resolver {
         this.logger.debug(`Merging with parent AST`);
         const inherited = resolveInheritance(resolvedParent, ast);
         const blocks = parentWins
-          ? keepMergedReferenceSources(
-              resolvedParent.blocks,
+          ? recordRedefinedSkills(
               ast.blocks,
-              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                content: INHERITANCE_MERGE_POLICY,
-                outputOrder: 'base',
-                localFile: ast.loc.file,
-              })
+              keepMergedReferenceSources(
+                resolvedParent.blocks,
+                ast.blocks,
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: ast.loc.file,
+                })
+              ),
+              resolvedParent.loc.file
             )
-          : inherited.blocks;
+          : recordRedefinedSkills(resolvedParent.blocks, inherited.blocks, ast.loc.file);
         if (parentWins) {
           errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
         } else {
@@ -2081,7 +2084,10 @@ export class Resolver {
         }
       }
       dependencies.add(cachePath);
-      this.origins.addRepository(cachePath, this.sourceUrls(repoUrl, lockEntry));
+      const fallback = this.options.registries
+        ? findFallbackUrl(repoUrl, this.options.registries)
+        : undefined;
+      this.origins.addRepository(cachePath, sourceUrls(lockEntry, repoUrl, fallback));
 
       // Resolve the file path within the cached repo. An empty sub-path means
       // the import targets the repository root (e.g. `@use github.com/foo/bar`)

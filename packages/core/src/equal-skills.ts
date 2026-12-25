@@ -5,6 +5,7 @@
 import type { Block, FieldEntry, Program, SourceLocation, Value } from './types/index.js';
 import { isPlainObject } from './utils/index.js';
 import { isParserNode } from './utils/content-nodes.js';
+import { DEFINITION_BASES_KEY, definitionBases, type SkillLayerEntry } from './skill-layers.js';
 
 /**
  * Skill data with the places of the equal definitions of the skill.
@@ -154,20 +155,40 @@ function joinedCopies(
   return places.length > 0 ? [{ files: kept, places }, ...rest] : rest;
 }
 
+/** The history of a skill, with the definitions which each change was made to. */
+function historyOf(skill: Record<string, Value>): SkillLayerEntry[] {
+  const trace = skill['__layerTrace'];
+  if (!Array.isArray(trace)) return [];
+  const bases = definitionBases(skill);
+  return (trace as unknown as SkillLayerEntry[]).map((entry) => ({
+    ...entry,
+    bases: entry.bases ?? bases,
+  }));
+}
+
+function sameChange({ bases: _, ...entry }: SkillLayerEntry): string {
+  return JSON.stringify(entry);
+}
+
 /**
- * The histories of `@extend` of two equal skills, so a policy checks each change of each one.
+ * The histories of `@extend` of two equal skills, so a policy checks each change of each one
+ * against the definitions it was made to.
  */
 function joinedTraces(
   skill: Record<string, Value>,
   other: Record<string, Value>
 ): Value[] | undefined {
-  const own = skill['__layerTrace'];
-  const added = other['__layerTrace'];
-  if (!Array.isArray(added)) return undefined;
   // Each history stays whole: an entry can repeat in one, and only the other side's ones are new
-  const kept = Array.isArray(own) ? own : [];
-  const known = new Set(kept.map((entry) => JSON.stringify(entry)));
-  return [...kept, ...added.filter((entry) => !known.has(JSON.stringify(entry)))];
+  const kept = historyOf(skill);
+  const known = new Map(kept.map((entry) => [sameChange(entry), entry]));
+  const added: SkillLayerEntry[] = [];
+  for (const entry of historyOf(other)) {
+    const same = known.get(sameChange(entry));
+    if (same) same.bases = [...new Set([...same.bases!, ...entry.bases!])];
+    else added.push(entry);
+  }
+  const joined = [...kept, ...added];
+  return joined.length > 0 ? (joined as unknown as Value[]) : undefined;
 }
 
 /**
@@ -199,9 +220,12 @@ export function withoutEqualSkills(
     if (!isPlainObject(skill) || !isPlainObject(other) || isParserNode(skill)) continue;
     const copies = joinedCopies(target, source, name, skill, other);
     const traces = joinedTraces(skill, other);
-    if (copies.length === 0 && !traces) continue;
+    const bases = [...new Set([...definitionBases(skill), ...definitionBases(other)])];
+    const isOneFile = bases.length === 1 && bases[0] === skill['__baseSource'];
+    if (copies.length === 0 && !traces && isOneFile) continue;
     properties[name] = {
       ...(skill as Record<string, Value>),
+      ...(!isOneFile && { [DEFINITION_BASES_KEY]: bases }),
       ...(traces && { __layerTrace: traces }),
       ...(copies.length > 0 && { [EQUAL_DEFINITIONS_KEY]: copies as unknown as Value }),
     };

@@ -37,6 +37,7 @@ import {
   ensureAgentProvenance,
   findAgentConflicts,
   applyOverride,
+  recordRedefinedSkills,
   appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
@@ -734,11 +735,15 @@ export class BrowserResolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                  localFile: block.loc.file,
-                }),
+              : recordRedefinedSkills(
+                  result.blocks,
+                  mergeBlockCollections(result.blocks, [block], {
+                    content: INHERITANCE_MERGE_POLICY,
+                    outputOrder: 'base',
+                    localFile: block.loc.file,
+                  }),
+                  block.loc.file
+                ),
           };
           localBlockNames.add(block.name);
           result = await this.resolveComposition(
@@ -807,10 +812,14 @@ export class BrowserResolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            result = applyOverride(result, override, {
+            const replaced = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
+            result = {
+              ...replaced,
+              blocks: recordRedefinedSkills(result.blocks, replaced.blocks, absPath),
+            };
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -973,12 +982,16 @@ export class BrowserResolver {
         this.logger.debug(`Merging with parent AST`);
         const inherited = this.resolveInheritance(resolvedParent, ast);
         const blocks = parentWins
-          ? mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-              content: INHERITANCE_MERGE_POLICY,
-              outputOrder: 'base',
-              localFile: ast.loc.file,
-            })
-          : inherited.blocks;
+          ? recordRedefinedSkills(
+              ast.blocks,
+              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                content: INHERITANCE_MERGE_POLICY,
+                outputOrder: 'base',
+                localFile: ast.loc.file,
+              }),
+              resolvedParent.loc.file
+            )
+          : recordRedefinedSkills(resolvedParent.blocks, inherited.blocks, ast.loc.file);
         if (parentWins) {
           errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
         } else {

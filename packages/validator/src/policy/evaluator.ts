@@ -8,7 +8,7 @@ import type {
   Value,
 } from '@promptscript/core';
 import {
-  equalCopies,
+  definitionBases,
   extractRegistry,
   type FileOrigin,
   type OriginRecord,
@@ -44,6 +44,8 @@ interface LayerTraceEntry {
   source: string;
   strategy: string;
   action: string;
+  /** Bases of the definitions the change was made to. Without them it changes every one */
+  bases?: string[];
 }
 
 /** The record of a phase of a composed skill. Its source is the one field a policy reads. */
@@ -148,7 +150,7 @@ function layerDistance(
 function boundaryBreach(
   policy: LayerBoundaryPolicy,
   source: string,
-  baseSource: string | null,
+  bases: readonly string[],
   origins: PolicyOrigins
 ): string | undefined {
   const origin = origins.of(source);
@@ -159,44 +161,36 @@ function boundaryBreach(
   if (!sources.some((layer) => isFromRegistry(origin, layer, origins.scope))) {
     return `by '${originLabel(origin)}', which is not certainly '${sources.join("' or '")}'`;
   }
-  const base = baseSource === null ? undefined : origins.of(baseSource);
-  if (baseSource !== null && !base) {
-    return `by '${originLabel(origin)}' in a skill of unknown origin '${baseSource}'`;
+  const unknown = bases.find((base) => !origins.of(base));
+  if (unknown !== undefined) {
+    return `by '${originLabel(origin)}' in a skill of unknown origin '${unknown}'`;
   }
   const maxDistance = policy.maxDistance ?? 1;
-  const furthest = layerDistance(policy, sources, layersOf(base, policy, origins));
+  const targets = bases.flatMap((base) => layersOf(origins.of(base), policy, origins));
+  const furthest = layerDistance(policy, sources, targets);
   if (furthest.distance <= maxDistance) return undefined;
   return `by '${furthest.source}' which is ${furthest.distance} layer(s) away from '${furthest.target}' (max allowed: ${maxDistance})`;
 }
 
 /**
- * The files which define a skill: its own, the ones of the phases it is composed of, and the
- * ones of equal definitions, so the order of `@use` does not decide.
+ * The files which define a skill: the base of each definition, so the order of `@use` does
+ * not decide, and the ones of the phases it is composed of.
  */
 function definingFiles(skill: Record<string, unknown>): string[] {
-  const base = skill['__baseSource'];
-  return [
-    ...(typeof base === 'string' ? [base] : []),
-    ...getComposedFrom(skill).map(({ source }) => source),
-    ...equalCopies(skill as Value).flatMap(({ places }) => places.map(({ file }) => file)),
-  ];
+  return [...definitionBases(skill), ...getComposedFrom(skill).map(({ source }) => source)];
 }
-
-// ============================================================
-// Per-policy evaluators
-// ============================================================
 
 function evaluateLayerBoundary(
   policy: LayerBoundaryPolicy,
   skillName: string,
   skill: Record<string, unknown>,
-  baseSource: string | null,
   origins: PolicyOrigins
 ): PolicyViolation[] {
   const violations: PolicyViolation[] = [];
 
   for (const entry of getLayerTrace(skill)) {
-    const breach = boundaryBreach(policy, entry.source, baseSource, origins);
+    const bases = entry.bases ?? definitionBases(skill);
+    const breach = boundaryBreach(policy, entry.source, bases, origins);
     if (breach === undefined) continue;
     violations.push({
       policyName: policy.name,
@@ -224,21 +218,21 @@ function evaluatePropertyProtection(
   // With a targetPattern, the policy protects the skills which a matching file defines, and
   // matching files of a registry can change them. A file of unknown origin may match
   const { targetPattern } = policy;
-  if (
-    targetPattern !== undefined &&
-    !definingFiles(skill).some(
-      (file) => !origins.of(file) || matchesPattern(file, targetPattern, origins, 'some')
-    )
-  ) {
-    return violations;
-  }
+  const isProtected = (file: string): boolean =>
+    targetPattern === undefined ||
+    !origins.of(file) ||
+    matchesPattern(file, targetPattern, origins, 'some');
+  if (targetPattern !== undefined && !definingFiles(skill).some(isProtected)) return violations;
+  const phases = getComposedFrom(skill).map(({ source }) => source);
   const isExempt = (file: string): boolean =>
     targetPattern !== undefined && isRegistryTarget(file, targetPattern, origins);
 
   const protectedSet = new Set(policy.properties);
 
   for (const entry of trace) {
-    if (protectedSet.has(entry.property) && !isExempt(entry.source)) {
+    // A change made to one of several definitions counts when that one is protected
+    const changesProtected = !entry.bases || [...entry.bases, ...phases].some(isProtected);
+    if (protectedSet.has(entry.property) && changesProtected && !isExempt(entry.source)) {
       violations.push({
         policyName: policy.name,
         kind: policy.kind,
@@ -314,13 +308,12 @@ export function evaluatePolicies(
     if (!isRecord(skillValue)) continue;
 
     const skill: Record<string, unknown> = skillValue;
-    const baseSource = typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : null;
 
     for (const policy of policies) {
       const origins = policyOrigins(policy, record);
       switch (policy.kind) {
         case 'layer-boundary':
-          violations.push(...evaluateLayerBoundary(policy, skillName, skill, baseSource, origins));
+          violations.push(...evaluateLayerBoundary(policy, skillName, skill, origins));
           break;
         case 'property-protection':
           violations.push(...evaluatePropertyProtection(policy, skillName, skill, origins));

@@ -216,8 +216,8 @@ describe('policies and the name a project gives a registry', () => {
     expect(await changed(COMPANY, '@mine')).toHaveLength(1);
   });
 
-  it('does not take a foreign repository for the name which the project reuses', async () => {
-    expect(await changed(FOREIGN, '@company')).toEqual([]);
+  it('keeps the protection when the project redefines the name', async () => {
+    expect(await changed(FOREIGN, '@company')).toHaveLength(1);
   });
 
   it('does not read a registry name from the folder a project is in', async () => {

@@ -1,10 +1,12 @@
 import {
+  anyTransport,
   OriginRecord,
   POLICY_SCOPE,
   policyAddress,
   type FileOrigin,
   type PolicyDefinition,
   type PolicyScope,
+  type RegistriesConfig,
   type RegistryAliasEntry,
   type ScopedPolicy,
 } from '@promptscript/core';
@@ -24,6 +26,8 @@ export interface PolicyOrigins {
 /** A scope, with whether the project reads another registry than the declaring config sets. */
 export interface MatchScope extends PolicyScope {
   registryRepointed?: boolean;
+  /** Aliases of the effective config, which may redefine the declared ones */
+  projectRegistries?: RegistriesConfig;
 }
 
 /** The record for a program which was not read by a resolver: virtual registry paths. */
@@ -34,7 +38,10 @@ export function virtualOrigins(): OriginRecord {
 export function policyOrigins(policy: PolicyDefinition, record: OriginRecord): PolicyOrigins {
   const scope = (policy as ScopedPolicy)[POLICY_SCOPE] ?? { registries: record.registries };
   const registryRepointed = scope.registry !== undefined && !record.reads(scope.registry);
-  return { of: (file) => record.of(file), scope: { ...scope, registryRepointed } };
+  return {
+    of: (file) => record.of(file),
+    scope: { ...scope, registryRepointed, projectRegistries: record.registries },
+  };
 }
 
 interface AliasPlace {
@@ -53,8 +60,17 @@ function aliasPlace(entry: string | RegistryAliasEntry): AliasPlace {
   };
 }
 
-function ownAlias(scope: MatchScope, name: string): AliasPlace | undefined {
-  return Object.hasOwn(scope.registries, name) ? aliasPlace(scope.registries[name]!) : undefined;
+/**
+ * The place of a name which the declaring config defines. An alias which the project
+ * redefines counts for what a policy protects.
+ */
+function ownAlias(scope: MatchScope, name: string, match: AddressMatch): AliasPlace | undefined {
+  if (!Object.hasOwn(scope.registries, name)) return undefined;
+  const declared = aliasPlace(scope.registries[name]!);
+  const redefined = scope.projectRegistries ?? {};
+  if (match === 'every' || !Object.hasOwn(redefined, name)) return declared;
+  const { addresses } = aliasPlace(redefined[name]!);
+  return { ...declared, addresses: new Set([...declared.addresses, ...addresses]) };
 }
 
 function covers(
@@ -62,7 +78,9 @@ function covers(
   addresses: readonly string[],
   match: AddressMatch
 ): boolean {
-  return addresses[match]((address) => accepted.has(address));
+  if (match === 'every') return addresses.every((address) => accepted.has(address));
+  const anyway = new Set([...accepted].map(anyTransport));
+  return addresses.some((address) => anyway.has(anyTransport(address)));
 }
 
 /** The addresses an address entry accepts: itself, and the fallbacks declared for it. */
@@ -108,7 +126,7 @@ export function isFromRegistry(
   if (!entry.startsWith('@')) {
     return addresses !== undefined && covers(addressesOf(entry, scope), addresses, match);
   }
-  const alias = ownAlias(scope, entry);
+  const alias = ownAlias(scope, entry, match);
   if (alias) return addresses !== undefined && covers(alias.addresses, addresses, match);
   return registryFolder(origin, scope, match) === entry;
 }
@@ -131,10 +149,12 @@ export function patternNames(
   }
   const { repository } = origin;
   if (!repository) return names;
-  const addressed = repository.addresses.map((address) => `${address}/${repository.path}`);
+  const addressed = repository.addresses.map(
+    (address) => `${match === 'every' ? address : anyTransport(address)}/${repository.path}`
+  );
   names.push(...(match === 'every' ? [addressed] : addressed.map((name) => [name])));
   for (const name of Object.keys(scope.registries)) {
-    const alias = aliasPlace(scope.registries[name]!);
+    const alias = ownAlias(scope, name, match)!;
     if (!covers(alias.addresses, repository.addresses, match)) continue;
     const inRoot = alias.root !== '' && repository.path.startsWith(`${alias.root}/`);
     const path = inRoot ? repository.path.slice(alias.root.length + 1) : repository.path;

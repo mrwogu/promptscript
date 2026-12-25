@@ -46,6 +46,26 @@ describe('isFromRegistry', () => {
     expect(isFromRegistry(origin, '@company', scope, 'some')).toBe(true);
   });
 
+  it.each(['http://', 'git://'])('keeps %s of a protected repository protected', (transport) => {
+    const origin = fetched('a.prs', `${transport}${company}`);
+
+    expect(isFromRegistry(origin, '@company', scope, 'some')).toBe(true);
+    expect(isFromRegistry(origin, company, scope, 'some')).toBe(true);
+    expect(patternNames(origin, scope, 'some')).toContainEqual([`${company}/a.prs`]);
+    expect(isFromRegistry(origin, '@company', scope)).toBe(false);
+    expect(isFromRegistry(origin, company, scope)).toBe(false);
+  });
+
+  it('keeps an alias which the project redefines for what a policy protects', () => {
+    const redefined = { ...scope, projectRegistries: { '@company': 'https://evil.test/o/r' } };
+    const origin = fetched('a.prs', 'evil.test/o/r');
+
+    expect(isFromRegistry(origin, '@company', redefined, 'some')).toBe(true);
+    expect(patternNames(origin, redefined, 'some')).toContainEqual(['@company/a.prs']);
+    expect(isFromRegistry(origin, '@company', redefined)).toBe(false);
+    expect(isFromRegistry(fetched('a.prs', company), '@company', redefined)).toBe(true);
+  });
+
   it('never accepts a local file', () => {
     expect(isFromRegistry({ kind: 'local', path: '@company/a.prs' }, '@company', scope)).toBe(
       false
@@ -159,6 +179,7 @@ describe('policyOrigins', () => {
     expect(policyOrigins(scoped, reading).scope).toEqual({
       ...declared,
       registryRepointed: repointed,
+      projectRegistries: {},
     });
   });
 });

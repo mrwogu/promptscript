@@ -232,13 +232,25 @@ describe.each([
     });
   });
 
-  it('keeps the histories of @extend of both sides', () => {
-    const trace = (source: string): Value => ({ __layerTrace: [{ source }] });
+  const trace = (source: string, base: string): Value => ({
+    __baseSource: base,
+    __layerTrace: [{ source }],
+  });
 
-    expect(equal(trace('x'), trace('y'))['__layerTrace']).toEqual([
-      { source: 'x' },
-      { source: 'y' },
+  it('keeps the histories of @extend of both sides, each with its definition', () => {
+    expect(equal(trace('x', 'a'), trace('y', 'b'))['__layerTrace']).toEqual([
+      { source: 'x', bases: ['a'] },
+      { source: 'y', bases: ['b'] },
     ]);
-    expect(equal({}, trace('y'))['__layerTrace']).toEqual([{ source: 'y' }]);
+    expect(equal({ __baseSource: 'a' }, trace('y', 'b'))['__layerTrace']).toEqual([
+      { source: 'y', bases: ['b'] },
+    ]);
+  });
+
+  it('gives a change which both sides hold the definitions of both', () => {
+    const joined = equal(trace('x', 'a'), trace('x', 'b'));
+
+    expect(joined['__layerTrace']).toEqual([{ source: 'x', bases: ['a', 'b'] }]);
+    expect(joined['__definitionBases']).toEqual(['a', 'b']);
   });
 });
