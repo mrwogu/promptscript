@@ -1,7 +1,8 @@
+import { parseDocument } from 'yaml';
 import { bulletList } from '../list-item.js';
 import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
 import { trimText } from '../code-fences.js';
-import { splitToolList, isTextContent } from '@promptscript/core';
+import { skillTools, splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
@@ -657,10 +658,7 @@ export class ClaudeFormatter extends BaseFormatter {
             ? (nativeNames.get(this.valueToString(obj['agent'])) ??
               this.valueToString(obj['agent']).replace(/\./g, '-'))
             : undefined,
-          allowedTools:
-            obj['allowedTools'] && Array.isArray(obj['allowedTools'])
-              ? obj['allowedTools'].map((t) => this.valueToString(t))
-              : undefined,
+          allowedTools: skillTools(obj['allowedTools']),
           userInvocable: obj['userInvocable'] === true,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
@@ -717,6 +715,18 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   /**
+   * Write the native name of the agent which a `.prs` file sets, as for a skill
+   * without a SKILL.md. An agent of the SKILL.md itself stays as it is.
+   */
+  private applyRawFrontmatterAgent(rawFrontmatter: string, agent: string | undefined): string {
+    if (agent === undefined || parseDocument(rawFrontmatter).get('agent') === agent) {
+      return rawFrontmatter;
+    }
+    const others = this.removeRawFrontmatterKeys(rawFrontmatter, new Set(['agent']));
+    return `${others}\nagent: ${this.yamlPlain(agent)}`;
+  }
+
+  /**
    * Generate a .claude/skills/<name>/SKILL.md file.
    */
   private generateClaudeSkillFile(
@@ -732,7 +742,8 @@ export class ClaudeFormatter extends BaseFormatter {
         config.rawFrontmatter,
         PROMPTSCRIPT_ONLY_SKILL_KEYS
       );
-      lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
+      const withModel = this.applyRawFrontmatterModel(frontmatter, config.model, options);
+      lines.push(this.applyRawFrontmatterAgent(withModel, config.agent));
     } else {
       const name = this.yamlSingleQuoted(config.name);
       lines.push(`name: ${name}`, `description: ${this.yamlPreferredQuoted(config.description)}`);

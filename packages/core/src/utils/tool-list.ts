@@ -1,3 +1,6 @@
+import type { Value } from '../types/index.js';
+import { textField, textList } from './text-field.js';
+
 /**
  * Split a tool list written as one string. Items are separated by commas or
  * line breaks, and an item may start with `- ` list markers. Commas inside
@@ -53,6 +56,34 @@ export function splitToolList(value: string): string[] {
   }
   endItem();
   return items.filter((item) => item.length > 0);
+}
+
+/** Split at the spaces outside of parentheses which are closed: `Bash(git add:*)` is one tool. */
+function splitAtSpaces(item: string): string[] {
+  const tools: string[] = [];
+  let open: string[] = [];
+  let depth = 0;
+  for (const word of item.split(/\s+/)) {
+    open.push(word);
+    depth += word.split('(').length - word.split(')').length;
+    if (depth > 0) continue;
+    tools.push(open.join(' '));
+    open = [];
+    depth = 0;
+  }
+  return [...tools, ...open];
+}
+
+/**
+ * The tools of a skill, written as a list or as one text with spaces, commas or line breaks
+ * between them. Undefined for a blank text and for any other value.
+ *
+ * @internal
+ */
+export function skillTools(value: Value | undefined): string[] | undefined {
+  if (Array.isArray(value)) return textList(value);
+  const tools = splitToolList(textField(value) ?? '').flatMap(splitAtSpaces);
+  return tools.length > 0 ? tools : undefined;
 }
 
 /** The positions of the opening parentheses that are closed later. */

@@ -4798,6 +4798,9 @@ export interface SkillsSource {
 // @internal
 export function skillsWithoutPhases(input: AddedPhases, before: readonly Block[], after: readonly Block[]): ReadonlySet<string>;
 
+// @internal
+export function skillTools(value: Value | undefined): string[] | undefined;
+
 // @public
 export interface SourceAttribution {
     author?: string;
