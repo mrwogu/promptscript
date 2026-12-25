@@ -2972,6 +2972,9 @@ export function isGitTimeoutError(error: Error): boolean;
 // @public
 export function isInModelSet(resolution: ModelResolution, set: ModelSet): boolean;
 
+// @internal
+export function isInternalSkillKey(name: string | undefined): name is string;
+
 // @public
 export function isKnownSyntaxVersion(version: string): boolean;
 
@@ -5391,6 +5394,11 @@ export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string)
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;
+
+// @internal
+export function withoutResolverData<T extends {
+    readonly blocks: readonly Pick<CanonicalBlock, 'name' | 'content'>[];
+}>(ast: T): T;
 
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;

@@ -301,9 +301,7 @@ function mergeExtensionAtPath(
   );
   const merged = keepStringAtPath(block.name, path, block.content, written);
   const content =
-    property && !isSkillList
-      ? traceSkillProperty(block.content, merged, path[0]!, property, ext)
-      : merged;
+    property && !isSkillList ? traceSkillProperty(block.content, merged, path, ext) : merged;
   return {
     ...block,
     content,
@@ -749,15 +747,18 @@ function hasProperties(content: BlockContent): content is ObjectContent | MixedC
 function traceSkillProperty(
   before: BlockContent,
   merged: BlockContent,
-  skillName: string,
-  property: string,
+  path: readonly string[],
   ext: ExtendBlock
 ): BlockContent {
+  const [skillName, property] = path as [string, string];
   if (!hasProperties(before) || !hasProperties(merged)) return merged;
   const skill = merged.properties[skillName];
   if (!isSkillRecordCandidate(skill)) return merged;
   if (!isSkillRecordCandidate(before.properties[skillName])) return merged;
-  const entry = { property, source: ext.loc.file, ...skillStrategy(property) };
+  // A text at the content path goes after the text of the skill
+  const appends = property === 'content' && path.length === 2 && ext.content.type === 'TextContent';
+  const how = appends ? { strategy: 'append', action: 'appended' } : skillStrategy(property);
+  const entry = { property, source: ext.loc.file, ...how };
   const traced = withLayerTrace(skill, [entry]);
   return { ...merged, properties: { ...merged.properties, [skillName]: traced } };
 }
