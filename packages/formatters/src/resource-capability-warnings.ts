@@ -90,10 +90,20 @@ export function getResourceCapabilityWarnings(
   return [
     ...warnings,
     ...getToolListWarnings(ast, target),
-    ...getFileLimitWarnings(ast, target),
-    ...getUnreadFileWarnings(ast, target),
+    ...(writesMcpFile(target, version)
+      ? [...getFileLimitWarnings(ast, target), ...getUnreadFileWarnings(ast, target)]
+      : []),
     ...getEnvReferenceWarnings(ast, target),
   ];
+}
+
+/** Whether the formatter of a target writes an MCP file for a version. */
+function writesMcpFile(target: KnownTarget, version: string | undefined): boolean {
+  // Cursor and Grok write no MCP file when no version is set
+  if (target === 'cursor') return version === 'full';
+  if (target === 'grok' && version === undefined) return false;
+  const resolved = resolveTargetVersion(TARGET_CAPABILITIES[target], version);
+  return UNREAD_MCP_FILES[target] ? resolved !== 'simple' : resolved === 'full';
 }
 
 /** What `extractMcpServers` does not take of the tool lists of a server. */
@@ -165,15 +175,19 @@ function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarni
 }
 
 /** The `permissions.deny` rules which keep the limits of a server in Claude Code. */
-function describeDenyRules({ name, disabledTools = [] }: McpServerDefinition): string {
+function describeDenyRules(server: McpServerDefinition): string {
+  const { name, enabledTools, disabledTools = [] } = server;
   const prefix = `mcp__${toolNamePart(name)}__`;
   // A deny rule may have `*` in the tool part
   const rules = disabledTools.map(
     (tool) => `"${prefix}${tool.split('*').map(toolNamePart).join('*')}"`
   );
-  return rules.length > 0
-    ? `Add ${rules.join(', ')} to "settings.permissions.deny" of the claude target.`
-    : `Add each tool to turn off to "settings.permissions.deny" of the claude target, as "${prefix}<tool>".`;
+  const place = '"settings.permissions.deny" of the claude target';
+  if (rules.length === 0) return `Add each tool to turn off to ${place}, as "${prefix}<tool>".`;
+  const others = enabledTools
+    ? ` Also deny each other tool which "enabledTools" does not name, as "${prefix}<tool>".`
+    : '';
+  return `Add ${rules.join(', ')} to ${place}.${others}`;
 }
 
 function getUnreadFileWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {

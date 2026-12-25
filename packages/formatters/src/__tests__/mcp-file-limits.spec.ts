@@ -4,6 +4,7 @@ import { ClaudeFormatter } from '../formatters/claude.js';
 import { CursorFormatter } from '../formatters/cursor.js';
 import { GitHubFormatter } from '../formatters/github.js';
 import { GrokFormatter } from '../formatters/grok.js';
+import { FormatterRegistry } from '../index.js';
 import { getResourceCapabilityWarnings } from '../resource-capability-warnings.js';
 
 const LOC = { file: 'project.prs', line: 1, column: 1 };
@@ -92,6 +93,12 @@ describe('the suggestion for a claude MCP file', () => {
     );
   });
 
+  it('should also name the other tools when both lists limit them', () => {
+    expect(suggestion({ enabledTools: ['read', 'drop'], disabledTools: ['drop'] })).toBe(
+      'Add "mcp__my_api__drop" to "settings.permissions.deny" of the claude target. Also deny each other tool which "enabledTools" does not name, as "mcp__my_api__<tool>".'
+    );
+  });
+
   it('should say how to deny tools which the enabled list does not have', () => {
     expect(suggestion({ enabledTools: ['read'] })).toContain('as "mcp__my_api__<tool>".');
   });
@@ -104,3 +111,23 @@ describe('a target without a documented project MCP file', () => {
     ]);
   });
 });
+
+describe.each(['claude', 'cursor', 'github', 'grok', 'cline', 'goose', 'openhands'])(
+  'the MCP file warnings of %s',
+  (target) => {
+    it.each([undefined, 'simple', 'multifile', 'full'])(
+      'should be given only when version %s writes the file',
+      (version) => {
+        const ast = program({ s: { disabledTools: ['delete'] } });
+        const output = FormatterRegistry.get(target)!.format(ast, { version });
+        const written = (output.additionalFiles ?? []).some((file) => /mcp/.test(file.path));
+
+        const warnings = getResourceCapabilityWarnings(ast, target, version).filter((warning) =>
+          /does not apply|is not expected to read/.test(warning.message)
+        );
+
+        expect(warnings.length > 0).toBe(written);
+      }
+    );
+  }
+);

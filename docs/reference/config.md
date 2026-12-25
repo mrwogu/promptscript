@@ -638,7 +638,8 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `crush`       | `.crush/mcp.json`                | -                                 | -                       |
 
 A server which is off (`disabled: true`, `enabled: false`, an empty
-`enabledTools` or `"*"` in `disabledTools`) is left out of `.mcp.json`,
+`enabledTools`, `"*"` in `disabledTools`, or a `disabledTools` list which covers
+every enabled tool) is left out of `.mcp.json`,
 `.cursor/mcp.json` and `.vscode/mcp.json`. A server of the same name in your
 user settings is not stopped by this. These three files have no key which limits
 tools, so `enabledTools` and `disabledTools` are not written and give `PS4002`.
