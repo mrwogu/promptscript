@@ -16,6 +16,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { FormatterOutput } from '@promptscript/compiler';
+import type { RetiredOutputFile } from '@promptscript/core';
 import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
 import { compareCodeUnits, isPromptTarget, type OmittedManagedDirectory } from '@promptscript/core';
@@ -338,6 +339,13 @@ export async function cleanupManagedOutputs(
     );
   }
 
+  removed.push(
+    ...(await removeRetiredFiles(outputs, desiredFiles, outputRoot, {
+      dryRun: options.dryRun === true,
+      onUnresolvedWorker: reportUnresolvedWorker,
+    }))
+  );
+
   // Prune managed directories left empty by the removals (e.g. .github/hooks
   // after the obsolete promptscript.json is deleted). Deepest first so a
   // parent can be pruned right after its last child directory disappears.
@@ -586,6 +594,42 @@ function collectManagedFiles(outputs: Map<string, FormatterOutput>, outputRoot: 
   }
 
   return [...files].sort();
+}
+
+/** Remove the files of earlier releases which this run does not write. */
+async function removeRetiredFiles(
+  outputs: Map<string, FormatterOutput>,
+  desiredFiles: ReadonlySet<string>,
+  outputRoot: string,
+  options: { dryRun: boolean; onUnresolvedWorker: () => void }
+): Promise<string[]> {
+  const removed: string[] = [];
+  for (const retired of [...outputs.values()].flatMap((o) => o.retiredOutputFiles ?? [])) {
+    if (desiredFiles.has(resolve(outputRoot, retired.path))) continue;
+    const path = await removeRetiredFile(
+      retired,
+      outputRoot,
+      options.dryRun,
+      options.onUnresolvedWorker
+    );
+    if (path !== undefined) removed.push(path);
+  }
+  return removed;
+}
+
+/** Remove a file of an earlier release while it holds what that release would write. */
+async function removeRetiredFile(
+  retired: RetiredOutputFile,
+  outputRoot: string,
+  dryRun: boolean,
+  onUnresolvedWorker: () => void
+): Promise<string | undefined> {
+  const absolutePath = containedDirectory(retired.path, outputRoot);
+  if (absolutePath === undefined || !(await safeLstat(absolutePath))?.isFile()) return undefined;
+  const content = await readFile(absolutePath);
+  if (content.toString('utf-8').replaceAll('\r\n', '\n') !== retired.content) return undefined;
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  return removeStaleFile({ path: retired.path, sha256 }, outputRoot, dryRun, onUnresolvedWorker);
 }
 
 async function removeManagedFile(
@@ -1302,9 +1346,38 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
 
 export function isHookOutputPath(path: string): boolean {
   const normalized = path.replaceAll('\\', '/');
-  return (
-    getHookOutputContract(normalized) !== undefined || normalized.endsWith('.codex/config.toml')
-  );
+  return getHookOutputContract(normalized) !== undefined || isCodexConfigPath(normalized);
+}
+
+export function isCodexConfigPath(path: string): boolean {
+  return path.replaceAll('\\', '/').endsWith('.codex/config.toml');
+}
+
+/**
+ * Content to write over an existing `.codex/config.toml` which carries no marker,
+ * or undefined when the file belongs to the user.
+ */
+export function migrateCodexConfig(
+  path: string,
+  existingContent: string,
+  generatedContent: string
+): string | undefined {
+  const pruned = removePromptScriptOwnedCodexHooks(path, existingContent);
+  if (pruned) {
+    return pruned.empty
+      ? generatedContent
+      : mergePromptScriptCodexConfig(pruned.content, generatedContent);
+  }
+  if (!isCodexConfigPath(path)) return undefined;
+
+  // Earlier releases wrote the settings without a marker. Nothing is lost when
+  // each line of the file is generated again.
+  const generated = new Set(generatedContent.split('\n'));
+  const lines = existingContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  const settingsOnly =
+    lines.length > 0 &&
+    lines.every((line) => /^(?:max_threads|max_depth|agents_file) = /.test(line));
+  return settingsOnly && lines.every((line) => generated.has(line)) ? generatedContent : undefined;
 }
 
 function getHookOutputContract(
@@ -1479,7 +1552,10 @@ export function mergePromptScriptCodexConfig(
       trimmed.slice(separatorIndex + 1).trim().length > 0
     );
   };
-  const generatedLines = generatedContent.split('\n').filter((line) => line.trim().length > 0);
+  // The merged file holds settings of the user, so it does not take the marker
+  const generatedLines = generatedContent
+    .split('\n')
+    .filter((line) => line.trim().length > 0 && !line.startsWith('# promptscript-generated:'));
   if (
     generatedLines.length === 0 ||
     generatedLines.some((line) => !isValidGeneratedAssignment(line))

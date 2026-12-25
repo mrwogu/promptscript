@@ -12,7 +12,7 @@ import { isExecutableBitDrift } from './file-mode.js';
 import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
-  mergePromptScriptCodexConfig,
+  migrateCodexConfig,
   mergePromptScriptHookOutput,
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
@@ -273,13 +273,7 @@ export function getPlannedContent(
   }
 
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
-  const prunedCodexConfig = removePromptScriptOwnedCodexHooks(output.path, existingContent);
-  const migratedCodexContent =
-    prunedCodexConfig === undefined
-      ? undefined
-      : prunedCodexConfig.empty
-        ? output.content
-        : mergePromptScriptCodexConfig(prunedCodexConfig.content, output.content);
+  const migratedCodexContent = migrateCodexConfig(output.path, existingContent, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
     : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??

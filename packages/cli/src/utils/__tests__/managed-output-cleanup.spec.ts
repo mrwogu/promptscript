@@ -11,6 +11,7 @@ import {
   isPromptScriptOwnedHookOutput,
   mergePromptScriptCodexConfig,
   mergePromptScriptHookOutput,
+  migrateCodexConfig,
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
   removeHookOutputIfUnchanged,
@@ -1510,3 +1511,103 @@ function createMonolithOutputs(): Map<string, FormatterOutput> {
     ],
   ]);
 }
+
+describe('Codex config.toml and mcp.json', () => {
+  const temporaryDirectories: string[] = [];
+  const marker =
+    '# promptscript-generated: 2026-07-15T00:00:00.000Z | source: project.prs | target: codex';
+  const servers = '[mcp_servers.s]\ncommand = "npx"\n';
+  const oldMcp = '{\n  "mcpServers": {}\n}\n';
+
+  afterEach(async () => {
+    await Promise.all(
+      temporaryDirectories
+        .splice(0)
+        .map((directory) => rm(directory, { recursive: true, force: true }))
+    );
+  });
+
+  async function project(files: Record<string, string>): Promise<string> {
+    const directory = await mkdtemp(join(tmpdir(), 'promptscript-codex-'));
+    temporaryDirectories.push(directory);
+    await mkdir(join(directory, '.codex'));
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(join(directory, name), content);
+    }
+    return directory;
+  }
+
+  function outputs(retired: boolean): Map<string, FormatterOutput> {
+    return new Map([
+      [
+        'AGENTS.md',
+        {
+          path: 'AGENTS.md',
+          content: '# A\n',
+          managedOutputFiles: ['.codex/config.toml'],
+          ...(retired
+            ? { retiredOutputFiles: [{ path: '.codex/mcp.json', content: oldMcp }] }
+            : {}),
+        },
+      ],
+    ]);
+  }
+
+  it('should remove a generated config.toml which is not produced anymore', async () => {
+    const root = await project({ '.codex/config.toml': `${marker}\n\n${servers}` });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.removed).toEqual([join(root, '.codex/config.toml')]);
+  });
+
+  it('should keep a hand-written config.toml', async () => {
+    const root = await project({ '.codex/config.toml': servers });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+  });
+
+  it('should remove the retired mcp.json while it holds what was generated', async () => {
+    const root = await project({ '.codex/mcp.json': oldMcp.replaceAll('\n', '\r\n') });
+
+    const dry = await cleanupManagedOutputs(outputs(true), { outputRoot: root, dryRun: true });
+    const result = await cleanupManagedOutputs(outputs(true), { outputRoot: root });
+
+    expect(dry.removed).toEqual([join(root, '.codex/mcp.json')]);
+    expect(result.removed).toEqual([join(root, '.codex/mcp.json')]);
+    await expect(lstat(join(root, '.codex/mcp.json'))).rejects.toThrow();
+  });
+
+  it('should keep a hand-written mcp.json', async () => {
+    const root = await project({ '.codex/mcp.json': '{"mcpServers": {"own": {}}}\n' });
+
+    const result = await cleanupManagedOutputs(outputs(true), { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+  });
+
+  it('should take over an unmarked config.toml whose settings are all generated again', () => {
+    const generated = `${marker}\nmax_threads = 4\n\n${servers}`;
+
+    expect(migrateCodexConfig('.codex/config.toml', 'max_threads = 4\r\n', generated)).toBe(
+      generated
+    );
+    for (const own of ['max_threads = 2\n', '# mine\nmax_threads = 4\n', '\n', servers]) {
+      expect(migrateCodexConfig('.codex/config.toml', own, generated)).toBeUndefined();
+    }
+    expect(migrateCodexConfig('other.toml', 'max_threads = 4\n', generated)).toBeUndefined();
+  });
+
+  it('should not merge MCP tables into a config.toml with old hooks and own settings', () => {
+    const own = 'model = "x"\n\n[[hooks.stop]]\nid = "a"\ncommand = ["x"]\n';
+
+    expect(
+      migrateCodexConfig('.codex/config.toml', own, `${marker}\n\n${servers}`)
+    ).toBeUndefined();
+    expect(migrateCodexConfig('.codex/config.toml', own, `${marker}\nmax_threads = 4\n`)).toBe(
+      'max_threads = 4\n\nmodel = "x"\n'
+    );
+  });
+});

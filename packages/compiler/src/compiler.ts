@@ -211,6 +211,11 @@ function addMarkerToOutput(
     return output;
   }
 
+  // Codex users write this file by hand too, so ownership needs a mark
+  if (path === '.codex/config.toml') {
+    return { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
+  }
+
   // Only add to markdown files
   if (!path.endsWith('.md') && !path.endsWith('.mdc')) {
     return output;
@@ -970,6 +975,7 @@ export class Compiler {
             ...(file.managedOutputFiles !== undefined
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
+            ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
           },
           labelFor(target),
           target,
@@ -1000,6 +1006,7 @@ export class Compiler {
           ...(file.managedOutputFiles !== undefined
             ? { managedOutputFiles: file.managedOutputFiles }
             : {}),
+          ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
         };
         outputs.set(file.path, output);
         if (file.role === 'resource') {

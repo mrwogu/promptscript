@@ -516,7 +516,7 @@ const MCP_CONFIGS: Readonly<
   windsurf: { path: '.windsurf/mcp_config.json', format: 'json' },
   cline: { path: '.cline/cline_mcp_settings.json', format: 'json' },
   roo: { path: '.roo/mcp_settings.json', format: 'json' },
-  codex: { path: '.codex/mcp.json', format: 'json' },
+  codex: { path: '.codex/config.toml', format: 'toml' },
   goose: { path: '.goose/mcp_config.json', format: 'json' },
   kilo: { path: '.kilocode/mcp_settings.json', format: 'json' },
   openhands: { path: '.openhands/mcp_config.toml', format: 'toml' },

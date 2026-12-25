@@ -89,6 +89,17 @@ of the generated files.
 
 See [Extending a Text Value](../reference/language.md#extending-a-text-value) for the full list.
 
+## Codex MCP Servers Move to `.codex/config.toml`
+
+The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]` tables in
+`.codex/config.toml`. Before, it wrote `.codex/mcp.json`, which Codex does not read.
+
+- **Codex now starts these servers** in a trusted project. Check the list before you compile.
+- `prs compile` removes `.codex/mcp.json` while it holds what your current `@mcpServers` gives.
+  A file with other content stays. Delete it yourself if PromptScript wrote it.
+- A `.codex/config.toml` which you wrote yourself is not overwritten, so `prs compile` stops.
+  Move your settings to `~/.codex/config.toml` and delete the project file.
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of

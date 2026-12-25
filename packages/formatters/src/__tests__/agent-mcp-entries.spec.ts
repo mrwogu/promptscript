@@ -55,7 +55,8 @@ function format(formatter: Formatter, mcpServers: Value): { agent: string; warni
   const agent = output.additionalFiles?.find((f) => /(?:agents|droids)\/worker\./.test(f.path));
   const warnings = (output.warnings ?? [])
     .map((warning) => warning.message)
-    .filter((message) => message.includes('MCP server "'));
+    // What the file of @mcpServers loses is tested in codex-mcp-config.spec.ts
+    .filter((message) => message.startsWith('Agent ') && message.includes('MCP server "'));
   return { agent: agent?.content ?? '', warnings };
 }
 

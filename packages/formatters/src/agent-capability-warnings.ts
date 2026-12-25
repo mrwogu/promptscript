@@ -230,13 +230,12 @@ function describeLimitLoss(
 
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
-  agentName: string,
+  prefix: string,
   server: McpServerDefinition,
   target: string,
   fields: readonly AgentMcpField[],
   location: SourceLocation | undefined
 ): FormatterWarning[] {
-  const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
   if (server.disabled && fields.includes('disabled')) {
     return [describeLimitLoss(prefix, target, 'disabled', location)];
   }
@@ -318,7 +317,15 @@ export function getAgentMcpCapabilityWarnings(
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
 
   return agents.flatMap(({ agentName, servers, omitted = [] }) => [
-    ...servers.flatMap((server) => describeServerLoss(agentName, server, target, fields, location)),
+    ...servers.flatMap((server) =>
+      describeServerLoss(
+        `Agent "${agentName}": MCP server "${server.name}"`,
+        server,
+        target,
+        fields,
+        location
+      )
+    ),
     ...omitted.map(({ server, field, limit }) => {
       const prefix = `Agent "${agentName}": MCP server "${server}"`;
       if (limit !== undefined) return describeLimitLoss(prefix, target, limit, location);
@@ -336,6 +343,20 @@ export function getAgentMcpCapabilityWarnings(
       );
     }),
   ]);
+}
+
+/** What the MCP file of a target loses of the servers in `@mcpServers`. */
+export function getMcpFileCapabilityWarnings(
+  servers: readonly McpServerDefinition[],
+  target: string,
+  fields: readonly AgentMcpField[],
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  return servers
+    .flatMap((server) =>
+      describeServerLoss(`MCP server "${server.name}"`, server, target, fields, location)
+    )
+    .map((warning) => ({ ...warning, code: 'PS4002', ruleName: 'target-compatibility' }));
 }
 
 /** Targets whose agent files can take MCP servers. */

@@ -80,7 +80,7 @@ describe('classifyOutputResource', () => {
         .codex/agents/reviewer.toml => agents
         .agents/skills/audit/SKILL.md => skills
         .codex/hooks.json => hooks
-        .codex/mcp.json => mcp
+        .codex/config.toml => mcp
       `
     );
   });

@@ -1,4 +1,8 @@
-import { isHookOutputPath, isPromptScriptOwnedHookOutput } from './managed-output-cleanup.js';
+import {
+  isCodexConfigPath,
+  isHookOutputPath,
+  isPromptScriptOwnedHookOutput,
+} from './managed-output-cleanup.js';
 import { hasPromptBundleSchemaLine } from './prompt-bundle-ownership.js';
 
 /**
@@ -19,6 +23,8 @@ export function hasPromptScriptMarker(content: string): boolean {
 }
 
 export function isPromptScriptOwnedOutput(path: string, content: string): boolean {
+  // Only the first line counts: hook commands in this file carry a marker too
+  if (isCodexConfigPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
   if (isHookOutputPath(path)) {
     return isPromptScriptOwnedHookOutput(path, content);
   }

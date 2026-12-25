@@ -1,0 +1,129 @@
+import { describe, it, expect } from 'vitest';
+import type { Program, Value } from '@promptscript/core';
+import { CodexFormatter } from '../formatters/codex.js';
+import type { FormatOptions, FormatterOutput } from '../types.js';
+
+const loc = { file: 'test.prs', line: 1, column: 1 };
+
+function program(servers: Record<string, unknown>): Program {
+  return {
+    type: 'Program',
+    blocks: [
+      {
+        type: 'Block',
+        name: 'mcpServers',
+        content: { type: 'ObjectContent', properties: servers as Record<string, Value>, loc },
+        loc,
+      },
+    ],
+    uses: [],
+    extends: [],
+    loc,
+  };
+}
+
+function format(servers: Record<string, unknown>, options?: FormatOptions): FormatterOutput {
+  return new CodexFormatter().format(program(servers), options);
+}
+
+function file(output: FormatterOutput, path: string): string | undefined {
+  return output.additionalFiles?.find((f) => f.path === path)?.content;
+}
+
+const STDIO = { transport: 'stdio', command: ['npx', '-y', 'my-server'] };
+
+describe('Codex MCP servers in .codex/config.toml', () => {
+  it('should write a table for each server instead of .codex/mcp.json', () => {
+    const output = format({ s: STDIO });
+
+    expect(file(output, '.codex/mcp.json')).toBeUndefined();
+    expect(file(output, '.codex/config.toml')).toBe(
+      '[mcp_servers.s]\ncommand = "npx"\nargs = ["-y", "my-server"]\n'
+    );
+    expect(output.managedOutputDirectories).toContain('.codex');
+  });
+
+  it('should put the agent settings before the tables', () => {
+    const output = format(
+      { s: STDIO, 'my docs': { url: 'https://example.com/mcp' } },
+      { targetConfig: { maxThreads: 4, agentsFile: 'AGENTS.md' } }
+    );
+
+    expect(file(output, '.codex/config.toml')).toBe(
+      'max_threads = 4\nagents_file = "AGENTS.md"\n\n' +
+        '[mcp_servers.s]\ncommand = "npx"\nargs = ["-y", "my-server"]\n\n' +
+        '[mcp_servers."my docs"]\nurl = "https://example.com/mcp"\n'
+    );
+  });
+
+  it('should spell the keys as Codex reads them', () => {
+    const output = format({
+      local: {
+        ...STDIO,
+        env: { LEVEL: 'debug', TOKEN: { fromEnv: 'TOKEN' } },
+        enabledTools: ['a'],
+        disabledTools: ['b'],
+        disabled: true,
+        timeoutMs: 1500,
+      },
+      remote: {
+        url: 'https://example.com/mcp',
+        headers: { Authorization: 'Bearer ${KEY}', 'X-Team': '${TEAM}', 'X-A': 'a' },
+      },
+    });
+
+    const config = file(output, '.codex/config.toml');
+    expect(config).toContain(
+      'env = { LEVEL = "debug" }\nenv_vars = ["TOKEN"]\n' +
+        'enabled_tools = ["a"]\ndisabled_tools = ["b"]\nenabled = false\n' +
+        'startup_timeout_sec = 1.5\ntool_timeout_sec = 1.5\n'
+    );
+    expect(config).toContain(
+      'url = "https://example.com/mcp"\nhttp_headers = { X-A = "a" }\n' +
+        'env_http_headers = { X-Team = "TEAM" }\nbearer_token_env_var = "KEY"\n'
+    );
+    expect(output.warnings).toBeUndefined();
+  });
+
+  it('should warn about the values which Codex cannot hold', () => {
+    const output = format({
+      local: { ...STDIO, headers: { A: 'b' }, env: { TOKEN: { fromEnv: 'OTHER' } } },
+      remote: { url: 'https://example.com/mcp', env: { A: 'b' }, headers: { 'X-K': 'k-${K}' } },
+    });
+
+    expect(output.warnings?.map((w) => `${w.code} ${w.message}`)).toEqual([
+      'PS4002 MCP server "local" field "headers" is not supported by target "codex" and will be omitted.',
+      'PS4002 MCP server "local" env "TOKEN" reads another variable, which target "codex" cannot express. It will be omitted.',
+      'PS4002 MCP server "remote" field "env" is not supported by target "codex" and will be omitted.',
+      'PS4002 MCP server "remote" header "X-K" has a variable reference which target "codex" does not expand. Codex sends it as text.',
+    ]);
+  });
+
+  it('should leave out a server without a command or url', () => {
+    const output = format({ broken: { transport: 'stdio' } });
+
+    expect(file(output, '.codex/config.toml')).toBeUndefined();
+    expect(output.warnings?.map((w) => w.message)).toEqual([
+      'MCP server "broken" has no command or url and will be omitted.',
+    ]);
+  });
+
+  it('should retire the .codex/mcp.json of an earlier release', () => {
+    const output = format({ s: STDIO });
+
+    expect(output.retiredOutputFiles).toEqual([
+      {
+        path: '.codex/mcp.json',
+        content:
+          JSON.stringify(
+            {
+              mcpServers: { s: { type: 'stdio', command: 'npx', args: ['-y', 'my-server'] } },
+            },
+            null,
+            2
+          ) + '\n',
+      },
+    ]);
+    expect(format({}).retiredOutputFiles).toBeUndefined();
+  });
+});

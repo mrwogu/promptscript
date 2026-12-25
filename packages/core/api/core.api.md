@@ -3558,6 +3558,7 @@ export interface OutputArtifact {
     mode?: number;
     omit?: boolean;
     path: string;
+    retiredOutputFiles?: RetiredOutputFile[];
 }
 
 // @public
@@ -4521,6 +4522,12 @@ export function resolveTargetVersion(capability: TargetCapability, version: stri
 
 // @internal
 export function resolveUseImport(target: Program, declaration: UseDeclaration, imported: Program): Program;
+
+// @public
+export interface RetiredOutputFile {
+    content: string;
+    path: string;
+}
 
 // @public
 export const RISK_LEVELS: readonly RiskLevel[];

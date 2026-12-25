@@ -46,7 +46,7 @@ targets:
 | Lifecycle hooks   | `.codex/hooks.json`              | Project hooks in `multifile` and `full` modes     |
 | Skills            | `.agents/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
 | Agents            | `.codex/agents/<name>.toml`      | Agent configurations                              |
-| MCP servers       | `.codex/mcp.json`                | MCP server config in `multifile` and `full` modes |
+| MCP servers       | `.codex/config.toml`             | MCP server config in `multifile` and `full` modes |
 | Plugins           | `.codex/plugins.json`            | Plugin config in `multifile` and `full` modes     |
 
 ## Output Versions
@@ -61,7 +61,7 @@ targets:
 
 | Block         | Support                                                                                                                           |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `@mcpServers` | `.codex/mcp.json` (json)                                                                                                          |
+| `@mcpServers` | `.codex/config.toml` (toml)                                                                                                       |
 | `@hooks`      | `.codex/hooks.json` in `multifile`, `full`                                                                                        |
 | Hook events   | `pre-terminal-command`, `pre-tool-use`, `post-tool-use`, `session-start`, `setup`, `user-prompt-submit`, `subagent-start`, `stop` |
 

@@ -660,6 +660,53 @@ describe('compile command - overwrite protection', () => {
       });
     });
 
+    it('should say what to do with a hand-written Codex config.toml', async () => {
+      const path = '.codex/config.toml';
+      const outputs = new Map([[path, createMockOutput(path, '[mcp_servers.s]\n')]]);
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs,
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue('model = "x"\n# promptscript-generated: quoted\n');
+
+      mockIsTTY.mockReturnValue(false);
+
+      await compileCommand({}, mockServices);
+
+      expect(process.exitCode).toBe(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Move your settings to ~/.codex/config.toml')
+      );
+      expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
+    });
+
+    it('should say what Codex reads when it asks about config.toml', async () => {
+      const path = '.codex/config.toml';
+      const outputs = new Map([[path, createMockOutput(path, '[mcp_servers.s]\n')]]);
+      mockCompile.mockResolvedValue({
+        success: true,
+        outputs,
+        stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+        warnings: [],
+        errors: [],
+      });
+      mockExistsSync.mockReturnValue(true);
+      mockReadFile.mockResolvedValue('model = "x"\n');
+      mockIsTTY.mockReturnValue(true);
+      mockPrompts.select.mockResolvedValue('no');
+
+      await compileCommand({}, mockServices);
+
+      expect(mockPrompts.select).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining('answer No to keep it') })
+      );
+      expect(mockRewriteHookOutputIfUnchanged).not.toHaveBeenCalled();
+    });
+
     it('should migrate owned Codex TOML hooks without a prompt', async () => {
       const path = '.codex/config.toml';
       const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
