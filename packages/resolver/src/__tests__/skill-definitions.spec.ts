@@ -98,4 +98,32 @@ describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (synt
     ]!;
     expect(skill['__layerTrace']).toEqual([expect.objectContaining({ property: 'description' })]);
   });
+
+  it.each([['@use @project/c\n@use @core/s\n'], ['@use @core/s\n@use @project/c\n']])(
+    'keeps each repeated entry of a history, from %j',
+    async (uses) => {
+      const meta = '@meta { id: "x" syntax: "SYNTAX" }\n';
+      const changes = ['description: "e"', 'content: "c"', 'description: "d"']
+        .map((change) => `@extend skills.a { ${change} }\n`)
+        .join('');
+
+      const { ast, errors } = await resolveProject({
+        '@core/s.prs': `${meta}@skills {\n  a: { description: "d" content: "c" }\n}\n`,
+        '@project/c.prs': `${meta}@use @core/s\n${changes}`,
+        'project.prs': `${meta}${uses}`,
+      });
+
+      expect(errors).toEqual([]);
+      const content = ast!.blocks.find(({ name }) => name === 'skills')!.content;
+      const skill = (content as { properties: Record<string, Record<string, unknown>> }).properties[
+        'a'
+      ]!;
+      const history = skill['__layerTrace'] as { property: string }[];
+      expect(history.map(({ property }) => property)).toEqual([
+        'description',
+        'content',
+        'description',
+      ]);
+    }
+  );
 });
