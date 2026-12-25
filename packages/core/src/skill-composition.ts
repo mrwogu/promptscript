@@ -18,22 +18,16 @@ import type {
   SourceLocation,
   Value,
 } from './types/index.js';
+import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
+import { findNodeOfType } from './utils/content-nodes.js';
 import { deepClone } from './utils/merge.js';
 
 /** Maximum content size in bytes after composition. */
 const MAX_CONTENT_SIZE = 256 * 1024;
 
-/**
- * Context block types that are composed into the parent skill.
- *
- * @internal Shared by the resolvers.
- */
-export const COMPOSABLE_CONTEXT_BLOCKS: ReadonlySet<string> = new Set([
-  'knowledge',
-  'restrictions',
-  'standards',
-]);
+/** Context block types that are composed into the parent skill. */
+const COMPOSABLE_CONTEXT_BLOCKS = new Set(['knowledge', 'restrictions', 'standards']);
 
 /**
  * A resolved inline `@use` of a `@skills` block.
@@ -47,6 +41,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   label: string;
   /** Alias if specified. */
   alias?: string;
+  /** The files which each path in `references` is relative to. */
+  referenceFiles?: ReadonlyMap<string, string[]>;
   /** Source location of the composed skill definition. */
   definitionLoc?: SourceLocation;
   /** Versioned syntax used by the resolved sub-skill. */
@@ -56,13 +52,29 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
 }
 
 /**
+ * Reject a `{{template}}` in values which go into the text of a phase. A composed file is not
+ * read again after its `@use` arguments are bound, so the template would stay there.
+ *
+ * @throws ResolveError when the values hold one
+ * @internal Shared by the resolvers.
+ */
+export function rejectUnfilledTemplates(values: unknown): void {
+  const template = findNodeOfType(values, 'TemplateExpression');
+  if (template) {
+    throw new ResolveError(`Nothing fills {{${template.name}}} in a composed skill.`, template.loc);
+  }
+}
+
+/**
  * The context blocks of a sub-skill file which its phase prints.
  *
+ * @throws ResolveError when one holds a `{{template}}` which nothing filled
  * @internal Shared by the resolvers.
  */
 export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'] {
   return ast.blocks.flatMap((block) => {
     if (!COMPOSABLE_CONTEXT_BLOCKS.has(block.name)) return [];
+    rejectUnfilledTemplates(block.content);
     const text = blockContentText(block.content);
     return text ? [{ blockType: block.name, text, parts: blockTextParts(block) }] : [];
   });
@@ -116,6 +128,11 @@ export function composeSkill(
     const added = phases.flatMap((phase) => phase[key]).filter((item) => !own[key].includes(item));
     const all = [...own[key], ...new Set(added)];
     if (all.length > 0) result[key] = all;
+  }
+  const phaseFiles = phases.flatMap((phase) => phase.referenceFiles ?? []);
+  if (phaseFiles.some((files) => files.size > 0)) {
+    const ownFiles = skillReferenceFiles(skill, block.loc.file);
+    result['__referenceSources'] = Object.fromEntries(joinReferenceFiles(ownFiles, ...phaseFiles));
   }
   result['__composedFrom'] = phases.map(composedPhase) as unknown as Value;
   return result;

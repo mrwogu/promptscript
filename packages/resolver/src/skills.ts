@@ -27,6 +27,7 @@ import {
   valueToText,
   valueNodeToValue,
   isTextContent,
+  findNodeOfType,
   isNodeOfType,
   textField,
 } from '@promptscript/core';
@@ -43,7 +44,6 @@ import type {
   ParamType,
   SkillContractField,
   SourceLocation,
-  TemplateExpression,
   BlockBody,
   ValueNode,
   TextPart,
@@ -1266,7 +1266,7 @@ function skillReplacer(
     if (value === undefined) {
       return match;
     }
-    const template = deferred ? undefined : findTemplate(value);
+    const template = deferred ? undefined : findNodeOfType(value, 'TemplateExpression');
     if (template) {
       throw new ResolveError(
         `Nothing fills {{${template.name}}}, the value of skill parameter '${varName}'.`,
@@ -1283,24 +1283,45 @@ const SKILL_VARIABLE_PATTERN = /\{\{(\w+(?:\.\w+)*)\}\}/g;
 function filledSkillPart(
   part: TextPart,
   params: ParamDefinition[] | undefined,
-  args: Record<string, Value>,
-  how: SkillInterpolation
+  { args, how, placeOfArgument }: SkillFill
 ): TextPart | undefined {
   if (!params?.length) return undefined;
-  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, skillReplacer(params, args, how));
+  // A default is no argument, so it stays with SKILL.md
+  const placeOf = (name: string): SourceLocation | TextPart | undefined =>
+    params.some((param) => param.name === name) && Object.hasOwn(args, name)
+      ? placeOfArgument(name)
+      : undefined;
+  const replace = skillReplacer(params, args, how);
+  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, replace, placeOf);
   return filled.from ? filled : undefined;
+}
+
+/** Where the argument of a skill parameter is written. */
+type ArgumentPlace = (name: string) => SourceLocation | TextPart | undefined;
+
+/** The arguments are read as {@link extractSkillArgs} reads them. */
+function argumentPlace(valueNode: (key: string) => ValueNode | undefined): ArgumentPlace {
+  return (name) => {
+    const param = fieldValue(valueNode('params'), name);
+    // A type name in `params` is no argument
+    const value = param && param.type !== 'TypeExpressionValueNode' ? param : valueNode(name);
+    const parts = value?.loc[TEXT_PARTS];
+    // A text joined from several places has no single one, so it stays with SKILL.md
+    if (parts && parts.length > 1) return undefined;
+    return parts?.[0] ?? value?.loc;
+  };
 }
 
 /** The frontmatter strings, with the description as skill parameters fill it. */
 function withFilledDescription(
   strings: SkillFrontmatterLocations['strings'],
   parsed: ParsedSkillMd,
-  { args, how, waits }: SkillFill
+  fill: SkillFill
 ): SkillFrontmatterLocations['strings'] {
   const written = strings.get('description')?.[0];
-  if (!written || waits) return strings;
+  if (!written || fill.waits) return strings;
   const { value, loc, exact } = written;
-  const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, args, how);
+  const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, fill);
   if (!part) return strings;
   return new Map(strings).set('description', [{ ...written, value: part.text, part }]);
 }
@@ -1320,6 +1341,7 @@ interface SkillFill {
   /** The skill arguments written in .prs files. */
   readonly args: Record<string, Value>;
   readonly how: SkillInterpolation;
+  readonly placeOfArgument: ArgumentPlace;
   /**
    * A file which uses this one can still give a missing value, so keep only the
    * place of the body. The final file reads SKILL.md again.
@@ -1327,21 +1349,14 @@ interface SkillFill {
   readonly waits: boolean;
 }
 
-/** `composedIn` is set for the skill which a composition takes from this file. */
 function skillFill(
-  skill: string,
-  skillObj: Record<string, Value>,
   parsed: ParsedSkillMd,
-  options: NativeSkillOptions | undefined,
-  composedIn: string | undefined
+  args: Record<string, Value>,
+  placeOfArgument: ArgumentPlace,
+  how: SkillInterpolation,
+  canWait: boolean
 ): SkillFill {
-  const args = extractSkillArgs(skillObj);
-  const deferParams = options?.deferParams === true && composedIn === undefined;
-  return {
-    args,
-    how: { skill, deferred: options?.deferTemplates === true, composedIn },
-    waits: deferParams && lacksArgument(parsed.params, args),
-  };
+  return { args, how, placeOfArgument, waits: canWait && lacksArgument(parsed.params, args) };
 }
 
 function filledText(text: string, parsed: ParsedSkillMd, { args, how, waits }: SkillFill): string {
@@ -1357,9 +1372,7 @@ function filledBody(
 ): TextContent {
   const text = parsed.content;
   const loc = bodyLoc(rawContent, text, skillMdPath);
-  const part = fill.waits
-    ? undefined
-    : filledSkillPart({ text, loc }, parsed.params, fill.args, fill.how);
+  const part = fill.waits ? undefined : filledSkillPart({ text, loc }, parsed.params, fill);
   return {
     type: 'TextContent',
     value: filledText(text, parsed, fill),
@@ -1412,22 +1425,10 @@ function recordTemplateParams(
 function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
   return (parsed.params ?? [])
     .map((param) => param.name)
-    .filter((name) => parsed.content.includes(`{{${name}}}`) && findTemplate(args[name]!));
-}
-
-/**
- * The first `{{template}}` in a value which nothing has filled.
- *
- * @internal
- */
-export function findTemplate(value: Value): TemplateExpression | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  if (isNodeOfType(value, 'TemplateExpression')) return value;
-  for (const nested of Object.values(value)) {
-    const found = findTemplate(nested as Value);
-    if (found) return found;
-  }
-  return undefined;
+    .filter(
+      (name) =>
+        parsed.content.includes(`{{${name}}}`) && findNodeOfType(args[name]!, 'TemplateExpression')
+    );
 }
 
 /** Whether a required parameter has no value, so far. */
@@ -3045,11 +3046,15 @@ export async function resolveNativeSkills(
 
         const composed = skillName === picked;
         const fill = skillFill(
-          skillName,
-          skillObj,
           parsed,
-          options,
-          composed ? extendIn : undefined
+          extractSkillArgs(skillObj),
+          argumentPlace((key) => valueNode(skillName, key)),
+          {
+            skill: skillName,
+            deferred: options?.deferTemplates === true,
+            composedIn: composed ? extendIn : undefined,
+          },
+          options?.deferParams === true && !composed
         );
 
         const readsBody = !hasReplacedContent(skillObj);

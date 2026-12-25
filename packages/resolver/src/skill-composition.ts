@@ -13,7 +13,6 @@ import type {
 } from '@promptscript/core';
 import {
   blockContentToBody,
-  COMPOSABLE_CONTEXT_BLOCKS,
   bindParams,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
@@ -21,12 +20,14 @@ import {
   reconcileBlockBody,
   composeSkill,
   phaseContextBlocks,
+  rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
   skillPhaseFields,
   textList,
+  skillReferenceFiles,
 } from '@promptscript/core';
-import { composedSkillName, findTemplate } from './skills.js';
+import { composedSkillName } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -235,7 +236,8 @@ function bindSubSkillParams(
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    return params.size > 0 ? interpolateAST(subAst, { params, sourceFile: absPath }) : subAst;
+    const ctx = { params, sourceFile: absPath, args: inlineUse.params };
+    return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
     throw new ResolveError(
       `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
@@ -245,32 +247,20 @@ function bindSubSkillParams(
 }
 
 /**
- * A composed file is not read again after its `@use` arguments are bound, so a
- * `{{template}}` still held by a value which goes into the composed text stays
- * there.
+ * Reject a `{{template}}` in an argument which goes into the text that the composition takes
+ * from a SKILL.md.
  */
-function rejectUnfilledTemplates(ast: Program, absPath: string): void {
-  const values = ast.blocks
-    .filter((block) => COMPOSABLE_CONTEXT_BLOCKS.has(block.name))
-    .map(({ content }) => content as unknown as Value);
-
+function rejectUnfilledArguments(ast: Program, absPath: string): void {
   const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
-  if (skills?.type === 'ObjectContent') {
-    const name = composedSkillName(Object.keys(skills.properties), absPath);
-    const skill = skills.properties[name ?? ''];
-    if (isSkillObject(skill)) {
-      const obj = skill as Record<string, Value>;
-      const params = obj['params'] as Record<string, Value> | undefined;
-      for (const param of textList(obj['__templateArgs'])) {
-        values.push(params?.[param] ?? obj[param]!);
-      }
-    }
-  }
-
-  const template = findTemplate(values);
-  if (template) {
-    throw new ResolveError(`Nothing fills {{${template.name}}} in a composed skill.`, template.loc);
-  }
+  if (skills?.type !== 'ObjectContent') return;
+  const name = composedSkillName(Object.keys(skills.properties), absPath);
+  const skill = skills.properties[name ?? ''];
+  if (!isSkillObject(skill)) return;
+  const obj = skill as Record<string, Value>;
+  const params = obj['params'] as Record<string, Value> | undefined;
+  rejectUnfilledTemplates(
+    textList(obj['__templateArgs']).map((param) => params?.[param] ?? obj[param])
+  );
 }
 
 /**
@@ -338,7 +328,7 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
-  rejectUnfilledTemplates(subAst, absPath);
+  rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
@@ -362,6 +352,7 @@ async function resolveInlineUse(
     skillParts: skillDef.skillParts ?? [],
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
+    ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
@@ -395,6 +386,7 @@ interface ExtractedSkillDef {
   skillParts?: readonly TextPart[];
   allowedTools: string[];
   references: string[];
+  referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
@@ -458,6 +450,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     definitionLoc,
     ...skillPhaseFields(obj),
+    referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
   };
 }
