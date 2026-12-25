@@ -1556,8 +1556,13 @@ export class BrowserResolver {
       if (existing === undefined) return step.write(this.buildPathValue(rest, extContent));
       const next = (value: Value): Value =>
         this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
+      // The text at the end of a list `items` keeps its text, also in a skill
+      const nextInList = (element: Value): Value =>
+        isTextContent(element)
+          ? this.mergeAtPathValue(element, rest, extContent, replacementKeys, false, joinsItems)
+          : next(element);
       return step.write(
-        stepIntoItems(joinsItems ? currentKey : '', existing, next) ?? next(existing)
+        stepIntoItems(joinsItems ? currentKey : '', existing, nextInList) ?? next(existing)
       );
     }
     const merge = (target: Value | undefined, content: BlockContent): Value =>
@@ -1572,7 +1577,9 @@ export class BrowserResolver {
       return merge(target, content);
     };
     const name = joinsItems ? currentKey : '';
-    return step.write(mergeIntoItems(name, existing, extContent, write) ?? write(existing));
+    const writeInList = (element: Value, content: BlockContent): Value =>
+      isTextContent(element) ? merge(element, content) : write(element, content);
+    return step.write(mergeIntoItems(name, existing, extContent, writeInList) ?? write(existing));
   }
 
   /** Merge an object into a value below a skill. Its keys are names of the author. */

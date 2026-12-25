@@ -656,6 +656,11 @@ export function moveSkillFileValues(body: BlockBody, skills: ReadonlySet<string>
   };
 }
 
+/** An empty map writes nothing, so what it is written over keeps its place. */
+function isEmptyMapNode(node: ValueNode): boolean {
+  return node.type === 'ObjectValueNode' && node.fields.length === 0;
+}
+
 /** The node which gives a merged object its place. */
 function selectObjectNode(
   base: ObjectValueNode,
@@ -663,8 +668,7 @@ function selectObjectNode(
   precedence: 'base' | 'incoming',
   merged: readonly ObjectFieldNode[]
 ): ObjectValueNode {
-  // An empty object writes nothing, so what the base has keeps its place
-  const isUnchanged = incoming.fields.length === 0 && merged.length > 0;
+  const isUnchanged = isEmptyMapNode(incoming) && merged.length > 0;
   return precedence === 'incoming' && !isUnchanged ? incoming : base;
 }
 
@@ -1556,9 +1560,10 @@ function joinedListNode(
   // A reconciled base has lost places, so the statement goes first when it wins
   const sources =
     precedence === 'incoming' ? [...writtenElements, ...kept] : [...kept, ...writtenElements];
+  const partLoc = isEmptyMapNode(part.value) ? basePart.loc : part.loc;
   const elements = value.map((item, position): ArrayElementNode => {
-    if (position === partIndex) return { ...part, value: joined };
-    const source = sources.find((element) => isSameValue(element.value, item));
+    if (position === partIndex) return { ...part, value: joined, loc: partLoc };
+    const source = [...sources, basePart].find((element) => isSameValue(element.value, item));
     return (
       source ?? { type: 'ArrayElementNode', value: createValueNode(item, base.loc), loc: base.loc }
     );
@@ -1613,6 +1618,26 @@ function isSameValue(node: ValueNode, value: Value): boolean {
   return text(valueNodeToValue(node)) === text(value);
 }
 
+/** The node which holds the fields of an author: `properties` for a text with fields. */
+function authoredFieldsNode<T extends ValueNode | undefined>(node: T): ValueNode | T {
+  const isMixed = node?.type === 'ObjectValueNode' && isMixedContentNode(node);
+  return (isMixed && fieldValue(node, 'properties')) || node;
+}
+
+/** The dash entries of a statement, of which the last one takes the map or text of the base. */
+function withMapInLastElement(
+  list: ValueNode,
+  map: ValueNode,
+  merged: readonly Value[]
+): ValueNode {
+  const last = list.type === 'ArrayValueNode' ? list.elements.at(-1) : undefined;
+  // A statement can replace the value with an empty list
+  if (list.type !== 'ArrayValueNode' || !last || merged.length === 0) return list;
+  const value = mergePartNode(map, last.value, merged.at(-1) as Value, 'incoming');
+  const loc = isEmptyMapNode(last.value) ? map.loc : last.loc;
+  return { ...list, elements: [...list.elements.slice(0, -1), { ...last, value, loc }] };
+}
+
 /**
  * The reconciled base has lost places where the merge changed the shape of `items`, so they
  * come from the base as it was: a map or a text which the dash entries join, and a joined
@@ -1639,25 +1664,43 @@ function withBaseMap(
         : incoming;
     return joinedListNode(original, written, value as Value[], 'incoming');
   }
+  // A text next to the entries puts the fields of the value under `properties`
+  if (isNodeOfType(value, 'MixedContent') && incoming.type === 'ObjectValueNode') {
+    const fields = authoredFieldsNode(incoming);
+    const properties = value.properties as unknown as Value;
+    const placed = withBaseMap(fields, authoredFieldsNode(original), properties);
+    return fields === incoming ? placed : replaceFields(incoming, 'properties', () => placed);
+  }
+  const nested = withBaseMapsBelow(incoming, original, value);
   const map = fieldValue(original, 'items');
-  const list = fieldValue(incoming, 'items');
+  const list = fieldValue(nested, 'items');
   const merged = isRecord(value) ? value['items'] : undefined;
-  if (incoming.type !== 'ObjectValueNode' || !map || !list || !Array.isArray(merged)) {
-    return incoming;
+  if (nested.type !== 'ObjectValueNode' || !map || !list || !Array.isArray(merged)) {
+    return nested;
   }
   if (map.type === 'ArrayValueNode') {
-    if (itemsPartIndex(merged) < 0) return incoming;
+    if (itemsPartIndex(merged) < 0) return nested;
     const joined = joinedListNode(map, list, merged, 'incoming');
-    return replaceFields(incoming, 'items', () => joined);
+    return replaceFields(nested, 'items', () => joined);
   }
-  if (list.type !== 'ArrayValueNode') return incoming;
-  const last = list.elements.at(-1);
-  // A statement can replace the value with an empty list
-  if (!last || merged.length === 0) return incoming;
-  const lastValue = merged.at(-1) as Value;
-  const joinedMap = mergePartNode(map, last.value, lastValue, 'incoming');
-  const elements = [...list.elements.slice(0, -1), { ...last, value: joinedMap }];
-  return replaceFields(incoming, 'items', () => ({ ...list, elements }));
+  const joined = withMapInLastElement(list, map, merged);
+  return replaceFields(nested, 'items', () => joined);
+}
+
+/** The same for the fields of a map, such as `metadata: { items: [...] }` in a skill. */
+function withBaseMapsBelow(
+  incoming: ValueNode,
+  original: ValueNode | undefined,
+  value: Value
+): ValueNode {
+  if (incoming.type !== 'ObjectValueNode' || !isRecord(value)) return incoming;
+  const fields = incoming.fields.map((field) => {
+    const before = fieldValue(original, field.name);
+    const merged = value[field.name] as Value;
+    if (before?.type !== 'ObjectValueNode' || !isRecord(merged)) return field;
+    return { ...field, value: withBaseMap(field.value, before, merged) };
+  });
+  return { ...incoming, fields };
 }
 
 /** Whether the path goes on below a list, which the value still is. */

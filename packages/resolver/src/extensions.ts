@@ -480,8 +480,13 @@ function mergeAtPathValue(
     if (existing === undefined) return step.write(buildPathValue(rest, extContent));
     const next = (value: Value): Value =>
       mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, logger, joinsItems);
+    // The text at the end of a list `items` keeps its text, also in a skill
+    const nextInList = (element: Value): Value =>
+      isTextContent(element)
+        ? mergeAtPathValue(element, rest, extContent, replacementKeys, false, logger, joinsItems)
+        : next(element);
     return step.write(
-      stepIntoItems(joinsItems ? currentKey : '', existing, next) ?? next(existing)
+      stepIntoItems(joinsItems ? currentKey : '', existing, nextInList) ?? next(existing)
     );
   }
   // The value of a skill property has no trace of its own, the skill has it
@@ -497,7 +502,9 @@ function mergeAtPathValue(
     return merge(target, content);
   };
   const name = joinsItems ? currentKey : '';
-  return step.write(mergeIntoItems(name, existing, extContent, write) ?? write(existing));
+  const writeInList = (element: Value, content: BlockContent): Value =>
+    isTextContent(element) ? merge(element, content) : write(element, content);
+  return step.write(mergeIntoItems(name, existing, extContent, writeInList) ?? write(existing));
 }
 
 /**
