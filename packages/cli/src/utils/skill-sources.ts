@@ -12,6 +12,8 @@ export interface TrackedSkillSources {
   hooks: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
   /** Skill files that were read as sources */
   read: string[];
+  /** SKILL.md files which an `@extend` appends a text to */
+  appended(): string[];
   /** Skills written in a `.prs` file that no SKILL.md supplies */
   inline(): Set<string>;
   /** Warn about each generated copy that was read because its source is gone */
@@ -49,11 +51,14 @@ export async function trackSkillSources(
   const inlineNames = new Set<string>();
   const kept = new Map<string, string>();
   const from = new Map<string, string>();
+  const appended = new Map<string, string>();
   return {
     from,
     hooks: {
       ...copies,
-      onSkillSource: (path, name) => {
+      onSkillSource: (path, name, takesAppendedText) => {
+        if (takesAppendedText) appended.set(name, path);
+        else appended.delete(name);
         if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.set(name, path);
         else kept.delete(name);
         read.push(path);
@@ -65,9 +70,11 @@ export async function trackSkillSources(
         inlineNames.add(name);
         from.delete(name);
         kept.delete(name);
+        appended.delete(name);
       },
     },
     read,
+    appended: () => [...appended.values()],
     inline: () => new Set(inlineNames),
     // The project root exists also when the output directory does not yet.
     warnKept: () => {

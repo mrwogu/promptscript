@@ -38,6 +38,7 @@ import {
   ensureAgentProvenance,
   findAgentConflicts,
   applyOverride,
+  appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
   getInlineUses,
@@ -1298,7 +1299,16 @@ export class BrowserResolver {
       this.assertSkillPathCanExtend(target.content, deepPath, extension);
     }
 
-    const merged = this.mergeExtension(target, deepPath, extension, replacementKeys, skillContext);
+    const extended = this.mergeExtension(
+      target,
+      deepPath,
+      extension,
+      replacementKeys,
+      skillContext
+    );
+    const merged = skillContext
+      ? { ...extended, content: appendSkillContent(target, extended.content, deepPath, extension) }
+      : extended;
     assertEntryTexts(target.name, target.content, merged.content, ext.loc);
     warnAboutReplacedShortcuts(target, merged, ext.loc, this.logger);
 
