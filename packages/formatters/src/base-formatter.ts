@@ -1668,7 +1668,9 @@ export abstract class BaseFormatter implements Formatter {
       /^\.(?:inf|nan)$/i.test(value) ||
       /^[-+]?(?:\d|\.\d)/.test(value) ||
       value === '---' ||
-      value === '...';
+      value === '...' ||
+      // YAML 1.1 takes values such as `e1` and `._5` for another type
+      this.yamlPlain(value) !== value;
 
     if (!needsQuoting) {
       return value;

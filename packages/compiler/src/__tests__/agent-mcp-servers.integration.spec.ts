@@ -45,7 +45,15 @@ describe('headers of an MCP server of an agent', () => {
     const read = await compile('codex');
 
     expect(parseToml(read('.codex/agents/a.toml'))).toMatchObject({
-      mcp_servers: { api: { http_headers: HEADERS } },
+      mcp_servers: {
+        api: {
+          bearer_token_env_var: 'API_TOKEN',
+          http_headers: {
+            'X-Key': HEADERS['X-Key'],
+            'X-Secret': HEADERS['X-Secret'],
+          },
+        },
+      },
     });
   });
 });

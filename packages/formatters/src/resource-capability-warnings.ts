@@ -3,10 +3,12 @@ import {
   isPromptTarget,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
+  type KnownTarget,
   type Block,
   type Program,
   type TargetResourceCapability,
 } from '@promptscript/core';
+import { extractMcpServers, findMcpServersBlock, MCP_ENV_REFERENCES } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -74,7 +76,24 @@ export function getResourceCapabilityWarnings(
     }
   }
 
-  return warnings;
+  return [...warnings, ...getEnvReferenceWarnings(ast, target)];
+}
+
+/** `fromEnv` values which the MCP file of a target cannot express. */
+function getEnvReferenceWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block || MCP_ENV_REFERENCES[target]) return [];
+  if (!TARGET_CAPABILITIES[target].resources.some((resource) => resource.kind === 'mcp')) return [];
+
+  return extractMcpServers(block).flatMap((server) =>
+    Object.keys(server.envFrom ?? {}).map((key) => ({
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `MCP server "${server.name}": env "${key}" uses "fromEnv", which the MCP file of target "${target}" cannot express. It will be omitted.`,
+      suggestion: 'Set the variable in the MCP settings of the tool.',
+      location: block.loc,
+    }))
+  );
 }
 
 /** @internal */

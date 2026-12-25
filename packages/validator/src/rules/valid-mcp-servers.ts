@@ -1,8 +1,14 @@
-import type { ValidationRule } from '../types.js';
-import { authoredFields, isParserNode, isTemplateExpression, type Value } from '@promptscript/core';
-
-/** Valid transport types. */
-const VALID_TRANSPORTS = new Set(['stdio', 'http', 'sse']);
+import type { RuleContext, ValidationRule } from '../types.js';
+import {
+  authoredFields,
+  isParserNode,
+  isTemplateExpression,
+  MCP_TRANSPORTS,
+  normalizeMcpServerConfig,
+  plainValue,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 
 /** Secret-bearing field names that must use env references, not plaintext. */
 const SECRET_FIELD_PATTERNS = [
@@ -44,10 +50,142 @@ function nonStringMessages(server: Record<string, Value>): string[] {
   ];
 }
 
+interface ServerProblem {
+  message: string;
+  suggestion?: string;
+}
+
+function transportProblems(transport: Value | undefined): ServerProblem[] {
+  if (transport === undefined) return [{ message: 'missing required field "transport"' }];
+  if (typeof transport !== 'string') return [{ message: 'transport must be a string' }];
+  if (MCP_TRANSPORTS.includes(transport)) return [];
+  return [
+    {
+      message: `invalid transport "${transport}"`,
+      suggestion: `Valid transports: ${MCP_TRANSPORTS.join(', ')}`,
+    },
+  ];
+}
+
+function commandMessages(command: Value | undefined): string[] {
+  if (command === undefined) return ['stdio transport requires "command" array'];
+  if (typeof command === 'string') return ['command must be an array, not a shell string'];
+  if (!Array.isArray(command) || command.length === 0) return ['command must be a non-empty array'];
+  const isValid = command.every((arg) => typeof arg === 'string');
+  return isValid ? [] : ['command arguments must be strings'];
+}
+
+function urlMessages(transport: string, url: Value | undefined): string[] {
+  if (url === undefined) return [`${transport} transport requires "url"`];
+  if (typeof url !== 'string') return ['url must be a string'];
+  return /^https?:\/\//.test(url) ? [] : ['url must be http(s) scheme'];
+}
+
+/** An `env` value must be a `fromEnv` reference or a string which is no secret. */
+function envMessages(env: Value | undefined): string[] {
+  if (env === null || typeof env !== 'object' || Array.isArray(env)) return [];
+  return Object.entries(env as Record<string, Value>).flatMap(([key, value]) => {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      const reference = (value as Record<string, Value>)['fromEnv'];
+      return reference === undefined ? [`env "${key}" object must have "fromEnv" reference`] : [];
+    }
+    const isSecret = SECRET_FIELD_PATTERNS.some((pattern) => pattern.test(key));
+    return typeof value === 'string' && isSecret
+      ? [`env "${key}" appears to be a secret - use { fromEnv: "VAR_NAME" } instead`]
+      : [];
+  });
+}
+
+function timeoutMessages(timeout: Value | undefined): string[] {
+  const isValid = timeout === undefined || (typeof timeout === 'number' && timeout > 0);
+  return isValid ? [] : ['timeoutMs must be a number above 0'];
+}
+
+/** What is wrong with a whole server config. */
+function serverProblems(server: Record<string, Value>): ServerProblem[] {
+  const transport = server['transport'];
+  const messages = [
+    ...(transport === 'stdio' ? commandMessages(server['command']) : []),
+    ...(transport === 'http' || transport === 'sse' ? urlMessages(transport, server['url']) : []),
+    ...nonStringMessages(server),
+    ...envMessages(server['env']),
+    ...timeoutMessages(server['timeoutMs']),
+  ];
+  return [...transportProblems(transport), ...messages.map((message) => ({ message }))];
+}
+
+/**
+ * An agent entry has a whole config, which the outputs infer the transport of,
+ * or it limits a server which it names.
+ */
+function entryProblems(entry: Record<string, Value>): ServerProblem[] {
+  const server = normalizeMcpServerConfig(entry);
+  const disabled =
+    server['disabled'] === undefined || typeof server['disabled'] === 'boolean'
+      ? []
+      : [{ message: 'disabled must be true or false' }];
+  const { command, url } = server;
+  if (command !== undefined || url !== undefined) {
+    server['transport'] ??= command === undefined ? 'http' : 'stdio';
+    return [...disabled, ...serverProblems(server)];
+  }
+  const messages = [
+    ...nonStringMessages(server),
+    ...envMessages(server['env']),
+    ...timeoutMessages(server['timeoutMs']),
+  ];
+  return [...disabled, ...messages.map((message) => ({ message }))];
+}
+
+/** The `mcpServers` objects of an agent, its own and those of its targets. */
+function agentServerMaps(agent: Value): Record<string, Value>[] {
+  const fields = asRecord(agent);
+  const targets = Object.values(asRecord(fields?.['targets']) ?? {});
+  return [fields, ...targets.map(asRecord)]
+    .map((source) => asRecord(source?.['mcpServers']))
+    .filter((servers) => servers !== undefined);
+}
+
+function asRecord(value: Value | undefined): Record<string, Value> | undefined {
+  const isRecord = typeof value === 'object' && value !== null && !Array.isArray(value);
+  return isRecord ? (value as Record<string, Value>) : undefined;
+}
+
+function validateAgentServers(ctx: RuleContext): void {
+  const block = ctx.ast.blocks.find((b) => b.name === 'agents');
+  if (block?.content.type !== 'ObjectContent' && block?.content.type !== 'MixedContent') return;
+
+  for (const [agentName, agent] of Object.entries(block.content.properties)) {
+    for (const servers of agentServerMaps(plainValue(agent))) {
+      reportEntries(ctx, agentName, servers, block.loc);
+    }
+  }
+}
+
+function reportEntries(
+  ctx: RuleContext,
+  agentName: string,
+  servers: Record<string, Value>,
+  location: SourceLocation
+): void {
+  for (const [serverName, value] of Object.entries(servers)) {
+    const entry = asRecord(value);
+    if (!entry || serverName.startsWith('__')) continue;
+    for (const problem of entryProblems(entry)) {
+      ctx.report({
+        ...problem,
+        message: `Agent "${agentName}": MCP server "${serverName}": ${problem.message}`,
+        location,
+        severity: 'error',
+      });
+    }
+  }
+}
+
 /**
  * PS035: Valid MCP server definitions.
  *
- * Validates the @mcpServers block:
+ * Validates the @mcpServers block and the server configs of agents:
  * - Server names must be stable (non-empty, alphanumeric+hyphen)
  * - `transport` must be stdio, http, or sse
  * - stdio: `command` must be a non-empty string array (no shell strings)
@@ -62,6 +200,7 @@ export const validMcpServers: ValidationRule = {
   description: 'MCP server definitions must match the portable schema',
   defaultSeverity: 'warning',
   validate: (ctx) => {
+    validateAgentServers(ctx);
     const mcpBlock = ctx.ast.blocks.find((b) => b.name === 'mcpServers');
     if (!mcpBlock || mcpBlock.content.type !== 'ObjectContent') return;
 
@@ -84,125 +223,13 @@ export const validMcpServers: ValidationRule = {
         continue;
       }
 
-      const server = serverValue as Record<string, Value>;
-
-      // Validate transport (required)
-      const transport = server['transport'];
-      if (transport === undefined) {
+      for (const problem of serverProblems(serverValue as Record<string, Value>)) {
         ctx.report({
-          message: `MCP server "${serverName}": missing required field "transport"`,
+          ...problem,
+          message: `MCP server "${serverName}": ${problem.message}`,
           location: mcpBlock.loc,
           severity: 'error',
         });
-      } else if (typeof transport !== 'string') {
-        ctx.report({
-          message: `MCP server "${serverName}": transport must be a string`,
-          location: mcpBlock.loc,
-          severity: 'error',
-        });
-      } else if (!VALID_TRANSPORTS.has(transport)) {
-        ctx.report({
-          message: `MCP server "${serverName}": invalid transport "${transport}"`,
-          location: mcpBlock.loc,
-          suggestion: `Valid transports: ${[...VALID_TRANSPORTS].join(', ')}`,
-          severity: 'error',
-        });
-      }
-
-      // Validate command for stdio transport
-      if (transport === 'stdio') {
-        const command = server['command'];
-        if (command === undefined) {
-          ctx.report({
-            message: `MCP server "${serverName}": stdio transport requires "command" array`,
-            location: mcpBlock.loc,
-            severity: 'error',
-          });
-        } else if (typeof command === 'string') {
-          ctx.report({
-            message: `MCP server "${serverName}": command must be an array, not a shell string`,
-            location: mcpBlock.loc,
-            severity: 'error',
-          });
-        } else if (!Array.isArray(command) || command.length === 0) {
-          ctx.report({
-            message: `MCP server "${serverName}": command must be a non-empty array`,
-            location: mcpBlock.loc,
-            severity: 'error',
-          });
-        } else {
-          for (const arg of command) {
-            if (typeof arg !== 'string') {
-              ctx.report({
-                message: `MCP server "${serverName}": command arguments must be strings`,
-                location: mcpBlock.loc,
-                severity: 'error',
-              });
-              break;
-            }
-          }
-        }
-      }
-
-      // Validate URL for http/sse transport
-      if (transport === 'http' || transport === 'sse') {
-        const url = server['url'];
-        if (url === undefined) {
-          ctx.report({
-            message: `MCP server "${serverName}": ${transport} transport requires "url"`,
-            location: mcpBlock.loc,
-            severity: 'error',
-          });
-        } else if (typeof url !== 'string') {
-          ctx.report({
-            message: `MCP server "${serverName}": url must be a string`,
-            location: mcpBlock.loc,
-            severity: 'error',
-          });
-        } else if (!/^https?:\/\//.test(url)) {
-          ctx.report({
-            message: `MCP server "${serverName}": url must be http(s) scheme`,
-            location: mcpBlock.loc,
-            severity: 'error',
-          });
-        }
-      }
-
-      for (const message of nonStringMessages(server)) {
-        ctx.report({
-          message: `MCP server "${serverName}": ${message}`,
-          location: mcpBlock.loc,
-          severity: 'error',
-        });
-      }
-
-      // Validate env values - reject plaintext secrets
-      const env = server['env'];
-      if (env !== null && typeof env === 'object' && !Array.isArray(env)) {
-        const envObj = env as Record<string, Value>;
-        for (const [envKey, envValue] of Object.entries(envObj)) {
-          // Check if the key name looks like a secret
-          const isSecretField = SECRET_FIELD_PATTERNS.some((p) => p.test(envKey));
-
-          if (envValue !== null && typeof envValue === 'object' && !Array.isArray(envValue)) {
-            // Object form - should have fromEnv
-            const envRef = envValue as Record<string, Value>;
-            if (envRef['fromEnv'] === undefined) {
-              ctx.report({
-                message: `MCP server "${serverName}": env "${envKey}" object must have "fromEnv" reference`,
-                location: mcpBlock.loc,
-                severity: 'error',
-              });
-            }
-          } else if (typeof envValue === 'string' && isSecretField) {
-            // Plaintext in a secret-bearing field
-            ctx.report({
-              message: `MCP server "${serverName}": env "${envKey}" appears to be a secret - use { fromEnv: "VAR_NAME" } instead`,
-              location: mcpBlock.loc,
-              severity: 'error',
-            });
-          }
-        }
       }
     }
   },

@@ -11,7 +11,13 @@ import {
   type TargetResourceCapability,
   type Value,
 } from '@promptscript/core';
-import { parseAgentMcpEntries, type McpServerDefinition } from './mcp-helpers.js';
+import {
+  limitKeys,
+  parseAgentMcpEntries,
+  toCodexHeaders,
+  type AgentMcpEntry,
+  type McpServerDefinition,
+} from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -176,7 +182,7 @@ export function getAgentCapabilityWarnings(
 
   return agentsBlock.entries.flatMap((entry) => [
     ...collectEntryFieldWarnings(entry, target, agentsBlock.location),
-    ...collectInlineMcpWarnings(entry, target, agentsBlock.location),
+    ...collectEntryMcpWarnings(entry, target, agentsBlock.location),
   ]);
 }
 
@@ -185,7 +191,12 @@ export interface AgentMcpServers {
   readonly agentName: string;
   readonly servers: readonly McpServerDefinition[];
   /** Fields of inline entries, or whole servers without a `field`, which are left out. */
-  readonly omitted?: readonly { readonly server: string; readonly field?: string }[];
+  readonly omitted?: readonly {
+    readonly server: string;
+    readonly field?: string;
+    /** A limit the file cannot hold, so the whole server is left out. */
+    readonly limit?: string;
+  }[];
 }
 
 function agentCompatibilityWarning(
@@ -202,65 +213,183 @@ function agentCompatibilityWarning(
   };
 }
 
+const MCP_SETTINGS_SUGGESTION = 'Set this in the MCP settings of the target, or remove the field.';
+
+function describeLimitLoss(
+  prefix: string,
+  target: string,
+  limit: string,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  const message =
+    limit === 'disabled'
+      ? `${prefix} is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`
+      : `${prefix} is left out, because target "${target}" cannot limit it with "${limit}".`;
+  return agentCompatibilityWarning(message, MCP_SETTINGS_SUGGESTION, location);
+}
+
+/** What the server table of an agent file loses of one server. */
+function describeServerLoss(
+  agentName: string,
+  server: McpServerDefinition,
+  target: string,
+  fields: readonly AgentMcpField[],
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  const prefix = `Agent "${agentName}": MCP server "${server.name}"`;
+  if (server.disabled && fields.includes('disabled')) {
+    return [describeLimitLoss(prefix, target, 'disabled', location)];
+  }
+  const warn = (message: string, suggestion = MCP_SETTINGS_SUGGESTION): FormatterWarning =>
+    agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  const stdio = server.transport === 'stdio';
+  const variables = Object.entries(server.envFrom ?? {});
+
+  const warnings = fields
+    .filter((field) => {
+      if (field === 'headers') return stdio && server.headers !== undefined;
+      if (field === 'env') return !stdio && (server.env !== undefined || variables.length > 0);
+      return field !== 'disabled' && server[field] !== undefined;
+    })
+    .map((field) =>
+      warn(`field "${field}" is not supported by target "${target}" and will be omitted.`)
+    );
+
+  if (target === 'codex' && !stdio) {
+    const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
+    warnings.push(
+      ...repeatedHeaders.map((header) =>
+        warn(
+          `header "${header}" repeats "Authorization" in another case and will be omitted.`,
+          'Keep one Authorization header.'
+        )
+      )
+    );
+    warnings.push(
+      ...textHeaders.map((header) =>
+        warn(
+          `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+          'Use "${NAME}" as the whole value, or "Bearer ${NAME}" in Authorization.'
+        )
+      )
+    );
+  }
+  if (target === 'codex' && stdio) {
+    warnings.push(
+      ...variables
+        .filter(([key, variable]) => key !== variable)
+        .map(([key]) =>
+          warn(
+            `env "${key}" reads another variable, which target "codex" cannot express. It will be omitted.`,
+            'Give the env key the name of the variable.'
+          )
+        )
+    );
+  }
+  if (target === 'github') {
+    warnings.push(
+      ...variables
+        .filter(([, variable]) => !variable.startsWith('COPILOT_MCP_'))
+        .map(([key]) =>
+          warn(
+            `env "${key}" reads a variable which target "github" does not pass on.`,
+            'Use a variable whose name starts with "COPILOT_MCP_".'
+          )
+        )
+    );
+  }
+  return warnings;
+}
+
+type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'env';
+
 /**
  * Report MCP server fields that the server table of an agent file cannot hold.
- * `disabled` counts only when true: the target then leaves the server out.
+ * `disabled` counts only when true: the target then leaves the server out and
+ * reports nothing else about it. `headers` counts for a stdio server, `env`
+ * for a remote one.
  */
 export function getAgentMcpCapabilityWarnings(
   ast: Program,
   agents: readonly AgentMcpServers[],
   target: string,
-  fields: readonly ('disabled' | 'enabledTools' | 'disabledTools' | 'timeoutMs')[]
+  fields: readonly AgentMcpField[]
 ): FormatterWarning[] {
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
-  const suggestion = 'Set this in the MCP settings of the target, or remove the field.';
-  const omittedField = (agent: string, server: string, field: string): string =>
-    `Agent "${agent}": MCP server "${server}" field "${field}" is not supported by target "${target}" and will be omitted.`;
 
   return agents.flatMap(({ agentName, servers, omitted = [] }) => [
-    ...servers.flatMap((server) =>
-      fields
-        .filter((field) => server[field] !== undefined && server[field] !== false)
-        .map((field) =>
-          agentCompatibilityWarning(
-            field === 'disabled'
-              ? `Agent "${agentName}": MCP server "${server.name}" is disabled and will be omitted, because target "${target}" cannot mark it as disabled.`
-              : omittedField(agentName, server.name, field),
-            suggestion,
-            location
-          )
-        )
-    ),
-    ...omitted.map(({ server, field }) =>
-      field === undefined
-        ? agentCompatibilityWarning(
-            `Agent "${agentName}": MCP server "${server}" has no command or url and @mcpServers does not define it, so it will be omitted.`,
-            'Add a command or url, or define the server in @mcpServers.',
-            location
-          )
-        : agentCompatibilityWarning(omittedField(agentName, server, field), suggestion, location)
-    ),
+    ...servers.flatMap((server) => describeServerLoss(agentName, server, target, fields, location)),
+    ...omitted.map(({ server, field, limit }) => {
+      const prefix = `Agent "${agentName}": MCP server "${server}"`;
+      if (limit !== undefined) return describeLimitLoss(prefix, target, limit, location);
+      if (field !== undefined) {
+        return agentCompatibilityWarning(
+          `${prefix} field "${field}" is not supported by target "${target}" and will be omitted.`,
+          MCP_SETTINGS_SUGGESTION,
+          location
+        );
+      }
+      return agentCompatibilityWarning(
+        `${prefix} has no command or url and @mcpServers does not define it, so it will be omitted.`,
+        'Add a command or url, or define the server in @mcpServers.',
+        location
+      );
+    }),
   ]);
 }
+
+/** Targets whose agent files can take MCP servers. */
+const AGENT_MCP_TARGETS: ReadonlySet<string> = new Set([
+  'claude',
+  'codex',
+  'cursor',
+  'factory',
+  'github',
+]);
 
 /** Targets whose agent files list only the names of MCP servers. */
 const NAMES_ONLY_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'factory']);
 
-function collectInlineMcpWarnings(
+function describeEntryLoss(
+  agentName: string,
+  { name, server, limits, unknownTransport }: AgentMcpEntry,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  const prefix = `Agent "${agentName}": MCP server "${name}"`;
+  if (unknownTransport !== undefined) {
+    return [
+      agentCompatibilityWarning(
+        `${prefix} has the unknown transport "${unknownTransport}" and will be omitted.`,
+        'Use "stdio", "http" or "sse".',
+        location
+      ),
+    ];
+  }
+  const namesOnly = NAMES_ONLY_MCP_TARGETS.has(target);
+  // Claude can write a config, but no limit of it
+  if (!namesOnly && target !== 'claude') return [];
+  const [limit] = limitKeys(server ?? limits);
+  if (limit !== undefined) return [describeLimitLoss(prefix, target, limit, location)];
+  if (!namesOnly || !server) return [];
+  return [
+    agentCompatibilityWarning(
+      `${prefix} has an inline config, which target "${target}" cannot write. Only its name is written.`,
+      'Define the server in @mcpServers and name it in the agent.',
+      location
+    ),
+  ];
+}
+
+function collectEntryMcpWarnings(
   entry: AgentBlockEntry,
   target: string,
   location: SourceLocation
 ): FormatterWarning[] {
-  if (!NAMES_ONLY_MCP_TARGETS.has(target)) return [];
-  return parseAgentMcpEntries(entry.fields['mcpServers'])
-    .filter(({ server }) => server !== undefined)
-    .map(({ name }) =>
-      agentCompatibilityWarning(
-        `Agent "${entry.name}": MCP server "${name}" has an inline config, which target "${target}" cannot write. Only its name is written.`,
-        'Define the server in @mcpServers and name it in the agent.',
-        location
-      )
-    );
+  if (!AGENT_MCP_TARGETS.has(target)) return [];
+  return parseAgentMcpEntries(entry.fields['mcpServers']).flatMap((mcp) =>
+    describeEntryLoss(entry.name, mcp, target, location)
+  );
 }
 
 /**

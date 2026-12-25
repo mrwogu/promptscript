@@ -1,0 +1,318 @@
+import { describe, expect, it } from 'vitest';
+import type { Program, Value } from '@promptscript/core';
+import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import { ClaudeFormatter } from '../formatters/claude.js';
+import { CodexFormatter } from '../formatters/codex.js';
+import { CursorFormatter } from '../formatters/cursor.js';
+import { FactoryFormatter } from '../formatters/factory.js';
+import { GitHubFormatter } from '../formatters/github.js';
+import { WindsurfFormatter } from '../formatters/windsurf.js';
+import { narrowServer, serializeMcpServersToToml } from '../mcp-helpers.js';
+import { appendResourceCapabilityWarnings } from '../resource-capability-warnings.js';
+import type { FormatOptions, FormatterOutput } from '../types.js';
+
+const LOC = { file: 'project.prs', line: 3, column: 1 };
+const URL = 'https://example.com/mcp';
+
+const SERVERS: Record<string, Value> = {
+  api: { transport: 'http', url: URL, enabledTools: ['read', 'write'] },
+  open: { transport: 'http', url: URL },
+  env: {
+    transport: 'stdio',
+    command: ['node', 's.js'],
+    env: { TOKEN: { fromEnv: 'TOKEN' }, OTHER: { fromEnv: 'COPILOT_MCP_X' }, LEVEL: 'info' },
+    timeoutMs: -1,
+  },
+};
+
+interface Formatter {
+  readonly name: string;
+  format(ast: Program, options?: FormatOptions): FormatterOutput;
+}
+
+function program(mcpServers: Value): Program {
+  const block = (name: string, properties: Record<string, Value>): Program['blocks'][number] => ({
+    type: 'Block',
+    name,
+    content: { type: 'ObjectContent', properties, loc: LOC },
+    loc: LOC,
+  });
+  return {
+    type: 'Program',
+    uses: [],
+    extends: [],
+    blocks: [
+      block('mcpServers', SERVERS),
+      block('agents', { worker: { description: 'Works', content: 'Work.', mcpServers } }),
+    ],
+    loc: LOC,
+  };
+}
+
+function format(formatter: Formatter, mcpServers: Value): { agent: string; warnings: string[] } {
+  const ast = program(mcpServers);
+  const output = formatter.format(ast, { version: 'full' });
+  const agent = output.additionalFiles?.find((f) => /(?:agents|droids)\/worker\./.test(f.path));
+  const warnings = (output.warnings ?? [])
+    .map((warning) => warning.message)
+    .filter((message) => message.includes('MCP server "'));
+  return { agent: agent?.content ?? '', warnings };
+}
+
+describe('an agent entry which limits a top-level server', () => {
+  const limits = { api: { tools: ['read', 'delete'] }, open: { disabled: true } };
+
+  it('should narrow the tools and leave the disabled server out of github', () => {
+    const { agent } = format(new GitHubFormatter(), limits);
+
+    expect(agent).toContain('    tools: [read]\n');
+    expect(agent).not.toContain('open:');
+  });
+
+  it('should write the limits for codex', () => {
+    const { agent } = format(new CodexFormatter(), limits);
+
+    expect(agent).toContain('enabled_tools = ["read"]');
+    expect(agent).toContain('enabled = false');
+  });
+
+  it.each([new ClaudeFormatter(), new CursorFormatter()])(
+    'should leave the servers out of $name',
+    (formatter) => {
+      const { agent, warnings } = format(formatter, { ...limits, env: true });
+
+      expect(agent).toContain('mcpServers: [');
+      expect(agent).not.toContain('api');
+      expect(agent).not.toContain('open');
+      expect(warnings).toEqual([
+        `Agent "worker": MCP server "api" is left out, because target "${formatter.name}" cannot limit it with "enabledTools".`,
+        `Agent "worker": MCP server "open" is disabled and will be omitted, because target "${formatter.name}" cannot mark it as disabled.`,
+      ]);
+    }
+  );
+
+  it('should exclude every server of a factory droid rather than list none', () => {
+    const { agent } = format(new FactoryFormatter(), limits);
+
+    expect(agent).toContain('mcpServers: []');
+  });
+
+  it('should treat false as a disabled server', () => {
+    const { agent, warnings } = format(new GitHubFormatter(), { open: false });
+
+    expect(agent).not.toContain('mcp-servers');
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('should take disabled tools from the allowlist of github', () => {
+    const { agent } = format(new GitHubFormatter(), { api: { disabledTools: ['write'] } });
+
+    expect(agent).toContain('    tools: [read]\n');
+  });
+
+  it('should leave out a github server whose disabled tools have no allowlist', () => {
+    const { agent, warnings } = format(new GitHubFormatter(), {
+      open: { disabledTools: ['write'] },
+    });
+
+    expect(agent).not.toContain('mcp-servers');
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "open" is left out, because target "github" cannot limit it with "disabledTools".',
+    ]);
+  });
+});
+
+describe('an inline server of an agent', () => {
+  it.each([
+    new GitHubFormatter(),
+    new ClaudeFormatter(),
+    new CodexFormatter(),
+    new CursorFormatter(),
+    new FactoryFormatter(),
+  ])('should be left out of $name with an unknown transport', (formatter) => {
+    const { agent, warnings } = format(formatter, {
+      bad: { type: 'ws\n    x: 1', url: URL },
+    });
+
+    expect(agent).not.toContain('bad');
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "bad" has the unknown transport "ws\n    x: 1" and will be omitted.',
+    ]);
+  });
+
+  it('should take the transport names of other tools', () => {
+    const { agent } = format(new GitHubFormatter(), {
+      a: { type: 'streamable-http', url: URL },
+      b: { type: 'local', command: 'run', args: ['-v'] },
+    });
+
+    expect(agent).toContain('type: http');
+    expect(agent).toContain('type: local\n    command: run\n    args:\n      - -v\n');
+    expect(agent).toContain('tools: ["*"]');
+  });
+
+  it('should be written for claude', () => {
+    const { agent } = format(new ClaudeFormatter(), {
+      a: { command: ['run'], env: { TOKEN: { fromEnv: 'T' } }, tools: ['*'] },
+      open: true,
+    });
+
+    expect(agent).toContain(
+      'mcpServers:\n  - a:\n      type: stdio\n      command: run\n      env:\n        TOKEN: "${T}"\n  - \'open\'\n'
+    );
+  });
+
+  it('should keep one authorization header for codex and report the other', () => {
+    const headers = { Authorization: 'Bearer ${A}', authorization: 'Bearer ${B}' };
+
+    const { agent, warnings } = format(new CodexFormatter(), { a: { url: URL, headers } });
+
+    expect(agent).toContain('bearer_token_env_var = "A"');
+    expect(agent).not.toContain('"B"');
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "a" header "authorization" repeats "Authorization" in another case and will be omitted.',
+    ]);
+  });
+
+  it('should write no env, args or timeout which codex refuses', () => {
+    const { agent, warnings } = format(new CodexFormatter(), {
+      a: { url: URL, args: ['x'], env: { K: 'v' }, timeoutMs: 0 },
+    });
+
+    expect(agent).not.toMatch(/env|args|timeout_sec/);
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "a" field "env" is not supported by target "codex" and will be omitted.',
+    ]);
+  });
+});
+
+describe('keys which an entry has besides a server', () => {
+  const entries = { api: { scope: 'project' }, missing: {} };
+
+  it.each([
+    [new GitHubFormatter(), 2],
+    [new ClaudeFormatter(), 1],
+  ])('should be reported by $name', (formatter, count) => {
+    const { warnings } = format(formatter, entries);
+
+    expect(warnings).toContain(
+      `Agent "worker": MCP server "api" field "scope" is not supported by target "${formatter.name}" and will be omitted.`
+    );
+    expect(warnings).toHaveLength(count);
+  });
+
+  it('should be added to the server of a codex agent', () => {
+    const { agent } = format(new CodexFormatter(), {
+      api: { scope: 'project' },
+      missing: { disabled: true },
+      off: false,
+      native: { bearer_token_env_var: 'X' },
+    });
+
+    expect(agent).toContain('[mcp_servers.api]\nurl = "https://example.com/mcp"');
+    expect(agent).toContain('scope = "project"');
+    expect(agent).not.toContain('mcp_servers.missing');
+    expect(agent).toContain('[mcp_servers.native]\nbearer_token_env_var = "X"');
+  });
+});
+
+describe('the command and tools of an inline codex server', () => {
+  it('should be written under the codex names', () => {
+    const { agent } = format(new CodexFormatter(), {
+      a: { command: 'run', args: ['-v'], tools: ['read'] },
+      b: { command: [], env: { TOKEN: { fromEnv: 'TOKEN' } }, tools: ['*'] },
+      c: { command: ['run'], enabledTools: ['*'], tools: { x: { approval_mode: 'auto' } } },
+    });
+
+    expect(agent).toContain('command = "run"\nargs = ["-v"]\nenabled_tools = ["read"]');
+    expect(agent).toContain('[mcp_servers.b]\nenv_vars = ["TOKEN"]\n');
+    expect(agent).not.toContain('enabled_tools = ["*"]');
+    expect(agent).toContain('tools = {');
+  });
+});
+
+describe('limits of an entry and of its server', () => {
+  it('should add up', () => {
+    const narrowed = narrowServer(
+      { name: 'a', transport: 'http', enabledTools: ['*'], disabledTools: ['x'] },
+      { enabledTools: ['read'], disabledTools: ['x', 'y'] }
+    );
+
+    expect(narrowed.enabledTools).toEqual(['read']);
+    expect(narrowed.disabledTools).toEqual(['x', 'y']);
+  });
+
+  it('should write a TOML server without a command or arguments', () => {
+    const toml = serializeMcpServersToToml([
+      { name: 'a', transport: 'stdio' },
+      { name: 'b', transport: 'stdio', command: ['run'] },
+    ]);
+
+    expect(toml).toBe('[mcp_servers.a]\n\n[mcp_servers.b]\ncommand = "run"\n');
+  });
+
+  it('should leave a server with disabled tools out of a name list', () => {
+    const { warnings } = format(new ClaudeFormatter(), { api: { disabledTools: ['read'] } });
+
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "api" is left out, because target "claude" cannot limit it with "disabledTools".',
+    ]);
+  });
+});
+
+describe('a fromEnv value', () => {
+  it('should be forwarded by codex under its own name', () => {
+    const { agent, warnings } = format(new CodexFormatter(), ['env']);
+
+    expect(agent).toContain('env = { LEVEL = "info" }\nenv_vars = ["TOKEN"]');
+    expect(agent).not.toContain('timeout_sec');
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "env" env "OTHER" reads another variable, which target "codex" cannot express. It will be omitted.',
+    ]);
+  });
+
+  it('should be a reference in a github agent and report a name it cannot pass', () => {
+    const { agent, warnings } = format(new GitHubFormatter(), ['env']);
+
+    expect(agent).toContain('      OTHER: "${COPILOT_MCP_X}"\n');
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "env" env "TOKEN" reads a variable which target "github" does not pass on.',
+    ]);
+  });
+
+  it.each([
+    ['.mcp.json', new ClaudeFormatter(), '${TOKEN}'],
+    ['.cursor/mcp.json', new CursorFormatter(), '${env:TOKEN}'],
+    ['.factory/mcp.json', new FactoryFormatter(), '${TOKEN}'],
+    ['.vscode/mcp.json', new GitHubFormatter(), '${env:TOKEN}'],
+  ])('should be a reference in %s', (path, formatter, reference) => {
+    const output = formatter.format(program(['env']), { version: 'full' });
+
+    const content = output.additionalFiles?.find((f) => f.path === path)?.content;
+    expect(content).toContain(`"TOKEN": "${reference}"`);
+  });
+
+  it('should be reported for a file without a reference form', () => {
+    const output = appendResourceCapabilityWarnings(
+      { path: '', content: '' },
+      program(['env']),
+      new WindsurfFormatter().name,
+      'full'
+    );
+
+    expect(output.warnings?.map((warning) => warning.message)).toContain(
+      'MCP server "env": env "TOKEN" uses "fromEnv", which the MCP file of target "windsurf" cannot express. It will be omitted.'
+    );
+  });
+
+  it('should not report anything of agents for a target without their MCP servers', () => {
+    const output = appendAgentCapabilityWarnings(
+      { path: '', content: '' },
+      program({ a: { type: 'ws', url: URL } }),
+      'grok',
+      'full'
+    );
+
+    expect((output.warnings ?? []).map((warning) => warning.message).join()).not.toContain('"a"');
+  });
+});

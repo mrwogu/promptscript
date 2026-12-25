@@ -321,3 +321,68 @@ describe('PS035: valid-mcp-servers', () => {
     expect(messages.some((m) => m.message.includes('url must be a string'))).toBe(true);
   });
 });
+
+describe('PS035: MCP servers of an agent', () => {
+  function agentMessages(mcpServers: Value, targets?: Value): string[] {
+    const properties: Record<string, Value> = { description: 'd', mcpServers };
+    if (targets !== undefined) properties['targets'] = targets;
+    const messages: string[] = [];
+    validMcpServers.validate({
+      ast: {
+        type: 'Program',
+        uses: [],
+        extends: [],
+        loc,
+        blocks: [
+          {
+            type: 'Block',
+            name: 'agents',
+            loc,
+            content: { type: 'ObjectContent', properties: { a: properties }, loc },
+          },
+        ],
+      },
+      config: {},
+      report: ({ message }) => messages.push(message),
+    });
+    return messages;
+  }
+
+  it('should accept names, limits and configs under native names', () => {
+    const messages = agentMessages({
+      one: true,
+      two: { tools: ['read'], disabled: true },
+      three: { type: 'local', command: 'run', args: ['-v'] },
+      four: { url: 'https://example.com' },
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it.each([
+    [{ type: 'ws', url: 'https://a.example' }, 'invalid transport "ws"'],
+    [{ url: 'ftp://a.example' }, 'url must be http(s) scheme'],
+    [
+      { command: ['run'], env: { API_TOKEN: 'x' } },
+      'env "API_TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+    ],
+    [{ command: ['run'], timeoutMs: -1 }, 'timeoutMs must be a number above 0'],
+    [{ tools: 'read' }, 'enabledTools must be a list of strings'],
+    [{ disabled: 'yes' }, 'disabled must be true or false'],
+  ])('should check %j', (server, problem) => {
+    const messages = agentMessages({ s: server });
+
+    expect(messages).toEqual([`Agent "a": MCP server "s": ${problem}`]);
+  });
+
+  it('should check the servers of an agent for one target', () => {
+    const messages = agentMessages(['x'], { codex: { mcpServers: { s: { timeoutMs: 0 } } } });
+
+    expect(messages).toHaveLength(1);
+  });
+
+  it('should ignore a list of names and a server which is a text', () => {
+    expect(agentMessages(['x'])).toEqual([]);
+    expect(agentMessages({ s: 'x' })).toEqual([]);
+  });
+});

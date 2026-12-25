@@ -1208,10 +1208,17 @@ under mapping:
   newest release, listed in [Floating Aliases](models.md#floating-aliases), and `inherit` is
   omitted
 
+An agent entry can also configure a server itself, with a `command` or a `url`.
+An entry without them names a `@mcpServers` server, and `disabled`,
+`enabledTools` (or `tools`) and `disabledTools` limit it. A file which cannot
+express a limit leaves the server out with `PS4003`.
+
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
-references such as `${TOKEN}` stay as written. A server with `disabled: true` is
-left out. `disabledTools` and `timeoutMs` are reported with `PS4003` and omitted.
+references such as `${TOKEN}` stay as written. Without `enabledTools`, `tools` is
+`["*"]`, because Copilot requires it. A server with `disabled: true` is
+left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
+reported with `PS4003` and omitted.
 
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
@@ -1635,12 +1642,23 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `command`   | Yes\*    | string[] | Non-empty argument array (stdio only) |
 | `url`       | Yes\*    | string   | HTTP(S) URL (http/sse only)           |
 | `env`       | No       | object   | Non-secret environment values         |
+| `timeoutMs` | No       | number   | Timeout in ms, above 0                |
 
 `headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
 
-Plaintext values are rejected for secret-bearing environment keys. Current target serializers emit
-string environment values only, so provide credentials through target-native runtime or secret
-management rather than `.prs` source.
+Plaintext values are rejected for secret-bearing environment keys. Use
+`{ fromEnv: "NAME" }` to read a variable when the server starts. PromptScript
+writes the reference form of the file and reads no environment variable:
+
+| Output                                                     | Written as    |
+| ---------------------------------------------------------- | ------------- |
+| Claude Code, Grok, Factory, Gemini CLI and Qwen Code files | `${NAME}`     |
+| `.cursor/mcp.json` and `.vscode/mcp.json`                  | `${env:NAME}` |
+| Claude and GitHub agent files                              | `${NAME}`     |
+| Codex agent files, for a variable with the env key's name  | `env_vars`    |
+
+Other outputs have no documented form. They omit the value with a warning. GitHub
+passes an agent only variables whose name starts with `COPILOT_MCP_`.
 
 `command` is a single array in source, and each target serializer splits it into
 that target's native shape. JSON hosts receive the executable in `command` and
@@ -1660,8 +1678,8 @@ the remaining entries in `args`, with `args` omitted when the command takes none
 ```
 
 VS Code is the exception to the wrapper key: `.vscode/mcp.json` nests servers
-under `servers` instead of `mcpServers`. TOML hosts keep the array form under
-`[mcp_servers.<name>]`.
+under `servers` instead of `mcpServers`. TOML hosts write `command` and `args` the
+same way under `[mcp_servers.<name>]`.
 
 **Target Support:** The `@mcpServers` block is emitted to target-native MCP config files. See [Configuration Reference](config.md#mcp-hooks-and-plugins-support) for the full list of supported targets and their output paths.
 

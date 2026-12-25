@@ -14,6 +14,8 @@ import {
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   isInlineServerMap,
+  narrowServer,
+  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import {
   extractHooks,
@@ -183,6 +185,50 @@ const TOOL_NAME_MAPPING: Record<string, string> = {
 
 function toCopilotTool(tool: string): string {
   return Object.hasOwn(TOOL_NAME_MAPPING, tool) ? TOOL_NAME_MAPPING[tool]! : tool.toLowerCase();
+}
+
+/**
+ * The servers of one agent file. An entry which names a top-level server
+ * narrows it. The file has no list of disabled tools, so such a list is taken
+ * from `tools` or the server is left out.
+ */
+function agentMcpServers(
+  mcpServers: Value | undefined,
+  available: readonly McpServerDefinition[]
+): { mcpServers: McpServerDefinition[]; omittedMcp: NonNullable<AgentMcpServers['omitted']> } {
+  const entries = parseAgentMcpEntries(mcpServers).filter((entry) => !entry.unknownTransport);
+  const named = new Map(
+    entries.filter((entry) => !entry.server).map((entry) => [entry.name, entry.limits])
+  );
+  const candidates = [
+    ...available.flatMap((server) => {
+      const limits = named.get(server.name);
+      if (!limits) return [];
+      return [{ server: narrowServer(server, limits), limited: limits.disabledTools }];
+    }),
+    ...entries.flatMap(({ server }) => (server ? [{ server, limited: server.disabledTools }] : [])),
+  ];
+  const unresolved = isInlineServerMap(mcpServers)
+    ? [...named.keys()].filter((name) => !available.some((server) => server.name === name))
+    : [];
+  const omittedMcp: { server: string; field?: string; limit?: string }[] = [
+    ...unresolved.map((server) => ({ server })),
+    ...entries.flatMap(({ name, otherKeys }) =>
+      otherKeys.map((field) => ({ server: name, field }))
+    ),
+  ];
+
+  const written = candidates.flatMap(({ server, limited }) => {
+    if (!limited?.length || server.disabled) return [server];
+    const { enabledTools, disabledTools = [] } = server;
+    if (enabledTools && !enabledTools.includes('*')) {
+      const allowed = enabledTools.filter((tool) => !disabledTools.includes(tool));
+      return [{ ...server, enabledTools: allowed, disabledTools: undefined }];
+    }
+    omittedMcp.push({ server: server.name, limit: 'disabledTools' });
+    return [];
+  });
+  return { mcpServers: written, omittedMcp };
 }
 
 /**
@@ -392,7 +438,7 @@ export class GitHubFormatter extends BaseFormatter {
         omitted: omittedMcp,
       })),
       this.name,
-      ['disabled', 'disabledTools', 'timeoutMs']
+      ['disabled', 'disabledTools', 'timeoutMs', 'headers']
     );
 
     // Generate AGENTS.md
@@ -410,7 +456,10 @@ export class GitHubFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.vscode/mcp.json',
-          content: serializeMcpServersToJsonString(servers, { wrapperKey: 'servers' }),
+          content: serializeMcpServersToJsonString(servers, {
+            wrapperKey: 'servers',
+            envReference: MCP_ENV_REFERENCES[this.name],
+          }),
         });
       }
     }
@@ -877,21 +926,7 @@ export class GitHubFormatter extends BaseFormatter {
       ...handoff,
       agent: this.getNativeAgentName(ast, handoff.agent),
     }));
-    const entries = parseAgentMcpEntries(obj['mcpServers']);
-    const named = entries.filter((entry) => !entry.server).map((entry) => entry.name);
-    const mcpServers = [
-      ...availableMcpServers.filter((server) => named.includes(server.name)),
-      ...entries.flatMap((entry) => entry.server ?? []),
-    ];
-    const unresolved = isInlineServerMap(obj['mcpServers'])
-      ? named.filter((name) => !mcpServers.some((server) => server.name === name))
-      : [];
-    const omittedMcp = [
-      ...unresolved.map((server) => ({ server })),
-      ...entries.flatMap(({ name, otherKeys }) =>
-        otherKeys.map((field) => ({ server: name, field }))
-      ),
-    ];
+    const { mcpServers, omittedMcp } = agentMcpServers(obj['mcpServers'], availableMcpServers);
     return {
       name: nativeName,
       description,
@@ -1013,7 +1048,10 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     // Render MCP servers inline in frontmatter (GitHub Copilot format)
-    const mcpServers = config.mcpServers?.filter((server) => !server.disabled) ?? [];
+    // Copilot requires `tools` for each server
+    const mcpServers = (config.mcpServers ?? [])
+      .filter((server) => !server.disabled)
+      .map((server) => ({ ...server, enabledTools: server.enabledTools ?? ['*'] }));
     if (mcpServers.length > 0) {
       lines.push('mcp-servers:', serializeMcpServersToYamlInline(mcpServers, '  '));
     }

@@ -25,6 +25,9 @@ import {
   type McpServerDefinition,
   parseAgentMcpEntries,
   isInlineServerMap,
+  toCodexHeaders,
+  limitKeys,
+  narrowServer,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
@@ -108,26 +111,72 @@ const CODEX_MCP_KEYS: Readonly<Record<string, string>> = {
  * Keys of Codex itself stay as written.
  */
 function codexMcpServerConfig(config: object): Record<string, unknown> {
-  const { command, args, disabled, tools, ...rest } = config as Record<string, unknown>;
-  const result: Record<string, unknown> = {};
-  if (Array.isArray(command)) {
-    const [executable, ...tail] = [...command, ...[args ?? []].flat()];
-    if (executable !== undefined) result['command'] = executable;
-    if (tail.length > 0) result['args'] = tail;
-  } else {
-    if (command !== undefined) result['command'] = command;
-    if (args !== undefined) result['args'] = args;
-  }
+  const { command, args, url, headers, env, envFrom, disabled, timeoutMs, tools, ...rest } =
+    config as Record<string, unknown>;
+  // Codex refuses command keys with a url, and header keys with a command
+  const remote = command === undefined && url !== undefined;
+  const result: Record<string, unknown> = remote
+    ? { url, ...toCodexHeaders(textValues(headers)).config }
+    : codexCommand(command, args);
+  if (!remote) Object.assign(result, codexEnv(env, envFrom));
   for (const [key, value] of Object.entries(rest)) {
-    // Codex infers the transport, and has its own timeouts
-    if (['name', 'transport', 'type', 'timeoutMs'].includes(key)) continue;
-    result[CODEX_MCP_KEYS[key] ?? key] = value;
+    // Codex infers the transport
+    if (['name', 'transport', 'type'].includes(key)) continue;
+    const list = key === 'enabledTools' && Array.isArray(value) && value.includes('*');
+    if (!list) result[CODEX_MCP_KEYS[key] ?? key] = value;
   }
-  // A list is the allowlist of GitHub; Codex keeps a table under `tools`
-  if (Array.isArray(tools)) result['enabled_tools'] = tools;
-  else if (tools !== undefined) result['tools'] = tools;
+  Object.assign(result, codexTools(tools));
   if (disabled === true) result['enabled'] = false;
+  if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+    result['startup_timeout_sec'] = timeoutMs / 1000;
+    result['tool_timeout_sec'] = timeoutMs / 1000;
+  }
   return result;
+}
+
+/** A list is the allowlist of GitHub; Codex keeps a table under `tools`. */
+function codexTools(tools: unknown): Record<string, unknown> {
+  if (Array.isArray(tools)) return tools.includes('*') ? {} : { enabled_tools: tools };
+  return tools === undefined ? {} : { tools };
+}
+
+/** A command list is the executable and the arguments before `args`. */
+function codexCommand(command: unknown, args: unknown): Record<string, unknown> {
+  const list = Array.isArray(command) ? [...command, ...[args ?? []].flat()] : undefined;
+  const [executable, ...tail] = list ?? [command];
+  const rest = list ? tail : args;
+  const hasArgs = Array.isArray(rest) ? rest.length > 0 : rest !== undefined;
+  return {
+    ...(executable === undefined ? {} : { command: executable }),
+    ...(hasArgs ? { args: rest } : {}),
+  };
+}
+
+function textValues(record: unknown): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(record ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string'
+    )
+  );
+}
+
+/**
+ * `env` holds fixed values. Codex forwards a variable only under its own name,
+ * through `env_vars`.
+ */
+function codexEnv(env: unknown, envFrom: unknown): Record<string, unknown> {
+  const fixed: Record<string, unknown> = {};
+  const variables: Record<string, unknown> = { ...(envFrom as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(env ?? {})) {
+    const variable = (value as { fromEnv?: unknown } | null)?.fromEnv;
+    if (variable === undefined) fixed[key] = value;
+    else variables[key] = variable;
+  }
+  const forwarded = Object.keys(variables).filter((key) => variables[key] === key);
+  return {
+    ...(Object.keys(fixed).length > 0 ? { env: fixed } : {}),
+    ...(forwarded.length > 0 ? { env_vars: forwarded } : {}),
+  };
 }
 
 /**
@@ -159,39 +208,51 @@ function agentMcpServers(
   mcpServers: Value | undefined,
   definedMcpServers: readonly McpServerDefinition[]
 ): McpServerDefinition[] {
-  return parseAgentMcpEntries(mcpServers).flatMap(
-    ({ name, server }) => server ?? definedMcpServers.find((s) => s.name === name) ?? []
-  );
+  return parseAgentMcpEntries(mcpServers).flatMap(({ name, server, limits }) => {
+    if (server) return [server];
+    const defined = definedMcpServers.find((s) => s.name === name);
+    return defined ? [narrowServer(defined, limits)] : [];
+  });
 }
 
 /**
  * mcp_servers section lines from the mcpServers field.
  *
  * Accepts an inline object of server configs or the canonical array of
- * server names; names resolve against the top-level @mcpServers block
- * through `resolvedMcpServers`, and names without a definition are omitted.
- * An inline entry without a command or url adds its keys to that server.
+ * server names; names resolve against the top-level @mcpServers block, and
+ * names without a definition are omitted. An inline entry without a command or
+ * url adds its keys to that server.
  */
 function agentMcpServerLines(
   mcpServers: Value | undefined,
-  resolvedMcpServers?: ReadonlyMap<string, Record<string, unknown>>
+  definedMcpServers: readonly McpServerDefinition[] = []
 ): string[] {
+  const find = (name: string): McpServerDefinition | undefined =>
+    definedMcpServers.find((server) => server.name === name);
+  const table = (name: string, config: object): string[] =>
+    mcpServerTableLines(name, codexMcpServerConfig(config));
+
   if (!isInlineServerMap(mcpServers)) {
-    return nameList(mcpServers).flatMap((serverName) => {
-      const config = resolvedMcpServers?.get(serverName);
-      return config ? mcpServerTableLines(serverName, config) : [];
+    return nameList(mcpServers).flatMap((name) => {
+      const defined = find(name);
+      return defined ? table(name, defined) : [];
     });
   }
-  const servers = plainValue(mcpServers) as Record<string, unknown>;
-  return Object.entries(servers).flatMap(([name, value]) => {
-    const defined = resolvedMcpServers?.get(name);
-    if (value === true) return defined ? mcpServerTableLines(name, defined) : [];
-    if (value === null || typeof value !== 'object') return [];
-    const config = value as Record<string, unknown>;
-    const own = codexMcpServerConfig(config);
-    const isReference = config['command'] === undefined && config['url'] === undefined;
-    return mcpServerTableLines(name, isReference ? { ...defined, ...own } : own);
-  });
+  const authored = plainValue(mcpServers) as Record<string, unknown>;
+  return parseAgentMcpEntries(mcpServers).flatMap(
+    ({ name, server, limits, otherKeys, unknownTransport }) => {
+      if (unknownTransport !== undefined) return [];
+      const value = authored[name];
+      const own = typeof value === 'object' && value !== null ? value : undefined;
+      if (server) return table(name, value as object);
+      const defined = find(name);
+      if (!defined) return own && limitKeys(limits).length === 0 ? table(name, own) : [];
+      const extra = Object.fromEntries(
+        otherKeys.map((key) => [key, (own as Record<string, unknown>)[key]])
+      );
+      return table(name, { ...narrowServer(defined, limits), ...extra });
+    }
+  );
 }
 
 /**
@@ -208,7 +269,7 @@ function agentMcpServerLines(
 function serializeAgentToml(
   agentName: string,
   agent: Record<string, Value>,
-  resolvedMcpServers?: ReadonlyMap<string, Record<string, unknown>>,
+  definedMcpServers?: readonly McpServerDefinition[],
   models?: ModelsConfig
 ): string {
   const lines: string[] = [];
@@ -255,7 +316,7 @@ function serializeAgentToml(
 
   // mcp_servers from mcpServers: inline configs or names resolved against
   // the top-level @mcpServers block.
-  const serverTables = agentMcpServerLines(agent['mcpServers'], resolvedMcpServers);
+  const serverTables = agentMcpServerLines(agent['mcpServers'], definedMcpServers);
   if (serverTables.length > 0) {
     lines.push('', '[mcp_servers]', ...serverTables);
   }
@@ -479,9 +540,6 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
       });
       managedDirs.push('.codex');
     }
-    const resolvedMcpServers = new Map(
-      definedMcpServers.map((server) => [server.name, codexMcpServerConfig(server)])
-    );
 
     // Generate .codex/plugins.json from @plugins block
     const pluginsBlock = findPluginsBlock(ast);
@@ -513,12 +571,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
           agentName: nativeAgentName,
           servers: agentMcpServers(agent['mcpServers'], definedMcpServers),
         });
-        const toml = serializeAgentToml(
-          nativeAgentName,
-          agent,
-          resolvedMcpServers,
-          options?.models
-        );
+        const toml = serializeAgentToml(nativeAgentName, agent, definedMcpServers, options?.models);
         extraFiles.push({
           path: `.codex/agents/${nativeAgentName}.toml`,
           content: toml,
@@ -531,7 +584,10 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     const warnings = [
       ...hookWarnings,
-      ...getAgentMcpCapabilityWarnings(targetedAst, mcpServersByAgent, this.name, ['timeoutMs']),
+      ...getAgentMcpCapabilityWarnings(targetedAst, mcpServersByAgent, this.name, [
+        'headers',
+        'env',
+      ]),
     ];
 
     if (extraFiles.length > 0) {

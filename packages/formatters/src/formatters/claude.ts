@@ -30,6 +30,8 @@ import {
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
+  isWritableByName,
+  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 
@@ -160,7 +162,7 @@ interface ClaudeAgentConfig {
   /** Memory scope: user, project, or local */
   memory?: 'user' | 'project' | 'local';
   /** MCP servers this agent has access to, by name or with an inline config */
-  mcpServers?: AgentMcpEntry[];
+  mcpServers: AgentMcpEntry[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
@@ -351,7 +353,7 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      agents.map(({ name, mcpServers = [] }) => ({
+      agents.map(({ name, mcpServers }) => ({
         agentName: name,
         servers: mcpServers.flatMap((entry) => entry.server ?? []),
         omitted: mcpServers.flatMap((entry) =>
@@ -359,7 +361,7 @@ export class ClaudeFormatter extends BaseFormatter {
         ),
       })),
       this.name,
-      ['disabled', 'enabledTools', 'disabledTools', 'timeoutMs']
+      ['timeoutMs', 'headers']
     );
 
     // Generate workflow files
@@ -418,7 +420,9 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(servers),
+          content: serializeMcpServersToJsonString(servers, {
+            envReference: MCP_ENV_REFERENCES[this.name],
+          }),
         });
       }
     }
@@ -964,7 +968,7 @@ export class ClaudeFormatter extends BaseFormatter {
           ? obj['maxTurns']
           : undefined,
       memory: this.parseMemory(obj['memory']),
-      mcpServers: parseAgentMcpEntries(obj['mcpServers']),
+      mcpServers: parseAgentMcpEntries(obj['mcpServers']).filter(isWritableByName),
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -1051,14 +1055,11 @@ export class ClaudeFormatter extends BaseFormatter {
       return;
     }
 
-    const items = entries
-      .filter((entry) => !entry.server?.disabled)
-      .map(({ name, server }) => {
-        if (!server) return `  - ${this.yamlSingleQuoted(name)}`;
-        const config = { ...server, enabledTools: undefined };
-        return `  - ${serializeMcpServersToYamlInline([config], '    ', 'stdio').slice(4)}`;
-      });
-    if (items.length > 0) lines.push('mcpServers:', ...items);
+    const items = entries.map(({ name, server }) => {
+      if (!server) return `  - ${this.yamlSingleQuoted(name)}`;
+      return `  - ${serializeMcpServersToYamlInline([server], '    ', 'stdio').slice(4)}`;
+    });
+    lines.push('mcpServers:', ...items);
   }
 
   /**
@@ -1103,7 +1104,7 @@ export class ClaudeFormatter extends BaseFormatter {
       lines.push(`memory: ${config.memory}`);
     }
 
-    this.pushMcpServers(lines, config.mcpServers ?? []);
+    this.pushMcpServers(lines, config.mcpServers);
 
     if (config.background === true) {
       lines.push('background: true');

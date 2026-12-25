@@ -3202,6 +3202,9 @@ export interface MaxExperimentWeightPolicy extends BasePolicyDefinition {
     maxWeight: number;
 }
 
+// @public
+export const MCP_TRANSPORTS: readonly string[];
+
 // @internal
 export function mergeBlockCollections(base: readonly Block[], incoming: readonly Block[], policy: BlockCollectionMergePolicy): Block[];
 
@@ -3436,6 +3439,9 @@ export interface NormalizeBlockAliasOptions {
 
 // @internal
 export function normalizeLegacyHeadingEntries(blockName: string, entries: readonly BlockEntry[], syntaxVersion: string | undefined): readonly BlockEntry[];
+
+// @public
+export function normalizeMcpServerConfig(config: Readonly<Record<string, Value>>): Record<string, Value>;
 
 // @public
 export function normalizeModelName(name: string): string;
