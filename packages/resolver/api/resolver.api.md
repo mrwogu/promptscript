@@ -29,11 +29,12 @@ import { ResolveError } from '@promptscript/core';
 import { resolveGuardRequires } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
 import type { SkillContractField } from '@promptscript/core';
+import { SkillSeal } from '@promptscript/core';
 import type { SourceLocation } from '@promptscript/core';
 import { TemplateContext } from '@promptscript/core';
 import type { TextContent } from '@promptscript/core';
 import type { TextPart } from '@promptscript/core';
-import type { Value } from '@promptscript/core';
+import { Value } from '@promptscript/core';
 
 // @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
@@ -466,9 +467,12 @@ export interface NativeSkillOptions {
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+    isReadAgain?: boolean;
     logger?: Logger;
     onInlineSkill?: (skillName: string) => void;
     onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
+    // Warning: (ae-forgotten-export) The symbol "SkillOwners" needs to be exported by the entry point index.d.ts
+    owners?: SkillOwners;
     projectRoot?: string;
     universalDir?: string;
 }
@@ -477,6 +481,21 @@ export { normalizeBlockAliases }
 
 // @public
 export function normalizeGitUrl(url: string): string;
+
+// @public (undocumented)
+interface OwnerRoots {
+    // (undocumented)
+    readonly cacheDir: string;
+    readonly localPath: string;
+    // (undocumented)
+    readonly projectRoot: string;
+    // (undocumented)
+    readonly referenceRoots: readonly string[];
+    // (undocumented)
+    readonly registryPath: string;
+    // (undocumented)
+    readonly vendorDir?: string;
+}
 
 // @public
 export interface ParsedGitUrl {
@@ -731,6 +750,16 @@ interface SkillInterpolation {
 
 // @internal
 export function skillNameFromPath(filePath: string): string;
+
+// @public
+class SkillOwners {
+    // Warning: (ae-forgotten-export) The symbol "OwnerRoots" needs to be exported by the entry point index.d.ts
+    constructor(roots: OwnerRoots);
+    isForeign(file: string): boolean;
+    isSealOfOther(file: string, reader: string): boolean;
+    sealsOfOthers(skill: Record<string, Value>, reader: string): SkillSeal[];
+    shown(path: string): string;
+}
 
 // @public
 interface SkillResource {

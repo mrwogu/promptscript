@@ -620,13 +620,14 @@ export function findSealedFileErrors(
   name: string,
   skill: Record<string, Value>,
   fromFile: Record<string, Value>,
-  file: string
+  file: string,
+  sealedIn: string
 ): ResolveError[] {
   const location = { file, line: 1, column: 1 };
   return sealedMergeMessages(name, skill, fromFile, location).map(
     (message) =>
       new ResolveError(
-        `${message}. Write the sealed value in this SKILL.md, or remove the file.`,
+        `${message}. It is sealed in ${sealedIn}. Write the sealed value in this SKILL.md, or remove the file.`,
         location
       )
   );

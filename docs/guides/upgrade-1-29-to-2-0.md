@@ -10,14 +10,15 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
 
-| Change                                                                                        | You are affected when                                                                                  |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                                    |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`                |
-| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                             |
-| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill           |
-| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed` |
-| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                        |
+| Change                                                                                          | You are affected when                                                                                  |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                       | a registry URL starts with `http://` and the registry needs a token                                    |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                       | your project has its own `@skills` block and imports a registry skill with `references`                |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory)   | you keep skills, commands or agents in `.agents` or in your `universalDir`                             |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)           | an `@extend` writes fields into a value which can only be text, such as `content` of a skill           |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                               | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed` |
+| [Phases go only into the skills of their block](#phases-go-only-into-the-skills-of-their-block) | an inline `@use` in `@skills` or `@extend skills` adds phases, or such a skill has a `SKILL.md`        |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)               | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                        |
 
 ## Check Your Project
 
@@ -104,10 +105,13 @@ With `sealed: true` a local skill also cannot add a property that can be sealed 
 skill does not have, such as `trigger`. A name in `sealed` which is a parameter needs a value before
 another skill, an `@extend` or an `@override` changes such a property.
 
-The same error stops an `@inherit` below a `@use` which changes a sealed property, and a `SKILL.md` of
-your project which changes it or leaves it out. This is also for a skill with `content` and `sealed` in
-your own `.prs` file. Before, the `SKILL.md` won there. Write the sealed value in the `SKILL.md`, remove
-that file, or remove the property from `sealed`.
+The same error stops an `@inherit` below a `@use` which changes a sealed property of the imported skill,
+and a `SKILL.md` of your project which changes it or leaves it out. Before, the `SKILL.md` won there. The
+error names the file which seals the property. Write the sealed value in the `SKILL.md`, remove that file
+or give your skill another name.
+
+A skill which only your own files seal works as before. Your `SKILL.md` still wins over `content` and
+`sealed` in your own `.prs` file.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
 
@@ -120,6 +124,11 @@ skills that the same block names.
 To keep the phases in an inherited skill, name it in the block, for example `review: {}`. To name a skill
 from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` above the block. When the
 block names no skill, the compiler warns that the inline `@use` has no effect.
+
+In syntax `1.5.0` and later, a block above an `@inherit` lost its phases when the parent has content or phases
+for the skill. Now they are added. When the parent seals `content`, this is the error
+`Cannot change sealed property 'content'`. Remove the inline `@use` from the block, or give your skill
+another name.
 
 The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
 follow the body.

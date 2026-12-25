@@ -10,6 +10,9 @@ const skill = (fields: string): string => `@skills { s: { ${fields} } }\n`;
 const CONTENT = 'Cannot change sealed property \'content\' on skill "s"';
 const SEALED = 'Cannot change protected property \'sealed\' on skill "s"';
 
+/** The files of the project itself. Every other file or folder is a library of its own. */
+const OWN_FILES = new Set(['project.prs', 'skills', 'sub', 'app', '@skills']);
+
 describe('sealed when a skill is merged by name', () => {
   let root: string;
 
@@ -25,7 +28,15 @@ describe('sealed when a skill is merged by name', () => {
       await mkdir(dirname(join(root, name)), { recursive: true });
       await writeFile(join(root, name), text);
     }
-    const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
+    const libraries = Object.keys(files)
+      .map((name) => name.split('/')[0]!)
+      .filter((name) => !OWN_FILES.has(name));
+    const resolver = new Resolver({
+      registryPath: root,
+      projectRoot: root,
+      localPath: root,
+      referenceRoots: Object.fromEntries(libraries.map((name) => [name, [join(root, name)]])),
+    });
     const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
     const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
     const content = block && blockBodyToContent(block.body);
@@ -108,7 +119,8 @@ describe('sealed when a skill is merged by name', () => {
   describe('with a SKILL.md on disk', () => {
     const md = (body: string, extra = ''): string =>
       `---\nname: s\ndescription: d\n${extra}---\n${body}\n`;
-    const HINT = '. Write the sealed value in this SKILL.md, or remove the file.';
+    const HINT = '. It is sealed in ';
+    const END = '. Write the sealed value in this SKILL.md, or remove the file.';
     const tools = 'Cannot change sealed property \'allowedTools\' on skill "s"';
     const agent = 'Cannot change sealed property \'agent\' on skill "s"';
 
@@ -126,7 +138,7 @@ describe('sealed when a skill is merged by name', () => {
       }).catch((error: unknown) => ({ errors: [error as ResolveError] }));
 
       expect(errors).toHaveLength(1);
-      expect(errors[0]?.message).toContain(message + HINT);
+      expect(errors[0]?.message).toContain(`${message}${HINT}base.prs${END}`);
       expect(errors[0]?.location?.file).toBe(join(root, 'skills/s/SKILL.md'));
     });
 
@@ -224,7 +236,7 @@ describe('sealed when a skill is merged by name', () => {
       expect(await firstError(result)).toContain(CONTENT + HINT);
     });
 
-    it('should report a file of an inherited project', async () => {
+    it('should read the file of an inherited project for its own skill', async () => {
       await resolveProject({
         'sub/.promptscript/project.prs':
           META + skill('description: "d" content: "c" sealed: ["content"]'),
@@ -237,7 +249,7 @@ describe('sealed when a skill is merged by name', () => {
 
       const { errors } = await resolver.resolve(join(app, 'project.prs'));
 
-      expect(errors[0]?.message).toContain(CONTENT + HINT);
+      expect(errors).toEqual([]);
     });
 
     it('should not take two parts of tool names for the same tools', async () => {
@@ -503,7 +515,7 @@ describe('sealed when a skill is merged by name', () => {
       const phase =
         META + '@skills { p: { description: "p" content: "PHASE" allowedTools: ["Bash"] } }\n';
       const block = (fields: string): string => `@skills {\n  s: { ${fields} }\n  @use ./p\n}\n`;
-      const TOOLS = `Cannot change sealed property 'allowedTools' on skill "s"${HINT}`;
+      const TOOLS = `${tools}${HINT}sub/.promptscript/project.prs${END}`;
       const contentOf = (merged: unknown): string =>
         (merged as { content: { value: string } }).content.value;
 
@@ -530,19 +542,19 @@ describe('sealed when a skill is merged by name', () => {
       });
 
       it.each([
-        ['description: "d" content: "c" sealed: ["content"]', '', 'content'],
-        ['description: "d" allowedTools: ["Read"] sealed: ["allowedTools"]', '', 'allowedTools'],
-        ['description: "d" license: "MIT" sealed: ["license"]', 'license: ISC\n', 'license'],
-      ])('should report a file which changes { %s }', async (fields, extra, property) => {
-        const result = resolveProject({
+        ['content: "c" sealed: ["content"]', ''],
+        ['allowedTools: ["Read"] sealed: ["allowedTools"]', ''],
+        ['sealed: ["allowedTools"]', 'allowed-tools: [Bash]\n'],
+        ['license: "MIT" sealed: ["license"]', 'license: ISC\n'],
+      ])('should read a file which changes the own { %s }', async (fields, extra) => {
+        const { messages, skill: merged } = await resolveProject({
           'p.prs': phase,
-          'project.prs': META + block(fields),
+          'project.prs': META + block(`description: "d" ${fields}`),
           'skills/s/SKILL.md': md('n', extra),
         });
 
-        expect(await firstError(result)).toContain(
-          `Cannot change sealed property '${property}' on skill "s"${HINT}`
-        );
+        expect(messages).toEqual([]);
+        expect(contentOf(merged)).toMatch(/^n\n\n[^]*PHASE/);
       });
 
       it.each(['content: "c" sealed: ["content"]', 'sealed: ["content"]'])(

@@ -4,9 +4,11 @@ import {
   isTextContent,
   joinReferenceFiles,
   joinSkillText,
+  SEALED_BY_KEY,
   sealedNames,
   sealedProperties,
   skillReferenceFiles,
+  skillSeals,
   TEXT_PARTS,
   textList,
 } from '@promptscript/core';
@@ -48,9 +50,6 @@ const ADDED_TOOLS = '__addedTools';
  * content tells this too, but an `@extend` can replace it.
  */
 const LISTS_FILE = '__listsFile';
-
-/** The key on a skill with the files which seal it, and what each of them seals. */
-const SEALED_BY = '__sealedBy';
 
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -218,9 +217,7 @@ function recordAddedTools(
 
 /** The seals which other files than `file` have on the skill. */
 function sealsOfOthers(skill: Record<string, Value>, file: string): Value[] {
-  const seals = skill[SEALED_BY];
-  if (!Array.isArray(seals)) return [];
-  return seals.filter(isRecord).flatMap((seal) => (seal['file'] === file ? [] : [seal['sealed']!]));
+  return skillSeals(skill).flatMap((seal) => (seal.file === file ? [] : [seal.sealed]));
 }
 
 /** Whether one of the seals has the property. A name without a value can be any property. */
@@ -230,46 +227,6 @@ function hasSeal(seals: readonly Value[], property: string): boolean {
       sealedProperties(sealed).has(property) ||
       sealedNames(sealed).some((name) => name.includes('{{'))
   );
-}
-
-/**
- * Record on each skill what `file` seals and the files below it do not. A merge joins these, but
- * `sealed` does not tell which file it is from. Call this after the statements of the file.
- */
-export function recordSeals(ast: Program, file: string): Program {
-  const blocks = ast.blocks.map((block) => {
-    if (block.name !== 'skills') return block;
-    const names = Object.keys((block.content as ObjectContent).properties ?? {});
-    const content = changeSkills(block.content, names, (skill) => {
-      const sealed = skill['sealed'];
-      const seals = sealsOfOthers(skill, file);
-      if (sealed === undefined || seals.includes(true)) return skill;
-      const known = new Set(seals.flatMap((seal) => sealedNames(seal)));
-      if (sealed !== true && sealedNames(sealed).every((name) => known.has(name))) return skill;
-      const before = Array.isArray(skill[SEALED_BY]) ? skill[SEALED_BY] : [];
-      return { ...skill, [SEALED_BY]: [...before, { file, sealed }] };
-    });
-    return content === block.content ? block : { ...block, content };
-  });
-  return { ...ast, blocks };
-}
-
-/** Keep who seals a skill when an `@override` replaces the whole skill. */
-export function keepSeals(before: readonly Block[], after: Block[]): Block[] {
-  const skillsOf = (blocks: readonly Block[]): Record<string, Value> => {
-    const content = blocks.find(({ name }) => name === 'skills')?.content;
-    return (content as ObjectContent | undefined)?.properties ?? {};
-  };
-  const skills = skillsOf(before);
-  return after.map((block) => {
-    if (block.name !== 'skills') return block;
-    const content = changeSkills(block.content, Object.keys(skills), (skill, name) => {
-      const previous = skills[name];
-      const seals = isRecord(previous) ? previous[SEALED_BY] : undefined;
-      return seals === undefined ? skill : { ...skill, [SEALED_BY]: seals };
-    });
-    return content === block.content ? block : { ...block, content };
-  });
 }
 
 /**
@@ -356,7 +313,7 @@ const isContentKey = (key: string): boolean =>
     ADDED_REFERENCES,
     ADDED_TOOLS,
     LISTS_FILE,
-    SEALED_BY,
+    SEALED_BY_KEY,
   ].includes(key);
 
 /** The node of a skill, without the content keys among its fields. */

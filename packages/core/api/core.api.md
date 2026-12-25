@@ -1371,7 +1371,7 @@ export function findPositionKey(value: unknown): string | undefined;
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @internal
-export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string): ResolveError[];
+export function findSealedFileErrors(name: string, skill: Record<string, Value>, fromFile: Record<string, Value>, file: string, sealedIn: string): ResolveError[];
 
 // @internal
 export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
@@ -3092,6 +3092,9 @@ export function itemsPartIndex(list: unknown): number;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function joinedSeal(seals: readonly SkillSeal[]): Value | undefined;
+
+// @internal
 export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
 
 // @internal
@@ -3099,6 +3102,9 @@ export function joinSkillText(first: TextContent, second: TextContent): TextCont
 
 // @internal
 export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
+
+// @internal
+export function keepSeals(before: readonly Block[], after: readonly Block[]): Block[];
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
@@ -4402,6 +4408,9 @@ export function recordCreatedReferenceSources(before: Block, after: Block, file:
 export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
 
 // @internal
+export function recordSeals(ast: Program, file: string): Program;
+
+// @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;
 
 // @public
@@ -4614,6 +4623,9 @@ export interface ScalarValueNode extends CanonicalNode {
 }
 
 // @internal
+export const SEALED_BY_KEY = "__sealedBy";
+
+// @internal
 export function sealedNames(value: Value | undefined): string[];
 
 // @internal
@@ -4781,6 +4793,17 @@ export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, bloc
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @internal
+export interface SkillSeal {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly sealed: Value;
+}
+
+// @internal
+export function skillSeals(skill: SkillFields): SkillSeal[];
 
 // @internal
 export interface SkillsSource {
@@ -5486,6 +5509,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withForeignSeals(blocks: readonly Block[], isForeign: (file: string) => boolean): Block[];
 
 // @internal
 export function withInlineUses(ast: Program, input: AddedPhases): Program;

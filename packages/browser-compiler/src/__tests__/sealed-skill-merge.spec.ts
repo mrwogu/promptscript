@@ -31,15 +31,25 @@ describe('sealed when a skill is merged by name in the browser', () => {
     });
   });
 
+  const INHERIT = '@inherit ./other\n';
+  const SKILL = '@skills { s: { sealed: "description" } }\n';
   it.each<[string, string, string[]]>([
-    ['sealed: "content"', '@inherit ./other\n', [CONTENT]],
-    ['sealed: "content"', '@skills { s: { sealed: "description" } }\n', []],
-  ])('should check a base with %s and %s', async (sealed, change, expected) => {
+    ['@co/base', INHERIT, [CONTENT]],
+    [
+      '@co/base',
+      `@override skills.s { { description: "d" content: "c" sealed: "content" } }\n${INHERIT}`,
+      [CONTENT],
+    ],
+    ['./base', INHERIT, []],
+    ['./base', SKILL, []],
+  ])('should check %s with one sealed name and %s', async (path, change, expected) => {
     const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const base = meta + BASE.replace('sealed: ["content"]', 'sealed: "content"');
     const fs = new VirtualFileSystem({
-      'base.prs': meta + BASE.replace('sealed: ["content"]', sealed),
+      'base.prs': base,
+      '@co/base.prs': base,
       'other.prs': meta + '@skills { s: { description: "d" content: "n" } }\n',
-      'project.prs': `${meta}@use ./base\n${change}`,
+      'project.prs': `${meta}@use ${path}\n${change}`,
     });
 
     const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');

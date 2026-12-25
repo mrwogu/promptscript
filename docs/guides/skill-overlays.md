@@ -282,23 +282,27 @@ ResolveError: Cannot change sealed property 'content' on skill "compliance-check
 ```
 
 The local skill can repeat a sealed value, change any other property and seal more properties. An
-`@inherit` below a `@use` is checked in the same way, because the inherited file wins there.
+`@inherit` below a `@use` is checked in the same way, because the inherited file wins there. That is for
+an imported skill. The inherited file can change a skill which your own files seal.
 
 A `SKILL.md` of your project, in `.promptscript/skills/<name>/` or in the universal directory, also
-cannot change a sealed property of a skill from a `.prs` file:
+cannot change a property which an imported file seals. The error names that file:
 
 ```
-ResolveError: Cannot change sealed property 'content' on skill "compliance-check". Write the sealed value in this SKILL.md, or remove the file.
+ResolveError: Cannot change sealed property 'content' on skill "compliance-check". It is sealed in registry/@company/security.prs. Write the sealed value in this SKILL.md, or remove the file.
 ```
+
+This is also so when the imported file seals the content of another file or of its own `SKILL.md`. A
+`params` default in your `SKILL.md` which changes the sealed text is an error too, and so is a skill of
+your project whose folder has the same name in another case, such as `Compliance-Check`.
+
+Your project can change what it seals itself. A skill with `content` and `sealed` in your own `.prs`
+file takes its content from your `SKILL.md`, without an error. The files of a registry, a repository or
+another project are not your own.
 
 A skill without `content` still takes it from the `SKILL.md`, with each property which the skill does not
 have. The output has the frontmatter of the `SKILL.md`, so a sealed `allowedTools`, `context` or `agent`
-must be there too. A library can also have a `SKILL.md` beside its own `.prs` file. That file is from the
-same author, so it is read as before.
-
-Write `sealed` in the file which has the sealed value. When another file between the base and your project
-adds only `sealed`, it seals what the skill has at that place, and a `SKILL.md` of your project is already
-in it.
+must be there too.
 
 A `SKILL.md` in `@skills/<name>/` of the registry is only a fallback. It is ignored when it would change a
 sealed property. When the sealed content comes from a `SKILL.md` with `params`, a later layer can still

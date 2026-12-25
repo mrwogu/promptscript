@@ -188,7 +188,7 @@ and the parameter. Give the value in `@skills` or with `@extend`, or add a
 `default` in `SKILL.md`. `required: false` is not read. This also applies to an
 imported or composed `SKILL.md`, including one from a third party, and to a skill
 with its own `content`. To keep that content, remove or rename the `SKILL.md`. When
-the skill seals `content`, such a `SKILL.md` is an error.
+an imported file seals `content` of the skill, such a `SKILL.md` is an error.
 A composed file gets its values from itself and from the arguments of its
 `@use`. A `{{name}}` in the `params` of a skill takes the value of the
 parameter `name` of a parameterized file.
@@ -2111,7 +2111,7 @@ property is a compilation error. Append-strategy properties are not affected.
 The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
 imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
 change a sealed property or remove a name from `sealed`. A `SKILL.md` of the project cannot change a
-sealed property which the skill has in a `.prs` file.
+property which an imported file seals. It can change what the project seals itself.
 
 ### Internal Keys
 

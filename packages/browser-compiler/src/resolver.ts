@@ -49,6 +49,9 @@ import {
   appendText,
   INHERITANCE_MERGE_POLICY,
   findSealedMergeErrors,
+  keepSeals,
+  recordSeals,
+  withForeignSeals,
   inheritedSkills,
   mergeBlockCollections,
   bindParams,
@@ -360,6 +363,11 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
+/** Whether the file is of a registry, and not of the project. */
+function isOfRegistry(path: string): boolean {
+  return path.startsWith('@');
+}
+
 /**
  * Browser-compatible resolver for PromptScript files with inheritance and import support.
  *
@@ -616,6 +624,8 @@ export class BrowserResolver {
     // Resolve guard requires dependencies
     ast = resolveGuardRequires(ast, { maxDepth: 3 });
 
+    ast = recordSeals(ast, absPath);
+
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,
@@ -809,10 +819,11 @@ export class BrowserResolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            result = applyOverride(result, override, {
+            const replaced = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
+            result = { ...replaced, blocks: keepSeals(result.blocks, replaced.blocks) };
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -979,7 +990,11 @@ export class BrowserResolver {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
             // The parent wins here, so it can change a skill which an earlier @use imported
-            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+            ...findSealedMergeErrors(
+              withForeignSeals(ast.blocks, (file) => isOfRegistry(file) && !isOfRegistry(absPath)),
+              blocks,
+              ast.inherit
+            )
           );
         } else {
           onParent?.(resolvedParent.blocks);

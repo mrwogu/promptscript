@@ -31,6 +31,9 @@ import {
   isTextContent,
   findNodeOfType,
   findSealedFileErrors,
+  isPlainObject,
+  skillSeals,
+  type SkillSeal,
   isNodeOfType,
   textField,
 } from '@promptscript/core';
@@ -52,6 +55,7 @@ import type {
   ValueNode,
   TextPart,
 } from '@promptscript/core';
+import type { SkillOwners } from './skill-owners.js';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
 import {
   appendedContent,
@@ -2162,6 +2166,10 @@ export interface NativeSkillOptions {
   deferTemplates?: boolean;
   /** The entry file reads the same SKILL.md files again, so it reports one which changes a seal. */
   deferSealErrors?: boolean;
+  /** Another file imports this one, and reads the SKILL.md files of the project again. */
+  isReadAgain?: boolean;
+  /** Tells whether the project or someone else seals a skill. */
+  owners?: SkillOwners;
   /** The file is composed with an inline `@use`, which takes one of its skills. */
   composed?: boolean;
   /**
@@ -2803,11 +2811,6 @@ function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
   return isText && written.file !== file;
 }
 
-/** Whether a value, when there is one, is written in the given file and not merged from others. */
-function isWrittenOnlyIn(node: ValueNode | undefined, file: string): boolean {
-  return node === undefined || (node.loc.file === file && !isWrittenOutside(node, file));
-}
-
 /** Where the text of a value is written, which can differ from the place of the value. */
 function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
@@ -2911,7 +2914,11 @@ function toolNames(value: Value | undefined): string {
  * The values which the formatters print after a SKILL.md is read. They copy its frontmatter, so a
  * property of a .prs file has no effect there, apart from the description.
  */
-function printedValues(before: SkillValues, updated: SkillValues, body: string): SkillValues {
+function printedValues(
+  before: SkillValues,
+  updated: SkillValues,
+  body: string | undefined
+): SkillValues {
   const raw = updated['__rawFrontmatter'];
   const values = raw === undefined ? { ...before } : replaceValues({}, raw);
   for (const name of ['content', 'description']) {
@@ -2934,25 +2941,92 @@ function printedValues(before: SkillValues, updated: SkillValues, body: string):
   return values;
 }
 
+/** A SKILL.md which would replace the values of a sealed skill. */
+interface SealedSkillFile {
+  readonly skillName: string;
+  /** The values of the skill without the file */
+  readonly before: SkillValues;
+  /** The skill with the file */
+  readonly updated: SkillValues;
+  /** The body with its params open, unless the file fills them in another way */
+  readonly body: string | undefined;
+  readonly file: string;
+}
+
 /**
- * The errors for a SKILL.md which changes a sealed property of a skill. A skill without content
- * takes it from the file, with each property which it does not have.
+ * The first change of a sealed property, with the files which seal it. The output prints the
+ * frontmatter of the file, so a value which the file leaves out is a change too. A value which only
+ * the file has is no change when it also gives the content.
  */
-function sealedChanges(
-  name: string,
-  before: SkillValues,
-  sealed: Value,
-  updated: SkillValues,
-  body: string,
-  file: string
-): ResolveError[] {
+function sealChange(
+  { skillName, before, updated, body, file }: SealedSkillFile,
+  seals: readonly SkillSeal[],
+  shown: (file: string) => string
+): ResolveError | undefined {
   const printed = printedValues(before, updated, body);
   const added =
     before['content'] === undefined
       ? Object.keys(printed).filter((property) => before[property] === undefined)
       : [];
   const taken = Object.fromEntries(added.map((property) => [property, printed[property]!]));
-  return findSealedFileErrors(name, { ...before, ...taken, sealed }, { ...printed, sealed }, file);
+  const errors = (sealed: Value, sealedIn: string): ResolveError[] =>
+    findSealedFileErrors(
+      skillName,
+      { ...before, ...taken, sealed },
+      { ...printed, sealed },
+      file,
+      sealedIn
+    );
+  // Each file is asked for its own seal, so the error names only those of the property
+  const text = (seal: SkillSeal): string | undefined => errors(seal.sealed, '')[0]?.message;
+  const [first] = seals.filter((seal) => text(seal) !== undefined);
+  if (!first) return undefined;
+  const files = seals.filter((seal) => text(seal) === text(first)).map(({ file: by }) => shown(by));
+  return errors(first.sealed, [...new Set(files)].join(' and '))[0];
+}
+
+/** Whether each default which the file fills in is also one of the SKILL.md it replaces. */
+function hasSameDefaults(
+  parsed: ParsedSkillMd,
+  source: string | null,
+  sourceText: string | undefined,
+  args: Record<string, Value>
+): boolean {
+  const filled = (parsed.params ?? []).filter(
+    ({ name, defaultValue }) => defaultValue !== undefined && args[name] === undefined
+  );
+  if (filled.length === 0) return true;
+  if (source === null || sourceText === undefined) return false;
+  const known = parseSkillMd(sourceText, source).params ?? [];
+  return filled.every(({ name, defaultValue }) =>
+    known.some((param) => param.name === name && param.defaultValue === defaultValue)
+  );
+}
+
+/**
+ * Report a skill of the project whose folder has the name of a sealed skill in another case. Both
+ * are one folder on a disk which does not keep upper and lower case apart.
+ */
+function checkNamesInOtherCase(
+  skills: Record<string, Value>,
+  found: ReadonlyMap<string, string>,
+  owners: SkillOwners
+): void {
+  const plain = (name: string): string => name.normalize('NFC').toLowerCase();
+  for (const [name, folder] of found) {
+    const own = skills[name];
+    const other = Object.keys(skills).find((key) => key !== name && plain(key) === plain(name));
+    if (other === undefined || !isPlainObject(own)) continue;
+    const sealed = skills[other];
+    const file = resolve(folder, 'SKILL.md');
+    if (!isPlainObject(sealed) || nativeSkillFile(own) !== file) continue;
+    const seals = owners.sealsOfOthers(sealed, file);
+    if (seals.length === 0) continue;
+    const before = replaceValues(sealed, sealed['__rawFrontmatter']);
+    const change = { skillName: other, before, updated: own, body: undefined, file };
+    const error = sealChange(change, seals, (path) => owners.shown(path));
+    if (error) throw error;
+  }
 }
 
 /** A file in a skills directory reads its skills from beside it, and discovers none. */
@@ -3117,6 +3191,10 @@ export async function resolveNativeSkills(
     }
   }
 
+  // A file of someone else, whose skills the project still merges with its own SKILL.md files
+  const isLibraryStep =
+    options?.isReadAgain === true && options.owners?.isForeign(sourceFile) === true;
+
   // A composed file gives away one skill, and nothing reads that file again.
   const picked = pickedSkill(options, updatedProperties, sourceFile);
   const extendIn = composedPlace(skillsBlock);
@@ -3148,23 +3226,31 @@ export async function resolveNativeSkills(
     const skillMdPath: string | null = isSkillsDir
       ? resolve(sourceDir, skillName, 'SKILL.md')
       : await (async () => {
-          const discoveredDir = discoveredSkillPaths.get(skillName);
-          if (discoveredDir) return resolve(discoveredDir, 'SKILL.md');
-
-          const localCandidate = localPath
-            ? resolve(localPath, 'skills', skillName, 'SKILL.md')
-            : null;
           const copy = copyPaths.get(skillName);
-          const universalCandidate =
-            universalSkillsDir && !copy ? resolve(universalSkillsDir, skillName, 'SKILL.md') : null;
-          if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
-          // A generated file is no source, so it must not hide the registry.
-          if (
-            universalCandidate &&
-            (await fileExists(universalCandidate)) &&
-            !(await isGeneratedOutput(universalCandidate, options?.isGeneratedCopy))
-          )
-            return universalCandidate;
+          const projectFile = await (async () => {
+            const discoveredDir = discoveredSkillPaths.get(skillName);
+            if (discoveredDir) return resolve(discoveredDir, 'SKILL.md');
+
+            const localCandidate = localPath
+              ? resolve(localPath, 'skills', skillName, 'SKILL.md')
+              : null;
+            const universalCandidate =
+              universalSkillsDir && !copy
+                ? resolve(universalSkillsDir, skillName, 'SKILL.md')
+                : null;
+            if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
+            // A generated file is no source, so it must not hide the registry.
+            const isSource =
+              universalCandidate &&
+              (await fileExists(universalCandidate)) &&
+              !(await isGeneratedOutput(universalCandidate, options?.isGeneratedCopy));
+            return isSource ? universalCandidate : null;
+          })();
+          if (projectFile) {
+            if (!isLibraryStep || skillName === picked) return projectFile;
+            // The project reads its file later. Until then a seal needs what the library has.
+            if (skillObj['sealed'] === undefined) return null;
+          }
           // A skill already read from a SKILL.md (for example by an inherited
           // project) is read again from that file, so this project's arguments
           // and shared files apply. The registry does not outrank it.
@@ -3280,33 +3366,35 @@ export async function resolveNativeSkills(
           updatedSkill['license'] = parsed.license;
         }
 
-        const sealed = skillObj['sealed'];
+        // The project can change what it seals itself, but the registry is only a fallback for it
+        const seals = isRegistry
+          ? skillSeals(skillObj)
+          : (options?.owners?.sealsOfOthers(skillObj, skillMdPath) ?? []);
         const source = nativeSkillFile(skillObj);
         let sealError: ResolveError | undefined;
-        if (sealed !== undefined) {
+        if (seals.length > 0) {
           const isSameFile = source === skillMdPath;
-          // A file can seal what the SKILL.md beside it gives, and a file of an import is read as it is
-          const isTrusted = isSameFile
-            ? !isProjectFile
-            : isSkillsDir &&
-              ['sealed', 'content'].every((key) =>
-                isWrittenOnlyIn(valueNode(skillName, key), sourceFile)
-              );
-          const isCopy =
-            !isSameFile &&
-            source !== null &&
-            isSameText(await readSkillFile(source, logger), rawContent);
+          // A file of an import is read as it is
+          const isTrusted = isSameFile && !isProjectFile;
+          const sourceText = source === null ? undefined : await readSkillFile(source, logger);
+          const isCopy = !isSameFile && isSameText(sourceText, rawContent);
           const before = isSameFile
             ? valuesOutside(ownSkill, skillMdPath, (key) => valueNode(skillName, key))
             : replaceValues(ownSkill, skillObj['__rawFrontmatter']);
           if (!isTrusted && !isCopy) {
-            [sealError] = sealedChanges(
-              skillName,
-              before,
-              sealed,
-              updatedSkill,
-              parsed.content,
-              skillMdPath
+            const isSameFill =
+              isSameText(updatedSkill['content'], before['content']) ||
+              hasSameDefaults(parsed, source, sourceText, fill.args);
+            sealError = sealChange(
+              {
+                skillName,
+                before,
+                updated: updatedSkill,
+                body: isSameFill ? parsed.content : undefined,
+                file: skillMdPath,
+              },
+              seals,
+              (file) => options?.owners?.shown(file) ?? file
             );
           }
         }
@@ -3418,6 +3506,10 @@ export async function resolveNativeSkills(
         throw skillLoadError(error, skillName, skillMdPath);
       }
     }
+  }
+
+  if (options?.owners && !options.deferSealErrors) {
+    checkNamesInOtherCase(updatedProperties, discoveredSkillPaths, options.owners);
   }
 
   if (!hasUpdates) {
