@@ -810,7 +810,8 @@ function mergeSkillValue(
     }
     trace.push({ property: key, source, ...skillStrategy(key) });
   }
-  return withLayerTrace(base, trace);
+  // Dash entries next to an `items` field are kept apart from it, and both are its value
+  return withLayerTrace(plainFields({ ...ext, properties: base }), trace);
 }
 
 /**

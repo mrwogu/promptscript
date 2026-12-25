@@ -4443,7 +4443,7 @@ export function removeMargin(lines: readonly string[], margin: number, read: Lin
 export function removeTextColumns(line: string, count: number): string;
 
 // @internal
-export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string): TextPart;
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined): TextPart;
 
 // @public
 export interface ReplaceModifier extends BaseNode {
@@ -5056,6 +5056,7 @@ export const TEMPLATE_VARIABLE_PATTERN: RegExp;
 
 // @public
 export interface TemplateContext {
+    args?: readonly ParamArgument[];
     params: Map<string, Value>;
     sourceFile: string;
 }
@@ -5091,8 +5092,10 @@ export interface TextEdit {
     readonly at: number;
     // (undocumented)
     readonly length: number;
+    readonly loc?: SourceLocation;
     // (undocumented)
     readonly sourceLength: number;
+    readonly value?: TextPart;
 }
 
 // @public
@@ -5129,6 +5132,19 @@ export function textPartSpans(parts: readonly TextPart[], value: string): Genera
     start: number;
     end: number;
 }>;
+
+// @internal
+export interface TextPiece {
+    // (undocumented)
+    end: number;
+    // (undocumented)
+    loc: SourceLocation;
+    // (undocumented)
+    start: number;
+}
+
+// @internal
+export function textPieces(part: TextPart): TextPiece[];
 
 // @public
 export interface TextValueNode extends CanonicalNode {
