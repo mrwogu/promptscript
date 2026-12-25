@@ -56,6 +56,9 @@ export interface AgentProvenance {
 }
 
 // @internal
+export function appendSkillContent(target: Block, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
 export function appendSkillList(base: Value | undefined, ext: Value, logger?: Pick<Logger, 'warn'>): string[] | undefined;
 
 // @internal
@@ -3057,6 +3060,9 @@ export function joinedLocation(own: SourceLocation, first: TextContent, second: 
 export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
 
 // @internal
+export function joinSkillText(first: TextContent, second: TextContent): TextContent;
+
+// @internal
 export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
 
 // @internal
@@ -3435,7 +3441,7 @@ export interface NamespaceDefinition {
 }
 
 // @internal
-export function nodeContent(value: Value): Value | undefined;
+export function nodeContent(value: Value, readText?: (text: string) => string): Value | undefined;
 
 // @internal
 export function nodeText(value: Value): string | undefined;
@@ -3490,7 +3496,11 @@ export interface ObjectContent extends BaseNode {
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
     // (undocumented)
+    readonly defaultValue?: ValueNode;
+    // (undocumented)
     readonly name: string;
+    // (undocumented)
+    readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
     // (undocumented)

@@ -1208,6 +1208,12 @@ under mapping:
   newest release, listed in [Floating Aliases](models.md#floating-aliases), and `inherit` is
   omitted
 
+Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
+`args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
+references such as `${TOKEN}` stay as written. A server with `disabled: true` is
+left out. `disabledTools`, `timeoutMs` and the `headers` of a `stdio` server are
+reported with `PS4003` and omitted.
+
 <!-- output:github for="agents-example" file="agents/code-reviewer.md" -->
 
 ```markdown
@@ -1348,6 +1354,9 @@ Targets with their own command sections print `## Development Commands` and `## 
 Verification` there when the section holds a fenced code block. A section ends at the next `## `
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
+
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence or indented code, it starts below the label, so the list keeps its levels.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
@@ -1997,6 +2006,9 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
 | **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
 
 ### Reference Negation
 
