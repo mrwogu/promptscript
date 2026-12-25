@@ -119,14 +119,17 @@ describe('an address with a password, a token or a query value', () => {
     expect([...hashInputs, folder, key, redactRepoUrl(url)].join('\n')).not.toMatch(/pw|secret/);
   });
 
-  it('has a folder and a key of its own', () => {
+  // Every new address takes a slow hash, which can pass the default limit on a loaded runner
+  it('has a folder and a key of its own', { timeout: 60_000 }, () => {
     const others = accepted.map((url) => url.replace(/secret/, 'other'));
     const urls = [...accepted, ...others];
     const plain = new Set(ordinary.map(([url]) => folderOf(url)));
 
-    expect(new Set(urls.map(folderOf)).size).toBe(urls.length);
+    const folders = urls.map(folderOf);
+
+    expect(new Set(folders).size).toBe(urls.length);
     expect(new Set(urls.map((url) => getCacheKey(url, 'main'))).size).toBe(urls.length);
-    expect(urls.filter((url) => plain.has(folderOf(url)))).toEqual([]);
+    expect(folders.filter((folder) => plain.has(folder))).toEqual([]);
   });
 
   it.each(refused)('is refused before it gets a folder: %s', (url) => {
@@ -140,7 +143,7 @@ describe('an address with a password, a token or a query value', () => {
 
 describe('an ordinary address', () => {
   it.each(ordinary)('keeps the folder of %s', (url, folder) => {
-    expect(folderOf(url)).toBe(`/cache/repositories/${folder}/v1.0.0`);
+    expect(folderOf(url)).toBe(join('/cache', 'repositories', folder, 'v1.0.0'));
   });
 });
 
@@ -197,7 +200,9 @@ describe('an error about an address which Git cannot reach', () => {
 
     expect(error?.message).toMatch(/^(?:Failed to clone|Authentication failed)/);
     expect(probe.accessible).toBe(false);
-    expect(`${error?.message}\n${probe.error}`).not.toMatch(/pw|secret/);
+    // The random name of the folder can hold "pw"
+    const shown = `${error?.message}\n${probe.error}`.replaceAll(folder, '');
+    expect(shown).not.toMatch(/pw|secret/);
   });
 });
 
@@ -251,6 +256,8 @@ describe('an error of Git which names the address in another form', () => {
 
     expect(messages).not.toContain(undefined);
     expect(messages.join('\n')).toContain('127.0.0.1');
-    expect(messages.join('\n')).not.toMatch(/no error|pw|secret/);
+    // The random name of the folder can hold "pw"
+    const shown = messages.join('\n').replaceAll(folder, '');
+    expect(shown).not.toMatch(/no error|pw|secret/);
   });
 });

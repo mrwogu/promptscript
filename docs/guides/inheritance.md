@@ -512,6 +512,7 @@ ResolveError: Cannot change sealed property 'content' on skill "code-review"
 ```
 
 The local skill can repeat a sealed value, change any other property and seal more properties.
+A `SKILL.md` of the project also cannot change it, see [Enforcement](skill-overlays.md#enforcement).
 
 Use `sealed: true` to seal all replace-strategy properties at once. Only the base skill
 author can set `sealed` — `@extend` and `@override` cannot add or remove it. Append-strategy properties
