@@ -923,7 +923,12 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
+      {
+        ...skillDiscoveryOptions,
+        ...deferral(isEntry, compositionContext, errors),
+        // An inherited project has its own SKILL.md files, which the entry does not read
+        deferSealErrors: errors.length > 0 || (!isEntry && inheritedLocalPath === undefined),
+      }
     );
 
     // Auto-discover command files from local and universal directories
@@ -1635,7 +1640,11 @@ export class Resolver {
             )
           : inherited.blocks;
         if (parentWins) {
-          errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
+          errors.push(
+            ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
+            // The parent wins here, so it can change a skill which an earlier @use imported
+            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+          );
         } else {
           onParent?.(resolvedParent.blocks);
         }
