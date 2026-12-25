@@ -906,7 +906,7 @@ show them, and `prs validate --strict` does not fail because of them.
 
 #### Sealed properties
 
-Prevent `@extend` from overriding specified replace-strategy properties:
+Prevent higher layers from changing specified replace-strategy properties:
 
 ```
 @skills {
@@ -918,8 +918,9 @@ Prevent `@extend` from overriding specified replace-strategy properties:
 ```
 
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
-property is a hard compilation error. Only the base skill author can set `sealed` —
-overlays cannot add or modify it. Append-strategy properties remain extendable.
+property is a hard compilation error, also for a local skill with the same name or a
+`SKILL.md` which changes a sealed value from a `.prs` file. `@extend` and `@override` cannot set `sealed`. A local skill can seal
+more properties, but not fewer. Append-strategy properties remain extendable.
 Validator PS029 warns about invalid entries in `sealed`.
 
 #### Skill composition (inline @use)
