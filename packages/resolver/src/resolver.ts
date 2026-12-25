@@ -1557,7 +1557,7 @@ export class Resolver {
 
             if (params.size > 0) {
               const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
-              resolvedParent = interpolateAST(parent.ast, ctx);
+              resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
           } catch (err) {
@@ -1667,7 +1667,7 @@ export class Resolver {
 
               if (params.size > 0) {
                 const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
-                resolvedImport = interpolateAST(imported.ast, ctx);
+                resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
             } catch (err) {
