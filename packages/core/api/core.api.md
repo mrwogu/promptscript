@@ -602,10 +602,10 @@ export interface ComposedPhase {
 }
 
 // @internal
-export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: {
-    readonly name: string;
-    readonly block: Block;
-}): Record<string, Value>;
+export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: SkillPlace): Record<string, Value>;
+
+// @internal
+export function composeSkills(block: Block, content: ObjectContent, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): ObjectContent;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -668,6 +668,9 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 
 // @internal
 export function createPathReference(path: string, loc: SourceLocation): PathReference;
+
+// @internal
+export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[]): PhaseComposer;
 
 // @internal
 export function createTargetCapability(target: KnownTarget, seed: TargetCapabilitySeed): TargetCapability;
@@ -1357,6 +1360,9 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
     match: string;
     distance: number;
 } | undefined;
+
+// @internal
+export function findNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): ValueNodes[T] | undefined;
 
 // @internal
 export function findPositionKey(value: unknown): string | undefined;
@@ -3292,7 +3298,9 @@ export function mergeWithEntries<T extends Value | undefined>(target: Value | un
 
 // @public
 export interface MetaBlock extends BaseNode {
+    defaultNodes?: Record<string, ValueNode>;
     fieldLocs?: Record<string, SourceLocation>;
+    fieldNodes?: Record<string, ValueNode>;
     fields: Record<string, Value>;
     params?: ParamDefinition[];
     // (undocumented)
@@ -3524,11 +3532,9 @@ export interface ObjectContent extends BaseNode {
 
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
-    // (undocumented)
     readonly defaultValue?: ValueNode;
     // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
@@ -3774,6 +3780,12 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 
 // @public
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
+
+// @internal
+export interface PhaseComposer {
+    compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program>;
+    composeAgain(ast: Program, before: readonly Block[]): Promise<Program>;
+}
 
 // @internal
 export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'];
@@ -4434,6 +4446,9 @@ export class RegistryPathNotFoundError extends ResolveError {
     readonly importPath: string;
 }
 
+// @internal
+export function rejectUnfilledTemplates(values: unknown): void;
+
 // @public
 export type ReleaseEnvironmentName = string & {
     readonly __brand?: 'ReleaseEnvironmentName';
@@ -4749,6 +4764,14 @@ export interface SkillPhaseFields {
 
 // @internal
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
+
+// @internal
+export interface SkillPlace {
+    // (undocumented)
+    readonly block: Block;
+    // (undocumented)
+    readonly name: string;
+}
 
 // @internal
 export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
@@ -5434,6 +5457,9 @@ export interface ValueStep {
 
 // @internal
 export function valueText(value: Value): string;
+
+// @internal
+export function valueToText(value: Value): string;
 
 // @internal
 export interface VersionedImport {

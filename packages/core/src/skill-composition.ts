@@ -13,6 +13,7 @@ import {
 import type {
   Block,
   ComposedPhase,
+  ObjectContent,
   Program,
   ProvenanceTrace,
   SourceLocation,
@@ -20,6 +21,7 @@ import type {
 } from './types/index.js';
 import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
+import { findNodeOfType } from './utils/content-nodes.js';
 import { deepClone } from './utils/merge.js';
 
 /** Maximum content size in bytes after composition. */
@@ -51,13 +53,29 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
 }
 
 /**
+ * Reject a `{{template}}` in values which go into the text of a phase. A composed file is not
+ * read again after its `@use` arguments are bound, so the template would stay there.
+ *
+ * @throws ResolveError when the values hold one
+ * @internal Shared by the resolvers.
+ */
+export function rejectUnfilledTemplates(values: unknown): void {
+  const template = findNodeOfType(values, 'TemplateExpression');
+  if (template) {
+    throw new ResolveError(`Nothing fills {{${template.name}}} in a composed skill.`, template.loc);
+  }
+}
+
+/**
  * The context blocks of a sub-skill file which its phase prints.
  *
+ * @throws ResolveError when one holds a `{{template}}` which nothing filled
  * @internal Shared by the resolvers.
  */
 export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'] {
   return ast.blocks.flatMap((block) => {
     if (!COMPOSABLE_CONTEXT_BLOCKS.has(block.name)) return [];
+    rejectUnfilledTemplates(block.content);
     const text = blockContentText(block.content);
     return text ? [{ blockType: block.name, text, parts: blockTextParts(block) }] : [];
   });
@@ -79,6 +97,16 @@ function composedPhase(phase: ResolvedPhase): ComposedPhase {
 }
 
 /**
+ * A skill of a `@skills` block.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillPlace {
+  readonly name: string;
+  readonly block: Block;
+}
+
+/**
  * Compose resolved phases into a skill of a `@skills` block.
  *
  * @throws ResolveError when the composed content is too large
@@ -88,7 +116,7 @@ export function composeSkill(
   skill: Record<string, Value>,
   phases: readonly ResolvedPhase[],
   currentFile: string,
-  { name, block }: { readonly name: string; readonly block: Block }
+  { name, block }: SkillPlace
 ): Record<string, Value> {
   const own = skillPhaseFields(skill);
   const sections = phases.map((phase) => buildSkillPhaseSection(phase, phase.label));
@@ -119,4 +147,31 @@ export function composeSkill(
   }
   result['__composedFrom'] = phases.map(composedPhase) as unknown as Value;
   return result;
+}
+
+/**
+ * The content of a `@skills` block after a composition, without its inline uses. They are at the
+ * level of the block, so each of its skills can get their phases.
+ *
+ * @param skillNames - The skills which get the phases. Every skill of the block when it is not set.
+ * @param compose - Adds the phases to one skill
+ * @internal Shared by the resolvers.
+ */
+export function composeSkills(
+  block: Block,
+  content: ObjectContent,
+  skillNames: ReadonlySet<string> | undefined,
+  compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>
+): ObjectContent {
+  const properties = Object.fromEntries(
+    Object.entries(content.properties).map(([name, value]): [string, Value] => {
+      const getsPhases = isSkill(value) && (skillNames?.has(name) ?? true);
+      return [name, getsPhases ? compose(value, { name, block }) : value];
+    })
+  );
+  return { ...content, properties, inlineUses: undefined };
+}
+
+function isSkill(value: Value | undefined): value is Record<string, Value> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

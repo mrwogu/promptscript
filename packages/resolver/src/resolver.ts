@@ -25,11 +25,8 @@ import {
   blockBodyToContent,
   consumeInlineUses,
   hasPendingComposition,
-  addedPhases,
+  createPhaseComposer,
   inlineUseSkillNames,
-  skillsWithoutPhases,
-  withInlineUses,
-  type AddedPhases,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -527,6 +524,23 @@ interface InheritOptions {
 }
 
 /**
+ * What a later step can still give to the skills of a file. Only the entry file
+ * has every skill argument: a parent or an import can take one from its
+ * parameters, or get it from the file which uses it. The skill which a
+ * composition takes from a file gets nothing later. After an error the
+ * arguments may be incomplete, so that error is the only one to report.
+ */
+function deferral(
+  isEntry: boolean,
+  composition: CompositionResolutionContext | undefined,
+  errors: readonly ResolveError[]
+): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+  const failed = errors.length > 0;
+  const later = failed || !isEntry;
+  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+}
+
+/**
  * Resolver for PromptScript files with inheritance and import support.
  *
  * Handles:
@@ -942,7 +956,7 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
     );
 
     // Auto-discover command files from local and universal directories
@@ -1116,34 +1130,20 @@ export class Resolver {
     const skillsText = (program: Program): string =>
       JSON.stringify(program.blocks.find((block) => block.name === 'skills')?.content) ?? '';
 
-    const added: AddedPhases[] = [];
-    const compose = async (skillNames?: ReadonlySet<string>): Promise<void> => {
-      const { blocks: pending } = result;
-      result = await this.resolveComposition(
-        result,
-        absPath,
-        sources,
-        dependencies,
-        errors,
-        context,
-        provenanceEvents,
-        { ...compositionContext, skillNames }
-      );
-      const phases = addedPhases(pending, result.blocks);
-      if (phases) added.push(phases);
-    };
-    // The content of the parent takes the place of the one of a block above the @inherit
-    const composeAgain = async (before: readonly Block[]): Promise<void> => {
-      const { blocks: merged } = result;
-      for (const phases of [...added]) {
-        const skillNames = skillsWithoutPhases(phases, before, merged);
-        if (skillNames.size === 0) continue;
-        const { blocks } = result;
-        result = withInlineUses(result, phases);
-        await compose(skillNames);
-        errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
-      }
-    };
+    const composer = createPhaseComposer(
+      (program, skillNames) =>
+        this.resolveComposition(
+          program,
+          absPath,
+          sources,
+          dependencies,
+          errors,
+          context,
+          provenanceEvents,
+          { ...compositionContext, skillNames }
+        ),
+      errors
+    );
 
     for (const operation of operations) {
       const before = skillsText(result);
@@ -1166,7 +1166,7 @@ export class Resolver {
             { parentWins: true }
           );
           if (skillsText(result) !== before) declareFound.merged();
-          await composeAgain(blocksBefore);
+          result = await composer.composeAgain(result, blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -1202,7 +1202,7 @@ export class Resolver {
           };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
-          await compose(inlineUseSkillNames([block], this.logger));
+          result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
@@ -1271,7 +1271,7 @@ export class Resolver {
                 }
               )
             );
-            await compose();
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1332,7 +1332,7 @@ export class Resolver {
                 )
               );
             }
-            await compose();
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(

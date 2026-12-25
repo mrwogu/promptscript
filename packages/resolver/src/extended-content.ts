@@ -1,4 +1,5 @@
-import { appendSkillContent, joinSkillText } from '@promptscript/core';
+import { basename } from 'node:path';
+import { appendSkillContent, joinSkillText, TEXT_PARTS } from '@promptscript/core';
 import type {
   Block,
   BlockContent,
@@ -132,6 +133,21 @@ export function hasOnlyPhaseTools(skill: Record<string, Value>): boolean {
 }
 
 /**
+ * The composed content of a skill, placed in the `SKILL.md` which its own text comes from. The
+ * composition places it in the file with the inline `@use`, but a later layer reads the body of
+ * that `SKILL.md` again, with the parameters which it gives.
+ */
+function placedInSkillFile(
+  own: TextContent | undefined,
+  composed: Record<string, Value>
+): Record<string, Value> {
+  if (!own?.loc || basename(own.loc.file) !== 'SKILL.md') return composed;
+  const content = composed['content'] as TextContent;
+  const loc = { ...own.loc, [TEXT_PARTS]: content.loc[TEXT_PARTS] };
+  return { ...composed, content: { ...content, loc } };
+}
+
+/**
  * Record the phases which a composition added to a skill, so they go after the body and the tools
  * of `SKILL.md` too.
  *
@@ -149,13 +165,13 @@ export function recordPhases(
     [PHASE_TOOLS]: hasOwnTools ? null : (composed['allowedTools'] ?? null),
   };
   if (hasReplacedContent(skill)) return recorded;
-  const { content } = skill;
-  const value = (content as TextContent | undefined)?.value ?? '';
+  const content = skill['content'] as TextContent | undefined;
+  const value = content?.value ?? '';
   const appended = appendedContent(skill);
   // A merge can bring the content of another layer without the text which was appended here
   const isCurrent = appended !== undefined && value.includes(appended.value);
   return {
-    ...recorded,
+    ...placedInSkillFile(content, recorded),
     [REPLACED_CONTENT]: false,
     [APPENDED_CONTENT]: isCurrent ? joinSkillText(appended, phases) : phases,
   };

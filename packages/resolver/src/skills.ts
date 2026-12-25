@@ -24,17 +24,19 @@ import {
   ResolveError,
   stripFrontmatterMarkerLines,
   stripLeadingHtmlMarker,
+  valueToText,
   valueNodeToValue,
   isTextContent,
+  findNodeOfType,
   isNodeOfType,
   textField,
   textList,
-  valueText,
 } from '@promptscript/core';
 import type {
   Logger,
   Program,
   Block,
+  BlockEntry,
   MixedContent,
   BlockContent,
   ObjectContent,
@@ -1227,19 +1229,21 @@ function isSafeRelativePath(relPath: string): boolean {
 export function interpolateSkillContent(
   content: string,
   params: ParamDefinition[] | undefined,
-  args: Record<string, Value>
+  args: Record<string, Value>,
+  how: SkillInterpolation = {}
 ): string {
   if (!params || params.length === 0) {
     return content;
   }
 
-  return content.replaceAll(SKILL_VARIABLE_PATTERN, skillReplacer(params, args));
+  return content.replaceAll(SKILL_VARIABLE_PATTERN, skillReplacer(params, args, how));
 }
 
 /** The text which replaces each parameter of a skill. */
 function skillReplacer(
   params: ParamDefinition[],
-  args: Record<string, Value>
+  args: Record<string, Value>,
+  { skill, deferred = false, composedIn }: SkillInterpolation
 ): (match: string, name: string) => string {
   // Build bound values map: args override defaults
   const bound = new Map<string, Value>();
@@ -1250,7 +1254,14 @@ function skillReplacer(
     } else if (param.defaultValue !== undefined) {
       bound.set(param.name, param.defaultValue);
     } else if (!param.optional) {
-      throw new Error(`Missing required skill parameter: ${param.name}`);
+      const owner = skill ? ` of skill '${skill}'` : '';
+      const extension = `@extend skills.${skill ?? '<name>'} { ${param.name}: "..." }`;
+      const where = composedIn ? ` in ${composedIn}` : '';
+      throw new ResolveError(
+        `Missing required skill parameter: ${param.name}${owner}. Give it a value in @skills ` +
+          `or with ${extension}${where}, or add a default in SKILL.md.`,
+        param.loc
+      );
     }
   }
 
@@ -1262,7 +1273,14 @@ function skillReplacer(
     if (value === undefined) {
       return match;
     }
-    return valueText(value);
+    const template = deferred ? undefined : findNodeOfType(value, 'TemplateExpression');
+    if (template) {
+      throw new ResolveError(
+        `Nothing fills {{${template.name}}}, the value of skill parameter '${varName}'.`,
+        template.loc
+      );
+    }
+    return valueToText(value);
   };
 }
 
@@ -1272,8 +1290,7 @@ const SKILL_VARIABLE_PATTERN = /\{\{(\w+(?:\.\w+)*)\}\}/g;
 function filledSkillPart(
   part: TextPart,
   params: ParamDefinition[] | undefined,
-  args: Record<string, Value>,
-  placeOfArgument: ArgumentPlace
+  { args, how, placeOfArgument }: SkillFill
 ): TextPart | undefined {
   if (!params?.length) return undefined;
   // A default is no argument, so it stays with SKILL.md
@@ -1281,7 +1298,8 @@ function filledSkillPart(
     params.some((param) => param.name === name) && Object.hasOwn(args, name)
       ? placeOfArgument(name)
       : undefined;
-  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, skillReplacer(params, args), placeOf);
+  const replace = skillReplacer(params, args, how);
+  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, replace, placeOf);
   return filled.from ? filled : undefined;
 }
 
@@ -1291,7 +1309,9 @@ type ArgumentPlace = (name: string) => SourceLocation | TextPart | undefined;
 /** The arguments are read as {@link extractSkillArgs} reads them. */
 function argumentPlace(valueNode: (key: string) => ValueNode | undefined): ArgumentPlace {
   return (name) => {
-    const value = fieldValue(valueNode('params'), name) ?? valueNode(name);
+    const param = fieldValue(valueNode('params'), name);
+    // A type name in `params` is no argument
+    const value = param && param.type !== 'TypeExpressionValueNode' ? param : valueNode(name);
     const parts = value?.loc[TEXT_PARTS];
     // A text joined from several places has no single one, so it stays with SKILL.md
     if (parts && parts.length > 1) return undefined;
@@ -1303,16 +1323,129 @@ function argumentPlace(valueNode: (key: string) => ValueNode | undefined): Argum
 function withFilledDescription(
   strings: SkillFrontmatterLocations['strings'],
   parsed: ParsedSkillMd,
-  args: Record<string, Value>,
-  placeOfArgument: ArgumentPlace
+  fill: SkillFill
 ): SkillFrontmatterLocations['strings'] {
   const written = strings.get('description')?.[0];
-  if (!written) return strings;
+  if (!written || fill.waits) return strings;
   const { value, loc, exact } = written;
-  const source = { text: value, loc, reshaped: !exact };
-  const part = filledSkillPart(source, parsed.params, args, placeOfArgument);
+  const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, fill);
   if (!part) return strings;
   return new Map(strings).set('description', [{ ...written, value: part.text, part }]);
+}
+
+/** How the SKILL.md parameters of one skill are being filled. */
+export interface SkillInterpolation {
+  /** Skill name, for error messages. */
+  skill?: string;
+  /** A file which uses this one can still fill a `{{template}}`. */
+  deferred?: boolean;
+  /** Where to write an `@extend` for the skill of a composed file. */
+  composedIn?: string;
+}
+
+/** What fills the texts which one skill takes from its SKILL.md. */
+interface SkillFill {
+  /** The skill arguments written in .prs files. */
+  readonly args: Record<string, Value>;
+  readonly how: SkillInterpolation;
+  readonly placeOfArgument: ArgumentPlace;
+  /**
+   * A file which uses this one can still give a missing value, so keep only the
+   * place of the body. The final file reads SKILL.md again.
+   */
+  readonly waits: boolean;
+}
+
+function skillFill(
+  parsed: ParsedSkillMd,
+  args: Record<string, Value>,
+  placeOfArgument: ArgumentPlace,
+  how: SkillInterpolation,
+  canWait: boolean
+): SkillFill {
+  return { args, how, placeOfArgument, waits: canWait && lacksArgument(parsed.params, args) };
+}
+
+function filledText(text: string, parsed: ParsedSkillMd, { args, how, waits }: SkillFill): string {
+  return waits ? '' : interpolateSkillContent(text, parsed.params, args, how);
+}
+
+/** The body of a SKILL.md with its parameters filled. */
+function filledBody(
+  parsed: ParsedSkillMd,
+  rawContent: string,
+  skillMdPath: string,
+  fill: SkillFill
+): TextContent {
+  const text = parsed.content;
+  const loc = bodyLoc(rawContent, text, skillMdPath);
+  const part = fill.waits ? undefined : filledSkillPart({ text, loc }, parsed.params, fill);
+  return {
+    type: 'TextContent',
+    value: filledText(text, parsed, fill),
+    loc: part ? { ...loc, [TEXT_PARTS]: [part] } : loc,
+  };
+}
+
+/** The description of a SKILL.md, when no .prs file writes one. */
+function filledDescription(
+  parsed: ParsedSkillMd,
+  written: Value | undefined,
+  fill: SkillFill
+): string | undefined {
+  if (!parsed.description || (textField(written) ?? written) || fill.waits) return undefined;
+  return filledText(parsed.description, parsed, fill);
+}
+
+/**
+ * The skill which an inline `@use` takes from a file: the one named after the
+ * file, else the first one.
+ *
+ * @internal
+ */
+export function composedSkillName(names: readonly string[], filePath: string): string | undefined {
+  const fileName = basename(filePath)
+    .replace(/\.prs$/, '')
+    .replace(/\.md$/, '');
+  return names.find((name) => name === fileName) ?? names[0];
+}
+
+function pickedSkill(
+  options: NativeSkillOptions | undefined,
+  skills: Record<string, Value>,
+  sourceFile: string
+): string | undefined {
+  return options?.composed ? composedSkillName(Object.keys(skills), sourceFile) : undefined;
+}
+
+function recordTemplateParams(
+  skill: Record<string, Value>,
+  composed: boolean,
+  parsed: ParsedSkillMd,
+  args: Record<string, Value>
+): void {
+  delete skill['__templateArgs'];
+  if (composed) skill['__templateArgs'] = templateParams(parsed, args);
+}
+
+/** Parameters which put a `{{template}}` into the text of a SKILL.md. */
+function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
+  return (parsed.params ?? [])
+    .map((param) => param.name)
+    .filter(
+      (name) =>
+        parsed.content.includes(`{{${name}}}`) && findNodeOfType(args[name]!, 'TemplateExpression')
+    );
+}
+
+/** Whether a required parameter has no value, so far. */
+function lacksArgument(
+  params: ParamDefinition[] | undefined,
+  args: Record<string, Value>
+): boolean {
+  return (params ?? []).some(
+    (param) => !param.optional && param.defaultValue === undefined && args[param.name] === undefined
+  );
 }
 
 /**
@@ -1348,7 +1481,7 @@ function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value
   if (paramsVal && typeof paramsVal === 'object' && !Array.isArray(paramsVal)) {
     const paramsObj = paramsVal as Record<string, Value>;
     for (const [key, value] of Object.entries(paramsObj)) {
-      if (key !== 'type' && key !== 'loc') {
+      if (key !== 'type' && key !== 'loc' && !isNodeOfType(value, 'TypeExpression')) {
         args[key] = value;
       }
     }
@@ -1356,7 +1489,7 @@ function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value
 
   // Also extract top-level non-reserved properties as potential args
   for (const [key, value] of Object.entries(skillObj)) {
-    if (!SKILL_RESERVED_KEYS.has(key) && !(key in args)) {
+    if (!SKILL_RESERVED_KEYS.has(key) && !(key in args) && !isNodeOfType(value, 'TypeExpression')) {
       args[key] = value;
     }
   }
@@ -2018,6 +2151,12 @@ export interface NativeSkillOptions {
    * one a generated files manifest lists. Such a file is never a source.
    */
   isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
+  /** A file which uses this one can still give skill arguments. */
+  deferParams?: boolean;
+  /** The arguments of a `@use` or `@inherit` can still fill a `{{template}}`. */
+  deferTemplates?: boolean;
+  /** The file is composed with an inline `@use`, which takes one of its skills. */
+  composed?: boolean;
   /**
    * Whether a SKILL.md in the universal directory is a copy that was generated
    * from another SKILL.md. It is read only when no other source has the skill.
@@ -2324,11 +2463,7 @@ function skillValueNodes(
     block.canonicalBody ?? blockContentToBody(block.content),
     block.content
   );
-  return (skill, key) => {
-    const entry = entries.find((item) => item.type === 'FieldEntry' && item.name === skill);
-    if (entry?.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return undefined;
-    return entry.value.fields.find((field) => field.name === key)?.value;
-  };
+  return (skill, key) => fieldValue(entryValue(entries, skill), key);
 }
 
 function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
@@ -2651,15 +2786,20 @@ function joinedTexts(native: readonly string[], value: Value | undefined): strin
 
 /** The canonical value of a skill in the skills block. */
 function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
-  const entry = block?.canonicalBody?.entries.find(
-    (candidate) => candidate.type === 'FieldEntry' && candidate.name === name
-  );
+  return entryValue(block?.canonicalBody?.entries ?? [], name);
+}
+
+/** The value of a field of a body. A field which is written again replaces the one before. */
+function entryValue(entries: readonly BlockEntry[], name: string): ValueNode | undefined {
+  const entry = [...entries]
+    .reverse()
+    .find((candidate) => candidate.type === 'FieldEntry' && candidate.name === name);
   return entry?.type === 'FieldEntry' ? (entry.value as ValueNode) : undefined;
 }
 
 function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
   if (node?.type !== 'ObjectValueNode') return undefined;
-  return node.fields.find((field) => field.name === name)?.value;
+  return [...node.fields].reverse().find((field) => field.name === name)?.value;
 }
 
 /** Whether a text of the value is written in another file than the given one. */
@@ -2725,6 +2865,34 @@ export function skillEntriesContent(content: BlockContent): ObjectContent | Mixe
   }
   // A block which is written in braces is never an array
   return content as ObjectContent | MixedContent;
+}
+
+/** Where to write an `@extend` for the skill which a composition takes from the block. */
+function composedPlace(skillsBlock: Block | undefined): string {
+  // Nothing can be written after the skill of a composed SKILL.md or directory.
+  return skillsBlock?.loc.file.endsWith('.prs')
+    ? 'the composed file'
+    : 'a .prs file which you compose instead';
+}
+
+/** Undefined for a file which cannot be read, so the skill stays as it is. */
+async function readSkillFile(skillMdPath: string, logger: Logger): Promise<string | undefined> {
+  try {
+    return await readFile(skillMdPath, 'utf-8');
+  } catch {
+    logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+    return undefined;
+  }
+}
+
+function skillLoadError(error: unknown, skillName: string, skillMdPath: string): ResolveError {
+  if (error instanceof ResolveError) return error;
+  const reason = error instanceof Error ? error.message : String(error);
+  return new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+    file: skillMdPath,
+    line: 1,
+    column: 1,
+  });
 }
 
 /**
@@ -2823,6 +2991,10 @@ export async function resolveNativeSkills(
     }
   }
 
+  // A composed file gives away one skill, and nothing reads that file again.
+  const picked = pickedSkill(options, updatedProperties, sourceFile);
+  const extendIn = composedPlace(skillsBlock);
+
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
   const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
@@ -2880,9 +3052,13 @@ export async function resolveNativeSkills(
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
     if (skillMdPath && found) {
-      try {
-        const rawContent = await readFile(skillMdPath, 'utf-8');
+      const rawContent = await readSkillFile(skillMdPath, logger);
+      if (rawContent === undefined) {
+        if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+        continue;
+      }
 
+      try {
         if (isGeneratedSkill(skillMdPath, rawContent, options?.isGeneratedCopy)) {
           logger.verbose(`Ignoring generated SKILL.md for skill '${skillName}': ${skillMdPath}`);
           if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
@@ -2896,35 +3072,34 @@ export async function resolveNativeSkills(
         // Update skill with native content
         const updatedSkill: Record<string, Value> = { ...skillObj };
 
-        // Extract skill arguments from .prs for interpolation
-        const skillArgs = extractSkillArgs(skillObj);
-        const placeOfArgument = argumentPlace((key) => valueNode(skillName, key));
+        const composed = skillName === picked;
+        const fill = skillFill(
+          parsed,
+          extractSkillArgs(skillObj),
+          argumentPlace((key) => valueNode(skillName, key)),
+          {
+            skill: skillName,
+            deferred: options?.deferTemplates === true,
+            composedIn: composed ? extendIn : undefined,
+          },
+          options?.deferParams === true && !composed
+        );
+
+        const readsBody = !hasReplacedContent(skillObj);
+        // The composition checks these after it binds the arguments of its `@use`.
+        recordTemplateParams(updatedSkill, composed && readsBody, parsed, fill.args);
 
         // Use native content (with interpolation if params defined). The content of an
         // @extend is an overlay on it, so it stays, and what one appended goes after it.
-        if (parsed.content && !hasReplacedContent(skillObj)) {
-          const interpolated = parsed.params
-            ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
-            : parsed.content;
-          const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
-          const source = { text: parsed.content, loc };
-          const filled = filledSkillPart(source, parsed.params, skillArgs, placeOfArgument);
-          const body = {
-            type: 'TextContent',
-            value: interpolated,
-            loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
-          } as TextContent;
+        if (parsed.content && readsBody) {
+          const body = filledBody(parsed, rawContent, skillMdPath, fill);
           updatedSkill['content'] = withAppendedContent(body, skillObj);
         }
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        const written = skillObj['description'];
-        if (parsed.description && !(textField(written) ?? written)) {
-          updatedSkill['description'] = parsed.params
-            ? interpolateSkillContent(parsed.description, parsed.params, skillArgs)
-            : parsed.description;
-        }
+        const description = filledDescription(parsed, skillObj['description'], fill);
+        if (description !== undefined) updatedSkill['description'] = description;
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
           updatedSkill['params'] = parsed.params as unknown as Value;
@@ -2984,7 +3159,7 @@ export async function resolveNativeSkills(
         if (frontmatterLocations) {
           nativeStrings.set(
             skillName,
-            withFilledDescription(frontmatterLocations.strings, parsed, skillArgs, placeOfArgument)
+            withFilledDescription(frontmatterLocations.strings, parsed, fill)
           );
         }
         nativeLocations.set(
@@ -3075,11 +3250,7 @@ export async function resolveNativeSkills(
         updatedProperties[skillName] = updatedSkill;
         hasUpdates = true;
       } catch (error: unknown) {
-        if (error instanceof ResolveError) {
-          throw error;
-        }
-        // Failed to read skill file, keep original
-        logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+        throw skillLoadError(error, skillName, skillMdPath);
       }
     }
   }

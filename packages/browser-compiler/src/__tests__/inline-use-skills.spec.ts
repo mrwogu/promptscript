@@ -1,79 +1,40 @@
-import { describe, expect, it, vi } from 'vitest';
-import { blockBodyToContent, noopLogger } from '@promptscript/core';
+import { readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
+import { blockBodyToContent, noopLogger, type ObjectContent } from '@promptscript/core';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 
-describe('the skills which get the phases of an inline @use in the browser', () => {
-  const OWN = '@skills {\n  own: { description: "o" content: "o" }\n  @use ./phase\n}\n';
-  const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
-  const ONLY = '@skills {\n  @use ./phase\n}\n';
-  const EXTEND = '@extend skills {\n  @use ./phase\n}\n';
-  const cases: [string, string, string[], number?][] = [
-    ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
-    ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
-    ['1.2.0', `@use ./base\n${OWN}`, ['own']],
-    ['1.2.0', `@inherit ./base\n${NAMED}`, ['base']],
-    ['1.2.0', `@use ./base\n${ONLY}`, []],
-    ['1.7.0', `@inherit ./base\n${OWN}`, ['own']],
-    ['1.7.0', `${OWN}@inherit ./base\n`, ['own']],
-    ['1.7.0', `@use ./base\n${OWN}`, ['own']],
-    ['1.7.0', `${OWN}@use ./base\n`, ['own']],
-    ['1.7.0', `@use ./base\n${NAMED}`, ['base']],
-    ['1.7.0', `${NAMED}@inherit ./base\n`, ['base']],
-    ['1.7.0', `${NAMED}@inherit ./composed\n`, ['base']],
-    [
-      '1.7.0',
-      '@skills { base: {} }\n@extend skills {\n  @use ./phase\n}\n@inherit ./base\n',
-      ['base'],
-    ],
-    ['1.7.0', `@skills { own: "o" base: {} @use ./phase }\n@inherit ./base\n`, ['base'], 1],
-    ['1.7.0', `@inherit ./base\n${ONLY}`, []],
-    ['1.2.0', `@use ./base\n${EXTEND}`, ['base']],
-    ['1.2.0', `@inherit ./base\n${OWN}${EXTEND}`, ['base', 'own']],
-    ['1.2.0', '@inherit ./lib/extended\n', ['base']],
-    ['1.2.0', `@inherit ./lib/extended\n${OWN}`, ['base', 'own']],
-    ['1.7.0', `@use ./base\n${EXTEND}`, ['base']],
-    ['1.7.0', '@inherit ./lib/extended\n', ['base']],
-    ['1.2.0', `@inherit ./lib/old\n${OWN}`, ['own']],
-    ['1.2.0', `@use ./lib/old\n${OWN}`, ['own']],
-    ['1.7.0', `@inherit ./lib/old\n${OWN}`, ['own']],
-    ['1.7.0', `${OWN}@use ./lib/old\n`, ['own']],
-  ];
-  const files = (syntax: string, project: string): Record<string, string> => {
-    const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
-    return {
-      'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
-      'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
-      'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
-      'lib/old.prs': `@meta { id: "o" syntax: "1.2.0" }\n@skills { old: { description: "o" content: "o" } }\n@extend skills {\n  @use ../other\n}\n`,
-      'lib/inner.prs': `${meta}@skills { inner: { description: "i" content: "PHASE" } }\n`,
-      'composed.prs': `${meta}@skills {\n  base: { description: "b" content: "b" }\n  @use ./other\n}\n`,
-      'other.prs': `${meta}@skills { other: { description: "o" content: "OTHER" } }\n`,
-      'project.prs': meta + project,
-    };
-  };
+/** Projects with the texts of the phases in each skill, shared with the Node resolver spec. */
+interface Table {
+  files: Record<string, string>;
+  cases: { syntax: string; project: string; phases: Record<string, string[]>; warnings: number }[];
+}
 
-  it.each(cases)(
-    'should be the ones of its block: %s %s',
-    async (syntax, project, expected, warnings = expected.length === 0 ? 1 : 0) => {
-      const warn = vi.fn();
-      const fs = new VirtualFileSystem(files(syntax, project));
-      const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
+const TABLE = '../../../resolver/src/__tests__/fixtures/inline-use-skills.json';
+const TABLE_TEXT = readFileSync(new URL(TABLE, import.meta.url), 'utf8');
+const { files, cases } = JSON.parse(TABLE_TEXT) as Table;
 
-      const { canonicalAst, errors } = await resolver.resolve('project.prs');
+it.each(cases)(
+  'an inline @use in the browser goes into the skills of its block: $syntax $project',
+  async ({ syntax, project, phases, warnings }) => {
+    const warn = vi.fn();
+    const fs = new VirtualFileSystem({
+      'project.prs': `@meta { id: "t" syntax: "${syntax}" }\n${project}`,
+    });
+    for (const [name, text] of Object.entries(files))
+      fs.write(name, text.replace('SYNTAX', syntax));
 
-      expect(errors).toEqual([]);
-      const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
-      const content = block && blockBodyToContent(block.body);
-      const skills = content?.type === 'ObjectContent' ? content.properties : {};
-      const composed = Object.keys(skills).filter((name) =>
-        JSON.stringify(skills[name]).includes('PHASE')
-      );
-      expect(composed).toEqual(expected);
-      expect(JSON.stringify(skills['old'] ?? 'OTHER')).toContain('OTHER');
-      expect(JSON.stringify(skills['own'] ?? '')).not.toContain('OTHER');
-      expect(JSON.stringify(skills['base'] ?? '').split('PHASE').length).toBeLessThanOrEqual(2);
-      expect(warn).toHaveBeenCalledTimes(warnings);
-    }
-  );
-});
+    const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
+    const { canonicalAst, errors } = await resolver.resolve('project.prs');
+
+    expect(errors).toEqual([]);
+    const skills = canonicalAst!.blocks.find(({ name }) => name === 'skills')!;
+    const { properties } = blockBodyToContent(skills.body) as ObjectContent;
+    const found = Object.entries(properties).map(([name, skill]) => [
+      name,
+      JSON.stringify(skill).match(/PHASE|OTHER/g) ?? [],
+    ]);
+    expect(Object.fromEntries(found)).toEqual(phases);
+    expect(warn).toHaveBeenCalledTimes(warnings);
+  }
+);
