@@ -17,6 +17,8 @@ import {
 import {
   isInlineServerMap,
   isUnreadableMcpEntry,
+  definedMcpServers,
+  findMcpServersBlock,
   hasToolPattern,
   limitKeys,
   parseAgentMcpEntries,
@@ -187,9 +189,11 @@ export function getAgentCapabilityWarnings(
     return describeBlockOmission(agentsResource, target, version, agentsBlock.location, options);
   }
 
+  const mcpBlock = findMcpServersBlock(ast);
+  const servers = mcpBlock ? definedMcpServers(mcpBlock) : [];
   return agentsBlock.entries.flatMap((entry) => [
     ...collectEntryFieldWarnings(entry, target, agentsBlock.location),
-    ...collectEntryMcpWarnings(entry, target, agentsBlock.location),
+    ...collectEntryMcpWarnings(entry, target, agentsBlock.location, servers),
   ]);
 }
 
@@ -446,12 +450,27 @@ function describeIgnoredLimit(
   );
 }
 
+/** A limit of @mcpServers for a server which an entry only names. */
+function describeDefinedLimit(
+  prefix: string,
+  target: string,
+  limit: string,
+  location: SourceLocation
+): FormatterWarning {
+  return agentCompatibilityWarning(
+    `${prefix} is limited with "${limit}" in @mcpServers, which the agent file of target "${target}" does not apply.`,
+    'Check that the MCP settings of the target have this limit.',
+    location
+  );
+}
+
 /** What a file which only names servers loses of one entry. */
 function describeNamedEntryLoss(
   prefix: string,
   { server, limits, otherKeys }: AgentMcpEntry,
   target: string,
-  location: SourceLocation
+  location: SourceLocation,
+  defined: McpServerDefinition | undefined
 ): FormatterWarning[] {
   const [limit] = limitKeys(server ?? limits);
   if (limit !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
@@ -459,6 +478,10 @@ function describeNamedEntryLoss(
   }
   const warnings =
     limit === undefined ? [] : [describeIgnoredLimit(prefix, target, limit, location)];
+  const [definedLimit] = defined && !server ? limitKeys(defined) : [];
+  if (limit === undefined && definedLimit !== undefined) {
+    warnings.push(describeDefinedLimit(prefix, target, definedLimit, location));
+  }
   if (!NAMES_ONLY_MCP_TARGETS.has(target)) return warnings;
   if (server) {
     warnings.push(
@@ -486,11 +509,15 @@ function describeNamedEntryLoss(
 function describeSessionServers(
   prefix: string,
   { server, limits }: AgentMcpEntry,
-  location: SourceLocation
+  location: SourceLocation,
+  defined: McpServerDefinition | undefined
 ): FormatterWarning[] {
-  const [limit] = limitKeys(server ?? limits);
+  const [own] = limitKeys(server ?? limits);
+  const [definedLimit] = defined && !server ? limitKeys(defined) : [];
+  const limit = own ?? definedLimit;
   if (!server && limit === undefined) return [];
-  const what = server ? 'has its own config' : `is limited with "${limit}"`;
+  const source = own === undefined ? ' in @mcpServers' : '';
+  const what = server ? 'has its own config' : `is limited with "${limit}"${source}`;
   return [
     agentCompatibilityWarning(
       `${prefix} ${what}, which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.`,
@@ -515,7 +542,8 @@ function describeEntryLoss(
   agentName: string,
   entry: AgentMcpEntry,
   target: string,
-  location: SourceLocation
+  location: SourceLocation,
+  defined: McpServerDefinition | undefined
 ): FormatterWarning[] {
   const prefix = `Agent "${agentName}": MCP server "${entry.name}"`;
   if (entry.unknownTransport !== undefined) {
@@ -527,9 +555,9 @@ function describeEntryLoss(
       ),
     ];
   }
-  if (target === 'codex') return describeSessionServers(prefix, entry, location);
+  if (target === 'codex') return describeSessionServers(prefix, entry, location, defined);
   if (!NAMES_ONLY_MCP_TARGETS.has(target) && !UNLIMITED_MCP_TARGETS.has(target)) return [];
-  return describeNamedEntryLoss(prefix, entry, target, location);
+  return describeNamedEntryLoss(prefix, entry, target, location, defined);
 }
 
 function describeUnreadableEntries(
@@ -599,7 +627,8 @@ function describeMalformedLists(
 function collectEntryMcpWarnings(
   entry: AgentBlockEntry,
   target: string,
-  location: SourceLocation
+  location: SourceLocation,
+  servers: readonly McpServerDefinition[]
 ): FormatterWarning[] {
   if (!AGENT_MCP_TARGETS.has(target)) return [];
   const mcpServers = entry.fields['mcpServers'];
@@ -608,7 +637,13 @@ function collectEntryMcpWarnings(
     ...describeMalformedLists(entry.name, mcpServers, location),
     ...describeToolTables(entry.name, mcpServers, target, location),
     ...parseAgentMcpEntries(mcpServers).flatMap((mcp) =>
-      describeEntryLoss(entry.name, mcp, target, location)
+      describeEntryLoss(
+        entry.name,
+        mcp,
+        target,
+        location,
+        servers.find((server) => server.name === mcp.name)
+      )
     ),
   ];
 }

@@ -1,6 +1,7 @@
 import {
   hasToolPattern,
   limitKeys,
+  narrowServer,
   type AgentMcpEntry,
   type McpServerDefinition,
   type McpServerLimits,
@@ -105,6 +106,19 @@ function wholeServerRule(name: string): string {
   return isAmbiguous ? `mcp__${part}__*` : `mcp__${part}`;
 }
 
+/** The limits of the top-level server which an entry names, with its own. */
+function effectiveLimits(
+  entry: AgentMcpEntry,
+  defined: McpServerDefinition | undefined
+): McpServerLimits {
+  if (entry.server) return entry.server;
+  if (!defined) return entry.limits;
+  // The allow list of the server is checked against the one of the entry later
+  const { disabled, disabledTools } = narrowServer(defined, entry.limits);
+  const enabledTools = entry.limits.enabledTools ?? defined.enabledTools;
+  return { disabled, enabledTools, disabledTools };
+}
+
 /** Deny rules of the limits of one entry, and what is left of its server. */
 function addEntry(
   access: ClaudeMcpAccess,
@@ -112,7 +126,7 @@ function addEntry(
   deny: Map<string, string[]>,
   defined: McpServerDefinition | undefined
 ): void {
-  const limits = entry.server ?? entry.limits;
+  const limits = effectiveLimits(entry, defined);
   const server = `mcp__${toolNamePart(entry.name)}`;
   const enabled = limitKeys(limits).includes('enabledTools') ? limits.enabledTools : undefined;
   const disabledAll =
@@ -137,8 +151,12 @@ function addEntry(
   }
   if (narrowed && enabled) {
     access.tools = narrowed;
+    // A tool which only the server enables and denies is no loss
+    const own = (entry.server ?? entry.limits).enabledTools;
     const dropped = enabled.filter(
-      (tool) => !narrowed.includes(`${server}__${toolNamePart(tool)}`)
+      (tool) =>
+        !narrowed.includes(`${server}__${toolNamePart(tool)}`) &&
+        (own?.includes(tool) || allowedByServer(defined, tool))
     );
     if (dropped.length > 0) access.dropped.push({ server: entry.name, tools: dropped });
   }

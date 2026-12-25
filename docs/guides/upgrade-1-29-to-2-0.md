@@ -127,6 +127,10 @@ allowed. A tool list which is no list, such as `tools: "read"` or
 takes only `approval_mode` and `output_token_limit`, and only the own config of
 a Codex agent writes it.
 
+A Claude agent which names a top-level server now keeps its `disabled`,
+`enabledTools` and `disabledTools`. With `enabledTools` the agent needs a
+`tools` list which names the server, or it gets no tool of it.
+
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
 

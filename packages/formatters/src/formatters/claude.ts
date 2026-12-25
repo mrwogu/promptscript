@@ -27,6 +27,7 @@ import {
 import {
   findMcpServersBlock,
   type McpServerDefinition,
+  definedMcpServers,
   extractMcpServers,
   serializeMcpServersToJsonString,
   serializeMcpServersToYamlInline,
@@ -946,7 +947,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const props = this.getProps(agentsBlock.content);
     const nativeNames = this.getNativeAgentNameMap(ast);
     const mcpBlock = findMcpServersBlock(ast);
-    const servers = mcpBlock ? extractMcpServers(mcpBlock) : [];
+    const servers = mcpBlock ? definedMcpServers(mcpBlock) : [];
 
     for (const [name, value] of Object.entries(props)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) {

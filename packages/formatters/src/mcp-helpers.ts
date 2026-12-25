@@ -146,6 +146,26 @@ export function extractMcpServers(mcpServersBlock: {
   return servers;
 }
 
+/**
+ * The top-level servers as limits of the agents which name them. A server which
+ * no output writes, because a tool list of it cannot be read, is disabled here.
+ */
+export function definedMcpServers(block: {
+  content: { type: string; properties?: Record<string, Value> };
+}): McpServerDefinition[] {
+  const unreadable = Object.entries(block.content.properties ?? {}).filter(
+    ([, value]) =>
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      malformedToolLists(value as Record<string, Value>).length > 0
+  );
+  return [
+    ...extractMcpServers(block),
+    ...unreadable.map(([name]) => ({ name, transport: 'stdio' as const, disabled: true })),
+  ];
+}
+
 /** The fields of a server which limit what an agent may do with it. */
 export type McpServerLimits = Pick<
   McpServerDefinition,

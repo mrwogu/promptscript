@@ -1263,7 +1263,7 @@ tool. `disabledTools` and
 Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
 out removes nothing. A disabled server is denied with `mcp__<server>` in
 `disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
-`enabledTools` only narrows the `tools` list of the agent. A tool of the server
+The same limits of a top-level server count for an agent which only names it. `enabledTools` only narrows the `tools` list of the agent. A tool of the server
 stays when your list already grants it and the `@mcpServers` server allows it. An
 agent without a `tools` list, or one which would have nothing left, is denied the
 whole server, with `PS4003`. The same holds for a `tools` list with a pattern
