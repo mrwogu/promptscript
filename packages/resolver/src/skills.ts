@@ -2860,11 +2860,24 @@ function isSameText(left: Value | undefined, right: Value | undefined): boolean 
   return a !== undefined && a === b;
 }
 
+/** The tools of a text like `Read, Bash(git log)`. A space inside brackets does not end a name. */
+function splitTools(text: string): string[] {
+  const names = [''];
+  let isInside = false;
+  for (const char of text) {
+    if (char === '(') isInside = true;
+    if (char === ')') isInside = false;
+    if (!isInside && /[\s,]/.test(char)) names.push('');
+    else names[names.length - 1] += char;
+  }
+  return names.filter(Boolean);
+}
+
 /** The names of tools, which SKILL.md can have in one text and a merge of layers can repeat. */
 function toolNames(value: Value | undefined): string {
   const names = Array.isArray(value)
     ? value.map((name) => String(textField(name)).replace(/,$/, ''))
-    : (textField(value)?.match(/(?:\([^)]*\)|[^\s,(])+/g) ?? []);
+    : splitTools(textField(value) ?? '');
   return JSON.stringify([...new Set(names)].sort((a, b) => a.localeCompare(b)));
 }
 
