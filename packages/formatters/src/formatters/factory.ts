@@ -1,4 +1,4 @@
-import { joinValues, labelled } from '../node-text.js';
+import { blockText, joinValues, labelled } from '../node-text.js';
 import { splitToolList, isTextContent, isParserNode } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
@@ -896,7 +896,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
   private ruleValueToString(value: Value): string {
     if (value === null || value === undefined) return '';
-    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'string') return blockText(value);
     if (typeof value === 'number' || typeof value === 'boolean') return String(value);
     if (Array.isArray(value)) {
       return joinValues(

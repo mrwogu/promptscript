@@ -304,7 +304,7 @@ export type SupportedLanguage = 'en' | 'pl' | 'es' | 'de' | 'fr' | 'pt' | 'ru' |
 export const suspiciousUrls: ValidationRule;
 
 // @public
-type TextCallback = (text: string, loc: SourceLocation) => void;
+type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
 
 // @public
 export const unicodeSecurity: ValidationRule;

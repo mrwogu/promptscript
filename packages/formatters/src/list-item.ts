@@ -1,4 +1,5 @@
 import { createFenceTracker } from './code-fences.js';
+import { startsBelowMarker } from './block-start.js';
 
 /** Whether the text is a fence run with no backtick behind it. */
 function isFenceLine(text: string): boolean {
@@ -24,7 +25,7 @@ function splitLabelledFence(line: string): [string, ...string[]] {
  * in code only.
  */
 export function listItem(item: string, marker = '-'): string {
-  const [first = '', ...rest] = item.split('\n');
+  const [first = '', ...rest] = (startsBelowMarker(item) ? `\n${item}` : item).split('\n');
   const [head, ...fence] = splitLabelledFence(first);
   const pad = ' '.repeat(marker.length + 1);
   const track = createFenceTracker();
@@ -33,7 +34,7 @@ export function listItem(item: string, marker = '-'): string {
     const isCode = track(line) === 'code';
     return line.trim() || (isCode && line) ? `${pad}${line}` : '';
   });
-  return [`${marker} ${head}`, ...tail].join('\n');
+  return [head ? `${marker} ${head}` : marker, ...tail].join('\n');
 }
 
 /** A dash list of entries. */

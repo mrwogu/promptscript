@@ -1,6 +1,7 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
 import { isTextContent, trimText as trimRawText } from '@promptscript/core';
+import { joinValues, labelled } from '../node-text.js';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -848,7 +849,10 @@ ${fullText}`;
   private techStack(ast: Program): string | null {
     const items = this.extractTechStackItems(ast);
     return items.length > 0
-      ? `${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech stack' })}: ${items.join(', ')}`
+      ? labelled(
+          resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech stack' }),
+          joinValues(items)
+        )
       : null;
   }
 
@@ -1005,7 +1009,10 @@ ${fullText}`;
       if (git && typeof git === 'object' && !Array.isArray(git)) {
         const items = this.extractGitItems(git as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${this.markdownList(items)}`;
+          return this.introduce(
+            `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:`,
+            this.markdownList(items)
+          );
         }
       }
     }
@@ -1017,7 +1024,10 @@ ${fullText}`;
       if (commits && typeof commits === 'object' && !Array.isArray(commits)) {
         const items = this.extractGitItems(commits as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${this.markdownList(items)}`;
+          return this.introduce(
+            `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:`,
+            this.markdownList(items)
+          );
         }
       }
     }
@@ -1045,13 +1055,16 @@ ${fullText}`;
       return;
     }
     const rendered = this.standardsExtractor.stringify(value);
-    if (rendered) items.push(`${key}: ${rendered}`);
+    if (rendered) items.push(labelled(key, rendered));
   }
 
   private configFiles(ast: Program): string | null {
     const items = this.extractConfigItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractConfigItems(ast: Program): string[] {
@@ -1088,7 +1101,7 @@ ${fullText}`;
     for (const [key, value] of Object.entries(config as Record<string, Value>)) {
       const valueItems = this.extractListItems(value);
       if (valueItems.length > 0) {
-        items.push(`${key}: ${valueItems.join('; ')}`);
+        items.push(labelled(key, joinValues(valueItems, ';')));
       }
     }
     return items;
@@ -1143,7 +1156,10 @@ ${fullText}`;
   private documentation(ast: Program): string | null {
     const items = this.extractDocItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractDocItems(ast: Program): string[] {
@@ -1182,7 +1198,10 @@ ${fullText}`;
   private diagrams(ast: Program): string | null {
     const items = this.extractDiagramItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractDiagramItems(ast: Program): string[] {
@@ -1210,7 +1229,7 @@ ${fullText}`;
     const items: string[] = [];
     if (diagObj[formatKey]) items.push(`Use ${this.valueToString(diagObj[formatKey])}`);
     if (diagObj['types'] && Array.isArray(diagObj['types'])) {
-      items.push(`Types: ${diagObj['types'].map((t) => this.valueToString(t)).join(', ')}`);
+      items.push(labelled('Types', joinValues(diagObj['types'].map((t) => this.valueToString(t)))));
     }
     for (const [key, value] of Object.entries(diagObj)) {
       if (key === formatKey || (key === 'types' && Array.isArray(value))) continue;
@@ -1261,7 +1280,10 @@ ${fullText}`;
     const items = this.restrictionItems(block);
     if (items.length === 0) return null;
 
-    return `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractListItems(value: Value): string[] {
@@ -1272,7 +1294,7 @@ ${fullText}`;
       const obj = value as Record<string, Value>;
       const items: string[] = [];
       for (const [key, val] of Object.entries(obj)) {
-        items.push(`${key}: ${this.valueToString(val)}`);
+        items.push(labelled(key, this.valueToString(val)));
       }
       return items;
     }

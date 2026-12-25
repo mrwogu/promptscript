@@ -1511,6 +1511,30 @@ Never leave TODO without issue reference`,
       expect(result.content).toContain('**Stack:** TypeScript');
     });
 
+    it('should start a list of the tech stack below its label', () => {
+      const ast: Program = {
+        ...createMinimalProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'context',
+            content: {
+              type: 'ObjectContent',
+              properties: { techStack: '- TypeScript\n- Go', runtime: 'Node', frameworks: 'Vue' },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      const result = formatter.format(ast);
+
+      expect(result.content).toContain(
+        '**Stack:**\n- TypeScript\n- Go\n\n**Runtime:** Node\n**Frameworks:** Vue'
+      );
+    });
+
     it('should fall back to the built-in documentation wording', () => {
       const ast: Program = {
         ...createMinimalProgram(),
