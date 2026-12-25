@@ -1,5 +1,6 @@
 import { isTextContent } from './utils/merge.js';
-import { isNodeOfType } from './utils/content-nodes.js';
+import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
+import { valueText } from './utils/plain-value.js';
 import type {
   Program,
   ParamDefinition,
@@ -23,6 +24,7 @@ import {
   UnknownParamError,
   ParamTypeMismatchError,
   UndefinedVariableError,
+  ResolveError,
 } from './errors/index.js';
 import {
   blockBodyToContent,
@@ -194,16 +196,21 @@ export function bindParams(
 }
 
 /**
- * Convert a Value to a string for interpolation into text.
+ * Convert a Value to a string for interpolation into text. The syntax tree of a
+ * value, which holds file paths, is never printed.
+ *
+ * @throws ResolveError when the value holds a type name
+ * @internal Used by the resolver.
  */
-function valueToString(value: Value): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return String(value);
-  if (typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return JSON.stringify(value);
-  if (isTextContent(value)) return value.value;
-  return JSON.stringify(value);
+export function valueToText(value: Value): string {
+  const typeName = findNodeOfType(value, 'TypeExpression');
+  if (typeName) {
+    throw new ResolveError(
+      'A type name cannot be inserted into a text. Give a value.',
+      typeName.loc
+    );
+  }
+  return isTextContent(value) ? value.value : valueText(value);
 }
 
 /**
@@ -235,7 +242,7 @@ function variableText(match: string, varName: string, ctx: TemplateContext): str
   if (value === undefined) {
     throw new UndefinedVariableError(varName, ctx.sourceFile);
   }
-  return valueToString(value);
+  return valueToText(value);
 }
 
 /** Where the argument of a parameter is written, when it was not left to its default. */

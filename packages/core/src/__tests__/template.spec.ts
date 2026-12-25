@@ -11,6 +11,7 @@ import type {
   ObjectContent,
   ObjectFieldNode,
   TemplateExpression,
+  Value,
   ValueNode,
 } from '../types/index.js';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../errors/index.js';
 import {
   bindParams,
+  valueToText,
   interpolateText,
   interpolateContent,
   interpolateAST,
@@ -1416,5 +1418,28 @@ describe('template', () => {
       expect(resultText.type).toBe('TextContent');
       expect(resultText.value).toBe('Hello World!');
     });
+  });
+});
+
+describe('valueToText', () => {
+  const loc = { file: 'a.prs', line: 2, column: 3 };
+  const template = { type: 'TemplateExpression', name: 'x', loc } as unknown as Value;
+  const typeName = { type: 'TypeExpression', kind: 'string', loc } as unknown as Value;
+  const text = { type: 'TextContent', value: 'go', loc } as unknown as Value;
+
+  it('should write a template as its name and a text block as its text', () => {
+    expect(valueToText(template)).toBe('{{x}}');
+    expect(valueToText(text)).toBe('go');
+    expect(valueToText({ n: [template, text, 1, null] })).toBe('{"n":["{{x}}","go",1,null]}');
+  });
+
+  it('should keep any other node as it is', () => {
+    const other = { type: 'ParamDefinition', loc: 1 } as unknown as Value;
+
+    expect(valueToText(other)).toBe('{"type":"ParamDefinition","loc":1}');
+  });
+
+  it('should refuse a type name with its position', () => {
+    expect(() => valueToText({ n: typeName })).toThrow('A type name cannot be inserted');
   });
 });
