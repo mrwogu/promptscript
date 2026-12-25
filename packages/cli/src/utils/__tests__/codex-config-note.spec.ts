@@ -40,6 +40,12 @@ describe('codexConfigNote', () => {
     expect(text).not.toContain('SECRET');
   });
 
+  it('should name no line of a file which is too deep to compare', () => {
+    const text = note(`${Array<string>(20000).fill('a').join('.')} = 1\n`);
+
+    expect(text).toContain('written or edited by hand');
+  });
+
   it('should name no line of a file which is not TOML', () => {
     const text = note('token = SECRET\n[broken\n');
 

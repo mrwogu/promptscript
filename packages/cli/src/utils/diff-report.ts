@@ -571,6 +571,7 @@ export async function buildCompilationDiff(
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      recorded: manifest?.files,
     });
     for (const removedPath of cleanup.removed) {
       // A file can disappear between the read-only cleanup scan and report.

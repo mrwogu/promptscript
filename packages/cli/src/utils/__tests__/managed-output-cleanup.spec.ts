@@ -1590,6 +1590,28 @@ describe('Codex config.toml and mcp.json', () => {
   });
 
   it.each([
+    [
+      'a PromptScript hook',
+      '[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "x # promptscript-generated:a"\n',
+    ],
+    ['a hook of a release before 1.16', '[[hooks.stop]]\nid = "a"\ncommand = ["x"]\n'],
+  ])('should keep a listed config.toml without a header which got %s', async (_, hook) => {
+    const edited = `${servers}\n${hook}`;
+    const root = await project({ '.codex/config.toml': edited });
+    const planned = outputs(false);
+    planned.get('AGENTS.md')!.managedOutputDirectories = ['.codex'];
+    const sha256 = createHash('sha256').update(servers).digest('hex');
+
+    const result = await cleanupManagedOutputs(planned, {
+      outputRoot: root,
+      recorded: { '.codex/config.toml': { sha256 } },
+    });
+
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+    expect(await readFile(join(root, '.codex/config.toml'), 'utf-8')).toBe(edited);
+  });
+
+  it.each([
     ['a line above the header', `model = "x"\n${generatedFile}`],
     ['no marker line', generatedFile.replace(`${marker}\n`, '')],
   ])('should say that it keeps an edited config.toml with %s', async (_, content) => {

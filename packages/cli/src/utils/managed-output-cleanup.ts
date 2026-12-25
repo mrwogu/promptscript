@@ -256,6 +256,8 @@ export interface ManagedOutputCleanupOptions {
    * their output when a program has no prompts, and their old files still need cleanup.
    */
   omittedDirectories?: readonly OmittedManagedDirectory[];
+  /** Hashes of the generated files manifest, by path. A file without a header is known by them. */
+  recorded?: Readonly<Record<string, { sha256: string }>>;
 }
 
 interface DirectoryGuard {
@@ -302,7 +304,8 @@ export async function cleanupManagedOutputs(
   // Decided first, as the steps below take out hooks, after which the hash can match.
   for (const file of managedFiles) {
     if (desiredFiles.has(file) || !isCodexConfigPath(file)) continue;
-    if (!(await isEditedCodexConfig(file))) continue;
+    const listed = options.recorded?.[relative(outputRoot, file).replaceAll('\\', '/')];
+    if (!(await isEditedCodexConfig(file, listed?.sha256))) continue;
     edited.push(file);
     desiredFiles.add(file);
   }
@@ -649,10 +652,17 @@ async function removeRetiredFile(
 const CODEX_CONFIG_HEADER =
   /^\uFEFF?# (?:promptscript-generated: |PromptScript does not overwrite this file)/m;
 
-/** Whether a generated config.toml was changed since. A file without a header is not ours. */
-async function isEditedCodexConfig(file: string): Promise<boolean> {
+/**
+ * Whether a generated config.toml was changed since. The manifest knows the file which it
+ * lists, also without a header. A file which neither knows is not ours.
+ */
+async function isEditedCodexConfig(file: string, listed?: string): Promise<boolean> {
   if (!(await safeLstat(file))?.isFile()) return false;
   const content = await readFile(file, 'utf-8');
+  if (listed !== undefined) {
+    const texts = [content, content.replaceAll('\r\n', '\n')];
+    return !texts.some((text) => createHash('sha256').update(text).digest('hex') === listed);
+  }
   return CODEX_CONFIG_HEADER.test(content) && !isUneditedGeneratedFile(content);
 }
 

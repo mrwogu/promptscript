@@ -18,15 +18,6 @@ function isTable(value: unknown): value is TomlTable {
     : false;
 }
 
-/** The content, undefined when it is not TOML. */
-function parseToml(content: string): TomlTable | undefined {
-  try {
-    return parse(content);
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Key paths of the file that compile would not write now. No value is ever named.
  * A new table stands for its keys.
@@ -38,6 +29,16 @@ function ownKeys(existing: TomlTable, planned: TomlTable, prefix = ''): string[]
     if (isTable(value) && isTable(generated)) return ownKeys(value, generated, `${path}.`);
     return JSON.stringify(value) === JSON.stringify(generated) ? [] : [path];
   });
+}
+
+/** Own key paths of a file, none when it is not TOML or too deep to compare. */
+function ownPaths(existing: string, planned: string): string[] {
+  try {
+    // A table such as [mcp_servers] is new only as a whole, name what is in it
+    return ownKeys(parse(existing), { mcp_servers: {}, ...parse(planned) });
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -54,10 +55,7 @@ export function codexConfigNote(outputPath: string, existing: string, planned: s
       'into a project directory instead. --force replaces the file and your settings are lost.'
     );
   }
-  const parsed = parseToml(existing);
-  // A table such as [mcp_servers] is new only as a whole, name what is in it
-  const generated = { mcp_servers: {}, ...parseToml(planned) };
-  const own = parsed ? ownKeys(parsed, generated) : [];
+  const own = ownPaths(existing, planned);
   const more = own.length > LISTED ? ` and ${own.length - LISTED} more` : '';
   const list =
     own.length > 0

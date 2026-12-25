@@ -334,7 +334,7 @@ function describeServerLoss(
     warnings.push(
       warn(
         'url has a variable reference which target "codex" does not expand. Codex sends it as text.',
-        'Write the URL in full, or send the variable as a header with { fromEnv: "NAME" }.'
+        'Write the URL in full, or send the variable in a header with "${NAME}" as the whole value, which is written to env_http_headers.'
       )
     );
   }

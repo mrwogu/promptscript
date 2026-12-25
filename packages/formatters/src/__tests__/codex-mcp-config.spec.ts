@@ -133,6 +133,7 @@ describe('Codex MCP servers in .codex/config.toml', () => {
   it('should warn about a variable reference in a url', () => {
     const output = format({ s: { url: 'https://example.com/${KEY}/mcp' } });
 
+    expect(output.warnings?.[0]?.suggestion).toContain('"${NAME}" as the whole value');
     expect(output.warnings?.map((w) => `${w.code} ${w.message}`)).toEqual([
       'PS4002 MCP server "s" url has a variable reference which target "codex" does not expand. Codex sends it as text.',
     ]);
@@ -168,6 +169,34 @@ describe('Codex MCP servers in .codex/config.toml', () => {
       'Agent "inline": MCP server "own" uses transport "sse", which target "codex" does not support, and will be omitted.',
     ]);
   });
+
+  it.each([
+    ['sse', { type: 'http', url: 'https://example.com/own' }, true],
+    ['sse', true, false],
+    ['http', { type: 'sse', url: 'https://example.com/own' }, false],
+    ['http', true, true],
+  ])(
+    'should judge an agent entry of a %s server by its own transport: %j',
+    (defined, own, written) => {
+      const ast = program({ q: { transport: defined, url: 'https://example.com/q' } });
+      ast.blocks.push({
+        type: 'Block',
+        name: 'agents',
+        content: {
+          type: 'ObjectContent',
+          properties: { a: { description: 'd', content: 'c', mcpServers: { q: own } } as Value },
+          loc,
+        },
+        loc,
+      });
+
+      const output = new CodexFormatter().format(ast);
+
+      expect(file(output, '.codex/agents/a.toml')?.includes('[mcp_servers.q]')).toBe(written);
+      const warned = output.warnings?.some((w) => w.message.startsWith('Agent "a"')) ?? false;
+      expect(warned).toBe(!written);
+    }
+  );
 
   it('should leave out an sse server, which Codex cannot connect to', () => {
     const output = format({

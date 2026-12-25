@@ -273,17 +273,14 @@ function agentMcpServerLines(
 ): string[] {
   const find = (name: string): McpServerDefinition | undefined =>
     definedMcpServers.find((server) => server.name === name);
-  const table = (name: string, config: object): string[] => {
-    // Codex cannot connect to sse, which the warnings report
-    const { transport, type } = config as { transport?: unknown; type?: unknown };
-    if ((find(name)?.transport ?? transport ?? type) === 'sse') return [];
-    return mcpServerTableLines(name, codexMcpServerConfig(config));
-  };
+  // Codex cannot connect to sse, which the warnings report
+  const table = (name: string, config: object, transport: unknown): string[] =>
+    transport === 'sse' ? [] : mcpServerTableLines(name, codexMcpServerConfig(config));
 
   if (!isInlineServerMap(mcpServers)) {
     return nameList(mcpServers).flatMap((name) => {
       const defined = find(name);
-      return defined ? table(name, defined) : [];
+      return defined ? table(name, defined, defined.transport) : [];
     });
   }
   const authored = plainValue(mcpServers) as Record<string, unknown>;
@@ -292,13 +289,16 @@ function agentMcpServerLines(
       if (unknownTransport !== undefined) return [];
       const value = authored[name];
       const own = typeof value === 'object' && value !== null ? value : undefined;
-      if (server) return table(name, value as object);
+      if (server) return table(name, value as object, server.transport);
       const defined = find(name);
-      if (!defined) return own && limitKeys(limits).length === 0 ? table(name, own) : [];
+      if (!defined) {
+        const { transport, type } = (own ?? {}) as { transport?: unknown; type?: unknown };
+        return own && limitKeys(limits).length === 0 ? table(name, own, transport ?? type) : [];
+      }
       const extra = Object.fromEntries(
         otherKeys.map((key) => [key, (own as Record<string, unknown>)[key]])
       );
-      return table(name, { ...narrowServer(defined, limits), ...extra });
+      return table(name, { ...narrowServer(defined, limits), ...extra }, defined.transport);
     }
   );
 }

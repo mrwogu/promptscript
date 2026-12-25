@@ -101,8 +101,10 @@ PromptScript writes a header of two lines into the file, with a hash of the
 content. It rewrites and removes the file only while the content matches. Once
 you edit the file, `prs compile` asks in a terminal and fails without one, and a
 run which has nothing to write there keeps the file and says so. With `markers:
-none` the generated files manifest holds the hash. Keep your own settings in
-`~/.codex/config.toml`. `--force` and `output.overwrite` replace the file.
+none` the generated files manifest holds the hash. If that manifest is lost, the
+next change of the servers needs you to delete the file, or `--force`. Keep your
+own settings in `~/.codex/config.toml`. `--force` and `output.overwrite` replace
+the file.
 
 Native MCP reference: <https://developers.openai.com/codex/mcp>
 
