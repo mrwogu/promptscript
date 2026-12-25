@@ -537,8 +537,9 @@ function partOffset(part: TextPart, index: number): SourceLocation {
   if (part.from) {
     const placed = part.from.edits.find(
       (edit) => index >= edit.at && index < edit.at + edit.length
-    )?.loc;
-    return placed ?? partOffset(part.from.part, sourceIndex(part.from.edits, index));
+    );
+    if (placed?.value) return partOffset(placed.value, index - placed.at);
+    return placed?.loc ?? partOffset(part.from.part, sourceIndex(part.from.edits, index));
   }
   return offsetLocation(part.loc, part.text, index);
 }

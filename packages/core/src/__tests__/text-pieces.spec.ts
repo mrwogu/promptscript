@@ -34,6 +34,41 @@ describe('textPieces', () => {
     ]);
   });
 
+  const argument: TextPart = {
+    text: '{q} b',
+    loc: at('argument.prs'),
+  };
+
+  it.each([
+    [
+      'the parts of a value which was filled itself',
+      fill(argument, { q: 'Q' }, ['q']),
+      [
+        ['Q', 'q.prs'],
+        [' b', 'argument.prs'],
+      ],
+    ],
+    [
+      'the place of a value which was written in one piece',
+      { text: 'Q b', loc: at('argument.prs') },
+      [['Q b', 'argument.prs']],
+    ],
+    [
+      'only the place of a value whose text is another one',
+      { text: 'another', loc: at('argument.prs') },
+      [['Q b', 'argument.prs']],
+    ],
+  ])('gives a replacement %s', (_name, value, pieces) => {
+    const filled = replacedText(
+      written,
+      VARIABLE,
+      (match, name) => (name === 'x' ? 'Q b' : match),
+      (name) => (name === 'x' ? value : undefined)
+    );
+
+    expect(read(filled)).toEqual([['a ', 'template.prs'], ...pieces, [' b {y} c', 'template.prs']]);
+  });
+
   it('keeps the location through a later replacement', () => {
     const first = fill(written, { x: '{z} {x2}' }, ['x']);
 

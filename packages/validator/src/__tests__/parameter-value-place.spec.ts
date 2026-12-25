@@ -30,6 +30,31 @@ describe('the place of a filled parameter', () => {
     expect(places).toEqual(['template.prs:2', 'project.prs:7', 'project.prs:7', 'template.prs:4']);
   });
 
+  it('follows the parts of a value which was filled itself', () => {
+    const argument: TextPart = { text: '{q} end', loc: at('argument.prs', 3) };
+    const value = replacedText(
+      argument,
+      /\{(q)\}/g,
+      () => 'start',
+      () => at('project.prs', 9)
+    );
+    const written: TextPart = { text: '{x}', loc: at('template.prs', 2) };
+    const part = replacedText(
+      written,
+      /\{(x)\}/g,
+      () => value.text,
+      () => value
+    );
+    const loc = { ...written.loc, [TEXT_PARTS]: [part] };
+
+    const places = ['start', 'end'].map((word) => {
+      const { file, line } = offsetLocation(loc, part.text, part.text.indexOf(word));
+      return `${file}:${line}`;
+    });
+
+    expect(places).toEqual(['project.prs:9', 'argument.prs:3']);
+  });
+
   it.each<[string, string, string, (number | undefined)[]]>([
     ['the value', 'imported', 'own', [undefined, 4, undefined]],
     ['the template', 'own', 'imported', [0, undefined, 10]],

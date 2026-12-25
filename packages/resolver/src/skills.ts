@@ -1271,7 +1271,7 @@ function filledSkillPart(
 ): TextPart | undefined {
   if (!params?.length) return undefined;
   // A default is no argument, so it stays with SKILL.md
-  const placeOf = (name: string): SourceLocation | undefined =>
+  const placeOf = (name: string): SourceLocation | TextPart | undefined =>
     params.some((param) => param.name === name) && Object.hasOwn(args, name)
       ? placeOfArgument(name)
       : undefined;
@@ -1280,18 +1280,13 @@ function filledSkillPart(
 }
 
 /** Where the argument of a skill parameter is written. */
-type ArgumentPlace = (name: string) => SourceLocation | undefined;
+type ArgumentPlace = (name: string) => SourceLocation | TextPart | undefined;
 
 /** The arguments are read as {@link extractSkillArgs} reads them. */
 function argumentPlace(valueNode: (key: string) => ValueNode | undefined): ArgumentPlace {
   return (name) => {
     const value = fieldValue(valueNode('params'), name) ?? valueNode(name);
-    // A value which a template parameter filled names the place of that argument
-    const part = value?.loc[TEXT_PARTS]?.[0];
-    const filled = part?.from?.edits[0];
-    return filled?.at === 0 && filled.length === part?.text.length
-      ? filled.loc
-      : (part?.loc ?? value?.loc);
+    return value?.loc[TEXT_PARTS]?.[0] ?? value?.loc;
   };
 }
 

@@ -262,7 +262,7 @@ function placedPieces(part: TextPart, start: number, end: number): TextPiece[] {
 
 function hasPlacedText(part: TextPart): boolean {
   if (!part.from) return false;
-  return part.from.edits.some((edit) => edit.loc) || hasPlacedText(part.from.part);
+  return part.from.edits.some((edit) => edit.loc ?? edit.value) || hasPlacedText(part.from.part);
 }
 
 interface TextRange {

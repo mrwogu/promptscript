@@ -87,6 +87,15 @@ export function heldLocation(own: SourceLocation, holder: TextContent): SourceLo
   return { ...loc, [TEXT_PARTS]: [...textParts(holder, loc)] };
 }
 
+/** Where an edit which made `text` places it. A part of another text cannot trace positions. */
+function placedEdit(
+  text: string,
+  place: SourceLocation | TextPart
+): Pick<TextEdit, 'loc' | 'value'> {
+  if (!('text' in place)) return { loc: place };
+  return place.text === text ? { value: place } : { loc: place.loc };
+}
+
 /**
  * A part with the matches of `pattern` replaced, which remembers where each
  * replacement is so a position in it can be traced to the file. `pattern` is
@@ -98,7 +107,7 @@ export function replacedText(
   part: TextPart,
   pattern: RegExp,
   replace: (match: string, name: string) => string,
-  placeOf?: (name: string) => SourceLocation | undefined
+  placeOf?: (name: string) => SourceLocation | TextPart | undefined
 ): TextPart {
   const edits: TextEdit[] = [];
   let grown = 0;
@@ -111,7 +120,7 @@ export function replacedText(
       at: offset + grown,
       length: value.length,
       sourceLength: match.length,
-      ...(loc && { loc }),
+      ...(loc && placedEdit(value, loc)),
     });
     grown += value.length - match.length;
     return value;
@@ -156,8 +165,12 @@ export function textPieces(part: TextPart): TextPiece[] {
     copy(copied, at, shift);
     while (next < source.length && source[next]!.end <= at) next++;
     // Without a location of its own the new text takes the one of what it replaced
+    if (edit.value) {
+      for (const p of textPieces(edit.value))
+        pieces.push({ ...p, start: p.start + edit.at, end: p.end + edit.at });
+    }
     const loc = edit.loc ?? source[next]?.loc ?? part.loc;
-    pieces.push({ start: edit.at, end: edit.at + edit.length, loc });
+    if (!edit.value) pieces.push({ start: edit.at, end: edit.at + edit.length, loc });
     copied = at + edit.sourceLength;
     shift += edit.length - edit.sourceLength;
   }

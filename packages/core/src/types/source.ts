@@ -42,6 +42,11 @@ export interface TextEdit {
   readonly sourceLength: number;
   /** Where the new text is written, when that is not where the replaced range is. */
   readonly loc?: SourceLocation;
+  /**
+   * The new text as a part of its own, when it was itself made of other parts. A position in it
+   * is traced through that part, in place of `loc`.
+   */
+  readonly value?: TextPart;
 }
 
 /**

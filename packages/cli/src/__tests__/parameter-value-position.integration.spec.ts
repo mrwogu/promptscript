@@ -109,10 +109,44 @@ describe('the place of a filled parameter', () => {
       expect(await places(project)).toEqual([`.promptscript/project.prs:${line}`]);
     });
 
+    /** `file:line` of each finding, for an import which gives the skill an argument with variables. */
+    async function chained(argument: string, params: string, use: string): Promise<string[]> {
+      await write('.promptscript/skills/s/SKILL.md', skill('fine'));
+      await write(
+        'imp/base.prs',
+        `@meta { id: "b" syntax: "1.6.0" params: {\n${params}\n} }\n\n@skills {\n  s: {\n    p: "${argument}"\n  }\n}\n`
+      );
+      await write('.promptscript/project.prs', `${META}\n\n${use}\n`);
+      return [...new Set(await validated('PS005'))];
+    }
+
+    it('is that of a template default which fills the argument', async () => {
+      const params = `  q?: string = "${phrase}"`;
+
+      expect(await chained('{{q}}', params, '@use ../imp/base')).toEqual(['imp/base.prs:7']);
+    });
+
+    it('is that of a value which fills a part of the argument', async () => {
+      const use = `@use ../imp/base(q: "${phrase}")`;
+
+      expect(await chained('all {{q}}', '  q: string', use)).toEqual([
+        '.promptscript/project.prs:3',
+      ]);
+    });
+
+    it('is that of each value which fills the argument', async () => {
+      const use = `@use ../imp/base(\n  q: "fine",\n  r: "${phrase}"\n)`;
+
+      expect(await chained('{{q}} {{r}}', '  q: string\n  r: string', use)).toEqual([
+        '.promptscript/project.prs:5',
+      ]);
+    });
+
     it('stays with SKILL.md for a default', async () => {
       const found = await places('@skills { s: {} }', phrase);
 
-      expect(found.sort()).toEqual([
+      found.sort((a, b) => a.localeCompare(b));
+      expect(found).toEqual([
         '.promptscript/skills/s/SKILL.md:10',
         '.promptscript/skills/s/SKILL.md:7',
       ]);

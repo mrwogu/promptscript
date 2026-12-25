@@ -4410,7 +4410,7 @@ export function removeMargin(lines: readonly string[], margin: number, read: Lin
 export function removeTextColumns(line: string, count: number): string;
 
 // @internal
-export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | undefined): TextPart;
+export function replacedText(part: TextPart, pattern: RegExp, replace: (match: string, name: string) => string, placeOf?: (name: string) => SourceLocation | TextPart | undefined): TextPart;
 
 // @public
 export interface ReplaceModifier extends BaseNode {
@@ -5047,6 +5047,7 @@ export interface TextEdit {
     readonly loc?: SourceLocation;
     // (undocumented)
     readonly sourceLength: number;
+    readonly value?: TextPart;
 }
 
 // @public
