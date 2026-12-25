@@ -15,6 +15,20 @@ export interface SemVer {
  */
 export type CompareResult = -1 | 0 | 1;
 
+/** The parts of a version. The pre-release and the build metadata are checked apart. */
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([^+]+))?(?:\+(.+))?$/;
+
+/** Labels with dots between them, as in `beta.1`. */
+const LABELS = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
+
+/** No number has a leading zero, and the pre-release and the build metadata are labels. */
+function hasValidParts([, major, minor, patch, ...labels]: (string | undefined)[]): boolean {
+  return (
+    ![major, minor, patch].some((part) => part && /^0\d/.test(part)) &&
+    labels.every((part) => part === undefined || LABELS.test(part))
+  );
+}
+
 /**
  * Parse a semantic version string.
  *
@@ -24,11 +38,8 @@ export type CompareResult = -1 | 0 | 1;
  * @internal Shared semver helper.
  */
 export function parseVersion(version: string): SemVer {
-  const match = version.match(
-    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
-  );
-
-  if (!match) {
+  const match = VERSION.exec(version);
+  if (!match || !hasValidParts(match)) {
     throw new Error(`Invalid semantic version: ${version}`);
   }
 
