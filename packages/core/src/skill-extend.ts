@@ -1,13 +1,17 @@
 import type { Logger } from './logger.js';
 import { normalizePath } from './skill-references.js';
 import type {
+  Block,
   BlockContent,
+  ExtendBlock,
   MixedContent,
   ObjectContent,
   SourceLocation,
+  TextContent,
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
+import { appendText, joinedLocation, reshapedLocation } from './utils/source-location.js';
 import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
 import { textList } from './utils/text-field.js';
 
@@ -221,4 +225,74 @@ export function withoutResolverKeys<T extends BlockContent>(content: T): T {
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
   const fields = Object.entries(content.properties).filter(([key]) => !key.startsWith('__'));
   return { ...content, properties: Object.fromEntries(fields) };
+}
+
+/**
+ * `second` after `first`, as the content of a skill. A text read from a `SKILL.md` keeps its
+ * location, since a later layer reads that file again.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function joinSkillText(first: TextContent, second: TextContent): TextContent {
+  const joined = appendText(first, second);
+  if (!/(^|[\\/])SKILL\.md$/.test(first.loc?.file ?? '')) return joined;
+  return { ...joined, loc: joinedLocation(first.loc, first, second) };
+}
+
+/** The content of a skill as a text, when it is a string or a text. */
+function contentAsText(content: unknown, loc: SourceLocation): TextContent | undefined {
+  if (isNodeOfType(content, 'TextContent')) return content;
+  if (typeof content !== 'string') return undefined;
+  return {
+    type: 'TextContent',
+    value: content,
+    loc: content.includes('\n') ? reshapedLocation(content, loc) : loc,
+  };
+}
+
+/** Where the block writes the content of a skill. */
+function contentLocation(block: Block, name: string): SourceLocation | undefined {
+  for (const entry of block.canonicalBody?.entries ?? []) {
+    if (entry.type !== 'FieldEntry' || entry.name !== name) continue;
+    if (entry.value.type !== 'ObjectValueNode') continue;
+    return entry.value.fields.find((field) => field.name === 'content')?.value.loc;
+  }
+  return undefined;
+}
+
+/**
+ * Append the text of `@extend skills.<name>.content` to the content of the skill. The content
+ * before it may be a text, a quoted string or nothing.
+ *
+ * @param target - The block which the extension was applied to
+ * @param merged - The content of the block after the merge
+ * @returns `merged` itself for any other extension
+ * @internal Shared by the resolvers.
+ */
+export function appendSkillContent(
+  target: Block,
+  merged: BlockContent,
+  path: readonly string[],
+  ext: ExtendBlock
+): BlockContent {
+  const [name, property] = path;
+  const text = ext.content;
+  if (path.length !== 2 || property !== 'content' || text.type !== 'TextContent') return merged;
+  if (target.content.type !== 'ObjectContent' && target.content.type !== 'MixedContent') {
+    return merged;
+  }
+  const { properties } = merged as MixedContent;
+  const skill = properties[name!];
+  if (!isRecord(skill)) return merged;
+
+  const previous = target.content.properties[name!];
+  const before = contentAsText(
+    isRecord(previous) ? previous['content'] : undefined,
+    contentLocation(target, name!) ?? text.loc
+  );
+  const content = before ? joinSkillText(before, text) : text;
+  return {
+    ...(merged as MixedContent),
+    properties: { ...properties, [name!]: { ...skill, content } },
+  };
 }
