@@ -715,3 +715,23 @@ describe('indented code at the start of a section', () => {
     expect(output).toContain('\n\n    let c;\n    let d;\n\nEnd.');
   });
 });
+
+describe('indented code below a deeper paragraph', () => {
+  const text = 'Intro\n\n   First\n\n    npm run arch\n\nEnd.';
+
+  it.each(TARGET_CASES)('stays code in the architecture for $name $version', (target) => {
+    const architecture: Value = { type: 'TextContent', value: text, loc };
+    const content: BlockContent = { type: 'ObjectContent', properties: { architecture }, loc };
+
+    const ast = createProgram([createBlock('context', content, 1)]);
+    const output = renderTarget(target.name, ast, { version: target.version });
+
+    expect(output).toMatch(/First\n\n {4}npm run arch\n\nEnd\./);
+  });
+
+  it.each(['github', 'antigravity'])('stays code in the context for %s', (name) => {
+    const output = renderTarget(name, program('context', text));
+
+    expect(output).toContain('First\n\n    npm run arch\n\nEnd.');
+  });
+});

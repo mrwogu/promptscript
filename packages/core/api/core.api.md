@@ -310,6 +310,7 @@ export function blockBodyToContent(body: BlockBody): BlockContent;
 export interface BlockCollectionMergePolicy {
     // (undocumented)
     readonly content: BlockMergePolicy;
+    readonly localFile?: string;
     // (undocumented)
     readonly outputOrder: 'base' | 'incoming';
 }
@@ -4708,10 +4709,18 @@ export interface SkillPhaseFields {
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
 
 // @internal
-export function skillReferenceFiles(skill: SkillFields, blockFile: string): Map<string, string[]>;
+export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @internal
+export interface SkillsSource {
+    // (undocumented)
+    readonly canonicalBody?: BlockBody;
+    // (undocumented)
+    readonly loc: SourceLocation;
+}
 
 // @public
 export interface SourceAttribution {
@@ -5384,6 +5393,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
 
 // @internal
 export function withoutInternalSkillKeys<T extends ExtendBlock | OverrideBlock>(statement: T, path: readonly string[], logger?: Pick<Logger, 'warn'>): T | undefined;

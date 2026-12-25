@@ -703,15 +703,16 @@ export class BrowserResolver {
           break;
         case 'BlockOperation': {
           const block = toLegacyBlock(operation.block, { preserveCanonicalBody: true });
-          if (localBlockNames.has(block.name)) {
-            result = { ...result, blocks: [...result.blocks, block] };
-          } else {
-            const merged = mergeBlockCollections(result.blocks, [block], {
-              content: INHERITANCE_MERGE_POLICY,
-              outputOrder: 'base',
-            });
-            result = { ...result, blocks: merged };
-          }
+          result = {
+            ...result,
+            blocks: localBlockNames.has(block.name)
+              ? [...result.blocks, block]
+              : mergeBlockCollections(result.blocks, [block], {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: block.loc.file,
+                }),
+          };
           localBlockNames.add(block.name);
           result = await this.resolveComposition(
             result,
@@ -953,6 +954,7 @@ export class BrowserResolver {
           ? mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
               content: INHERITANCE_MERGE_POLICY,
               outputOrder: 'base',
+              localFile: ast.loc.file,
             })
           : inherited.blocks;
         if (parentWins) {
@@ -1203,6 +1205,7 @@ export class BrowserResolver {
       blocks: mergeBlockCollections(parent.blocks, child.blocks, {
         content: INHERITANCE_MERGE_POLICY,
         outputOrder: 'base',
+        localFile: child.loc.file,
       }),
       inherit: undefined,
       uses: child.uses,

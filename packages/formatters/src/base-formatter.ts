@@ -26,6 +26,7 @@ import {
   trimText as trimRawText,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 import {
   createFenceTracker,
   fenceMarker,
@@ -517,10 +518,18 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Escape a value for use inside a double-quoted YAML scalar.
+   * Escape a value for use inside a double-quoted YAML scalar. A raw line break would
+   * fold into a space, or end the frontmatter in front of a `---` line.
    */
   protected yamlQuoted(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', String.raw`\"`)
+      .replaceAll(/(?!\t)\p{Cc}/gu, (char) => {
+        if (char === '\n') return String.raw`\n`;
+        if (char === '\r') return String.raw`\r`;
+        return String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`;
+      });
   }
 
   /**
@@ -1648,6 +1657,8 @@ export abstract class BaseFormatter implements Formatter {
       value === '' ||
       value.trim() !== value ||
       /\p{Cc}/u.test(value) ||
+      // PyYAML fails on a plain `=` or `<<`
+      /^(?:=|<<)$/.test(value) ||
       /^[,:[\]{}#&*!|>'"%@`?+-]/.test(value) ||
       value.includes("'") ||
       value.includes('"') ||
@@ -1676,10 +1687,23 @@ export abstract class BaseFormatter implements Formatter {
 
   /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
   protected yamlDoubleQuoted(value: string): string {
-    return JSON.stringify(value).replaceAll(
-      /\p{Cc}/gu,
-      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
-    );
+    return yamlDoubleQuotedScalar(value);
+  }
+
+  /** `written` when it reads back as `value`, else `value` double quoted. */
+  protected yamlKeptIfExact(written: string, value: string): string {
+    return yamlScalarKeptIfExact(written, value);
+  }
+
+  /** Unquoted, or double quoted when it does not read back as written. */
+  protected yamlPlain(value: string): string {
+    return this.yamlKeptIfExact(value, value);
+  }
+
+  /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */
+  protected yamlPreferredQuoted(value: string): string {
+    const quote = value.includes("'") ? '"' : "'";
+    return this.yamlKeptIfExact(`${quote}${value}${quote}`, value);
   }
 
   /**

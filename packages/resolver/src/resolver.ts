@@ -1113,18 +1113,20 @@ export class Resolver {
           break;
         case 'BlockOperation': {
           const block = toLegacyBlock(operation.block, { preserveCanonicalBody: true });
-          if (localBlockNames.has(block.name)) {
-            result = { ...result, blocks: [...result.blocks, block] };
-          } else {
-            const merged = mergeBlockCollections(result.blocks, [block], {
-              content: INHERITANCE_MERGE_POLICY,
-              outputOrder: 'base',
-            });
-            result = {
-              ...result,
-              blocks: keepMergedReferenceSources(result.blocks, [block], merged),
-            };
-          }
+          result = {
+            ...result,
+            blocks: localBlockNames.has(block.name)
+              ? [...result.blocks, block]
+              : keepMergedReferenceSources(
+                  result.blocks,
+                  [block],
+                  mergeBlockCollections(result.blocks, [block], {
+                    content: INHERITANCE_MERGE_POLICY,
+                    outputOrder: 'base',
+                    localFile: block.loc.file,
+                  })
+                ),
+          };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
           result = await this.resolveComposition(
@@ -1593,6 +1595,7 @@ export class Resolver {
               mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
                 content: INHERITANCE_MERGE_POLICY,
                 outputOrder: 'base',
+                localFile: ast.loc.file,
               })
             )
           : inherited.blocks;
