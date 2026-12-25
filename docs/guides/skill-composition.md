@@ -284,7 +284,7 @@ When a sub-skill file contains multiple skill definitions, the resolver picks:
 ## Limits
 
 - **Nesting depth:** maximum 3 levels of composition
-- **Content size:** maximum 256 KB per composed skill
+- **Content size:** maximum 256 KB per composed skill, with the body of its `SKILL.md`
 - **Circular imports:** detected and reported as errors
 
 ## Validation

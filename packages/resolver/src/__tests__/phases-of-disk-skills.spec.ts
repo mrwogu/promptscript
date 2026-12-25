@@ -30,7 +30,10 @@ describe('phases of a skill with a SKILL.md', () => {
       name,
       `@meta { id: "t" syntax: "${syntax}" }\n${text}`,
     ]);
-    for (const [name, text] of [...all, [skillFile, SKILL]] as [string, string][]) {
+    for (const [name, text] of [...all, [skillFile, files[skillFile] ?? SKILL]] as [
+      string,
+      string,
+    ][]) {
       const path = join(root, name);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text);
@@ -107,5 +110,28 @@ describe('phases of a skill with a SKILL.md', () => {
     });
 
     expect(found).toEqual(['NEW', 'PHASE-one']);
+  });
+
+  describe('the size limit', () => {
+    const large = `${SKILL}${'x'.repeat(250 * 1024)}\n`;
+    const phaseOf = (size: number): string =>
+      `@skills { one: { description: "d" content: "${'y'.repeat(size * 1024)}" } }\n`;
+
+    it('should count the body of the file and the phases', async () => {
+      const files = { 'project.prs': block(''), 'one.prs': phaseOf(20), [LOCAL]: large };
+
+      await expect(contentOf('1.7.0', LOCAL, files)).rejects.toThrow(
+        /^Composed skill content exceeds size limit \(\d+ bytes > 262144 bytes\) in .*project\.prs$/
+      );
+    });
+
+    it('should not count a file without phases', async () => {
+      const files = {
+        'project.prs': `@skills { disk: {} }\n@extend skills.disk.content { """MORE""" }\n`,
+        [LOCAL]: `${large}${large}`,
+      };
+
+      await expect(contentOf('1.7.0', LOCAL, files)).resolves.toBeDefined();
+    });
   });
 });

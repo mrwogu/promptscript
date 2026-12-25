@@ -32,6 +32,7 @@ import {
   textField,
   textList,
   normalizePath,
+  checkComposedContentSize,
 } from '@promptscript/core';
 import type {
   Logger,
@@ -3173,7 +3174,12 @@ export async function resolveNativeSkills(
         // @extend is an overlay on it, so it stays, and what one appended goes after it.
         if (parsed.content && readsBody) {
           const body = filledBody(parsed, rawContent, skillMdPath, fill);
-          updatedSkill['content'] = withAppendedContent(body, skillObj);
+          const content = withAppendedContent(body, skillObj);
+          // The composition counted the phases without the body of the file.
+          if (Array.isArray(skillObj['__composedFrom'])) {
+            checkComposedContentSize(content.value, sourceFile);
+          }
+          updatedSkill['content'] = content;
         }
 
         // Use native description only as fallback when not set in .prs

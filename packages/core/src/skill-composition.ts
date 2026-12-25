@@ -107,6 +107,21 @@ export interface SkillPlace {
 }
 
 /**
+ * Check the size of the content of a skill with phases.
+ *
+ * @throws ResolveError when the content is too large
+ * @internal Shared by the resolvers.
+ */
+export function checkComposedContentSize(content: string, currentFile: string): void {
+  const size = new TextEncoder().encode(content).length;
+  if (size > MAX_CONTENT_SIZE) {
+    throw new ResolveError(
+      `Composed skill content exceeds size limit (${size} bytes > ${MAX_CONTENT_SIZE} bytes) in ${currentFile}`
+    );
+  }
+}
+
+/**
  * Compose resolved phases into a skill of a `@skills` block.
  *
  * @throws ResolveError when the composed content is too large
@@ -121,12 +136,7 @@ export function composeSkill(
   const own = skillPhaseFields(skill);
   const sections = phases.map((phase) => buildSkillPhaseSection(phase, phase.label));
   const value = [...(own.content ? [own.content] : []), ...sections].join('\n\n');
-  const size = new TextEncoder().encode(value).length;
-  if (size > MAX_CONTENT_SIZE) {
-    throw new ResolveError(
-      `Composed skill content exceeds size limit (${size} bytes > ${MAX_CONTENT_SIZE} bytes) in ${currentFile}`
-    );
-  }
+  checkComposedContentSize(value, currentFile);
 
   const loc = composedLocation(
     { file: currentFile, line: 1, column: 1, offset: 0 },

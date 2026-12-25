@@ -518,6 +518,9 @@ export interface CatalogEntry {
     targets: ManifestTarget[];
 }
 
+// @internal
+export function checkComposedContentSize(content: string, currentFile: string): void;
+
 // @public
 export class CircularDependencyError extends ResolveError {
     constructor(chain: string[]);
