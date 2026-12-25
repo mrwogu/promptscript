@@ -1,6 +1,8 @@
 import { indentWidth } from '@promptscript/core';
 import { createLineTracker, isListLine } from './code-fences.js';
 
+/** The end of a line. Markdown takes a lone carriage return for one too, but the last one ends no line. */
+export const LINE_END = /\r?\n|\r(?!$)/;
 const FENCE = /^(?:```|~~~)/;
 const EMPTY_ITEM = /^(?:[-+*]|\d{1,9}[.)])$/;
 /** A thematic break which would make a heading of the text above. */
@@ -114,8 +116,7 @@ const LINK_DEFINITION = /^\[(?:\\.|[^\]\\])+\]:/;
  */
 export function plainLine(text: string): string {
   const line = text.trim();
-  // Markdown ends a line at a lone carriage return too
-  if (/[\r\n]/.test(line)) return text;
+  if (LINE_END.test(line)) return text;
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
   // The rest of a fence could open inline code or struck text, which ends in a later value
   if (OPEN_FENCE.test(line))
@@ -176,7 +177,7 @@ function endsRawHtml(lines: readonly string[], last: string): boolean {
  * text can be written behind other text, unless it starts with a blank line.
  */
 export function endsInBlock(text: string): boolean {
-  const lines = text.split('\n');
+  const lines = text.split(LINE_END);
   const track = createLineTracker(lines);
   let start = 0;
   let item: number | undefined;

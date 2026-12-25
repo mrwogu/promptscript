@@ -110,8 +110,10 @@ describe('joinValues with a block in the middle', () => {
   it.each([
     [['a\n```', '- b'], 'a\n```\n- b'],
     [['a\n~~~\n```', '# b'], 'a\n~~~\n```\n# b'],
-    [['a\n```', '- b', '# c'], 'a\n```\n- b, # c'],
-    [['```\na', '- b\n- c', '# d'], '```\na,\n- b\n- c\n# d'],
+    [['a\n```', '- b', '# c'], 'a\n```\n- b\n# c'],
+    [['```\na', '- b\n- c', '# d'], '```\na\n- b\n- c\n# d'],
+    [['a\n```', 'b', '```', '# c'], 'a\n```\nb\n```\n\\# c'],
+    [['- a\n- b', '# c\r~~~\rd', '# e'], '- a\n- b\n\n# c\r~~~\rd\n# e'],
     [['a\n```', '```', '# b'], 'a\n```\n```\n\\# b'],
     [['a\n```', '```\n\n- b\n- c', '# d'], 'a\n```\n```\n\n- b\n- c\n\n\\# d'],
   ])('writes no escape into an open fence in %j', (values, expected) => {
@@ -129,6 +131,10 @@ describe('joinValues with a block in the middle', () => {
 
   it.each(['# x\ry', '- x\r- y', '# x\r\ny'])('keeps the lines of %j', (value) => {
     expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${value}`);
+  });
+
+  it('starts a value below a list whose lines end with a carriage return', () => {
+    expect(joinValues(['- a\r- b', '# c'])).toBe('- a\r- b\n\n\\# c');
   });
 
   it('escapes a line which ends with a carriage return', () => {

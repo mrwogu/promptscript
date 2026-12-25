@@ -1,5 +1,5 @@
 import { nodeContent as readNode, trimText, type Value } from '@promptscript/core';
-import { endsInBlock, ownLine, plainLine, startsWithLevel } from './block-start.js';
+import { endsInBlock, LINE_END, ownLine, plainLine, startsWithLevel } from './block-start.js';
 import { createFenceTracker } from './code-fences.js';
 
 export { entriesFirst, nodeText } from '@promptscript/core';
@@ -12,9 +12,13 @@ function endsWithFence(text: string): boolean {
   return at >= 0 && FENCE_RUN.test(text.slice(at + 1).trim());
 }
 
-/** Whether text on the next line is code. A fence in a list item ends there, as the text is not indented. */
+/**
+ * Whether a text of more lines leaves a fence open, so the next line is code. A fence in a
+ * list item ends there, as the next line is not indented.
+ */
 function isCodeBelow(text: string): boolean {
-  const lines = [...text.split('\n'), 'text'];
+  if (!LINE_END.test(text)) return false;
+  const lines = [...text.split(LINE_END), 'text'];
   const track = createFenceTracker(lines);
   return lines.map((line, index) => track(line, index)).at(-1) === 'code';
 }
@@ -30,36 +34,30 @@ export function nodeContent(value: Value): Value | undefined {
   return readNode(value, blockText);
 }
 
-/** The text with a value on a line below it, and the part which tells if a block is open at its end. */
-function joinBelow(text: string, value: string, isInBlock: boolean): [string, string] {
-  if (isCodeBelow(text)) {
-    // The value can close the fence, so all of the text counts
-    const joined = `${text}\n${value}`;
-    return [joined, joined];
-  }
-  const written = `\n${plainLine(value)}`;
-  return [`${text}${isInBlock ? '\n' : ''}${written}`, written];
-}
-
 /**
  * Join values with `, `, or another mark. A fence is only one on a line of its own, so no
  * value goes behind its closer and no opener goes behind other text. The other blocks are
  * the same, and a value below one of them needs a blank line to be outside of it. In a fence
- * without a closer the value is code, where an escape would be shown.
+ * without a closer each value is a line of the code as it is, and can close the fence.
  */
 export function joinValues(values: readonly string[], mark = ','): string {
   const [first = '', ...rest] = values;
   let joined = first;
-  let isInBlock = first.includes('\n') && endsInBlock(first);
+  // The end of the joined text, from the last value which was not written into an open fence
+  let part = first;
   for (const value of rest) {
-    // Behind other text, a value of one line starts no block
-    let written = value;
-    if (isInBlock || endsWithFence(joined)) {
-      [joined, written] = joinBelow(joined, value, isInBlock);
+    const isInBlock = LINE_END.test(part) && endsInBlock(part);
+    if (isCodeBelow(part)) {
+      joined += `\n${value}`;
+      part += `\n${value}`;
+    } else if (isInBlock || endsWithFence(joined)) {
+      part = `\n${plainLine(value)}`;
+      joined += isInBlock ? `\n${part}` : part;
     } else {
+      // Behind other text, a value of one line starts no block
+      part = value;
       joined += `${mark}${behind(value)}`;
     }
-    isInBlock = written.includes('\n') && endsInBlock(written);
   }
   return joined;
 }
