@@ -26,6 +26,7 @@ import {
   type OmittedManagedDirectory,
 } from '@promptscript/core';
 import { MANAGED_OUTPUT_WORKER_COMMAND, WORKER_SERVE_OPERATION } from '../managed-output-worker.js';
+import { jsonObjectProblem, parseJsonText } from './json-error.js';
 import { isVerifiedPromptBundleOutput } from './prompt-bundle-ownership.js';
 import { isFactoryHooksPath, unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
 
@@ -1247,7 +1248,7 @@ interface HookOwnershipScan {
 
 export function hasOnlyOwnedHookCommands(content: string): boolean {
   try {
-    const parsed: unknown = JSON.parse(content);
+    const parsed = parseJsonText(content);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
     const hooks = (parsed as Record<string, unknown>)['hooks'];
     const scan = scanHookOwnership(hooks);
@@ -1332,7 +1333,9 @@ export function mergePromptScriptHookOutput(
 
   const existingHooks = getJsonObject(existing['hooks']);
   const generatedHooks = getJsonObject(generated['hooks']);
-  if (existing['hooks'] !== undefined && !existingHooks) return undefined;
+  if (existing['hooks'] !== undefined && !existingHooks) {
+    throw unmergeable(path, '"hooks" is not an object');
+  }
   if (!generatedHooks) {
     const generatedFields = Object.keys(generated);
     if (
@@ -1390,7 +1393,7 @@ const PERMISSION_LISTS = ['allow', 'ask', 'deny', 'additionalDirectories'] as co
  * The permission lists are joined, so no rule of the user is lost.
  * The `hooks` key is left to the hook merge.
  *
- * @throws PSError when a permission list cannot be joined.
+ * @throws PSError when a value of the file cannot be merged.
  */
 export function mergeGeneratedSettings(
   path: string,
@@ -1406,6 +1409,9 @@ export function mergeGeneratedSettings(
     }
     const existingObject = getJsonObject(existing[key]);
     const generatedObject = getJsonObject(value);
+    if (generatedObject && existing[key] !== undefined && !existingObject) {
+      throw unmergeable(path, `"${key}" is not an object`);
+    }
     merged[key] =
       existingObject && generatedObject ? { ...existingObject, ...generatedObject } : value;
   }
@@ -1440,6 +1446,17 @@ function unmergeable(path: string, problem: string): PSError {
     ErrorCode.RESOLVE_ERROR,
     { location: { file: path, line: 1, column: 1 } }
   );
+}
+
+/**
+ * The note for a file which compile merges into but cannot read, so that the
+ * user knows what `--force` would do with it.
+ */
+export function unreadableMergeNote(path: string, content: string): string | undefined {
+  // The Codex file is TOML.
+  if (!getHookOutputContract(path.replaceAll('\\', '/'))) return undefined;
+  const problem = jsonObjectProblem(content);
+  return problem && ` (could not be read as JSON: ${problem}. --force replaces all of it)`;
 }
 
 export interface RemovedOwnedHooks {
@@ -1658,8 +1675,7 @@ function toHookOutputShape(path: string, object: Record<string, unknown>): Recor
 
 function parseJsonObject(content: string): Record<string, unknown> | undefined {
   try {
-    const parsed: unknown = JSON.parse(content);
-    return getJsonObject(parsed);
+    return getJsonObject(parseJsonText(content));
   } catch {
     return undefined;
   }

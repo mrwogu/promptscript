@@ -870,7 +870,8 @@ An existing `.claude/settings.json` keeps your own entries. The
 your rules come first, then the new ones from the config, each once. A rule which
 you remove from the config stays in the file, because PromptScript cannot tell it
 from a rule you wrote. Delete it from the file yourself. Each of these lists must
-be a list of strings, or the compile stops and writes no file.
+be a list of strings, or the compile stops and writes no file. The same holds for
+a `hooks`, `env` or `enabledPlugins` value which is not an object.
 
 **Codex Native Output:**
 

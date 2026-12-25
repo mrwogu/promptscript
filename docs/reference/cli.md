@@ -405,6 +405,15 @@ conflicts, so accepted earlier writes can remain when a later path is skipped.
 Use `--dry-run` to inspect the full plan. Use `--force` or
 `output.overwrite: true` only after reviewing every conflicting path.
 
+Settings and hook files such as `.claude/settings.json` are merged with what they hold.
+A byte order mark in such a file is ignored, and the merged file is written without it.
+A file which is not a JSON object, for example because of a comment or a trailing comma,
+cannot be merged. `compile`, `--dry-run` and `prs diff` say why, and `--force` replaces all
+of that file, with your own entries. A `hooks`, `env` or `enabledPlugins` value which is not
+an object stops the compile, also with `--force`, and no file is written. In a Factory
+project without `.factory/hooks.json`, a `.factory/settings.json` which cannot be read
+stops the compile also with `--force`, because hooks may have to be moved out of it first.
+
 Before anything is written, every enabled target contributes its files to a single output plan, so
 two targets that resolve to the same path are reconciled once instead of racing on disk:
 

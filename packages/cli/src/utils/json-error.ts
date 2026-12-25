@@ -13,3 +13,21 @@ export function jsonFileError(prefix: string, error: unknown): Error {
   const reason = error instanceof Error ? error.message : String(error);
   return new Error(`${prefix}: ${reason}`, { cause: error });
 }
+
+/** Parse JSON text. A byte order mark, which some editors write, is ignored. */
+export function parseJsonText(content: string): unknown {
+  return JSON.parse(content.replace(/^\uFEFF/, '')) as unknown;
+}
+
+/** Why text could not be read as a JSON object, without any part of the text. */
+export function jsonObjectProblem(content: string): string | undefined {
+  try {
+    const parsed = parseJsonText(content);
+    const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+    return isObject ? undefined : 'it does not hold a JSON object';
+  } catch (error) {
+    const place = /\(line (\d+) column (\d+)\)/.exec((error as Error).message);
+    const where = place ? ` at line ${place[1]}, column ${place[2]}` : '';
+    return `syntax error${where}; comments and trailing commas are not allowed`;
+  }
+}
