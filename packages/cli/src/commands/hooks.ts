@@ -171,7 +171,8 @@ function dropEmptiedHooks(
   const wrap = (value: Record<string, unknown>): Record<string, unknown> =>
     config.name === 'factory' ? wrapFactoryHooks(value) : value;
   const previous = (wrap(before)['hooks'] ?? {}) as Record<string, unknown>;
-  const { hooks, ...rest } = wrap(after);
+  const wrapped = wrap(after);
+  const { hooks, ...rest } = wrapped;
   const events = Object.entries((hooks ?? {}) as Record<string, unknown>).filter(
     ([event, list]) => {
       const emptied = Array.isArray(list) && list.length === 0;
@@ -179,7 +180,8 @@ function dropEmptiedHooks(
       return !emptied || (Array.isArray(was) && was.length === 0);
     }
   );
-  const pruned = events.length > 0 ? { ...rest, hooks: Object.fromEntries(events) } : rest;
+  // Spreading the whole object keeps `hooks` at its place in the file.
+  const pruned = events.length > 0 ? { ...wrapped, hooks: Object.fromEntries(events) } : rest;
   return config.name === 'factory' ? unwrapFactoryHooks(pruned) : pruned;
 }
 

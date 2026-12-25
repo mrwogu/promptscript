@@ -128,6 +128,21 @@ describe('prs hooks with a settings file of the user', () => {
     });
   });
 
+  it('should give back the same text after install and uninstall', async () => {
+    const hook = { hooks: [{ type: 'command', command: 'mine.sh' }] };
+    const before = `${JSON.stringify(
+      { z: 1, hooks: { PreToolUse: [hook], PostToolUse: [hook] }, y: 2 },
+      null,
+      2
+    )}\n`;
+    await write('.claude/settings.json', before);
+
+    await hooksCommand('install', 'claude');
+    await hooksCommand('uninstall', 'claude');
+
+    expect(await readFile(file('.claude/settings.json'), 'utf8')).toBe(before);
+  });
+
   it.each(['install', 'uninstall'])(
     'should leave a file with a comment as it is on %s',
     async (action) => {
