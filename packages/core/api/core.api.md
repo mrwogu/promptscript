@@ -4725,7 +4725,6 @@ export interface SkillDefinition {
 // @internal
 export interface SkillExtension {
     readonly addUses: (ast: Program) => Program;
-    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/core" does not have an export "addUses"
     readonly extension: ExtendBlock;
     readonly skillNames?: ReadonlySet<string>;
 }
