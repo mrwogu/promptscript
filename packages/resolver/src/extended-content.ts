@@ -212,7 +212,8 @@ export function recordPhases(
     readonly tools: readonly string[];
   }
 ): Record<string, Value> {
-  const tools = skill['allowedTools'] === undefined ? [] : phaseTools(skill);
+  // A value which is no list gives no tools
+  const tools = Array.isArray(skill['allowedTools']) ? phaseTools(skill) : [];
   const result = {
     ...recordAddedReferences(composed, phases.references),
     [PHASE_TOOLS]: tools ? [...new Set([...tools, ...phases.tools])] : null,

@@ -2345,7 +2345,7 @@ interface SkillValueSource {
   /** The .prs value of a key. */
   prsValue: (key: string) => ValueNode | undefined;
   /** The tools of a skill with phases. */
-  tools?: readonly string[];
+  tools?: readonly string[] | undefined;
 }
 
 /**
@@ -2805,11 +2805,11 @@ function importedFrontmatter(
   node: ValueNode | undefined
 ): { update: FrontmatterUpdate; loc: SourceLocation } | undefined {
   const raw = skill['__rawFrontmatter'];
-  if (typeof raw !== 'string' || !node || !isComposed(skill)) return undefined;
+  if (typeof raw !== 'string' || !node) return undefined;
   const loc = writtenLoc(node);
   try {
     const native = parseSkillMd(`---\n${raw}\n---\n`, loc.file).allowedTools;
-    const values = changedTools(textList(skill['allowedTools']), native);
+    const values = changedTools(composedTools(skill), native);
     if (Object.keys(values).length === 0) return undefined;
     return { update: setFrontmatterValues(raw, values), loc };
   } catch (error: unknown) {
@@ -2817,9 +2817,10 @@ function importedFrontmatter(
   }
 }
 
-/** Whether the skill has the phases of an inline `@use`. */
-function isComposed(skill: Record<string, Value>): boolean {
-  return Array.isArray(skill['__composedFrom']);
+/** The tools of a skill with the phases of an inline `@use`. */
+function composedTools(skill: Record<string, Value>): string[] | undefined {
+  const { allowedTools, __composedFrom: phases } = skill;
+  return Array.isArray(phases) && Array.isArray(allowedTools) ? textList(allowedTools) : undefined;
 }
 
 /** The canonical value of a skill in the skills block. */
@@ -3204,7 +3205,7 @@ export async function resolveNativeSkills(
               skillName,
               skillMdPath,
               prsValue: (key) => valueNode(skillName, key),
-              ...(isComposed(skillObj) && { tools: textList(updatedSkill['allowedTools']) }),
+              tools: composedTools(updatedSkill),
             },
             logger
           );

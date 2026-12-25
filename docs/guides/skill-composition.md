@@ -279,8 +279,8 @@ A path in `references` of a phase is relative to the file of the phase.
 
 When the skill which gets the phases has a `SKILL.md`, the tools and the references of the file come
 first, then the ones of the phases. When a `.prs` file gives this skill `allowedTools`, they are used in
-place of the tools of the file. An `@extend` with `allowedTools` replaces the whole list. The output has
-the same tools as the resolved skill.
+place of the tools of the file. An entry over an inherited skill adds to its list. Use `@extend` or
+`@override` to replace it. The output has the same tools as the resolved skill.
 
 ### Context Block Extraction
 
