@@ -1796,3 +1796,14 @@ describe('mergePromptScriptCodexConfig with the tables of a user', () => {
     expect(describeCodexMergeObstacle(merged, planned)).toContain('MCP servers');
   });
 });
+
+describe('a merged line with a very long comment', () => {
+  it('is merged in linear time and keeps the comment', { timeout: 5000 }, () => {
+    const comment = ` #${' '.repeat(200_000)}x`;
+    const existing = `[agents]\nmax_threads = 2${comment} # set by PromptScript\n`;
+
+    const merged = mergePromptScriptCodexConfig(existing, '[agents]\nmax_threads = 8\n', true);
+
+    expect(merged).toBe(`[agents]\nmax_threads = 8${comment} # set by PromptScript\n`);
+  });
+});

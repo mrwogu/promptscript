@@ -118,10 +118,11 @@ taken over only while it holds exactly what compile writes now.
 
 When `prs compile` takes the old hooks of PromptScript out of a file of yours, it
 merges `maxThreads` and `maxDepth` into `[agents]`. Each merged line ends with
-`# set by PromptScript` and follows the config. The first merge also takes over
-top-level `max_threads`, `max_depth` and `agents_file` without the line, where
-earlier releases wrote them. Every other line is yours and is not changed: with
-another value there, `prs compile` does not write the file.
+`# set by PromptScript`, follows the config and is removed when the config no longer
+has the limit. The first merge also takes over top-level `max_threads`, `max_depth`
+and `agents_file` without the line, where earlier releases wrote them. Every other
+line is yours and is not changed: with another value there, `prs compile` does not
+write the file.
 
 Native MCP reference: <https://developers.openai.com/codex/mcp>
 

@@ -707,7 +707,7 @@ async function removeManagedFile(
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return;
   const content = await readFile(file, 'utf-8');
   const prunedHooks =
-    removePromptScriptOwnedHooks(file, content) ?? removePromptScriptOwnedCodexHooks(file, content);
+    removePromptScriptOwnedHooks(file, content) ?? removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
   const guards = await openAncestorDirectories(outputRoot, file);
@@ -1589,6 +1589,27 @@ export interface RemovedOwnedHooks {
   empty: boolean;
 }
 
+/**
+ * What stays of a config.toml which compile no longer writes, without the old hooks
+ * and the merged lines of PromptScript. Undefined when it holds neither.
+ */
+export function removeObsoleteCodexContent(
+  path: string,
+  content: string
+): RemovedOwnedHooks | undefined {
+  if (!isCodexConfigPath(path)) return undefined;
+  const hooks = removePromptScriptOwnedCodexHooks(path, content);
+  const lines = (hooks?.content ?? content).split('\n');
+  const kept = lines.filter(
+    (line) => !(isMergedLine(line) && CODEX_SETTINGS.has(settingKey(line)))
+  );
+  if (kept.length === lines.length) return hooks;
+  const remaining = withoutEmptyAgentsTable(kept)
+    .join('\n')
+    .replace(/^(?:\r?\n)+/, '');
+  return { content: remaining, empty: remaining.trim().length === 0 };
+}
+
 export function removePromptScriptOwnedCodexHooks(
   path: string,
   content: string
@@ -1701,7 +1722,7 @@ function planCodexMerge(
       return true;
     }
     const unmarked = merged ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
-    const comment = /=\s*\d+(\s*#.*?)\s*$/.exec(unmarked)?.[1];
+    const comment = trailingComment(unmarked);
     if (comment) comments.set(nameOf(key), comment);
     (table === undefined ? droppedRoot : droppedAgents).add(key);
     return false;
@@ -1753,10 +1774,10 @@ function planCodexMerge(
 
 /** Which form of the file a line based edit cannot add the limits to. */
 function describeUnwritable(text: string, hasTable: boolean): string {
-  if (!hasTable && /^\s*["']?agents["']?\s*\./m.test(text)) {
+  if (!hasTable && /^[ \t]*["']?agents["']?[ \t]*\./m.test(text)) {
     return 'It sets "agents" with dotted keys, and the limits need an [agents] table.';
   }
-  if (!hasTable && /^\s*["']?agents["']?\s*=/m.test(text)) {
+  if (!hasTable && /^[ \t]*["']?agents["']?[ \t]*=/m.test(text)) {
     return 'It sets "agents" as an inline table, and the limits need an [agents] table.';
   }
   if (/"""|'''/.test(text)) {
@@ -1783,6 +1804,18 @@ export function describeCodexMergeObstacle(
   return planCodexMerge(pruned?.content ?? existingContent, generatedContent, !pruned).obstacle;
 }
 
+/** An [agents] table without a line says nothing, and can be the one of a merge. */
+function withoutEmptyAgentsTable(lines: string[]): string[] {
+  const at = lines.findIndex((line) => tableOfHeader(line) === 'agents');
+  if (at < 0) return lines;
+  const next = lines.findIndex((line, index) => index > at && line.trim().length > 0);
+  if (next >= 0 && tableOfHeader(lines[next]!) === undefined) return lines;
+  const before = lines.slice(0, at);
+  if (next >= 0) return [...before, ...lines.slice(next)];
+  while (before.at(-1)?.trim() === '') before.pop();
+  return [...before, ''];
+}
+
 /** The name of the table which a line opens, in any spelling TOML allows for it. */
 function tableOfHeader(line: string): string | undefined {
   if (!line.trimStart().startsWith('[')) return undefined;
@@ -1794,9 +1827,22 @@ function tableOfHeader(line: string): string | undefined {
   return isTable && Object.keys(value).length === 0 ? name : '';
 }
 
+/**
+ * The comment behind a number or a plain string of a `key = value` line, with the
+ * space before it. No regular expression, as one backtracks on a long line.
+ */
+function trailingComment(line: string): string | undefined {
+  const value = line.slice(line.indexOf('=') + 1).trimStart();
+  const quoted = value.startsWith('"');
+  const end = quoted ? value.indexOf('"', 1) + 1 : (/^\d+/.exec(value)?.[0].length ?? 0);
+  if (end === 0 || (quoted && value.slice(0, end).includes('\\'))) return undefined;
+  const rest = value.slice(end).trimEnd();
+  return rest.trimStart().startsWith('#') ? rest : undefined;
+}
+
 /** The key of a `key = value` line, or an empty string. */
 function settingKey(line: string): string {
-  return /^\s*(["']?)([A-Za-z0-9_]+)\1\s*=/.exec(line)?.[2] ?? '';
+  return /^\s*(["']?)(\w+)\1\s*=/.exec(line)?.[2] ?? '';
 }
 
 export function removePromptScriptOwnedHooks(
