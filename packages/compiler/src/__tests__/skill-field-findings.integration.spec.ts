@@ -58,6 +58,41 @@ const FIELDS: [string, string][] = [
   ['an object', `metadata: { a: "${PHRASE}" }`],
 ];
 
+describe('findings in an item which both files have', () => {
+  const PHASE = '@skills { ph: { description: "p" content: "p" allowedTools: ["T"] } }';
+  const skillMd = (line: string): string => `---\nname: x\ndescription: d\n${line}\n---\n\nBody.\n`;
+
+  it.each<[string, string, string]>([
+    ['a list', `allowedTools: ["${PHRASE}", "B"]`, `allowed-tools: ["${PHRASE}"]`],
+    [
+      'a text of tools',
+      `allowedTools: ["Bash(${PHRASE})", "B"]`,
+      `allowed-tools: Read, Bash(${PHRASE})`,
+    ],
+    ['an object', `metadata: { a: "${PHRASE}" b: "B" }`, `metadata: { a: "${PHRASE}" }`],
+  ])('should be at both places: %s', async (_name, field, line) => {
+    const files = { [SKILL_MD]: skillMd(line), 'imp/b.prs': file(skills(field)) };
+
+    expect((await findings(['@use ./imp/b'], files)).sort()).toEqual([
+      `${SKILL_MD}:4`,
+      'imp/b.prs:4',
+    ]);
+    expect(await findings(['@use ./imp/b'], files, true)).toEqual([`${SKILL_MD}:4`]);
+  });
+
+  it('should be at both places with a phase', async () => {
+    const files = {
+      [SKILL_MD]: skillMd(`allowed-tools: ["${PHRASE}"]`),
+      'imp/b.prs': file(skills(`allowedTools: ["${PHRASE}", "B"]`)),
+      'imp/ph.prs': file(PHASE),
+    };
+    const project = ['@use ./imp/b', '@extend skills.x {\n  @use ./imp/ph\n}'];
+
+    expect((await findings(project, files)).sort()).toEqual([`${SKILL_MD}:4`, 'imp/b.prs:4']);
+    expect(await findings(project, files, true)).toEqual([`${SKILL_MD}:4`]);
+  });
+});
+
 describe('findings in a field of a .prs file for a skill with a SKILL.md', () => {
   describe.each(FIELDS)('%s', (_name, field) => {
     it('should be at the field', async () => {

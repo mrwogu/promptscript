@@ -199,6 +199,25 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     expect(places('T1')).toEqual(['one.prs']);
   });
 
+  it.each<[string, string, string, boolean]>([
+    ['own tools which differ', 'allowedTools: ["Read", "B"]', 'one', true],
+    ['a tool of its own and a phase with the one of the file', 'allowedTools: ["B"]', 'read', true],
+    ['own tools which are the same', 'allowedTools: ["Read"]', 'one', false],
+    ['no own tools', '', 'one', false],
+    ['no own tools and a phase with the one of the file', '', 'read', false],
+  ])('should compare only the tools of the skill itself: %s', async (...row) => {
+    const [, tools, phase, isReported] = row;
+    const files = {
+      'read.prs': '@skills { read: { description: "r" content: "r" allowedTools: ["Read"] } }\n',
+      'project.prs': `@skills {\n  disk: {\n    ${tools}\n  }\n  @use ./${phase}\n}\n`,
+    };
+
+    const { warnings } = await skillOf(files);
+
+    expect(warnings).toHaveLength(isReported ? 1 : 0);
+    if (isReported) expect(warnings[0]).toContain('project.prs:4');
+  });
+
   it('should write the tools of phases when the file has none', async () => {
     const { skill, tools, warnings } = await skillOf({ 'project.prs': block('', 'one') }, '');
 
