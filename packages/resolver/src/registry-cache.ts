@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { cacheIdentity } from './git-url-utils.js';
@@ -31,10 +31,18 @@ function cacheName(repoUrl: string): string {
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 
-/** The file name of a tag list: a hash, so every repository has its own and its length is fixed. */
+const tagListFiles = new Map<string, string>();
+
+/** The file name of a tag list: a key, so every repository has its own and its length is fixed. */
 function tagListFile(repoUrl: string): string {
   const { url, accountKey = '' } = cacheIdentity(repoUrl);
-  return `${createHash('sha256').update(`${accountKey} ${url}`).digest('hex')}.json`;
+  const identity = `${accountKey} ${url}`;
+  let file = tagListFiles.get(identity);
+  if (file === undefined) {
+    file = `${scryptSync(identity, 'promptscript-tags', 16).toString('hex')}.json`;
+    tagListFiles.set(identity, file);
+  }
+  return file;
 }
 
 /**
