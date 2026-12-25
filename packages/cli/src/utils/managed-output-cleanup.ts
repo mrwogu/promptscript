@@ -14,7 +14,8 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { parse as parseToml } from 'smol-toml';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
@@ -1443,7 +1444,49 @@ export function migrateCodexConfig(
   const settingsOnly =
     lines.length > 0 &&
     lines.every((line) => /^(?:max_threads|max_depth|agents_file) = /.test(line));
-  return settingsOnly && lines.every((line) => generated.has(line)) ? generatedContent : undefined;
+  if (settingsOnly && lines.every((line) => generated.has(line))) return generatedContent;
+  return mergeAgain(existingContent, generatedContent);
+}
+
+/**
+ * The merge of a later run, over a file which holds settings of the user. A line
+ * which PromptScript merged in carries a mark and follows the config, a line of
+ * the user is never changed.
+ */
+function mergeAgain(existingContent: string, generatedContent: string): string | undefined {
+  // A file with the header is owned or refused as a whole
+  if (CODEX_CONFIG_HEADER.test(existingContent)) return undefined;
+  const existing = parseTomlTable(existingContent.replace(/\r$/, ''));
+  if (!existing) return undefined;
+  const marked = existingContent.split('\n').some(isMergedLine);
+  // Without a mark only a file which clearly is the user's: the settings alone or
+  // MCP servers can be what PromptScript wrote before, which the ownership check judges
+  const keys = Object.keys(existing);
+  if (!marked && (keys.includes('mcp_servers') || keys.every((key) => CODEX_SETTINGS.has(key)))) {
+    return undefined;
+  }
+  const merged = mergePromptScriptCodexConfig(existingContent, generatedContent, true);
+  if (merged === undefined) return undefined;
+  if (isDeepStrictEqual(parseTomlTable(merged), existing)) return existingContent;
+  return marked ? merged : undefined;
+}
+
+function parseTomlTable(content: string): Record<string, unknown> | undefined {
+  try {
+    return parseToml(content);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The top-level keys which PromptScript generates. */
+const CODEX_SETTINGS: ReadonlySet<string> = new Set(['max_threads', 'max_depth', 'agents_file']);
+
+/** Marks a line which PromptScript merged into a file of the user, as hooks carry one. */
+const MERGED_MARK = ' # set by PromptScript';
+
+function isMergedLine(line: string): boolean {
+  return line.trimEnd().endsWith(MERGED_MARK);
 }
 
 function getHookOutputContract(
@@ -1588,54 +1631,74 @@ export function removePromptScriptOwnedCodexHooks(
   };
 }
 
+/**
+ * The settings of the user with the generated ones above them.
+ *
+ * @param keepOwn - Keep each line without a mark, and give up when one of them
+ *   holds another value than the generated setting
+ */
 export function mergePromptScriptCodexConfig(
   existingContent: string,
-  generatedContent: string
+  generatedContent: string,
+  keepOwn = false
 ): string | undefined {
-  const managedRootKeys = new Set(['max_threads', 'max_depth', 'agents_file']);
-  const isManagedRootAssignment = (line: string): boolean => {
-    const trimmed = line.trimStart();
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0) return false;
-
-    let key = trimmed.slice(0, separatorIndex).trim();
-    if (
-      key.length >= 2 &&
-      ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'")))
-    ) {
-      key = key.slice(1, -1);
-    }
-    return managedRootKeys.has(key);
-  };
-  const isValidGeneratedAssignment = (line: string): boolean => {
-    const trimmed = line.trim();
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0 || separatorIndex === trimmed.length - 1) {
-      return false;
-    }
-    return (
-      managedRootKeys.has(trimmed.slice(0, separatorIndex).trim()) &&
-      trimmed.slice(separatorIndex + 1).trim().length > 0
-    );
-  };
   // The merged file holds settings of the user, so it does not take the marker
   const generatedLines = generatedContent
     .split('\n')
     .filter((line) => line.trim().length > 0 && !line.startsWith('#'));
+  const generated = new Map(
+    generatedLines.map((line): [string, string] => [settingKey(line), line])
+  );
   if (
     generatedLines.length === 0 ||
-    generatedLines.some((line) => !isValidGeneratedAssignment(line))
+    generatedLines.some((line) => !CODEX_SETTINGS.has(settingKey(line)))
   ) {
     return undefined;
   }
 
+  const eol = existingContent.includes('\r\n') ? '\r\n' : '\n';
+  // Taking out the old hooks can leave a lone CR at the end
+  const text = existingContent.replace(/\r$/, '').replaceAll('\r\n', '\n');
+  const own = new Set<string>();
+  const comments = new Map<string, string>();
+  const dropped = new Set<string>();
   let insideTable = false;
-  const preserved = existingContent.split('\n').filter((line) => {
+  const preserved = text.split('\n').filter((line) => {
     if (/^\s*\[/.test(line)) insideTable = true;
-    return insideTable || !isManagedRootAssignment(line);
+    const key = insideTable ? '' : settingKey(line);
+    if (!CODEX_SETTINGS.has(key)) return true;
+    if (keepOwn && !isMergedLine(line)) {
+      own.add(key);
+      return true;
+    }
+    const unmarked = isMergedLine(line) ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
+    const comment = /=\s*(?:\d+|"[^"\\]*")(\s*#.*?)\s*$/.exec(unmarked)?.[1];
+    if (comment) comments.set(key, comment);
+    dropped.add(key);
+    return false;
   });
-  const preservedContent = preserved.join('\n').trim();
-  return `${generatedLines.join('\n')}${preservedContent ? `\n\n${preservedContent}` : ''}\n`;
+  const added = [...generated]
+    .filter(([key]) => !own.has(key))
+    .map(([key, line]) => `${line}${comments.get(key) ?? ''}${MERGED_MARK}`);
+  const rest = preserved.join('\n').trim();
+  const content = `${[added.join('\n'), rest].filter(Boolean).join('\n\n')}\n`;
+
+  // Only the generated settings may differ, also where a line based edit goes wrong
+  const expected = parseTomlTable(text);
+  const result = parseTomlTable(content);
+  const settings = parseTomlTable(generatedLines.join('\n'));
+  if (!expected || !result || !settings) return undefined;
+  for (const key of own) {
+    if (generated.has(key) && !isDeepStrictEqual(expected[key], settings[key])) return undefined;
+  }
+  for (const key of dropped) delete expected[key];
+  for (const key of generated.keys()) expected[key] = settings[key];
+  return isDeepStrictEqual(result, expected) ? content.replaceAll('\n', eol) : undefined;
+}
+
+/** The key of a `key = value` line, or an empty string. */
+function settingKey(line: string): string {
+  return /^\s*(["']?)([A-Za-z0-9_]+)\1\s*=/.exec(line)?.[2] ?? '';
 }
 
 export function removePromptScriptOwnedHooks(

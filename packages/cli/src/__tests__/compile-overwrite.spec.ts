@@ -737,7 +737,7 @@ command = "echo old # promptscript-generated:owned"
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'max_threads = 8 # set by PromptScript\n\nmodel = "gpt-5"\n',
         'utf-8'
       );
     });
@@ -772,7 +772,7 @@ matcher = "Edit"
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'max_threads = 8 # set by PromptScript\n\nmodel = "gpt-5"\n',
         'utf-8'
       );
     });

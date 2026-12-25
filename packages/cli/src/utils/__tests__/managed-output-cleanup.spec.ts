@@ -713,7 +713,9 @@ matcher = "Edit"
         '"max_threads" = 4\nmodel = "gpt-5"\n\n[features]\nhooks = true\n',
         'max_threads = 8\nmax_depth = 2\n'
       )
-    ).toBe('max_threads = 8\nmax_depth = 2\n\nmodel = "gpt-5"\n\n[features]\nhooks = true\n');
+    ).toBe(
+      'max_threads = 8 # set by PromptScript\nmax_depth = 2 # set by PromptScript\n\nmodel = "gpt-5"\n\n[features]\nhooks = true\n'
+    );
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', '')).toBeUndefined();
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', 'model = "gpt-5"\n')).toBeUndefined();
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', 'max_threads =')).toBeUndefined();
@@ -1668,7 +1670,7 @@ describe('Codex config.toml and mcp.json', () => {
       migrateCodexConfig('.codex/config.toml', own, `${marker}\n\n${servers}`)
     ).toBeUndefined();
     expect(migrateCodexConfig('.codex/config.toml', own, `${marker}\nmax_threads = 4\n`)).toBe(
-      'max_threads = 4\n\nmodel = "x"\n'
+      'max_threads = 4 # set by PromptScript\n\nmodel = "x"\n'
     );
   });
 });

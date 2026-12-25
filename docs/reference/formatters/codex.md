@@ -106,6 +106,11 @@ next change of the servers needs you to delete the file, or `--force`. Keep your
 own settings in `~/.codex/config.toml`. `--force` and `output.overwrite` replace
 the file.
 
+When `prs compile` takes the old hooks of PromptScript out of a file of yours, it
+merges `maxThreads` and `maxDepth` into it. Each merged line ends with
+`# set by PromptScript` and follows the config. Lines without it are yours and are
+not changed: with another value there, `prs compile` does not write the file.
+
 Native MCP reference: <https://developers.openai.com/codex/mcp>
 
 Native hook reference: <https://developers.openai.com/codex/hooks>
