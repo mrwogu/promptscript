@@ -498,7 +498,7 @@ export class GitRegistry implements Registry {
    */
   async refresh(ref?: string): Promise<void> {
     const targetRef = ref ?? this.defaultRef;
-    assertGitRef(targetRef, this.url);
+    assertGitRef(targetRef, this.transportUrl);
     await this.cloneIntoCache(targetRef);
   }
 
@@ -510,7 +510,7 @@ export class GitRegistry implements Registry {
    * @returns Path to the cached repository
    */
   async cloneAtCommit(commit: string): Promise<string> {
-    assertGitRef(this.defaultRef, this.url);
+    assertGitRef(this.defaultRef, this.transportUrl);
     return this.cloneIntoCache(this.defaultRef, commit);
   }
 
@@ -523,7 +523,7 @@ export class GitRegistry implements Registry {
    * @param commit - Commit hash to checkout
    */
   async checkoutCommit(targetDir: string, commit: string): Promise<void> {
-    assertGitRef(commit, this.url);
+    assertGitRef(commit, this.transportUrl);
     const git = this.createGit(targetDir);
     try {
       await git.raw(['config', 'core.autocrlf', 'false']);
@@ -977,7 +977,7 @@ export class GitRegistry implements Registry {
    * Ensure the repository is cloned and at the correct ref.
    */
   private async ensureCloned(ref: string): Promise<string> {
-    assertGitRef(ref, this.url);
+    assertGitRef(ref, this.transportUrl);
     // Check if we have a valid cache
     if (this.cacheEnabled) {
       await restoreFolder(
@@ -1014,9 +1014,7 @@ export class GitRegistry implements Registry {
     const cachePath = this.cacheManager.getCachePath(this.url, ref);
     const startedAt = Date.now();
     const verify = (folder: string, expected: string): Promise<void> =>
-      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([METADATA_FILE]), {
-        allowPartial: true,
-      });
+      verifyGitRepositoryCheckout(folder, '.git', expected, new Set([METADATA_FILE]));
     await replaceFolder(
       cachePath,
       async (folder) => {
@@ -1086,7 +1084,7 @@ export class GitRegistry implements Registry {
             throw createGitTimeoutError(this.url, this.timeout, fetchError);
           }
           if (isRefError(fetchError)) {
-            throw new GitRefNotFoundError(ref, this.url);
+            throw new GitRefNotFoundError(ref, this.transportUrl);
           }
           throw new GitCloneError(
             `Failed to clone repository: ${redactAbout(fetchError.message, this.url, this.transportUrl)}`,
@@ -1205,7 +1203,7 @@ export class GitRegistry implements Registry {
       }
 
       // The copy still has a ref which was deleted in the repository, so it is not used here
-      if (isRefError(error)) throw new GitRefNotFoundError(ref, this.url);
+      if (isRefError(error)) throw new GitRefNotFoundError(ref, this.transportUrl);
 
       throw this.redacted(error);
     }

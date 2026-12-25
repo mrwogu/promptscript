@@ -34,6 +34,8 @@ const {
 // Mock the resolver module - this gets hoisted
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   normalizeGitUrl: (url: string) => url.replace(/\.git$/, ''),
+  GitRefNotFoundError: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .GitRefNotFoundError,
   redactUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactUrl,
   redactRepoUrl: (await importOriginal<typeof import('@promptscript/resolver')>()).redactRepoUrl,
   repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
@@ -564,8 +566,7 @@ describe('utils/registry-resolver', () => {
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
+        new Set(['.prs-cache-meta.json'])
       );
     });
 
@@ -704,8 +705,7 @@ describe('utils/registry-resolver', () => {
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
+        new Set(['.prs-cache-meta.json'])
       );
       expect(mockGitRegistry.fetch).not.toHaveBeenCalled();
     });
@@ -773,8 +773,7 @@ describe('utils/registry-resolver', () => {
         '/home/user/.promptscript/.cache/git/test-key',
         '.git',
         commit,
-        new Set(['.prs-cache-meta.json']),
-        { allowPartial: true }
+        new Set(['.prs-cache-meta.json'])
       );
     });
 

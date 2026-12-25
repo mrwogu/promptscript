@@ -12,6 +12,7 @@ import { FileNotFoundError, type Lockfile, type PromptScriptConfig } from '@prom
 import {
   createGitRegistry,
   GitCacheManager,
+  GitRefNotFoundError,
   loadVendorManifest,
   normalizeGitUrl,
   findLockedDependency,
@@ -74,9 +75,13 @@ async function loadRegistry(url: string, load: () => Promise<unknown>): Promise<
     await load();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const advice =
+      error instanceof GitRefNotFoundError
+        ? 'Please check registry.git.ref.'
+        : 'Please check your network connection and registry configuration.';
     throw new Error(
       `Failed to clone registry from ${redactRepoUrl(url)}: ${redactUrl(message.replaceAll(url, () => redactRepoUrl(url)))}. ` +
-        `Please check your network connection and registry configuration.`,
+        advice,
       { cause: error }
     );
   }
@@ -93,10 +98,9 @@ async function updateRegistry(registry: ReturnType<typeof createGitRegistry>): P
   }
 }
 
+/** Compare the cached copy with the commit. It is a full checkout, so it must have all files. */
 const verifyCommit = (cachePath: string, commit: string): Promise<void> =>
-  verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set(['.prs-cache-meta.json']), {
-    allowPartial: true,
-  });
+  verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set(['.prs-cache-meta.json']));
 
 async function isAtCommit(cachePath: string, commit: string): Promise<boolean> {
   try {

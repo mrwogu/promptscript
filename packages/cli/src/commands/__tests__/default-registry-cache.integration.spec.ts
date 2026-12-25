@@ -126,6 +126,75 @@ describe.skipIf(process.platform === 'win32')('the cache of the default registry
     expect(await readFile('CLAUDE.md', 'utf-8')).toContain('first text');
   });
 
+  it('names the ref and the URL of a deleted tag, and the setting to check', async () => {
+    await outages['a deleted tag']!();
+
+    await expectCloneError();
+
+    expect(printed()).toContain(`Git ref not found: v1.0.0 in http://${host}/org/repo.git`);
+    expect(printed()).toContain('Please check registry.git.ref.');
+    expect(printed()).not.toContain('network');
+  });
+
+  describe('with a skill which comes only from the registry', () => {
+    const skillFile = (name: string): Promise<string> =>
+      readFile(join('.claude/skills/r', name), 'utf-8');
+
+    beforeEach(async () => {
+      await publish(
+        served,
+        {
+          '@skills/r/SKILL.md': '---\nname: r\ndescription: d\n---\n\nskill text\n',
+          '@skills/r/extra.txt': 'extra text\n',
+        },
+        'v2.0.0'
+      );
+      gitIn(join(served, 'org/repo.git'))('tag', '-f', 'v1.0.0', 'v2.0.0');
+      await writeEntry('@skills { r: {} }');
+    });
+
+    it('does not write an empty skill when the repository is missing', async () => {
+      await compile();
+      expect(await skillFile('SKILL.md')).toContain('skill text');
+      await rm('.claude', { recursive: true });
+      await rm('CLAUDE.md', { force: true });
+      await outages['a missing repository']!();
+      await configureRegistry(-1);
+
+      await expectCloneError();
+
+      await expect(skillFile('SKILL.md')).rejects.toThrow('ENOENT');
+    });
+
+    it.each(['a skip-worktree bit', 'no index'])(
+      'has all files of the commit: a missing file and %s',
+      async (state) => {
+        await lock();
+        await compile();
+        const [name] = await readdir(cache);
+        const folder = join(cache, name!);
+        const extra = join(folder, '@skills/r/extra.txt');
+        const damage = async (): Promise<void> => {
+          if (state === 'no index') await rm(join(folder, '.git/index'));
+          else gitIn(folder)('update-index', '--skip-worktree', '@skills/r/extra.txt');
+          await rm(extra);
+        };
+
+        await damage();
+        await compile();
+
+        expect(await readFile(extra, 'utf-8')).toBe('extra text\n');
+        expect(await skillFile('extra.txt')).toBe('extra text\n');
+
+        await damage();
+        await rm('CLAUDE.md', { force: true });
+        await outages['a missing repository']!();
+
+        await expectCloneError();
+      }
+    );
+  });
+
   it.each(Object.keys(outages))('reports %s when there is no copy', async (outage) => {
     await writeEntry('@identity { """own text""" }');
     await outages[outage]!();
