@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   addedPhases,
   consumeInlineUses,
+  createPhaseComposer,
   hasPendingComposition,
   inlineUseSkillNames,
   skillsWithoutPhases,
@@ -9,6 +10,7 @@ import {
   type Block,
   type InlineUseDeclaration,
   type Program,
+  type ResolveError,
   type Value,
 } from '../index.js';
 
@@ -200,5 +202,61 @@ describe('inlineUseSkillNames', () => {
       'Inline @use "./phase", "./phase" (inline.prs:1) have no effect on skill "a", which is ' +
         'only a text. Write the text in its content field.'
     );
+  });
+});
+
+describe('createPhaseComposer', () => {
+  /** Adds P to the content of the named skills, or of every skill. */
+  const resolve = vi.fn(async (ast: Program, names?: ReadonlySet<string>): Promise<Program> => {
+    const blocks = ast.blocks.map((block) => {
+      if (block.content.type !== 'ObjectContent' || !block.content.inlineUses) return block;
+      const { properties } = block.content;
+      const composed = Object.entries(properties).map(([name, value]): [string, Value] => {
+        const skill = value as Record<string, Value>;
+        return [
+          name,
+          names?.has(name) === false ? skill : { ...skill, content: `${skill['content']} P` },
+        ];
+      });
+      return skillsBlock(Object.fromEntries(composed));
+    });
+    return { ...ast, blocks };
+  });
+  const above = program([skillsBlock({ a: { content: 'A' }, b: { content: 'B' } }, [INLINE_USE])]);
+  const inherited = (a: Record<string, Value>): Program =>
+    program([skillsBlock({ a, b: { content: 'B P' } })]);
+
+  it('should compose again only the skills whose phases a merge replaced', async () => {
+    const errors: ResolveError[] = [];
+    const composer = createPhaseComposer(resolve, errors);
+    const { blocks: before } = await composer.compose(above);
+
+    const merged = await composer.composeAgain(inherited({ content: 'BASE' }), before);
+    const again = await composer.composeAgain(inherited({ content: 'NEW' }), merged.blocks);
+
+    expect(merged.blocks[0]?.content).toMatchObject({
+      properties: { a: { content: 'BASE P' }, b: { content: 'B P' } },
+    });
+    expect(again.blocks[0]?.content).toMatchObject({ properties: { a: { content: 'NEW P' } } });
+    expect(errors).toEqual([]);
+  });
+
+  it('should report a sealed content which the phases change', async () => {
+    const errors: ResolveError[] = [];
+    const composer = createPhaseComposer(resolve, errors);
+    const { blocks: before } = await composer.compose(above, new Set(['a']));
+
+    await composer.composeAgain(inherited({ content: 'BASE', sealed: ['content'] }), before);
+
+    expect(errors.map(({ message, location }) => [message, location])).toEqual([
+      [expect.stringContaining("sealed property 'content'"), LOC],
+    ]);
+  });
+
+  it('should leave a program without replaced phases as it is', async () => {
+    const composer = createPhaseComposer(resolve, []);
+    const plain = program([skillsBlock({ a: { content: 'A' } })]);
+
+    expect(await composer.composeAgain(await composer.compose(plain), plain.blocks)).toEqual(plain);
   });
 });
