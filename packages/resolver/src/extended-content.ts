@@ -4,6 +4,7 @@ import {
   joinReferenceFiles,
   joinSkillText,
   skillReferenceFiles,
+  skillTools,
   TEXT_PARTS,
   textList,
 } from '@promptscript/core';
@@ -75,20 +76,22 @@ export function recordAddedReferences(
 
 /**
  * The fields for the `references` of a `SKILL.md` which is read for the first time, with the
- * added paths of the skill after them.
+ * paths of the `.prs` files and the added ones of the skill after them.
  *
  * @param file - The path of the `SKILL.md`
+ * @param prs - The paths which `.prs` files write, and the file of the `@skills` block
  */
 export function withAddedReferences(
   references: readonly string[],
   file: string,
-  skill: Record<string, Value>
+  skill: Record<string, Value>,
+  prs: { readonly paths: readonly string[]; readonly blockFile: string }
 ): Record<string, Value> {
-  const current = textList(skill['references']);
-  const added = textList(skill[ADDED_REFERENCES]).filter((path) => current.includes(path));
+  const known = new Set([...textList(skill[ADDED_REFERENCES]), ...prs.paths]);
+  const added = textList(skill['references']).filter((path) => known.has(path));
   if (added.length === 0) return { references: [...references] };
   const own = new Map(references.map((path) => [path, [file]]));
-  const files = skillReferenceFiles({ ...skill, references: added }, '');
+  const files = skillReferenceFiles({ ...skill, references: added }, prs.blockFile);
   return {
     references: [...new Set([...references, ...added])],
     __referenceSources: Object.fromEntries(joinReferenceFiles(own, files)),
@@ -212,8 +215,7 @@ export function recordPhases(
     readonly tools: readonly string[];
   }
 ): Record<string, Value> {
-  // A value which is no list gives no tools
-  const tools = Array.isArray(skill['allowedTools']) ? phaseTools(skill) : [];
+  const tools = skillTools(skill['allowedTools']) ? phaseTools(skill) : [];
   const result = {
     ...recordAddedReferences(composed, phases.references),
     [PHASE_TOOLS]: tools ? [...new Set([...tools, ...phases.tools])] : null,

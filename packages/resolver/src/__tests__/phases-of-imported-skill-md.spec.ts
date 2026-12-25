@@ -197,7 +197,11 @@ describe.each(['1.2.0', '1.7.0'])('references of phases of an imported SKILL.md:
         'project.prs': `@skills { review: { references: ["own.md"] } }\n${body}`,
       });
 
-      expect(found).toEqual({ 'a.md': [skillFile], [path]: [file] });
+      expect(found).toEqual({
+        'a.md': [skillFile],
+        'own.md': ['project.prs'],
+        [path]: [file],
+      });
     }
   );
 

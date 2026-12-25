@@ -17,6 +17,7 @@ fixes until you update them.
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
+| [Fields of a `.prs` file win over `SKILL.md`](#fields-of-a-prs-file-win-over-skillmd)         | a `.prs` file sets fields such as `allowedTools` for a skill which has its own `SKILL.md`      |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
 
 ## Check Your Project
@@ -135,6 +136,62 @@ phases go into that skill. Remove the `@use` if you do not want them.
 imports from a registry.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
+## Fields of a `.prs` File Win over `SKILL.md`
+
+A `.prs` file can set the fields of a skill which has its own `SKILL.md`. Only `description`, `inputs`,
+`outputs` and, for Claude Code and Grok Build, `model` reached the generated skill. The other fields
+were dropped, and nothing was printed about it. Now every field of the `.prs` file is written:
+`allowedTools`, `userInvocable`, `disableModelInvocation`, `argumentHint`, `context`, `agent`, `license`,
+`compatibility` and `metadata` too. Factory still gets only
+[the fields it supports](../features/skills.md#fields-in-both-files).
+
+For example, `.promptscript/skills/review/SKILL.md` has `allowed-tools: [Read]`, and the `.prs` file has:
+
+```text
+@skills {
+  review: { allowedTools: ["Read", "Grep"] userInvocable: false }
+}
+```
+
+The generated skill was:
+
+```yaml
+name: review
+description: Review the code
+allowed-tools: [Read]
+```
+
+Now it is:
+
+```yaml
+name: review
+description: Review the code
+allowed-tools:
+  - 'Read'
+  - 'Grep'
+user-invocable: false
+```
+
+`prs compile` warns when both files have a field with different values, for example:
+
+```text
+Skill 'review': allowedTools in /repo/.promptscript/project.prs:3 differ from allowed-tools in /repo/.promptscript/skills/review/SKILL.md:4. Using the .prs allowedTools. To use the one of SKILL.md, remove it from the .prs file.
+```
+
+To keep the output of 1.29, remove the field from the `.prs` file. To keep the new output without the
+warning, remove it from the `SKILL.md` or write the same value. Look for fields without a warning too:
+a field which the `SKILL.md` does not have is added.
+
+A `SKILL.md` with `allowed-tools` now has them in the output for Factory too.
+
+`allowedTools` of a skill can now be one text too, such as `"Read, Grep"`. Before, it was ignored.
+
+When both files have `references`, the ones of the `.prs` file were ignored. Now they are checked too, so
+`prs validate` reports one with a file type which is not allowed. When such a `.prs` file comes from a
+registry, run `prs lock` once.
+
+See [Fields in Both Files](../features/skills.md#fields-in-both-files).
 
 ## Import Paths Are Checked More Strictly
 

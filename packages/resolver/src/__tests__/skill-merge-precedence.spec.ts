@@ -133,8 +133,8 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     expect(errors).toEqual([]);
     expect(skills['x']?.['description']).toBe('X shared');
     expect(warnings).toEqual([
-      `Skill 'x': description in ${shared} differs from ` +
-        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the description from ${shared}.`,
+      `Skill 'x': description in ${shared}:3 differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}:3. Using the description from ${shared}.`,
     ]);
   });
 
@@ -149,8 +149,8 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
 
     expect(errors).toEqual([]);
     expect(warnings).toEqual([
-      `Skill 'x': description in ${imported} differs from ` +
-        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the description from ${imported}.`,
+      `Skill 'x': description in ${imported}:3 differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}:3. Using the description from ${imported}.`,
     ]);
   });
 
@@ -167,8 +167,9 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     });
 
     expect(warnings).toEqual([
-      `Skill 'x': description in ${join(local, 'ext', 'skills', 'base.prs')} differs from ` +
-        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the .prs description.`,
+      `Skill 'x': description in ${join(local, 'ext', 'skills', 'base.prs')}:3 differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}:3. Using the .prs description. ` +
+        'To use the one of SKILL.md, remove it from the .prs file.',
     ]);
   });
 
@@ -192,8 +193,8 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
 
     expect(errors).toEqual([]);
     expect(warnings).toEqual([
-      `Skill 'x': inputs in ${shared} differ from ` +
-        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the inputs from ${shared}.`,
+      `Skill 'x': inputs in ${shared}:5 differ from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}:4. Using the inputs from ${shared}.`,
     ]);
   });
 
@@ -497,7 +498,8 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
         const last = warnings.slice(-Object.keys(expected).length);
         expect(last).toHaveLength(Object.keys(expected).length);
         for (const [key, file] of Object.entries(expected)) {
-          expect(last.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
+          const place = `: ${key} in ${join(local, file)}:`;
+          expect(last.some((text) => /^\d+ differ/.test(text.split(place)[1] ?? ''))).toBe(true);
         }
       });
     });

@@ -113,6 +113,17 @@ describe('the files of reference paths after a merge or an @override', () => {
     expect(asked).toEqual(['s/refs/base.md']);
   });
 
+  it('should ask for the hash of a path next to a SKILL.md of the project', async () => {
+    const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./imp/base\n`, {
+      '.promptscript/skills/s/SKILL.md':
+        '---\nname: s\ndescription: d\nreferences:\n  - mine.md\n---\nBody\n',
+      '.promptscript/skills/s/mine.md': 'mine',
+    });
+
+    expect(locked).toEqual(['refs/base.md']);
+    expect(asked).toEqual(['refs/base.md']);
+  });
+
   it.each([
     ['a merge', skill('references: ["""./refs/own.md"""]')],
     [

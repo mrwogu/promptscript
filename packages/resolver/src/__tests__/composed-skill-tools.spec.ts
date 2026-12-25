@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { blockBodyToContent, noopLogger, type Value } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
@@ -32,7 +32,7 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     files: Record<string, string>,
     frontmatter = WITH_TOOLS,
     folder = 'skills/disk'
-  ): Promise<{ skill: Record<string, Value>; tools: string | undefined }> => {
+  ): Promise<{ skill: Record<string, Value>; tools: string | undefined; warnings: string[] }> => {
     const sources = Object.entries({ ...PHASES, ...files }).map(([name, text]) => [
       name,
       `@meta { id: "t" syntax: "${syntax}" }\n${text}`,
@@ -46,25 +46,24 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text);
     }
-    const warn = vi.fn();
+    const warnings: string[] = [];
     const resolver = new Resolver({
       registryPath: join(root, 'registry'),
       projectRoot: root,
       localPath: root,
-      logger: { ...noopLogger, warn },
+      logger: { ...noopLogger, warn: (message) => warnings.push(message) },
     });
 
     const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
 
     expect(errors).toEqual([]);
-    expect(warn).not.toHaveBeenCalled();
     const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
     const content = block && blockBodyToContent(block.body);
     const skills = content?.type === 'ObjectContent' ? content.properties : {};
     const skill = skills['disk'] as Record<string, Value>;
     expect(skill).not.toHaveProperty('__phaseTools');
     const tools = /allowed-tools:\n((?: {2}- .*\n?)*)/.exec(String(skill['__rawFrontmatter']));
-    return { skill, tools: tools?.[1]?.replaceAll(/[-\s"]+/g, ' ').trim() };
+    return { skill, tools: tools?.[1]?.replaceAll(/[-\s"]+/g, ' ').trim(), warnings };
   };
 
   it.each<[string, Record<string, string>, string[]]>([
@@ -136,26 +135,32 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       ['Read', 'T1'],
     ],
   ])('should join the tools: %s', async (_name, files, expected) => {
-    const { skill, tools } = await skillOf(files);
+    const { skill, tools, warnings } = await skillOf(files);
 
     expect(skill['allowedTools']).toEqual(expected);
     expect(tools).toBe(expected.join(' '));
+    // Tools of a .prs file which take the place of the ones of SKILL.md are reported
+    const isReplaced = !expected.includes('Read');
+    expect(warnings).toHaveLength(isReplaced ? 1 : 0);
+    if (isReplaced) expect(warnings[0]).toContain("Skill 'disk': allowedTools in ");
   });
 
   it('should write the tools of phases when the file has none', async () => {
-    const { skill, tools } = await skillOf({ 'project.prs': block('', 'one') }, '');
+    const { skill, tools, warnings } = await skillOf({ 'project.prs': block('', 'one') }, '');
 
     expect(skill['allowedTools']).toEqual(['T1']);
     expect(tools).toBe('T1');
+    expect(warnings).toEqual([]);
   });
 
   it.each([
-    ['a phase with tools', 'one', ['Read', 'T1']],
-    ['a phase without tools', 'plain', ['Read']],
-  ])('should keep the tools of the file when the .prs value is no list: %s', async (...row) => {
-    const [, phase, expected] = row;
-
-    const { skill } = await skillOf({ 'project.prs': block('allowedTools: "Own"', phase) });
+    ['no tools, a phase with tools', '5', 'one', ['Read', 'T1']],
+    ['no tools, a phase without tools', '5', 'plain', ['Read']],
+    ['a text, a phase with tools', '"Own"', 'one', ['Own', 'T1']],
+    ['a text, a phase without tools', '"Own"', 'plain', ['Own']],
+    ['a text block', '"""Own Bash(a b), Two"""', 'one', ['Own', 'Bash(a b)', 'Two', 'T1']],
+  ])('should read allowedTools which are no list: %s', async (_name, value, phase, expected) => {
+    const { skill } = await skillOf({ 'project.prs': block(`allowedTools: ${value}`, phase) });
 
     const raw = parse(String(skill['__rawFrontmatter'])) as Record<string, unknown>;
     expect(raw['allowed-tools']).toEqual(expected);
@@ -194,15 +199,17 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
   });
 
   it('should join the references', async () => {
-    const { skill } = await skillOf({ 'project.prs': block('', 'one') });
+    const { skill, warnings } = await skillOf({ 'project.prs': block('', 'one') });
 
     expect(skill['references']).toEqual(['own.md', './1.md']);
+    expect(warnings).toEqual([]);
   });
 
   it('should leave the frontmatter of a skill without phases', async () => {
-    const { skill, tools } = await skillOf({ 'project.prs': '@skills { disk: {} }\n' });
+    const { skill, tools, warnings } = await skillOf({ 'project.prs': '@skills { disk: {} }\n' });
 
     expect(skill['allowedTools']).toEqual(['Read']);
     expect(tools).toBe('Read');
+    expect(warnings).toEqual([]);
   });
 });

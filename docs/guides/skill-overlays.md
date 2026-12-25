@@ -52,8 +52,9 @@ The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, an
 `@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
 the skill has, which is the body of `SKILL.md` or what an `@extend` or `@override` wrote before it.
 Each of them works the same in the same file and through `@inherit` or `@use`. A `content` in the
-declaration of a skill does not take the place of the body of `SKILL.md`. The files and the
-frontmatter beside `SKILL.md` stay.
+declaration of a skill does not take the place of the body of `SKILL.md`. The files beside `SKILL.md`
+stay. The frontmatter stays too, except the fields which a `.prs` file writes, see
+[Fields in Both Files](../features/skills.md#fields-in-both-files).
 
 Keep these limits in mind:
 

@@ -128,7 +128,7 @@ The validator checks that referenced files use allowed extensions (PS025) and do
 
 ## Behavior Properties (in .prs)
 
-Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent` control how AI agents handle the skill. These are set in your `.prs` file. `allowedTools` can be set in `.prs`; native `SKILL.md` files use the Agent Skills `allowed-tools` frontmatter field:
+Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent` control how AI agents handle the skill. These are set in your `.prs` file. `allowedTools` can be set in `.prs`; native `SKILL.md` files use the Agent Skills `allowed-tools` frontmatter field. When both files set a field, [the `.prs` value wins](../features/skills.md#fields-in-both-files):
 
 ```promptscript
 @skills {

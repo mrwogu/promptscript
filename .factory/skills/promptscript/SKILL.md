@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-25T02:28:26.059Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-25T11:46:51.666Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -14,6 +14,7 @@ description: >-
   Antigravity, Factory AI, and AGENTS.md-based platforms, or about the
   bundle and prompt-text targets for application prompts.
 user-invocable: true
+allowed-tools: ['Read', 'Write', 'Glob', 'Grep', 'Bash']
 ---
 
 # PromptScript Language Guide
@@ -261,6 +262,13 @@ The `references` property attaches external files to the skill's context:
 
 Allowed file types: `.md`, `.json`, `.yaml`, `.yml`, `.txt`, `.csv`. Paths are resolved relative
 to the `.prs` file. Formatters emit referenced files alongside SKILL.md in the output directory.
+
+### Skills with a SKILL.md
+
+A field of a skill in a `.prs` file always wins over the frontmatter of its SKILL.md, also through
+`@extend`, `@override` and inheritance: `allowedTools` over `allowed-tools`, `userInvocable` over
+`user-invocable`, and so on. The value replaces the whole one of SKILL.md, and the compiler warns when
+the two differ. A field which SKILL.md does not have is added.
 
 ### Parameterized Skills
 
