@@ -16,7 +16,7 @@ export function missingReferenceFolders(
     if (block.name !== 'skills' || block.content.type !== 'ObjectContent') continue;
     for (const skill of Object.values(block.content.properties)) {
       if (typeof skill !== 'object' || skill === null || !('references' in skill)) continue;
-      const references: unknown = skill.references;
+      const references: unknown = skill['references'];
       if (!Array.isArray(references)) continue;
       for (const reference of references) {
         // A reference with `..` is refused by the validation
