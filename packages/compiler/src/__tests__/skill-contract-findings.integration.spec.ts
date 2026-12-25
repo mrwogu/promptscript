@@ -15,9 +15,16 @@ interface Hit {
 /** The findings of one rule for a project with one skill. */
 async function hits(
   frontmatter: string,
-  { body = 'body', description = 'd', skills = '@skills { s: {} }', ruleId = 'PS045' } = {}
+  {
+    body = 'body',
+    description = 'd',
+    skills = '@skills { s: {} }',
+    ruleId = 'PS045',
+    files = {},
+  } = {}
 ): Promise<Hit[]> {
   const root = createTempProject({
+    ...files,
     'project.prs': `${META}\n${skills}\n`,
     [SKILL]: `---\nname: s\ndescription: ${description}\n${frontmatter}---\n\n${body}\n`,
   });
@@ -70,6 +77,15 @@ describe('PS045 on the contracts of a SKILL.md', () => {
     const frontmatter = `${PARAMS}    default: "{{name}} {{name}}"\n  w:\n    type: string\n    default: "{{name}}"\n`;
 
     expect(await hits(frontmatter)).toEqual([at(7), at(7), at(10)]);
+  });
+
+  it('should report a value next to the same variable of another file', async () => {
+    const frontmatter = 'compatibility: |\n  ```\n  x\nlicense: "{{name}}"\n';
+    const files = { 'reg/b.prs': `${META}\n@skills { s: { description: "Use {{name}}" } }\n` };
+
+    const found = await hits(frontmatter, { skills: '@inherit ./reg/b', files });
+
+    expect(found.filter((hit) => hit.file === SKILL)).toEqual([at(7)]);
   });
 
   it('should report the body which a default fills', async () => {

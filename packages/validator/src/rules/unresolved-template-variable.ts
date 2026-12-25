@@ -5,6 +5,7 @@ import {
   SYNTAX_FEATURES,
   TEMPLATE_VARIABLE_PATTERN,
   TEXT_PARTS,
+  textPartSpans,
   type Block,
   type BlockContent,
   type Program,
@@ -104,16 +105,34 @@ function frontmatterValuesOnly(skill: Record<string, Value>): Record<string, Val
 }
 
 /** The places of the parsed values of one skill which its raw frontmatter holds too. */
-function copiesOfSkill(ast: Program, raw: string): SourceLocation[] {
+function copiesOfSkill(
+  ast: Program,
+  raw: string
+): { places: SourceLocation[]; reported: ReadonlySet<string> } {
   let file: string | undefined;
+  let rawLoc: SourceLocation | undefined;
   const parsed: SourceLocation[] = [];
   walkText(ast, (text, loc) => {
-    if (text === raw) file = writtenIn(loc);
-    else parsed.push(loc);
+    if (text === raw) {
+      file = writtenIn(loc);
+      rawLoc = loc;
+    } else parsed.push(loc);
   });
+  // A variable which only another file wrote into the merged text silences nothing here
+  const spans = [...textPartSpans(rawLoc?.[TEXT_PARTS] ?? [], raw)];
+  const reported = new Set(
+    placeholders(raw)
+      .filter((m) =>
+        spans.some((s) => s.part.loc.file === file && m.index >= s.start && m.index < s.end)
+      )
+      .map((m) => m[0])
+  );
   // A value written in another file, such as a .prs one, is no copy. Neither is one
   // without a place of its own, which shares its location with other texts.
-  return parsed.filter((loc) => file !== undefined && writtenIn(loc) === file);
+  return {
+    places: parsed.filter((loc) => file !== undefined && writtenIn(loc) === file),
+    reported,
+  };
 }
 
 /**
@@ -131,11 +150,11 @@ function frontmatterCopies(ast: Program): Map<SourceLocation, ReadonlySet<string
       const raw = skill['__rawFrontmatter'];
       if (typeof raw !== 'string') continue;
 
-      const reported = new Set(placeholders(raw).map((match) => match[0]));
       const properties = { [name]: frontmatterValuesOnly(skill) };
       const alone = { ...block, content: { ...content, properties, listItems: [] } };
       const program = { ...ast, blocks: [alone], extends: [], overrides: [] };
-      for (const loc of copiesOfSkill(program, raw)) copies.set(loc, reported);
+      const { places, reported } = copiesOfSkill(program, raw);
+      for (const loc of places) copies.set(loc, reported);
     }
   }
   return copies;
