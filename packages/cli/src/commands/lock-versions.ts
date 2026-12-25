@@ -82,7 +82,10 @@ export async function chooseVersion<T extends { version: string }>(
       onlyNoMatch(error);
       if (own.length === 1) throw error;
       const asked = explicit(requests).filter((request) => request.from === undefined);
-      throw unfit(asked, 'Write one version in your project.');
+      throw new NoFittingVersionError(
+        `${(error as NoFittingVersionError).message}. ${listed(asked)}. ` +
+          'Write one version in your project.'
+      );
     }
   }
   if (own.length === 0) {
