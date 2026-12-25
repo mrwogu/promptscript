@@ -88,10 +88,11 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import {
+  keepSeals,
   recordOverriddenContent,
+  recordSeals,
   withoutContentChanges,
   withoutContentKeys,
-  withoutToolsOfParent,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -951,6 +952,8 @@ export class Resolver {
       maxDepth: this.options.guardRequiresDepth ?? 3,
     });
 
+    ast = recordSeals(ast, absPath);
+
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
       ast,
@@ -1309,7 +1312,10 @@ export class Resolver {
             });
             result = {
               ...replaced,
-              blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+              blocks: keepSeals(
+                result.blocks,
+                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath)
+              ),
             };
             const [overridden, ...below] = effectiveCompositionPath(
               result.blocks,
@@ -1655,14 +1661,11 @@ export class Resolver {
           ? keepMergedReferenceSources(
               resolvedParent.blocks,
               ast.blocks,
-              withoutToolsOfParent(
-                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                  localFile: ast.loc.file,
-                }),
-                resolvedParent.blocks
-              )
+              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                content: INHERITANCE_MERGE_POLICY,
+                outputOrder: 'base',
+                localFile: ast.loc.file,
+              })
             )
           : inherited.blocks;
         if (parentWins) {
@@ -2220,14 +2223,17 @@ export class Resolver {
         dependencies.add(resolvedFullPath);
         const source = await readFile(resolvedFullPath, 'utf-8');
         const mdResult = await this.loadAndParseMd(resolvedFullPath, source, errors);
-        resolvedAST = mdResult.ast && stampSkillBaseSource(mdResult.ast, resolvedFullPath);
+        resolvedAST =
+          mdResult.ast &&
+          recordSeals(stampSkillBaseSource(mdResult.ast, resolvedFullPath), resolvedFullPath);
       } else if (!isRoot && existsSync(resolvedFullPath)) {
         // Found a .prs file — parse it
         this.logger.debug(`Found .prs file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
         const source = await this.loader.load(resolvedFullPath);
         const parsed = this.parseSource(source, resolvedFullPath, errors);
-        resolvedAST = parsed && stampSkillBaseSource(parsed, resolvedFullPath);
+        resolvedAST =
+          parsed && recordSeals(stampSkillBaseSource(parsed, resolvedFullPath), resolvedFullPath);
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
         // directory auto-discovery (subPath is a file, not a directory).
