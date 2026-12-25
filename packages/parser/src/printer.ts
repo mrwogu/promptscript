@@ -258,7 +258,7 @@ function printValueNode(
         const last = node.elements.length - 1;
         const items = node.elements.map<Placed>((element, index) => ({
           loc: element.loc,
-          holds: isContainer(element.value),
+          holds: () => isContainer(element.value),
           print: (own) => [
             inner +
               printValueNode(
@@ -295,7 +295,7 @@ function printValueNode(
           const head = `${inner}${printObjectFieldHead(field)}`;
           return {
             loc: field.loc,
-            holds: isContainer(field.value),
+            holds: (comment) => isContainer(partAround(field, comment)),
             print: (own) => [
               head + printFieldValue(field, inner, ctx, head.length, own, depth + 1),
             ],
@@ -327,30 +327,6 @@ function printValueNode(
 
 function printObjectFieldHead(field: ObjectFieldNode): string {
   return `${printKey(field.name)}${field.optional ? '?' : ''}: `;
-}
-
-/** Print the value of a field and its default. `used` is the width taken on the line before the value. */
-function printFieldValue(
-  field: Pick<FieldEntry, 'value' | 'defaultValue'>,
-  indent: string,
-  ctx: PrintContext,
-  used: number,
-  comments: readonly Comment[] = [],
-  depth = BLOCK_DEPTH
-): string {
-  const { value, defaultValue } = field;
-  if (!defaultValue) {
-    return printValueNode(value, indent, ctx, PRINT_WIDTH - used, comments, depth);
-  }
-  // A default that fits on one line follows the value, so the value must leave room for it.
-  // A default that can wrap only needs its opening token on the value's line.
-  const reserve = headWidth(printValueNode(defaultValue, indent, ctx, Infinity)) + 3;
-  const printed = printValueNode(value, indent, ctx, PRINT_WIDTH - used - reserve, comments, depth);
-  // The default value follows the last line of the first value.
-  const lastLine = printed.includes('\n')
-    ? printed.length - printed.lastIndexOf('\n') - 1
-    : used + printed.length;
-  return `${printed} = ${printValueNode(defaultValue, indent, ctx, PRINT_WIDTH - lastLine - 3)}`;
 }
 
 function closeList(open: string, groups: string[][], close: string, indent: string): string {
@@ -464,8 +440,8 @@ interface Placed {
   readonly loc: SourceLocation;
   /** Prints the item, given the comments that sit inside it (only when `holds`). */
   readonly print: (inside: readonly Comment[]) => string[];
-  /** True when the item can place comments nested inside it; others leave them to their neighbours. */
-  readonly holds: boolean;
+  /** Whether the item can place a comment nested inside it; others leave it to their neighbours. */
+  readonly holds: (comment: Comment) => boolean;
 }
 
 /** Entries of a block sit one level inside it. */
@@ -502,7 +478,7 @@ function withComments(
     const leading = rest.filter((c) => offsetOf(c.loc) < start && !isStray(c, depth));
     rest = rest.filter((c) => offsetOf(c.loc) >= start);
     const isInside = (c: Comment): boolean =>
-      item.holds && c.depth > depth && offsetOf(c.loc) < end;
+      c.depth > depth && offsetOf(c.loc) < end && item.holds(c);
     const inside = rest.filter(isInside);
     // A blank line nested in an item that cannot place it must not block a comment trailing the item.
     rest = rest.filter((c) => !isInside(c) && !(isStray(c, depth) && offsetOf(c.loc) < end));
@@ -557,19 +533,19 @@ function printMeta(
     const head = `${INDENT}${printKey(key)}: `;
     return {
       loc: locOf(key),
-      holds: false,
+      holds: () => false,
       print: () => [head + printValue(value, INDENT, ctx, PRINT_WIDTH - head.length)],
     };
   });
   if (params) {
     items.push({
       loc: locOf('params'),
-      holds: true,
+      holds: () => true,
       print: (inside) => {
         const inner = INDENT + INDENT;
         const defs = params.map<Placed>((def) => ({
           loc: def.loc,
-          holds: false,
+          holds: () => false,
           print: () => [inner + printParamDefinition(def, inner, ctx)],
         }));
         const groups = withComments(defs, inside, inner, BLOCK_DEPTH + 1);
@@ -583,6 +559,64 @@ function printMeta(
   const names = [...Object.keys(meta.fields), ...(params ? ['params'] : [])];
   if (names.every(has)) items.sort((a, b) => offsetOf(a.loc) - offsetOf(b.loc));
   return printBracedBody('@meta', items, comments);
+}
+
+/**
+ * `headWidth` of a default. A non-empty array or object can wrap, so it is not
+ * printed here: printing it twice at every level doubles the work per level.
+ */
+function defaultHeadWidth(node: ValueNode, indent: string, ctx: PrintContext): number {
+  if (node.type === 'ArrayValueNode' && node.elements.length > 0) return 1;
+  if (node.type === 'ObjectValueNode' && node.fields.length > 0) return 1;
+  return headWidth(printValueNode(node, indent, ctx, Infinity));
+}
+
+/** The part of a field which a comment nested in it sits in: the value or the default. */
+function partAround(
+  field: Pick<FieldEntry, 'value' | 'defaultValue'>,
+  comment: Comment
+): ValueNode {
+  const { value, defaultValue } = field;
+  if (!defaultValue) return value;
+  const start = offsetOf(defaultValue.loc);
+  // A default without a position of its own has the one of the field, which is before the value
+  return start > offsetOf(value.loc) && offsetOf(comment.loc) > start ? defaultValue : value;
+}
+
+/** Print the value of a field and its default. `used` is the width taken on the line before the value. */
+function printFieldValue(
+  field: Pick<FieldEntry, 'value' | 'defaultValue'>,
+  indent: string,
+  ctx: PrintContext,
+  used: number,
+  comments: readonly Comment[] = [],
+  depth = BLOCK_DEPTH
+): string {
+  const { value, defaultValue } = field;
+  // A default that fits on one line follows the value, so the value must leave room for it.
+  const reserve = defaultValue ? defaultHeadWidth(defaultValue, indent, ctx) + 3 : 0;
+  const printed = printValueNode(
+    value,
+    indent,
+    ctx,
+    PRINT_WIDTH - used - reserve,
+    comments.filter((comment) => partAround(field, comment) === value),
+    depth
+  );
+  if (!defaultValue) return printed;
+  // The default value follows the last line of the first value.
+  const lastLine = printed.includes('\n')
+    ? printed.length - printed.lastIndexOf('\n') - 1
+    : used + printed.length;
+  const fallback = printValueNode(
+    defaultValue,
+    indent,
+    ctx,
+    PRINT_WIDTH - lastLine - 3,
+    comments.filter((comment) => partAround(field, comment) === defaultValue),
+    depth
+  );
+  return `${printed} = ${fallback}`;
 }
 
 function fieldMarker(entry: FieldEntry, replaced: ReadonlySet<string>): string {
@@ -648,8 +682,8 @@ function printEntries(
       entry.type === 'PresentationEntry' && entry.source === 'legacy' && next?.type === 'TextEntry'
         ? next.text
         : '';
-    const holds =
-      (entry.type === 'FieldEntry' || entry.type === 'ListEntry') && isContainer(entry.value);
+    const holds = (comment: Comment): boolean =>
+      entry.type === 'FieldEntry' && isContainer(partAround(entry, comment));
     return [
       {
         loc: entry.loc,
@@ -708,7 +742,7 @@ function printOverride(
         [
           {
             loc: replacement.value.loc,
-            holds: isContainer(replacement.value),
+            holds: () => isContainer(replacement.value),
             print: (inside) => [
               INDENT +
                 printValueNode(replacement.value, INDENT, ctx, PRINT_WIDTH - INDENT.length, inside),
@@ -848,12 +882,12 @@ function renderProgram(
     if (operation === undefined) {
       return {
         loc,
-        holds: true,
+        holds: () => true,
         print: (inside) => printMeta(program.meta!, inside, ctx),
       };
     }
     const holds = operation.type !== 'InheritOperation' && operation.type !== 'UseOperation';
-    return { loc, holds, print: (inside) => printOperation(operation, inside, ctx) };
+    return { loc, holds: () => holds, print: (inside) => printOperation(operation, inside, ctx) };
   });
   // Declarations are only separated by a blank line when the source had one.
   // Only whole lines equal to the marker are blank lines; the same bytes in a string stay content.
