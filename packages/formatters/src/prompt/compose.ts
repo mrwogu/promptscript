@@ -11,7 +11,8 @@ import {
   isTextContent,
   isNodeOfType,
 } from '@promptscript/core';
-import { nodeContent, nodeText, ownLine } from '../node-text.js';
+import { ownLine, startsBelowMarker } from '../block-start.js';
+import { nodeContent, nodeText } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
 import { textEntries } from '../text-entries.js';
 
@@ -108,9 +109,9 @@ function isPlainObject(value: Value): value is Record<string, Value> {
 
 function indented(pad: string, text: string, label: string): string[] {
   const [first = '', ...rest] = text.split('\n');
-  const start = label || /^[ \t]/.test(text) ? ownLine(text) : undefined;
+  const start = ownLine(text);
   const marker = `${pad}- ${label}`;
-  if (start === undefined) {
+  if (label ? start === undefined : !startsBelowMarker(text)) {
     return [marker + first.trimStart(), ...rest.map((line) => `${pad}  ${line}`)];
   }
   // An item can start with one blank line, a label needs another one in front of code

@@ -596,6 +596,9 @@ export function composeSkill(skill: Record<string, Value>, phases: readonly Reso
 // @internal
 export function consumeInlineUses(ast: Program): Program;
 
+// @internal
+export function contentBesideEntries(body: BlockBody | undefined, content: BlockContent, base: BlockContent, path: readonly string[], joinsItems?: boolean): BlockContent;
+
 // @public
 export type ContentRuleCheck = 'blocked-patterns' | 'suspicious-urls' | 'authority-injection' | 'obfuscated-content' | 'unicode-security' | 'PS005' | 'PS010' | 'PS011' | 'PS012' | 'PS014';
 
@@ -3045,6 +3048,12 @@ export function isValidLockfile(data: unknown): data is Lockfile;
 export function isValidVersion(version: string): boolean;
 
 // @internal
+export function itemsPartFor(list: unknown, written: unknown): number;
+
+// @internal
+export function itemsPartIndex(list: unknown): number;
+
+// @internal
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
@@ -3101,7 +3110,7 @@ export const LIST_MARKERS: RegExp;
 export function listAgentFieldSupportTargets(field: CanonicalAgentField): AgentFieldTargetSupport;
 
 // @internal
-export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean): ArrayContent | undefined;
+export function listContentAtPath(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation, isListProperty?: boolean, joinsItems?: boolean): ArrayContent | undefined;
 
 // @internal
 export function listContentOverList(body: BlockBody | undefined, base: BlockContent, path: readonly string[], loc: SourceLocation): ArrayContent | undefined;
@@ -3219,6 +3228,9 @@ export function mergeBlockContent(base: BlockContent, incoming: BlockContent, po
 
 // @internal
 export function mergeExtendFields(target: Record<string, Value>, ext: Record<string, Value>, replacementKeys: ReadonlySet<string>, source: SourceLocation): Record<string, Value>;
+
+// @internal
+export function mergeIntoItems(name: string, list: Value | undefined, ext: BlockContent, write: (element: Value, content: BlockContent) => Value): Value | undefined;
 
 // @internal
 export function mergeMixedIntoSkillValue(existing: Value | undefined, ext: MixedContent, mergeText: (ext: MixedContent) => Value): Value;
@@ -4331,7 +4343,7 @@ export function readMetaGovernance(fields: Record<string, Value>): GovernanceMet
 export function reconcileBlockBody(body: BlockBody, content: BlockContent): BlockBody;
 
 // @internal
-export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, path: readonly string[]): BlockBody;
+export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomingBody: BlockBody | undefined, baseContent: BlockContent, incomingContent: BlockContent, mergedContent: BlockContent, path: readonly string[], joinsItems?: boolean): BlockBody;
 
 // @internal
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
@@ -4737,6 +4749,9 @@ export function splitTextFields<T>(written: Record<string, T>): {
 
 // @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stepIntoItems(name: string, list: Value, write: (element: Value) => Value): Value | undefined;
 
 // @internal
 export function stepIntoValue(target: Value, key: string, source: SourceLocation, onText?: FieldsOnText): ValueStep;
