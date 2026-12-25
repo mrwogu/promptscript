@@ -377,7 +377,7 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
 
   // Plain object - interpolate all values
   if (typeof value === 'object') {
-    return interpolateObject(value as Record<string, Value>, ctx);
+    return interpolateObject(value, ctx);
   }
 
   return value;
