@@ -361,7 +361,7 @@ describe('template', () => {
       expect(entries[2]).toMatchObject({ text: 'Bye World' });
     });
 
-    it('keeps the place of the argument which fills a bare parameter', () => {
+    it('keeps the place of the last argument which fills a bare parameter', () => {
       const place = { file: 'project.prs', line: 7, column: 3 };
       const ctx: TemplateContext = {
         params: new Map([
@@ -369,7 +369,10 @@ describe('template', () => {
           ['other', 'Default'],
         ]),
         sourceFile: 'test.prs',
-        args: [{ type: 'ParamArgument', name: 'name', value: 'World', loc: place }],
+        args: [
+          { type: 'ParamArgument', name: 'name', value: 'First', loc: { ...place, line: 6 } },
+          { type: 'ParamArgument', name: 'name', value: 'World', loc: place },
+        ],
       };
       const field = (name: string): FieldEntry => ({
         type: 'FieldEntry',
