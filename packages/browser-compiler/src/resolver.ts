@@ -976,7 +976,11 @@ export class BrowserResolver {
             })
           : inherited.blocks;
         if (parentWins) {
-          errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
+          errors.push(
+            ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
+            // The parent wins here, so it can change a skill which an earlier @use imported
+            ...findSealedMergeErrors(ast.blocks, blocks, ast.inherit)
+          );
         } else {
           onParent?.(resolvedParent.blocks);
         }
