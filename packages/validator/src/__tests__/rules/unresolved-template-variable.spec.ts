@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLATE_VARIABLE_PATTERN, type Block, type Value } from '@promptscript/core';
+import {
+  createBlockBody,
+  createValueNode,
+  TEMPLATE_VARIABLE_PATTERN,
+  TEXT_PARTS,
+  type Block,
+  type Value,
+  type ValueNode,
+} from '@promptscript/core';
 import { unresolvedTemplateVariable } from '../../rules/unresolved-template-variable.js';
 import {
   PROMPT_LOC,
@@ -187,6 +195,63 @@ describe('PS045: unresolved-template-variable', () => {
         '{{z}} is not bound and is printed literally',
         '{{w}} is not bound and is printed literally',
       ]);
+    });
+  });
+
+  describe('the parsed values of a skill next to its raw frontmatter', () => {
+    const skills = (properties: Record<string, Value>): Block => ({
+      type: 'Block',
+      name: 'skills',
+      loc: PROMPT_LOC,
+      content: { type: 'ObjectContent', properties, loc: PROMPT_LOC },
+    });
+
+    it('reports each of them when no value has a place of its own', () => {
+      const skill = { __rawFrontmatter: 'license: "{{name}}"', license: '{{name}}' };
+
+      expect(run([skills({ s: skill })])).toHaveLength(2);
+    });
+
+    const written = (value: string, line: number): ValueNode => {
+      const loc = { file: 'SKILL.md', line, column: 1 };
+      const node = createValueNode(value, PROMPT_LOC);
+      return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [{ text: value, loc }] } };
+    };
+
+    it('reports a placed copy of a frontmatter value once', () => {
+      const raw = written('license: "{{name}}"', 2);
+      const value: ValueNode = {
+        type: 'ObjectValueNode',
+        fields: [
+          { type: 'ObjectFieldNode', name: '__rawFrontmatter', value: raw, loc: PROMPT_LOC },
+          {
+            type: 'ObjectFieldNode',
+            name: 'license',
+            value: written('{{name}}', 2),
+            loc: PROMPT_LOC,
+          },
+        ],
+        loc: PROMPT_LOC,
+      };
+      const body = createBlockBody(
+        [{ type: 'FieldEntry', name: 's', value, loc: PROMPT_LOC }],
+        PROMPT_LOC
+      );
+      const skill = { __rawFrontmatter: 'license: "{{name}}"', license: '{{name}}' };
+
+      expect(run([{ ...skills({ s: skill }), canonicalBody: body }])).toHaveLength(1);
+    });
+
+    it('reports a skill without a raw frontmatter', () => {
+      expect(run([skills({ s: { license: '{{name}}' } })])).toHaveLength(1);
+    });
+
+    it('reports an entry which is no skill', () => {
+      expect(run([skills({ s: '{{name}}' })])).toHaveLength(1);
+    });
+
+    it('reports a skills block which is a text', () => {
+      expect(run([textOnlyBlock('skills', '{{name}}')])).toHaveLength(1);
     });
   });
 

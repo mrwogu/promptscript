@@ -10,6 +10,7 @@ import {
   type OverrideBlock,
   type Program,
   type Value,
+  type ValueNode,
 } from '../index.js';
 
 const LOC = { file: 'override.prs', line: 1, column: 1, offset: 0 };
@@ -437,6 +438,47 @@ describe('block override', () => {
     expect(blockBodyToContent(canonicalBody!)).toMatchObject(value);
     expect(canonicalBody!.entries[0]).toMatchObject({
       value: { fields: expect.arrayContaining([expect.objectContaining({ name: 'x', loc: at })]) },
+    });
+  });
+
+  describe('the optional mark and the default of a new field', () => {
+    const marked = {
+      name: 'y',
+      value: createValueNode('b', LOC),
+      optional: true,
+      defaultValue: createValueNode('c', LOC),
+      loc: LOC,
+    };
+    const expected = { name: 'y', optional: true, defaultValue: { value: 'c' } };
+    const entriesAfter = (
+      targetPath: string,
+      replacement: OverrideBlock['replacement']
+    ): readonly BlockEntry[] => {
+      const ast = program([block('standards', { a: { q: '1' } })]);
+      const override: OverrideBlock = { type: 'OverrideBlock', targetPath, replacement, loc: LOC };
+      return applyOverride(ast, override).blocks[0]!.canonicalBody!.entries;
+    };
+
+    it('are kept when fields replace a nested value', () => {
+      const body = createBlockBody([{ ...marked, type: 'FieldEntry' }], LOC);
+
+      const entries = entriesAfter('standards.a', { type: 'BlockReplacement', body, loc: LOC });
+
+      expect(entries).toMatchObject([
+        { name: 'a', value: { fields: [{ ...expected, type: 'ObjectFieldNode' }] } },
+      ]);
+    });
+
+    it('are kept when an object replaces a block', () => {
+      const value: ValueNode = {
+        type: 'ObjectValueNode',
+        fields: [{ ...marked, type: 'ObjectFieldNode' }],
+        loc: LOC,
+      };
+
+      const entries = entriesAfter('standards', { type: 'ValueReplacement', value, loc: LOC });
+
+      expect(entries).toMatchObject([{ ...expected, type: 'FieldEntry' }]);
     });
   });
 
