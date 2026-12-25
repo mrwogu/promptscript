@@ -407,7 +407,9 @@ ${directive}`
     expect(standards['text']).toEqual(
       expect.objectContaining({ type: 'TextContent', value: 'Updated text' })
     );
-    expect(standards['scalar']).toEqual({ value: 'Updated scalar' });
+    expect(standards['scalar']).toEqual({
+      value: expect.objectContaining({ type: 'TextContent', value: 'Updated scalar' }),
+    });
   });
 
   it('keeps provenance safe when extensions target replaced array blocks', async () => {
@@ -577,8 +579,9 @@ ${directive}`
     const skills = getObjectProperties(result.blocks, 'skills');
 
     expect(skills['review']).toEqual({
-      description: 'Review code',
+      description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
       type: 'TextContent',
+      __layerTrace: [expect.objectContaining({ property: 'description', action: 'replaced' })],
     });
   });
 

@@ -16,6 +16,7 @@ import type {
   InheritDeclaration,
   InlineUseDeclaration,
   MetaBlock,
+  ObjectFieldNode,
   ParamArgument,
   ParamDefinition,
   PrimitiveValue,
@@ -116,12 +117,21 @@ function textFence(text: string): string {
   return '"'.repeat(length);
 }
 
-/** Text block; the parser strips the common indent and trims, so any indent is safe. */
+const TAB_STOP = 4;
+
+/**
+ * Text block; the parser strips the common indent and the blank edges. It counts columns, so a
+ * text with tabs starts at a tab stop, or its tabs would get another width. Any indent is safe
+ * for other texts.
+ */
 function printText(text: string, closeIndent: string): string {
+  const indent = closeIndent + INDENT;
+  const width = Math.ceil(indent.length / TAB_STOP) * TAB_STOP;
+  const pad = text.includes('\t') ? indent.padEnd(width) : indent;
   // Only exactly empty lines stay empty; whitespace-only lines are content and must survive.
   const body = text
     .split('\n')
-    .map((line) => (line === '' ? '' : closeIndent + INDENT + line))
+    .map((line) => (line === '' ? '' : pad + line))
     .join('\n');
   const fence = textFence(text);
   return `${fence}\n${body}\n${closeIndent}${fence}`;
@@ -282,13 +292,12 @@ function printValueNode(
     case 'ObjectValueNode': {
       if (comments.length > 0) {
         const items = node.fields.map<Placed>((field) => {
-          const head = `${inner}${printKey(field.name)}: `;
+          const head = `${inner}${printObjectFieldHead(field)}`;
           return {
             loc: field.loc,
             holds: isContainer(field.value),
             print: (own) => [
-              head +
-                printValueNode(field.value, inner, ctx, PRINT_WIDTH - head.length, own, depth + 1),
+              head + printFieldValue(field, inner, ctx, head.length, own, depth + 1),
             ],
           };
         });
@@ -302,10 +311,8 @@ function printValueNode(
       }
       return printList(
         node.fields.map((field) => {
-          const head = `${printKey(field.name)}: `;
-          return (
-            head + printValueNode(field.value, inner, ctx, PRINT_WIDTH - inner.length - head.length)
-          );
+          const head = printObjectFieldHead(field);
+          return head + printFieldValue(field, inner, ctx, inner.length + head.length);
         }),
         '{',
         '}',
@@ -316,6 +323,34 @@ function printValueNode(
     default:
       return assertNever(node);
   }
+}
+
+function printObjectFieldHead(field: ObjectFieldNode): string {
+  return `${printKey(field.name)}${field.optional ? '?' : ''}: `;
+}
+
+/** Print the value of a field and its default. `used` is the width taken on the line before the value. */
+function printFieldValue(
+  field: Pick<FieldEntry, 'value' | 'defaultValue'>,
+  indent: string,
+  ctx: PrintContext,
+  used: number,
+  comments: readonly Comment[] = [],
+  depth = BLOCK_DEPTH
+): string {
+  const { value, defaultValue } = field;
+  if (!defaultValue) {
+    return printValueNode(value, indent, ctx, PRINT_WIDTH - used, comments, depth);
+  }
+  // A default that fits on one line follows the value, so the value must leave room for it.
+  // A default that can wrap only needs its opening token on the value's line.
+  const reserve = headWidth(printValueNode(defaultValue, indent, ctx, Infinity)) + 3;
+  const printed = printValueNode(value, indent, ctx, PRINT_WIDTH - used - reserve, comments, depth);
+  // The default value follows the last line of the first value.
+  const lastLine = printed.includes('\n')
+    ? printed.length - printed.lastIndexOf('\n') - 1
+    : used + printed.length;
+  return `${printed} = ${printValueNode(defaultValue, indent, ctx, PRINT_WIDTH - lastLine - 3)}`;
 }
 
 function closeList(open: string, groups: string[][], close: string, indent: string): string {
@@ -569,27 +604,7 @@ function printEntry(
       return [indent + printText(entry.text, indent)];
     case 'FieldEntry': {
       const head = `${indent}${printKey(entry.name)}${fieldMarker(entry, replaced)}: `;
-      // A default that fits on one line follows the value, so the value must leave room for it.
-      const flatDefault = entry.defaultValue
-        ? printValueNode(entry.defaultValue, indent, ctx, Infinity)
-        : '';
-      // A default that can wrap only needs its opening token on the value's line.
-      const reserve = flatDefault === '' ? 0 : headWidth(flatDefault) + 3;
-      const value = printValueNode(
-        entry.value,
-        indent,
-        ctx,
-        PRINT_WIDTH - head.length - reserve,
-        comments
-      );
-      // The default value follows the last line of the first value.
-      const used = value.includes('\n')
-        ? value.length - value.lastIndexOf('\n') - 1
-        : head.length + value.length;
-      const fallback = entry.defaultValue
-        ? ` = ${printValueNode(entry.defaultValue, indent, ctx, PRINT_WIDTH - used - 3)}`
-        : '';
-      return [`${head}${value}${fallback}`];
+      return [head + printFieldValue(entry, indent, ctx, head.length, comments)];
     }
     case 'ListEntry': {
       const { value } = entry;

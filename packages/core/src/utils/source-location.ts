@@ -43,8 +43,10 @@ export function findPositionKey(value: unknown): string | undefined {
 /**
  * The parts of a text. Only a position made by the parser or a resolver is read,
  * so a text node which the author wrote counts as one part at `fallback`.
+ *
+ * @internal Shared by the merges and the composition of skills.
  */
-function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
+export function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
   if (!isSourceLocation(content.loc)) return [{ text: content.value, loc: fallback }];
   const loc = withoutParts(content.loc);
   return content.loc[TEXT_PARTS] ?? [{ text: content.value, loc }];
@@ -133,10 +135,32 @@ export function appendText(first: TextContent | undefined, second: TextContent):
 }
 
 /**
+ * Where each part of a joined text stands in `value`: from `start` to `end`, after
+ * the white space which begins at `from`. A part is looked up by its text without
+ * the outer white space, in the order of the parts.
+ *
+ * @internal Used by the validator.
+ */
+export function* textPartSpans(
+  parts: readonly TextPart[],
+  value: string
+): Generator<{ part: TextPart; from: number; start: number; end: number }> {
+  let from = 0;
+  for (const part of parts) {
+    const trimmed = part.text.trim();
+    if (trimmed === '') continue;
+    const start = value.indexOf(trimmed, from);
+    if (start < 0) continue;
+    const end = start + trimmed.length;
+    yield { part, from, start, end };
+    from = end;
+  }
+}
+
+/**
  * The part of a joined text which holds the character at `index` of `value`,
- * with the index of that character in the part. A part is looked up by its text
- * without the outer white space, in the order of the parts. White space before a
- * part counts as its first character.
+ * with the index of that character in the part. White space before a part counts
+ * as its first character.
  *
  * @internal Used by the validator walker.
  */
@@ -145,15 +169,9 @@ export function findTextPart(
   value: string,
   index: number
 ): { part: TextPart; index: number } | undefined {
-  let from = 0;
-  for (const part of parts) {
-    const trimmed = part.text.trim();
-    if (trimmed === '') continue;
-    const start = value.indexOf(trimmed, from);
-    if (start < 0) continue;
+  for (const { part, from, start, end } of textPartSpans(parts, value)) {
     const gap = index >= from && index < start && value.slice(from, start).trim() === '';
-    from = start + trimmed.length;
-    if (gap || (index >= start && index < from)) {
+    if (gap || (index >= start && index < end)) {
       const removed = part.text.length - part.text.trimStart().length;
       return { part, index: removed + Math.max(index - start, 0) };
     }

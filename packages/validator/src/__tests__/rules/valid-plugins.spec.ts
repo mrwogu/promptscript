@@ -80,6 +80,17 @@ describe('PS036: valid-plugins', () => {
     expect(messages[0]!.message).toContain('must be an object');
   });
 
+  it('should read a text block as its string', () => {
+    const block = (value: string): Value => ({ type: 'TextContent', value, loc });
+
+    expect(validate({ good: { version: block('1.0.0'), skills: [block('s')] } })).toEqual([]);
+    const messages = validate({ bad: { version: block('x'), hooks: [block(' ')] } });
+    expect(messages.map(({ message }) => message)).toEqual([
+      'Plugin "bad": invalid version "x"',
+      'Plugin "bad": hooks must contain non-empty strings',
+    ]);
+  });
+
   it('should reject invalid version format', () => {
     const messages = validate({
       bad: { version: 'not-semver' },

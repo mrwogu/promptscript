@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-23T00:44:15.294Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-24T02:53:13.117Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -863,7 +863,7 @@ on `references` and `requires`. Validator PS028 warns about `!` in base definiti
 
 #### Overlay consistency warnings
 
-The resolver emits warnings during compile when an overlay drifts from its base. Always shown
+The resolver emits warnings when an overlay drifts from its base. Always shown
 (not gated by `--verbose`):
 
 - **Orphaned extend** — `@extend target "X" not found — overlay will be ignored.` Triggered when
@@ -873,8 +873,8 @@ The resolver emits warnings during compile when an overlay drifts from its base.
 - **Negation orphan** — `Negation "!path" did not match any base entry — it may be stale.`
   Triggered when a `!entry` in references/requires doesn't match anything in the base.
 
-These come from the resolver, not the validator (PS0XX rules). They appear during `prs compile`,
-not `prs validate`.
+These come from the resolver, not the validator (PS0XX rules). `prs compile` and `prs validate`
+show them, and `prs validate --strict` does not fail because of them.
 
 #### Sealed properties
 

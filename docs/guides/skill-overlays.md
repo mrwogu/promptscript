@@ -38,6 +38,16 @@ Import a base skill and extend it:
 </a>
 <!-- playground-link-end -->
 
+## Skills Found on Disk
+
+An `@extend` in the entry file can also target a skill which no file declares, one that is only found in
+`.promptscript/skills/` or in the [universal directory](../reference/config.md#universaldir). Write
+it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
+block. It applies as it does to a declared skill: the body of `SKILL.md` still gives the `content`.
+A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there is no
+`skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which is
+nowhere is ignored with a "not found" warning.
+
 ## Resolution Order
 
 When multiple `@use` and `@extend` declarations target the same skill, priority is determined by **declaration order** in the `.prs` file:
@@ -114,6 +124,26 @@ The overlay's `content` and `allowedTools` completely replace the base values.
 
 The overlay's `references` and `requires` are appended to the base lists (deduplicated).
 
+An `@extend` with a path to the list does the same, also with [negation](#reference-negation):
+
+```promptscript
+@extend base.skills.architecture-review.references {
+  - "references/bu-modules.md"
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34iDk9eACMMOBgKOABraCg4CgxqRhwTGEYsN2oYAFp+gDcIGHMKfrAYftZGA0CrXgHwkCmZznm4AHoKtwGSZnE3WBaSbxAffJB8gF0GTixqR3wiUnJamnoQYZm4CDY+FSNyAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+Below a property, such as `@extend base.skills.architecture-review.metadata { ... }` or
+`@extend base.skills.architecture-review.inputs.log { ... }`, the names have no strategy of their own.
+Lists and text blocks append, whatever their name, objects merge, and other values are replaced.
+An object also replaces a text, unless the object is empty. A text which has fields already keeps its
+text and gets the new fields.
+
 ### Shallow Merge Example
 
 ```promptscript
@@ -149,7 +179,7 @@ Use the `!` prefix to remove entries from a lower layer's append-strategy arrays
 
 ### Path Matching
 
-Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`.
+Negation uses normalized path matching — `"!./references/foo.md"` matches `"references/foo.md"`. Paths are compared after stripping `./`, resolving `../`, and collapsing `//`. A path to a parent folder stays another file: `"!../foo.md"` does not match `"foo.md"`.
 
 ### Unmatched Negations
 
@@ -220,6 +250,7 @@ ResolveError: Cannot override sealed property 'content' on skill (sealed by base
 ### Rules
 
 - Only **replace-strategy** properties can be sealed — append-strategy properties (`references`, `requires`) remain extendable even when `sealed: true`
+- One name can be written without a list, such as `sealed: "content"`, and a name can also be a `"""` text block
 - Only the **base skill author** can set `sealed` — overlays cannot add or modify it
 - `sealed` is a hard error, not a warning — the overlay must remove the conflicting override
 - Validator PS029 warns when `sealed` contains non-replace-strategy property names
@@ -332,6 +363,8 @@ prs inspect code-review --format json
 ```
 
 The property view shows each property's current value, merge strategy, and which file contributed it. The layer view shows what each `@extend` changed, using symbols: `+` added, `~` replaced, `-` negated.
+
+An `@extend` with a path into a property, such as `@extend skills.code-review.inputs`, counts as a change of that property (`inputs`). Skill policies check it in the same way as `@extend skills.code-review { inputs: ... }`.
 
 ## Governance: Managing Multi-Layer Skills
 
@@ -523,5 +556,5 @@ a new skill rather than extending an existing one.
 | PS029 | valid-sealed-property  | Sealed property names must be replace-strategy properties               |
 
 > **Note:** The overlay consistency warnings above are emitted by the resolver, not the
-> validator. They appear during `prs compile` (always shown, not gated by `--strict`),
-> while validator warnings (`PS0XX`) appear during `prs validate`.
+> validator. `prs compile` and `prs validate` show them, and `prs validate --strict` does
+> not fail because of them.

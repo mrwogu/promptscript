@@ -222,9 +222,9 @@ describe('mergeSections', () => {
       ...items.slice(divider),
       ...items.slice(0, divider),
       'Then:',
-      '```bash\n  if y; then\n    go\n  fi\n  ```',
-      'Never:\n  - pull',
-      '1. Lint\n     - all',
+      '```bash\nif y; then\n  go\nfi\n```',
+      'Never:\n- pull',
+      '1. Lint\n   - all',
     ]);
     expect(result.deduplicatedCount).toBe(0);
   });

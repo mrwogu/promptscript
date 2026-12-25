@@ -172,6 +172,51 @@ describe('useLocalFiles', () => {
     expect(state.files.some((f) => f.path === 'test.prs')).toBe(false);
   });
 
+  it.each(['file:changed', 'file:created', 'file:deleted'])(
+    'ignores a %s event of the project config',
+    async (type) => {
+      // Arrange
+      const files = [{ path: 'promptscript.yaml', content: 'original' }];
+      const onEvent = vi.fn();
+      renderHook(() => useLocalFiles('localhost:3000', onEvent));
+      await act(async () => {});
+      usePlaygroundStore.setState({ files });
+      mockReadFile.mockClear();
+
+      // Act
+      await act(async () => {
+        await onEvent.mock.calls[0]?.[0]({ type, path: 'promptscript.yaml' });
+      });
+
+      // Assert
+      expect(mockReadFile).not.toHaveBeenCalled();
+      expect(usePlaygroundStore.getState().files).toEqual(files);
+    }
+  );
+
+  it.each(['file:changed', 'file:created'])(
+    'logs a file that cannot be read on %s',
+    async (type) => {
+      // Arrange
+      const onEvent = vi.fn();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderHook(() => useLocalFiles('localhost:3000', onEvent));
+      await act(async () => {});
+      const failure = new Error('Forbidden');
+      mockReadFile.mockRejectedValueOnce(failure);
+
+      // Act
+      await act(async () => {
+        await onEvent.mock.calls[0]?.[0]({ type, path: 'other.prs' });
+      });
+
+      // Assert
+      expect(log).toHaveBeenCalledWith('Failed to load files from server:', failure);
+      expect(usePlaygroundStore.getState().files.map((f) => f.path)).toEqual(['test.prs']);
+      log.mockRestore();
+    }
+  );
+
   it('saveFile is a no-op when provider is null', async () => {
     const { result } = renderHook(() => useLocalFiles(null, mockOnFileEvent));
 

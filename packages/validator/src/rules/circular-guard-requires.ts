@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
-import { isAstNode } from './guard-utils.js';
+import { guardEntries } from '@promptscript/core';
+import { blockEntries, textsOf } from './skill-fields.js';
 
 /**
  * PS022: Circular guard requires detection.
@@ -16,20 +16,17 @@ export const circularGuardRequires: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const guardsBlock = ctx.ast.blocks.find((b) => b.name === 'guards');
-    if (!guardsBlock || guardsBlock.content.type !== 'ObjectContent') return;
+    if (!guardsBlock) return;
+    const guards = blockEntries(guardsBlock);
 
     // Build requires map
     const requiresMap = new Map<string, string[]>();
 
-    for (const [guardName, guardValue] of Object.entries(guardsBlock.content.properties)) {
-      if (!guardValue || typeof guardValue !== 'object' || Array.isArray(guardValue)) continue;
-      if (isAstNode(guardValue)) continue;
-
-      const guardObj = guardValue as Record<string, Value>;
+    for (const [guardName, guardObj] of guardEntries(guards)) {
       const requiresVal = guardObj['requires'];
       if (!requiresVal || !Array.isArray(requiresVal)) continue;
 
-      const requires = requiresVal.filter((r): r is string => typeof r === 'string');
+      const requires = textsOf(requiresVal);
       if (requires.length > 0) {
         requiresMap.set(guardName, requires);
       }

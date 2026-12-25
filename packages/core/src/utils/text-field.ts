@@ -1,4 +1,5 @@
 import type { Value } from '../types/index.js';
+import { isNodeOfType } from './content-nodes.js';
 
 /**
  * The text of a field that holds one string. A text block counts, and so does a
@@ -8,10 +9,16 @@ import type { Value } from '../types/index.js';
  */
 export function textField(value: Value | undefined): string | undefined {
   if (typeof value === 'string') return value;
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  if (value.type === 'TextContent' && typeof value.value === 'string') return value.value.trim();
-  if (value.type === 'TemplateExpression' && typeof value['name'] === 'string') {
-    return `{{${value['name']}}}`;
-  }
-  return undefined;
+  if (isNodeOfType(value, 'TextContent')) return value.value.trim();
+  return isNodeOfType(value, 'TemplateExpression') ? `{{${value.name}}}` : undefined;
+}
+
+/**
+ * The strings and text blocks of a list. Any other value gives an empty list.
+ *
+ * @internal
+ */
+export function textList(value: Value | undefined): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => textField(item)).filter((text) => text !== undefined);
 }

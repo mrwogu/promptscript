@@ -11,7 +11,7 @@ import type {
   Value,
 } from './types/index.js';
 import { deepClone, isPlainObject } from './utils/index.js';
-import { isFixedNodeField, repositionNode } from './utils/merge.js';
+import { isFixedNodeField, repositionNode, uniqueConcat } from './utils/merge.js';
 import { heldLocation, joinedLocation } from './utils/source-location.js';
 import {
   blockBodyToContent,
@@ -21,6 +21,7 @@ import {
   mergeValueNodeLocations,
   reconcileBlockBody,
   valueNodeToValue,
+  withLocalPlaces,
 } from './canonical-ast.js';
 import { selectPresentationEntries } from './presentation.js';
 
@@ -34,6 +35,8 @@ export interface BlockMergePolicy {
 export interface BlockCollectionMergePolicy {
   readonly content: BlockMergePolicy;
   readonly outputOrder: 'base' | 'incoming';
+  /** A value of both layers keeps its line in this file */
+  readonly localFile?: string;
 }
 
 /** @internal Used by the resolver for block merging. */
@@ -48,36 +51,32 @@ export const IMPORT_MERGE_POLICY: BlockMergePolicy = {
   typeMismatchPrecedence: 'incoming',
 };
 
-function mergeTextContent(base: TextContent, incoming: TextContent): TextContent {
-  const baseValue = base.value.trim();
-  const incomingValue = incoming.value.trim();
+/**
+ * Remove the blank lines around a text. The indentation of its first line stays:
+ * the first line can be a fence or code, and the lines below it depend on it.
+ */
+function trimBlankLines(text: string): string {
+  return text.replace(/^(?:[ \t\r]*\n)+/, '').trimEnd();
+}
 
-  if (baseValue === incomingValue || incomingValue.includes(baseValue)) {
-    return { ...deepClone(incoming), value: incomingValue };
+function mergeTextContent(base: TextContent, incoming: TextContent): TextContent {
+  const baseText = base.value.trim();
+  const incomingText = incoming.value.trim();
+
+  if (baseText === incomingText || incomingText.includes(baseText)) {
+    return { ...deepClone(incoming), value: trimBlankLines(incoming.value) };
   }
-  if (baseValue.includes(incomingValue)) {
-    const kept = { ...deepClone(base), value: baseValue };
+  if (baseText.includes(incomingText)) {
+    const kept = { ...deepClone(base), value: trimBlankLines(base.value) };
     if (incoming.loc) kept.loc = heldLocation(deepClone(incoming.loc), base);
     return kept;
   }
-  const joined = { ...deepClone(incoming), value: `${baseValue}\n\n${incomingValue}` };
+  const value = `${trimBlankLines(base.value)}\n\n${trimBlankLines(incoming.value)}`;
+  const joined = { ...deepClone(incoming), value };
   if (incoming.loc) {
     joined.loc = joinedLocation(deepClone(incoming.loc), base, incoming);
   }
   return joined;
-}
-
-function uniqueConcat<T>(base: readonly T[], incoming: readonly T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-  for (const item of [...base, ...incoming]) {
-    const key = `${typeof item}:${JSON.stringify(item)}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(deepClone(item));
-    }
-  }
-  return result;
 }
 
 function hasSourceLocation(value: Record<string, unknown>): boolean {
@@ -282,6 +281,18 @@ function contentText(content: BlockContent): TextContent | undefined {
   return undefined;
 }
 
+/** The content, where a text which the local file has too is in the place it has there. */
+function withLocalText(
+  content: BlockContent,
+  other: BlockContent,
+  localFile: string | undefined
+): BlockContent {
+  const text = contentText(content);
+  const local = contentText(other);
+  if (!local || text?.value !== local.value || local.loc?.file !== localFile) return content;
+  return content.type === 'MixedContent' ? { ...content, text: local } : local;
+}
+
 function bodyProperties(body: BlockBody): Record<string, Value> {
   const properties: Record<string, Value> = {};
   for (const entry of body.entries) {
@@ -357,24 +368,31 @@ function orderMergedEntries(
   return ordered;
 }
 
+function writtenBody({ canonicalBody, content }: Block): BlockBody {
+  return canonicalBody ? reconcileBlockBody(canonicalBody, content) : blockContentToBody(content);
+}
+
+function placedBody(body: BlockBody, other: BlockBody, localFile: string | undefined): BlockBody {
+  return localFile === undefined ? body : withLocalPlaces(body, other, localFile);
+}
+
 function mergeCanonicalBodies(
-  base: BlockBody | undefined,
-  incoming: BlockBody | undefined,
-  baseContent: BlockContent,
-  incomingContent: BlockContent,
+  base: Block,
+  incoming: Block,
   content: BlockContent,
-  policy: BlockMergePolicy,
-  blockName: string
+  { content: policy, localFile }: BlockCollectionMergePolicy
 ): BlockBody {
-  const baseBody = base ? reconcileBlockBody(base, baseContent) : blockContentToBody(baseContent);
-  const incomingBody = incoming
-    ? reconcileBlockBody(incoming, incomingContent)
-    : blockContentToBody(incomingContent);
+  const baseContent = base.content;
+  const incomingContent = incoming.content;
+  const writtenBase = writtenBody(base);
+  const writtenIncoming = writtenBody(incoming);
+  const baseBody = placedBody(writtenBase, writtenIncoming, localFile);
+  const incomingBody = placedBody(writtenIncoming, writtenBase, localFile);
   const presentation = selectPresentationEntries(
     baseBody.entries,
     incomingBody.entries,
     policy.valuePrecedence,
-    blockName
+    base.name
   );
   const selectedBasePresentation = new Set(presentation.base);
   const selectedIncomingPresentation = new Set(presentation.incoming);
@@ -614,19 +632,11 @@ export function mergeBlockCollections(
     const baseBlock = policy.outputOrder === 'base' ? primaryBlock : secondaryBlock;
     const incomingBlock = policy.outputOrder === 'base' ? secondaryBlock : primaryBlock;
     const mergedContent = mergeBlockContent(
-      baseBlock.content,
-      incomingBlock.content,
+      withLocalText(baseBlock.content, incomingBlock.content, policy.localFile),
+      withLocalText(incomingBlock.content, baseBlock.content, policy.localFile),
       policy.content
     );
-    const canonicalBody = mergeCanonicalBodies(
-      baseBlock.canonicalBody,
-      incomingBlock.canonicalBody,
-      baseBlock.content,
-      incomingBlock.content,
-      mergedContent,
-      policy.content,
-      baseBlock.name
-    );
+    const canonicalBody = mergeCanonicalBodies(baseBlock, incomingBlock, mergedContent, policy);
     result.push({
       ...deepClone(incomingBlock),
       content: projectMergedContent(canonicalBody, mergedContent),

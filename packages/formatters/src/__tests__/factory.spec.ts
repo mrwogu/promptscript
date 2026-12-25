@@ -469,22 +469,21 @@ describe('FactoryFormatter', () => {
       expect(standardsFile?.content).toContain('## Nested');
     });
 
-    it('should dedent indented free-form text standards in monolith mode', () => {
-      // Triple-quoted text keeps authoring indentation after the trimmed first line
+    it('should keep the nesting of free-form text standards in monolith mode', () => {
+      // The parser removes the common indentation of triple-quoted text
       const ast = createTextStandardsProgram(
-        '\n  - Strict mode enabled\n  - No any type\n  - Never log secrets\n  '
+        '- Strict mode enabled\n  - No any type\n  - Never log secrets'
       );
 
       const result = formatter.format(ast, { version: 'simple' });
 
       expect(result.content).toContain(
-        '## Conventions & Patterns\n\n- Strict mode enabled\n- No any type\n- Never log secrets'
+        '## Conventions & Patterns\n\n- Strict mode enabled\n  - No any type\n  - Never log secrets'
       );
-      expect(result.content).not.toContain('  - No any type');
     });
 
-    it('should dedent and downgrade headings in free-form text standards in split mode', () => {
-      const ast = createTextStandardsProgram('\n  # Security\n\n  - Validate all inputs\n  ');
+    it('should downgrade headings in free-form text standards in split mode', () => {
+      const ast = createTextStandardsProgram('# Security\n\n- Validate all inputs');
 
       const result = formatter.format(ast, {
         version: 'multifile',
@@ -527,6 +526,26 @@ describe('FactoryFormatter', () => {
       expect(standardsFile?.content).toContain('###### Deep');
       expect(standardsFile?.content).not.toContain('#######');
     });
+
+    it.each(['module', 'TextContent'])(
+      'should keep the fields of a map with the type "%s" in split mode',
+      (type) => {
+        const ast = createTextStandardsProgram('');
+        const block = ast.blocks[0]!;
+        const properties = { imports: { type, order: 'a-z', nested: { type, depth: 2 } } };
+        block.content = { type: 'ObjectContent', properties, loc: createLoc() };
+
+        const result = formatter.format(ast, {
+          version: 'multifile',
+          targetConfig: { rulesMode: 'split' },
+        });
+
+        const rules = (result.additionalFiles ?? []).map((file) => file.content).join('\n');
+        expect(rules).toContain(`- Type: ${type}`);
+        expect(rules).toContain('- Order: a-z');
+        expect(rules).toContain(`- Nested: Type: ${type}, Depth: 2`);
+      }
+    );
 
     it('should emit a single standards rule file for free-form text standards in split mode', () => {
       const ast = createTextStandardsProgram('- Strict mode enabled\n- Never log secrets');
