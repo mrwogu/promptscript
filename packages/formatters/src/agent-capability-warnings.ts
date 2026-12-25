@@ -3,6 +3,7 @@ import {
   getAgentFieldStatus,
   isKnownTarget,
   listAgentFieldSupportTargets,
+  isToolSettingsTable,
   malformedToolLists,
   plainValue,
   TARGET_CAPABILITIES,
@@ -445,13 +446,11 @@ function describeIgnoredLimit(
 /** What a file which only names servers loses of one entry. */
 function describeNamedEntryLoss(
   prefix: string,
-  { server, limits, otherKeys, switchedOff }: AgentMcpEntry,
+  { server, limits, otherKeys }: AgentMcpEntry,
   target: string,
   location: SourceLocation
 ): FormatterWarning[] {
-  // The files which only name servers report `enabled` as a field
-  const off = switchedOff && !NAMES_ONLY_MCP_TARGETS.has(target) ? 'enabled' : undefined;
-  const limit = limitKeys(server ?? limits)[0] ?? off;
+  const [limit] = limitKeys(server ?? limits);
   if (limit !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
     return [describeLimitLoss(prefix, target, limit, location)];
   }
@@ -483,10 +482,10 @@ function describeNamedEntryLoss(
 /** Codex does not let an agent file override the MCP servers of the session. */
 function describeSessionServers(
   prefix: string,
-  { server, limits, switchedOff }: AgentMcpEntry,
+  { server, limits }: AgentMcpEntry,
   location: SourceLocation
 ): FormatterWarning[] {
-  const limit = limitKeys(server ?? limits)[0] ?? (switchedOff ? 'enabled' : undefined);
+  const [limit] = limitKeys(server ?? limits);
   if (!server && limit === undefined) return [];
   const what = server ? 'has its own config' : `is limited with "${limit}"`;
   return [
@@ -547,6 +546,33 @@ function describeUnreadableEntries(
     );
 }
 
+/**
+ * The per-tool table of Codex, which only the own config of a Codex agent
+ * writes.
+ */
+function describeToolTables(
+  agentName: string,
+  mcpServers: Value | undefined,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!isInlineServerMap(mcpServers)) return [];
+  const entries = plainValue(mcpServers) as Record<string, unknown>;
+  return Object.entries(entries).flatMap(([name, config]) => {
+    if (isUnreadableMcpEntry(config) || typeof config === 'boolean') return [];
+    const { tools, command, url } = config as Record<string, unknown>;
+    const isWritten = target === 'codex' && (command !== undefined || url !== undefined);
+    if (isWritten || !isToolSettingsTable(tools)) return [];
+    return [
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${name}": the "tools" table is not applied by target "${target}".`,
+        'Set this in the MCP settings of the target.',
+        location
+      ),
+    ];
+  });
+}
+
 /** Tool lists of agent entries which cannot be read, so the entry allows no tool. */
 function describeMalformedLists(
   agentName: string,
@@ -577,6 +603,7 @@ function collectEntryMcpWarnings(
   return [
     ...describeUnreadableEntries(entry.name, mcpServers, location),
     ...describeMalformedLists(entry.name, mcpServers, location),
+    ...describeToolTables(entry.name, mcpServers, target, location),
     ...parseAgentMcpEntries(mcpServers).flatMap((mcp) =>
       describeEntryLoss(entry.name, mcp, target, location)
     ),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Value } from '../types/index.js';
 import { mergeToolLists, normalizeMcpServerConfig } from '../mcp-server.js';
 
 describe('normalizeMcpServerConfig', () => {
@@ -57,10 +58,11 @@ describe('mergeToolLists', () => {
     expect(merged).toEqual({ enabledTools: ['*'], disabledTools: ['x'] });
   });
 
-  it.each([{ disabled_tools: 'x' }, { disabledTools: [1] }, { enabled_tools: 'x' }])(
-    'should allow no tool for %j',
-    (list) => {
-      expect(mergeToolLists({ tools: ['*'], ...list })).toEqual({ enabledTools: [] });
-    }
-  );
+  it.each<[Record<string, Value>]>([
+    [{ disabled_tools: 'x' }],
+    [{ disabledTools: [1] }],
+    [{ enabled_tools: 'x' }],
+  ])('should allow no tool for %j', (list) => {
+    expect(mergeToolLists({ tools: ['*'], ...list })).toEqual({ enabledTools: [] });
+  });
 });

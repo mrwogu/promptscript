@@ -17,13 +17,20 @@ function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The settings which Codex has for one tool. None of them turns a tool off. */
+const TOOL_SETTINGS = new Set(['approval_mode', 'output_token_limit']);
+
 /**
  * Whether `tools` holds the per-tool settings table of Codex, which is no allow
- * list: an object with one object for each tool.
+ * list: an object with the settings of one tool under each name. Another key,
+ * such as `enabled`, is meant as a limit which no target would keep.
  */
 export function isToolSettingsTable(value: unknown): boolean {
   const settings = isObject(value) ? Object.values(value) : [];
-  return settings.length > 0 && settings.every(isObject);
+  return (
+    settings.length > 0 &&
+    settings.every((tool) => isObject(tool) && Object.keys(tool).every((k) => TOOL_SETTINGS.has(k)))
+  );
 }
 
 /**
@@ -47,8 +54,9 @@ export function malformedToolLists(config: Readonly<Record<string, Value>>): str
 
 /**
  * One `enabledTools` and one `disabledTools` list for the names which a server
- * config can use. Several allow lists keep what all of them have, and deny
- * lists add up, so the result never grants more than the config.
+ * config can use, and `disabled` for `enabled: false`. Several allow lists keep
+ * what all of them have, and deny lists add up, so the result never grants more
+ * than the config.
  */
 export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<string, Value> {
   const merged: Record<string, Value> = { ...config };
@@ -63,6 +71,11 @@ export function mergeToolLists(config: Readonly<Record<string, Value>>): Record<
   const malformed = malformedToolLists(merged);
   for (const name of malformed) delete merged[name];
   if (malformed.length > 0) merged['enabledTools'] = [];
+  // `enabled` is the Codex name of the opposite of `disabled`. Off wins.
+  if (merged['enabled'] === false) {
+    merged['disabled'] = true;
+    delete merged['enabled'];
+  }
   const allow = take(ALLOW_LIST_NAMES);
   const [first, ...others] = allow.filter((list) => !list.includes('*'));
   const shared =

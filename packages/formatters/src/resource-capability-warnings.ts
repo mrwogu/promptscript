@@ -1,6 +1,7 @@
 import {
   isKnownTarget,
   isPromptTarget,
+  isToolSettingsTable,
   malformedToolLists,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
@@ -80,13 +81,13 @@ export function getResourceCapabilityWarnings(
 
   return [
     ...warnings,
-    ...getMalformedListWarnings(ast, target),
+    ...getToolListWarnings(ast, target),
     ...getEnvReferenceWarnings(ast, target),
   ];
 }
 
-/** Servers which `extractMcpServers` leaves out, because a list of tools is none. */
-function getMalformedListWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+/** What `extractMcpServers` does not take of the tool lists of a server. */
+function getToolListWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
   const block = findMcpServersBlock(ast);
   if (!block) return [];
   if (!TARGET_CAPABILITIES[target].resources.some((resource) => resource.kind === 'mcp')) return [];
@@ -94,13 +95,23 @@ function getMalformedListWarnings(ast: Program, target: KnownTarget): FormatterW
   const servers = 'properties' in block.content ? block.content.properties : {};
   return Object.entries(servers).flatMap(([name, value]) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
-    return malformedToolLists(value as Record<string, Value>).map((field) => ({
+    const server = value as Record<string, Value>;
+    const warn = (message: string, suggestion: string): FormatterWarning => ({
       code: 'PS4002',
       ruleName: 'target-compatibility',
-      message: `MCP server "${name}" is left out, because "${field}" is not a list of tool names.`,
-      suggestion: 'Write a list of tool names.',
+      message: `MCP server "${name}"${message}`,
+      suggestion,
       location: block.loc,
-    }));
+    });
+    const malformed = malformedToolLists(server).map((field) =>
+      warn(
+        ` is left out, because "${field}" is not a list of tool names.`,
+        'Write a list of tool names.'
+      )
+    );
+    if (!isToolSettingsTable(server['tools'])) return malformed;
+    const table = `: the "tools" table is not applied by target "${target}".`;
+    return [...malformed, warn(table, 'Set this in the MCP settings of the target.')];
   });
 }
 

@@ -1258,7 +1258,7 @@ a Codex agent is also reported with `PS4003`.
 PS035 warns when they have none in common. A value which is no list, such as
 `tools: "read"` or `disabledTools: "read"`, is a PS035 error and allows no
 tool. `disabledTools` and
-`disabled_tools` add up.
+`disabled_tools` add up. `enabled: false` is the same as `disabled: true`.
 
 Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
 out removes nothing. A disabled server is denied with `mcp__<server>` in

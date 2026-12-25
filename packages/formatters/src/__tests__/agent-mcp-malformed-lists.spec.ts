@@ -63,7 +63,8 @@ function files(
   );
   return {
     content: (path) => output.additionalFiles?.find((f) => path.test(f.path))?.content ?? '',
-    warnings: (output.warnings ?? []).map((warning) => warning.message),
+    // The formatter has some of them already
+    warnings: [...new Set((output.warnings ?? []).map((warning) => warning.message))],
   };
 }
 
@@ -145,3 +146,67 @@ it('should report tools which github does not get from the top-level server', ()
     'Agent "worker": MCP server "s" does not get "write", because the "tools" list of the agent or @mcpServers does not allow it.'
   );
 });
+
+describe.each(FORMATTERS.map((f) => [f.name, f] as const))(
+  '"enabled: false" for %s',
+  (target, formatter) => {
+    it.each([
+      ['an entry which names a server', { enabled: false }],
+      ['an inline server', { url: URL, enabled: false }],
+      [
+        'an inline server which also says "disabled: false"',
+        { url: URL, enabled: false, disabled: false },
+      ],
+    ])('should be applied to %s', (_, entry) => {
+      const output = files(formatter, program(SERVER, entry));
+      const agent = output.content(AGENT_FILE);
+
+      // Cursor and Factory files only name servers
+      if (target !== 'cursor') expect(grantsTools(target, agent)).toBe(false);
+      expect(output.warnings.filter((message) => message.includes('"enabled"'))).toEqual([]);
+    });
+
+    it('should be applied to a top-level server', () => {
+      const output = files(formatter, program({ ...SERVER, enabled: false }, true));
+      const file = output.content(MCP_FILE);
+
+      expect(file === '' || !file.includes('"s"') || file.includes('"disabled": true')).toBe(true);
+    });
+  }
+);
+
+describe.each(FORMATTERS.map((f) => [f.name, f] as const))(
+  'the per-tool table for %s',
+  (target, formatter) => {
+    const tools = { read: { approval_mode: 'approve' } };
+    const table = 'the "tools" table is not applied';
+
+    it('should be reported for a top-level server', () => {
+      const output = files(formatter, program({ ...SERVER, tools }, true));
+
+      expect(output.warnings.filter((message) => message.includes(table))).toHaveLength(1);
+    });
+
+    it('should be reported for an entry which no agent file writes', () => {
+      const named = files(formatter, program(SERVER, { tools }));
+      const own = files(formatter, program(SERVER, { url: URL, tools }));
+
+      expect(named.warnings.filter((message) => message.includes(table))).toHaveLength(1);
+      expect(own.warnings.filter((message) => message.includes(table))).toHaveLength(
+        target === 'codex' ? 0 : 1
+      );
+    });
+
+    it('should allow no tool when a setting is no setting of codex', () => {
+      const output = files(
+        formatter,
+        program(SERVER, { url: URL, tools: { read: { enabled: false } } })
+      );
+
+      if (target !== 'cursor') {
+        expect(grantsTools(target, output.content(AGENT_FILE))).toBe(false);
+      }
+      expect(output.warnings.join('\n')).toContain('"tools" is not a list of tool names');
+    });
+  }
+);

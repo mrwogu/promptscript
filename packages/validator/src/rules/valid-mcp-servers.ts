@@ -66,12 +66,18 @@ const TOOL_LIST_NAMES = [
   'disabled_tools',
 ];
 
+function enabledMessages(enabled: Value | undefined): string[] {
+  const isValid = enabled === undefined || typeof enabled === 'boolean';
+  return isValid ? [] : ['enabled must be true or false'];
+}
+
 /** Checked on the config as written, because the normalized one has merged lists. */
 function toolListProblems(server: Record<string, Value>): ServerProblem[] {
   return [
     ...TOOL_LIST_NAMES.flatMap((name) => toolMessages(name, server[name])).map((message) => ({
       message,
     })),
+    ...enabledMessages(server['enabled']).map((message) => ({ message })),
     ...disjointListProblems(server),
   ];
 }

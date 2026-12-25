@@ -123,6 +123,10 @@ PS035 warns when the allow lists of one server (`enabledTools`,
 allowed. A tool list which is no list, such as `tools: "read"` or
 `disabledTools: "read"`, is an error and allows no tool. The per-tool `tools` table of Codex stays valid.
 
+`enabled: false` now counts like `disabled: true`. The per-tool `tools` table
+takes only `approval_mode` and `output_token_limit`, and only the own config of
+a Codex agent writes it.
+
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
 

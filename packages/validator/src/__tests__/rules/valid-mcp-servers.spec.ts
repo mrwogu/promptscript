@@ -517,3 +517,23 @@ describe('PS035: a list of tools which is no list of strings', () => {
     expect(validate({ s: { ...server, tools } })).toEqual([]);
   });
 });
+
+describe('PS035: a switch of a server', () => {
+  const server = { transport: 'stdio', command: ['run'] };
+
+  it('should report "enabled" which is no boolean', () => {
+    const messages = validate({ s: { ...server, enabled: 'false' } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": enabled must be true or false',
+    ]);
+  });
+
+  it('should report a per-tool setting which codex does not have', () => {
+    const messages = validate({ s: { ...server, tools: { read: { enabled: false } } } });
+
+    expect(messages.map((m) => m.message)).toEqual([
+      'MCP server "s": tools must be a list of strings',
+    ]);
+  });
+});
