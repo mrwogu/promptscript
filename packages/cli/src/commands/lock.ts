@@ -425,7 +425,8 @@ function spellingRequests(
   return [
     ...(project.get(repoUrl)?.requests ?? []),
     ...(named(repoUrl).length > 0 ? [] : spellings.flatMap(named)),
-    ...spellings.flatMap((url) => found.get(url) ?? []),
+    ...(found.get(repoUrl) ?? []).filter(({ from }) => from === undefined),
+    ...spellings.flatMap((url) => (found.get(url) ?? []).filter(({ from }) => from !== undefined)),
   ];
 }
 
