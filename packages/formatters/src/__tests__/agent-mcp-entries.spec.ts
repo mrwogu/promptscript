@@ -122,7 +122,7 @@ describe('an agent entry which limits a top-level server', () => {
 
     expect(agent).not.toContain('mcp-servers');
     expect(warnings).toEqual([
-      'Agent "worker": MCP server "open" is left out, because target "github" cannot limit it with "disabledTools".',
+      'Agent "worker": MCP server "open" is left out, because target "github" cannot limit it with "disabledTools". The agent can still get the server from other MCP settings.',
     ]);
   });
 });
@@ -131,6 +131,7 @@ describe('an inline server of an agent', () => {
   const unknownResult: Record<string, string> = {
     claude: 'will be omitted. The agent gets no tool of a server with this name.',
     cursor: 'its config is ignored. The agent gets every MCP tool.',
+    codex: 'will be omitted. The agent gets the MCP servers of the session.',
   };
 
   it.each([
@@ -182,6 +183,7 @@ describe('an inline server of an agent', () => {
     expect(agent).toContain('bearer_token_env_var = "A"');
     expect(agent).not.toContain('"B"');
     expect(warnings).toEqual([
+      'Agent "worker": MCP server "a" has its own config, which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.',
       'Agent "worker": MCP server "a" header "authorization" repeats "Authorization" in another case and will be omitted.',
     ]);
   });
@@ -193,6 +195,7 @@ describe('an inline server of an agent', () => {
 
     expect(agent).not.toMatch(/env|args|timeout_sec/);
     expect(warnings).toEqual([
+      'Agent "worker": MCP server "a" has its own config, which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.',
       'Agent "worker": MCP server "a" field "env" is not supported by target "codex" and will be omitted.',
     ]);
   });
@@ -333,7 +336,7 @@ describe('the MCP limits of a claude agent', () => {
 
   it('should deny the tools of an inline server too', () => {
     const { agent } = claude({
-      tools: ['Read'],
+      tools: ['Read', 'mcp__mine'],
       mcpServers: { mine: { command: ['run'], enabledTools: ['get'] } },
     });
 
@@ -428,7 +431,7 @@ describe('a fromEnv value', () => {
     const output = appendAgentCapabilityWarnings(
       { path: '', content: '' },
       program({ a: { type: 'ws', url: URL } }),
-      'grok',
+      'windsurf',
       'full'
     );
 
@@ -436,21 +439,21 @@ describe('a fromEnv value', () => {
   });
 });
 
-describe('patterns in the MCP limits of an agent', () => {
-  const claude = (fields: Record<string, Value>): { agent: string; warnings: string[] } => {
-    const ast = program([]);
-    const agents = ast.blocks[1]!.content as { properties: Record<string, Value> };
-    agents.properties['worker'] = { description: 'Works', content: 'Work.', ...fields };
-    const output = new ClaudeFormatter().format(ast, { version: 'full' });
-    const agent = output.additionalFiles?.find((f) => f.path.endsWith('worker.md'));
-    return {
-      agent: agent?.content ?? '',
-      warnings: (output.warnings ?? []).map((warning) => warning.message),
-    };
+const claudeAgent = (fields: Record<string, Value>): { agent: string; warnings: string[] } => {
+  const ast = program([]);
+  const agents = ast.blocks[1]!.content as { properties: Record<string, Value> };
+  agents.properties['worker'] = { description: 'Works', content: 'Work.', ...fields };
+  const output = new ClaudeFormatter().format(ast, { version: 'full' });
+  const agent = output.additionalFiles?.find((f) => f.path.endsWith('worker.md'));
+  return {
+    agent: agent?.content ?? '',
+    warnings: (output.warnings ?? []).map((warning) => warning.message),
   };
+};
 
+describe('patterns in the MCP limits of an agent', () => {
   it('should deny the whole server for "*" without a warning', () => {
-    const { agent, warnings } = claude({ mcpServers: { api: { disabledTools: ['*'] } } });
+    const { agent, warnings } = claudeAgent({ mcpServers: { api: { disabledTools: ['*'] } } });
 
     expect(agent).toContain("disallowedTools: ['mcp__api']\n");
     expect(agent).not.toContain('mcpServers');
@@ -460,7 +463,7 @@ describe('patterns in the MCP limits of an agent', () => {
   it.each(['disabledTools', 'enabledTools'])(
     'should deny the whole server for a partial pattern in %s',
     (field) => {
-      const { agent, warnings } = claude({
+      const { agent, warnings } = claudeAgent({
         tools: ['Read'],
         mcpServers: { api: { [field]: ['delete_*'] } },
       });
@@ -475,7 +478,7 @@ describe('patterns in the MCP limits of an agent', () => {
   it.each(['*', 'mcp__*', 'mcp__a*', 'mcp__api*', 'mcp__*__read'])(
     'should deny the server when "%s" in tools also grants other names',
     (pattern) => {
-      const { agent, warnings } = claude({
+      const { agent, warnings } = claudeAgent({
         tools: [pattern],
         mcpServers: { api: { tools: ['read'] } },
       });
@@ -486,7 +489,7 @@ describe('patterns in the MCP limits of an agent', () => {
   );
 
   it('should replace the patterns of the server in tools and keep those of others', () => {
-    const { agent } = claude({
+    const { agent } = claudeAgent({
       tools: ['mcp__api__*', 'mcp__api__get_*', 'mcp__api', 'mcp__apix*', 'mcp__other__*'],
       mcpServers: { api: { tools: ['read'] } },
     });
@@ -495,7 +498,7 @@ describe('patterns in the MCP limits of an agent', () => {
   });
 
   it('should deny a server whose entry has an unknown transport', () => {
-    const { agent } = claude({ mcpServers: { api: { type: 'ws', url: URL } } });
+    const { agent } = claudeAgent({ mcpServers: { api: { type: 'ws', url: URL } } });
 
     expect(agent).toContain("disallowedTools: ['mcp__api']\n");
   });
@@ -509,15 +512,78 @@ describe('patterns in the MCP limits of an agent', () => {
     expect(warnings).toHaveLength(1);
   });
 
-  it.each([
-    ['*', 0],
-    ['delete_*', 1],
-  ])('should disable the codex server for "%s"', (tool, count) => {
+  it.each(['*', 'delete_*'])('should disable the codex server for "%s"', (tool) => {
     const { agent, warnings } = format(new CodexFormatter(), {
       api: { disabledTools: [tool] },
     });
 
     expect(agent).toContain('enabled = false');
-    expect(warnings).toHaveLength(count);
+    expect(warnings).toHaveLength(1);
+  });
+});
+
+describe('what a claude agent gets of its tools list', () => {
+  it('should not get a tool which the list does not grant', () => {
+    const { agent } = claudeAgent({ tools: ['Read'], mcpServers: { open: { tools: ['write'] } } });
+
+    expect(agent).toContain("tools: ['Read']\n");
+  });
+
+  it('should not get a tool which the top-level server does not allow', () => {
+    const { agent } = claudeAgent({
+      tools: ['Read', 'mcp__api'],
+      mcpServers: { api: { tools: ['read', 'delete'] } },
+    });
+
+    expect(agent).toContain("tools: ['Read', 'mcp__api__read']\n");
+  });
+
+  it('should deny a server rather than leave the tools list empty', () => {
+    const { agent, warnings } = claudeAgent({
+      tools: ['mcp__open__read'],
+      mcpServers: { open: { tools: ['write'] } },
+    });
+
+    expect(agent).toContain("tools: ['mcp__open__read']\ndisallowedTools: ['mcp__open']\n");
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "open" is limited with "enabledTools", which leaves nothing in the "tools" list of the agent. An agent without tools may not start. The agent gets no tool of this server.',
+    ]);
+  });
+
+  it('should report a rule which also denies another server', () => {
+    const { warnings } = claudeAgent({ mcpServers: { 'a.b': false, a_b: true } });
+
+    expect(warnings).toEqual([
+      'Agent "worker": denying MCP server "a.b" also denies "a_b", because target "claude" writes both names alike in tool names.',
+    ]);
+  });
+});
+
+describe('MCP limits which a target does not apply', () => {
+  const limits = { api: { tools: ['read'] }, open: false, env: true };
+
+  it('should be reported for grok', () => {
+    const output = appendAgentCapabilityWarnings(
+      { path: '', content: '' },
+      program({ ...limits, own: { command: ['run'] } }),
+      'grok',
+      'full'
+    );
+
+    const messages = (output.warnings ?? []).map((warning) => warning.message);
+    expect(messages.filter((message) => message.includes('MCP server'))).toEqual([
+      'Agent "worker": MCP server "api" is limited with "enabledTools", but target "grok" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
+      'Agent "worker": MCP server "open" is limited with "disabled", but target "grok" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
+    ]);
+  });
+
+  it('should be reported for codex, which still writes the tables', () => {
+    const { agent, warnings } = format(new CodexFormatter(), limits);
+
+    expect(agent).toContain('enabled_tools = ["read"]');
+    expect(warnings).toContain(
+      'Agent "worker": MCP server "api" is limited with "enabledTools", which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.'
+    );
+    expect(warnings.filter((message) => message.includes('does not apply'))).toHaveLength(2);
   });
 });

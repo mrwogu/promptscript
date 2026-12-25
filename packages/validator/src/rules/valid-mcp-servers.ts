@@ -21,8 +21,15 @@ const SECRET_FIELD_PATTERNS = [
 ];
 
 /** A count of tokens, such as `MAX_TOKENS: "4096"`, is no secret. */
+function isTokenCount(key: string, value: string): boolean {
+  if (!/tokens/i.test(key) || !/^\d{1,9}$/.test(value)) return false;
+  if (/access|refresh|api|auth/i.test(key)) return false;
+  const words = key.split(/[_-]|(?<=[a-z])(?=[A-Z])/);
+  return words.some((word) => /^(?:max|min|limit|budget)$/i.test(word));
+}
+
 function isSecret(key: string, value: string): boolean {
-  if (/tokens/i.test(key) && /^\d{1,9}$/.test(value)) return false;
+  if (isTokenCount(key, value)) return false;
   return SECRET_FIELD_PATTERNS.some((pattern) => pattern.test(key));
 }
 

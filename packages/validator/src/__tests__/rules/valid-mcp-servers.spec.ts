@@ -413,3 +413,22 @@ describe('PS035: a count of tokens and top-level args', () => {
     ]);
   });
 });
+
+describe('PS035: the exemption of token counts', () => {
+  const messages = (env: Record<string, Value>): number =>
+    validate({ s: { transport: 'stdio', command: ['run'], env } }).length;
+
+  it.each(['MAX_TOKENS', 'maxTokens', 'TOKENS_LIMIT', 'THINKING_BUDGET_TOKENS'])(
+    'should accept a number in %s',
+    (key) => {
+      expect(messages({ [key]: '4096' })).toBe(0);
+    }
+  );
+
+  it.each(['ACCESS_TOKENS', 'TOKENS', 'MAX_API_TOKENS', 'ADMIN_TOKENS', 'MAX_AUTH_TOKENS'])(
+    'should report a number in %s',
+    (key) => {
+      expect(messages({ [key]: '123456789' })).toBe(1);
+    }
+  );
+});

@@ -100,10 +100,17 @@ PS035 now also checks the MCP server configs of agents, including
 - `args` which is not a list, also in `@mcpServers`.
 - A plain secret in `env`, such as `API_TOKEN: "abc"`. Use `{ fromEnv: "API_TOKEN" }`.
 - `tools`, `enabledTools` or `disabledTools` as a string, and `disabled` as a string.
+- An inline `command` which is an empty list or has items which are not strings.
+- An `env` value which is an object without `fromEnv`.
+- `headers` which are not an object, or a header which is not a string.
+- `timeoutMs` as a string, and a `transport` which is not a string.
 - An inline transport other than `stdio`, `local`, `http`, `streamable-http` or
   `sse`, such as `type: "ws"` or `type: "remote"`.
 - An inline `url` which does not start with `http://` or `https://`, such as
   `url: "${MCP_URL}"`.
+
+The output changes too. Claude agents can now get `disallowedTools` and a
+shorter `tools` list from their MCP limits, so an agent can lose tools it had.
 
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
