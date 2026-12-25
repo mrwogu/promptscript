@@ -34,3 +34,21 @@ describe('a block in the middle of joined values', () => {
     );
   });
 });
+
+describe('a line of underscores', () => {
+  it.each(TARGETS)('stays as written in a list for %s', async (name) => {
+    const output = await compile('@standards { code: ["first", "___"] }', name);
+
+    expect(output).toMatch(/- ___$/m);
+  });
+
+  it.each(TARGETS)('stays as written with CRLF for %s', async (name) => {
+    const output = await compile(
+      '@context { notes: """\nAbove.\n\n___\n\nBelow.\n""" }\n@standards { a: "b" }',
+      name,
+      '\r\n'
+    );
+
+    expect(output).toMatch(/^ *___\r?$/m);
+  });
+});
