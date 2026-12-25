@@ -142,7 +142,7 @@ function misplacedCloser(source: string, token: IToken): QuoteHint {
   const fence = '"'.repeat(openerAt(source, token.startOffset)!);
   return {
     message:
-      `The text block fence ${fence} only closes where the next text opens one. ` +
+      `The text block fence ${fence} may only close where the next text opens one. ` +
       `If its text should end earlier, close it there with a line that starts with exactly ${fence}.`,
     token,
     certain: false,

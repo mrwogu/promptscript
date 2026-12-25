@@ -44,6 +44,15 @@ describe('the place of a skill argument', () => {
     expect(part.from!.edits[0]!.loc?.line).toBe(5);
   });
 
+  it('is not the place of a type name in `params`, which is no argument', async () => {
+    const part = await filledPart(
+      '@skills {\n  s: {\n    params: { p: string }\n    p: "one"\n  }\n}'
+    );
+
+    expect(part.text).toBe('one');
+    expect(part.from!.edits[0]!.loc?.line).toBe(6);
+  });
+
   it.each([
     ['key', 's: {\n    p: "one"\n    p: "two"\n  }', 6],
     ['key of params', 's: {\n    params: {\n      p: "one"\n      p: "two"\n    }\n  }', 7],
