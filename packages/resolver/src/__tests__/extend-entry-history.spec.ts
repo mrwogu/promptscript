@@ -100,6 +100,15 @@ describe.each(['1.0.0', '1.6.0'])('the history of appended list entries, syntax 
       'n {\n  y: "2"\n  - "o"\n  - "p"\n}',
       { 'standards.n.items[0]': [5], 'standards.n.items[1]': [6] },
     ],
+    [
+      'a text with fields, next to its `items`',
+      't {\n  items: ["i"]\n  - "o"\n  - "p"\n}',
+      {
+        'standards.t.properties.items[0]': [4],
+        'standards.t.listItems[0]': [5],
+        'standards.t.listItems[1]': [6],
+      },
+    ],
   ])('has a step on each entry added over %s', async (_name, extension, expected) => {
     const steps = await extendSteps(syntax, `@use ./base\n@extend standards.${extension}\n`);
 

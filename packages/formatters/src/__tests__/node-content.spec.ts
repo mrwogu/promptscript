@@ -107,6 +107,49 @@ describe('joinValues with a block in the middle', () => {
     expect(joinValues(values)).toBe(expected);
   });
 
+  it.each([
+    [['a\n```', '- b'], 'a\n```\n- b'],
+    [['a\n~~~\n```', '# b'], 'a\n~~~\n```\n# b'],
+    [['a\n```', '- b', '# c'], 'a\n```\n- b\n# c'],
+    [['```\na', '- b\n- c', '# d'], '```\na\n- b\n- c\n# d'],
+    [['a\n```', 'b', '```', '# c'], 'a\n```\nb\n```\n\\# c'],
+    [['- a\n- b', '# c\r~~~\rd', '# e'], '- a\n- b\n\n# c\r~~~\rd\n# e'],
+    [['a\n```', '```', '# b'], 'a\n```\n```\n\\# b'],
+    [['a\n```', '```\n\n- b\n- c', '# d'], 'a\n```\n```\n\n- b\n- c\n\n\\# d'],
+  ])('writes no escape into an open fence in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    ['- a\n\n  ```', '\n'],
+    ['1. a\n   ~~~\n   ```', '\n'],
+    ['a\n\n    ```', '\n\n'],
+    ['- a\n\n      ```', '\n\n'],
+  ])('escapes a mark below %j, where no fence is open', (text, separator) => {
+    expect(joinValues([text, '# b'])).toBe(`${text}${separator}\\# b`);
+  });
+
+  it.each(['# x\ry', '- x\r- y', '# x\r\ny'])('keeps the lines of %j', (value) => {
+    expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${value}`);
+  });
+
+  it.each([
+    [['p', '```\rcode', '# h'], 'p,\n```\rcode\n# h'],
+    [['```\na\r```', '# h'], '```\na\r```\n\\# h'],
+    [['```\na', 'x\r```', '# h'], '```\na\nx\r```\n\\# h'],
+    [['a\n```\r', '# h'], 'a\n```\r\n# h'],
+  ])('reads a fence next to a carriage return in %j', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it('starts a value below a list whose lines end with a carriage return', () => {
+    expect(joinValues(['- a\r- b', '# c'])).toBe('- a\r- b\n\n\\# c');
+  });
+
+  it('escapes a line which ends with a carriage return', () => {
+    expect(joinValues(['- a\n- b', '# x\r'])).toBe('- a\n- b\n\n\\# x');
+  });
+
   it('uses its mark only between texts', () => {
     expect(joinValues(['a', 'b\n\n> c', 'd', 'e'], ';')).toBe('a; b\n\n> c\n\nd; e');
   });

@@ -624,6 +624,84 @@ describe('sealed when a SKILL.md has the name of an imported skill', () => {
       }
     );
 
+    describe('and a file of the project for its own sealed skill', () => {
+      const PHASES: Files = {
+        'app/.promptscript/phase.prs':
+          meta() + skill('description: "p" content: "PHASE" allowedTools: ["Read"]', 'p'),
+        'app/.promptscript/other.prs': meta() + skill('description: "q" content: "OTHER"', 'q'),
+      };
+      const block = (fields: string, phase?: string): string => {
+        const uses = phase === undefined ? '' : `  @use ./${phase}\n`;
+        return `@skills {\n  s: { description: "d" ${fields} }\n${uses}}\n`;
+      };
+
+      it.each<[string, string, string]>([
+        ['["content"]', './base', 'phase'],
+        ['["allowedTools"]', './base', 'phase'],
+        ['["allowedTools"]', './base', 'other'],
+        ['true', './base', 'phase'],
+        ['["content"]', '@co/base', 'phase'],
+        ['["allowedTools"]', '@co/base', 'phase'],
+      ])(
+        'should accept it when the parent has a phase too: sealed: %s, %s, %s',
+        async (sealed, parent, phase) => {
+          const parentFile = parent === '@co/base' ? BASE : 'app/.promptscript/base.prs';
+          for (const file of [skillMd('n'), skillMd('n', 'allowed-tools: Bash')]) {
+            const { messages, skills } = await run({
+              ...PHASES,
+              ...project(block('sealed: ' + sealed, phase) + '@inherit ' + parent + '\n'),
+              'app/registry/@co/phase.prs': PHASES['app/.promptscript/phase.prs']!,
+              [parentFile]: meta() + block('', 'phase'),
+              [LOCAL]: file,
+            });
+
+            expect(messages).toEqual([]);
+            expect(field(skills, 'content')).toMatch(/^n\n\n[^]*PHASE/);
+          }
+        }
+      );
+
+      it.each([undefined, 'phase', 'other'])(
+        'should accept the text of the parent without its phase, with the own phase %s',
+        async (phase) => {
+          const { messages, skills } = await run({
+            ...PHASES,
+            ...project(`@inherit ./base\n${block('sealed: ["content"]', phase)}`),
+            'app/.promptscript/base.prs': meta() + block('content: "C"', 'phase'),
+            [LOCAL]: skillMd('C'),
+          });
+
+          expect(messages).toEqual([]);
+          expect(field(skills, 'content')).toMatch(/^C\n\n[^]*PHASE/);
+        }
+      );
+
+      it('should accept the tools which only its phases have', async () => {
+        const { messages } = await run({
+          ...PHASES,
+          ...project(block('content: "c" sealed: ["allowedTools"]', 'phase')),
+          [LOCAL]: skillMd('c', 'allowed-tools: Read'),
+        });
+
+        expect(messages).toEqual([]);
+      });
+
+      it.each([
+        ['["content"]', 'content'],
+        ['["allowedTools"]', 'allowedTools'],
+      ])('should report it when the parent seals %s', async (sealed, property) => {
+        const { messages } = await run({
+          ...PHASES,
+          ...project('@inherit @co/base\n'),
+          'app/registry/@co/phase.prs': PHASES['app/.promptscript/phase.prs']!,
+          [BASE]: meta() + block(`content: "C" sealed: ${sealed}`, 'phase'),
+          [LOCAL]: skillMd('n'),
+        });
+
+        expect(messages).toEqual([message(property)]);
+      });
+    });
+
     it('should report the phases of the project which change the seal of the registry', async () => {
       const { messages } = await run({
         ...project(`${own('description: "d"')}@inherit @co/base\n`),

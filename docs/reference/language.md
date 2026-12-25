@@ -1393,6 +1393,7 @@ The values of a list are joined with commas in fields such as `languages` and in
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
 it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
 Below such a block it stays text: its mark is escaped, as in `\> 5`.
+In a code fence without a closing fence, each next value is a line of the code, without a comma or an escape.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
