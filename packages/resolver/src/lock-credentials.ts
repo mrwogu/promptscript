@@ -266,7 +266,7 @@ export function findLockedReference(
   if (new Set(matches.map(([, entry]) => entry.hash)).size > 1) {
     throw new ResolveError(
       `The lockfile has different hashes of reference file "${relativePath}" for ` +
-        `spellings of ${redactRepoUrl(repoUrl)}. Run \`prs lock --update\`.`,
+        `spellings of ${redactRepoUrl(repoUrl)}. Run \`prs lock\`.`,
       undefined,
       ErrorCode.LOCKFILE_INTEGRITY
     );

@@ -139,6 +139,17 @@ describe('the spellings of one repository', () => {
     }
   );
 
+  it.each(NAMES)('vendors one version for an unused alias with %s', async (name) => {
+    await publishRepository('v2.0.0', 'second text');
+    await writeConfig('registries:', `  '@y': ${SPELLINGS[name]}`);
+    await writeEntry('@use github.com/org/y/c@v1.0.0');
+    await lockThenCompile();
+
+    await succeeds(() => vendorSyncCommand({}));
+    await emptyCache();
+    await compile();
+  });
+
   it('lets an unused alias decide nothing about two versions of the project', async () => {
     await publishRepository('v2.0.0', 'second text');
     await writeConfig(

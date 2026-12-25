@@ -450,8 +450,17 @@ function spellingRequests(
   const named = (url: string): VersionRequest[] =>
     (project.get(url)?.requests ?? []).filter(({ version }) => version !== 'latest');
   const own = project.get(repoUrl)?.requests ?? [];
-  // A spelling which nothing imports, such as an unused alias, decides nothing
-  if (!found.has(repoUrl) && !own.some(({ at }) => at !== undefined)) return own;
+  // A spelling which nothing imports, such as an unused alias, takes the version of the other
+  // spellings when they agree on one, so that all of them share a vendor folder
+  if (!found.has(repoUrl) && !own.some(({ at }) => at !== undefined)) {
+    if (named(repoUrl).length > 0) return own;
+    const written = spellings.flatMap(named);
+    const others =
+      written.length > 0
+        ? written
+        : spellings.flatMap((url) => (found.get(url) ?? []).filter(({ from }) => from));
+    return new Set(others.map(({ version }) => version)).size === 1 ? [...own, ...others] : own;
+  }
   return [
     ...own,
     ...(named(repoUrl).length > 0 ? [] : spellings.flatMap(named)),
