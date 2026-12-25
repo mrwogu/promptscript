@@ -1362,7 +1362,7 @@ of one line and other tags, such as `<rules>`, stay behind the label.
 
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
-it, behind a blank line and without a comma.
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
