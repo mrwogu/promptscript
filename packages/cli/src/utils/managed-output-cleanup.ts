@@ -14,7 +14,8 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { parse as parseToml } from 'smol-toml';
 import type { FormatterOutput } from '@promptscript/compiler';
 import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
@@ -1588,6 +1589,10 @@ export function removePromptScriptOwnedCodexHooks(
   };
 }
 
+/**
+ * The user's `.codex/config.toml` with the generated `[agents]` keys, or undefined
+ * when that cannot be written without changing anything else in the file.
+ */
 export function mergePromptScriptCodexConfig(
   existingContent: string,
   generatedContent: string
@@ -1604,26 +1609,74 @@ export function mergePromptScriptCodexConfig(
     return undefined;
   }
 
-  const lines = existingContent.split('\n');
-  const firstTable = lines.findIndex((line) => /^\s*\[/.test(line));
-  const root = firstTable < 0 ? lines : lines.slice(0, firstTable);
-  // A dotted or inline form would define the table twice
-  if (root.some((line) => /^\s*["']?agents["']?\s*[.=]/.test(line))) return undefined;
+  const keys = new Set(settings.map((line) => line.slice(0, line.indexOf(' '))));
+  // Codex reads both names into one setting
+  const replaced = new Set(keys);
+  if (keys.has('max_threads')) replaced.add('max_concurrent_threads_per_session');
 
-  let table = '';
-  const preserved = lines.filter((line) => {
-    if (/^\s*\[/.test(line)) table = line.trim();
+  let inAgents = false;
+  let inRoot = true;
+  const preserved = existingContent.split('\n').filter((line) => {
+    const table = tableOfHeader(line);
+    if (table !== undefined) {
+      inRoot = false;
+      inAgents = table === 'agents';
+    }
+    const key = /^\s*(["']?)([A-Za-z0-9_]+)\1\s*=/.exec(line)?.[2] ?? '';
     // Earlier releases wrote the settings before the first table, where Codex ignores them
-    if (table === '') return !/^\s*["']?(?:max_threads|max_depth|agents_file)["']?\s*=/.test(line);
-    const replaced = /^\s*(?:max_threads|max_depth|max_concurrent_threads_per_session)\s*=/;
-    return table !== '[agents]' || !replaced.test(line);
+    if (inRoot) return !keys.has(key);
+    return !inAgents || !replaced.has(key);
   });
-  const at = preserved.findIndex((line) => line.trim() === '[agents]');
+  const at = preserved.findIndex((line) => tableOfHeader(line) === 'agents');
   if (at >= 0) preserved.splice(at + 1, 0, ...settings);
   const content = preserved.join('\n').trim();
-  if (at >= 0) return `${content}\n`;
   const added = [header, ...settings].join('\n');
-  return `${content ? `${content}\n\n` : ''}${added}\n`;
+  const merged = at >= 0 ? `${content}\n` : `${content ? `${content}\n\n` : ''}${added}\n`;
+  return isMergeOf(merged, existingContent, generatedContent, keys, replaced) ? merged : undefined;
+}
+
+/** The name of the table which a line opens, in any spelling TOML allows for it. */
+function tableOfHeader(line: string): string | undefined {
+  if (!line.trimStart().startsWith('[')) return undefined;
+  const parsed = parseTomlTable(line.trimEnd());
+  if (!parsed) return undefined;
+  const [name, value] = Object.entries(parsed)[0] ?? [];
+  // A dotted header opens a table below the named one
+  const isTable = typeof value === 'object' && value !== null && !Array.isArray(value);
+  return isTable && Object.keys(value).length === 0 ? name : '';
+}
+
+function parseTomlTable(content: string): Record<string, unknown> | undefined {
+  try {
+    return parseToml(content);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the merged text is TOML which differs from the user's only in the
+ * generated keys. This also covers the forms which a line based edit gets wrong.
+ */
+function isMergeOf(
+  merged: string,
+  existingContent: string,
+  generatedContent: string,
+  keys: ReadonlySet<string>,
+  replaced: ReadonlySet<string>
+): boolean {
+  // The expected tables are edited copies of parsed ones, as smol-toml gives no plain objects
+  const expected = parseTomlTable(existingContent);
+  const result = parseTomlTable(merged);
+  const added = parseTomlTable(generatedContent);
+  const generated = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
+  if (!expected || !result || !added || !generated) return false;
+  const agents = getJsonObject(expected['agents'] ?? added['agents']);
+  if (!agents) return false;
+  for (const key of keys) delete expected[key];
+  if (expected['agents'] !== undefined) for (const key of replaced) delete agents[key];
+  expected['agents'] = Object.assign(agents, generated);
+  return isDeepStrictEqual(result, expected);
 }
 
 export function removePromptScriptOwnedHooks(

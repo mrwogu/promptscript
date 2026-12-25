@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { parse as parseToml } from 'smol-toml';
 import { lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -722,7 +723,7 @@ matcher = "Edit"
         'max_threads = 4\nagents_file = "a"\nmodel = "x"\n',
         '[agents]\nmax_threads = 8\n'
       )
-    ).toBe('model = "x"\n\n[agents]\nmax_threads = 8\n');
+    ).toBe('agents_file = "a"\nmodel = "x"\n\n[agents]\nmax_threads = 8\n');
     expect(
       mergePromptScriptCodexConfig(
         '[agents]\nmax_concurrent_threads_per_session = 2\njob_max_runtime_seconds = 9\n\n[features]\nmax_depth = 1\n',
@@ -1688,5 +1689,52 @@ describe('Codex config.toml and mcp.json', () => {
     expect(migrateCodexConfig('.codex/config.toml', own, settings)).toBe(
       'model = "x"\n\n[agents]\nmax_threads = 4\n'
     );
+  });
+});
+
+describe('mergePromptScriptCodexConfig with the tables of a user', () => {
+  const generated = '[agents]\nmax_threads = 8\n';
+
+  it.each(['[agents] # mine', '[ agents ]', '["agents"]'])('writes into the table %s', (header) => {
+    const merged = mergePromptScriptCodexConfig(`${header}\nmax_threads = 2\n`, generated);
+
+    expect(parseToml(merged!)).toEqual({ agents: { max_threads: 8 } });
+  });
+
+  it.each([
+    ['dotted keys', 'agents.max_depth = 1\n'],
+    ['an inline table', 'agents = {}\n'],
+    ['an array of tables', '[[agents]]\nname = "a"\n'],
+    ['text which is not TOML', '[agents\n'],
+  ])('writes nothing over %s', (_name, existing) => {
+    expect(mergePromptScriptCodexConfig(existing, generated)).toBeUndefined();
+  });
+
+  it('keeps the limits which it does not write', () => {
+    const merged = mergePromptScriptCodexConfig(
+      'max_depth = 5\n\n[agents]\nmax_depth = 3\nmax_concurrent_threads_per_session = 2\n',
+      generated
+    );
+
+    expect(parseToml(merged!)).toEqual({ max_depth: 5, agents: { max_depth: 3, max_threads: 8 } });
+  });
+
+  it('keeps the alias of max_threads when it does not write max_threads', () => {
+    const merged = mergePromptScriptCodexConfig(
+      '[agents]\nmax_concurrent_threads_per_session = 2\n',
+      '[agents]\nmax_depth = 1\n'
+    );
+
+    expect(parseToml(merged!)).toEqual({
+      agents: { max_depth: 1, max_concurrent_threads_per_session: 2 },
+    });
+  });
+
+  it('keeps a header which is only text of a string', () => {
+    const existing = 'note = """\n[agents]\n"""\n';
+
+    const merged = mergePromptScriptCodexConfig(existing, generated);
+
+    expect(merged === undefined || parseToml(merged)['note'] === '[agents]\n').toBe(true);
   });
 });
