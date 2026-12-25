@@ -2,7 +2,10 @@ import type { Value } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { skillObjects, textOf } from './skill-fields.js';
 
-const FIELDS = ['userInvocable', 'disableModelInvocation'] as const;
+const FIELDS = [
+  ['userInvocable', 'user-invocable'],
+  ['disableModelInvocation', 'disable-model-invocation'],
+] as const;
 
 /** A parameter without a value can still get a boolean from the file which uses the skill. */
 const HAS_PLACEHOLDER = /\{\{/;
@@ -13,10 +16,41 @@ function describeValue(value: Value | undefined): string {
   return JSON.stringify(value);
 }
 
+/** The value of a field in the frontmatter of a SKILL.md, unless it is empty or a boolean. */
+function frontmatterText(raw: unknown, key: string): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const line = raw.split('\n').find((candidate) => candidate.startsWith(`${key}:`));
+  const text = line
+    ?.slice(key.length + 1)
+    .split(' #')[0]!
+    .trim();
+  return !text || /^(?:true|false|null|~)$/i.test(text) ? undefined : text;
+}
+
+/** What is wrong with a setting. The value of a `.prs` file wins over the one of SKILL.md. */
+function invalidSetting(
+  skill: Record<string, unknown>,
+  field: string,
+  key: string
+): { name: string; problem: string } | undefined {
+  const value = textOf(skill[field] as Value | undefined);
+  if (value === undefined || value === null) {
+    const text = frontmatterText(skill['__rawFrontmatter'], key);
+    if (text === undefined || HAS_PLACEHOLDER.test(text)) return undefined;
+    const problem = `${text} for "${key}" in its SKILL.md, which is not true or false, so targets can ignore the setting.`;
+    return { name: key, problem };
+  }
+  if (typeof value === 'boolean') return undefined;
+  if (typeof value === 'string' && HAS_PLACEHOLDER.test(value)) return undefined;
+  const problem = `${describeValue(value)} for "${field}", which is not true or false, so the setting is ignored.`;
+  return { name: field, problem };
+}
+
 /**
  * PS050: the settings of a skill which say who can start it must be booleans.
  *
- * Targets write only a boolean, so another value would be dropped.
+ * Targets write only a boolean of a `.prs` file, so another value would be dropped. The frontmatter
+ * of a SKILL.md is written as it is.
  */
 export const validSkillInvocation: ValidationRule = {
   id: 'PS050',
@@ -25,15 +59,13 @@ export const validSkillInvocation: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     for (const { skillName, skill, loc } of skillObjects(ctx.ast)) {
-      for (const field of FIELDS) {
-        const value = textOf(skill[field] as Value | undefined);
-        if (value === undefined || value === null || typeof value === 'boolean') continue;
-        if (typeof value === 'string' && HAS_PLACEHOLDER.test(value)) continue;
-
+      for (const [field, key] of FIELDS) {
+        const invalid = invalidSetting(skill, field, key);
+        if (!invalid) continue;
         ctx.report({
-          message: `Skill "${skillName}" has ${describeValue(value)} for "${field}", which is not true or false, so the setting is ignored.`,
+          message: `Skill "${skillName}" has ${invalid.problem}`,
           location: loc,
-          suggestion: `Write "${field}: true" or "${field}: false" without quotes.`,
+          suggestion: `Write "${invalid.name}: true" or "${invalid.name}: false" without quotes.`,
         });
       }
     }

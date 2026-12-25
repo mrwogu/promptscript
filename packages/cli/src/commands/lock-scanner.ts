@@ -13,6 +13,7 @@ import {
   ParseError,
   ResolveError,
   type PathReference,
+  type Program,
   type RegistriesConfig,
 } from '@promptscript/core';
 
@@ -50,6 +51,26 @@ export interface ScanOptions {
   deduplicate?: boolean;
   /** Include source file and line metadata in results */
   includeLocations?: boolean;
+}
+
+/** The path of `@skills` or of one skill, also behind an import alias. */
+const SKILLS_TARGET = /^(?:[^.]+\.)?skills(?:\.[^.]+)?$/;
+
+/** The paths of the inline `@use` in `@skills`, and in its `@extend` and `@override`. */
+function inlinePaths(ast: Program): PathReference[] {
+  const contents = [
+    ...ast.blocks.filter(({ name }) => name === 'skills'),
+    ...ast.extends.filter(({ targetPath }) => SKILLS_TARGET.test(targetPath)),
+  ].map(({ content }) => content);
+  const replaced = (ast.overrides ?? []).flatMap(({ targetPath, replacement }) =>
+    SKILLS_TARGET.test(targetPath) && replacement.type === 'BlockReplacement'
+      ? replacement.body.entries
+      : []
+  );
+  return [
+    ...contents.flatMap((content) => ('inlineUses' in content && content.inlineUses) || []),
+    ...replaced.flatMap((entry) => (entry.type === 'InlineUseEntry' ? [entry.declaration] : [])),
+  ].map(({ path }) => ({ ...path, segments: [...path.segments] }));
 }
 
 /**
@@ -182,16 +203,10 @@ export async function collectRemoteImports(
     }
     if (!ast) return;
 
-    const inlineUses = ast.blocks.flatMap((block) =>
-      block.name === 'skills' &&
-      (block.content.type === 'ObjectContent' || block.content.type === 'MixedContent')
-        ? (block.content.inlineUses ?? [])
-        : []
-    );
     const paths = [
       ...(ast.inherit ? [ast.inherit.path] : []),
       ...ast.uses.map((use) => use.path),
-      ...inlineUses.map((use) => use.path),
+      ...inlinePaths(ast),
     ];
     for (const path of paths) {
       await scanReference(path, filePath);

@@ -17,6 +17,7 @@ fixes until you update them.
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
+| [Fields of a `.prs` file win over `SKILL.md`](#fields-of-a-prs-file-win-over-skillmd)         | a `.prs` file sets fields such as `allowedTools` for a skill which has its own `SKILL.md`      |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
 
 ## Check Your Project
@@ -112,6 +113,92 @@ A skill with `argumentHint` got `argument-hint` in `.factory/skills/<name>/SKILL
 field only for custom slash commands, so the skill file does not have it any more. The next
 `prs compile` removes the line. Commands in `.factory/commands` keep it, and so do the skills for
 Claude Code and GitHub Copilot.
+
+## Phases Go Only into the Skills of Their Block
+
+The phases of an inline `@use` in `@skills` also went into the inherited and imported skills, when the
+`@inherit` or `@use` was above the block, and in syntax before `1.5.0` always. Now they go only into the
+skills that the same block names.
+
+To keep the phases in an inherited skill, name it in the block, for example `review: {}`. To name a skill
+from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` above the block. When the
+block names no skill, the compiler warns that the inline `@use` has no effect.
+
+The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
+follow the body. The tools of the phases are in `allowed-tools` of the output too, after the ones of the
+file.
+
+`prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
+for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
+too. Move the whole skill folder to `.promptscript/skills/<name>`.
+
+An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` too, in the file which
+writes it. Before, its phases were missing or went into the skills of the inheriting file, or that file
+failed with `File not found`. Look at the diff of the generated files.
+
+An inline `@use` in the `@extend` of one skill, such as `@extend skills.review`, had no effect. Now its
+phases go into that skill. Remove the `@use` if you do not want them.
+
+`prs lock` now reads an inline `@use` in `@extend` and `@override` too. Run it once when a phase there
+imports from a registry.
+
+See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
+## Fields of a `.prs` File Win over `SKILL.md`
+
+A `.prs` file can set the fields of a skill which has its own `SKILL.md`. Only `description`, `inputs`,
+`outputs` and, for Claude Code and Grok Build, `model` reached the generated skill. The other fields
+were dropped, and nothing was printed about it. Now every field of the `.prs` file is written:
+`allowedTools`, `userInvocable`, `disableModelInvocation`, `argumentHint`, `context`, `agent`, `license`,
+`compatibility` and `metadata` too. Factory still gets only
+[the fields it supports](../features/skills.md#fields-in-both-files).
+
+For example, `.promptscript/skills/review/SKILL.md` has `allowed-tools: [Read]`, and the `.prs` file has:
+
+```text
+@skills {
+  review: { allowedTools: ["Read", "Grep"] userInvocable: false }
+}
+```
+
+The generated skill was:
+
+```yaml
+name: review
+description: Review the code
+allowed-tools: [Read]
+```
+
+Now it is:
+
+```text
+name: review
+description: Review the code
+allowed-tools:
+  - "Read"
+  - "Grep"
+user-invocable: false
+```
+
+`prs compile` warns when both files have a field with different values, for example:
+
+```text
+Skill 'review': allowedTools in /repo/.promptscript/project.prs:3 differ from allowed-tools in /repo/.promptscript/skills/review/SKILL.md:4. Using the .prs allowedTools. To use the one of SKILL.md, remove it from the .prs file.
+```
+
+To keep the output of 1.29, remove the field from the `.prs` file. To keep the new output without the
+warning, remove it from the `SKILL.md` or write the same value. Look for fields without a warning too:
+a field which the `SKILL.md` does not have is added.
+
+A `SKILL.md` with `allowed-tools` now has them in the output for Factory too.
+
+`allowedTools` of a skill can now be one text too, such as `"Read, Grep"`. Before, it was ignored.
+
+When both files have `references`, the ones of the `.prs` file were ignored. Now they are checked too, so
+`prs validate` reports one with a file type which is not allowed. When such a `.prs` file comes from a
+registry, run `prs lock` once.
+
+See [Fields in Both Files](../features/skills.md#fields-in-both-files).
 
 ## Import Paths Are Checked More Strictly
 

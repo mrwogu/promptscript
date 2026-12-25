@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import type {
   Program,
   Block,
+  BlockBody,
   ObjectContent,
   Value,
   InlineUseDeclaration,
@@ -9,24 +10,28 @@ import type {
   SourceLocation,
   ResolvedPhase,
   SyntaxFeatureUsage,
+  TextContent,
   TextPart,
+  SkillListPlaces,
 } from '@promptscript/core';
 import {
-  blockContentToBody,
   bindParams,
+  composedBody,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   interpolateAST,
-  reconcileBlockBody,
   composeSkill,
+  composeSkills,
   phaseContextBlocks,
   rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
+  skillListPlaces,
   skillPhaseFields,
   textList,
   skillReferenceFiles,
 } from '@promptscript/core';
+import { recordPhases } from './extended-content.js';
 import { composedSkillName } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
@@ -55,6 +60,8 @@ export interface CompositionOptions {
   resolutionStack?: Set<string>;
   /** Current nesting depth (0-based). */
   depth?: number;
+  /** The skills which get the phases. Every skill of the block when it is not set. */
+  skillNames?: ReadonlySet<string>;
 }
 
 /**
@@ -140,10 +147,7 @@ export async function resolveSkillComposition(
     updatedBlocks[idx] = {
       ...skillsBlock,
       content: resolvedComposition.content,
-      canonicalBody: reconcileBlockBody(
-        skillsBlock.canonicalBody ?? blockContentToBody(skillsBlock.content),
-        resolvedComposition.content
-      ),
+      canonicalBody: resolvedComposition.canonicalBody,
     };
     syntaxFeatures.push(...resolvedComposition.syntaxFeatures);
   }
@@ -159,11 +163,6 @@ export async function resolveSkillComposition(
 
 /**
  * Process all inline @use declarations in a @skills ObjectContent block.
- *
- * The inlineUses are at the block level (not per-skill-property), so we
- * resolve them and compose their content into every skill property in
- * the block. In practice, a @skills block with inline uses usually
- * contains a single skill definition.
  */
 async function resolveSkillsBlockComposition(
   skillsBlock: Block,
@@ -172,7 +171,11 @@ async function resolveSkillsBlockComposition(
   options: CompositionOptions,
   depth: number,
   resolutionStack: Set<string>
-): Promise<{ content: ObjectContent; syntaxFeatures: SyntaxFeatureUsage[] }> {
+): Promise<{
+  content: ObjectContent;
+  canonicalBody: BlockBody;
+  syntaxFeatures: SyntaxFeatureUsage[];
+}> {
   // Collect resolved phases
   const phases: ResolvedPhase[] = [];
 
@@ -186,38 +189,25 @@ async function resolveSkillsBlockComposition(
 
   if (phases.length === 0) {
     // Nothing resolved — just clear inlineUses
+    const cleared = { ...content, properties: { ...content.properties }, inlineUses: undefined };
     return {
-      content: {
-        ...content,
-        properties: { ...content.properties },
-        inlineUses: undefined,
-      },
+      content: cleared,
+      canonicalBody: composedBody(skillsBlock, cleared, phases, options.skillNames),
       syntaxFeatures: [],
     };
   }
 
-  // Apply phases to each skill property in the block
-  const updatedProperties: Record<string, Value> = {};
-
-  for (const [skillName, skillValue] of Object.entries(content.properties)) {
-    if (isSkillObject(skillValue)) {
-      updatedProperties[skillName] = composeSkill(
-        skillValue as Record<string, Value>,
-        phases,
-        options.currentFile,
-        { name: skillName, block: skillsBlock }
-      );
-    } else {
-      updatedProperties[skillName] = skillValue;
-    }
-  }
-
+  const composed = composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
+    const added = composeSkill({}, phases, options.currentFile, place);
+    return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
+      content: added['content'] as TextContent,
+      references: textList(added['references']),
+      tools: textList(added['allowedTools']),
+    });
+  });
   return {
-    content: {
-      ...content,
-      properties: updatedProperties,
-      inlineUses: undefined,
-    },
+    content: composed,
+    canonicalBody: composedBody(skillsBlock, composed, phases, options.skillNames),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
@@ -350,6 +340,7 @@ async function resolveInlineUse(
     description: skillDef.description,
     skillContent: skillDef.content,
     skillParts: skillDef.skillParts ?? [],
+    ...(skillDef.listPlaces ? { listPlaces: skillDef.listPlaces } : {}),
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
@@ -384,6 +375,7 @@ interface ExtractedSkillDef {
   description?: string;
   content?: string;
   skillParts?: readonly TextPart[];
+  listPlaces?: SkillListPlaces;
   allowedTools: string[];
   references: string[];
   referenceFiles?: ReadonlyMap<string, string[]>;
@@ -452,6 +444,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     ...skillPhaseFields(obj),
     referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
+    listPlaces: skillListPlaces(matchName, skillsBlock),
   };
 }
 

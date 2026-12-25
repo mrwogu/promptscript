@@ -66,6 +66,40 @@ describe('PS050: valid-skill-invocation', () => {
     });
   });
 
+  describe('in the frontmatter of a SKILL.md', () => {
+    const raw = (line: string): Value => ({ __rawFrontmatter: `name: deploy\n${line}\n` });
+
+    it.each([
+      ['user-invocable: "false"', 'has "false" for "user-invocable" in its SKILL.md'],
+      ['disable-model-invocation: yes # why', 'has yes for "disable-model-invocation" in its'],
+    ])('should warn about %s', (line, expected) => {
+      const messages = validate(raw(line));
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.message).toContain(expected);
+      expect(messages[0]?.location).toEqual(loc);
+    });
+
+    it.each([
+      'user-invocable: false',
+      'user-invocable: True # shown',
+      'disable-model-invocation:',
+      'disable-model-invocation: null',
+      'disable-model-invocation: "{{flag}}"',
+      'metadata:\n  user-invocable: "no"',
+    ])('should take %s', (line) => {
+      expect(validate(raw(line))).toEqual([]);
+    });
+
+    it('should report the value of a .prs file once', () => {
+      const skill = { userInvocable: 'no', __rawFrontmatter: 'user-invocable: "no"' };
+
+      expect(validate(skill).map(({ message }) => message)).toEqual([
+        expect.stringContaining('for "userInvocable"'),
+      ]);
+    });
+  });
+
   it('should take a skill without the fields', () => {
     expect(validate({ description: 'Deploy.' })).toEqual([]);
   });

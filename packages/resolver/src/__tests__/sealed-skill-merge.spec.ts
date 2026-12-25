@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { blockBodyToContent } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const meta = (syntax: string): string => `@meta { id: "t" syntax: "${syntax}" }\n`;
@@ -24,8 +25,9 @@ describe('sealed when a skill is merged by name', () => {
       await writeFile(join(root, name), text);
     }
     const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
-    const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));
-    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+    const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
+    const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const content = block && blockBodyToContent(block.body);
     const value = content && 'properties' in content ? content.properties['s'] : undefined;
     return { messages: errors.map(({ message }) => message), skill: value, errors };
   }
@@ -164,14 +166,13 @@ describe('sealed when a skill is merged by name', () => {
 
     it.each([
       ['1.2.0', `@inherit ./base\n${same}`],
-      ['1.2.0', `@inherit ./base\n${other}`],
-      ['1.2.0', `@use ./base\n${other}`],
-      ['1.2.0', `@use ./base\n${only}`],
       ['1.2.0', `${same}@inherit ./base\n`],
       ['1.7.0', `@inherit ./base\n${same}`],
       ['1.7.0', `@use ./base\n${same}`],
-      ['1.7.0', `@use ./base\n${other}`],
+      ['1.2.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
       ['1.7.0', '@inherit ./base\n@extend skills {\n  @use ./phase\n}\n'],
+      ['1.2.0', '@inherit ./base\n@extend skills.s {\n  @use ./phase\n}\n'],
+      ['1.7.0', '@inherit ./base\n@extend skills.s {\n  @use ./phase\n}\n'],
       [
         '1.7.0',
         `@use ./base\n@override skills {\n${SEALED_SKILL.slice(9, -2)}\n  @use ./phase\n}\n`,
@@ -182,14 +183,28 @@ describe('sealed when a skill is merged by name', () => {
       expect(messages).toEqual([CONTENT, TOOLS]);
     });
 
-    it('should keep the content of an inherited skill which wins over the phases', async () => {
-      const { messages, skill: merged } = await resolveProject(
-        files('1.7.0', `${other}@inherit ./base\n`)
-      );
+    it('should report phases when the sealed skill comes after the block', async () => {
+      const { messages } = await resolveProject(files('1.7.0', `${same}@inherit ./base\n`));
 
-      expect(messages).toEqual([]);
-      expect(merged).toMatchObject({ content: 'c', allowedTools: ['a'] });
+      expect(messages).toEqual(expect.arrayContaining([CONTENT, TOOLS]));
+      expect(messages).toHaveLength(2);
     });
+
+    it.each([
+      ['1.2.0', `@inherit ./base\n${other}`],
+      ['1.2.0', `@use ./base\n${other}`],
+      ['1.2.0', `@use ./base\n${only}`],
+      ['1.7.0', `@use ./base\n${other}`],
+      ['1.7.0', `${other}@inherit ./base\n`],
+    ])(
+      'should keep a sealed skill which the block does not name: %s %s',
+      async (syntax, project) => {
+        const { messages, skill: merged } = await resolveProject(files(syntax, project));
+
+        expect(messages).toEqual([]);
+        expect(merged).toMatchObject({ content: 'c', allowedTools: ['a'] });
+      }
+    );
 
     it.each(['1.2.0', '1.7.0'])('should compose a skill in its own file: %s', async (syntax) => {
       const base =

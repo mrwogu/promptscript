@@ -25,6 +25,7 @@ import {
   readGeneratedManifest,
   universalSkillsKeys,
   withRecordedHashes,
+  keepAddedSkillFiles,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
 import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
@@ -395,6 +396,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ).outputs
       : finalized.outputs;
     await unmarkSkillSources(outputs, skills.read, outputRoot);
+    if (!config.output?.overwrite) {
+      await keepAddedSkillFiles(outputs, outputRoot, await readGeneratedManifest(outputRoot));
+    }
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const manifest =

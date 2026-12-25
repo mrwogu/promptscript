@@ -1,5 +1,5 @@
 import type { SourceLocation, TextContent, TextEdit, TextPart } from '../types/index.js';
-import { TEXT_PARTS } from '../types/source.js';
+import { OTHER_PLACES, TEXT_PARTS } from '../types/source.js';
 
 /**
  * Whether a value has the fields of a source location.
@@ -15,6 +15,35 @@ export function isSourceLocation(value: unknown): value is SourceLocation {
     typeof location['column'] === 'number' &&
     (location['offset'] === undefined || typeof location['offset'] === 'number')
   );
+}
+
+/**
+ * Every place at which a value is written, the first one without the others in it.
+ *
+ * @internal Shared by the resolvers and the validator walker.
+ */
+export function allPlaces(loc: SourceLocation): readonly SourceLocation[] {
+  const { [OTHER_PLACES]: others, ...first } = loc;
+  return others ? [first, ...others] : [loc];
+}
+
+/**
+ * One location for a value which is written at each of the places. A place counts once.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function joinedPlaces(
+  first: SourceLocation,
+  others: readonly SourceLocation[]
+): SourceLocation {
+  const places = new Map<string, SourceLocation>();
+  for (const place of [first, ...others].flatMap(allPlaces)) {
+    const { file, line, column } = place[TEXT_PARTS]?.[0]?.loc ?? place;
+    const key = `${line}:${column}:${file}`;
+    if (!places.has(key)) places.set(key, place);
+  }
+  const [own, ...rest] = places.values();
+  return rest.length > 0 ? { ...own!, [OTHER_PLACES]: rest } : own!;
 }
 
 /** Keys that describe a position in a source file. */
