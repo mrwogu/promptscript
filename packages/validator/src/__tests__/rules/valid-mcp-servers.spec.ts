@@ -369,6 +369,15 @@ describe('PS035: MCP servers of an agent', () => {
     [{ command: ['run'], timeoutMs: -1 }, 'timeoutMs must be a number above 0'],
     [{ tools: 'read' }, 'enabledTools must be a list of strings'],
     [{ disabled: 'yes' }, 'disabled must be true or false'],
+    [{ command: ['run'], args: 'x' }, 'args must be a list of strings'],
+    [
+      { command: ['run'], env: { ACCESS_TOKENS: 'ghp_abc' } },
+      'env "ACCESS_TOKENS" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+    ],
+    [
+      { command: ['run'], env: { TOKEN: '1234' } },
+      'env "TOKEN" appears to be a secret - use { fromEnv: "VAR_NAME" } instead',
+    ],
   ])('should check %j', (server, problem) => {
     const messages = agentMessages({ s: server });
 
@@ -384,5 +393,23 @@ describe('PS035: MCP servers of an agent', () => {
   it('should ignore a list of names and a server which is a text', () => {
     expect(agentMessages(['x'])).toEqual([]);
     expect(agentMessages({ s: 'x' })).toEqual([]);
+  });
+});
+
+describe('PS035: a count of tokens and top-level args', () => {
+  it('should not take a count of tokens for a secret', () => {
+    const messages = validate({
+      s: { transport: 'stdio', command: ['run'], env: { MAX_TOKENS: '4096' } },
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it('should report args which are no list', () => {
+    const messages = validate({ s: { transport: 'stdio', command: ['run'], args: 'x' } });
+
+    expect(messages.map(({ message }) => message)).toEqual([
+      'MCP server "s": args must be a list of strings',
+    ]);
   });
 });

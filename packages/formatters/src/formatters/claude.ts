@@ -16,6 +16,7 @@ import { pickTargetSettings } from '../settings-helpers.js';
 import {
   appendAgentCapabilityWarnings,
   getAgentMcpCapabilityWarnings,
+  type AgentMcpServers,
 } from '../agent-capability-warnings.js';
 import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
 import {
@@ -30,9 +31,9 @@ import {
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
-  isWritableByName,
   MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
+import { claudeMcpAccess } from '../claude-mcp-access.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -164,6 +165,10 @@ interface ClaudeAgentConfig {
   memory?: 'user' | 'project' | 'local';
   /** MCP servers this agent has access to, by name or with an inline config */
   mcpServers: AgentMcpEntry[];
+  /** Keys of the entries which the file does not hold */
+  omittedMcp: NonNullable<AgentMcpServers['omitted']>;
+  /** Servers whose tools are all denied although only some were limited */
+  deniedMcp: string[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
@@ -354,12 +359,11 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     const mcpWarnings = getAgentMcpCapabilityWarnings(
       ast,
-      agents.map(({ name, mcpServers }) => ({
+      agents.map(({ name, mcpServers, omittedMcp, deniedMcp }) => ({
         agentName: name,
         servers: mcpServers.flatMap((entry) => entry.server ?? []),
-        omitted: mcpServers.flatMap((entry) =>
-          entry.otherKeys.map((field) => ({ server: entry.name, field }))
-        ),
+        omitted: omittedMcp,
+        denied: deniedMcp,
       })),
       this.name,
       ['timeoutMs', 'headers']
@@ -956,11 +960,18 @@ export class ClaudeFormatter extends BaseFormatter {
     const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return null; // description is required
 
+    const mcpEntries = parseAgentMcpEntries(obj['mcpServers']);
+    const mcp = claudeMcpAccess(
+      mcpEntries,
+      this.parseStringArray(obj['tools']),
+      this.parseStringArray(obj['disallowedTools'])
+    );
+
     return {
       name,
       description,
-      tools: this.parseStringArray(obj['tools']),
-      disallowedTools: this.parseStringArray(obj['disallowedTools']),
+      tools: mcp.tools,
+      disallowedTools: mcp.disallowedTools,
       model: this.claudeModel(obj['model'], options),
       permissionMode: this.parsePermissionMode(obj['permissionMode']),
       skills: this.parseStringArray(obj['skills']),
@@ -969,7 +980,11 @@ export class ClaudeFormatter extends BaseFormatter {
           ? obj['maxTurns']
           : undefined,
       memory: this.parseMemory(obj['memory']),
-      mcpServers: parseAgentMcpEntries(obj['mcpServers']).filter(isWritableByName),
+      mcpServers: mcp.servers,
+      omittedMcp: mcpEntries.flatMap((entry) =>
+        entry.otherKeys.map((field) => ({ server: entry.name, field }))
+      ),
+      deniedMcp: mcp.denied,
       background: obj['background'] === true ? true : undefined,
       isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',

@@ -7,7 +7,7 @@ import { CursorFormatter } from '../formatters/cursor.js';
 import { FactoryFormatter } from '../formatters/factory.js';
 import { GitHubFormatter } from '../formatters/github.js';
 import { WindsurfFormatter } from '../formatters/windsurf.js';
-import { narrowServer, serializeMcpServersToToml } from '../mcp-helpers.js';
+import { extractMcpServers, narrowServer, serializeMcpServersToToml } from '../mcp-helpers.js';
 import { appendResourceCapabilityWarnings } from '../resource-capability-warnings.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 
@@ -77,20 +77,25 @@ describe('an agent entry which limits a top-level server', () => {
     expect(agent).toContain('enabled = false');
   });
 
-  it.each([new ClaudeFormatter(), new CursorFormatter()])(
-    'should leave the servers out of $name',
-    (formatter) => {
-      const { agent, warnings } = format(formatter, { ...limits, env: true });
+  it('should deny them in claude, which only adds servers to the inherited ones', () => {
+    const { agent, warnings } = format(new ClaudeFormatter(), { ...limits, env: true });
 
-      expect(agent).toContain('mcpServers: [');
-      expect(agent).not.toContain('api');
-      expect(agent).not.toContain('open');
-      expect(warnings).toEqual([
-        `Agent "worker": MCP server "api" is left out, because target "${formatter.name}" cannot limit it with "enabledTools".`,
-        `Agent "worker": MCP server "open" is disabled and will be omitted, because target "${formatter.name}" cannot mark it as disabled.`,
-      ]);
-    }
-  );
+    expect(agent).toContain("disallowedTools: ['mcp__api', 'mcp__open']\n");
+    expect(agent).toContain("mcpServers: ['env']\n");
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "api" is limited with "enabledTools", which target "claude" can keep only with a "tools" list. The agent gets no tool of this server.',
+    ]);
+  });
+
+  it('should say that cursor keeps every tool and still list the names', () => {
+    const { agent, warnings } = format(new CursorFormatter(), limits);
+
+    expect(agent).toContain('mcpServers: ["api", "open"]');
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "api" is limited with "enabledTools", but target "cursor" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
+      'Agent "worker": MCP server "open" is limited with "disabled", but target "cursor" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.',
+    ]);
+  });
 
   it('should exclude every server of a factory droid rather than list none', () => {
     const { agent } = format(new FactoryFormatter(), limits);
@@ -135,7 +140,7 @@ describe('an inline server of an agent', () => {
       bad: { type: 'ws\n    x: 1', url: URL },
     });
 
-    expect(agent).not.toContain('bad');
+    if (formatter.name !== 'cursor') expect(agent).not.toContain('bad');
     expect(warnings).toEqual([
       'Agent "worker": MCP server "bad" has the unknown transport "ws\n    x: 1" and will be omitted.',
     ]);
@@ -252,12 +257,119 @@ describe('limits of an entry and of its server', () => {
     expect(toml).toBe('[mcp_servers.a]\n\n[mcp_servers.b]\ncommand = "run"\n');
   });
 
-  it('should leave a server with disabled tools out of a name list', () => {
-    const { warnings } = format(new ClaudeFormatter(), { api: { disabledTools: ['read'] } });
+  it('should leave a server with disabled tools out of a droid', () => {
+    const { warnings } = format(new FactoryFormatter(), { api: { disabledTools: ['read'] } });
 
     expect(warnings).toEqual([
-      'Agent "worker": MCP server "api" is left out, because target "claude" cannot limit it with "disabledTools".',
+      'Agent "worker": MCP server "api" is left out, because target "factory" cannot limit it with "disabledTools".',
     ]);
+  });
+});
+
+describe('the MCP limits of a claude agent', () => {
+  const claude = (
+    fields: Record<string, Value>,
+    target = false
+  ): { agent: string; warnings: string[] } => {
+    const worker = { description: 'Works', content: 'Work.', ...fields };
+    const ast = program([]);
+    const agents = ast.blocks[1]!.content as { properties: Record<string, Value> };
+    agents.properties['worker'] = target ? { ...worker, targets: { claude: fields } } : worker;
+    const output = new ClaudeFormatter().format(ast, { version: 'full' });
+    const agent = output.additionalFiles?.find((f) => f.path.endsWith('worker.md'));
+    return {
+      agent: agent?.content ?? '',
+      warnings: (output.warnings ?? []).map((warning) => warning.message),
+    };
+  };
+
+  it('should narrow the allowlist of the agent to the enabled tools', () => {
+    const { agent, warnings } = claude({
+      tools: ['Read', 'mcp__my_server', 'mcp__my_server__*'],
+      mcpServers: { 'my.server': { enabledTools: ['get', 'put'], disabledTools: ['put'] } },
+    });
+
+    expect(agent).toContain(
+      "tools: ['Read', 'mcp__my_server__get', 'mcp__my_server__put']\n" +
+        "disallowedTools: ['mcp__my_server__put']\n"
+    );
+    expect(agent).toContain("mcpServers: ['my.server']\n");
+    expect(warnings).toEqual([]);
+  });
+
+  it('should keep the disallowed tools of the author without repeating them', () => {
+    const { agent } = claude(
+      {
+        disallowedTools: ['Bash', 'mcp__api'],
+        mcpServers: { api: false, open: { disabledTools: ['write'] }, b__2: false },
+      },
+      true
+    );
+
+    expect(agent).toContain(
+      "disallowedTools: ['Bash', 'mcp__api', 'mcp__open__write', 'mcp__b__2__*']\n"
+    );
+    expect(agent).toContain("mcpServers: ['open']\n");
+  });
+
+  it('should deny the whole server when the allowlist has every MCP tool', () => {
+    const { agent } = claude({ tools: ['mcp__*'], mcpServers: { api: { tools: ['read'] } } });
+
+    expect(agent).toContain("tools: ['mcp__*']\ndisallowedTools: ['mcp__api']\n");
+  });
+
+  it('should deny a server without any enabled tool and not report it', () => {
+    const { agent, warnings } = claude({ tools: ['Read'], mcpServers: { api: { tools: [] } } });
+
+    expect(agent).toContain("disallowedTools: ['mcp__api']\n");
+    expect(warnings).toEqual([]);
+  });
+
+  it('should deny the tools of an inline server too', () => {
+    const { agent } = claude({
+      tools: ['Read'],
+      mcpServers: { mine: { command: ['run'], enabledTools: ['get'] } },
+    });
+
+    expect(agent).toContain("tools: ['Read', 'mcp__mine__get']\n");
+    expect(agent).toContain('  - mine:\n      type: stdio\n      command: run\n');
+    expect(agent).not.toContain('      tools:');
+  });
+});
+
+describe('entries which a names file cannot hold', () => {
+  it.each([new CursorFormatter(), new FactoryFormatter()])(
+    'should be reported by $name',
+    (formatter) => {
+      const { warnings } = format(formatter, { api: { env: { A: 'b' }, timeoutMs: 5 }, s: 'x' });
+
+      expect(warnings).toEqual([
+        'Agent "worker": MCP server "s" has a value which is not true, false or a config. The value is ignored.',
+        `Agent "worker": MCP server "api" field "env" is not supported by target "${formatter.name}" and will be omitted.`,
+        `Agent "worker": MCP server "api" field "timeoutMs" is not supported by target "${formatter.name}" and will be omitted.`,
+      ]);
+    }
+  );
+
+  it('should report both the limit and the config of an inline cursor server', () => {
+    const { warnings } = format(new CursorFormatter(), {
+      a: { command: ['run'], disabled: true },
+    });
+
+    expect(warnings).toHaveLength(2);
+  });
+});
+
+describe('a top-level server with an args list', () => {
+  it('should have them behind the command', () => {
+    const servers = extractMcpServers({
+      content: {
+        type: 'ObjectContent',
+        properties: { a: { command: ['npx'], args: ['-y', 'pkg'] } },
+      },
+    });
+
+    expect(servers[0]?.command).toEqual(['npx', '-y', 'pkg']);
   });
 });
 

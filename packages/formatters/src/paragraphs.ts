@@ -1,4 +1,4 @@
-import { indentWidth } from '@promptscript/core';
+import { indentWidth, LIST_MARKERS } from '@promptscript/core';
 import { createLineTracker, isListLine } from './code-fences.js';
 
 type Transform = (text: string) => string;
@@ -6,10 +6,16 @@ type Transform = (text: string) => string;
 /** Also a heading in a list item, such as `- # Title`. */
 const BLANK_OR_HEADING = /^\s*(?:$|(?:(?:[-*+]|\d{1,9}[.)])\s+)*#{1,6}(?:\s|$))/;
 /** A thematic break, or the line below a setext heading. */
-const RULE = /^\s*([-*_=])(?:[ \t]*\1){2,}[ \t]*$/;
+const RULE = /^([-*_=])(?:[ \t]*\1){2,}$/;
 const QUOTE = /^\s*> ?/;
 /** Deeper quotes are read as text, so a line of `>` cannot exhaust the stack. */
 const MAX_QUOTE_DEPTH = 20;
+
+/** Whether the line is a rule, also in a list item, such as `- ___`. */
+function isRule(line: string): boolean {
+  const text = line.trim();
+  return RULE.test(text) || RULE.test(text.replace(LIST_MARKERS, ''));
+}
 
 /** Whether the line is the delimiter row of a table, such as `--|:-:`. */
 function isDelimiterRow(line: string): boolean {
@@ -20,7 +26,7 @@ function isDelimiterRow(line: string): boolean {
 
 /** Whether a line without `>` below a quoted paragraph starts something else. */
 function endsParagraph(line: string): boolean {
-  return BLANK_OR_HEADING.test(line) || RULE.test(line) || isListLine(line);
+  return BLANK_OR_HEADING.test(line) || isRule(line) || isListLine(line);
 }
 
 /** Splits Markdown into the parts in which inline code can start and end. */
@@ -80,7 +86,7 @@ class ParagraphMapper {
     if (isDelimiterRow(line) && this.startTable(line)) return;
     const isBreak = BLANK_OR_HEADING.test(line);
     if (isBreak || isListLine(line)) this.flush();
-    if (RULE.test(line)) {
+    if (isRule(line)) {
       this.flush();
       this.result.push(line);
     } else if (this.inTable) {

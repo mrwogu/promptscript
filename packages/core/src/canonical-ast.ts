@@ -1322,6 +1322,27 @@ function fieldEntryToObjectField(entry: FieldEntry): ObjectFieldNode {
   return { ...deepClone(entry), type: 'ObjectFieldNode' };
 }
 
+/** The list of the dash entries of a body as a field, each entry with its own place. */
+function placeEntries(field: ObjectFieldNode, body: BlockBody): ObjectFieldNode {
+  const elements = deepClone(entryElements(body));
+  const count = field.value.type === 'ArrayValueNode' ? field.value.elements.length : 0;
+  // A list which the statement did not write as entries has no places of its own
+  if (count === 0 || count !== elements.length) return field;
+  const { loc } = elements[0]!;
+  return { ...field, value: { type: 'ArrayValueNode', elements, loc }, loc };
+}
+
+/** A field of the content with its place. Without a field `items` it holds the dash entries. */
+function placeField(
+  field: ObjectFieldNode,
+  bodyFields: ReadonlyMap<string, FieldEntry>,
+  body: BlockBody
+): ObjectFieldNode {
+  const bodyField = bodyFields.get(field.name);
+  if (bodyField) return fieldEntryToObjectField(bodyField);
+  return field.name === 'items' ? placeEntries(field, body) : field;
+}
+
 function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode {
   const value = blockContentToValue(content);
   const fallback = createValueNode(value, body.loc);
@@ -1350,9 +1371,6 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
       const textEntry = body.entries.find(
         (entry): entry is TextEntry => entry.type === 'TextEntry'
       );
-      const listEntries = body.entries.filter(
-        (entry): entry is ListEntry => entry.type === 'ListEntry'
-      );
       const useEntries = body.entries.filter((entry) => entry.type === 'InlineUseEntry');
       return deepFreeze<ObjectValueNode>({
         ...fallback,
@@ -1362,10 +1380,9 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
               ...field,
               value: {
                 ...field.value,
-                fields: field.value.fields.map((property) => {
-                  const bodyField = bodyFields.get(property.name);
-                  return bodyField ? fieldEntryToObjectField(bodyField) : property;
-                }),
+                fields: field.value.fields.map((property) =>
+                  placeField(property, bodyFields, body)
+                ),
               },
             };
           }
@@ -1376,24 +1393,7 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
               loc: deepClone(textEntry.loc),
             };
           }
-          if (
-            field.name === 'listItems' &&
-            field.value.type === 'ArrayValueNode' &&
-            listEntries.length === field.value.elements.length
-          ) {
-            return {
-              ...field,
-              value: {
-                ...field.value,
-                elements: listEntries.map((entry) => ({
-                  type: 'ArrayElementNode',
-                  value: deepClone(entry.value),
-                  loc: deepClone(entry.loc),
-                })),
-              },
-              loc: deepClone(listEntries[0]?.loc ?? field.loc),
-            };
-          }
+          if (field.name === 'listItems') return placeEntries(field, body);
           if (field.name === 'inlineUses' && useEntries.length > 0) {
             return { ...field, loc: deepClone(useEntries[0]!.loc) };
           }
@@ -1403,10 +1403,7 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
     }
     return {
       ...fallback,
-      fields: fallback.fields.map((field) => {
-        const bodyField = bodyFields.get(field.name);
-        return bodyField ? fieldEntryToObjectField(bodyField) : field;
-      }),
+      fields: fallback.fields.map((field) => placeField(field, bodyFields, body)),
     };
   }
   const textEntry = body.entries.find((entry): entry is TextEntry => entry.type === 'TextEntry');

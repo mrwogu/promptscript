@@ -20,6 +20,12 @@ const SECRET_FIELD_PATTERNS = [
   /private[_-]?key/i,
 ];
 
+/** A count of tokens, such as `MAX_TOKENS: "4096"`, is no secret. */
+function isSecret(key: string, value: string): boolean {
+  if (/tokens/i.test(key) && /^\d{1,9}$/.test(value)) return false;
+  return SECRET_FIELD_PATTERNS.some((pattern) => pattern.test(key));
+}
+
 /** Whether the outputs have the value as a string. They write a placeholder as `{{name}}`. */
 function isWrittenAsString(value: Value): boolean {
   return typeof value === 'string' || isTemplateExpression(value);
@@ -89,11 +95,15 @@ function envMessages(env: Value | undefined): string[] {
       const reference = (value as Record<string, Value>)['fromEnv'];
       return reference === undefined ? [`env "${key}" object must have "fromEnv" reference`] : [];
     }
-    const isSecret = SECRET_FIELD_PATTERNS.some((pattern) => pattern.test(key));
-    return typeof value === 'string' && isSecret
+    return typeof value === 'string' && isSecret(key, value)
       ? [`env "${key}" appears to be a secret - use { fromEnv: "VAR_NAME" } instead`]
       : [];
   });
+}
+
+function argsMessages(args: Value | undefined): string[] {
+  const isValid = args === undefined || (Array.isArray(args) && args.every(isWrittenAsString));
+  return isValid ? [] : ['args must be a list of strings'];
 }
 
 function timeoutMessages(timeout: Value | undefined): string[] {
@@ -110,6 +120,7 @@ function serverProblems(server: Record<string, Value>): ServerProblem[] {
     ...nonStringMessages(server),
     ...envMessages(server['env']),
     ...timeoutMessages(server['timeoutMs']),
+    ...argsMessages(server['args']),
   ];
   return [...transportProblems(transport), ...messages.map((message) => ({ message }))];
 }
@@ -120,21 +131,21 @@ function serverProblems(server: Record<string, Value>): ServerProblem[] {
  */
 function entryProblems(entry: Record<string, Value>): ServerProblem[] {
   const server = normalizeMcpServerConfig(entry);
-  const disabled =
-    server['disabled'] === undefined || typeof server['disabled'] === 'boolean'
-      ? []
-      : [{ message: 'disabled must be true or false' }];
+  const own = argsMessages(entry['args']).map((message) => ({ message }));
+  if (server['disabled'] !== undefined && typeof server['disabled'] !== 'boolean') {
+    own.push({ message: 'disabled must be true or false' });
+  }
   const { command, url } = server;
   if (command !== undefined || url !== undefined) {
     server['transport'] ??= command === undefined ? 'http' : 'stdio';
-    return [...disabled, ...serverProblems(server)];
+    return [...own, ...serverProblems(server)];
   }
   const messages = [
     ...nonStringMessages(server),
     ...envMessages(server['env']),
     ...timeoutMessages(server['timeoutMs']),
   ];
-  return [...disabled, ...messages.map((message) => ({ message }))];
+  return [...own, ...messages.map((message) => ({ message }))];
 }
 
 /** The `mcpServers` objects of an agent, its own and those of its targets. */

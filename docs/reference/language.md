@@ -161,6 +161,10 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
+Any other type in `params`, such as `range` or an object, is an error. A plain
+value such as `x: "s"` is an error too. Write each name once, without quotes, and
+do not use a reserved word such as `string` as a name.
+
 **Parameter Modifiers:**
 
 | Pattern                    | Meaning                     |
@@ -168,6 +172,25 @@ The `params` field defines parameters for parameterized inheritance:
 | `name: string`             | Required, must be provided  |
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
+
+A field of `@meta`, also one in a nested object, takes no `?`, no `!` and no default.
+That is an error. For `params`, write them on a parameter.
+
+Only the `params` field of `@meta` declares parameters. In any other place
+`{ name: string }` is an ordinary object whose values are type names, at any depth.
+
+A type name is not an argument. In the `params` of a skill in `@skills`,
+`language: string` and `language: string = "go"` pass no value, so the default in
+`SKILL.md` applies. Write `language: "go"` to pass a value.
+
+A required skill parameter which gets no value is an error which names the skill
+and the parameter. Give the value in `@skills` or with `@extend`, or add a
+`default` in `SKILL.md`. `required: false` is not read. This also applies to an
+imported or composed `SKILL.md`, including one from a third party, and to a skill
+with its own `content`. To keep that content, remove or rename the `SKILL.md`.
+A composed file gets its values from itself and from the arguments of its
+`@use`. A `{{name}}` in the `params` of a skill takes the value of the
+parameter `name` of a parameterized file.
 
 ## Syntax Versions
 
@@ -608,6 +631,11 @@ Things the AI should never do:
 <!-- playground-link-end -->
 
 Restrictions are concatenated during inheritance.
+
+In a text block, each line is one list item. Nested items, the indented lines of an item, indented code
+below a blank line and code fences stay in the item above them. Indented code at the start of the text
+has no item above it, so each of its lines is an item. So is each line of a code fence which is never
+closed. A `---` line is left out and ends the item above.
 
 A named field in this block is printed as one more list item, after the list and with its name as a
 label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
@@ -1210,8 +1238,26 @@ under mapping:
 
 An agent entry can also configure a server itself, with a `command` or a `url`.
 An entry without them names a `@mcpServers` server, and `disabled`,
-`enabledTools` (or `tools`) and `disabledTools` limit it. A file which cannot
-express a limit leaves the server out with `PS4003`.
+`enabledTools` (or `tools`) and `disabledTools` limit it. What a limit does
+depends on the agent file:
+
+| Target  | A limit                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------- |
+| Codex   | Is written in the server table                                                                            |
+| GitHub  | Narrows `tools`, or leaves the server out with `PS4003` when it cannot                                    |
+| Claude  | Goes to `disallowedTools` and `tools`, see below                                                          |
+| Factory | Leaves the server out with `PS4003`                                                                       |
+| Cursor  | Has no effect, with `PS4003`. Cursor subagents inherit all tools, and the server name is listed as before |
+
+Claude Code adds `mcpServers` to what a subagent inherits, so leaving a server
+out removes nothing. A disabled server is denied with `mcp__<server>` in
+`disallowedTools`, and each disabled tool with `mcp__<server>__<tool>`.
+`enabledTools` adds its tools to the `tools` list of the agent. An agent without
+a `tools` list is denied the whole server, with `PS4003`. Your own
+`disallowedTools` stay.
+
+The value of an inline header such as `Authorization` is written into the agent
+file as it is.
 
 Each inlined server keeps `url` and `headers` (`http` and `sse`), `command` and
 `args` (`stdio`), `env`, and `enabledTools`, written as `tools`. Variable
@@ -1366,8 +1412,13 @@ a code fence, indented code, a heading, a table, a quote, a thematic break or an
 `<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
 of one line and other tags, such as `<rules>`, stay behind the label.
 
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
-and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
+and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
+list item above. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
 closing fence can be indented less, when it belongs to the block. A marker without a pair is a guess.
 Cursor prints most text as written.
@@ -1989,6 +2040,8 @@ Dash entries join the list also when the same statement writes more than them:
 This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
 `@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
 `skills.review.items`, does not have this rule.
+Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
 
 ### Replacing Regular Block Fields
 
@@ -2067,7 +2120,7 @@ on append-strategy properties (`references`, `requires`).
 
 ### Sealed Properties
 
-Prevent `@extend` from overriding specific replace-strategy properties:
+Prevent higher layers from overriding specific replace-strategy properties:
 
 ```promptscript
 @skills {
@@ -2087,6 +2140,10 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
 name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
+change a sealed property or remove a name from `sealed`.
 
 ### Internal Keys
 

@@ -12,14 +12,13 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { textField, textList } from '../text-field.js';
+import { nameList, textField, textList } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
-  writableMcpNames,
   MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
@@ -457,9 +456,7 @@ export class CursorFormatter extends BaseFormatter {
           if (cursorModel) agentLines.push(`model: ${this.yamlString(cursorModel)}`);
 
           // Agent-level mcpServers (references to top-level @mcpServers names)
-          const servers = writableMcpNames(obj['mcpServers']).names.map((n) =>
-            this.yamlDoubleQuoted(n)
-          );
+          const servers = nameList(obj['mcpServers']).map((n) => this.yamlDoubleQuoted(n));
           if (servers.length > 0) agentLines.push(`mcpServers: [${servers.join(', ')}]`);
 
           agentLines.push('---');

@@ -3,6 +3,7 @@ import {
   getAgentFieldStatus,
   isKnownTarget,
   listAgentFieldSupportTargets,
+  plainValue,
   TARGET_CAPABILITIES,
   type CanonicalAgentField,
   type KnownTarget,
@@ -12,6 +13,8 @@ import {
   type Value,
 } from '@promptscript/core';
 import {
+  isInlineServerMap,
+  isUnreadableMcpEntry,
   limitKeys,
   parseAgentMcpEntries,
   toCodexHeaders,
@@ -197,6 +200,8 @@ export interface AgentMcpServers {
     /** A limit the file cannot hold, so the whole server is left out. */
     readonly limit?: string;
   }[];
+  /** Servers whose tools are all denied, because only a `tools` list could keep some. */
+  readonly denied?: readonly string[];
 }
 
 function agentCompatibilityWarning(
@@ -316,7 +321,14 @@ export function getAgentMcpCapabilityWarnings(
 ): FormatterWarning[] {
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
 
-  return agents.flatMap(({ agentName, servers, omitted = [] }) => [
+  return agents.flatMap(({ agentName, servers, omitted = [], denied = [] }) => [
+    ...denied.map((server) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${server}" is limited with "enabledTools", which target "${target}" can keep only with a "tools" list. The agent gets no tool of this server.`,
+        'Add a "tools" list to the agent.',
+        location
+      )
+    ),
     ...servers.flatMap((server) =>
       describeServerLoss(
         `Agent "${agentName}": MCP server "${server.name}"`,
@@ -371,35 +383,87 @@ const AGENT_MCP_TARGETS: ReadonlySet<string> = new Set([
 /** Targets whose agent files list only the names of MCP servers. */
 const NAMES_ONLY_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'factory']);
 
-function describeEntryLoss(
-  agentName: string,
-  { name, server, limits, unknownTransport }: AgentMcpEntry,
+function describeCursorLimit(
+  prefix: string,
+  limit: string,
+  location: SourceLocation
+): FormatterWarning {
+  return agentCompatibilityWarning(
+    `${prefix} is limited with "${limit}", but target "cursor" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.`,
+    'Limit the server in the MCP settings of Cursor.',
+    location
+  );
+}
+
+/** What a file which only names servers loses of one entry. */
+function describeNamedEntryLoss(
+  prefix: string,
+  { server, limits, otherKeys }: AgentMcpEntry,
   target: string,
   location: SourceLocation
 ): FormatterWarning[] {
-  const prefix = `Agent "${agentName}": MCP server "${name}"`;
-  if (unknownTransport !== undefined) {
+  const [limit] = limitKeys(server ?? limits);
+  if (limit !== undefined && target !== 'cursor') {
+    return [describeLimitLoss(prefix, target, limit, location)];
+  }
+  const warnings = limit === undefined ? [] : [describeCursorLimit(prefix, limit, location)];
+  if (server) {
+    warnings.push(
+      agentCompatibilityWarning(
+        `${prefix} has an inline config, which target "${target}" cannot write. Only its name is written.`,
+        'Define the server in @mcpServers and name it in the agent.',
+        location
+      )
+    );
+    return warnings;
+  }
+  return [
+    ...warnings,
+    ...otherKeys.map((field) =>
+      agentCompatibilityWarning(
+        `${prefix} field "${field}" is not supported by target "${target}" and will be omitted.`,
+        MCP_SETTINGS_SUGGESTION,
+        location
+      )
+    ),
+  ];
+}
+
+function describeEntryLoss(
+  agentName: string,
+  entry: AgentMcpEntry,
+  target: string,
+  location: SourceLocation
+): FormatterWarning[] {
+  const prefix = `Agent "${agentName}": MCP server "${entry.name}"`;
+  if (entry.unknownTransport !== undefined) {
     return [
       agentCompatibilityWarning(
-        `${prefix} has the unknown transport "${unknownTransport}" and will be omitted.`,
+        `${prefix} has the unknown transport "${entry.unknownTransport}" and will be omitted.`,
         'Use "stdio", "http" or "sse".',
         location
       ),
     ];
   }
-  const namesOnly = NAMES_ONLY_MCP_TARGETS.has(target);
-  // Claude can write a config, but no limit of it
-  if (!namesOnly && target !== 'claude') return [];
-  const [limit] = limitKeys(server ?? limits);
-  if (limit !== undefined) return [describeLimitLoss(prefix, target, limit, location)];
-  if (!namesOnly || !server) return [];
-  return [
-    agentCompatibilityWarning(
-      `${prefix} has an inline config, which target "${target}" cannot write. Only its name is written.`,
-      'Define the server in @mcpServers and name it in the agent.',
-      location
-    ),
-  ];
+  if (!NAMES_ONLY_MCP_TARGETS.has(target)) return [];
+  return describeNamedEntryLoss(prefix, entry, target, location);
+}
+
+function describeUnreadableEntries(
+  agentName: string,
+  mcpServers: Value | undefined,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!isInlineServerMap(mcpServers)) return [];
+  return Object.entries(plainValue(mcpServers) as Record<string, unknown>)
+    .filter(([, config]) => isUnreadableMcpEntry(config))
+    .map(([name]) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${name}" has a value which is not true, false or a config. The value is ignored.`,
+        'Use true, false or an object with the server config.',
+        location
+      )
+    );
 }
 
 function collectEntryMcpWarnings(
@@ -408,9 +472,13 @@ function collectEntryMcpWarnings(
   location: SourceLocation
 ): FormatterWarning[] {
   if (!AGENT_MCP_TARGETS.has(target)) return [];
-  return parseAgentMcpEntries(entry.fields['mcpServers']).flatMap((mcp) =>
-    describeEntryLoss(entry.name, mcp, target, location)
-  );
+  const mcpServers = entry.fields['mcpServers'];
+  return [
+    ...describeUnreadableEntries(entry.name, mcpServers, location),
+    ...parseAgentMcpEntries(mcpServers).flatMap((mcp) =>
+      describeEntryLoss(entry.name, mcp, target, location)
+    ),
+  ];
 }
 
 /**
