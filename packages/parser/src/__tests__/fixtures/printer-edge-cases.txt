@@ -771,3 +771,64 @@ bar}
   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ], z: 2)
+### markers and defaults of nested fields
+@standards { a: { y?: "b" = "c" n: 1 = 2 b: { c?: ["q"] = ["r"] } l: [{ z?: true }] } }
+--- expected
+@standards {
+  a: {
+    y?: "b" = "c"
+    n: 1 = 2
+    b: {
+      c?: ["q"] = ["r"]
+    }
+    l: [
+      {
+        z?: true
+      }
+    ]
+  }
+}
+### nested fields with a type name and a default
+@standards { a: { x?: string = "d", y: "z" e: enum("a", "b") = "a" r: range(1..5) = 2 } }
+--- expected
+@standards {
+  a: {
+    x?: string = "d"
+    y: "z"
+    e: enum("a", "b") = "a"
+    r: range(1..5) = 2
+  }
+}
+### nested markers next to comments
+@standards {
+  a: {
+    # above
+    y?: "b" = "c" # after
+
+    o?: { k?: 1 } = { m: 2 = 3 }
+  }
+}
+--- expected
+@standards {
+  a: {
+    # above
+    y?: "b" = "c" # after
+
+    o?: {
+      k?: 1
+    } = {
+      m: 2 = 3
+    }
+  }
+}
+### nested default wraps the value that would push it past 100 characters
+@standards { a: { t: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"] = "ccc" } }
+--- expected
+@standards {
+  a: {
+    t: [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ] = "ccc"
+  }
+}

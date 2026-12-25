@@ -1223,6 +1223,8 @@ class PromptScriptVisitor extends BaseVisitor {
           name: field.name,
           value: field.valueNode,
           loc: field.loc,
+          ...(field.optional ? { optional: true } : {}),
+          ...(field.defaultValueNode ? { defaultValue: field.defaultValueNode } : {}),
         };
       });
       return {

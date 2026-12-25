@@ -339,8 +339,11 @@ export class PromptScriptParser extends CstParser {
   /**
    * Check if we're about to parse a paramDefList.
    * A paramDefList starts with '{' and contains paramDef entries like 'name: string'.
+   * It is only the value of a `params` field: any other object may have typed fields too.
    */
   private isParamDefListAhead(): boolean {
+    if (!this.isParamsFieldValue()) return false;
+
     // Look ahead to see if this is a param definition list
     // Format: { identifier '?'? ':' (string|number|boolean|enum) }
     const tokens = this.LA(1);
@@ -374,6 +377,14 @@ export class PromptScriptParser extends CstParser {
     }
 
     return false;
+  }
+
+  /** True when the value about to be parsed directly follows `params:`, `params?:` or `params!:`. */
+  private isParamsFieldValue(): boolean {
+    if (this.LA(0)?.tokenType?.name !== 'Colon') return false;
+    const marked = ['Question', 'Bang'].includes(this.LA(-1)?.tokenType?.name ?? '');
+    const key = this.LA(marked ? -2 : -1);
+    return ['params', '"params"', "'params'"].includes(key?.image ?? '');
   }
 
   /**

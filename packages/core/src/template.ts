@@ -4,6 +4,7 @@ import type {
   ParamArgument,
   ParamType,
   Value,
+  ValueNode,
   Block,
   BlockBody,
   BlockEntry,
@@ -359,6 +360,27 @@ function interpolateBlock(block: Block, ctx: TemplateContext): Block {
   };
 }
 
+/** Fill the defaults of nested fields, which the projected value omits. */
+function interpolateNestedDefaults(node: ValueNode, ctx: TemplateContext): ValueNode {
+  const fill = <T extends { value: ValueNode; defaultValue?: ValueNode }>(item: T): T => ({
+    ...item,
+    value: interpolateNestedDefaults(item.value, ctx),
+    ...(item.defaultValue
+      ? { defaultValue: interpolateCanonicalValue(item.defaultValue, ctx) }
+      : {}),
+  });
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
+  return node;
+}
+
+/** Fill the placeholders of a canonical value. */
+function interpolateCanonicalValue(node: ValueNode, ctx: TemplateContext): ValueNode {
+  // The value is filled first, so a missing variable is reported as before
+  const value = interpolateValue(valueNodeToValue(node), ctx);
+  return reconcileValueNode(interpolateNestedDefaults(node, ctx), value);
+}
+
 function interpolateBlockBody(
   body: BlockBody,
   content: BlockContent,
@@ -371,16 +393,10 @@ function interpolateBlockBody(
     if (entry.type === 'FieldEntry') {
       return {
         ...entry,
-        value: reconcileValueNode(
-          entry.value,
-          interpolateValue(valueNodeToValue(entry.value), ctx)
-        ),
+        value: interpolateCanonicalValue(entry.value, ctx),
         ...(entry.defaultValue
           ? {
-              defaultValue: reconcileValueNode(
-                entry.defaultValue,
-                interpolateValue(valueNodeToValue(entry.defaultValue), ctx)
-              ),
+              defaultValue: interpolateCanonicalValue(entry.defaultValue, ctx),
             }
           : {}),
       };
@@ -388,10 +404,7 @@ function interpolateBlockBody(
     if (entry.type === 'ListEntry') {
       return {
         ...entry,
-        value: reconcileValueNode(
-          entry.value,
-          interpolateValue(valueNodeToValue(entry.value), ctx)
-        ),
+        value: interpolateCanonicalValue(entry.value, ctx),
       };
     }
     return entry;
@@ -427,10 +440,7 @@ function interpolateOverrideReplacement(
 
   return {
     ...replacement,
-    value: reconcileValueNode(
-      replacement.value,
-      interpolateValue(valueNodeToValue(replacement.value), ctx)
-    ),
+    value: interpolateCanonicalValue(replacement.value, ctx),
   };
 }
 
