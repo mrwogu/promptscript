@@ -86,6 +86,19 @@ reference, such as `$NAME` or `${NAME:-default}`, is sent as text and reported
 with `PS4003`. PromptScript reads no environment variable. The `headers` of a
 `stdio` server are omitted with `PS4003`.
 
+Each `@mcpServers` entry is written as a `[mcp_servers.<name>]` table in
+`.codex/config.toml`, below the top-level keys. Codex reads this file and starts
+the servers in a trusted project. They are open to every agent. A server which
+only one agent writes inline is not added there. A value which Codex cannot hold
+is reported with `PS4002`, and a server without a command or url is left out.
+
+PromptScript marks the file in its first line and does not overwrite a
+`config.toml` without the marker: `prs compile` asks in a terminal and fails
+without one. Move your own settings to `~/.codex/config.toml` and delete the
+project file, or answer No to keep your file. `--force` replaces it.
+
+Native MCP reference: <https://developers.openai.com/codex/mcp>
+
 Native hook reference: <https://developers.openai.com/codex/hooks>
 
 ## Supported Features
