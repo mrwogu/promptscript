@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
+import { parse as parseToml } from 'smol-toml';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 import { diffCommand } from '../commands/diff.js';
 
@@ -328,5 +329,20 @@ describe('prs diff after a merged limit left the config', () => {
     await diffCommand({ check: true, pager: false });
     expect(process.exitCode).toBeUndefined();
     expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('up to date');
+  });
+});
+
+describe('a configured header and the TOML outputs', () => {
+  it('stays out of config.toml, which is written again after a change', async () => {
+    await createProject('  header: Do not touch.\n');
+    await project('first');
+    expect(await compile()).toBeUndefined();
+    await project('second');
+
+    expect(await compile()).toBeUndefined();
+
+    const content = await read(CONFIG);
+    expect(parseToml(content)).toHaveProperty('mcp_servers.second');
+    expect(content).not.toContain('Do not touch.');
   });
 });
