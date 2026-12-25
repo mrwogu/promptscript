@@ -3,6 +3,7 @@ import { ResolveError } from './errors/index.js';
 import { IMPORT_MERGE_POLICY, mergeBlockCollections } from './block-merge.js';
 import { getSyntaxFeatureUsages } from './syntax-versions.js';
 import { deepClone, isTextContent } from './utils/index.js';
+import { skillDefinition } from './skill-definition.js';
 import {
   findAgentConflicts,
   getAgentProperties,
@@ -32,11 +33,7 @@ function withSkillOutputDirectory(source: Program, outputDir: string): Program {
   return result;
 }
 
-function serializeEntry(value: Value | undefined): string {
-  return JSON.stringify(value);
-}
-
-/** Like `serializeEntry`, but a text block compares by its text, not by where it was written. */
+/** A text block compares by its text, not by where it was written. */
 function serializeEntryContent(value: Value | undefined): string {
   return JSON.stringify(value, function (this: unknown, key: string, entry: unknown): unknown {
     return key === 'loc' && isTextContent(this) ? undefined : entry;
@@ -53,11 +50,23 @@ function entryProperties(
   return allowMixed && content?.type === 'MixedContent' ? content.properties : undefined;
 }
 
+/**
+ * The file which writes an entry of a block. A block which is composed of several files has
+ * the place of one of them.
+ */
+function entryFile(program: Program, blockName: string, name: string): string {
+  const block = program.blocks.find((candidate) => candidate.name === blockName);
+  const entry = [...(block?.canonicalBody?.entries ?? [])]
+    .reverse()
+    .find((candidate) => candidate.type === 'FieldEntry' && candidate.name === name);
+  return (entry ?? block)?.loc.file ?? '';
+}
+
 function findConflictingEntries(
   target: Program,
   source: Program,
   blockName: string,
-  serialize: (value: Value | undefined) => string,
+  serialize: (value: Value | undefined, file: string) => string,
   allowMixed = false
 ): string[] {
   const targetProperties = entryProperties(target, blockName, allowMixed);
@@ -67,7 +76,8 @@ function findConflictingEntries(
   return Object.keys(sourceProperties).filter(
     (name) =>
       Object.hasOwn(targetProperties, name) &&
-      serialize(sourceProperties[name]) !== serialize(targetProperties[name])
+      serialize(sourceProperties[name], entryFile(source, blockName, name)) !==
+        serialize(targetProperties[name], entryFile(target, blockName, name))
   );
 }
 
@@ -76,7 +86,7 @@ function assertNoDuplicateEntries(
   source: Program,
   declaration: UseDeclaration
 ): void {
-  const skills = findConflictingEntries(target, source, 'skills', serializeEntry);
+  const skills = findConflictingEntries(target, source, 'skills', skillDefinition);
   if (skills.length > 0) {
     throw new ResolveError(
       `Duplicate skill name(s) detected when importing '${declaration.path.raw}': ${skills.join(', ')}`,

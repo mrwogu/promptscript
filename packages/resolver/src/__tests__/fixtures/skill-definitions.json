@@ -1,0 +1,178 @@
+[
+  {
+    "name": "two files with equal definitions",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "equal text blocks at different places",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"\"\"\n    Body\n  \"\"\" }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"\"\"\n    Body\n  \"\"\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "equal fields in another order",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { content: \"c\" description: \"d\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "equal empty definitions",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: {}\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: {}\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "an equal local skill above the @use",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n@use ./x\n"
+    }
+  },
+  {
+    "name": "equal references in one folder",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n",
+      "r.md": "r\n"
+    }
+  },
+  {
+    "name": "an inherited skill with references, named again by a layer",
+    "duplicate": false,
+    "files": {
+      "base.prs": "@meta { id: \"b\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "r.md": "ref\n",
+      "layer.prs": "@meta { id: \"l\" syntax: \"SYNTAX\" }\n@inherit ./base\n@skills {\n  a: {}\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./base\n@use ./layer\n"
+    }
+  },
+  {
+    "name": "a layer used before its base",
+    "duplicate": false,
+    "files": {
+      "base.prs": "@meta { id: \"b\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "r.md": "ref\n",
+      "layer.prs": "@meta { id: \"l\" syntax: \"SYNTAX\" }\n@inherit ./base\n@skills {\n  a: {}\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./layer\n@use ./base\n"
+    }
+  },
+  {
+    "name": "one skill which comes by two routes",
+    "duplicate": false,
+    "files": {
+      "one/x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ../two/z\n@skills {\n  c: { description: \"c\" content: \"c\" }\n}\n",
+      "two/z.prs": "@meta { id: \"z\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "two/r.md": "r\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./one/x\n@use ./two/z\n"
+    }
+  },
+  {
+    "name": "equal sealed definitions",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "one file used twice into one folder",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x into \"one\"\n@use ./x into \"one\"\n"
+    }
+  },
+  {
+    "name": "different content",
+    "duplicate": true,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"other\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "different text blocks",
+    "duplicate": true,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"\"\"\n    Body\n  \"\"\" }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"\"\"\n    Other\n  \"\"\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "equal references to files in different folders",
+    "duplicate": true,
+    "files": {
+      "one/x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "two/y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
+      "one/r.md": "1\n",
+      "two/r.md": "2\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./one/x\n@use ./two/y\n"
+    }
+  },
+  {
+    "name": "equal scripts in different folders",
+    "duplicate": true,
+    "files": {
+      "one/x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { scripts: [\"./run.sh\"] }\n}\n",
+      "two/y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@skills {\n  a: { scripts: [\"./run.sh\"] }\n}\n",
+      "one/r.md": "1\n",
+      "two/r.md": "2\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./one/x\n@use ./two/y\n"
+    }
+  },
+  {
+    "name": "one file used into two folders",
+    "duplicate": true,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x into \"one\"\n@use ./x into \"two\"\n"
+    }
+  },
+  {
+    "name": "a sealed and an open definition",
+    "duplicate": true,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "an open and a sealed definition",
+    "duplicate": true,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  },
+  {
+    "name": "different seals",
+    "duplicate": true,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"description\"] }\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    }
+  }
+]

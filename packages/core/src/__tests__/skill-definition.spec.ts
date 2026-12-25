@@ -1,74 +1,42 @@
-import { describe, it, expect } from 'vitest';
-import type { SkillDefinition } from '../types/ast.js';
+import { describe, expect, it } from 'vitest';
+import { skillDefinition } from '../skill-definition.js';
+import type { Value } from '../types/index.js';
 
-describe('SkillDefinition', () => {
-  it('can represent a skill with params', () => {
-    const skill: SkillDefinition = {
-      description: 'Review code',
-      content: 'Review {{language}} code',
-      params: [
-        {
-          type: 'ParamDefinition',
-          name: 'language',
-          paramType: { kind: 'string' },
-          optional: false,
-          defaultValue: 'typescript',
-          loc: { file: 'test.prs', line: 1, column: 1, offset: 0 },
-        },
-      ],
-    };
-    expect(skill.params).toHaveLength(1);
-    expect(skill.params![0]!.name).toBe('language');
+const text = (value: string, line: number): Value => ({
+  type: 'TextContent',
+  value,
+  loc: { file: 'x.prs', line, column: 1 },
+});
+
+describe('skillDefinition', () => {
+  it.each<[string, Value, Value]>([
+    ['the order of fields', { a: '1', b: { c: '2', d: '3' } }, { b: { d: '3', c: '2' }, a: '1' }],
+    ['the place of a text', { content: text('body', 1) }, { content: text('body', 9) }],
+    ['the file of the definition', { __baseSource: '/a.prs' }, { __baseSource: '/b.prs' }],
+    ['a file written with another separator', { references: ['r.md'] }, { references: ['r.md'] }],
+  ])('does not depend on %s', (_name, first, second) => {
+    expect(skillDefinition(first, 'one/x.prs')).toBe(skillDefinition(second, 'one\\x.prs'));
   });
 
-  it('works without params (backward compat)', () => {
-    const skill: SkillDefinition = {
-      description: 'Simple skill',
-      content: 'Do something',
-    };
-    expect(skill.params).toBeUndefined();
+  it.each<[string, Value, Value]>([
+    ['a field', { description: 'a' }, { description: 'b' }],
+    ['a field named loc of a map', { params: { loc: 'a' } }, { params: { loc: 'b' } }],
+    ['the output folder', { __outputDir: 'a' }, { __outputDir: 'b' }],
+    ['the frontmatter', { __rawFrontmatter: 'a' }, { __rawFrontmatter: 'b' }],
+    [
+      'the recorded file of a reference',
+      { references: ['r.md'], __referenceSources: { 'r.md': ['one/x.prs'] } },
+      { references: ['r.md'], __referenceSources: { 'r.md': ['two/x.prs'] } },
+    ],
+    ['a skill which is a text', 'a', 'b'],
+  ])('depends on %s', (_name, first, second) => {
+    expect(skillDefinition(first, 'x.prs')).not.toBe(skillDefinition(second, 'x.prs'));
   });
 
-  it('can represent a skill with requires', () => {
-    const skill: SkillDefinition = {
-      description: 'Full review',
-      content: 'Run all checks',
-      requires: ['lint-check', 'security-scan'],
-    };
-    expect(skill.requires).toEqual(['lint-check', 'security-scan']);
-  });
+  it.each(['references', 'scripts'])('compares the files which %s name', (field) => {
+    const skill = { [field]: ['./r.md'] };
 
-  it('can represent a skill with inputs and outputs', () => {
-    const skill: SkillDefinition = {
-      description: 'Security scan',
-      content: 'Scan files',
-      inputs: {
-        files: { description: 'List of file paths', type: 'string' },
-        severity: {
-          description: 'Minimum severity',
-          type: 'enum',
-          options: ['low', 'medium', 'high'],
-          default: 'medium',
-        },
-      },
-      outputs: {
-        report: { description: 'Scan report', type: 'string' },
-        passed: { description: 'Whether scan passed', type: 'boolean' },
-      },
-    };
-    expect(Object.keys(skill.inputs!)).toEqual(['files', 'severity']);
-    expect(Object.keys(skill.outputs!)).toEqual(['report', 'passed']);
-  });
-
-  it('can represent a skill with trigger and allowedTools', () => {
-    const skill: SkillDefinition = {
-      description: 'Security review',
-      trigger: 'when reviewing security-sensitive code',
-      allowedTools: ['Read', 'Grep', 'Glob'],
-      userInvocable: true,
-    };
-    expect(skill.trigger).toBe('when reviewing security-sensitive code');
-    expect(skill.allowedTools).toHaveLength(3);
-    expect(skill.userInvocable).toBe(true);
+    expect(skillDefinition(skill, 'one/x.prs')).toBe(skillDefinition(skill, 'one/y.prs'));
+    expect(skillDefinition(skill, 'one/x.prs')).not.toBe(skillDefinition(skill, 'two/x.prs'));
   });
 });
