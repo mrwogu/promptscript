@@ -83,6 +83,7 @@ export {
 
 export {
   lockRepositoryUrl,
+  formerLockName,
   stripLockfileCredentials,
   restoreLockfileCredentials,
   hasLockfileCredentials,

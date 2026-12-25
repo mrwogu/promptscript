@@ -32,6 +32,7 @@ import {
   type VendorManifest,
   type VendorManifestEntry,
   redactRepoUrl,
+  formerLockName,
   lockRepositoryUrl,
 } from '@promptscript/resolver';
 import { LOCKFILE_PATH } from './lock.js';
@@ -162,7 +163,9 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       return;
     }
 
-    const deps = getRepositoryDependencies(openLockfile(storedLockfile));
+    // The config names the addresses that an old lockfile key was cut from
+    const config = await loadEffectiveConfig().catch(() => undefined);
+    const deps = getRepositoryDependencies(openLockfile(storedLockfile, config));
     validateDependencyPaths(deps);
     const vendorDir = resolve(VENDOR_DIR);
     await validateVendorParentDirectory(vendorDir, false);
@@ -186,11 +189,13 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       throw new Error(`Vendor manifest is missing: ${VENDOR_MANIFEST_FILE}`);
     }
     const issues: Array<{ repoUrl: string; issue: string }> = [];
-    const expectedKeys = new Set(deps.map(([repoUrl]) => lockRepositoryUrl(repoUrl)));
+    const expectedKeys = new Set(deps.flatMap(([repoUrl]) => manifestNames(repoUrl)));
     const entries = readVendorEntries(manifest);
 
     for (const [repoUrl, dep] of deps) {
-      const manifestEntry = entries.get(lockRepositoryUrl(repoUrl));
+      const manifestEntry = manifestNames(repoUrl)
+        .map((name) => entries.get(name))
+        .find((entry) => entry !== undefined);
       if (!manifestEntry) {
         issues.push({ repoUrl, issue: 'missing from vendor manifest' });
         continue;
@@ -236,6 +241,13 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
     ConsoleOutput.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
+}
+
+/** The names that a manifest can hold a repository under, the current one first. */
+function manifestNames(repoUrl: string): string[] {
+  const former = formerLockName(repoUrl);
+  const name = lockRepositoryUrl(repoUrl);
+  return former ? [name, former] : [name];
 }
 
 /** The manifest entries by the URL without credentials, with a warning for an old manifest. */

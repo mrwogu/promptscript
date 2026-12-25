@@ -15,6 +15,7 @@ export function lockExports(
     repositoryKey: actual.repositoryKey,
     findLockedDependency: actual.findLockedDependency,
     lockRepositoryUrl: actual.lockRepositoryUrl,
+    formerLockName: actual.formerLockName,
     stripLockfileCredentials: actual.stripLockfileCredentials,
     hasLockfileCredentials: actual.hasLockfileCredentials,
     restoreLockfileCredentials: actual.restoreLockfileCredentials,

@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stringify as stringifyYaml } from 'yaml';
-import { vendorSyncCommand } from '../vendor.js';
+import { vendorCheckCommand, vendorSyncCommand } from '../vendor.js';
 import {
   compile,
   configure,
@@ -44,7 +44,7 @@ describe.skipIf(process.platform === 'win32')('the lockfile key of git@host:path
     await publish(served, { 'base.prs': '@meta { id: "base" syntax: "1.0.0" }\n' }, 'v1.0.0');
     project = await enterProject('prs-key-project-');
     await mkdir('home', { recursive: true });
-    for (const url of [first, second]) {
+    for (const url of [first, `${first}/y`, second]) {
       await appendFile(
         'home/.gitconfig',
         `[url "file://${served}/org/repo"]\n\tinsteadOf = ${url}\n`
@@ -58,10 +58,10 @@ describe.skipIf(process.platform === 'win32')('the lockfile key of git@host:path
   });
 
   /** Write the lockfile as before: the key is what stands behind the last "@". */
-  const shortenKey = async (): Promise<string> => {
+  const shortenKey = async (url = first): Promise<string> => {
     const stored = await readLockfile();
-    const entry = stored.dependencies[first]!;
-    stored.dependencies = { 'b.com/x': entry };
+    const entry = stored.dependencies[url]!;
+    stored.dependencies = { [url.slice(url.lastIndexOf('@') + 1)]: entry };
     await writeFile('promptscript.lock', stringifyYaml(stored));
     return entry.commit;
   };
@@ -104,4 +104,23 @@ describe.skipIf(process.platform === 'win32')('the lockfile key of git@host:path
 
     await compile();
   });
+
+  it.each([first, `${first}/y`])(
+    'checks the vendor directory with a short key of %s',
+    async (url) => {
+      await configure(`  '@x': ${url}`);
+      await writeEntry('@use @x/base');
+      await lock();
+      await succeeds(() => vendorSyncCommand({}));
+      await shortenKey(url);
+      await succeeds(() => vendorCheckCommand({}));
+      const stored = await readFile(manifest, 'utf-8');
+      await writeFile(
+        manifest,
+        stored.replace(`"${url}"`, `"${url.slice(url.lastIndexOf('@') + 1)}"`)
+      );
+
+      await succeeds(() => vendorCheckCommand({}));
+    }
+  );
 });

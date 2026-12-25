@@ -226,6 +226,9 @@ export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig)
 // @public
 export function formatSkillValidationIssues(issues: readonly SkillValidationIssue[]): string;
 
+// @public
+export function formerLockName(url: string): string | undefined;
+
 // @internal
 export interface FrontmatterString {
     exact: boolean;
