@@ -2809,39 +2809,71 @@ function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
-/** The `references` of a SKILL.md which the skill still has, with the place of each. */
+interface NativePaths {
+  readonly references?: readonly string[];
+  readonly scripts?: readonly string[];
+}
+
+/**
+ * The `references` of a SKILL.md which the skill still has, with the place of each. `leaving` has
+ * the normalized paths of the files which nothing lists any more.
+ */
 function keptReferences(
-  native: readonly string[],
-  locations: readonly SourceLocation[],
-  skill: Record<string, Value>
-): { paths: string[]; locations: SourceLocation[]; removed: string[] } {
+  { references = [], scripts = [] }: NativePaths,
+  skill: Record<string, Value>,
+  locations: readonly SourceLocation[] = []
+): { paths: string[]; locations: SourceLocation[]; leaving: Set<string>; isChanged: boolean } {
   const current = new Set(textList(skill['references']).map(normalizePath));
-  const isKept = (path: string | undefined): boolean =>
-    path !== undefined && current.has(normalizePath(path));
+  const run = new Set([...scripts, ...textList(skill['scripts'])].map(normalizePath));
+  const isKept = references.map((path) => current.has(normalizePath(path)));
+  const removed = references.filter((_, index) => !isKept[index]).map(normalizePath);
   return {
-    paths: native.filter(isKept),
-    locations: locations.filter((_, index) => isKept(native[index])),
-    removed: native.filter((path) => !isKept(path)),
+    paths: references.filter((_, index) => isKept[index]),
+    locations: locations.filter((_, index) => isKept[index]),
+    leaving: new Set(removed.filter((path) => !run.has(path))),
+    isChanged: removed.length > 0,
   };
+}
+
+/** The SKILL.md next to the file of one of its references, from the copied files of the skill. */
+function skillFileOfResources(
+  references: readonly string[],
+  resources: readonly Record<string, Value>[]
+): string | undefined {
+  const native = new Set(references.map(normalizePath));
+  for (const { relativePath, origin } of resources) {
+    if (typeof relativePath !== 'string' || typeof origin !== 'string') continue;
+    const path = normalizePath(relativePath);
+    if (!native.has(path)) continue;
+    return resolve(origin, ...path.split('/').map(() => '..'), 'SKILL.md');
+  }
+  return undefined;
 }
 
 /**
  * A skill whose SKILL.md is not read again, because a layer replaced its content, without the
- * files and the frontmatter entries of the references which a layer removed.
+ * files and the frontmatter entries of the references which the layers removed.
  */
 function withoutRemovedReferences(skill: Record<string, Value>): Record<string, Value> {
-  const { resources, references, __rawFrontmatter: raw } = skill;
-  if (typeof raw !== 'string' || references === undefined) return skill;
-  const kept = keptReferences(textList(frontmatterValues(raw)['references'] as Value), [], skill);
-  if (kept.removed.length === 0) return skill;
-  const removed = new Set(kept.removed.map(normalizePath));
-  const files = Array.isArray(resources) ? resources : [];
+  const raw = skill['__rawFrontmatter'];
+  if (typeof raw !== 'string' || skill['references'] === undefined) return skill;
+  const written = frontmatterValues(raw) as Record<string, Value>;
+  const references = textList(written['references']);
+  if (references.length === 0) return skill;
+
+  const all = Array.isArray(skill['resources']) ? skill['resources'].filter(isRecord) : [];
+  const resources = all as Record<string, Value>[];
+  const file = skillFileOfResources(references, resources);
+  const kept = keptReferences({ references, scripts: textList(written['scripts']) }, skill);
   return {
     ...skill,
-    __rawFrontmatter: setFrontmatterValues(raw, { references: kept.paths }).text,
-    resources: files.filter(
-      (file) => !isRecord(file) || !removed.has(normalizePath(String(file['relativePath'])))
-    ) as Value[],
+    ...(file && withNativeSources(references, file, skill)),
+    ...(kept.isChanged && {
+      __rawFrontmatter: setFrontmatterValues(raw, { references: kept.paths }).text,
+      resources: resources.filter(
+        ({ relativePath }) => !kept.leaving.has(normalizePath(String(relativePath)))
+      ),
+    }),
   };
 }
 
@@ -2972,6 +3004,8 @@ export async function resolveNativeSkills(
 
   const updatedProperties: Record<string, Value> = { ...skillsContent.properties };
   let hasUpdates = false;
+  // A later file can add a removed reference again, so only the entry leaves its file out.
+  const isFinal = options?.deferParams !== true;
 
   // Determine base path for skills
   // If source file is in a skills directory, use its parent as base
@@ -3092,7 +3126,7 @@ export async function resolveNativeSkills(
 
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
-    if (!found) {
+    if (!found && isFinal) {
       updatedProperties[skillName] = withoutRemovedReferences(skillObj);
       hasUpdates ||= updatedProperties[skillName] !== skillObj;
     }
@@ -3168,9 +3202,9 @@ export async function resolveNativeSkills(
         }
 
         const kept = keptReferences(
-          parsed.references ?? [],
-          frontmatterLocations?.items.get('references') ?? [],
-          updatedSkill
+          parsed,
+          isFinal ? updatedSkill : { references: parsed.references ?? [] },
+          frontmatterLocations?.items.get('references')
         );
         if (parsed.rawFrontmatter !== undefined) {
           const update = rawFrontmatterWithPrsValues(
@@ -3182,7 +3216,7 @@ export async function resolveNativeSkills(
               skillName,
               skillMdPath,
               prsValue: (key) => valueNode(skillName, key),
-              ...(kept.removed.length > 0 && { references: kept.paths }),
+              ...(kept.isChanged && { references: kept.paths }),
             },
             logger
           );
@@ -3264,10 +3298,10 @@ export async function resolveNativeSkills(
         }
 
         if (allResources.length > 0) {
-          const removed = new Set(kept.removed.map((path) => resolve(skillDir, path)));
+          const leaving = new Set([...kept.leaving].map((path) => resolve(skillDir, path)));
           const resourcesByPath = new Map<string, SkillResource>();
           for (const resource of allResources) {
-            if (resource.origin !== undefined && removed.has(resource.origin)) continue;
+            if (resource.origin !== undefined && leaving.has(resource.origin)) continue;
             resourcesByPath.set(resource.relativePath, resource);
           }
           const limited = limitSkillResources([...resourcesByPath.values()], {

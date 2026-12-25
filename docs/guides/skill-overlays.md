@@ -212,7 +212,11 @@ Negation uses normalized path matching — `"!./references/foo.md"` matches `"re
 
 For an imported skill folder, a removed path leaves the output too: the file is not copied, and the
 `references` in the frontmatter of the generated `SKILL.md` do not list it. The same is true for a path
-which an `@override` of `references` leaves out. The body is not changed, so check it for links to the file.
+which an `@override` of `references` leaves out. A file which the skill also lists in `scripts` is still
+copied. The body is not changed, so check it for links to the file.
+
+A file which an earlier compile wrote stays on the disk. With
+[`output.manifest: true`](../reference/config.md#output) the next compile deletes it, unless it was edited.
 
 ### Unmatched Negations
 

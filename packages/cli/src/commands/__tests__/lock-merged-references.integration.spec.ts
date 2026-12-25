@@ -231,11 +231,32 @@ describe('the files of reference paths after a merge or an @override', () => {
       '@extend skills.s { references: ["refs/base.md"] }\n',
       ['s/refs/base.md'],
     ],
+    [
+      'is removed and added again with another spelling',
+      '@extend skills.s { references: ["./refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and comes back with an @override',
+      '@override skills.s.references { ["./refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and comes back with another content',
+      '@extend skills.s { content: "New" }\n@extend skills.s { references: ["./refs/base.md"] }\n',
+      ['s/refs/base.md'],
+    ],
+    [
+      'is removed and comes back with a phase',
+      '@extend skills {\n  @use ./back\n}\n',
+      ['s/refs/base.md'],
+    ],
   ])(
     'should ask for the hash of a file of a skill folder which %s',
     async (_name, extend, expected) => {
       const { locked, asked } = await lockedAndAsked(`${NEW}@inherit ./mid\n${extend}`, {
         'mid.prs': `${NEW}@use ./imp/s\n@extend skills.s { references: ["!refs/base.md"] }\n`,
+        'back.prs': `${NEW}@skills { ph: { description: "d" content: "c" references: ["./refs/base.md"] } }\n`,
       });
 
       expect(locked).toEqual(expected);

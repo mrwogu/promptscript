@@ -3,6 +3,7 @@ import {
   appendSkillContent,
   joinReferenceFiles,
   joinSkillText,
+  normalizePath,
   skillReferenceFiles,
   TEXT_PARTS,
   textList,
@@ -103,7 +104,10 @@ export function withNativeSources(
 ): Record<string, Value> {
   const recorded = skill['__referenceSources'];
   if (!isRecord(recorded)) return {};
-  const paths = references.filter((path) => Object.hasOwn(recorded, path));
+  const native = new Set(references.map(normalizePath));
+  const paths = textList(skill['references']).filter(
+    (path) => native.has(normalizePath(path)) && Object.hasOwn(recorded, path)
+  );
   if (paths.length === 0) return {};
   const own = new Map(paths.map((path) => [path, [file]]));
   const files = skillReferenceFiles({ ...skill, references: paths }, '');
