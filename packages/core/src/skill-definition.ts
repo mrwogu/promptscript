@@ -19,7 +19,7 @@ const COMPARED_DATA: ReadonlySet<string> = new Set([
 ]);
 
 /** The fields of a skill which name files, relative to the file that lists them. */
-export const PATH_FIELDS = ['references', 'scripts'] as const;
+const PATH_FIELDS = ['references', 'scripts'] as const;
 
 /** The files which a path of a skill names, one for each file which lists it. */
 export function namedFiles(

@@ -13,7 +13,7 @@ import type {
 } from './types/index.js';
 import { isNodeOfType, isParserNode } from './utils/content-nodes.js';
 import { textList } from './utils/text-field.js';
-import { comparable, namedFiles, PATH_FIELDS } from './skill-definition.js';
+import { comparable, namedFiles } from './skill-definition.js';
 import { isInternalSkillKey } from './skill-internal-keys.js';
 
 /**
@@ -184,12 +184,17 @@ export function stampSkillBaseSource(
   return changed ? { ...ast, blocks } : ast;
 }
 
-/** The values of a property, or for a path field the files which it names. */
+/**
+ * The values of a property, or for a path field the files which it names. A merge records
+ * each file which lists a path, and the first one is the file which the path is read from.
+ */
 function written(skill: Record<string, Value>, key: string): string {
   const value = skill[key];
-  if ((PATH_FIELDS as readonly string[]).includes(key)) {
+  // Nothing is read from a path of `scripts` next to a file, so its text says what it names
+  if (key === 'scripts') return JSON.stringify(textList(value));
+  if (key === 'references') {
     const base = definitionBases(skill)[0] ?? '';
-    return JSON.stringify(textList(value).map((path) => namedFiles(skill, base, path)));
+    return JSON.stringify(textList(value).map((path) => namedFiles(skill, base, path)[0]));
   }
   const text = value !== undefined && isNodeOfType(value, 'TextContent') ? value.value : value;
   return JSON.stringify(text ?? null, comparable);

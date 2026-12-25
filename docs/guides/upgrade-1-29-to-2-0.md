@@ -165,7 +165,9 @@ repository, or vendored, now has a registry too. Run `prs validate` and check th
 - A project folder named like a registry, such as `./@core`, is no longer that registry.
 - An `@override`, or a `@skills` block over an inherited skill, now counts as a change of each
   property it changes. Remove the change, or take the property or the skill out of the policy.
-- A change by a file which is neither in the project nor in a registry is reported.
+- A change by a file which is neither in the project nor in a registry is reported. A file of the
+  registry folder outside an `@name` folder, such as one you import as `@use ../registry/plain`, is
+  of unknown origin too. Move it into an `@name` folder.
 - A `targetPattern` which starts with `!` is now an error. List what to protect, such as `{a,b}/*`.
 
 See [How Policies Know a Registry File](policy-engine.md#how-policies-know-a-registry-file).

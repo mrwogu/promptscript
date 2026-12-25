@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 // A fixture of a spec, shared as the JSON table beside it is
 // eslint-disable-next-line @nx/enforce-module-boundaries
-import { skillPolicyMatrix } from '../../../compiler/src/__tests__/fixtures/skill-policy-matrix.js';
+import {
+  skillPathMatrix,
+  skillPolicyMatrix,
+} from '../../../compiler/src/__tests__/fixtures/skill-policy-matrix.js';
 import { BrowserCompiler } from '../compiler.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 
@@ -22,5 +25,23 @@ describe('who a policy judges for a change of a skill, in the browser', () => {
     const found = messages.filter((message) => !message.includes('unsupported mixed content'));
     expect(found.filter((message) => !message.startsWith('[p] '))).toEqual([]);
     expect(found).toHaveLength(findings);
+  });
+});
+
+describe('the paths of a skill, in the browser', () => {
+  it.each(skillPathMatrix())('$name', async ({ policy, files, found }) => {
+    const fs = new VirtualFileSystem();
+    for (const [name, text] of Object.entries(files)) fs.write(name, text);
+    const compiler = new BrowserCompiler({
+      fs,
+      validator: { policies: [policy] },
+      formatters: [],
+    });
+
+    const result = await compiler.compile('project.prs');
+
+    const messages = result.errors.map(({ message }) => message);
+    expect(messages.filter((message) => !message.startsWith('[p] '))).toEqual([]);
+    expect(messages.length > 0, messages.join('\n')).toBe(found);
   });
 });

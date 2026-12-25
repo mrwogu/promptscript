@@ -57,7 +57,10 @@ disk path do not count, so a project in `/srv/@core/app` is not part of `@core`.
   does not satisfy it, but does not take the protection away either.
 - Where the declaring config defines no alias of that name, the name means the `@name` folder of the
   configured registry. When that config sets `registry` and the project uses another one, the name
-  keeps what it protects and accepts nothing.
+  keeps what it protects and accepts nothing. An alias of your own with that name does not stand
+  for it: for a repository which only your alias names, `targetPattern` and `layers` report nothing,
+  and `allowed` does not accept it. So define the alias in the config which declares the policy, or
+  write the address.
 
 A policy of the project's own `promptscript.yaml` uses the aliases of the project. Skills of a
 universal directory outside the project belong to no registry and not to the project.

@@ -1268,7 +1268,8 @@ describe('Compiler', () => {
       const result = await compiler.compile('./test.prs');
 
       expect(result.success).toBe(true);
-      expect(mockValidate).toHaveBeenCalledWith(canonicalAst);
+      // The mock resolver records no file origins
+      expect(mockValidate).toHaveBeenCalledWith(canonicalAst, undefined);
       expect(formatCanonical).toHaveBeenCalledWith(canonicalAst, expect.any(Object));
       expect(formatter.format).not.toHaveBeenCalled();
     });

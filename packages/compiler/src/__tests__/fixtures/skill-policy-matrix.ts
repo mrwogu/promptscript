@@ -198,3 +198,75 @@ export function skillPolicyMatrix(): MatrixRow[] {
   }
   return rows;
 }
+
+/**
+ * The paths of a skill over statements which leave them as they are, or name other files
+ * with them. An unchanged path is no change, wherever the file which holds the list is.
+ */
+export interface PathRow {
+  name: string;
+  policy: PolicyDefinition;
+  files: Record<string, string>;
+  /** Whether the policy reports the statement */
+  found: boolean;
+}
+
+export function skillPathMatrix(): PathRow[] {
+  return ['references', 'scripts'].flatMap((field) =>
+    ['1.4.0', '1.7.0'].flatMap((syntax) => pathRows(field, syntax))
+  );
+}
+
+function pathRows(field: string, syntax: string): PathRow[] {
+  const file = (body: string): string => `@meta { id: "x" syntax: "${syntax}" }\n${body}`;
+  const fields = (description: string, paths: string): string =>
+    `{ description: "${description}" content: "c" ${field}: [${paths}] }`;
+  const own = (name: string, value: string): string => `@skills {\n  ${name}: ${value}\n}\n`;
+  const override = (paths: string): string => `@override skills.a ${fields('m', paths)}\n`;
+  const registry = {
+    '@other/s.prs': file(own('a', fields('d', '"x.md"'))),
+    '@other/base.prs': file(`@use @other/s\n${own('z', '{ description: "z" }')}`),
+  };
+  const local = own('a', '{ description: "m" }');
+  const unchanged: Record<string, string> = {
+    'a plain @use': '@use @other/s\n',
+    'a plain @inherit': '@inherit @other/base\n',
+    'a @use and an @inherit of one skill': '@use @other/s\n@inherit @other/base\n',
+    'a local field over an inherited skill': `@inherit @other/s\n${local}`,
+    'a local field over a skill the parent imports': `@inherit @other/base\n${local}`,
+    'an @override which writes the same list': `@inherit @other/s\n${override('"x.md"')}`,
+    'an @extend of another property': `@inherit @other/s\n@extend skills.a { content: "P" }\n`,
+  };
+  const changed: Record<string, string> = {
+    'a local list over an inherited one': `@inherit @other/s\n${own('a', fields('m', '"y.md"'))}`,
+    'an @override with another list': `@inherit @other/s\n${override('"y.md"')}`,
+    // From 1.7.0 the later statement wins: the same text then names the file of the parent
+    // No file is read next to the list of `scripts`, which compares as text
+    ...(syntax === '1.7.0' &&
+      field === 'references' && {
+        'the same path of another file': `${own('a', fields('m', '"x.md"'))}@inherit @other/base\n`,
+      }),
+  };
+  const policies: PolicyDefinition[] = [
+    {
+      name: 'p',
+      kind: 'property-protection',
+      severity: 'error',
+      properties: [field],
+    },
+    { name: 'p', kind: 'registry-allowlist', severity: 'error', allowed: ['@core'] },
+  ];
+  const rows = (bodies: Record<string, string>, found: boolean): PathRow[] =>
+    Object.entries(bodies).flatMap(([what, body]) =>
+      policies
+        // The project may change its skills. Only the file of the parent is a registry one
+        .filter(({ kind }) => !found || kind === 'property-protection' || what.startsWith('the'))
+        .map((policy) => ({
+          name: `${field}, ${syntax}: ${what}, with ${policy.kind}`,
+          policy,
+          files: { ...registry, 'project.prs': file(body) },
+          found,
+        }))
+    );
+  return [...rows(unchanged, false), ...rows(changed, true)];
+}

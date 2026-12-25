@@ -38,6 +38,8 @@ import {
   findAgentConflicts,
   applyOverride,
   recordRedefinedSkills,
+  keepMergedReferenceSources,
+  recordOverrideReferenceSources,
   appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
@@ -737,11 +739,15 @@ export class BrowserResolver {
               ? [...result.blocks, block]
               : recordRedefinedSkills(
                   result.blocks,
-                  mergeBlockCollections(result.blocks, [block], {
-                    content: INHERITANCE_MERGE_POLICY,
-                    outputOrder: 'base',
-                    localFile: block.loc.file,
-                  }),
+                  keepMergedReferenceSources(
+                    result.blocks,
+                    [block],
+                    mergeBlockCollections(result.blocks, [block], {
+                      content: INHERITANCE_MERGE_POLICY,
+                      outputOrder: 'base',
+                      localFile: block.loc.file,
+                    })
+                  ),
                   block.loc.file
                 ),
           };
@@ -818,7 +824,11 @@ export class BrowserResolver {
             });
             result = {
               ...replaced,
-              blocks: recordRedefinedSkills(result.blocks, replaced.blocks, absPath),
+              blocks: recordRedefinedSkills(
+                result.blocks,
+                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+                absPath
+              ),
             };
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
@@ -984,11 +994,15 @@ export class BrowserResolver {
         const blocks = parentWins
           ? recordRedefinedSkills(
               ast.blocks,
-              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                content: INHERITANCE_MERGE_POLICY,
-                outputOrder: 'base',
-                localFile: ast.loc.file,
-              }),
+              keepMergedReferenceSources(
+                resolvedParent.blocks,
+                ast.blocks,
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: ast.loc.file,
+                })
+              ),
               resolvedParent.loc.file,
               resolvedParent.blocks
             )
@@ -1242,11 +1256,15 @@ export class BrowserResolver {
               fields: deepMerge(parent.meta.fields, child.meta.fields),
             }
           : (child.meta ?? parent.meta),
-      blocks: mergeBlockCollections(parent.blocks, child.blocks, {
-        content: INHERITANCE_MERGE_POLICY,
-        outputOrder: 'base',
-        localFile: child.loc.file,
-      }),
+      blocks: keepMergedReferenceSources(
+        parent.blocks,
+        child.blocks,
+        mergeBlockCollections(parent.blocks, child.blocks, {
+          content: INHERITANCE_MERGE_POLICY,
+          outputOrder: 'base',
+          localFile: child.loc.file,
+        })
+      ),
       inherit: undefined,
       uses: child.uses,
       extends: child.extends,

@@ -1065,7 +1065,18 @@ describe('@extend with a path into a skill, as in the CLI resolver', () => {
       l: both,
       sub: { examples: both, l: both },
     });
-    expect(byPath).toEqual(byName);
+    // The history holds one entry for each `@extend`, as in the CLI
+    const change = {
+      property: 'metadata',
+      source: 'project.prs',
+      strategy: 'unknown',
+      action: 'merged',
+    };
+    const { __layerTrace: twice, ...pathFields } = byPath;
+    const { __layerTrace: once, ...nameFields } = byName;
+    expect(pathFields).toEqual(nameFields);
+    expect(twice).toEqual([change, change]);
+    expect(once).toEqual([change]);
   });
 
   it('should keep contract fields called constructor and prototype', async () => {
