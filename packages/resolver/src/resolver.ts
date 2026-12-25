@@ -353,11 +353,13 @@ function isCompositionBlock(block: Program['blocks'][number]): block is Composit
 
 /** The skills with phases, each with its `__composedFrom`. */
 function composedSkills(ast: Program): [string, Value[]][] {
-  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
-  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
-    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
-    return Array.isArray(composed) ? [[name, composed]] : [];
-  });
+  return ast.blocks
+    .filter(isCompositionBlock)
+    .flatMap(({ content }) => Object.entries(content.properties))
+    .flatMap(([name, skill]): [string, Value[]][] => {
+      const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+      return Array.isArray(composed) ? [[name, composed]] : [];
+    });
 }
 
 function addParsedSkillMetadata(

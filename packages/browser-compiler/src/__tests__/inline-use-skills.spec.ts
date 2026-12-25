@@ -61,14 +61,17 @@ describe('the skills which get the phases of an inline @use in the browser', () 
     };
   };
 
+  async function resolveProject(syntax: string, project: string) {
+    const warn = vi.fn();
+    const fs = new VirtualFileSystem(files(syntax, project));
+    const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
+    return { ...(await resolver.resolve('project.prs')), warn };
+  }
+
   it.each(cases)(
     'should be the ones of its block: %s %s',
     async (syntax, project, expected, warnings = expected.length === 0 ? 1 : 0) => {
-      const warn = vi.fn();
-      const fs = new VirtualFileSystem(files(syntax, project));
-      const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
-
-      const { canonicalAst, errors } = await resolver.resolve('project.prs');
+      const { canonicalAst, errors, warn } = await resolveProject(syntax, project);
 
       expect(errors).toEqual([]);
       const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
@@ -86,4 +89,16 @@ describe('the skills which get the phases of an inline @use in the browser', () 
       expect(warn).toHaveBeenCalledTimes(warnings);
     }
   );
+
+  it('should be in the history of a skill of a second block', async () => {
+    const project = [
+      '@skills { a: { description: "a" content: "a" } }',
+      '@skills { c: { description: "c" content: "c" } @use ./phase }',
+    ].join('\n');
+
+    const { provenance } = await resolveProject('1.7.0', project);
+
+    const content = provenance.entries.find(({ path }) => path === 'skills.c.content');
+    expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
+  });
 });

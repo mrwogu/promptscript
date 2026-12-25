@@ -160,7 +160,7 @@ export async function resolveSkillComposition(
 type SkillsContent = ObjectContent | MixedContent;
 
 /**
- * Process all inline @use declarations in a @skills ObjectContent block.
+ * Process all inline @use declarations in a @skills block, with or without a free text.
  *
  * The inlineUses are at the block level (not per-skill-property), so we
  * resolve them and compose their content into each skill of

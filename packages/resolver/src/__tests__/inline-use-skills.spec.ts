@@ -70,23 +70,25 @@ describe('the skills which get the phases of an inline @use', () => {
 
   afterEach(() => rm(root, { recursive: true, force: true }));
 
+  async function resolveProject(syntax: string, project: string) {
+    const warn = vi.fn();
+    await mkdir(join(root, 'lib'));
+    for (const [name, text] of Object.entries(files(syntax, project))) {
+      await writeFile(join(root, name), text);
+    }
+    const resolver = new Resolver({
+      registryPath: root,
+      projectRoot: root,
+      localPath: root,
+      logger: { ...noopLogger, warn },
+    });
+    return { ...(await resolver.resolve(join(root, 'project.prs'))), warn };
+  }
+
   it.each(cases)(
     'should be the ones of its block: %s %s',
     async (syntax, project, expected, warnings = expected.length === 0 ? 1 : 0) => {
-      await mkdir(join(root, 'lib'));
-      for (const [name, text] of Object.entries(files(syntax, project))) {
-        await writeFile(join(root, name), text);
-      }
-      const warn = vi.fn();
-      const logger = { ...noopLogger, warn };
-      const resolver = new Resolver({
-        registryPath: root,
-        projectRoot: root,
-        localPath: root,
-        logger,
-      });
-
-      const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
+      const { canonicalAst, errors, warn } = await resolveProject(syntax, project);
 
       expect(errors).toEqual([]);
       const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
@@ -104,4 +106,16 @@ describe('the skills which get the phases of an inline @use', () => {
       expect(warn).toHaveBeenCalledTimes(warnings);
     }
   );
+
+  it('should be in the history of a skill of a second block', async () => {
+    const project = [
+      '@skills { a: { description: "a" content: "a" } }',
+      '@skills { c: { description: "c" content: "c" } @use ./phase }',
+    ].join('\n');
+
+    const { provenance } = await resolveProject('1.7.0', project);
+
+    const content = provenance.entries.find(({ path }) => path === 'skills.c.content');
+    expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
+  });
 });
