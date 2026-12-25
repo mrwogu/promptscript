@@ -151,18 +151,26 @@ Check the `tools` list of MCP servers. An MCP server without tools is now
 written as disabled, or left out of the MCP file, and some targets get their own
 key names for the tool lists. See [MCP files](../reference/config.md).
 
-Three targets write their MCP file where the tool reads it:
+These targets write their MCP servers where the tool reads them:
 
-| Target     | Before                      | Now                             |
-| ---------- | --------------------------- | ------------------------------- |
-| `roo`      | `.roo/mcp_settings.json`    | `.roo/mcp.json`                 |
-| `windsurf` | `.windsurf/mcp_config.json` | `.devin/mcp_config.json`        |
-| `continue` | `.continue/config.json`     | `.continue/mcpServers/mcp.json` |
+| Target      | Before                                 | Now                                         |
+| ----------- | -------------------------------------- | ------------------------------------------- |
+| `roo`       | `.roo/mcp_settings.json`               | `.roo/mcp.json`                             |
+| `windsurf`  | `.windsurf/mcp_config.json`            | `.devin/mcp_config.json`                    |
+| `continue`  | `.continue/config.json`                | `.continue/mcpServers/mcp.json`             |
+| `gemini`    | `.gemini/mcp_config.json`              | `.gemini/settings.json`                     |
+| `qwen-code` | `.qwen/mcp.json`                       | `.qwen/settings.json`                       |
+| `crush`     | `.crush/mcp.json`                      | `crush.json`                                |
+| `zed`       | `.zed/settings.json`, key `mcpServers` | `.zed/settings.json`, key `context_servers` |
+| `kilo`      | `.kilocode/mcp_settings.json`          | `.kilo/kilo.json`                           |
 
 The Devin Local agent of Devin Desktop reads `.devin/mcp_config.json`. Cascade
-reads only the file in your home folder. `prs compile` stops when a file at a
-new path exists and it did not write it. Move your servers into `@mcpServers`, or
-drop the target.
+reads only the file in your home folder. For `roo`, `windsurf` and `continue`,
+`prs compile` stops when a file at a new path exists and it did not write it.
+Move your servers into `@mcpServers`, or drop the target.
+
+For the other five, the file holds settings of your own, so `prs compile` merges
+the servers into it. See [MCP files](../reference/config.md).
 
 The next compile removes the old file while it holds what `prs` wrote. With
 `output.manifest: true` it also removes an old file which `prs` wrote from other

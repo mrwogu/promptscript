@@ -370,16 +370,20 @@ export const MCP_FILE_KEYS: Readonly<Partial<Record<string, McpFileKeys>>> = {
   factory: ALL_FILE_KEYS,
   gemini: { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
   'qwen-code': { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
+  kilo: { off: true },
   roo: { off: true, disabledTools: 'disabledTools' },
   windsurf: { off: true, disabledTools: 'disabledTools' },
+  zed: { off: true },
 };
 
 /**
  * The servers as the MCP file of a target can say them. A server which is off
  * is written as disabled, or left out when the file cannot say that. An empty
  * tool list is never written, because a tool can read it as all tools.
+ *
+ * @internal
  */
-function fitFileLimits(
+export function fitFileLimits(
   servers: readonly McpServerDefinition[],
   keys: McpFileKeys
 ): McpServerDefinition[] {

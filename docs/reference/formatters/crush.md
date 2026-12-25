@@ -44,22 +44,22 @@ targets:
 | ----------------- | ------------------------------- | ------------------------------------------------- |
 | Main instructions | `AGENTS.md`                     | Primary rule file                                 |
 | Skills            | `.crush/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
-| MCP servers       | `.crush/mcp.json`               | MCP server config in `multifile` and `full` modes |
+| MCP servers       | `crush.json`                    | MCP server config in `multifile` and `full` modes |
 
 ## Output Versions
 
-| Version          | Output                                                      |
-| ---------------- | ----------------------------------------------------------- |
-| `simple`         | Single AGENTS.md file                                       |
-| `multifile`      | AGENTS.md + .crush/mcp.json (skills via full mode)          |
-| `full` (default) | Multifile + .crush/skills/<name>/SKILL.md + .crush/mcp.json |
+| Version          | Output                                                 |
+| ---------------- | ------------------------------------------------------ |
+| `simple`         | Single AGENTS.md file                                  |
+| `multifile`      | AGENTS.md + crush.json (skills via full mode)          |
+| `full` (default) | Multifile + .crush/skills/<name>/SKILL.md + crush.json |
 
 ## MCP and Hooks
 
-| Block         | Support                  |
-| ------------- | ------------------------ |
-| `@mcpServers` | `.crush/mcp.json` (json) |
-| `@hooks`      | Not supported            |
+| Block         | Support             |
+| ------------- | ------------------- |
+| `@mcpServers` | `crush.json` (json) |
+| `@hooks`      | Not supported       |
 
 Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 

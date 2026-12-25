@@ -1,0 +1,99 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compileCommand } from '../commands/compile.js';
+
+let directory: string;
+
+const HEADER = '@meta { id: "mcp-settings" syntax: "1.4.0" }\n@identity { """\n  Helper.\n""" }\n';
+
+async function writeSource(servers: string): Promise<void> {
+  await writeFile(
+    join(directory, '.promptscript', 'project.prs'),
+    `${HEADER}@mcpServers {\n${servers}\n}\n`
+  );
+}
+
+async function write(path: string, content: string): Promise<void> {
+  await mkdir(join(directory, path, '..'), { recursive: true });
+  await writeFile(join(directory, path), content);
+}
+
+async function read(path: string): Promise<string> {
+  return readFile(join(directory, path), 'utf8');
+}
+
+async function compile(): Promise<void> {
+  await compileCommand({ cwd: directory });
+}
+
+describe('compile with MCP servers in a settings file', () => {
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'prs-mcp-settings-'));
+    vi.spyOn(process, 'cwd').mockReturnValue(directory);
+    await mkdir(join(directory, '.promptscript'));
+    await write(
+      'promptscript.yaml',
+      JSON.stringify({ id: 'mcp-settings', syntax: '1.4.0', targets: ['gemini', 'zed'] })
+    );
+    await writeSource('  s: { transport: "stdio" command: ["run"] }');
+    process.exitCode = undefined;
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    process.exitCode = undefined;
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('should keep the settings of the user and remove a server which is turned off', async () => {
+    await write('.gemini/settings.json', '{ "ui": { "a": 1 } }\n');
+    await write('.zed/settings.json', '{\n  // mine\n  "theme": "x"\n}\n');
+
+    await compile();
+
+    expect(JSON.parse(await read('.gemini/settings.json'))).toEqual({
+      ui: { a: 1 },
+      mcpServers: { s: { command: 'run' } },
+    });
+    expect(await read('.zed/settings.json')).toContain('// mine');
+
+    await writeSource('  s: { transport: "stdio" command: ["run"] disabled: true }');
+    await compile();
+
+    expect(JSON.parse(await read('.gemini/settings.json'))).toEqual({
+      ui: { a: 1 },
+      mcpServers: {},
+    });
+    expect(await read('.zed/settings.json')).toContain('"enabled": false');
+  });
+
+  it('should write no file when a settings file cannot be read', async () => {
+    await write('.zed/settings.json', '{ "theme": ');
+
+    await compile();
+
+    expect(process.exitCode).toBe(1);
+    expect(await read('.zed/settings.json')).toBe('{ "theme": ');
+    expect(existsSync(join(directory, '.gemini', 'settings.json'))).toBe(false);
+  });
+
+  it('should replace the Zed file of an earlier release and remove the Gemini one', async () => {
+    const old =
+      JSON.stringify({ mcpServers: { s: { type: 'stdio', command: 'run' } } }, null, 2) + '\n';
+    await write('.zed/settings.json', old);
+    await write('.gemini/mcp_config.json', old);
+
+    await compile();
+
+    expect(JSON.parse(await read('.zed/settings.json'))).toEqual({
+      context_servers: { s: { command: 'run' } },
+    });
+    expect(existsSync(join(directory, '.gemini', 'mcp_config.json'))).toBe(false);
+  });
+});

@@ -19,6 +19,7 @@ import {
   MCP_ENV_REFERENCES,
   type McpServerDefinition,
 } from './mcp-helpers.js';
+import { isMcpSettingsTarget, serializeMcpSettingsFile } from './mcp-settings-files.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { joinValues, labelled } from './node-text.js';
 
@@ -457,13 +458,19 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     if (!mcpServersBlock) return undefined;
 
     const servers = extractMcpServers(mcpServersBlock);
-    if (servers.length === 0) return undefined;
+    const file = isMcpSettingsTarget(this.name)
+      ? serializeMcpSettingsFile(this.name, mcpServersBlock)
+      : this.serializeOwnMcpFile(servers);
+    if (!file) return undefined;
 
-    return {
-      path: this.config.mcpConfigPath,
-      content: serializeMcpFile(this.name, servers, { format: this.config.mcpConfigFormat }),
-      ...this.retiredMcpFiles(servers),
-    };
+    return { path: this.config.mcpConfigPath, ...file, ...this.retiredMcpFiles(servers) };
+  }
+
+  /** An MCP file which holds nothing but the servers. */
+  private serializeOwnMcpFile(servers: McpServerDefinition[]): { content: string } | undefined {
+    if (servers.length === 0) return undefined;
+    const format = this.config.mcpConfigFormat;
+    return { content: serializeMcpFile(this.name, servers, { format }) };
   }
 
   /** The MCP file of an earlier release, as that release wrote it. */
@@ -471,7 +478,7 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     servers: McpServerDefinition[]
   ): Pick<FormatterOutput, 'retiredOutputFiles'> {
     const path = this.config.retiredMcpConfigPath;
-    if (!path) return {};
+    if (!path || servers.length === 0) return {};
     const envReference = MCP_ENV_REFERENCES[this.name];
     const content = serializeMcpServersToJsonString(servers, { envReference });
     return { retiredOutputFiles: [{ path, content }] };

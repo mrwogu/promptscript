@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Program, Value } from '@promptscript/core';
+import { TARGET_DEFINITIONS, type KnownTarget, type Program, type Value } from '@promptscript/core';
 import { FormatterRegistry } from '../index.js';
 import { getResourceCapabilityWarnings } from '../resource-capability-warnings.js';
 
@@ -31,7 +31,9 @@ function compile(
 ): { file: string | undefined; warnings: string[] } {
   const ast = program(limits);
   const output = FormatterRegistry.get(target)!.format(ast, { version });
-  const file = (output.additionalFiles ?? []).find((candidate) => /mcp|\.zed/.test(candidate.path));
+  // Codex has its own writer and warnings
+  const path = target === 'codex' ? '' : TARGET_DEFINITIONS[target as KnownTarget].mcpConfigPath;
+  const file = (output.additionalFiles ?? []).find((candidate) => candidate.path === path);
   const warnings = getResourceCapabilityWarnings(ast, target, version)
     .map((warning) => warning.message)
     .filter((message) => /does not apply/.test(message));
@@ -41,7 +43,10 @@ function compile(
 const TARGETS = FormatterRegistry.list().filter((target) => compile(target, {}).file !== undefined);
 
 /** How each target says that a server is off. A target which is not here leaves it out. */
-const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'roo', 'windsurf'];
+const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'kilo', 'roo', 'windsurf', 'zed'];
+
+/** The key of the servers in the file, where it is not `mcpServers`. */
+const SERVER_KEYS: Record<string, string> = { crush: 'mcp', github: 'servers' };
 
 /** The keys of the enabled and disabled tools which a target reads. */
 const TOOL_KEYS: Record<string, [string | undefined, string | undefined]> = {
@@ -55,13 +60,20 @@ const TOOL_KEYS: Record<string, [string | undefined, string | undefined]> = {
 };
 
 it('should check every target which writes an MCP file', () => {
-  expect(TARGETS).toEqual(expect.arrayContaining([...WRITES_OFF, 'continue', 'zed']));
+  expect(TARGETS).toEqual(
+    expect.arrayContaining([...WRITES_OFF, 'continue', 'gemini', 'qwen-code'])
+  );
 });
 
 it.each([
   ['roo', '.roo/mcp.json', '.roo/mcp_settings.json'],
   ['windsurf', '.devin/mcp_config.json', '.windsurf/mcp_config.json'],
   ['continue', '.continue/mcpServers/mcp.json', '.continue/config.json'],
+  ['gemini', '.gemini/settings.json', '.gemini/mcp_config.json'],
+  ['qwen-code', '.qwen/settings.json', '.qwen/mcp.json'],
+  ['crush', 'crush.json', '.crush/mcp.json'],
+  ['zed', '.zed/settings.json', '.zed/settings.json'],
+  ['kilo', '.kilo/kilo.json', '.kilocode/mcp_settings.json'],
 ])('should write the MCP file of %s where the tool reads it', (target, path, before) => {
   const output = FormatterRegistry.get(target)!.format(program({}), { version: 'full' });
 
@@ -80,7 +92,7 @@ describe.each(TARGETS)('the MCP file of %s', (target) => {
 
     const isWritten = file?.includes(URL) ?? false;
     expect(isWritten).toBe(WRITES_OFF.includes(target));
-    if (isWritten) expect(file).toMatch(/"disabled": true/);
+    if (isWritten) expect(file).toMatch(/"disabled": true|"enabled": false/);
     expect(file).not.toMatch(/\[\]/);
   });
 
@@ -98,7 +110,7 @@ describe.each(TARGETS)('the MCP file of %s', (target) => {
       ['disabledTools', disabled, ['drop']],
     ] as const) {
       if (key === undefined) unwritten.push(`"${field}"`);
-      else expect(JSON.parse(file!).mcpServers.s[key]).toEqual(list);
+      else expect(JSON.parse(file!)[SERVER_KEYS[target] ?? 'mcpServers'].s[key]).toEqual(list);
     }
     expect(warnings).toEqual(
       unwritten.length > 0 ? [expect.stringContaining(unwritten.join(' and '))] : []

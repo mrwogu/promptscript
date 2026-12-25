@@ -625,17 +625,17 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `grok`        | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | `github`      | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | `antigravity` | `.agents/mcp_config.json`        | -                                 | -                       |
-| `gemini`      | `.gemini/mcp_config.json`        | `.gemini/settings.json`           | -                       |
+| `gemini`      | `.gemini/settings.json`          | `.gemini/settings.json`           | -                       |
 | `windsurf`    | `.devin/mcp_config.json`         | `.windsurf/hooks.json`            | -                       |
 | `cline`       | `.cline/cline_mcp_settings.json` | -                                 | -                       |
 | `roo`         | `.roo/mcp.json`                  | -                                 | -                       |
 | `continue`    | `.continue/mcpServers/mcp.json`  | -                                 | -                       |
 | `goose`       | `.goose/mcp_config.json`         | -                                 | -                       |
-| `kilo`        | `.kilocode/mcp_settings.json`    | -                                 | -                       |
+| `kilo`        | `.kilo/kilo.json`                | -                                 | -                       |
 | `openhands`   | `.openhands/mcp_config.toml`     | -                                 | -                       |
-| `qwen-code`   | `.qwen/mcp.json`                 | -                                 | -                       |
+| `qwen-code`   | `.qwen/settings.json`            | -                                 | -                       |
 | `zed`         | `.zed/settings.json`             | -                                 | -                       |
-| `crush`       | `.crush/mcp.json`                | -                                 | -                       |
+| `crush`       | `crush.json`                     | -                                 | -                       |
 
 A server is off with `disabled: true`, `enabled: false`, an empty
 `enabledTools`, `"*"` in `disabledTools`, or a `disabledTools` list which covers
@@ -653,12 +653,25 @@ this.
 | `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
 | `windsurf`               | `disabled: true`    | not written     | `disabledTools`  |
 | `cline`                  | `disabled: true`    | not written     | not written      |
+| `zed`, `kilo`            | `enabled: false`    | not written     | not written      |
 | `codex`                  | `enabled = false`   | `enabled_tools` | `disabled_tools` |
 | Other targets            | left out            | not written     | not written      |
 
 A list which is not written, and a `*` pattern in `disabledTools`, give
 `PS4002`. For Claude Code, add each tool to turn off to
 `settings.permissions.deny` as `mcp__server__tool`.
+
+`gemini`, `qwen-code`, `crush`, `zed` and `kilo` keep their MCP servers in a
+settings file which holds other settings too. `prs compile` merges into it, with
+and without `output.manifest`:
+
+- Other keys, other servers and comments stay.
+- A server of `@mcpServers` replaces the server of the same name. One which the
+  file cannot turn off, or which the tool cannot run, is removed from it.
+- A server which you remove from `@mcpServers` stays in the file. Delete it
+  there.
+- The command stops before it writes anything when the file is not valid JSON,
+  or when a change would remove a comment.
 
 Cline, Goose and OpenHands document no project MCP file. Their files are still
 written, with `PS4002`.

@@ -44,22 +44,22 @@ targets:
 | ----------------- | ------------------------------ | ------------------------------------------------- |
 | Main instructions | `.qwen/rules/project.md`       | Primary rule file                                 |
 | Skills            | `.qwen/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
-| MCP servers       | `.qwen/mcp.json`               | MCP server config in `multifile` and `full` modes |
+| MCP servers       | `.qwen/settings.json`          | MCP server config in `multifile` and `full` modes |
 
 ## Output Versions
 
-| Version          | Output                                                                 |
-| ---------------- | ---------------------------------------------------------------------- |
-| `simple`         | Single .qwen/rules/project.md file                                     |
-| `multifile`      | .qwen/rules/project.md + .qwen/mcp.json (skills via full mode)         |
-| `full` (default) | .qwen/rules/project.md + .qwen/skills/<name>/SKILL.md + .qwen/mcp.json |
+| Version          | Output                                                                      |
+| ---------------- | --------------------------------------------------------------------------- |
+| `simple`         | Single .qwen/rules/project.md file                                          |
+| `multifile`      | .qwen/rules/project.md + .qwen/settings.json (skills via full mode)         |
+| `full` (default) | .qwen/rules/project.md + .qwen/skills/<name>/SKILL.md + .qwen/settings.json |
 
 ## MCP and Hooks
 
-| Block         | Support                 |
-| ------------- | ----------------------- |
-| `@mcpServers` | `.qwen/mcp.json` (json) |
-| `@hooks`      | Not supported           |
+| Block         | Support                      |
+| ------------- | ---------------------------- |
+| `@mcpServers` | `.qwen/settings.json` (json) |
+| `@hooks`      | Not supported                |
 
 Native hook reference: <https://promptscript.dev/docs/guides/hooks/>
 

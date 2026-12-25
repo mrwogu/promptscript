@@ -22,6 +22,7 @@ export function createAgentsMdTarget(
   description: string,
   options?: {
     mcpConfigPath?: string;
+    retiredMcpConfigPath?: string;
     mcpConfigFormat?: 'json' | 'toml';
     unsupportedBlocks?: readonly string[];
   }
@@ -36,6 +37,9 @@ export function createAgentsMdTarget(
     hasAgents: false,
     hasCommands: false,
     ...(options?.mcpConfigPath ? { mcpConfigPath: options.mcpConfigPath } : {}),
+    ...(options?.retiredMcpConfigPath
+      ? { retiredMcpConfigPath: options.retiredMcpConfigPath }
+      : {}),
     ...(options?.mcpConfigFormat ? { mcpConfigFormat: options.mcpConfigFormat } : {}),
     ...(options?.unsupportedBlocks ? { unsupportedBlocks: options.unsupportedBlocks } : {}),
   });

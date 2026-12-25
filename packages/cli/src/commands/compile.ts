@@ -42,12 +42,12 @@ import {
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
-  mergePromptScriptHookOutput,
   unreadableMergeNote,
   removeHookOutputIfUnchanged,
   removeStaleGeneratedFiles,
   rewriteHookOutputIfUnchanged,
 } from '../utils/managed-output-cleanup.js';
+import { mergeOutput } from '../utils/mcp-settings-merge.js';
 import {
   buildGeneratedManifest,
   createOwnershipCheck,
@@ -563,7 +563,7 @@ async function refuseUnmergeableSettings(
 ): Promise<void> {
   for (const output of outputs) {
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
-    if (existing !== undefined) mergePromptScriptHookOutput(output.path, existing, output.content);
+    if (existing !== undefined) mergeOutput(output, existing);
   }
 }
 
@@ -714,8 +714,7 @@ async function writeOutputs(
       const mergedHookContent =
         existingContent === undefined || existingHookOutputOwned
           ? undefined
-          : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-            migratedCodexContent);
+          : (mergeOutput(output, existingContent) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
       if (existingContent !== undefined && isOwned(output.path, existingContent)) continue;
       noteConflict(output, outputPath, existingContent);
@@ -786,8 +785,7 @@ async function writeOutputs(
     const mergedHookContent =
       existingContent === undefined || existingHookOutputOwned
         ? undefined
-        : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-          migratedCodexContent);
+        : (mergeOutput(output, existingContent) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
     if (isCodexConfigPath(output.path) && desiredContent !== output.content) {

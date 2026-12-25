@@ -230,17 +230,17 @@ PromptScript emits `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+
 | Grok Build     | `.mcp.json` (via Claude)         | `.grok/hooks/promptscript.json`   | `.grok/plugins.json`    |
 | GitHub Copilot | `.vscode/mcp.json`               | `.github/hooks/promptscript.json` | -                       |
 | Antigravity    | `.agents/mcp_config.json`        | -                                 | -                       |
-| Gemini CLI     | `.gemini/mcp_config.json`        | `.gemini/settings.json`           | -                       |
+| Gemini CLI     | `.gemini/settings.json`          | `.gemini/settings.json`           | -                       |
 | Windsurf       | `.devin/mcp_config.json`         | `.windsurf/hooks.json`            | -                       |
 | Cline          | `.cline/cline_mcp_settings.json` | -                                 | -                       |
 | Roo Code       | `.roo/mcp.json`                  | -                                 | -                       |
 | Continue       | `.continue/mcpServers/mcp.json`  | -                                 | -                       |
 | Goose          | `.goose/mcp_config.json`         | -                                 | -                       |
-| Kilo Code      | `.kilocode/mcp_settings.json`    | -                                 | -                       |
+| Kilo Code      | `.kilo/kilo.json`                | -                                 | -                       |
 | OpenHands      | `.openhands/mcp_config.toml`     | -                                 | -                       |
-| Qwen Code      | `.qwen/mcp.json`                 | -                                 | -                       |
+| Qwen Code      | `.qwen/settings.json`            | -                                 | -                       |
 | Zed            | `.zed/settings.json`             | -                                 | -                       |
-| Crush          | `.crush/mcp.json`                | -                                 | -                       |
+| Crush          | `crush.json`                     | -                                 | -                       |
 
 Hook files require `multifile` or `full` mode. In `simple` mode, formatters
 preserve single-file output and report a compatibility warning. Cursor emits

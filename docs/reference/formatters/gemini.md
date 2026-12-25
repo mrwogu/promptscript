@@ -34,7 +34,7 @@ sidebar:
 | Lifecycle hooks   | `.gemini/settings.json`          | Project hooks in `multifile` and `full` modes              |
 | Skills            | `.gemini/skills/<name>/skill.md` | Reusable skill definitions in `multifile` and `full` modes |
 | Commands          | `.gemini/commands/<name>.toml`   | Slash commands                                             |
-| MCP servers       | `.gemini/mcp_config.json`        | MCP server config in `multifile` and `full` modes          |
+| MCP servers       | `.gemini/settings.json`          | MCP server config in `multifile` and `full` modes          |
 
 <!-- generated:end:output-files -->
 

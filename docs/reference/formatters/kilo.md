@@ -44,22 +44,22 @@ targets:
 | ----------------- | ---------------------------------- | ------------------------------------------------- |
 | Main instructions | `.kilocode/rules/project.md`       | Primary rule file                                 |
 | Skills            | `.kilocode/skills/<name>/SKILL.md` | Reusable skill definitions in `full` mode         |
-| MCP servers       | `.kilocode/mcp_settings.json`      | MCP server config in `multifile` and `full` modes |
+| MCP servers       | `.kilo/kilo.json`                  | MCP server config in `multifile` and `full` modes |
 
 ## Output Versions
 
-| Version          | Output                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------- |
-| `simple`         | Single .kilocode/rules/project.md file                                                      |
-| `multifile`      | .kilocode/rules/project.md + .kilocode/mcp_settings.json (skills via full mode)             |
-| `full` (default) | .kilocode/rules/project.md + .kilocode/skills/<name>/SKILL.md + .kilocode/mcp_settings.json |
+| Version          | Output                                                                          |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `simple`         | Single .kilocode/rules/project.md file                                          |
+| `multifile`      | .kilocode/rules/project.md + .kilo/kilo.json (skills via full mode)             |
+| `full` (default) | .kilocode/rules/project.md + .kilocode/skills/<name>/SKILL.md + .kilo/kilo.json |
 
 ## MCP and Hooks
 
-| Block         | Support                              |
-| ------------- | ------------------------------------ |
-| `@mcpServers` | `.kilocode/mcp_settings.json` (json) |
-| `@hooks`      | Not supported                        |
+| Block         | Support                  |
+| ------------- | ------------------------ |
+| `@mcpServers` | `.kilo/kilo.json` (json) |
+| `@hooks`      | Not supported            |
 
 Native hook reference: <https://kilo.ai/docs/automate/extending/plugins>
 

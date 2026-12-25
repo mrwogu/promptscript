@@ -512,16 +512,16 @@ const MCP_CONFIGS: Readonly<
   claude: { path: '.mcp.json', format: 'json' },
   cursor: { path: '.cursor/mcp.json', format: 'json' },
   factory: { path: '.factory/mcp.json', format: 'json' },
-  gemini: { path: '.gemini/mcp_config.json', format: 'json' },
+  gemini: { path: '.gemini/settings.json', format: 'json' },
   windsurf: { path: '.devin/mcp_config.json', format: 'json' },
   cline: { path: '.cline/cline_mcp_settings.json', format: 'json' },
   roo: { path: '.roo/mcp.json', format: 'json' },
   codex: { path: '.codex/config.toml', format: 'toml' },
   goose: { path: '.goose/mcp_config.json', format: 'json' },
-  kilo: { path: '.kilocode/mcp_settings.json', format: 'json' },
+  kilo: { path: '.kilo/kilo.json', format: 'json' },
   openhands: { path: '.openhands/mcp_config.toml', format: 'toml' },
-  'qwen-code': { path: '.qwen/mcp.json', format: 'json' },
-  crush: { path: '.crush/mcp.json', format: 'json' },
+  'qwen-code': { path: '.qwen/settings.json', format: 'json' },
+  crush: { path: 'crush.json', format: 'json' },
   continue: { path: '.continue/mcpServers/mcp.json', format: 'json' },
   zed: { path: '.zed/settings.json', format: 'json' },
   grok: { path: '.mcp.json', format: 'json' },
@@ -850,13 +850,13 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       multifile: {
         name: 'multifile',
         description:
-          '.kilocode/rules/project.md + .kilocode/mcp_settings.json (skills via full mode)',
+          '.kilocode/rules/project.md + .kilo/kilo.json (skills via full mode)',
         outputPath: '.kilocode/rules/project.md',
       },
       full: {
         name: 'full',
         description:
-          '.kilocode/rules/project.md + .kilocode/skills/<name>/SKILL.md + .kilocode/mcp_settings.json',
+          '.kilocode/rules/project.md + .kilocode/skills/<name>/SKILL.md + .kilo/kilo.json',
         outputPath: '.kilocode/rules/project.md',
       },
     },
@@ -957,12 +957,12 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       simple: { name: 'simple', description: 'Single AGENTS.md file', outputPath: 'AGENTS.md' },
       multifile: {
         name: 'multifile',
-        description: 'AGENTS.md + .crush/mcp.json (skills via full mode)',
+        description: 'AGENTS.md + crush.json (skills via full mode)',
         outputPath: 'AGENTS.md',
       },
       full: {
         name: 'full',
-        description: 'Multifile + .crush/skills/<name>/SKILL.md + .crush/mcp.json',
+        description: 'Multifile + .crush/skills/<name>/SKILL.md + crush.json',
         outputPath: 'AGENTS.md',
       },
     },
@@ -1132,12 +1132,12 @@ const VERSION_CAPABILITIES: Readonly<Record<KnownTarget, TargetVersionData>> = {
       },
       multifile: {
         name: 'multifile',
-        description: '.qwen/rules/project.md + .qwen/mcp.json (skills via full mode)',
+        description: '.qwen/rules/project.md + .qwen/settings.json (skills via full mode)',
         outputPath: '.qwen/rules/project.md',
       },
       full: {
         name: 'full',
-        description: '.qwen/rules/project.md + .qwen/skills/<name>/SKILL.md + .qwen/mcp.json',
+        description: '.qwen/rules/project.md + .qwen/skills/<name>/SKILL.md + .qwen/settings.json',
         outputPath: '.qwen/rules/project.md',
       },
     },
@@ -1707,7 +1707,8 @@ export function validateTargetCapabilities(
       }
     }
 
-    const resourcePaths = resources.map((resource) => resource.path);
+    // A settings file of a tool can hold two kinds, such as hooks and MCP servers
+    const resourcePaths = resources.map((resource) => `${resource.kind} ${resource.path}`);
     if (new Set(resourcePaths).size !== resourcePaths.length) {
       issues.push(`${target}: resource paths are duplicated`);
     }

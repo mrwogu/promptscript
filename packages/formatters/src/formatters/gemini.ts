@@ -38,6 +38,16 @@ export const GEMINI_VERSIONS = {
   },
 } as const;
 
+/** Hooks and MCP servers share `.gemini/settings.json`. */
+function addHooks(files: readonly FormatterOutput[], hooks: object): FormatterOutput[] {
+  if (Object.keys(hooks).length === 0) return [...files];
+  const path = '.gemini/settings.json';
+  const settings = files.find((file) => file.path === path);
+  const content = settings ? (JSON.parse(settings.content) as object) : {};
+  const combined = JSON.stringify({ ...content, hooks }, null, 2) + '\n';
+  return [...files.filter((file) => file !== settings), { ...settings, path, content: combined }];
+}
+
 /**
  * Formatter for Gemini CLI instructions.
  *
@@ -74,7 +84,8 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
       hasCommands: true,
       hasSkills: true,
       skillsInMultifile: true,
-      mcpConfigPath: '.gemini/mcp_config.json',
+      mcpConfigPath: '.gemini/settings.json',
+      retiredMcpConfigPath: '.gemini/mcp_config.json',
     });
   }
 
@@ -132,21 +143,11 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
       ...warning,
       location: hooksBlock.loc,
     }));
-    const hooksFile =
-      Object.keys(geminiHooks).length > 0
-        ? [
-            {
-              path: '.gemini/settings.json',
-              content: JSON.stringify({ hooks: geminiHooks }, null, 2) + '\n',
-            },
-          ]
-        : [];
+    const additionalFiles = addHooks(output.additionalFiles ?? [], geminiHooks);
 
     return {
       ...output,
-      ...(hooksFile.length > 0
-        ? { additionalFiles: [...(output.additionalFiles ?? []), ...hooksFile] }
-        : {}),
+      ...(additionalFiles.length > 0 ? { additionalFiles } : {}),
       ...(warnings.length > 0 ? { warnings: [...(output.warnings ?? []), ...warnings] } : {}),
       managedOutputFiles: [...(output.managedOutputFiles ?? []), '.gemini/settings.json'],
     };

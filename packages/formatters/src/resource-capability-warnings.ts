@@ -92,7 +92,11 @@ export function getResourceCapabilityWarnings(
     ...warnings,
     ...getToolListWarnings(ast, target),
     ...(writesMcpFile(target, version)
-      ? [...getFileLimitWarnings(ast, target), ...getUnreadFileWarnings(ast, target)]
+      ? [
+          ...getFileLimitWarnings(ast, target),
+          ...getUnreadFileWarnings(ast, target),
+          ...getZedTransportWarnings(ast, target),
+        ]
       : []),
     ...getEnvReferenceWarnings(ast, target),
   ];
@@ -217,6 +221,22 @@ function getUnreadFileWarnings(ast: Program, target: KnownTarget): FormatterWarn
       location: block.loc,
     },
   ];
+}
+
+/** Servers which no entry of the settings file of Zed can run. */
+function getZedTransportWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block || target !== 'zed') return [];
+
+  return extractMcpServers(block)
+    .filter((server) => server.transport === 'sse')
+    .map((server) => ({
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `MCP server "${server.name}": Zed connects over stdio and streamable HTTP only, so the "sse" server is not written.`,
+      suggestion: 'Use the "http" transport if the server has it.',
+      location: block.loc,
+    }));
 }
 
 /** `fromEnv` values which the MCP file of a target cannot express. */

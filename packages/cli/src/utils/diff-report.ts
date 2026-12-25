@@ -13,10 +13,10 @@ import {
   cleanupManagedOutputs,
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
-  mergePromptScriptHookOutput,
   removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
+import { mergeOutput } from './mcp-settings-merge.js';
 import { isSameOutput, stripMarkers } from './markers.js';
 import {
   createOwnershipCheck,
@@ -276,8 +276,7 @@ export function getPlannedContent(
   const migratedCodexContent = migrateCodexConfig(output.path, existingContent, output.content);
   const mergedHookContent = existingHookOutputOwned
     ? undefined
-    : (mergePromptScriptHookOutput(output.path, existingContent, output.content) ??
-      migratedCodexContent);
+    : (mergeOutput(output, existingContent) ?? migratedCodexContent);
 
   return {
     content: mergedHookContent ?? output.content,

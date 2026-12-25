@@ -50,7 +50,10 @@
           "ws",
           "fast-glob"
         ],
-        "generatePackageJson": false
+        "generatePackageJson": false,
+        "esbuildOptions": {
+          "alias": { "jsonc-parser": "jsonc-parser/lib/esm/main.js" }
+        }
       }
     },
     "typecheck": {},
