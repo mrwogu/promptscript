@@ -298,6 +298,25 @@ function effectiveCompositionPath(blocks: readonly Block[], path: string): strin
   return path;
 }
 
+/** The history steps of an applied `@extend`, with its entries at their places in `blocks`. */
+function extensionEvents(
+  extension: ExtendBlock,
+  pathBlocks: readonly Block[],
+  blocks: readonly Block[]
+): ProvenanceEvent[] {
+  const targetPath = effectiveCompositionPath(pathBlocks, extension.targetPath);
+  const finalBody = blocks.find((block) => block.name === targetPath.split('.')[0])?.canonicalBody;
+  return collectProvenanceEvents(
+    extension.canonicalBody,
+    targetPath,
+    'extend',
+    extension.loc,
+    extension.replacements?.length ? 'replaced' : 'merged',
+    extension.replacements?.length ? 'replace' : 'merge',
+    finalBody ? { finalBody } : {}
+  );
+}
+
 function isValueRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -572,16 +591,7 @@ export class BrowserResolver {
     if (!sequentialOperations) {
       try {
         ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
-          provenanceEvents.push(
-            ...collectProvenanceEvents(
-              extension.canonicalBody,
-              effectiveCompositionPath(extensionBlocks, extension.targetPath),
-              'extend',
-              extension.loc,
-              extension.replacements?.length ? 'replaced' : 'merged',
-              extension.replacements?.length ? 'replace' : 'merge'
-            )
-          );
+          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
           const composed = await this.resolveComposition(
             extended,
@@ -796,16 +806,7 @@ export class BrowserResolver {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
-            provenanceEvents.push(
-              ...collectProvenanceEvents(
-                extension.canonicalBody,
-                effectiveCompositionPath(result.blocks, extension.targetPath),
-                'extend',
-                extension.loc,
-                extension.replacements?.length ? 'replaced' : 'merged',
-                extension.replacements?.length ? 'replace' : 'merge'
-              )
-            );
+            provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
             await compose();
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {

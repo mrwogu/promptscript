@@ -88,6 +88,10 @@ describe('escapeOutsideCode', () => {
     ],
     ['an escaped pipe in a cell', '| `a \\| __b__` |', '| `a \\| __b__` |'],
     ['a rule', 'a\n\n___\n\nb', 'a\n\n___\n\nb'],
+    ['a rule with CRLF', 'a\r\n\r\n___\r\n\r\nb', 'a\r\n\r\n___\r\n\r\nb'],
+    ['a rule in a list item', '- a\n- ___\n1. _ _ __', '- a\n- ___\n1. _ _ __'],
+    ['a rule in a nested list item', '- - ____', '- - ____'],
+    ['text behind underscores in a list item', '- ___ a\n- ___a', '- \\_\\_\\_ a\n- \\_\\_\\_a'],
     [
       'indented code in a list item',
       '- a\n\n      icode __x__\n\n      __y__\n- __z__',
