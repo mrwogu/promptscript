@@ -214,6 +214,9 @@ The phases follow the content that the skill has after the `@extend`. This also 
 `SKILL.md`. The compiler prints a warning when the `@use` has no effect: in the path of a field, such as
 `@extend skills.review.metadata`, and for a skill that is only a text.
 
+When there is no skill with this name, the `@extend` creates one with the phases as its content. The CLI
+prints a warning.
+
 ## How Composition Works
 
 ### Phase Ordering

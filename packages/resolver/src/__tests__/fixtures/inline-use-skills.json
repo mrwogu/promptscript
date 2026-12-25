@@ -378,6 +378,17 @@
         "next": []
       },
       "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./two\n@extend skills.new {\n  description: \"d\"\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "next": [],
+        "new": ["PHASE"]
+      },
+      "warnings": 1,
+      "browserWarnings": 0
     }
   ]
 }

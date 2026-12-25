@@ -328,14 +328,25 @@ describe('splitSkillExtension', () => {
     );
   });
 
+  const mixedSkills: Block = {
+    ...skills(['a']),
+    content: {
+      type: 'MixedContent',
+      text: { type: 'TextContent', value: 'text', loc: LOC },
+      properties: { a: { content: 'a' } },
+      loc: LOC,
+    },
+  };
+
   it.each<[string, Block[], string]>([
     [
       'which is only a text',
       [skillsBlock({ a: 'text' })],
       ' on skill "a", which is only a text. Write the text in its content field.',
     ],
-    ['which does not exist', [skills(['b'])], ': there is no skill "a".'],
-    ['without a @skills block', [], ': there is no skill "a".'],
+    ['which does not exist', [skills(['b'])], ' on skill "a".'],
+    ['next to a text of the block', [mixedSkills], ' on skill "a".'],
+    ['without a @skills block', [], ' on skill "a".'],
   ])('should warn about a skill %s', (_name, blocks, message) => {
     const warn = vi.fn();
     const ast = program(blocks);

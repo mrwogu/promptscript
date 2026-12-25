@@ -7,7 +7,14 @@ import { VirtualFileSystem } from '../virtual-fs.js';
 /** Projects with the texts of the phases in each skill, shared with the Node resolver spec. */
 interface Table {
   files: Record<string, string>;
-  cases: { syntax: string; project: string; phases: Record<string, string[]>; warnings: number }[];
+  cases: {
+    syntax: string;
+    project: string;
+    phases: Record<string, string[]>;
+    warnings: number;
+    /** When the CLI has a warning which the browser compiler does not have. */
+    browserWarnings?: number;
+  }[];
 }
 
 const TABLE = '../../../resolver/src/__tests__/fixtures/inline-use-skills.json';
@@ -16,7 +23,7 @@ const { files, cases } = JSON.parse(TABLE_TEXT) as Table;
 
 it.each(cases)(
   'an inline @use in the browser goes into the skills of its block: $syntax $project',
-  async ({ syntax, project, phases, warnings }) => {
+  async ({ syntax, project, phases, warnings, browserWarnings = warnings }) => {
     const warn = vi.fn();
     const fs = new VirtualFileSystem({
       'project.prs': `@meta { id: "t" syntax: "${syntax}" }\n${project}`,
@@ -35,6 +42,6 @@ it.each(cases)(
       JSON.stringify(skill).match(/PHASE|OTHER/g) ?? [],
     ]);
     expect(Object.fromEntries(found)).toEqual(phases);
-    expect(warn).toHaveBeenCalledTimes(warnings);
+    expect(warn).toHaveBeenCalledTimes(browserWarnings);
   }
 );
