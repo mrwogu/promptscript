@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 import { blockBodyToContent, noopLogger, type Value } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
@@ -15,6 +16,9 @@ const WITH_TOOLS = 'allowed-tools:\n  - Read\nreferences:\n  - ./own.md\n';
 const block = (skill: string, ...phases: string[]): string =>
   `@skills {\n  disk: { ${skill} }\n${phases.map((name) => `  @use ./${name}\n`).join('')}}\n`;
 
+const EXTEND = '@extend skills.disk { allowedTools: ["T1"] }\n';
+const WITH_PHASE = { 'base.prs': block('', 'one') };
+
 describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s', (syntax) => {
   let root: string;
 
@@ -26,15 +30,16 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
 
   const skillOf = async (
     files: Record<string, string>,
-    frontmatter = WITH_TOOLS
+    frontmatter = WITH_TOOLS,
+    folder = 'skills/disk'
   ): Promise<{ skill: Record<string, Value>; tools: string | undefined }> => {
     const sources = Object.entries({ ...PHASES, ...files }).map(([name, text]) => [
       name,
       `@meta { id: "t" syntax: "${syntax}" }\n${text}`,
     ]);
     const skillFiles = [
-      ['skills/disk/SKILL.md', `---\nname: disk\ndescription: d\n${frontmatter}---\n\nBody\n`],
-      ['skills/disk/own.md', 'Own\n'],
+      [`${folder}/SKILL.md`, `---\nname: disk\ndescription: d\n${frontmatter}---\n\nBody\n`],
+      [`${folder}/own.md`, 'Own\n'],
     ];
     for (const [name, text] of [...sources, ...skillFiles] as [string, string][]) {
       const path = join(root, name);
@@ -86,6 +91,50 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       { 'project.prs': `${block('', 'one')}@extend skills.disk { allowedTools: ["New"] }\n` },
       ['New'],
     ],
+    [
+      'an extend with the tools of the phase',
+      { 'project.prs': `${block('', 'one')}${EXTEND}` },
+      ['T1'],
+    ],
+    [
+      'an extend of the skill block with the tools of the phase',
+      { 'project.prs': `${block('', 'one')}@extend skills { disk: { allowedTools: ["T1"] } }\n` },
+      ['T1'],
+    ],
+    [
+      'an extend of a parent with the tools of the phase',
+      { ...WITH_PHASE, 'project.prs': `@inherit ./base\n${EXTEND}` },
+      ['T1'],
+    ],
+    [
+      'an extend of an alias with the tools of the phase',
+      {
+        ...WITH_PHASE,
+        'project.prs': `@use ./base as b\n${EXTEND.replace('skills', 'b.skills')}`,
+      },
+      ['T1'],
+    ],
+    [
+      'an override with the tools of the phase',
+      {
+        ...WITH_PHASE,
+        'project.prs': '@inherit ./base\n@override skills.disk.allowedTools { ["T1"] }\n',
+      },
+      ['T1'],
+    ],
+    [
+      'an entry over a parent, whose list is added',
+      {
+        ...WITH_PHASE,
+        'project.prs': '@inherit ./base\n@skills { disk: { allowedTools: ["T1"] } }\n',
+      },
+      ['Read', 'T1'],
+    ],
+    [
+      'an extend of another field',
+      { 'project.prs': `${block('', 'one')}@extend skills.disk { license: "MIT" }\n` },
+      ['Read', 'T1'],
+    ],
   ])('should join the tools: %s', async (_name, files, expected) => {
     const { skill, tools } = await skillOf(files);
 
@@ -98,6 +147,38 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
 
     expect(skill['allowedTools']).toEqual(['T1']);
     expect(tools).toBe('T1');
+  });
+
+  it.each([
+    ['Bash(git add:*) Read', ['Bash(git add:*)', 'Read', 'T1']],
+    ['Read, Grep', ['Read', 'Grep', 'T1']],
+    ['Bash(a b, c (d e)), Read Grep', ['Bash(a b, c (d e))', 'Read', 'Grep', 'T1']],
+    ['Read Bash(git add', ['Read', 'Bash(git', 'add', 'T1']],
+  ])('should split the tools of the file: %s', async (written, expected) => {
+    const files = { 'project.prs': block('', 'one') };
+
+    const { skill } = await skillOf(files, `allowed-tools: "${written}"\n`);
+
+    expect(skill['allowedTools']).toEqual(expected);
+    const raw = parse(String(skill['__rawFrontmatter'])) as Record<string, unknown>;
+    expect(raw['allowed-tools']).toEqual(expected);
+  });
+
+  it.each([
+    ['of a phase', '', ['Read', 'T1']],
+    ['of an extend', EXTEND, ['T1']],
+    ['of an extend without tools', '@extend skills.disk { allowedTools: [] }\n', []],
+  ])('should write the tools of a skill with new content: %s', async (_name, extend, expected) => {
+    const files = {
+      'base.prs': '@use ./imported/disk\n',
+      'project.prs': `@inherit ./base\n${block('content: "N"', 'one')}${extend}`,
+    };
+
+    const { skill } = await skillOf(files, WITH_TOOLS, 'imported/disk');
+
+    expect(skill['allowedTools']).toEqual(expected);
+    const raw = parse(String(skill['__rawFrontmatter'])) as Record<string, unknown>;
+    expect(raw['allowed-tools']).toEqual(expected);
   });
 
   it('should join the references', async () => {

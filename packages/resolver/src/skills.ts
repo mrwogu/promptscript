@@ -29,6 +29,7 @@ import {
   isTextContent,
   findNodeOfType,
   isNodeOfType,
+  splitToolList,
   textField,
   textList,
 } from '@promptscript/core';
@@ -53,8 +54,8 @@ import type {
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
 import {
   appendedContent,
-  hasOnlyPhaseTools,
   hasReplacedContent,
+  phaseTools,
   withAddedReferences,
   withAppendedContent,
 } from './extended-content.js';
@@ -1181,6 +1182,22 @@ function parseMetadataField(
   return metadata;
 }
 
+/** Split at the spaces outside of parentheses which are closed: `Bash(git add:*)` is one tool. */
+function splitAtSpaces(item: string): string[] {
+  const tools: string[] = [];
+  let open: string[] = [];
+  let depth = 0;
+  for (const word of item.split(/\s+/)) {
+    open.push(word);
+    depth += word.split('(').length - word.split(')').length;
+    if (depth > 0) continue;
+    tools.push(open.join(' '));
+    open = [];
+    depth = 0;
+  }
+  return [...tools, ...open];
+}
+
 function parseAllowedToolsField(
   fields: Record<string, unknown>,
   sourceFile: string,
@@ -1189,9 +1206,7 @@ function parseAllowedToolsField(
   if (!Object.hasOwn(fields, 'allowed-tools')) return undefined;
   const value = fields['allowed-tools'];
   if (value === null) return [];
-  if (typeof value === 'string') {
-    return value.split(/\s+/).filter((item) => item.length > 0);
-  }
+  if (typeof value === 'string') return splitToolList(value).flatMap(splitAtSpaces);
   return readStringSequence(value, 'field "allowed-tools"', sourceFile, location);
 }
 
@@ -2370,13 +2385,9 @@ function rawFrontmatterWithPrsValues(
     if (contract !== undefined) values[key] = contract;
   }
 
-  const { tools } = source;
-  const areToolsChanged =
-    tools !== undefined && JSON.stringify(tools) !== JSON.stringify(parsed.allowedTools ?? []);
-
   const update = setFrontmatterValues(rawFrontmatter, {
     ...values,
-    ...(areToolsChanged && { 'allowed-tools': tools }),
+    ...changedTools(source.tools, parsed.allowedTools),
   });
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
@@ -2775,14 +2786,40 @@ async function readImportedContracts(
   return contracts;
 }
 
+/** The `allowed-tools` to put in the frontmatter, when the skill has not the ones of the file. */
+function changedTools(
+  tools: readonly string[] | undefined,
+  native: readonly string[] = []
+): Record<string, unknown> {
+  const isSame = !tools || JSON.stringify(tools) === JSON.stringify(native);
+  return isSame ? {} : { 'allowed-tools': tools };
+}
+
+/**
+ * The frontmatter with the tools of a skill with phases whose `SKILL.md` is not read again, for
+ * example because a `.prs` file replaced its content. Undefined when nothing changes.
+ */
+function importedFrontmatter(
+  skillName: string,
+  skill: Record<string, Value>,
+  node: ValueNode | undefined
+): { update: FrontmatterUpdate; loc: SourceLocation } | undefined {
+  const raw = skill['__rawFrontmatter'];
+  if (typeof raw !== 'string' || !node || !isComposed(skill)) return undefined;
+  const loc = writtenLoc(node);
+  try {
+    const native = parseSkillMd(`---\n${raw}\n---\n`, loc.file).allowedTools;
+    const values = changedTools(textList(skill['allowedTools']), native);
+    if (Object.keys(values).length === 0) return undefined;
+    return { update: setFrontmatterValues(raw, values), loc };
+  } catch (error: unknown) {
+    throw skillLoadError(error, skillName, loc.file);
+  }
+}
+
 /** Whether the skill has the phases of an inline `@use`. */
 function isComposed(skill: Record<string, Value>): boolean {
   return Array.isArray(skill['__composedFrom']);
-}
-
-/** The texts of `SKILL.md`, then the other ones of the skill. */
-function joinedTexts(native: readonly string[], value: Value | undefined): string[] {
-  return [...new Set([...native, ...textList(value)])];
 }
 
 /** The canonical value of a skill in the skills block. */
@@ -3067,7 +3104,20 @@ export async function resolveNativeSkills(
         })();
 
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
-    if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+    if (!found) {
+      if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+      const imported = importedFrontmatter(
+        skillName,
+        skillObj,
+        valueNode(skillName, '__rawFrontmatter')
+      );
+      if (imported) {
+        updatedProperties[skillName] = { ...skillObj, __rawFrontmatter: imported.update.text };
+        frontmatterUpdates.set(skillName, imported.update);
+        nativeLocations.set(skillName, new Map([['__rawFrontmatter', imported.loc]]));
+        hasUpdates = true;
+      }
+    }
 
     if (skillMdPath && found) {
       const rawContent = await readSkillFile(skillMdPath, logger);
@@ -3135,13 +3185,13 @@ export async function resolveNativeSkills(
         if (parsed.metadata !== undefined && !Object.hasOwn(skillObj, 'metadata')) {
           updatedSkill['metadata'] = parsed.metadata as unknown as Value;
         }
+        const addedTools = phaseTools(skillObj);
         if (parsed.allowedTools !== undefined && !Object.hasOwn(skillObj, 'allowedTools')) {
           updatedSkill['allowedTools'] = parsed.allowedTools as unknown as Value;
-        } else if (hasOnlyPhaseTools(skillObj)) {
-          updatedSkill['allowedTools'] = joinedTexts(
-            parsed.allowedTools ?? [],
-            skillObj['allowedTools']
-          );
+        } else if (addedTools?.length) {
+          updatedSkill['allowedTools'] = [
+            ...new Set([...(parsed.allowedTools ?? []), ...addedTools]),
+          ];
         }
 
         if (parsed.rawFrontmatter !== undefined) {

@@ -7,6 +7,7 @@ import type {
   ExtendBlock,
   FieldEntry,
   ObjectContent,
+  ObjectValueNode,
   TextContent,
   Value,
 } from '../types/index.js';
@@ -78,6 +79,15 @@ describe('appendSkillContent', () => {
     value: createValueNode(value, { ...loc, line }),
     loc: { ...loc, line },
   });
+  const twice: ObjectValueNode = {
+    type: 'ObjectValueNode',
+    fields: [field('content', 'A', 5), field('content', 'B\nC', 6)].map((entry) => ({
+      ...entry,
+      type: 'ObjectFieldNode',
+    })),
+    loc,
+  };
+  const contentTwice: FieldEntry = { ...field('demo', {}, 4), value: twice };
   const withBody = (entries: BlockEntry[]): Block => ({
     ...block({ content: 'B\nC' }),
     canonicalBody: createBlockBody(entries, loc),
@@ -104,6 +114,12 @@ describe('appendSkillContent', () => {
       ],
       5,
     ],
+    [
+      'takes the place of the last skill with the name',
+      [field('demo', { content: 'A' }, 3), field('demo', { content: 'B\nC' }, 5)],
+      5,
+    ],
+    ['takes the place of the last content field', [contentTwice], 6],
     ['has no place without the content field', [field('demo', { description: 'd' }, 5)], 1],
     ['has no place for a skill which is no object', [field('demo', 'x', 5)], 1],
   ])('%s', (_name, entries, line) => {
