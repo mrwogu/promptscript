@@ -23,6 +23,12 @@ const REPLACED_CONTENT = '__replacedContent';
  */
 const APPENDED_CONTENT = '__appendedContent';
 
+/**
+ * The tools of a skill which come only from phases, so the ones of `SKILL.md` go before them. It
+ * holds while the skill has the same tools.
+ */
+const PHASE_TOOLS = '__phaseTools';
+
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -116,9 +122,18 @@ export function recordContentChanges(
   });
 }
 
+/** Whether phases gave the skill all of its tools. */
+export function hasOnlyPhaseTools(skill: Record<string, Value>): boolean {
+  const { allowedTools } = skill;
+  return (
+    allowedTools !== undefined &&
+    JSON.stringify(skill[PHASE_TOOLS]) === JSON.stringify(allowedTools)
+  );
+}
+
 /**
- * Record the phases which a composition added to the content of a skill, so they go after the
- * body of `SKILL.md` too.
+ * Record the phases which a composition added to a skill, so they go after the body and the tools
+ * of `SKILL.md` too.
  *
  * @param skill - The skill before the composition
  * @param phases - The text of the phases
@@ -128,14 +143,19 @@ export function recordPhases(
   composed: Record<string, Value>,
   phases: TextContent
 ): Record<string, Value> {
-  if (hasReplacedContent(skill)) return composed;
+  const hasOwnTools = skill['allowedTools'] !== undefined && !hasOnlyPhaseTools(skill);
+  const recorded = {
+    ...composed,
+    [PHASE_TOOLS]: hasOwnTools ? null : (composed['allowedTools'] ?? null),
+  };
+  if (hasReplacedContent(skill)) return recorded;
   const { content } = skill;
   const value = (content as TextContent | undefined)?.value ?? '';
   const appended = appendedContent(skill);
   // A merge can bring the content of another layer without the text which was appended here
   const isCurrent = appended !== undefined && value.includes(appended.value);
   return {
-    ...composed,
+    ...recorded,
     [REPLACED_CONTENT]: false,
     [APPENDED_CONTENT]: isCurrent ? joinSkillText(appended, phases) : phases,
   };
@@ -162,7 +182,8 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
   });
 }
 
-const isContentKey = (key: string): boolean => key === REPLACED_CONTENT || key === APPENDED_CONTENT;
+const isContentKey = (key: string): boolean =>
+  key === REPLACED_CONTENT || key === APPENDED_CONTENT || key === PHASE_TOOLS;
 
 /** The node of a skill, without the content keys among its fields. */
 function withoutContentFields(node: ValueNode): ValueNode {

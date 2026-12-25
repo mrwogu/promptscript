@@ -117,7 +117,8 @@ from a top-level `@use`, the file needs syntax `1.5.0` or later and the `@use` a
 block names no skill, the compiler warns that the inline `@use` has no effect.
 
 The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
-follow the body.
+follow the body. The tools of the phases are in `allowed-tools` of the output too, after the ones of the
+file.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 

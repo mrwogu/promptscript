@@ -28,6 +28,7 @@ import {
   isTextContent,
   isNodeOfType,
   textField,
+  textList,
   valueText,
 } from '@promptscript/core';
 import type {
@@ -48,7 +49,12 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
+import {
+  appendedContent,
+  hasOnlyPhaseTools,
+  hasReplacedContent,
+  withAppendedContent,
+} from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -2161,13 +2167,16 @@ interface SkillValueSource {
   skillMdPath: string;
   /** The .prs value of a key. */
   prsValue: (key: string) => ValueNode | undefined;
+  /** The tools of a skill with phases. */
+  tools?: readonly string[];
 }
 
 /**
  * The .prs description, inputs and outputs win over the SKILL.md ones.
  * Formatters copy the raw SKILL.md frontmatter, so the values in it are
  * replaced too, and a warning names both files when they differ. A contract
- * that only the .prs file has is added.
+ * that only the .prs file has is added. The tools of a skill with phases are
+ * the ones of the file and of its phases.
  */
 function rawFrontmatterWithPrsValues(
   parsed: ParsedSkillMd,
@@ -2199,7 +2208,14 @@ function rawFrontmatterWithPrsValues(
     if (contract !== undefined) values[key] = contract;
   }
 
-  const update = setFrontmatterValues(rawFrontmatter, values);
+  const { tools } = source;
+  const areToolsChanged =
+    tools !== undefined && JSON.stringify(tools) !== JSON.stringify(parsed.allowedTools ?? []);
+
+  const update = setFrontmatterValues(rawFrontmatter, {
+    ...values,
+    ...(areToolsChanged && { 'allowed-tools': tools }),
+  });
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
   warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
@@ -2601,6 +2617,16 @@ async function readImportedContracts(
   return contracts;
 }
 
+/** Whether the skill has the phases of an inline `@use`. */
+function isComposed(skill: Record<string, Value>): boolean {
+  return Array.isArray(skill['__composedFrom']);
+}
+
+/** The texts of `SKILL.md`, then the other ones of the skill. */
+function joinedTexts(native: readonly string[], value: Value | undefined): string[] {
+  return [...new Set([...native, ...textList(value)])];
+}
+
 /** The canonical value of a skill in the skills block. */
 function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
   const entry = block?.canonicalBody?.entries.find(
@@ -2886,7 +2912,9 @@ export async function resolveNativeSkills(
           updatedSkill['outputs'] = parsed.outputs as unknown as Value;
         }
         if (parsed.references !== undefined) {
-          updatedSkill['references'] = parsed.references as unknown as Value;
+          updatedSkill['references'] = isComposed(skillObj)
+            ? joinedTexts(parsed.references, skillObj['references'])
+            : (parsed.references as unknown as Value);
         }
         if (parsed.scripts !== undefined) {
           updatedSkill['scripts'] = parsed.scripts as unknown as Value;
@@ -2899,6 +2927,11 @@ export async function resolveNativeSkills(
         }
         if (parsed.allowedTools !== undefined && !Object.hasOwn(skillObj, 'allowedTools')) {
           updatedSkill['allowedTools'] = parsed.allowedTools as unknown as Value;
+        } else if (hasOnlyPhaseTools(skillObj)) {
+          updatedSkill['allowedTools'] = joinedTexts(
+            parsed.allowedTools ?? [],
+            skillObj['allowedTools']
+          );
         }
 
         if (parsed.rawFrontmatter !== undefined) {
@@ -2907,7 +2940,12 @@ export async function resolveNativeSkills(
             parsed.rawFrontmatter,
             skillObj,
             await readImportedContracts(skillObj, skillMdPath, skillNode(skillsBlock, skillName)),
-            { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
+            {
+              skillName,
+              skillMdPath,
+              prsValue: (key) => valueNode(skillName, key),
+              ...(isComposed(skillObj) && { tools: textList(updatedSkill['allowedTools']) }),
+            },
             logger
           );
           frontmatterUpdates.set(skillName, update);
