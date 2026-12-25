@@ -50,6 +50,7 @@ import {
   keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  recordCreatedReferenceSources,
 } from '@promptscript/core';
 import { recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
@@ -174,7 +175,17 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
     assertSkillPathCanExtend(target.content, deepPath, extension);
   }
 
-  const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
+  const extended = mergeExtension(
+    target,
+    deepPath,
+    extension,
+    replacementKeys,
+    skillContext,
+    logger
+  );
+  const merged = skillContext
+    ? recordCreatedReferenceSources(target, extended, ext.loc.file)
+    : extended;
   assertEntryTexts(target.name, target.content, merged.content, ext.loc);
   warnAboutReplacedShortcuts(target, merged, ext.loc, logger);
   const applied = skillContext

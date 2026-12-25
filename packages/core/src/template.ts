@@ -353,12 +353,27 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   if (typeof value === 'object') {
     const result: Record<string, Value> = {};
     for (const [key, val] of Object.entries(value as Record<string, Value>)) {
-      result[key] = interpolateValue(val, ctx);
+      result[key] =
+        key === '__referenceSources' ? interpolatePaths(val, ctx) : interpolateValue(val, ctx);
     }
     return result;
   }
 
   return value;
+}
+
+/**
+ * Fill the reference paths that are the keys of `__referenceSources`, as in `references`. Paths
+ * which become equal keep the files of each of them, in their order.
+ */
+function interpolatePaths(sources: Value, ctx: TemplateContext): Value {
+  const filled = new Map<string, Value>();
+  for (const [key, files] of Object.entries(sources as Record<string, Value>)) {
+    const path = interpolateText(key, ctx);
+    const before = filled.get(path);
+    filled.set(path, before === undefined ? files : [...new Set([before, files].flat())]);
+  }
+  return Object.fromEntries(filled);
 }
 
 /**
