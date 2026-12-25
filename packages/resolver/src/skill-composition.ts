@@ -197,13 +197,13 @@ async function resolveSkillsBlockComposition(
   }
 
   return {
-    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
-      recordPhases(
-        skill,
-        composeSkill(skill, phases, options.currentFile, place),
-        composeSkill({}, phases, options.currentFile, place)['content'] as TextContent
-      )
-    ),
+    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) => {
+      const added = composeSkill({}, phases, options.currentFile, place);
+      return recordPhases(skill, composeSkill(skill, phases, options.currentFile, place), {
+        content: added['content'] as TextContent,
+        references: textList(added['references']),
+      });
+    }),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }

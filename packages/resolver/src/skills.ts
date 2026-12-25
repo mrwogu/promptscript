@@ -55,6 +55,7 @@ import {
   appendedContent,
   hasOnlyPhaseTools,
   hasReplacedContent,
+  withAddedReferences,
   withAppendedContent,
 } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -2821,6 +2822,23 @@ function writtenLoc(node: ValueNode): SourceLocation {
   return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
+/**
+ * The `references` and `scripts` of a SKILL.md for the skill. The lists of a skill which was read
+ * from this file before hold the ones of the file, with the changes of the layers above it.
+ */
+function nativeLists(
+  { references, scripts }: ParsedSkillMd,
+  file: string,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const readBefore = nativeSkillFile(skill) === file;
+  const reads = (key: string): boolean => !readBefore || skill[key] === undefined;
+  return {
+    ...(references && reads('references') && withAddedReferences(references, file, skill)),
+    ...(scripts && reads('scripts') && { scripts }),
+  };
+}
+
 /** The SKILL.md a skill's content was already read from, if any. */
 function nativeSkillFile(skill: Record<string, Value>): string | null {
   const content = skill['content'];
@@ -3110,14 +3128,7 @@ export async function resolveNativeSkills(
         if (parsed.outputs !== undefined && !Object.hasOwn(skillObj, 'outputs')) {
           updatedSkill['outputs'] = parsed.outputs as unknown as Value;
         }
-        if (parsed.references !== undefined) {
-          updatedSkill['references'] = isComposed(skillObj)
-            ? joinedTexts(parsed.references, skillObj['references'])
-            : (parsed.references as unknown as Value);
-        }
-        if (parsed.scripts !== undefined) {
-          updatedSkill['scripts'] = parsed.scripts as unknown as Value;
-        }
+        Object.assign(updatedSkill, nativeLists(parsed, skillMdPath, skillObj));
         if (parsed.compatibility !== undefined && !Object.hasOwn(skillObj, 'compatibility')) {
           updatedSkill['compatibility'] = parsed.compatibility;
         }

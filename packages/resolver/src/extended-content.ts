@@ -1,5 +1,12 @@
 import { basename } from 'node:path';
-import { appendSkillContent, joinSkillText, TEXT_PARTS } from '@promptscript/core';
+import {
+  appendSkillContent,
+  joinReferenceFiles,
+  joinSkillText,
+  skillReferenceFiles,
+  TEXT_PARTS,
+  textList,
+} from '@promptscript/core';
 import type {
   Block,
   BlockContent,
@@ -30,6 +37,12 @@ const APPENDED_CONTENT = '__appendedContent';
  */
 const PHASE_TOOLS = '__phaseTools';
 
+/**
+ * The paths in `references` which `@extend` blocks and phases added, so they stay when the
+ * `references` of `SKILL.md` take the place of the ones in the `.prs` file.
+ */
+const ADDED_REFERENCES = '__addedReferences';
+
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -48,6 +61,38 @@ export function appendedContent(skill: Record<string, Value>): TextContent | und
 export function withAppendedContent(body: TextContent, skill: Record<string, Value>): TextContent {
   const appended = appendedContent(skill);
   return appended ? joinSkillText(body, appended) : body;
+}
+
+/** Record the paths which an `@extend` or a composition added to the `references` of the skill. */
+export function recordAddedReferences(
+  skill: Record<string, Value>,
+  paths: readonly string[]
+): Record<string, Value> {
+  if (paths.length === 0) return skill;
+  const added = [...new Set([...textList(skill[ADDED_REFERENCES]), ...paths])];
+  return { ...skill, [ADDED_REFERENCES]: added };
+}
+
+/**
+ * The fields for the `references` of a `SKILL.md` which is read for the first time, with the
+ * added paths of the skill after them.
+ *
+ * @param file - The path of the `SKILL.md`
+ */
+export function withAddedReferences(
+  references: readonly string[],
+  file: string,
+  skill: Record<string, Value>
+): Record<string, Value> {
+  const current = textList(skill['references']);
+  const added = textList(skill[ADDED_REFERENCES]).filter((path) => current.includes(path));
+  if (added.length === 0) return { references: [...references] };
+  const own = new Map(references.map((path) => [path, [file]]));
+  const files = skillReferenceFiles({ ...skill, references: added }, '');
+  return {
+    references: [...new Set([...references, ...added])],
+    __referenceSources: Object.fromEntries(joinReferenceFiles(own, files)),
+  };
 }
 
 /**
@@ -148,32 +193,32 @@ function placedInSkillFile(
 }
 
 /**
- * Record the phases which a composition added to a skill, so they go after the body and the tools
- * of `SKILL.md` too.
+ * Record what a composition added to a skill, so the phases go after the body and the tools of
+ * `SKILL.md`, and their paths after its `references`.
  *
  * @param skill - The skill before the composition
- * @param phases - The text of the phases
+ * @param phases - The text and the paths of the phases
  */
 export function recordPhases(
   skill: Record<string, Value>,
   composed: Record<string, Value>,
-  phases: TextContent
+  phases: { readonly content: TextContent; readonly references: readonly string[] }
 ): Record<string, Value> {
   const hasOwnTools = skill['allowedTools'] !== undefined && !hasOnlyPhaseTools(skill);
-  const recorded = {
-    ...composed,
+  const result = {
+    ...recordAddedReferences(composed, phases.references),
     [PHASE_TOOLS]: hasOwnTools ? null : (composed['allowedTools'] ?? null),
   };
-  if (hasReplacedContent(skill)) return recorded;
+  if (hasReplacedContent(skill)) return result;
   const content = skill['content'] as TextContent | undefined;
   const value = content?.value ?? '';
   const appended = appendedContent(skill);
   // A merge can bring the content of another layer without the text which was appended here
   const isCurrent = appended !== undefined && value.includes(appended.value);
   return {
-    ...placedInSkillFile(content, recorded),
+    ...placedInSkillFile(content, result),
     [REPLACED_CONTENT]: false,
-    [APPENDED_CONTENT]: isCurrent ? joinSkillText(appended, phases) : phases,
+    [APPENDED_CONTENT]: isCurrent ? joinSkillText(appended, phases.content) : phases.content,
   };
 }
 
@@ -199,7 +244,7 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
 }
 
 const isContentKey = (key: string): boolean =>
-  key === REPLACED_CONTENT || key === APPENDED_CONTENT || key === PHASE_TOOLS;
+  [REPLACED_CONTENT, APPENDED_CONTENT, PHASE_TOOLS, ADDED_REFERENCES].includes(key);
 
 /** The node of a skill, without the content keys among its fields. */
 function withoutContentFields(node: ValueNode): ValueNode {
