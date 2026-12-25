@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, mkdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { delimiter, join, relative } from 'node:path';
@@ -9,6 +9,7 @@ import {
   VENDOR_GIT_DIR,
   VENDOR_MANIFEST_FILE,
   getVendorRepositoryRelativePath,
+  hasFilesOfFolder,
   hashVendorRepository,
   isValidVendorManifest,
   loadVendorManifest,
@@ -921,6 +922,30 @@ fi
         verifyWithAllowPartial(relative(process.cwd(), repositoryDir), commit)
       ).resolves.toBeUndefined();
     });
+  });
+
+  it('finds a missing file of a folder, whatever the index says', async () => {
+    const directory = await createTempDirectory();
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', directory, ...args], { stdio: 'pipe' });
+    };
+    for (const folder of ['a', 'ab', '[b]']) {
+      await mkdir(join(directory, folder));
+      await writeFile(join(directory, folder, 'file.txt'), folder);
+    }
+    git('init', '-q');
+    git('add', '-A');
+    git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},a/module`);
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 't');
+    git('update-index', '--skip-worktree', '[b]/file.txt', 'ab/file.txt');
+    await unlink(join(directory, '[b]', 'file.txt'));
+    await unlink(join(directory, 'ab', 'file.txt'));
+
+    const complete = await Promise.all(
+      ['a', '[b]', 'ab', 'absent', ''].map((folder) => hasFilesOfFolder(directory, folder))
+    );
+
+    expect(complete).toEqual([true, false, false, true, false]);
   });
 
   it('accepts partial clone metadata for registry caches with allowPartial', async () => {

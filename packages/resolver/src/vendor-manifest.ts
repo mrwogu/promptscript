@@ -283,6 +283,29 @@ interface GitCheckout {
   readonly env: NodeJS.ProcessEnv;
 }
 
+/** What a Git call needs to read a checkout, without the config of the user and the network. */
+function openCheckout(directory: string, gitDir: string, commit: string): GitCheckout {
+  return {
+    directory,
+    gitDir,
+    commit,
+    // Absolute, because Git reads them relative to the folder of `-C`
+    args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
+    env: {
+      PATH: process.env['PATH'],
+      GIT_CONFIG_GLOBAL: NULL_DEVICE,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'protocol.allow',
+      GIT_CONFIG_VALUE_0: 'never',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      // The name of a folder can look like a pattern
+      GIT_LITERAL_PATHSPECS: '1',
+    },
+  };
+}
+
 interface WorktreeFiles {
   readonly regular: string[];
   /** The text of each symbolic link. */
@@ -446,12 +469,23 @@ async function readErrorOutput(stream: AsyncIterable<Buffer>): Promise<string> {
   return (isTruncated ? `${text}\n[stderr truncated]` : text).trim();
 }
 
-/** The files of the commit. */
-async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, TrackedGitFile>> {
-  const trackedFiles = new Map<string, TrackedGitFile>();
+/** Call `onRecord` with each `ls-tree` record of the commit, or of one folder in it. */
+async function readTree(
+  checkout: GitCheckout,
+  onRecord: (row: string) => void,
+  folder?: string
+): Promise<void> {
   const treeProcess = spawn(
     getGitCommand(),
-    [...checkout.args, 'ls-tree', '-r', '-z', checkout.commit],
+    [
+      ...checkout.args,
+      'ls-tree',
+      '-r',
+      '-z',
+      '--full-tree',
+      checkout.commit,
+      ...(folder ? ['--', `${folder}/`] : []),
+    ],
     {
       env: checkout.env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -472,9 +506,7 @@ async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, Trac
   let unterminated = 0;
   let stdoutError: Error | null = null;
   try {
-    unterminated = await readRecords(treeProcess.stdout as AsyncIterable<Buffer>, (row) => {
-      trackedFiles.set(...parseTreeRecord(row));
-    });
+    unterminated = await readRecords(treeProcess.stdout as AsyncIterable<Buffer>, onRecord);
   } catch (error) {
     stdoutError = error instanceof Error ? error : new Error(String(error), { cause: error });
     treeProcess.kill();
@@ -492,6 +524,14 @@ async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, Trac
   if (unterminated > 0) {
     throw new Error('Git ls-tree output ended with an unterminated record');
   }
+}
+
+/** The files of the commit. */
+async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, TrackedGitFile>> {
+  const trackedFiles = new Map<string, TrackedGitFile>();
+  await readTree(checkout, (row) => {
+    trackedFiles.set(...parseTreeRecord(row));
+  });
   return trackedFiles;
 }
 
@@ -573,6 +613,33 @@ async function hasDeletedFiles({ directory, args, env }: GitCheckout): Promise<b
   return deleted.stdout !== '';
 }
 
+/**
+ * Whether a checkout has every file which its commit has in a folder. The files are looked up
+ * on disk: the index can say that a file is left out on purpose, and it can be missing.
+ *
+ * @param folder - Path from the root of the repository, empty for all files
+ * @internal
+ */
+export async function hasFilesOfFolder(directory: string, folder: string): Promise<boolean> {
+  const paths: string[] = [];
+  await readTree(
+    openCheckout(directory, join(directory, '.git'), 'HEAD'),
+    (row) => {
+      // Files of a submodule are not in the commit
+      if (!row.startsWith('160000 ')) paths.push(row.slice(row.indexOf('\t') + 1));
+    },
+    folder
+  );
+  for (const path of paths) {
+    try {
+      await lstat(join(directory, ...path.split('/')));
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Compare the contents of the files with the object ids of the commit. */
 async function verifyFileContents(
   { directory, commit, args, env }: GitCheckout,
@@ -631,23 +698,7 @@ export async function verifyGitRepositoryCheckout(
     'Git HTTP alternates are not allowed in vendor metadata'
   );
 
-  const checkout: GitCheckout = {
-    directory,
-    gitDir,
-    commit: expectedCommit,
-    // Absolute, because Git reads them relative to the folder of `-C`
-    args: [`--git-dir=${resolve(gitDir)}`, `--work-tree=${resolve(directory)}`],
-    env: {
-      PATH: process.env['PATH'],
-      GIT_CONFIG_GLOBAL: NULL_DEVICE,
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: 'protocol.allow',
-      GIT_CONFIG_VALUE_0: 'never',
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_NO_REPLACE_OBJECTS: '1',
-    },
-  };
+  const checkout = openCheckout(directory, gitDir, expectedCommit);
   const head = await execFileAsync(getGitCommand(), [...checkout.args, 'rev-parse', 'HEAD'], {
     env: checkout.env,
   });

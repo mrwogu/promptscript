@@ -11,6 +11,7 @@ import {
   configure,
   createRepository,
   enterProject,
+  gitIn,
   leaveProject,
   listen,
   lock,
@@ -33,6 +34,8 @@ describe.skipIf(process.platform === 'win32')('the files of a cached repository'
       {
         'skills/r/SKILL.md': '---\nname: r\ndescription: R\n---\n\nBody\n',
         'skills/r/extra.txt': 'extra\n',
+        'skills/r/parts/one.prs': '@meta { id: "one" syntax: "1.7.0" }\n',
+        'skills/r/more/two.txt': 'two\n',
         'other/deep/file.txt': 'not imported\n',
       },
       '1.0.0'
@@ -42,10 +45,7 @@ describe.skipIf(process.platform === 'win32')('the files of a cached repository'
     project = await enterProject('prs-cached-files-project-');
     const url = `http://${listening.host}/org/repo.git`;
     await configure(`  '@x': '${url}'`);
-    await writeFile(
-      '.promptscript/project.prs',
-      '@meta { id: "p" syntax: "1.7.0" }\n@use @x/skills/r@1.0.0\n'
-    );
+    await importPaths('skills/r');
     await lock();
     await compile();
     const cache = new RegistryCache(join(project, 'home/.promptscript/cache'));
@@ -59,6 +59,11 @@ describe.skipIf(process.platform === 'win32')('the files of a cached repository'
     server.close();
     await rm(served, { recursive: true, force: true });
   });
+
+  async function importPaths(...paths: string[]): Promise<void> {
+    const uses = paths.map((path) => `@use @x/${path}@1.0.0\n`).join('');
+    await writeFile('.promptscript/project.prs', `@meta { id: "p" syntax: "1.7.0" }\n${uses}`);
+  }
 
   it('should come back when one is missing', async () => {
     await rm(join(checkout, 'skills/r/extra.txt'));
@@ -78,6 +83,58 @@ describe.skipIf(process.platform === 'win32')('the files of a cached repository'
     expect(process.exitCode, printed()).toBe(1);
     expect(existsSync(join(checkout, 'skills/r/SKILL.md'))).toBe(true);
     expect(await readdir(dirname(checkout))).toEqual(['1.0.0']);
+  });
+
+  describe.each([true, false])('of an imported Markdown file (lockfile: %s)', (locked) => {
+    beforeEach(async () => {
+      await importPaths('skills/r/SKILL.md');
+      await rm(checkout, { recursive: true });
+      if (locked) await lock();
+      else await rm('promptscript.lock');
+      await compile();
+      await rm('.claude', { recursive: true });
+    });
+
+    it('should come back when Git does not list one as deleted', async () => {
+      gitIn(checkout)('update-index', '--skip-worktree', 'skills/r/extra.txt');
+      await rm(join(checkout, 'skills/r/extra.txt'));
+
+      await compile();
+
+      expect(await readFile(OUTPUT, 'utf-8')).toBe('extra\n');
+    });
+
+    it('should come back when the Git index is missing', async () => {
+      await rm(join(checkout, '.git/index'));
+      await rm(join(checkout, 'skills/r/extra.txt'));
+
+      await compile();
+
+      expect(await readFile(OUTPUT, 'utf-8')).toBe('extra\n');
+    });
+
+    it('should not be left out of the output without network', async () => {
+      await rm(join(checkout, '.git/index'));
+      await rm(join(checkout, 'skills/r/extra.txt'));
+      server.close();
+      clearOutput();
+
+      await compileCommand({ force: true });
+
+      expect(process.exitCode === 1 || existsSync(OUTPUT), printed()).toBe(true);
+      expect(existsSync(join(checkout, 'skills/r/SKILL.md'))).toBe(true);
+    });
+
+    it('should be complete when another import has fetched a subfolder', async () => {
+      await rm(checkout, { recursive: true });
+      await importPaths('skills/r/parts/one', 'skills/r/SKILL.md');
+      if (locked) await lock();
+
+      await compile();
+
+      expect(await readFile('.claude/skills/r/more/two.txt', 'utf-8')).toBe('two\n');
+      expect(existsSync(join(checkout, 'other/deep/file.txt'))).toBe(false);
+    });
   });
 
   it('should be cloned by commands which run at the same time', async () => {

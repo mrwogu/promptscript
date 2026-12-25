@@ -106,6 +106,7 @@ import { discoverNativeContent } from './auto-discovery.js';
 import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
+  hasFilesOfFolder,
   loadVendorManifest,
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
@@ -664,9 +665,11 @@ export class Resolver {
       sparseCone: string | undefined;
       lockEntry: Lockfile['dependencies'][string] | undefined;
       commit: string | null;
+      /** The folder whose files the import needs, empty for all */
+      importedFolder: string;
     }
   ): Promise<void> {
-    const { tag, sparseCone, lockEntry, commit } = source;
+    const { tag, sparseCone, lockEntry, commit, importedFolder } = source;
     const cachePath = this.registryCache.getCachePath(repoUrl, version);
     const gitRegistry = this.getGitRegistry(repoUrl);
     const fallbackRepoUrl =
@@ -685,6 +688,7 @@ export class Resolver {
       },
       async (folder) =>
         (await isRegistryCheckout(folder)) &&
+        (await this.hasImportedFiles(folder, importedFolder)) &&
         (!commit || (await this.isCacheAtCommit(folder, commit)))
     );
   }
@@ -712,6 +716,48 @@ export class Resolver {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
+  private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
+    try {
+      return await hasFilesOfFolder(cachePath, folder);
+    } catch (error) {
+      this.logger.debug(`Cannot list the files of ${cachePath}: ${String(error)}`);
+      return false;
+    }
+  }
+
+  /**
+   * A cached partial clone only materializes its sparse cone. When an import needs a path
+   * outside that cone (e.g. a second import from the same repository), widen the cone so the
+   * missing blobs are fetched. Root imports need the full tree, so disable sparse mode entirely.
+   */
+  private async widenSparseCheckout(
+    repoUrl: string,
+    cachePath: string,
+    imported: { subPath: string; resolvedFullPath: string; folder: string },
+    isComplete: boolean
+  ): Promise<void> {
+    const gitRegistry = this.getGitRegistry(repoUrl);
+    if (!(await gitRegistry.isSparseCheckout(cachePath))) return;
+    const { subPath, resolvedFullPath, folder } = imported;
+    const isRoot = subPath === '';
+    const directory = join(cachePath, subPath);
+    const linked =
+      !isRoot &&
+      ((await hasAbsentTarget(resolvedFullPath, cachePath)) ||
+        (await hasAbsentTarget(directory, cachePath)));
+    if (isRoot || linked || (!isComplete && folder === '')) {
+      this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
+      await gitRegistry.disableSparseCheckout(cachePath);
+    } else if (!isComplete || !existsSync(resolvedFullPath) || !existsSync(directory)) {
+      this.logger.verbose(`Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`);
+      // Cone mode accepts directories only. Root-level files are always
+      // materialized by cone mode and need no extra path.
+      const isRootFile = folder === '' || (folder === subPath && subPath.endsWith('.prs'));
+      await gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder]);
     }
   }
 
@@ -2201,6 +2247,16 @@ export class Resolver {
       const subPathLastSlash = subPath.lastIndexOf('/');
       const sparseCone = subPathLastSlash > 0 ? subPath.slice(0, subPathLastSlash) : undefined;
 
+      // The folder whose files this import needs. A Markdown file at the root can use any file.
+      const importedFolder = sparseCone ?? (subPath.endsWith('.md') ? '' : subPath);
+      const cloneSource = {
+        tag,
+        sparseCone,
+        lockEntry,
+        commit: lockedCommit,
+        importedFolder,
+      };
+
       let cachePath: string;
       let vendoredPath: string | null = null;
       const vendorManifest = this.options.vendorDir
@@ -2242,12 +2298,7 @@ export class Resolver {
           this.logger.verbose(
             `Registry cache does not match locked commit for ${redactRepoUrl(repoUrl)}. Re-cloning.`
           );
-          await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, {
-            tag,
-            sparseCone,
-            lockEntry,
-            commit: lockedCommit,
-          });
+          await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
         }
       } else {
         if (this.options.readOnly) {
@@ -2262,12 +2313,7 @@ export class Resolver {
         cachePath = this.registryCache.getCachePath(repoUrl, effectiveVersion);
 
         // Clone using GitRegistry (partial sparse clone when a cone is known)
-        await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, {
-          tag,
-          sparseCone,
-          lockEntry,
-          commit: lockedCommit,
-        });
+        await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
       }
       dependencies.add(cachePath);
 
@@ -2305,41 +2351,22 @@ export class Resolver {
         }
       }
 
-      // A cached partial clone only materializes its sparse cone. When this
-      // import needs a path outside that cone (e.g. a second import from the
-      // same repository), widen the cone so the missing blobs are fetched.
-      // Root imports need the full tree, so disable sparse mode entirely.
-      if (
-        !this.options.readOnly &&
-        existsSync(cachePath) &&
-        existsSync(join(cachePath, '.git')) &&
-        !vendoredPath
-      ) {
-        const gitRegistry = this.getGitRegistry(repoUrl);
-        if (await gitRegistry.isSparseCheckout(cachePath)) {
-          const fileMissing = !isRoot && !existsSync(resolvedFullPath);
-          const dirMissing = !isRoot && !existsSync(join(cachePath, subPath));
-          const linked =
-            !isRoot &&
-            ((await hasAbsentTarget(resolvedFullPath, cachePath)) ||
-              (await hasAbsentTarget(join(cachePath, subPath), cachePath)));
-          if (isRoot || linked) {
-            this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
-            await gitRegistry.disableSparseCheckout(cachePath);
-          } else if (fileMissing || dirMissing) {
-            this.logger.verbose(
-              `Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`
+      if (!vendoredPath && existsSync(cachePath) && existsSync(join(cachePath, '.git'))) {
+        const imported = { subPath, resolvedFullPath, folder: importedFolder };
+        const isComplete = await this.hasImportedFiles(cachePath, importedFolder);
+        if (this.options.readOnly) {
+          if (!isComplete) {
+            throw new Error(
+              `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not have all files of ${subPath || 'the repository'}. ` +
+                'Read-only resolution cannot repair the registry cache. Run `prs compile` first.'
             );
-            const paths = new Set<string>();
-            if (sparseCone) {
-              paths.add(sparseCone);
-            } else if (!isMdPath && !subPath.endsWith('.prs')) {
-              // Cone mode accepts directories only. A single-segment
-              // directory import is a directory itself; root-level files are
-              // always materialized by cone mode and need no extra path.
-              paths.add(subPath);
-            }
-            await gitRegistry.addSparsePaths(cachePath, [...paths]);
+          }
+        } else {
+          await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
+          // A file can also be missing for another reason, and then Git does not bring it back
+          if (!isComplete && !(await this.hasImportedFiles(cachePath, importedFolder))) {
+            this.logger.verbose(`Registry cache lacks files of ${subPath}. Re-cloning.`);
+            await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
           }
         }
       }
