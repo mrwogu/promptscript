@@ -948,6 +948,25 @@ fi
     expect(complete).toEqual([true, false, false, true, false]);
   });
 
+  it.runIf(process.platform === 'linux')('finds a file whose name is not UTF-8', async () => {
+    const directory = await createTempDirectory();
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', directory, ...args], { stdio: 'pipe' });
+    };
+    await mkdir(join(directory, 'a'));
+    const file = Buffer.concat([Buffer.from(join(directory, 'a', 'caf')), Buffer.from([0xe9])]);
+    await writeFile(file, 'text');
+    git('init', '-q');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 't');
+
+    const whilePresent = await hasFilesOfFolder(directory, 'a');
+    await unlink(file);
+    const whileMissing = await hasFilesOfFolder(directory, 'a');
+
+    expect([whilePresent, whileMissing]).toEqual([true, false]);
+  });
+
   it('accepts partial clone metadata for registry caches with allowPartial', async () => {
     const repositoryDir = await createTempDirectory();
     await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');

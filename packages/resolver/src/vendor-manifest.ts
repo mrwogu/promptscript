@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, lstatSync } from 'node:fs';
 import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -426,7 +426,7 @@ function parseTreeRecord(row: string): [path: string, file: TrackedGitFile] {
  */
 async function readRecords(
   stream: AsyncIterable<Buffer>,
-  onRecord: (row: string) => void
+  onRecord: (row: Buffer) => void
 ): Promise<number> {
   let pendingRecord = Buffer.alloc(0);
   for await (const chunk of stream) {
@@ -435,7 +435,7 @@ async function readRecords(
     let separator = output.indexOf(0, recordStart);
     while (separator >= 0) {
       if (separator > recordStart) {
-        onRecord(output.toString('utf8', recordStart, separator));
+        onRecord(output.subarray(recordStart, separator));
       }
       recordStart = separator + 1;
       separator = output.indexOf(0, recordStart);
@@ -472,7 +472,7 @@ async function readErrorOutput(stream: AsyncIterable<Buffer>): Promise<string> {
 /** Call `onRecord` with each `ls-tree` record of the commit, or of one folder in it. */
 async function readTree(
   checkout: GitCheckout,
-  onRecord: (row: string) => void,
+  onRecord: (row: Buffer) => void,
   folder?: string
 ): Promise<void> {
   const treeProcess = spawn(
@@ -530,7 +530,7 @@ async function readTree(
 async function readTrackedFiles(checkout: GitCheckout): Promise<Map<string, TrackedGitFile>> {
   const trackedFiles = new Map<string, TrackedGitFile>();
   await readTree(checkout, (row) => {
-    trackedFiles.set(...parseTreeRecord(row));
+    trackedFiles.set(...parseTreeRecord(row.toString('utf8')));
   });
   return trackedFiles;
 }
@@ -621,23 +621,21 @@ async function hasDeletedFiles({ directory, args, env }: GitCheckout): Promise<b
  * @internal
  */
 export async function hasFilesOfFolder(directory: string, folder: string): Promise<boolean> {
-  const paths: string[] = [];
+  const root = Buffer.from(`${directory}/`);
+  let isComplete = true;
   await readTree(
     openCheckout(directory, join(directory, '.git'), 'HEAD'),
     (row) => {
       // Files of a submodule are not in the commit
-      if (!row.startsWith('160000 ')) paths.push(row.slice(row.indexOf('\t') + 1));
+      if (!isComplete || row.toString('latin1', 0, 7) === '160000 ') return;
+      // As bytes, because a name does not have to be UTF-8
+      const path = Buffer.concat([root, row.subarray(row.indexOf('\t') + 1)]);
+      // Synchronous, because a folder can have thousands of files
+      isComplete = lstatSync(path, { throwIfNoEntry: false }) !== undefined;
     },
     folder
   );
-  for (const path of paths) {
-    try {
-      await lstat(join(directory, ...path.split('/')));
-    } catch {
-      return false;
-    }
-  }
-  return true;
+  return isComplete;
 }
 
 /** Compare the contents of the files with the object ids of the commit. */

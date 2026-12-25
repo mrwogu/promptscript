@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parse } from '@promptscript/parser';
 import {
   dropInternalSkillKeys,
@@ -98,7 +99,7 @@ import {
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
-import { GitRegistry } from './git-registry.js';
+import { GitRegistry, isGitLockError } from './git-registry.js';
 import { RegistryCache, isRegistryCheckout, writeRegistryMeta } from './registry-cache.js';
 import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
@@ -583,6 +584,11 @@ function deferral(
   return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
 }
 
+/** How long to wait while no other command finishes a change of the same cached copy. */
+const GIT_LOCK_WAIT_MS = 30_000;
+const MAX_GIT_LOCK_PAUSE_MS = 1000;
+const MAX_WIDENINGS = 3;
+
 /**
  * Resolver for PromptScript files with inheritance and import support.
  *
@@ -613,6 +619,8 @@ export class Resolver {
   /** Lazy per-repository Git registries (carry per-entry timeout settings). */
   private readonly gitRegistries = new Map<string, GitRegistry>();
   private readonly registryCache: RegistryCache;
+  /** The folders of each cached copy which have all their files. */
+  private readonly completeFolders = new Map<string, Set<string>>();
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -684,6 +692,13 @@ export class Resolver {
           await gitRegistry.checkoutCommit(folder, commit);
         }
         await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
+        if (existsSync(cachePath)) {
+          // An import of a file at the root has no folder
+          const used = [...(this.completeFolders.get(cachePath) ?? [])].filter((path) =>
+            statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory()
+          );
+          await gitRegistry.copySparsePaths(cachePath, folder, used);
+        }
         if (commit) await this.verifyCacheCommit(folder, commit);
       },
       async (folder) =>
@@ -691,6 +706,7 @@ export class Resolver {
         (await this.hasImportedFiles(folder, importedFolder)) &&
         (!commit || (await this.isCacheAtCommit(folder, commit)))
     );
+    this.completeFolders.delete(cachePath);
   }
 
   /**
@@ -721,8 +737,14 @@ export class Resolver {
 
   /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
   private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
+    const complete = this.completeFolders.get(cachePath) ?? new Set<string>();
+    if ([...complete].some((path) => path === '' || `${folder}/`.startsWith(`${path}/`))) {
+      return true;
+    }
     try {
-      return await hasFilesOfFolder(cachePath, folder);
+      if (!(await hasFilesOfFolder(cachePath, folder))) return false;
+      this.completeFolders.set(cachePath, complete.add(folder));
+      return true;
     } catch (error) {
       this.logger.debug(`Cannot list the files of ${cachePath}: ${String(error)}`);
       return false;
@@ -758,6 +780,58 @@ export class Resolver {
       // materialized by cone mode and need no extra path.
       const isRootFile = folder === '' || (folder === subPath && subPath.endsWith('.prs'));
       await gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder]);
+    }
+  }
+
+  /**
+   * Fetch the files which an import needs and the cached copy does not have.
+   */
+  private async completeCachedCopy(
+    repoUrl: string,
+    cachePath: string,
+    imported: { subPath: string; resolvedFullPath: string; folder: string },
+    clone: () => Promise<void>
+  ): Promise<void> {
+    let isComplete = await this.hasImportedFiles(cachePath, imported.folder);
+    // Two commands which add a folder at the same time can undo each other, so add it again
+    for (let round = 0; round < MAX_WIDENINGS; round++) {
+      await this.widenWhenUnlocked(repoUrl, cachePath, imported, isComplete);
+      if (isComplete) return;
+      isComplete = await this.hasImportedFiles(cachePath, imported.folder);
+      if (isComplete) return;
+    }
+    // A file can also be missing for another reason, and then Git does not bring it back
+    this.logger.verbose(`Registry cache lacks files of ${imported.subPath}. Re-cloning.`);
+    await clone();
+  }
+
+  /** Widen the sparse checkout. While another command changes it, wait and look again. */
+  private async widenWhenUnlocked(
+    repoUrl: string,
+    cachePath: string,
+    imported: { subPath: string; resolvedFullPath: string; folder: string },
+    wasComplete: boolean
+  ): Promise<void> {
+    const lastChange = (): number | undefined =>
+      statSync(join(cachePath, '.git', 'info', 'sparse-checkout'), { throwIfNoEntry: false })
+        ?.mtimeMs;
+    let isComplete = wasComplete;
+    let seenChange = lastChange();
+    let deadline = Date.now() + GIT_LOCK_WAIT_MS;
+    for (let pause = 100; ; pause = Math.min(pause * 2, MAX_GIT_LOCK_PAUSE_MS)) {
+      try {
+        await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
+        return;
+      } catch (error) {
+        if (lastChange() !== seenChange) {
+          seenChange = lastChange();
+          deadline = Date.now() + GIT_LOCK_WAIT_MS;
+        }
+        if (!isGitLockError(error) || Date.now() > deadline) throw error;
+        this.logger.debug(`Another command changes ${cachePath}, waiting ${pause} ms`);
+        await delay(pause);
+        isComplete = await this.hasImportedFiles(cachePath, imported.folder);
+      }
     }
   }
 
@@ -2353,21 +2427,22 @@ export class Resolver {
 
       if (!vendoredPath && existsSync(cachePath) && existsSync(join(cachePath, '.git'))) {
         const imported = { subPath, resolvedFullPath, folder: importedFolder };
-        const isComplete = await this.hasImportedFiles(cachePath, importedFolder);
-        if (this.options.readOnly) {
-          if (!isComplete) {
-            throw new Error(
-              `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not have all files of ${subPath || 'the repository'}. ` +
-                'Read-only resolution cannot repair the registry cache. Run `prs compile` first.'
+        const incomplete = `Cached registry ${redactRepoUrl(repoUrl)}@${effectiveVersion} does not have all files of ${subPath || 'the repository'}`;
+        if (!this.options.readOnly) {
+          try {
+            await this.completeCachedCopy(repoUrl, cachePath, imported, () =>
+              this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource)
             );
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`${incomplete}, and they cannot be fetched: ${reason}`, {
+              cause: error,
+            });
           }
-        } else {
-          await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
-          // A file can also be missing for another reason, and then Git does not bring it back
-          if (!isComplete && !(await this.hasImportedFiles(cachePath, importedFolder))) {
-            this.logger.verbose(`Registry cache lacks files of ${subPath}. Re-cloning.`);
-            await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
-          }
+        } else if (!(await this.hasImportedFiles(cachePath, importedFolder))) {
+          throw new Error(
+            `${incomplete}. Read-only resolution cannot repair the registry cache. Run \`prs compile\` first.`
+          );
         }
       }
 
@@ -2826,6 +2901,7 @@ export class Resolver {
    * Clear the resolution cache.
    */
   clearCache(): void {
+    this.completeFolders.clear();
     this.cache.clear();
   }
 
@@ -2835,6 +2911,7 @@ export class Resolver {
    * @param changedPaths - Files or directories that changed
    */
   invalidate(changedPaths: readonly string[]): void {
+    this.completeFolders.clear();
     if (!this.cacheEnabled || changedPaths.length === 0) return;
 
     const normalizedChanges = changedPaths.map((path) =>

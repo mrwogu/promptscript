@@ -88,6 +88,11 @@ function normalizeGitTimeout(timeout: number | undefined): number {
   return DEFAULT_GIT_TIMEOUT_MS;
 }
 
+/** Whether another Git process changes the same checkout. */
+export function isGitLockError(error: unknown): boolean {
+  return error instanceof Error && /\.lock\b|could not lock/.test(error.message);
+}
+
 /**
  * Detect clone failures caused by partial-clone or sparse flags that the
  * server or the local Git version does not support. These are safe to retry
@@ -771,6 +776,8 @@ export class GitRegistry implements Registry {
       await git.raw(['sparse-checkout', 'add', ...extra]);
     } catch (addError) {
       const original = addError instanceof Error ? addError : new Error(String(addError));
+      // `set` would drop what the other process adds
+      if (isGitLockError(original)) throw this.redacted(original);
       // Git < 2.26 has no `add` subcommand; emulate it with list + set.
       try {
         const listed = await git.raw(['sparse-checkout', 'list']);
@@ -783,6 +790,35 @@ export class GitRegistry implements Registry {
         this.throwIfGitTimeout(setErr);
         throw this.redacted(original);
       }
+    }
+  }
+
+  /**
+   * Give a new sparse checkout the folders of the one it replaces. A folder which cannot be
+   * added is fetched when an import needs it.
+   *
+   * @param used - Folders which the old checkout has and which were used, empty for all files
+   */
+  async copySparsePaths(fromDir: string, toDir: string, used: readonly string[]): Promise<void> {
+    if (!(await this.isSparseCheckout(toDir))) return;
+    try {
+      if (used.includes('')) {
+        await this.disableSparseCheckout(toDir);
+        return;
+      }
+      await this.addSparsePaths(toDir, used);
+      if (!(await this.isSparseCheckout(fromDir))) return;
+      const listed = await this.createGit(fromDir).raw([
+        '-c',
+        'core.quotePath=false',
+        'sparse-checkout',
+        'list',
+      ]);
+      // Git still quotes a name with special characters
+      const paths = listed.split('\n').filter((line) => line !== '' && !line.startsWith('"'));
+      await this.addSparsePaths(toDir, paths);
+    } catch {
+      // The new checkout has the folder it was cloned for
     }
   }
 
