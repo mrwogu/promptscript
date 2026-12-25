@@ -95,8 +95,9 @@ A statement which writes the value the property already has is no change for `@o
 A change is judged by every file which gives the value, and by the file whose statement replaces
 it. So a registry which only passes a skill on, and whose statement replaces your value with it, is
 checked too. An argument which a `@use` or `@inherit` line of another registry gives to a template
-parameter is a change of each property which holds the placeholder. An argument on a line of your
-project is not: the template asks for it.
+parameter is a change of each property which holds the placeholder. An argument on a `@use` or
+`@inherit` line of your own project is not a `property-protection` finding, also when the parameter
+fills a protected property: the template asks for the value.
 
 With `targetPattern`, the policy protects a skill when a file that matches the pattern defines it, or
 when a phase of the skill comes from such a file. A change made by a registry file that matches the
@@ -485,6 +486,10 @@ policies:
 ```
 
 The project is validated against both `approved-registries` and `protect-content`. A base policy cannot be removed or redefined from the extending file: a policy with the same `name` as a base policy is a config error, and so is a `policies` value that is not a list, such as `policies: null` (a bare `policies:` key is accepted only when the base has no policies). See [Extending Configuration](../reference/config.md#extending-configuration) for the other merge rules.
+
+The extending file can still turn every policy off: `validation.rules.policy-compliance: off` turns PS030 off, for the base policies too.
+
+`prs validate` and `prs check` evaluate the policies. `prs compile` does not, so run one of the two in CI.
 
 ## Skipping Policies
 
