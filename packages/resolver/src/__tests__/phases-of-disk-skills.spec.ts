@@ -100,6 +100,14 @@ describe('phases of a skill with a SKILL.md', () => {
     expect(found).toEqual(['BODY', 'PHASE-one']);
   });
 
+  it.each(['1.2.0', '1.7.0'])('should come from the @extend of the skill: %s', async (syntax) => {
+    const found = await contentOf(syntax, LOCAL, {
+      'project.prs': '@extend skills.disk {\n  @use ./one\n}\n',
+    });
+
+    expect(found).toEqual(['BODY', 'PHASE-one']);
+  });
+
   it('should follow the content of an extend', async () => {
     const found = await contentOf('1.7.0', LOCAL, {
       'project.prs':

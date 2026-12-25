@@ -194,6 +194,26 @@ the text in its `content`.
 An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
 ones that the `@extend` does not name.
 
+To add phases to one skill only, write the `@use` in the `@extend` of that skill:
+
+```promptscript
+@inherit @company/base
+
+@extend skills.review {
+  @use ./phases/security-check
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH34IVhwYahMBXUxWRwB6ACMMOBgi3yIOT1kAa2goOApqGAA3CBhzXkCrATdW3gp6tBwW+HrWxjdKrEcAWkZyxh6ffJB8unRsPEQQfhqMOqbVqloQBhZ2TiweXgBlNzQ5HGMjkCnKvCIpHIdmoHmU5WGFF4ADlmFh7BhqOjmGAwXZxMxNloRFgIGw6GJuqw0WJeMMMFAMUcNDAKMUhCIpnEIKFwrd7o9mq08sE4AkRMk+eksrkQHESBBCKUwlhYW0CsU4CJPJjxMppsEWFIwsgIgAFKAYRgwHDMKBSaiybXiXURAC6cQ4WtK6hN5st1tt9oqToeLuo3hAHo1vmGWsqjFJbH1cV2fItVptdoddPgqogibJrDyp3Ol1w+GWqzg6xgm22ewOdZ6L3oTDYXW+Nz4-0BUGBsnktghUWhdLhvARrJRNMwWMMuOHBKJX2wRYpYd41PRonpjMwzPUrPZ-i5Mx5KRAVdaNY2WxMjcOxzlMzFiUlaUyORFvAVStYKpqicmrOrqKYzEaMB+iAGaBtmIZamGrpRp6eY+tBsFZsGjqITqEbusBsZ5gmSasOBwRpv6mZBjmcb5oWbAlmcboMF81COPgkLRKyNBtiMFRwEW+CpGcQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+The phases follow the content that the skill has after the `@extend`. This also works for a skill with a
+`SKILL.md`. The compiler prints a warning when the `@use` has no effect: in the path of a field, such as
+`@extend skills.review.metadata`, and for a skill that is only a text.
+
 ## How Composition Works
 
 ### Phase Ordering

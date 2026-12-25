@@ -43,6 +43,8 @@ describe('sealed when a skill is merged by name in the browser', () => {
     ['1.7.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
     ['1.2.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
     ['1.7.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
+    ['1.2.0', BASE, '@use ./base\n@extend skills.s {\n  @use ./phase\n}\n', [CONTENT]],
+    ['1.7.0', BASE, '@use ./base\n@extend skills.s {\n  @use ./phase\n}\n', [CONTENT]],
     [
       '1.7.0',
       BASE,

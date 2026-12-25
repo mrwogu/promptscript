@@ -1,7 +1,14 @@
 import { findSealedMergeErrors } from './block-override.js';
 import type { ResolveError } from './errors/index.js';
 import type { Logger } from './logger.js';
-import type { Block, InlineUseDeclaration, ObjectContent, Program, Value } from './types/index.js';
+import type {
+  Block,
+  ExtendBlock,
+  InlineUseDeclaration,
+  ObjectContent,
+  Program,
+  Value,
+} from './types/index.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 
 /**
@@ -80,14 +87,18 @@ export function inlineUseSkillNames(
       if (authoredFields(value)) {
         names.add(skill);
       } else {
-        logger?.warn(
-          `${usesText(uses)} no effect on skill "${skill}", which is only a text. ` +
-            `Write the text in its content field.`
-        );
+        logger?.warn(textSkillWarning(uses, skill));
       }
     }
   }
   return hasInlineUse ? names : undefined;
+}
+
+function textSkillWarning(uses: readonly InlineUseDeclaration[], skill: string): string {
+  return (
+    `${usesText(uses)} no effect on skill "${skill}", which is only a text. ` +
+    `Write the text in its content field.`
+  );
 }
 
 function usesText(uses: readonly InlineUseDeclaration[]): string {
@@ -168,7 +179,10 @@ export function skillsWithoutPhases(
  *
  * @internal Shared by the resolvers.
  */
-export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Program {
+export function withInlineUses(
+  ast: Program,
+  { inlineUses }: Pick<AddedPhases, 'inlineUses'>
+): Program {
   const target = ast.blocks.find(
     ({ name, content }) => name === 'skills' && content.type === 'ObjectContent'
   );
@@ -232,4 +246,71 @@ export function createPhaseComposer(
   }
 
   return { compose, composeAgain };
+}
+
+/**
+ * An `@extend` whose inline uses go into one skill.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface SkillExtension {
+  /** The extension, without the inline uses which {@link addUses} adds. */
+  readonly extension: ExtendBlock;
+  /** Put the inline uses into the `@skills` block, when the extension is applied. */
+  readonly addUses: (ast: Program) => Program;
+  /** The skill which gets the phases, undefined for every skill of the block. */
+  readonly skillNames?: ReadonlySet<string>;
+}
+
+/**
+ * Take the inline uses out of an `@extend` with the path of a skill.
+ *
+ * @param extension - The extension as it is written
+ * @param targetPath - Its path without an import alias
+ * @param logger - Gets a warning for an inline `@use` which has no effect
+ *
+ * @internal Shared by the resolvers.
+ */
+export function splitSkillExtension(
+  extension: ExtendBlock,
+  targetPath: string,
+  logger?: Pick<Logger, 'warn'>
+): SkillExtension {
+  const unchanged = { extension, addUses: (ast: Program): Program => ast };
+  const [root, skill, ...field] = targetPath.split('.');
+  const { content } = extension;
+  if (root !== 'skills' || !skill || !('inlineUses' in content)) return unchanged;
+  const [first, ...rest] = content.inlineUses ?? [];
+  if (!first) return unchanged;
+
+  const inlineUses = [first, ...rest] as const;
+  const withoutUses = { ...extension, content: { ...content, inlineUses: undefined } };
+  if (field.length > 0) {
+    logger?.warn(
+      `${usesText(inlineUses)} no effect on "${targetPath}". Write it in @extend skills.${skill}.`
+    );
+    return { ...unchanged, extension: withoutUses };
+  }
+  return {
+    extension: withoutUses,
+    addUses: (ast) => {
+      const value = skillValue(ast.blocks, skill);
+      if (authoredFields(value)) return withInlineUses(ast, { inlineUses });
+      logger?.warn(
+        value === undefined
+          ? `${usesText(inlineUses)} no effect: there is no skill "${skill}".`
+          : textSkillWarning(inlineUses, skill)
+      );
+      return ast;
+    },
+    skillNames: new Set([skill]),
+  };
+}
+
+function skillValue(blocks: readonly Block[], skill: string): Value | undefined {
+  for (const { name, content } of blocks) {
+    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    return Object.hasOwn(content.properties, skill) ? content.properties[skill] : undefined;
+  }
+  return undefined;
 }

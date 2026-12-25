@@ -6,8 +6,10 @@ import {
   hasPendingComposition,
   inlineUseSkillNames,
   skillsWithoutPhases,
+  splitSkillExtension,
   withInlineUses,
   type Block,
+  type ExtendBlock,
   type InlineUseDeclaration,
   type Program,
   type ResolveError,
@@ -258,5 +260,91 @@ describe('createPhaseComposer', () => {
     const plain = program([skillsBlock({ a: { content: 'A' } })]);
 
     expect(await composer.composeAgain(await composer.compose(plain), plain.blocks)).toEqual(plain);
+  });
+});
+
+describe('splitSkillExtension', () => {
+  const extend = (targetPath: string, content: Block['content']): ExtendBlock => ({
+    type: 'ExtendBlock',
+    targetPath,
+    content,
+    loc: LOC,
+  });
+  const using = (targetPath: string, inlineUses = [INLINE_USE]): ExtendBlock =>
+    extend(targetPath, { type: 'ObjectContent', properties: { k: 'v' }, inlineUses, loc: LOC });
+
+  it('should put the inline uses of an extension into the @skills block for its skill', () => {
+    const warn = vi.fn();
+    const ast = program([skills(['a', 'b'])]);
+
+    const { extension, addUses, skillNames } = splitSkillExtension(using('skills.a'), 'skills.a', {
+      warn,
+    });
+
+    expect(extension.content).toEqual({
+      type: 'ObjectContent',
+      properties: { k: 'v' },
+      inlineUses: undefined,
+      loc: LOC,
+    });
+    expect(addUses(ast).blocks).toEqual([skills(['a', 'b'], [INLINE_USE])]);
+    expect(skillNames).toEqual(new Set(['a']));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('should read the path without the import alias', () => {
+    const { skillNames } = splitSkillExtension(using('base.skills.a'), 'skills.a');
+
+    expect(skillNames).toEqual(new Set(['a']));
+  });
+
+  it.each<[string, ExtendBlock]>([
+    ['the whole @skills block', using('skills')],
+    ['another block', using('context.a')],
+    ['no inline @use', using('skills.a', [])],
+    ['a text', extend('skills.a', { type: 'TextContent', value: 'x', loc: LOC })],
+  ])('should not change an extension of %s', (_name, written) => {
+    const ast = program([skills(['a'])]);
+
+    const { extension, addUses, skillNames } = splitSkillExtension(written, written.targetPath);
+
+    expect(extension).toBe(written);
+    expect(addUses(ast)).toBe(ast);
+    expect(skillNames).toBeUndefined();
+  });
+
+  it('should warn about an inline @use in a field of a skill', () => {
+    const warn = vi.fn();
+    const ast = program([skills(['a'])]);
+    const written = using('skills.a.metadata');
+
+    const { extension, addUses } = splitSkillExtension(written, written.targetPath, { warn });
+
+    expect(extension.content).toMatchObject({ inlineUses: undefined });
+    expect(addUses(ast)).toBe(ast);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Inline @use "./phase" (inline.prs:1) has no effect on "skills.a.metadata". ' +
+        'Write it in @extend skills.a.'
+    );
+  });
+
+  it.each<[string, Block[], string]>([
+    [
+      'which is only a text',
+      [skillsBlock({ a: 'text' })],
+      ' on skill "a", which is only a text. Write the text in its content field.',
+    ],
+    ['which does not exist', [skills(['b'])], ': there is no skill "a".'],
+    ['without a @skills block', [], ': there is no skill "a".'],
+  ])('should warn about a skill %s', (_name, blocks, message) => {
+    const warn = vi.fn();
+    const ast = program(blocks);
+
+    const { addUses } = splitSkillExtension(using('skills.a'), 'skills.a', { warn });
+
+    expect(addUses(ast)).toBe(ast);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `Inline @use "./phase" (inline.prs:1) has no effect${message}`
+    );
   });
 });

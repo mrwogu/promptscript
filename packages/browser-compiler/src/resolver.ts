@@ -43,6 +43,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   getInlineUses,
   isTextContent,
   textList,
@@ -587,17 +588,18 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
-          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
+        ast = await this.applyExtends(ast, async (extension, before, extended, skillNames) => {
+          provenanceEvents.push(...extensionEvents(extension, before, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
           const composed = await this.resolveComposition(
             extended,
             absPath,
             sources,
             errors,
-            provenanceEvents
+            provenanceEvents,
+            skillNames
           );
-          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          errors.push(...findSealedMergeErrors(before, composed.blocks, extension));
           return composed;
         });
       } catch (err) {
@@ -760,7 +762,7 @@ export class BrowserResolver {
           break;
         }
         case 'ExtendOperation': {
-          const extension: ExtendBlock = {
+          const written: ExtendBlock = {
             type: 'ExtendBlock',
             targetPath: operation.extension.targetPath,
             content: blockBodyToContent(operation.extension.body),
@@ -777,13 +779,18 @@ export class BrowserResolver {
               : {}),
             loc: deepClone(operation.extension.loc),
           };
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            written,
+            effectiveCompositionPath(result.blocks, written.targetPath),
+            this.logger
+          );
           try {
             result = {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
             provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
-            result = await composer.compose(result);
+            result = await composer.compose(addUses(result), skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -1258,15 +1265,21 @@ export class BrowserResolver {
     onExtensionApplied?: (
       extension: ExtendBlock,
       previousBlocks: readonly Block[],
-      extended: Program
+      extended: Program,
+      skillNames?: ReadonlySet<string>
     ) => Promise<Program>
   ): Promise<Program> {
     let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
-    for (const ext of ast.extends) {
+    for (const written of ast.extends) {
       const { blocks } = result;
-      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
-      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
+      const { extension, addUses, skillNames } = splitSkillExtension(
+        written,
+        effectiveCompositionPath(blocks, written.targetPath),
+        this.logger
+      );
+      const extended = addUses({ ...result, blocks: this.applyExtend(blocks, extension) });
+      result = (await onExtensionApplied?.(extension, blocks, extended, skillNames)) ?? extended;
     }
 
     return {

@@ -6,7 +6,10 @@
     "lib/old.prs": "@meta { id: \"o\" syntax: \"1.2.0\" }\n@skills { old: { description: \"o\" content: \"o\" } }\n@extend skills {\n  @use ../other\n}\n",
     "lib/inner.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { inner: { description: \"i\" content: \"PHASE\" } }\n",
     "composed.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills {\n  base: { description: \"b\" content: \"b\" }\n  @use ./other\n}\n",
-    "other.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { other: { description: \"o\" content: \"OTHER\" } }\n"
+    "other.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { other: { description: \"o\" content: \"OTHER\" } }\n",
+    "two.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { base: { description: \"b\" content: \"b\" } next: { description: \"n\" content: \"n\" } }\n",
+    "text.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@skills { base: \"b\" next: { description: \"n\" content: \"n\" } }\n",
+    "lib/one.prs": "@meta { id: \"t\" syntax: \"SYNTAX\" }\n@inherit ../two\n@extend skills.base {\n  @use ./inner\n}\n"
   },
   "cases": [
     {
@@ -220,6 +223,159 @@
       "phases": {
         "old": ["OTHER"],
         "own": ["PHASE"]
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@use ./two\n@extend skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@use ./two as lib\n@extend lib.skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./lib/one\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  @use ./phase\n}\n@extend skills.base {\n  @use ./other\n}\n",
+      "phases": {
+        "base": ["PHASE", "OTHER"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  content: \"OTHER\"\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["OTHER", "PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./text\n@extend skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "next": []
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.2.0",
+      "project": "@inherit ./two\n@extend skills.base.metadata {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "next": []
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@use ./two\n@extend skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@use ./two as lib\n@extend lib.skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./lib/one\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  @use ./phase\n}\n@extend skills.base {\n  @use ./other\n}\n",
+      "phases": {
+        "base": ["PHASE", "OTHER"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  content: \"OTHER\"\n  @use ./phase\n}\n",
+      "phases": {
+        "base": ["OTHER", "PHASE"],
+        "next": []
+      },
+      "warnings": 0
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./text\n@extend skills.base {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "next": []
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./two\n@extend skills.base.metadata {\n  @use ./phase\n}\n",
+      "phases": {
+        "base": [],
+        "next": []
+      },
+      "warnings": 1
+    },
+    {
+      "syntax": "1.7.0",
+      "project": "@inherit ./two\n@extend skills.base {\n  @use ./phase\n}\n@skills { next: { content: \"n2\" } }\n",
+      "phases": {
+        "base": ["PHASE"],
+        "next": []
       },
       "warnings": 0
     }

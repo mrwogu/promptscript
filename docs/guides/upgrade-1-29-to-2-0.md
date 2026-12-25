@@ -128,6 +128,9 @@ An inline `@use` in `@extend skills` is now composed in syntax before `1.5.0` to
 writes it. Before, its phases were missing or went into the skills of the inheriting file, or that file
 failed with `File not found`. Look at the diff of the generated files.
 
+An inline `@use` in the `@extend` of one skill, such as `@extend skills.review`, had no effect. Now its
+phases go into that skill. Remove the `@use` if you do not want them.
+
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
 ## Import Paths Are Checked More Strictly

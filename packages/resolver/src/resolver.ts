@@ -27,6 +27,7 @@ import {
   hasPendingComposition,
   createPhaseComposer,
   inlineUseSkillNames,
+  splitSkillExtension,
   deepClone,
   AgentConflictError,
   ensureAgentProvenance,
@@ -338,7 +339,7 @@ interface CompositionRun {
   errors: ResolveError[];
   context: ResolutionContext;
   provenanceEvents: ProvenanceEvent[];
-  compositionContext?: CompositionResolutionContext;
+  compositionContext?: Pick<CompositionOptions, 'resolutionStack' | 'depth' | 'skillNames'>;
 }
 
 function isCompositionBlock(block: Program['blocks'][number]): block is CompositionBlock {
@@ -898,9 +899,13 @@ export class Resolver {
           effectiveCompositionPath(extended.blocks, written.targetPath)
         );
         extended = { ...extended, blocks: declared.blocks };
-        const { extension } = declared;
-        if (!extension) continue;
-        const targetPath = effectiveCompositionPath(extended.blocks, extension.targetPath);
+        if (!declared.extension) continue;
+        const targetPath = effectiveCompositionPath(extended.blocks, declared.extension.targetPath);
+        const { extension, addUses, skillNames } = splitSkillExtension(
+          declared.extension,
+          targetPath,
+          this.logger
+        );
         const baseBlock = extended.blocks.find((block) => block.name === targetPath.split('.')[0]);
         extended = {
           ...extended,
@@ -928,14 +933,14 @@ export class Resolver {
             }
           )
         );
-        extended = await this.composeExtended(extended, extension, blocksBefore, {
+        extended = await this.composeExtended(addUses(extended), extension, blocksBefore, {
           absPath,
           sources,
           dependencies,
           errors,
           context,
           provenanceEvents,
-          compositionContext,
+          compositionContext: { ...compositionContext, skillNames },
         });
       }
       ast = {
@@ -1230,8 +1235,12 @@ export class Resolver {
             effectiveCompositionPath(result.blocks, written.targetPath)
           );
           result = { ...result, blocks: declared.blocks };
-          const { extension } = declared;
-          if (!extension) break;
+          if (!declared.extension) break;
+          const { extension, addUses, skillNames } = splitSkillExtension(
+            declared.extension,
+            effectiveCompositionPath(result.blocks, declared.extension.targetPath),
+            this.logger
+          );
           try {
             const baseBlock = result.blocks.find(
               (block) =>
@@ -1271,7 +1280,7 @@ export class Resolver {
                 }
               )
             );
-            result = await composer.compose(result);
+            result = await composer.compose(addUses(result), skillNames);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(

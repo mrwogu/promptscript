@@ -4723,6 +4723,14 @@ export interface SkillDefinition {
 }
 
 // @internal
+export interface SkillExtension {
+    readonly addUses: (ast: Program) => Program;
+    // Warning: (ae-unresolved-link) The @link reference could not be resolved: The package "@promptscript/core" does not have an export "addUses"
+    readonly extension: ExtendBlock;
+    readonly skillNames?: ReadonlySet<string>;
+}
+
+// @internal
 export function skillListItems(value: unknown): string[] | undefined;
 
 // @public
@@ -4816,6 +4824,9 @@ export interface SourceRange {
 
 // @internal
 export function splitImportVersion(reference: string): VersionedImport;
+
+// @internal
+export function splitSkillExtension(extension: ExtendBlock, targetPath: string, logger?: Pick<Logger, 'warn'>): SkillExtension;
 
 // @internal
 export function splitTextFields<T>(written: Record<string, T>): {
@@ -5485,7 +5496,7 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 export function widthOf(text: string, start?: number): number;
 
 // @internal
-export function withInlineUses(ast: Program, input: AddedPhases): Program;
+export function withInlineUses(ast: Program, input: Pick<AddedPhases, 'inlineUses'>): Program;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;
