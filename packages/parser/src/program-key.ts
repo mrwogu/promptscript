@@ -66,7 +66,9 @@ export function programKey(program: unknown): string {
         .filter((name) => name !== SYNTAX_FEATURES.LONG_TEXT_FENCE);
       return [...new Set(names)].sort((a, b) => String(a).localeCompare(String(b)));
     }
-    if (isMetaWithFieldLocs(value)) return { ...value, fieldLocs: undefined };
+    if (isMetaWithFieldLocs(value)) {
+      return { ...value, fieldLocs: undefined, fieldNodes: undefined, defaultNodes: undefined };
+    }
     return POSITION_KEYS.has(key) && isPosition(value) ? undefined : value;
   });
 }

@@ -167,12 +167,11 @@ throws.
 
 Known limits:
 
-- A comment inside an array, object or enum value of a `@meta` field moves after
-  that field, because these values carry no source positions.
+- A comment inside the value of an enum type of a `@meta` field moves after that
+  field.
 - Comments inside the parameter list of `@use` or `@inherit` are printed on
   their own lines before the next declaration.
-- Blank lines inside those `@meta` values and inside the parameter list of `@use`
-  or `@inherit` are dropped.
+- Blank lines inside the parameter list of `@use` or `@inherit` are dropped.
 - `@meta` fields are ordered by `MetaBlock.fieldLocs`. If a hand-built or merged
   program lacks a position, they keep the order of `fields`, with `params` last.
 
