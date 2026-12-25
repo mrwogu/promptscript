@@ -87,7 +87,7 @@ with `PS4003`. PromptScript reads no environment variable. The `headers` of a
 `stdio` server are omitted with `PS4003`.
 
 Each `@mcpServers` entry is written as a `[mcp_servers.<name>]` table in
-`.codex/config.toml`, below the top-level keys. Codex reads this file and starts
+`.codex/config.toml`, below the `[agents]` table. Codex reads this file and starts
 the servers in a trusted project. They are open to every agent. A server which
 only one agent writes inline is not added there. A value which Codex cannot hold
 is reported with `PS4002`, and a server without a command or url is left out.
@@ -105,6 +105,16 @@ none` the generated files manifest holds the hash. If that manifest is lost, the
 next change of the servers needs you to delete the file, or `--force`. Keep your
 own settings in `~/.codex/config.toml`. `--force` and `output.overwrite` replace
 the file.
+
+The `maxThreads` and `maxDepth` options of the target are written as
+`[agents] max_threads` and `max_depth`. Codex 0.145 and later reads `max_threads`
+as `max_concurrent_threads_per_session`, and its newer agent backend ignores
+`max_depth`. Codex has no setting for `agentsFile`, so it is reported with
+`PS4002` and not written.
+
+The files in `.codex/agents/` start with the PromptScript marker, so `prs compile`
+rewrites and removes them. A file which an earlier release wrote without one is
+taken over only while it holds exactly what compile writes now.
 
 Native MCP reference: <https://developers.openai.com/codex/mcp>
 

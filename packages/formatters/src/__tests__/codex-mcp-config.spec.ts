@@ -43,14 +43,14 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     expect(output.managedOutputDirectories).toContain('.codex');
   });
 
-  it('should put the agent settings before the tables', () => {
+  it('should put the agents table before the server tables', () => {
     const output = format(
       { s: STDIO, 'my docs': { url: 'https://example.com/mcp' } },
       { targetConfig: { maxThreads: 4, agentsFile: 'AGENTS.md' } }
     );
 
     expect(file(output, '.codex/config.toml')).toBe(
-      'max_threads = 4\nagents_file = "AGENTS.md"\n\n' +
+      '[agents]\nmax_threads = 4\n\n' +
         '[mcp_servers.s]\ncommand = "npx"\nargs = ["-y", "my-server"]\n\n' +
         '[mcp_servers."my docs"]\nurl = "https://example.com/mcp"\n'
     );

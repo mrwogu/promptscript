@@ -249,7 +249,7 @@ describe('CodexFormatter', () => {
         (f) => f.path === '.codex/config.toml'
       );
       expect(configFile).toBeDefined();
-      expect(configFile!.content).toContain('max_threads = 8');
+      expect(configFile!.content).toBe('[agents]\nmax_threads = 8\n');
     });
 
     it('should emit .codex/config.toml when maxDepth is set', () => {
@@ -261,10 +261,10 @@ describe('CodexFormatter', () => {
         (f) => f.path === '.codex/config.toml'
       );
       expect(configFile).toBeDefined();
-      expect(configFile!.content).toContain('max_depth = 2');
+      expect(configFile!.content).toBe('[agents]\nmax_depth = 2\n');
     });
 
-    it('should emit .codex/config.toml when agentsFile is set', () => {
+    it('should warn that Codex has no setting for agentsFile', () => {
       const result = formatter.format(createProgramWithAgent(), {
         version: 'multifile',
         targetConfig: { agentsFile: 'AGENTS.override.md' },
@@ -272,8 +272,10 @@ describe('CodexFormatter', () => {
       const configFile = (result.additionalFiles ?? []).find(
         (f) => f.path === '.codex/config.toml'
       );
-      expect(configFile).toBeDefined();
-      expect(configFile!.content).toContain('agents_file = "AGENTS.override.md"');
+      expect(configFile).toBeUndefined();
+      expect(result.warnings?.map((w) => `${w.code} ${w.message}`)).toEqual([
+        'PS4002 Codex has no setting for "agentsFile", so it is not written.',
+      ]);
     });
 
     it('should not emit config.toml when no project config options are set', () => {

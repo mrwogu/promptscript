@@ -166,8 +166,8 @@ export interface TargetConfig {
   maxDepth?: number;
 
   /**
-   * Codex: override the agents file name for scoped build profiles.
-   * Defaults to `AGENTS.md`. Use `AGENTS.override.md` only for scoped builds.
+   * Codex has no setting for this, so it is not written and `prs compile` warns.
+   * Set `output` to write `AGENTS.override.md`.
    */
   agentsFile?: string;
 

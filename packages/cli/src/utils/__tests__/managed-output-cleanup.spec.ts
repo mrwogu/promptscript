@@ -711,10 +711,27 @@ matcher = "Edit"
     expect(
       mergePromptScriptCodexConfig(
         '"max_threads" = 4\nmodel = "gpt-5"\n\n[features]\nhooks = true\n',
-        'max_threads = 8\nmax_depth = 2\n'
+        '[agents]\nmax_threads = 8\nmax_depth = 2\n'
       )
-    ).toBe('max_threads = 8\nmax_depth = 2\n\nmodel = "gpt-5"\n\n[features]\nhooks = true\n');
+    ).toBe(
+      'model = "gpt-5"\n\n[features]\nhooks = true\n\n[agents]\nmax_threads = 8\nmax_depth = 2\n'
+    );
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', '')).toBeUndefined();
+    expect(
+      mergePromptScriptCodexConfig(
+        'max_threads = 4\nagents_file = "a"\nmodel = "x"\n',
+        '[agents]\nmax_threads = 8\n'
+      )
+    ).toBe('model = "x"\n\n[agents]\nmax_threads = 8\n');
+    expect(
+      mergePromptScriptCodexConfig(
+        '[agents]\nmax_concurrent_threads_per_session = 2\njob_max_runtime_seconds = 9\n\n[features]\nmax_depth = 1\n',
+        '[agents]\nmax_threads = 8\n'
+      )
+    ).toBe('[agents]\nmax_threads = 8\njob_max_runtime_seconds = 9\n\n[features]\nmax_depth = 1\n');
+    expect(
+      mergePromptScriptCodexConfig('agents.max_depth = 1\n', '[agents]\nmax_threads = 8\n')
+    ).toBeUndefined();
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', 'model = "gpt-5"\n')).toBeUndefined();
     expect(mergePromptScriptCodexConfig('max_threads = 4\n', 'max_threads =')).toBeUndefined();
   });
@@ -1667,8 +1684,9 @@ describe('Codex config.toml and mcp.json', () => {
     expect(
       migrateCodexConfig('.codex/config.toml', own, `${marker}\n\n${servers}`)
     ).toBeUndefined();
-    expect(migrateCodexConfig('.codex/config.toml', own, `${marker}\nmax_threads = 4\n`)).toBe(
-      'max_threads = 4\n\nmodel = "x"\n'
+    const settings = `${marker}\n[agents]\nmax_threads = 4\n`;
+    expect(migrateCodexConfig('.codex/config.toml', own, settings)).toBe(
+      'model = "x"\n\n[agents]\nmax_threads = 4\n'
     );
   });
 });

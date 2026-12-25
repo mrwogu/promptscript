@@ -857,9 +857,9 @@ its default directory. For example, this writes Factory skills under
 
 | Option              | Targets             | Type   | Description                                                                                                                                                    |
 | ------------------- | ------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, maps to .codex/config.toml)                                                                                      |
-| `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer)                                                                                                      |
-| `agentsFile`        | `codex`             | string | Override agents file name (default: AGENTS.md, scoped builds: AGENTS.override.md)                                                                              |
+| `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, `[agents] max_threads` in .codex/config.toml)                                                                    |
+| `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer, `[agents] max_depth`)                                                                                |
+| `agentsFile`        | `codex`             | string | Not written: Codex has no setting for it, `prs compile` reports PS4002                                                                                         |
 | `agentsFrontmatter` | `codex`             | string | `experimental` - YAML frontmatter in AGENTS.md from `description` (200 characters) and `tags` of `@meta`                                                       |
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
@@ -872,7 +872,7 @@ The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md
 ```
 AGENTS.md                          # Root instructions
 .codex/agents/<name>.toml          # Agent definitions (TOML)
-.codex/config.toml                 # Project config (maxThreads, maxDepth, agentsFile) and MCP servers
+.codex/config.toml                 # Agent limits (maxThreads, maxDepth) and MCP servers
 .codex/hooks.json                  # Project hooks
 .agents/skills/<name>/SKILL.md     # Skills (interoperable path)
 ```
@@ -985,10 +985,10 @@ builds:
     output: packages/api
     targets:
       - codex:
-          agentsFile: AGENTS.override.md
+          output: AGENTS.override.md
 ```
 
-Output paths are validated against project root - path traversal (`..`) is rejected. Codex-only `AGENTS.override.md` is supported via the `agentsFile` option.
+Output paths are validated against project root - path traversal (`..`) is rejected. Set the `output` of the `codex` target to write `AGENTS.override.md`.
 
 **Build Profile Fields:**
 

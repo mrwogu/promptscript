@@ -164,7 +164,7 @@ builds:
     targets:
       - factory
       - codex:
-          agentsFile: AGENTS.override.md
+          output: AGENTS.override.md
   frontend:
     entry: .promptscript/frontend.prs
     output: apps/frontend

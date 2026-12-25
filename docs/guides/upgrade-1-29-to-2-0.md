@@ -103,6 +103,11 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
   This holds also for settings added below the generated header. Move your settings to
   `~/.codex/config.toml` and delete the project file.
 - An `sse` server is left out, because Codex cannot connect to it.
+- `maxThreads` and `maxDepth` are now written under `[agents]`. Before, they stood at the top of
+  the file, where Codex ignores them, so these limits start to apply. `agentsFile` is not written.
+- `.codex/agents/*.toml` and `.gemini/commands/*.toml` now start with the marker. A file of an
+  earlier release is taken over while it holds exactly what compile writes now, else `prs compile`
+  stops. Delete it or use `--force`.
 
 ## MCP Server Configs Are Checked More Strictly
 

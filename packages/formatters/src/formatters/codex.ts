@@ -213,23 +213,28 @@ function mcpServerTableLines(serverName: string, config: Record<string, unknown>
   ];
 }
 
-/** Project settings of Codex. Top-level keys must stand before the first table. */
+/**
+ * The `[agents]` table. `max_threads` is the name which every Codex release reads: from
+ * 0.145 it is an alias of `max_concurrent_threads_per_session`.
+ */
+function agentsTableToml(settings: FormatOptions['targetConfig']): string | undefined {
+  const keys: string[] = [];
+  if (typeof settings?.maxThreads === 'number' && settings.maxThreads >= 1) {
+    keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
+  }
+  if (typeof settings?.maxDepth === 'number' && settings.maxDepth >= 1) {
+    keys.push(`max_depth = ${Math.floor(settings.maxDepth)}`);
+  }
+  return keys.length > 0 ? ['[agents]', ...keys].join('\n') : undefined;
+}
+
+/** Project settings of Codex and the tables of the MCP servers. */
 function projectConfigToml(
   settings: FormatOptions['targetConfig'],
   servers: readonly McpServerDefinition[]
 ): { content: string; skipped: string[]; written: McpServerDefinition[] } {
-  const keys: string[] = [];
-  if (typeof settings?.maxThreads === 'number' && settings.maxThreads > 0) {
-    keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
-  }
-  if (typeof settings?.maxDepth === 'number' && settings.maxDepth > 0) {
-    keys.push(`max_depth = ${Math.floor(settings.maxDepth)}`);
-  }
-  if (typeof settings?.agentsFile === 'string' && settings.agentsFile.length > 0) {
-    keys.push(`agents_file = "${escapeTomlString(settings.agentsFile)}"`);
-  }
-
-  const sections = keys.length > 0 ? [keys.join('\n')] : [];
+  const agents = agentsTableToml(settings);
+  const sections = agents ? [agents] : [];
   const skipped: string[] = [];
   const written: McpServerDefinition[] = [];
   for (const server of servers) {
@@ -613,6 +618,16 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     const warnings = [
       ...hookWarnings,
+      ...(targetConfig?.['agentsFile']
+        ? [
+            {
+              code: 'PS4002',
+              ruleName: 'target-compatibility',
+              message: 'Codex has no setting for "agentsFile", so it is not written.',
+              suggestion: 'Remove the agentsFile option of the codex target.',
+            },
+          ]
+        : []),
       ...definedMcpServers
         .filter((server) => server.transport === 'sse')
         .map(({ name }) => ({

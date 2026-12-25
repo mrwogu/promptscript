@@ -641,9 +641,10 @@ describe('diffCommand', () => {
   });
 
   it('should preview a merged Codex config without removing user settings', async () => {
-    const existingContent = `max_threads = 4
+    const existingContent = `model = "gpt-5"
 
-model = "gpt-5"
+[agents]
+max_threads = 4
 
 [[hooks.PreToolUse]]
 [[hooks.PreToolUse.hooks]]
@@ -665,7 +666,9 @@ command = "echo old # promptscript-generated:owned"
       success: true,
       errors: [],
       warnings: [],
-      outputs: new Map([['codex', { path: '.codex/config.toml', content: 'max_threads = 8\n' }]]),
+      outputs: new Map([
+        ['codex', { path: '.codex/config.toml', content: '[agents]\nmax_threads = 8\n' }],
+      ]),
     });
     mockReadFile.mockResolvedValue(existingContent);
 

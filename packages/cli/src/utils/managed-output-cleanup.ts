@@ -1592,50 +1592,38 @@ export function mergePromptScriptCodexConfig(
   existingContent: string,
   generatedContent: string
 ): string | undefined {
-  const managedRootKeys = new Set(['max_threads', 'max_depth', 'agents_file']);
-  const isManagedRootAssignment = (line: string): boolean => {
-    const trimmed = line.trimStart();
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0) return false;
-
-    let key = trimmed.slice(0, separatorIndex).trim();
-    if (
-      key.length >= 2 &&
-      ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'")))
-    ) {
-      key = key.slice(1, -1);
-    }
-    return managedRootKeys.has(key);
-  };
-  const isValidGeneratedAssignment = (line: string): boolean => {
-    const trimmed = line.trim();
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex <= 0 || separatorIndex === trimmed.length - 1) {
-      return false;
-    }
-    return (
-      managedRootKeys.has(trimmed.slice(0, separatorIndex).trim()) &&
-      trimmed.slice(separatorIndex + 1).trim().length > 0
-    );
-  };
   // The merged file holds settings of the user, so it does not take the marker
-  const generatedLines = generatedContent
+  const [header, ...settings] = generatedContent
     .split('\n')
     .filter((line) => line.trim().length > 0 && !line.startsWith('#'));
+  // Only the agent settings can be merged, not the tables of MCP servers
   if (
-    generatedLines.length === 0 ||
-    generatedLines.some((line) => !isValidGeneratedAssignment(line))
+    header !== '[agents]' ||
+    !settings.every((line) => /^max_(?:threads|depth) = \d+$/.test(line))
   ) {
     return undefined;
   }
 
-  let insideTable = false;
-  const preserved = existingContent.split('\n').filter((line) => {
-    if (/^\s*\[/.test(line)) insideTable = true;
-    return insideTable || !isManagedRootAssignment(line);
+  const lines = existingContent.split('\n');
+  const firstTable = lines.findIndex((line) => /^\s*\[/.test(line));
+  const root = firstTable < 0 ? lines : lines.slice(0, firstTable);
+  // A dotted or inline form would define the table twice
+  if (root.some((line) => /^\s*["']?agents["']?\s*[.=]/.test(line))) return undefined;
+
+  let table = '';
+  const preserved = lines.filter((line) => {
+    if (/^\s*\[/.test(line)) table = line.trim();
+    // Earlier releases wrote the settings before the first table, where Codex ignores them
+    if (table === '') return !/^\s*["']?(?:max_threads|max_depth|agents_file)["']?\s*=/.test(line);
+    const replaced = /^\s*(?:max_threads|max_depth|max_concurrent_threads_per_session)\s*=/;
+    return table !== '[agents]' || !replaced.test(line);
   });
-  const preservedContent = preserved.join('\n').trim();
-  return `${generatedLines.join('\n')}${preservedContent ? `\n\n${preservedContent}` : ''}\n`;
+  const at = preserved.findIndex((line) => line.trim() === '[agents]');
+  if (at >= 0) preserved.splice(at + 1, 0, ...settings);
+  const content = preserved.join('\n').trim();
+  if (at >= 0) return `${content}\n`;
+  const added = [header, ...settings].join('\n');
+  return `${content ? `${content}\n\n` : ''}${added}\n`;
 }
 
 export function removePromptScriptOwnedHooks(

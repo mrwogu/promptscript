@@ -709,7 +709,7 @@ describe('compile command - overwrite protection', () => {
 
     it('should migrate owned Codex TOML hooks without a prompt', async () => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[agents]\nmax_threads = 8\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
@@ -737,14 +737,14 @@ command = "echo old # promptscript-generated:owned"
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'model = "gpt-5"\n\n[agents]\nmax_threads = 8\n',
         'utf-8'
       );
     });
 
     it('should migrate unmarked Codex TOML hooks emitted before 1.16', async () => {
       const path = '.codex/config.toml';
-      const outputs = new Map([[path, createMockOutput(path, 'max_threads = 8\n')]]);
+      const outputs = new Map([[path, createMockOutput(path, '[agents]\nmax_threads = 8\n')]]);
       mockCompile.mockResolvedValue({
         success: true,
         outputs,
@@ -772,7 +772,7 @@ matcher = "Edit"
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalledWith(
         resolve(path),
-        'max_threads = 8\n\nmodel = "gpt-5"\n',
+        'model = "gpt-5"\n\n[agents]\nmax_threads = 8\n',
         'utf-8'
       );
     });
