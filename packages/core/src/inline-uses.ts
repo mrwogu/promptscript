@@ -254,7 +254,7 @@ export function createPhaseComposer(
  * @internal Shared by the resolvers.
  */
 export interface SkillExtension {
-  /** The extension, without the inline uses which {@link addUses} adds. */
+  /** The extension, without the inline uses which {@link SkillExtension.addUses} adds. */
   readonly extension: ExtendBlock;
   /** Put the inline uses into the `@skills` block, when the extension is applied. */
   readonly addUses: (ast: Program) => Program;
@@ -298,7 +298,7 @@ export function splitSkillExtension(
       if (authoredFields(value)) return withInlineUses(ast, { inlineUses });
       logger?.warn(
         value === undefined
-          ? `${usesText(inlineUses)} no effect: there is no skill "${skill}".`
+          ? `${usesText(inlineUses)} no effect on skill "${skill}".`
           : textSkillWarning(inlineUses, skill)
       );
       return ast;
