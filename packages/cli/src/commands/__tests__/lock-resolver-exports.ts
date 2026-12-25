@@ -7,6 +7,7 @@ export function lockExports(
     hasUnsafePathParts: actual.hasUnsafePathParts,
     shownRefusedUrl: actual.shownRefusedUrl,
     redactRepoUrl: actual.redactRepoUrl,
+    stripUrlCredentials: actual.stripUrlCredentials,
     repositoryKey: actual.repositoryKey,
     findLockedDependency: actual.findLockedDependency,
     lockRepositoryUrl: actual.lockRepositoryUrl,

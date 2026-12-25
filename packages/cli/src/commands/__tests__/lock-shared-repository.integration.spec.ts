@@ -29,7 +29,7 @@ import {
 
 const REPO = 'https://git.test/org/repo';
 const SKILL = 'git.test/org/repo/sk/demo/SKILL.md';
-const withPassword = (password: string): string => `https://bot:${password}@git.test/org/repo`;
+const withAccount = (account: string): string => `https://bot:${account}@git.test/org/repo`;
 
 describe.skipIf(process.platform === 'win32')('one repository used in several ways', () => {
   let served: string;
@@ -71,7 +71,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('keeps the version of a registry import when a skill is added and updated', async () => {
-    await configure(`  '@x': '${withPassword('PW1')}'`);
+    await configure(`  '@x': '${withAccount('PW1')}'`);
     await writeEntry('@inherit @x/co/base@1.0.0');
     await publish(served, { 'later.txt': 'later\n' });
     await lock();
@@ -87,7 +87,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('repairs a lockfile with two pins of one repository with prs skills update', async () => {
-    await configure(`  '@x': '${withPassword('PW1')}'`);
+    await configure(`  '@x': '${withAccount('PW1')}'`);
     await writeEntry('@inherit @x/co/base@1.0.0');
     const latest = await publish(served, { 'later.txt': 'later\n' });
     await lock();
@@ -98,7 +98,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     const pinned = old.dependencies[REPO]!;
     const moved = { version: 'latest', commit: latest };
     old.dependencies = {
-      [withPassword('PW1')]: {
+      [withAccount('PW1')]: {
         version: '1.0.0',
         commit: first,
         integrity: pinned.integrity,
@@ -119,7 +119,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('checks references in the cache folder that is at the locked commit', async () => {
-    const aliases = [`  '@x': '${withPassword('PW1')}'`, `  '@y': '${withPassword('PW2')}'`];
+    const aliases = [`  '@x': '${withAccount('PW1')}'`, `  '@y': '${withAccount('PW2')}'`];
     await configure(...aliases);
     await writeEntry('@use @x/skills/a');
     await lock();
@@ -133,7 +133,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('does not accept a reference from a folder because its hash matches', async () => {
-    const aliases = [`  '@x': '${withPassword('PW1')}'`, `  '@y': '${withPassword('PW2')}'`];
+    const aliases = [`  '@x': '${withAccount('PW1')}'`, `  '@y': '${withAccount('PW2')}'`];
     await configure(...aliases);
     await writeEntry('@use @x/skills/a');
     await lock();
@@ -164,7 +164,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     execFileSync('git', ['clone', '--quiet', '--bare', 'repo.git', 'other.git'], {
       cwd: join(served, 'org'),
     });
-    await configure(`  '@x': '${withPassword('PW1')}'`);
+    await configure(`  '@x': '${withAccount('PW1')}'`);
     await writeEntry('@use @x/co/uses');
 
     await lock();

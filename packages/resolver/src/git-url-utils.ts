@@ -602,9 +602,8 @@ export function stripUrlCredentials(url: string): string {
  * secret. A `#` starts a fragment in an HTTP URL only. A local path has no query.
  */
 function redactQuery(url: string): string {
-  const start = LOCAL_PATH.test(url)
-    ? -1
-    : url.search(/^(?:https?|git):/i.test(url) ? /[?#]/ : /\?/);
+  if (LOCAL_PATH.test(url)) return url;
+  const start = url.search(/^(?:https?|git):/i.test(url) ? /[?#]/ : /\?/);
   if (start < 0) return url;
   const query = url
     .slice(start)

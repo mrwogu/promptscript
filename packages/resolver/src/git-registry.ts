@@ -182,6 +182,12 @@ function withoutGitText(error: Error, url: string): Error {
   );
 }
 
+/** What a message may use of an error of Git for a URL. */
+function shownGitError(thrown: unknown, url: string): Error {
+  const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+  return isHiddenUrl(url) ? withoutGitText(error, url) : error;
+}
+
 /** Run Git against a URL, and keep its text out of the errors when the URL is hidden. */
 async function hidingGitText<T>(url: string, run: () => Promise<T>): Promise<T> {
   try {
@@ -1671,8 +1677,7 @@ export async function validateRemoteAccess(
       headCommit: /^[0-9a-f]{40}$/.exec(commitHash ?? '')?.[0],
     };
   } catch (err) {
-    const raw = err instanceof Error ? err : new Error(String(err));
-    const error = isHiddenUrl(repoUrl) ? withoutGitText(raw, repoUrl) : raw;
+    const error = shownGitError(err, repoUrl);
 
     if (isGitTimeoutError(error)) {
       return {
