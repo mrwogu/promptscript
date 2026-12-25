@@ -1764,7 +1764,8 @@ export class BrowserResolver {
       }
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
     }
-    return base;
+    // Dash entries next to an `items` field are kept apart from it, and both are its value
+    return plainFields({ ...ext, properties: base });
   }
 
   /** Merge one value with the strategy of its name. */
