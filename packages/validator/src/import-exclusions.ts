@@ -214,16 +214,14 @@ export function reportableMatches(
 }
 
 /**
- * The places of the definitions which are equal to the one that holds a location. When no
- * record lists the file, these are all recorded places, so the text counts as covered only if
- * every one of them is.
+ * The places of the definitions which are equal to the one that holds a location. A file which
+ * no record lists holds no text of an equal definition, so only its own excludes apply.
  */
 function otherPlaces(
   loc: SourceLocation,
   copies: readonly EqualSkillCopies[] = []
 ): SourceLocation[] {
-  const listed = copies.filter((group) => group.files.includes(loc.file));
-  return (listed.length > 0 ? listed : copies).flatMap((group) => group.places);
+  return copies.filter((group) => group.files.includes(loc.file)).flatMap((group) => group.places);
 }
 
 /**

@@ -231,4 +231,14 @@ describe.each([
       places: [at('z.prs')],
     });
   });
+
+  it('keeps the histories of @extend of both sides', () => {
+    const trace = (source: string): Value => ({ __layerTrace: [{ source }] });
+
+    expect(equal(trace('x'), trace('y'))['__layerTrace']).toEqual([
+      { source: 'x' },
+      { source: 'y' },
+    ]);
+    expect(equal({}, trace('y'))['__layerTrace']).toEqual([{ source: 'y' }]);
+  });
 });

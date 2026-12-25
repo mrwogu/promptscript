@@ -310,11 +310,12 @@ When you use `@use`, all blocks from the imported file are merged into your file
 
 A skill name that is already there is allowed only with an equal definition: the
 same fields, the same files for `references` and `scripts`, the same `into`
-folder, the same registry folder (`@name`) of the file and the same history of
-`@extend` blocks. Texts are equal by their value, not by the place where they are written.
+folder and the same registry folder (`@name`) of the file. Texts are equal by their
+value, not by the place where they are written.
 Another definition is the error `Duplicate skill name(s) detected`. Of two equal
 definitions the first one stays, their lists are not joined, and the order of
-`@use` does not change which rules report. A block below
+`@use` does not change which rules report. An imported file can be reported at an equal
+definition of the project. A block below
 the `@use` can still change the skill, from syntax `1.5.0`.
 
 For incompatible block shapes, the existing target body wins. Under syntax

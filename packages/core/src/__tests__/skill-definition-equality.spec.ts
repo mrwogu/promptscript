@@ -30,7 +30,6 @@ describe('skillDefinition', () => {
     ['a field named loc of a map', { params: { loc: 'a' } }, { params: { loc: 'b' } }],
     ['the output folder', { __outputDir: 'a' }, { __outputDir: 'b' }],
     ['the frontmatter', { __rawFrontmatter: 'a' }, { __rawFrontmatter: 'b' }],
-    ['the history of @extend', { __layerTrace: [{ source: '@team/a.prs' }] }, {}],
     ['the history of a composition', { __composedFrom: [{ source: '@team/a.prs' }] }, {}],
     [
       'the recorded file of a reference',

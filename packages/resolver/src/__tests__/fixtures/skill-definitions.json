@@ -251,5 +251,15 @@
       "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n@use ./two\n"
     },
     "one": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n"
+  },
+  {
+    "name": "the same text appended by @extend in both files",
+    "duplicate": false,
+    "files": {
+      "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n@extend skills.a.content {\n  \"\"\"\n  More\n  \"\"\"\n}\n",
+      "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n@extend skills.a.content {\n  \"\"\"\n  More\n  \"\"\"\n}\n",
+      "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   }
 ]

@@ -79,17 +79,23 @@ describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (synt
     expect(messages).toEqual([expect.stringContaining("sealed property 'content'")]);
   });
 
-  it('reports two definitions of which one has the history of an @extend', async () => {
+  it.each([
+    ['@use @core/skills\n@use @core/changed\n'],
+    ['@use @core/changed\n@use @core/skills\n'],
+  ])('keeps the history of an @extend of equal definitions, from %j', async (uses) => {
     const meta = '@meta { id: "x" syntax: "SYNTAX" }\n';
 
-    const { errors } = await resolveProject({
+    const { ast, errors } = await resolveProject({
       '@core/skills.prs': `${meta}@skills {\n  a: { description: "d" content: "c" }\n}\n`,
       '@core/changed.prs': `${meta}@use ./skills\n@extend skills.a { description: "d" }\n`,
-      'project.prs': `${meta}@use @core/skills\n@use @core/changed\n`,
+      'project.prs': `${meta}${uses}`,
     });
 
-    expect(errors.map(({ message }) => message)).toEqual([
-      expect.stringContaining('Duplicate skill name(s) detected'),
-    ]);
+    expect(errors).toEqual([]);
+    const content = ast!.blocks.find(({ name }) => name === 'skills')!.content;
+    const skill = (content as { properties: Record<string, Record<string, unknown>> }).properties[
+      'a'
+    ]!;
+    expect(skill['__layerTrace']).toEqual([expect.objectContaining({ property: 'description' })]);
   });
 });

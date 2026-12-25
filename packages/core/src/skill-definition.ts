@@ -9,12 +9,12 @@ import { textList } from './utils/text-field.js';
 
 /**
  * Data of the resolver which is compared too: it changes what is written for a skill, or a
- * policy checks the skill against it.
+ * policy checks the skill against it. The history of `@extend` is not compared, as the browser
+ * compiler does not record it. The skill which stays keeps the histories of both.
  */
 const COMPARED_DATA: ReadonlySet<string> = new Set([
   '__outputDir',
   '__rawFrontmatter',
-  '__layerTrace',
   '__composedFrom',
 ]);
 
@@ -53,8 +53,8 @@ function layerOf(skill: Record<string, unknown>, writtenIn: string): string | nu
 
 /**
  * What a skill defines, as a string which is equal for equal definitions: the fields of an
- * author, the files which the paths name, the output folder, the history of changes and the
- * layer of the file. The places of the texts are no part of it.
+ * author, the files which the paths name, the output folder, the composition and the layer of
+ * the file. The places of the texts are no part of it.
  *
  * @param skill - A skill of a `@skills` block
  * @param writtenIn - File which writes the skill, for a skill without a record of it

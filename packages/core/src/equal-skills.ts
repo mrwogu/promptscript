@@ -5,6 +5,7 @@
 import type { Block, FieldEntry, Program, SourceLocation, Value } from './types/index.js';
 import { isPlainObject } from './utils/index.js';
 import { isParserNode } from './utils/content-nodes.js';
+import { uniqueConcat } from './utils/merge.js';
 
 /**
  * Skill data with the places of the equal definitions of the skill.
@@ -155,6 +156,19 @@ function joinedCopies(
 }
 
 /**
+ * The histories of `@extend` of two equal skills, so a policy checks each change of each one.
+ */
+function joinedTraces(
+  skill: Record<string, Value>,
+  other: Record<string, Value>
+): Value[] | undefined {
+  const own = skill['__layerTrace'];
+  const added = other['__layerTrace'];
+  if (!Array.isArray(added)) return undefined;
+  return uniqueConcat(Array.isArray(own) ? own : [], added);
+}
+
+/**
  * Take from an imported program the skills which the target already has. The caller has
  * checked that two skills of one name are equal.
  *
@@ -182,10 +196,12 @@ export function withoutEqualSkills(
     const other = sourceSkills[name];
     if (!isPlainObject(skill) || !isPlainObject(other) || isParserNode(skill)) continue;
     const copies = joinedCopies(target, source, name, skill, other);
-    if (copies.length === 0) continue;
+    const traces = joinedTraces(skill, other);
+    if (copies.length === 0 && !traces) continue;
     properties[name] = {
       ...(skill as Record<string, Value>),
-      [EQUAL_DEFINITIONS_KEY]: copies as unknown as Value,
+      ...(traces && { __layerTrace: traces }),
+      ...(copies.length > 0 && { [EQUAL_DEFINITIONS_KEY]: copies as unknown as Value }),
     };
   }
 

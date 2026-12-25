@@ -237,4 +237,23 @@ describe.each([
       expect([...new Set(found)]).toEqual(['own.prs']);
     }
   );
+
+  it.each(['PS005', 'PS012'])(
+    'reports nothing of %s for a phase which only the excluded library has',
+    async (rule) => {
+      const bad = rule === 'PS005' ? BAD : Buffer.from(bytes).toString('base64');
+
+      const found = await projectFindings(
+        {
+          'own.prs': SKILL.slice(meta.length).replace(BAD, 'Good.'),
+          'vendor/s.prs': SKILL.slice(meta.length).replace(BAD, 'Good.'),
+          'vendor/ph.prs': body.replace('a: {', 'ph: {').replace(BAD, bad),
+          'project.prs': `${uses}@extend skills { @use ./vendor/ph }\n`,
+        },
+        rule
+      );
+
+      expect(found).toEqual([]);
+    }
+  );
 });
