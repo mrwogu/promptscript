@@ -30,6 +30,11 @@ function cacheName(repoUrl: string): string {
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 
+/** The file name of a tag list. Every repository has its own: `/` is written as `%2F`. */
+function tagListFile(repoUrl: string): string {
+  return `${cacheName(repoUrl).replaceAll('%', '%25').replaceAll('/', '%2F')}.json`;
+}
+
 /**
  * Hierarchical cache for registry imports.
  * Layout: <baseDir>/registries/<host>/<owner>/<repo>/<version>/
@@ -114,8 +119,7 @@ export class RegistryCache {
   /** Get cached tag list for a repo (for semver range resolution) */
   async getTagsMeta(repoUrl: string): Promise<{ tags: string[]; fetchedAt: number } | null> {
     try {
-      const normalized = cacheName(repoUrl);
-      const metaPath = join(this.baseDir, 'meta', `${normalized.replace(/\//g, '-')}.json`);
+      const metaPath = join(this.baseDir, 'meta', tagListFile(repoUrl));
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as { tags: string[]; fetchedAt: number };
@@ -126,10 +130,9 @@ export class RegistryCache {
 
   /** Cache tag list for a repo */
   async setTagsMeta(repoUrl: string, tags: string[]): Promise<void> {
-    const normalized = cacheName(repoUrl);
     const metaDir = join(this.baseDir, 'meta');
     await mkdir(metaDir, { recursive: true });
-    const metaPath = join(metaDir, `${normalized.replace(/\//g, '-')}.json`);
+    const metaPath = join(metaDir, tagListFile(repoUrl));
     await writeFile(metaPath, JSON.stringify({ tags, fetchedAt: Date.now() }, null, 2));
   }
 }
