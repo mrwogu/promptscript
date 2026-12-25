@@ -1186,11 +1186,8 @@ export class BrowserResolver {
           return subResult.ast;
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
-      );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
+      for (const { content } of ast.blocks.filter(isCompositionBlock)) {
+        for (const [skillName, skillValue] of Object.entries(content.properties)) {
           if (!isValueRecord(skillValue)) continue;
           const composed = skillValue['__composedFrom'];
           if (!Array.isArray(composed)) continue;

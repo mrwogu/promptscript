@@ -12,6 +12,9 @@ import {
   type Value,
   TEXT_PARTS,
 } from '@promptscript/core';
+import { resolveSkillComposition } from '../skill-composition.js';
+
+vi.mock('../skill-composition.js', { spy: true });
 
 describe('BrowserResolver', () => {
   describe('resolve', () => {
@@ -509,6 +512,9 @@ describe('BrowserResolver', () => {
           ) => Promise<Program>;
         }
       ).resolveComposition.bind(resolver);
+
+      // Only the provenance is read here, from blocks as they are built above
+      vi.mocked(resolveSkillComposition).mockImplementationOnce(async (program) => program);
 
       const result = await resolveComposition(ast, 'project.prs', sources, errors, events);
 

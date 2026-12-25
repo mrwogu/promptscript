@@ -10,6 +10,7 @@ describe('the skills which get the phases of an inline @use', () => {
   const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
   const ONLY = '@skills {\n  @use ./phase\n}\n';
   const EXTEND = '@extend skills {\n  @use ./phase\n}\n';
+  const WITH_TEXT = OWN.replace('{\n', '{\n  """Intro"""\n');
   const cases: [string, string, string[], number?][] = [
     ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
     ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
@@ -30,6 +31,12 @@ describe('the skills which get the phases of an inline @use', () => {
     ],
     ['1.7.0', `@skills { own: "o" base: {} @use ./phase }\n@inherit ./base\n`, ['base'], 1],
     ['1.7.0', `@inherit ./base\n${ONLY}`, []],
+    ['1.7.0', OWN.replace('./phase', './noted'), ['own']],
+    ['1.2.0', WITH_TEXT, ['own']],
+    ['1.7.0', WITH_TEXT, ['own']],
+    ['1.7.0', `${WITH_TEXT}@inherit ./base\n`, ['own']],
+    ['1.2.0', `${WITH_TEXT.replace('  @use ./phase\n', '')}${EXTEND}`, ['own']],
+    ['1.7.0', `${WITH_TEXT.replace('  @use ./phase\n', '')}${EXTEND}`, ['own']],
     ['1.2.0', `@use ./base\n${EXTEND}`, ['base']],
     ['1.2.0', `@inherit ./base\n${OWN}${EXTEND}`, ['base', 'own']],
     ['1.2.0', '@inherit ./lib/extended\n', ['base']],
@@ -45,6 +52,7 @@ describe('the skills which get the phases of an inline @use', () => {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
     return {
       'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
+      'noted.prs': `${meta}@skills {\n  """Notes"""\n  noted: { description: "n" content: "PHASE" }\n}\n`,
       'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
       'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
       'lib/old.prs': `@meta { id: "o" syntax: "1.2.0" }\n@skills { old: { description: "o" content: "o" } }\n@extend skills {\n  @use ../other\n}\n`,
@@ -83,7 +91,9 @@ describe('the skills which get the phases of an inline @use', () => {
       expect(errors).toEqual([]);
       const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
       const content = block && blockBodyToContent(block.body);
-      const skills = content?.type === 'ObjectContent' ? content.properties : {};
+      const skills = content && 'properties' in content ? content.properties : {};
+      const text = content && 'text' in content ? content.text?.value : undefined;
+      expect(text).toBe(project.includes('Intro') ? 'Intro' : undefined);
       const composed = Object.keys(skills).filter((name) =>
         JSON.stringify(skills[name]).includes('PHASE')
       );

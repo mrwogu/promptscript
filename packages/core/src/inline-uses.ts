@@ -12,7 +12,7 @@ export function consumeInlineUses(ast: Program): Program {
   const blocks = ast.blocks.map((block) => {
     if (
       block.name !== 'skills' ||
-      block.content.type !== 'ObjectContent' ||
+      !('properties' in block.content) ||
       !block.content.inlineUses?.length
     ) {
       return block;
@@ -21,10 +21,7 @@ export function consumeInlineUses(ast: Program): Program {
     changed = true;
     return {
       ...block,
-      content: {
-        ...block.content,
-        inlineUses: undefined,
-      } satisfies ObjectContent,
+      content: { ...block.content, inlineUses: undefined },
     };
   });
 
@@ -40,7 +37,7 @@ export function hasPendingComposition(blocks: readonly Block[]): boolean {
   return blocks.some(
     ({ name, content }) =>
       name === 'skills' &&
-      content.type === 'ObjectContent' &&
+      'properties' in content &&
       content.inlineUses !== undefined &&
       content.inlineUses.length > 0
   );
@@ -63,7 +60,7 @@ export function inlineUseSkillNames(
   const names = new Set<string>();
   let hasInlineUse = false;
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     const uses = content.inlineUses ?? [];
     if (uses.length === 0) continue;
     hasInlineUse = true;
@@ -108,7 +105,7 @@ export interface AddedPhases {
 function skillTexts(blocks: readonly Block[]): Map<string, string> {
   const texts = new Map<string, string>();
   for (const { name, content } of blocks) {
-    if (name !== 'skills' || content.type !== 'ObjectContent') continue;
+    if (name !== 'skills' || !('properties' in content)) continue;
     for (const [skill, value] of Object.entries(content.properties)) {
       const text = contentText(authoredFields(value)?.['content']);
       if (text !== undefined) texts.set(skill, text);
@@ -135,7 +132,7 @@ export function addedPhases(
   composed: readonly Block[]
 ): AddedPhases | undefined {
   const [first, ...rest] = pending.flatMap(({ name, content }) =>
-    name === 'skills' && content.type === 'ObjectContent' ? (content.inlineUses ?? []) : []
+    name === 'skills' && 'properties' in content ? (content.inlineUses ?? []) : []
   );
   if (!first) return undefined;
   const before = skillTexts(pending);
@@ -168,7 +165,7 @@ export function skillsWithoutPhases(
  */
 export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Program {
   const target = ast.blocks.find(
-    ({ name, content }) => name === 'skills' && content.type === 'ObjectContent'
+    ({ name, content }) => name === 'skills' && 'properties' in content
   );
   const blocks = ast.blocks.map((block) =>
     block === target
