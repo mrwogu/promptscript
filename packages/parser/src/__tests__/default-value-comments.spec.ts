@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { MetaBlock } from '@promptscript/core';
 import { parseCanonical, printProgram } from '../index.js';
 
 /** Print, and check that a second print changes nothing. */
@@ -66,7 +67,7 @@ describe('comments in the default of a field', () => {
   });
 });
 
-describe('comments in a list which is not in a default', () => {
+describe('comments in a list or object which is not in a block field default', () => {
   const META = '@meta {\n  id: "t"\n  syntax: "1.6.0"\n';
 
   it.each([
@@ -83,17 +84,44 @@ describe('comments in a list which is not in a default', () => {
   });
 
   it.each([
+    ['a list of a @meta field', '  tags: [\n    # in\n    "a", # behind\n    "b"\n  ]\n'],
+    ['an object of a @meta field', '  owner: {\n    # in\n    name: "a" # behind\n  }\n'],
     [
-      'a field of @meta',
-      `${META}  tags: [\n    # in\n    "a"\n  ]\n}\n`,
-      `${META}  tags: ["a"]\n  # in\n}\n`,
+      'a list deep in a @meta field',
+      '  owner: {\n    teams: [\n      # in\n      "a",\n\n      "b"\n    ]\n  }\n',
     ],
     [
       'the default of a parameter',
-      `${META}  params: {\n    a: string = [\n      # in\n      1\n    ]\n  }\n}\n`,
-      `${META}  params: {\n    a: string = [1]\n    # in\n  }\n}\n`,
+      '  params: {\n    a: string = [\n      # in\n      1\n    ] # behind\n    b?: string\n  }\n',
     ],
-  ])('go below %s', (_place, source, printed) => {
-    expect(format(source)).toBe(printed);
+    [
+      'the object default of a parameter',
+      '  params: {\n    a: string = {\n      k: 1\n      # in\n    }\n  }\n',
+    ],
+  ])('stay in %s', (_place, field) => {
+    const source = `${META}${field}}\n`;
+
+    expect(format(source)).toBe(source);
+  });
+
+  it.each([
+    [
+      'a field',
+      `${META}  tags: [\n    # in\n    "a"\n  ]\n}\n`,
+      `${META}  tags: ["b"]\n  # in\n}\n`,
+    ],
+    [
+      'a parameter default',
+      `${META}  params: {\n    a: string = [\n      # in\n      "a"\n    ]\n  }\n}\n`,
+      `${META}  params: {\n    a: string = ["b"]\n    # in\n  }\n}\n`,
+    ],
+  ])('keep a comment when the value of %s was changed', (_place, source, printed) => {
+    const parsed = parseCanonical(source);
+    const ast = structuredClone(parsed.ast!);
+    const meta = ast.meta as unknown as MetaBlock;
+    if (meta.params) meta.params[0]!.defaultValue = ['b'];
+    else meta.fields['tags'] = ['b'];
+
+    expect(printProgram(ast, parsed.comments)).toBe(printed);
   });
 });

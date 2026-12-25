@@ -3298,7 +3298,9 @@ export function mergeWithEntries<T extends Value | undefined>(target: Value | un
 
 // @public
 export interface MetaBlock extends BaseNode {
+    defaultNodes?: Record<string, ValueNode>;
     fieldLocs?: Record<string, SourceLocation>;
+    fieldNodes?: Record<string, ValueNode>;
     fields: Record<string, Value>;
     params?: ParamDefinition[];
     // (undocumented)
