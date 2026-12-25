@@ -402,7 +402,8 @@ With Git registry, you can pin imports to specific versions using Git tags:
 Defines short aliases for Git repository URLs. Aliases are used as scope prefixes in `@use` and `@inherit` paths, resolving to their full Git URL at compile time.
 
 Use `auth.tokenEnvVar` rather than a password in a URL. If a URL must carry one, percent-encode `/`,
-`?` and `#` in it, or `prs` cannot recognise the password and hide it in messages.
+`?` and `#` in it: a repository address is checked before it is used, and refused when Git could not
+use it. Messages show `***` for each value of a query.
 `promptscript.lock` and the vendor manifest do not store it, see [prs lock](cli.md#prs-lock).
 
 The registry cache is `~/.promptscript/cache/repositories`. `~/.promptscript/cache/registries`
@@ -865,7 +866,7 @@ its default directory. For example, this writes Factory skills under
 | `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, maps to .codex/config.toml)                                                                                      |
 | `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer)                                                                                                      |
 | `agentsFile`        | `codex`             | string | Override agents file name (default: AGENTS.md, scoped builds: AGENTS.override.md)                                                                              |
-| `agentsFrontmatter` | AGENTS.md targets   | string | `experimental` - emit AGENTS.md v1.1 YAML frontmatter (description, tags from @meta)                                                                           |
+| `agentsFrontmatter` | `codex`             | string | `experimental` - YAML frontmatter in AGENTS.md from `description` (200 characters) and `tags` of `@meta`                                                       |
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |

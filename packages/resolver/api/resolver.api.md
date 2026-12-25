@@ -177,8 +177,6 @@ export function extractSkillFrontmatter(content: string, sourceFile?: string): S
 // @public
 export class FileLoader {
     constructor(options: LoaderOptions);
-    // @internal
-    externalRegistryOf(file: string): string | undefined;
     getLocalPath(): string;
     getProjectRoot(): string;
     getRegistryPath(): string;
@@ -216,6 +214,9 @@ export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): 
 
 // @public
 export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
+
+// @public
+export function findLockedReference(lockfile: Lockfile, repoUrl: string, relativePath: string, version: string): string | undefined;
 
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
@@ -398,8 +399,10 @@ export { interpolateAST }
 
 export { interpolateContent }
 
+// Warning: (ae-forgotten-export) The symbol "SkillInterpolation" needs to be exported by the entry point index.d.ts
+//
 // @internal
-export function interpolateSkillContent(content: string, params: ParamDefinition[] | undefined, args: Record<string, Value>): string;
+export function interpolateSkillContent(content: string, params: ParamDefinition[] | undefined, args: Record<string, Value>, how?: SkillInterpolation): string;
 
 export { interpolateText }
 
@@ -463,12 +466,16 @@ export function makeTextContent(value: string, file?: string, source?: string): 
 
 // @public
 export interface NativeSkillOptions {
+    composed?: boolean;
+    deferParams?: boolean;
+    deferSealErrors?: boolean;
+    deferTemplates?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
     onInlineSkill?: (skillName: string) => void;
-    onSkillSource?: (skillMdPath: string, skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
     projectRoot?: string;
     registryProjectRoot?: string;
     universalDir?: string;
@@ -668,7 +675,7 @@ export interface ResolverOptions extends LoaderOptions {
     cacheDir?: string;
     guardRequiresDepth?: number;
     logger?: Logger;
-    onRegistryImport?: (repoUrl: string, version: string) => Promise<void>;
+    onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
     skills?: NativeSkillOptions;
@@ -727,6 +734,13 @@ export interface SkillFrontmatterLocations {
     strings: ReadonlyMap<string, readonly FrontmatterString[]>;
 }
 
+// @public
+interface SkillInterpolation {
+    composedIn?: string;
+    deferred?: boolean;
+    skill?: string;
+}
+
 // @internal
 export function skillNameFromPath(filePath: string): string;
 
@@ -768,6 +782,9 @@ export type SkillValidationSeverity = 'error' | 'warning';
 
 // @public
 export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
+
+// @public
+export function stripUrlCredentials(url: string): string;
 
 export { TemplateContext }
 

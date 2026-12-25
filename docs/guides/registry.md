@@ -315,17 +315,20 @@ A `.prs` file that is imported from a Git repository resolves its own `@use`, `@
 <!-- playground-link-end -->
 
 - A relative path starts at the folder of the file. It cannot leave the repository, also not through a symlink.
-- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
+- Only files of the registry are read. A link to a place outside the repository, or to the Git data of the checkout, is an error when the file is needed. In a registry folder which is no Git checkout, a link cannot leave the folder. This holds for imports, folder imports, skills and their reference files. A link without a target is skipped in a folder import, with a warning.
 - A path like `@core/../../x`, which leaves the registry folder, is an error. A file of a registry folder cannot import a file of your project.
+- A registry folder inside your project which is no Git checkout follows the rules of project files: relative imports and links can reach the whole project, but cannot leave it.
+- An inline `@use` counts towards the limit of three levels, also across repositories.
 - A repository URL with `.`, `..`, an empty part or a backslash is refused.
 - Another repository is imported with its URL or with an alias from `promptscript.yaml` of your project. A config file in the registry repository is not read.
 - A namespace that is not an alias, like `@core/base`, is read from the registry root of the same repository and version: `<root>/@core/base.prs`. A version suffix is ignored, as for the configured registry. A missing file is an error.
 - The registry root is the `root` of a project alias of that repository which contains the importing file. Without such an alias it is the repository root.
 - `prs lock` pins the repositories that registry files import. In a project with a lockfile, an import that is not pinned is an error.
+- One repository has one version. A version which your project writes wins over the one of a registry file, see [prs lock](../reference/cli.md#prs-lock).
 
 ## Imports inside a Local or Configured Registry
 
-A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports. When the registry is outside the project, they cannot leave the registry folder, also not through a symlink. A file of a plain registry folder inside the project is a project file: its relative imports cannot leave the project. A registry folder inside the project with its own Git data, such as a vendored copy, is bounded like one outside it.
+A file of the registry folder (`registry.path`, or the configured Git registry) can use relative imports, also when the folder is outside the project. They cannot leave the registry folder. The rules for links and for a folder inside the project are the same as [above](#imports-inside-a-registry-file).
 
 An inline `@use` inside `@skills` takes the same paths as a top level `@use`, also repository URLs and registry aliases.
 
@@ -785,10 +788,20 @@ references:
 
 A path in a `references` key of the lockfile is relative to the root of its repository, while a path
 in a skill's `references` list is relative to the file that defines the skill, or, for a path added
-by `@extend`, to the file with the `@extend`.
+by `@extend`, to the file with the `@extend`. A new path in an `@override` is relative to the file with
+the `@override`. If no such file exists there, it is relative to the file of the replaced skill. A path
+that the skill already had keeps its file.
+
+When a local `@skills` block has a skill with the same name as an inherited or imported skill, each
+path stays relative to the file that lists it. If both list the same path, the file next to the
+inherited or imported skill is used.
+
+The paths of a skill that an `@extend` creates are relative to the file with the `@extend`. The paths
+of a phase of an [inline `@use`](skill-composition.md) are relative to the file of the phase.
 
 Earlier versions could miss the hash of a registry skill reference in a project that has its own
-`@skills` block. Such a lockfile now fails `prs compile` and `prs validate --strict` with
+`@skills` block, also when a skill there only changes another field of the registry skill of the same
+name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 `has no integrity hash in lockfile`. Run `prs lock` once and commit the result.
 
 `integrity: sha256-pending` is the literal value `prs lock` writes for Git dependencies: the commit pin is the security guarantee, so no content hash is claimed for the repository as a whole. Managed Markdown-sourced skill entries get a computed `sha256-<hex>` instead, aggregated from their child entries.

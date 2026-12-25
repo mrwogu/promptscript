@@ -1,4 +1,6 @@
 import type { Program, Value, Block } from '@promptscript/core';
+import { escapeTomlString, tomlKey } from './toml.js';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 
 /**
  * MCP server transport type.
@@ -121,6 +123,46 @@ export function extractMcpServers(mcpServersBlock: {
   return servers;
 }
 
+const ENV_REFERENCE = /^\$\{([A-Za-z_]\w*)\}$/;
+const BEARER_REFERENCE = /^Bearer \$\{([A-Za-z_]\w*)\}$/;
+const ANY_REFERENCE = /\$[A-Za-z_{]/;
+
+/**
+ * Header keys of a Codex server. Codex sends `http_headers` as written, so a
+ * whole value or a bearer token which is one variable moves to the key which
+ * names it. `textHeaders` are the headers whose reference stays as text.
+ */
+export function toCodexHeaders(headers: Record<string, string>): {
+  config: Record<string, unknown>;
+  textHeaders: string[];
+} {
+  const fixed: Record<string, string> = {};
+  const fromEnv: Record<string, string> = {};
+  const textHeaders: string[] = [];
+  let bearerVariable: string | undefined;
+
+  for (const [name, value] of Object.entries(headers)) {
+    const bearer = name.toLowerCase() === 'authorization' ? BEARER_REFERENCE.exec(value) : null;
+    const variable = ENV_REFERENCE.exec(value)?.[1];
+    if (bearer) {
+      bearerVariable = bearer[1];
+      continue;
+    }
+    if (variable === undefined) {
+      fixed[name] = value;
+      if (ANY_REFERENCE.test(value)) textHeaders.push(name);
+    } else {
+      fromEnv[name] = variable;
+    }
+  }
+
+  const config: Record<string, unknown> = {};
+  if (Object.keys(fixed).length > 0) config['http_headers'] = fixed;
+  if (Object.keys(fromEnv).length > 0) config['env_http_headers'] = fromEnv;
+  if (bearerVariable !== undefined) config['bearer_token_env_var'] = bearerVariable;
+  return { config, textHeaders };
+}
+
 /**
  * Get MCP server names as a string array (for agent-level mcpServers field).
  * Used by formatters that reference servers by name (e.g. Claude, Factory).
@@ -226,7 +268,7 @@ export function serializeMcpServersToToml(
   for (const server of servers) {
     if (options?.omitDisabled && server.disabled) continue;
 
-    lines.push(`[${tablePrefix}.${server.name}]`);
+    lines.push(`[${tablePrefix}.${tomlKey(server.name)}]`);
 
     if (server.transport === 'stdio') {
       if (server.command && server.command.length > 0) {
@@ -240,16 +282,16 @@ export function serializeMcpServersToToml(
     }
 
     if (server.env) {
-      lines.push('[mcp_servers.' + server.name + '.env]');
+      lines.push(`[mcp_servers.${tomlKey(server.name)}.env]`);
       for (const [k, v] of Object.entries(server.env)) {
-        lines.push(`${k} = "${escapeTomlString(v)}"`);
+        lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
 
     if (server.headers) {
-      lines.push('[mcp_servers.' + server.name + '.headers]');
+      lines.push(`[mcp_servers.${tomlKey(server.name)}.headers]`);
       for (const [k, v] of Object.entries(server.headers)) {
-        lines.push(`${k} = "${escapeTomlString(v)}"`);
+        lines.push(`${tomlKey(k)} = "${escapeTomlString(v)}"`);
       }
     }
 
@@ -269,11 +311,36 @@ export function serializeMcpServersToToml(
 export function serializeMcpServerNamesToYaml(servers: McpServerDefinition[]): string {
   const names = getMcpServerNames(servers);
   if (names.length === 0) return '[]';
-  return `[${names.map((n) => `"${n}"`).join(', ')}]`;
+  return `[${names.map(yamlDoubleQuotedScalar).join(', ')}]`;
 }
 
 function serializeYamlScalar(value: string): string {
-  return /^[a-zA-Z0-9_./-]+$/.test(value) ? value : JSON.stringify(value);
+  // Bare text such as `8080` or `true` is not a string for a YAML reader
+  return /^[a-zA-Z0-9_./-]+$/.test(value)
+    ? yamlScalarKeptIfExact(value, value)
+    : yamlDoubleQuotedScalar(value);
+}
+
+function pushYamlCommand(lines: string[], indent: string, command: string[] | undefined): void {
+  const [executable, ...args] = command ?? [];
+  if (executable === undefined) return;
+  lines.push(`${indent}type: local`, `${indent}command: ${serializeYamlScalar(executable)}`);
+  if (args.length === 0) return;
+  lines.push(`${indent}args:`, ...args.map((arg) => `${indent}  - ${serializeYamlScalar(arg)}`));
+}
+
+function pushYamlMap(
+  lines: string[],
+  indent: string,
+  key: string,
+  values: Record<string, string> | undefined
+): void {
+  const entries = Object.entries(values ?? {});
+  if (entries.length === 0) return;
+  lines.push(
+    `${indent}${key}:`,
+    ...entries.map(([k, v]) => `${indent}  ${serializeYamlScalar(k)}: ${serializeYamlScalar(v)}`)
+  );
 }
 
 /**
@@ -290,37 +357,21 @@ export function serializeMcpServersToYamlInline(
     lines.push(`${indent}${serializeYamlScalar(server.name)}:`);
 
     if (server.transport === 'stdio') {
-      if (server.command && server.command.length > 0) {
-        lines.push(`${indent}  type: local`);
-        lines.push(`${indent}  command: ${serializeYamlScalar(server.command[0]!)}`);
-        if (server.command.length > 1) {
-          lines.push(`${indent}  args:`);
-          for (const arg of server.command.slice(1)) {
-            lines.push(`${indent}    - ${serializeYamlScalar(arg)}`);
-          }
-        }
-      }
+      pushYamlCommand(lines, `${indent}  `, server.command);
     } else {
       lines.push(`${indent}  type: ${server.transport}`);
       if (server.url) lines.push(`${indent}  url: ${serializeYamlScalar(server.url)}`);
+      pushYamlMap(lines, `${indent}  `, 'headers', server.headers);
     }
 
-    if (server.env) {
-      lines.push(`${indent}  env:`);
-      for (const [k, v] of Object.entries(server.env)) {
-        lines.push(`${indent}    ${serializeYamlScalar(k)}: ${serializeYamlScalar(v)}`);
-      }
+    pushYamlMap(lines, `${indent}  `, 'env', server.env);
+    if (server.enabledTools) {
+      const tools = server.enabledTools.map(serializeYamlScalar).join(', ');
+      lines.push(`${indent}  tools: [${tools}]`);
     }
   }
 
   return lines.join('\n');
-}
-
-/**
- * Escape a string for TOML double-quoted values.
- */
-function escapeTomlString(s: string): string {
-  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 /**

@@ -21,8 +21,10 @@ import {
   mergeValueNodeLocations,
   reconcileBlockBody,
   valueNodeToValue,
+  withLocalPlaces,
 } from './canonical-ast.js';
 import { selectPresentationEntries } from './presentation.js';
+import { textField } from './utils/text-field.js';
 
 /** @internal Used by the resolver for block merging. */
 export interface BlockMergePolicy {
@@ -34,6 +36,8 @@ export interface BlockMergePolicy {
 export interface BlockCollectionMergePolicy {
   readonly content: BlockMergePolicy;
   readonly outputOrder: 'base' | 'incoming';
+  /** A value of both layers keeps its line in this file */
+  readonly localFile?: string;
 }
 
 /** @internal Used by the resolver for block merging. */
@@ -278,6 +282,18 @@ function contentText(content: BlockContent): TextContent | undefined {
   return undefined;
 }
 
+/** The content, where a text which the local file has too is in the place it has there. */
+function withLocalText(
+  content: BlockContent,
+  other: BlockContent,
+  localFile: string | undefined
+): BlockContent {
+  const text = contentText(content);
+  const local = contentText(other);
+  if (!local || text?.value !== local.value || local.loc?.file !== localFile) return content;
+  return content.type === 'MixedContent' ? { ...content, text: local } : local;
+}
+
 function bodyProperties(body: BlockBody): Record<string, Value> {
   const properties: Record<string, Value> = {};
   for (const entry of body.entries) {
@@ -353,24 +369,31 @@ function orderMergedEntries(
   return ordered;
 }
 
+function writtenBody({ canonicalBody, content }: Block): BlockBody {
+  return canonicalBody ? reconcileBlockBody(canonicalBody, content) : blockContentToBody(content);
+}
+
+function placedBody(body: BlockBody, other: BlockBody, localFile: string | undefined): BlockBody {
+  return localFile === undefined ? body : withLocalPlaces(body, other, localFile);
+}
+
 function mergeCanonicalBodies(
-  base: BlockBody | undefined,
-  incoming: BlockBody | undefined,
-  baseContent: BlockContent,
-  incomingContent: BlockContent,
+  base: Block,
+  incoming: Block,
   content: BlockContent,
-  policy: BlockMergePolicy,
-  blockName: string
+  { content: policy, localFile }: BlockCollectionMergePolicy
 ): BlockBody {
-  const baseBody = base ? reconcileBlockBody(base, baseContent) : blockContentToBody(baseContent);
-  const incomingBody = incoming
-    ? reconcileBlockBody(incoming, incomingContent)
-    : blockContentToBody(incomingContent);
+  const baseContent = base.content;
+  const incomingContent = incoming.content;
+  const writtenBase = writtenBody(base);
+  const writtenIncoming = writtenBody(incoming);
+  const baseBody = placedBody(writtenBase, writtenIncoming, localFile);
+  const incomingBody = placedBody(writtenIncoming, writtenBase, localFile);
   const presentation = selectPresentationEntries(
     baseBody.entries,
     incomingBody.entries,
     policy.valuePrecedence,
-    blockName
+    base.name
   );
   const selectedBasePresentation = new Set(presentation.base);
   const selectedIncomingPresentation = new Set(presentation.incoming);
@@ -579,6 +602,29 @@ function mergeCanonicalBodies(
 }
 
 /**
+ * One name in `sealed` as a list when the other layer seals another name, so the merge keeps both.
+ */
+function withSealedList(block: Block, other: Block): Block {
+  const { content } = block;
+  if (block.name !== 'skills' || !hasStructuredContent(content)) return block;
+  if (!hasStructuredContent(other.content)) return block;
+  const otherSkills = other.content.properties;
+
+  const skills = Object.entries(content.properties).map(([name, skill]): [string, Value] => {
+    const otherSkill = Object.hasOwn(otherSkills, name) ? otherSkills[name] : undefined;
+    if (!isPlainObject(skill) || !isPlainObject(otherSkill)) return [name, skill];
+    const sealed = skill['sealed'] as Value | undefined;
+    const otherSealed = otherSkill['sealed'] as Value | undefined;
+    const sealedName = textField(sealed);
+    const isJoined =
+      sealedName !== undefined &&
+      (Array.isArray(otherSealed) || (textField(otherSealed) ?? sealedName) !== sealedName);
+    return [name, isJoined ? ({ ...skill, sealed: [sealed as Value] } as Value) : skill];
+  });
+  return { ...block, content: { ...content, properties: Object.fromEntries(skills) } };
+}
+
+/**
  * Compose one matching block across source layers while preserving same-layer duplicates.
  *
  * @internal Used by the resolver for block merging.
@@ -607,22 +653,16 @@ export function mergeBlockCollections(
     }
 
     const secondaryBlock = secondary[secondaryIndex]!;
-    const baseBlock = policy.outputOrder === 'base' ? primaryBlock : secondaryBlock;
-    const incomingBlock = policy.outputOrder === 'base' ? secondaryBlock : primaryBlock;
+    const primaryLayer = withSealedList(primaryBlock, secondaryBlock);
+    const secondaryLayer = withSealedList(secondaryBlock, primaryBlock);
+    const baseBlock = policy.outputOrder === 'base' ? primaryLayer : secondaryLayer;
+    const incomingBlock = policy.outputOrder === 'base' ? secondaryLayer : primaryLayer;
     const mergedContent = mergeBlockContent(
-      baseBlock.content,
-      incomingBlock.content,
+      withLocalText(baseBlock.content, incomingBlock.content, policy.localFile),
+      withLocalText(incomingBlock.content, baseBlock.content, policy.localFile),
       policy.content
     );
-    const canonicalBody = mergeCanonicalBodies(
-      baseBlock.canonicalBody,
-      incomingBlock.canonicalBody,
-      baseBlock.content,
-      incomingBlock.content,
-      mergedContent,
-      policy.content,
-      baseBlock.name
-    );
+    const canonicalBody = mergeCanonicalBodies(baseBlock, incomingBlock, mergedContent, policy);
     result.push({
       ...deepClone(incomingBlock),
       content: projectMergedContent(canonicalBody, mergedContent),

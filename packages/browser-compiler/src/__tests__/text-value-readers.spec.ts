@@ -70,4 +70,13 @@ ${source}`,
 
     expect(await outputs(PARENT, phase(source))).toContain('- p: {"text":"P","a":"A"}');
   });
+
+  it('should keep its text, its fields and its dash entries', async () => {
+    const source = '@standards { """P""" a: "A" }\n@knowledge { b: "B" items: ["I"]\n  - "D"\n}';
+
+    const text = await outputs(PARENT, phase(source));
+
+    expect(text).toContain('P\n\n- a: A');
+    expect(text).toContain('- b: B\n- items: ["D","I"]');
+  });
 });

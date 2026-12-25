@@ -50,6 +50,7 @@ import {
   type LockConflictHandler,
   type SkillValidationIssue,
   redactRepoUrl,
+  stripUrlCredentials,
   redactUrl,
   stripLockfileCredentials,
 } from '@promptscript/resolver';
@@ -443,37 +444,26 @@ async function fetchAndValidateRemoteSkill(
     }
 
     const filePath = join(cloneDir, skillFilePath);
+    const refused = (message: string): FetchedSkill => ({
+      content: '',
+      integrity: '',
+      valid: false,
+      issues: [{ severity: 'error', code: 'SK000', message }],
+    });
+    const missing = `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`;
+    // A link of the clone must not lead the read to a file which is not of the repository.
+    if (!(await isRealPathInside(filePath, cloneDir))) {
+      return refused(
+        existsSync(filePath)
+          ? `File '${skillFilePath}' is not a file of ${redactRepoUrl(repoUrl)}.`
+          : missing
+      );
+    }
     let content: string;
     try {
       content = await readFile(filePath, 'utf-8');
     } catch {
-      return {
-        content: '',
-        integrity: '',
-        valid: false,
-        issues: [
-          {
-            severity: 'error',
-            code: 'SK000',
-            message: `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`,
-          },
-        ],
-      };
-    }
-    // A link of the clone must not lead the read to a file which is not of the repository.
-    if (!(await isRealPathInside(filePath, cloneDir))) {
-      return {
-        content: '',
-        integrity: '',
-        valid: false,
-        issues: [
-          {
-            severity: 'error',
-            code: 'SK000',
-            message: `File '${skillFilePath}' is not a file of ${redactRepoUrl(repoUrl)}.`,
-          },
-        ],
-      };
+      return refused(missing);
     }
     const integrity = hashContent(Buffer.from(content, 'utf-8'));
     if (!options.validateFrontmatter) {
@@ -551,7 +541,7 @@ async function acquireSkillsAddLock(): Promise<ProjectLock> {
  */
 function extractRepoUrl(source: string): string {
   const { path } = parseSkillSource(source);
-  if (hasUnsafePathParts(redactRepoUrl(path))) {
+  if (hasUnsafePathParts(stripUrlCredentials(path))) {
     throw new Error(
       `Invalid source: "${refusedSource(source)}". Path traversal segments are not allowed.`
     );
@@ -609,7 +599,7 @@ function validateRemoteSource(source: string): string | undefined {
     return `Invalid source: "${shown}". Include the path to a skill file or directory inside the repository.`;
   }
   const pathSegments = sourcePath.replace(/\\/g, '/').split('/').slice(1);
-  const unsafe = hasUnsafePathParts(redactRepoUrl(sourcePath));
+  const unsafe = hasUnsafePathParts(stripUrlCredentials(sourcePath));
   if (unsafe || pathSegments.some((segment) => segment === '.' || segment === '..')) {
     return `Invalid source: "${shown}". Path traversal segments are not allowed.`;
   }

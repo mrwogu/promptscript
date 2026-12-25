@@ -90,6 +90,10 @@ vi.mock('../lock-scanner.js', () => ({
   collectRemoteImports: mockCollectRemoteImports,
 }));
 
+vi.mock('../lock-vendor.js', () => ({
+  findStaleVendoredRepositories: async (): Promise<string[]> => [],
+}));
+
 vi.mock('../lock-references.js', () => ({
   generateLockfileReferences: mockGenerateLockfileReferences,
 }));
@@ -808,7 +812,10 @@ describe('lockCommand', () => {
     });
 
     it('should fail when two files ask for different versions', async () => {
-      reportImports(['github.com/other/rules', 'main'], ['github.com/other/rules', 'next']);
+      // The files report their imports on each walk
+      for (let walk = 1; walk <= 2; walk++) {
+        reportImports(['github.com/other/rules', 'main'], ['github.com/other/rules', 'next']);
+      }
 
       await lockCommand({});
 
@@ -829,6 +836,7 @@ describe('lockCommand', () => {
 
       await lockCommand({ update: true, updatePackage: 'other' });
 
+      expect(process.exitCode).toBeUndefined();
       expect(written()['github.com/company/base']!.commit).toBe(old.commit);
       expect(written()['github.com/other/rules']!.commit).toBe(
         '1234567890abcdef1234567890abcdef12345678'
@@ -850,6 +858,7 @@ describe('lockCommand', () => {
 
       await lockCommand({});
 
+      expect(process.exitCode).toBeUndefined();
       expect(written()['github.com/org/skills']).toEqual(skill);
     });
   });

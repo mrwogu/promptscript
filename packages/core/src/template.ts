@@ -1,5 +1,6 @@
 import { isTextContent } from './utils/merge.js';
-import { isNodeOfType } from './utils/content-nodes.js';
+import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
+import { valueText } from './utils/plain-value.js';
 import type {
   Program,
   ParamDefinition,
@@ -23,6 +24,7 @@ import {
   UnknownParamError,
   ParamTypeMismatchError,
   UndefinedVariableError,
+  ResolveError,
 } from './errors/index.js';
 import {
   blockBodyToContent,
@@ -40,6 +42,8 @@ export interface TemplateContext {
   params: Map<string, Value>;
   /** Source file being interpolated (for error messages) */
   sourceFile: string;
+  /** The arguments which were written, so that a filled parameter keeps its place */
+  args?: readonly ParamArgument[];
 }
 
 /**
@@ -192,16 +196,21 @@ export function bindParams(
 }
 
 /**
- * Convert a Value to a string for interpolation into text.
+ * Convert a Value to a string for interpolation into text. The syntax tree of a
+ * value, which holds file paths, is never printed.
+ *
+ * @throws ResolveError when the value holds a type name
+ * @internal Used by the resolver.
  */
-function valueToString(value: Value): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return String(value);
-  if (typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return JSON.stringify(value);
-  if (isTextContent(value)) return value.value;
-  return JSON.stringify(value);
+export function valueToText(value: Value): string {
+  const typeName = findNodeOfType(value, 'TypeExpression');
+  if (typeName) {
+    throw new ResolveError(
+      'A type name cannot be inserted into a text. Give a value.',
+      typeName.loc
+    );
+  }
+  return isTextContent(value) ? value.value : valueText(value);
 }
 
 /**
@@ -233,13 +242,22 @@ function variableText(match: string, varName: string, ctx: TemplateContext): str
   if (value === undefined) {
     throw new UndefinedVariableError(varName, ctx.sourceFile);
   }
-  return valueToString(value);
+  return valueToText(value);
+}
+
+/** Where the argument of a parameter is written, when it was not left to its default. */
+function placeOf(name: string, ctx: TemplateContext): SourceLocation | undefined {
+  // As in `bindParams`, the last of a repeated argument is the one used
+  return [...(ctx.args ?? [])].reverse().find((arg) => arg.name === name)?.loc;
 }
 
 /** Fill a part, and remember where its variables were. */
 function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
-  return replacedText(part, TEMPLATE_VARIABLE_PATTERN, (match, varName) =>
-    variableText(match, varName, ctx)
+  return replacedText(
+    part,
+    TEMPLATE_VARIABLE_PATTERN,
+    (match, varName) => variableText(match, varName, ctx),
+    (varName) => placeOf(varName, ctx)
   );
 }
 
@@ -267,9 +285,13 @@ function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextConte
  * Fill the parts of the placed values below a node, as their values are filled.
  */
 function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
-  const fill = <T extends { value: ValueNode }>(item: T): T => ({
+  const fill = <T extends { value: ValueNode; defaultValue?: ValueNode }>(item: T): T => ({
     ...item,
     value: interpolateNodeParts(item.value, ctx),
+    // The projected value omits field defaults, so fill each as a separate tree.
+    ...(item.defaultValue
+      ? { defaultValue: interpolateCanonicalValue(item.defaultValue, ctx) }
+      : {}),
   });
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
@@ -287,7 +309,13 @@ function placeFilledScalar(node: ValueNode, ctx: TemplateContext): ValueNode {
   }
   if (node.type !== 'TemplateValueNode') return node;
   const value = interpolateValue(valueNodeToValue(node), ctx);
-  if (typeof value !== 'string' || !value.includes('\n')) return node;
+  if (typeof value !== 'string') return node;
+  const place = placeOf(node.name, ctx);
+  if (place) {
+    const part = { text: value, loc: place, reshaped: true };
+    return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
+  }
+  if (!value.includes('\n')) return node;
   // The whole value is the parameter, so it has one place in the file
   return { ...node, loc: reshapedLocation(value, node.loc) };
 }
@@ -333,12 +361,27 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   if (typeof value === 'object') {
     const result: Record<string, Value> = {};
     for (const [key, val] of Object.entries(value as Record<string, Value>)) {
-      result[key] = interpolateValue(val, ctx);
+      result[key] =
+        key === '__referenceSources' ? interpolatePaths(val, ctx) : interpolateValue(val, ctx);
     }
     return result;
   }
 
   return value;
+}
+
+/**
+ * Fill the reference paths that are the keys of `__referenceSources`, as in `references`. Paths
+ * which become equal keep the files of each of them, in their order.
+ */
+function interpolatePaths(sources: Value, ctx: TemplateContext): Value {
+  const filled = new Map<string, Value>();
+  for (const [key, files] of Object.entries(sources as Record<string, Value>)) {
+    const path = interpolateText(key, ctx);
+    const before = filled.get(path);
+    filled.set(path, before === undefined ? files : [...new Set([before, files].flat())]);
+  }
+  return Object.fromEntries(filled);
 }
 
 /**
@@ -456,10 +499,7 @@ function interpolateOverrideReplacement(
 
   return {
     ...replacement,
-    value: reconcileValueNode(
-      replacement.value,
-      interpolateValue(valueNodeToValue(replacement.value), ctx)
-    ),
+    value: interpolateCanonicalValue(replacement.value, ctx),
   };
 }
 

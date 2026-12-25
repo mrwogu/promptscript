@@ -73,6 +73,7 @@ export {
   getWebUrl,
   redactUrl,
   redactRepoUrl,
+  stripUrlCredentials,
   type ParsedGitUrl,
   type ParsedVersionedPath,
 } from './git-url-utils.js';
@@ -85,6 +86,7 @@ export {
   sameRepositoryUrls,
   repositoryKey,
   findLockedDependency,
+  findLockedReference,
   type LockLookupOptions,
   type LockConflictHandler,
 } from './lock-credentials.js';

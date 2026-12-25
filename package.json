@@ -79,6 +79,7 @@
     "prettier": "~3.10.3",
     "publint": "0.3.25",
     "shiki": "^4.6.0",
+    "smol-toml": "^1.9.1",
     "ts-json-schema-generator": "^2.9.0",
     "ts-node": "^10.9.2",
     "tslib": "^2.9.1",

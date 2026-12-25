@@ -29,6 +29,27 @@ describe('presentation metadata', () => {
     expect(normalizeLegacyHeadingEntries('identity', entries, '1.5.0')).toBe(entries);
   });
 
+  it.each([1, 2, 3])('promotes a heading with an indent of %i spaces', (indent) => {
+    const text = `${' '.repeat(indent)}## Rules\nText.`;
+
+    const normalized = normalizeLegacyHeadingEntries(
+      'identity',
+      [{ type: 'TextEntry', text, loc: LOC }],
+      '1.5.0'
+    );
+
+    expect(normalized).toMatchObject([
+      { type: 'PresentationEntry', title: 'Rules', source: 'legacy' },
+      { type: 'TextEntry', text: 'Text.', loc: { line: 4, column: 1, offset: 42 + indent + 9 } },
+    ]);
+  });
+
+  it.each(['    ## Rules\nText.', '\t## Rules\nText.'])('reads %j as code', (text) => {
+    const entries: BlockEntry[] = [{ type: 'TextEntry', text, loc: LOC }];
+
+    expect(normalizeLegacyHeadingEntries('identity', entries, '1.5.0')).toBe(entries);
+  });
+
   it('normalizes tab-separated legacy headings with CRLF endings', () => {
     const entries: BlockEntry[] = [
       {

@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute } from 'node:path';
 import {
@@ -230,14 +230,20 @@ export class FileLoader {
     return this.assertRegistryBound(this.toAbsolutePath(ref.raw), fromFile, ref.raw);
   }
 
-  /** The path of a relative reference, inside the bound of the file which holds it. */
+  /**
+   * The path of a relative reference. A file of a registry folder which has a bound stays
+   * in it, every other file stays in the project.
+   */
   private resolveRelative(ref: PathReference, fromFile: string): string {
     // Use the raw path which preserves .. and . components
     const rawPath =
       ref.raw.endsWith('.prs') || ref.raw.endsWith('.md') ? ref.raw : `${ref.raw}.prs`;
-    const resolved = resolve(dirname(fromFile), rawPath);
-    this.assertImportBound(resolved, fromFile, ref.raw);
-    return resolved;
+    const path = this.assertRegistryBound(resolve(dirname(fromFile), rawPath), fromFile, ref.raw);
+    const bounded = registryBoundOf(fromFile, this.registryPath, this.projectRoot) !== undefined;
+    if (!bounded && !isWithin(this.projectRoot, path)) {
+      throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
+    }
+    return path;
   }
 
   /** A file of the registry must not import a file from outside its bound. */
@@ -247,30 +253,6 @@ export class FileLoader {
       throw new Error(`Path traversal outside the registry is not allowed: ${raw}`);
     }
     return path;
-  }
-
-  /**
-   * A file of a registry folder which has a bound stays in it, every other file stays
-   * in the project.
-   */
-  private assertImportBound(path: string, fromFile: string, raw: string): void {
-    const registry = this.externalRegistryOf(fromFile);
-    if (registry) {
-      if (!staysInside(registry, path)) {
-        throw new Error(`Path traversal outside the registry is not allowed: ${raw}`);
-      }
-    } else if (!isWithin(this.projectRoot, path)) {
-      throw new Error(`Path traversal outside project root is not allowed: ${raw}`);
-    }
-  }
-
-  /**
-   * The registry folder that bounds the file, if it is a file of such a folder.
-   *
-   * @internal
-   */
-  externalRegistryOf(file: string): string | undefined {
-    return registryBoundOf(file, this.registryPath, this.projectRoot);
   }
 
   /**
@@ -293,16 +275,6 @@ export class FileLoader {
   getProjectRoot(): string {
     return this.projectRoot;
   }
-}
-
-/**
- * Whether the import of `path` reads from the folder only, also through symlinks.
- * The import is the file, or a folder of the same name without `.prs`.
- */
-function staysInside(folder: string, path: string): boolean {
-  if (!isWithin(folder, path)) return false;
-  const found = [path, path.replace(/\.prs$/, '')].find((candidate) => existsSync(candidate));
-  return found === undefined || isWithin(realpathSync(folder), realpathSync(found));
 }
 
 /** Remove a trailing `@version` from an import path. */

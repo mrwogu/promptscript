@@ -1,39 +1,38 @@
 import { basename } from 'node:path';
 import type {
   Program,
+  Block,
   ObjectContent,
   Value,
   InlineUseDeclaration,
-  ComposedPhase,
   ProvenanceTrace,
   SourceLocation,
+  ResolvedPhase,
   SyntaxFeatureUsage,
+  TextPart,
 } from '@promptscript/core';
 import {
   blockContentToBody,
-  blockContentText,
-  buildSkillPhaseSection,
   bindParams,
-  deepClone,
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   interpolateAST,
   reconcileBlockBody,
-  phaseContract,
+  composeSkill,
+  phaseContextBlocks,
+  rejectUnfilledTemplates,
   ResolveError,
+  skillContentParts,
   skillPhaseFields,
+  textList,
+  skillReferenceFiles,
 } from '@promptscript/core';
+import { composedSkillName } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
 /** Maximum nesting depth for skill composition. */
 const MAX_COMPOSITION_DEPTH = 3;
-
-/** Maximum content size in bytes after composition. */
-const MAX_CONTENT_SIZE = 256 * 1024; // 256 KB
-
-/** Context block types that are extracted and composed into the parent skill. */
-const COMPOSABLE_CONTEXT_BLOCKS = new Set(['knowledge', 'restrictions', 'standards']);
 
 // ── Public types ───────────────────────────────────────────────────
 
@@ -130,6 +129,7 @@ export async function resolveSkillComposition(
     // We process per-skill: iterate skill properties and find which ones
     // have ObjectContent with inlineUses attached.
     const resolvedComposition = await resolveSkillsBlockComposition(
+      skillsBlock,
       content,
       inlineUses,
       options,
@@ -166,6 +166,7 @@ export async function resolveSkillComposition(
  * contains a single skill definition.
  */
 async function resolveSkillsBlockComposition(
+  skillsBlock: Block,
   content: ObjectContent,
   inlineUses: InlineUseDeclaration[],
   options: CompositionOptions,
@@ -200,10 +201,11 @@ async function resolveSkillsBlockComposition(
 
   for (const [skillName, skillValue] of Object.entries(content.properties)) {
     if (isSkillObject(skillValue)) {
-      updatedProperties[skillName] = composeIntoSkill(
+      updatedProperties[skillName] = composeSkill(
         skillValue as Record<string, Value>,
         phases,
-        options.currentFile
+        options.currentFile,
+        { name: skillName, block: skillsBlock }
       );
     } else {
       updatedProperties[skillName] = skillValue;
@@ -221,56 +223,6 @@ async function resolveSkillsBlockComposition(
 }
 
 /**
- * Metadata for a single resolved phase.
- */
-interface ResolvedPhase {
-  /** Phase number (1-based) */
-  phaseNumber: number;
-  /** Display name (alias or skill name) */
-  name: string;
-  /** Absolute source path */
-  source: string;
-  /** Portable label for the `composed-from` marker. */
-  label: string;
-  /** Source location of the parent @use declaration */
-  loc: SourceLocation;
-  /** Source location of the composed skill definition */
-  definitionLoc?: SourceLocation;
-  /** Alias if specified */
-  alias?: string;
-  /** Skill description */
-  description?: string;
-  /** Skill content (instructions) */
-  skillContent?: string;
-  /** Allowed tools from sub-skill */
-  allowedTools: string[];
-  /** References from sub-skill */
-  references: string[];
-  /** Requires from sub-skill */
-  requires: string[];
-  /** Inputs contract */
-  inputs?: Record<string, Value>;
-  /** Outputs contract */
-  outputs?: Record<string, Value>;
-  /** Context blocks extracted (knowledge, restrictions, standards) */
-  contextBlocks: ExtractedContext[];
-  /** Versioned syntax used by the resolved sub-skill */
-  syntaxFeatures: SyntaxFeatureUsage[];
-  /** Provenance collected while resolving the sub-skill */
-  provenance?: ProvenanceTrace;
-}
-
-/**
- * Extracted context block content.
- */
-interface ExtractedContext {
-  /** Block type (knowledge, restrictions, standards) */
-  blockType: string;
-  /** Extracted text content */
-  text: string;
-}
-
-/**
  * Bind the params of an inline @use to the sub-skill and interpolate them.
  * Defaults apply even when the @use passes no args.
  */
@@ -284,13 +236,31 @@ function bindSubSkillParams(
   }
   try {
     const params = bindParams(inlineUse.params, subAst.meta?.params, absPath, inlineUse.loc);
-    return params.size > 0 ? interpolateAST(subAst, { params, sourceFile: absPath }) : subAst;
+    const ctx = { params, sourceFile: absPath, args: inlineUse.params };
+    return params.size > 0 ? interpolateAST(subAst, ctx) : subAst;
   } catch (err) {
     throw new ResolveError(
       `Failed to bind params for sub-skill '${inlineUse.path.raw}': ${err instanceof Error ? err.message : String(err)}`,
       inlineUse.loc
     );
   }
+}
+
+/**
+ * Reject a `{{template}}` in an argument which goes into the text that the composition takes
+ * from a SKILL.md.
+ */
+function rejectUnfilledArguments(ast: Program, absPath: string): void {
+  const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
+  if (skills?.type !== 'ObjectContent') return;
+  const name = composedSkillName(Object.keys(skills.properties), absPath);
+  const skill = skills.properties[name ?? ''];
+  if (!isSkillObject(skill)) return;
+  const obj = skill as Record<string, Value>;
+  const params = obj['params'] as Record<string, Value> | undefined;
+  rejectUnfilledTemplates(
+    textList(obj['__templateArgs']).map((param) => params?.[param] ?? obj[param])
+  );
 }
 
 /**
@@ -358,12 +328,13 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
 
   // Extract context blocks
-  const contextBlocks = extractContextBlocks(subAst);
+  const contextBlocks = phaseContextBlocks(subAst);
 
   // Determine phase name
   const phaseName = inlineUse.alias ?? skillDef.name;
@@ -378,8 +349,10 @@ async function resolveInlineUse(
     alias: inlineUse.alias,
     description: skillDef.description,
     skillContent: skillDef.content,
+    skillParts: skillDef.skillParts ?? [],
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
+    ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
@@ -410,8 +383,10 @@ interface ExtractedSkillDef {
   definitionLoc?: SourceLocation;
   description?: string;
   content?: string;
+  skillParts?: readonly TextPart[];
   allowedTools: string[];
   references: string[];
+  referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
@@ -443,8 +418,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   const props = (skillsBlock.content as ObjectContent).properties;
   const skillNames = Object.keys(props);
 
-  // Try to match by filename first, then use first entry
-  const matchName = skillNames.find((n) => n === fileBaseName) ?? skillNames[0];
+  const matchName = composedSkillName(skillNames, absPath);
   if (!matchName) {
     return {
       name: fileBaseName,
@@ -476,141 +450,9 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     definitionLoc,
     ...skillPhaseFields(obj),
+    referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
+    skillParts: skillContentParts(obj, matchName, skillsBlock),
   };
-}
-
-/**
- * Extract composable context blocks (knowledge, restrictions, standards) from a Program.
- */
-function extractContextBlocks(ast: Program): ExtractedContext[] {
-  const contexts: ExtractedContext[] = [];
-
-  for (const block of ast.blocks) {
-    if (!COMPOSABLE_CONTEXT_BLOCKS.has(block.name)) {
-      continue;
-    }
-
-    const text = blockContentText(block.content);
-    if (text) {
-      contexts.push({ blockType: block.name, text });
-    }
-  }
-
-  return contexts;
-}
-
-/**
- * Compose resolved phases into a parent skill definition.
- */
-function composeIntoSkill(
-  skill: Record<string, Value>,
-  phases: ResolvedPhase[],
-  currentFile: string
-): Record<string, Value> {
-  const result = deepClone(skill) as Record<string, Value>;
-
-  // Build phase sections and append to content
-  const own = skillPhaseFields(result);
-  const existingContent = own.content ?? '';
-  const phaseSections: string[] = [];
-
-  if (existingContent) {
-    phaseSections.push(existingContent);
-  }
-
-  const composedPhases: ComposedPhase[] = [];
-  const allAllowedTools = own.allowedTools;
-  const allReferences = own.references;
-  const allRequires = own.requires;
-
-  for (const phase of phases) {
-    // Build phase section
-    const section = buildSkillPhaseSection(phase, phase.label);
-    phaseSections.push(section);
-
-    // Union allowedTools
-    for (const tool of phase.allowedTools) {
-      if (!allAllowedTools.includes(tool)) {
-        allAllowedTools.push(tool);
-      }
-    }
-
-    // Concat references
-    for (const ref of phase.references) {
-      if (!allReferences.includes(ref)) {
-        allReferences.push(ref);
-      }
-    }
-
-    // Concat requires
-    for (const req of phase.requires) {
-      if (!allRequires.includes(req)) {
-        allRequires.push(req);
-      }
-    }
-
-    // Build composedFrom metadata
-    const composedBlocks = phase.contextBlocks.map((ctx) => ctx.blockType);
-    const composedPhase: ComposedPhase = {
-      name: phase.name,
-      source: phase.source,
-      loc: phase.loc,
-      ...(phase.definitionLoc ? { definitionLoc: phase.definitionLoc } : {}),
-      composedBlocks,
-    };
-
-    if (phase.alias) {
-      composedPhase.alias = phase.alias;
-    }
-
-    if (phase.inputs) {
-      composedPhase.inputs = phaseContract(phase.inputs);
-    }
-
-    if (phase.outputs) {
-      composedPhase.outputs = phaseContract(phase.outputs);
-    }
-
-    if (phase.provenance) {
-      composedPhase.provenance = phase.provenance;
-    }
-
-    composedPhases.push(composedPhase);
-  }
-
-  // Check content size limit
-  const composedContent = phaseSections.join('\n\n');
-  const contentSize = new TextEncoder().encode(composedContent).length;
-  if (contentSize > MAX_CONTENT_SIZE) {
-    throw new ResolveError(
-      `Composed skill content exceeds size limit (${contentSize} bytes > ${MAX_CONTENT_SIZE} bytes) in ${currentFile}`
-    );
-  }
-
-  // Set composed content
-  result['content'] = {
-    type: 'TextContent' as const,
-    value: composedContent,
-    loc: { file: currentFile, line: 1, column: 1, offset: 0 },
-  };
-
-  // Set merged arrays
-  if (allAllowedTools.length > 0) {
-    result['allowedTools'] = allAllowedTools;
-  }
-
-  if (allReferences.length > 0) {
-    result['references'] = allReferences;
-  }
-
-  if (allRequires.length > 0) {
-    result['requires'] = allRequires;
-  }
-
-  // Store composedFrom metadata (prefixed with __ so it's treated as internal)
-  result['__composedFrom'] = composedPhases as unknown as Value;
-
-  return result;
 }
 
 // ── Utility helpers ────────────────────────────────────────────────

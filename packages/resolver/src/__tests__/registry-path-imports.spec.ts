@@ -74,16 +74,16 @@ describe('relative imports of a file of the registry folder', () => {
   });
 
   it.each([
-    ['a file', './link', 'link.prs', 'secret.prs'],
-    ['a folder', './folder/secret', 'folder', '.'],
-    ['a directory import', './dir', 'dir', 'outside'],
-  ])('should not follow a symlink to %s outside it', async (_name, path, link, target) => {
+    ['a file', './link', 'link.prs', 'secret.prs', 'not a file of the registry'],
+    ['a folder', './folder/secret', 'folder', '.', 'not a file of the registry'],
+    ['a directory import', './dir', 'dir', 'outside', 'File not found'],
+  ])('should not follow a symlink to %s outside it', async (_name, path, link, target, error) => {
     symlinkSync(join(root, target), join(registry, '@company', link));
     write('registry/@company/a.prs', `${META}\n@use ${path}`);
 
     const { errors, output } = await resolve('@use @company/a');
 
-    expect(errors).toContain('outside the registry');
+    expect(errors).toContain(error);
     expect(output).not.toContain('OUTSIDE');
   });
 
@@ -91,7 +91,7 @@ describe('relative imports of a file of the registry folder', () => {
     ['of the folder', 'skills/SKILL.md'],
     ['of a folder in it', 'skills/linked/SKILL.md'],
     ['named like its folder', 'skills/linked/linked.md'],
-  ])('should skip a symlinked skill file %s in a directory import', async (_name, file) => {
+  ])('should refuse a symlinked skill file %s in a directory import', async (_name, file) => {
     write('registry/@company/skills/own/SKILL.md', '---\nname: own\ndescription: d\n---\nOWN\n');
     mkdirSync(dirname(join(registry, '@company', file)), { recursive: true });
     symlinkSync(join(root, 'outside/linked/SKILL.md'), join(registry, '@company', file));
@@ -99,8 +99,7 @@ describe('relative imports of a file of the registry folder', () => {
 
     const { errors, output } = await resolve('@use @company/a');
 
-    expect(errors).toBe('');
-    expect(output).toContain('OWN');
+    expect(errors).toContain('links outside the repository');
     expect(output).not.toContain('OUTSIDE');
   });
 
