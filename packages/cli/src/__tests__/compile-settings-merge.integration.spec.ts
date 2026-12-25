@@ -186,8 +186,6 @@ describe('compile with a settings file of the user', () => {
       process.chdir(before);
     }
 
-    expect(printed()).toContain(
-      'could not be read as JSON: it does not hold a JSON object. --force replaces all of it'
-    );
+    expect(printed()).toContain('(it does not hold a JSON object. --force replaces all of it)');
   });
 });

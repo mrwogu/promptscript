@@ -146,17 +146,41 @@ function assertMergeableHooks(
   };
 
   const hooks = hooksOf(settings);
-  if (hooks === undefined) return;
+  if (hooks === undefined || hooks === null) return;
   if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) {
     refuse('"hooks" is not an object');
   }
   const managed = hooksOf(config.mergeIntoSettings({}, 'prs')) as Record<string, unknown>;
   for (const event of Object.keys(managed)) {
     const entries = (hooks as Record<string, unknown>)[event];
-    if (entries !== undefined && !Array.isArray(entries)) {
+    if (entries !== undefined && entries !== null && !Array.isArray(entries)) {
       refuse(`"hooks.${event}" is not a list`);
     }
   }
+}
+
+/**
+ * Drop the events which uninstall left empty, and `hooks` when no event is left.
+ * An empty list which was in the file before stays.
+ */
+function dropEmptiedHooks(
+  config: ToolHookConfig,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>
+): Record<string, unknown> {
+  const wrap = (value: Record<string, unknown>): Record<string, unknown> =>
+    config.name === 'factory' ? wrapFactoryHooks(value) : value;
+  const previous = (wrap(before)['hooks'] ?? {}) as Record<string, unknown>;
+  const { hooks, ...rest } = wrap(after);
+  const events = Object.entries((hooks ?? {}) as Record<string, unknown>).filter(
+    ([event, list]) => {
+      const emptied = Array.isArray(list) && list.length === 0;
+      const was = previous[event];
+      return !emptied || (Array.isArray(was) && was.length === 0);
+    }
+  );
+  const pruned = events.length > 0 ? { ...rest, hooks: Object.fromEntries(events) } : rest;
+  return config.name === 'factory' ? unwrapFactoryHooks(pruned) : pruned;
 }
 
 /* ------------------------------------------------------------------ */
@@ -266,7 +290,7 @@ async function uninstallForTool(config: ToolHookConfig): Promise<void> {
     ConsoleOutput.info(`${config.name}: hooks not installed`);
     return;
   }
-  await writeSettingsFile(settingsPath, cleaned);
+  await writeSettingsFile(settingsPath, dropEmptiedHooks(config, existing, cleaned));
   ConsoleOutput.success(`${config.name}: hooks uninstalled`);
 }
 

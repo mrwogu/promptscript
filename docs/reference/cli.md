@@ -348,7 +348,9 @@ files from direct tool writes. Use `prs compile --watch` for changes from a gene
 
 Your other entries in a hooks or settings file are kept. A byte order mark is ignored. `install`
 and `uninstall` stop without a change when the file is not a JSON object, or when `hooks` is not
-an object or one of the events which they manage is not a list.
+an object or one of the events which they manage is not a list. A key set to `null` counts as
+absent. `uninstall` removes the events which it leaves empty, and `hooks` when no event is left.
+The file itself stays.
 
 ---
 
@@ -414,7 +416,10 @@ A byte order mark in such a file is ignored, and the merged file is written with
 A file which is not a JSON object, for example because of a comment or a trailing comma,
 cannot be merged. `compile`, `--dry-run` and `prs diff` say why, and `--force` replaces all
 of that file, with your own entries. A `hooks`, `env` or `enabledPlugins` value which is not
-an object stops the compile, also with `--force`, and no file is written. In a Factory
+an object stops the compile, also with `--force`, and no file is written. So does an event
+which is not a list, when the config has a hook for it. A key or an event set to `null` counts
+as absent. The top level keys of `.factory/hooks.json` are events, so `{"hooks": []}` there is
+an empty event list and not an error. In a Factory
 project without `.factory/hooks.json`, a `.factory/settings.json` which cannot be read
 stops the compile also with `--force`, because hooks may have to be moved out of it first.
 

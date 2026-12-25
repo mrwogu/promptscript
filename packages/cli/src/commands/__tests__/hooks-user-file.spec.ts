@@ -34,7 +34,6 @@ describe('prs hooks with a settings file of the user', () => {
   it.each([
     ['claude', '.claude/settings.json', { hooks: 'mine' }, '"hooks" is not an object'],
     ['gemini', '.gemini/settings.json', { hooks: ['mine'] }, '"hooks" is not an object'],
-    ['cursor', '.cursor/hooks.json', { hooks: null }, '"hooks" is not an object'],
     [
       'claude',
       '.claude/settings.json',
@@ -88,7 +87,45 @@ describe('prs hooks with a settings file of the user', () => {
     expect(process.exitCode).toBeUndefined();
     expect(installed).toContain('prs hook pre-edit');
     const after = JSON.parse(await readFile(file('.claude/settings.json'), 'utf8')) as object;
-    expect(after).toMatchObject({ model: 'mine', hooks: { PreToolUse: [], PostToolUse: [] } });
+    expect(after).toEqual({ model: 'mine' });
+  });
+
+  it.each([
+    ['claude', '.claude/settings.json', { hooks: null }],
+    ['cursor', '.cursor/hooks.json', { hooks: { afterFileEdit: null } }],
+  ])('should treat null as absent on install: %s', async (tool, path, settings) => {
+    await write(path, JSON.stringify(settings));
+
+    await hooksCommand('install', tool);
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await readFile(file(path), 'utf8')).toContain('prs hook post-edit');
+  });
+
+  it.each([
+    ['claude', '.claude/settings.json'],
+    ['gemini', '.gemini/settings.json'],
+    ['windsurf', '.windsurf/hooks.json'],
+    ['factory', '.factory/hooks.json'],
+  ])('should leave no empty events after uninstall: %s', async (tool, path) => {
+    await write(path, '{}');
+
+    await hooksCommand('install', tool);
+    await hooksCommand('uninstall', tool);
+
+    expect(JSON.parse(await readFile(file(path), 'utf8'))).toEqual({});
+  });
+
+  it('should keep the events of the user on uninstall', async () => {
+    const own = { Stop: [], PreToolUse: [{ hooks: [{ type: 'command', command: 'mine.sh' }] }] };
+    await write('.claude/settings.json', JSON.stringify({ hooks: own }));
+
+    await hooksCommand('install', 'claude');
+    await hooksCommand('uninstall', 'claude');
+
+    expect(JSON.parse(await readFile(file('.claude/settings.json'), 'utf8'))).toEqual({
+      hooks: own,
+    });
   });
 
   it.each(['install', 'uninstall'])(
