@@ -145,6 +145,10 @@ const UNREAD_MCP_FILES: Partial<Record<KnownTarget, string>> = {
   openhands: 'the MCP settings of OpenHands',
 };
 
+function quoteAll(names: readonly string[]): string {
+  return names.map((name) => `"${name}"`).join(', ');
+}
+
 /** Tool lists which the MCP file of a target does not apply. */
 function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
   const block = findMcpServersBlock(ast);
@@ -162,9 +166,7 @@ function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarni
       : [];
     const parts = unwritten.map((key) => `"${key}"`);
     if (patterns.length > 0) {
-      parts.push(
-        `the patterns ${patterns.map((tool) => `"${tool}"`).join(', ')} of "disabledTools"`
-      );
+      parts.push(`the patterns ${quoteAll(patterns)} of "disabledTools"`);
     }
     if (parts.length === 0) return [];
     return [

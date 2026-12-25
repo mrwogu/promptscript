@@ -134,6 +134,10 @@ A Claude agent which names a top-level server now keeps its `disabled`,
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
 
+Check the `tools` list of MCP servers. An MCP server without tools is now
+written as disabled, or left out of the MCP file, and some targets get their own
+key names for the tool lists. See [MCP files](../reference/config.md).
+
 ## A Seal Holds for a Local Skill
 
 `sealed` now also applies when a local skill has the name of an inherited or imported skill.
