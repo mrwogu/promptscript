@@ -1,6 +1,6 @@
 import type { Lockfile } from '@promptscript/core';
 import { ResolveError, ErrorCode } from '@promptscript/core';
-import { hashContent, buildReferenceKey } from '@promptscript/resolver';
+import { hashContent, findLockedReference } from '@promptscript/resolver';
 
 /**
  * Parameters for reference integrity verification.
@@ -31,8 +31,8 @@ export function verifyReferenceIntegrity(options: VerifyReferenceOptions): void 
     return;
   }
 
-  const key = buildReferenceKey(repoUrl, relativePath, version);
-  const entry = lockfile.references[key];
+  const key = findLockedReference(lockfile, repoUrl, relativePath, version);
+  const entry = key === undefined ? undefined : lockfile.references[key];
 
   if (!entry) {
     throw new ResolveError(

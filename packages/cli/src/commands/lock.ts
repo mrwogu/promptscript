@@ -191,8 +191,19 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     const updatePackage = options.updatePackage;
-    const isUpdated = (repoUrl: string): boolean =>
-      options.update === true && (!updatePackage || repoUrl.includes(updatePackage));
+    // A name which matches one spelling of a repository updates all of them
+    const isUpdated = (repoUrl: string): boolean => {
+      if (options.update !== true) return false;
+      if (!updatePackage) return true;
+      const name = repositoryKey(repoUrl);
+      if (name === repositoryKey(updatePackage)) return true;
+      const known = [
+        repoUrl,
+        ...requestedDependencies.keys(),
+        ...Object.keys(existing.dependencies),
+      ];
+      return known.some((url) => repositoryKey(url) === name && url.includes(updatePackage));
+    };
 
     // One answer of the remote for each set of versions, for all walks
     const resolvedPins = new Map<string, LockfileDependency>();
@@ -422,8 +433,11 @@ function spellingRequests(
   );
   const named = (url: string): VersionRequest[] =>
     (project.get(url)?.requests ?? []).filter(({ version }) => version !== 'latest');
+  const own = project.get(repoUrl)?.requests ?? [];
+  // A spelling which nothing imports, such as an unused alias, decides nothing
+  if (!found.has(repoUrl) && !own.some(({ at }) => at !== undefined)) return own;
   return [
-    ...(project.get(repoUrl)?.requests ?? []),
+    ...own,
     ...(named(repoUrl).length > 0 ? [] : spellings.flatMap(named)),
     ...(found.get(repoUrl) ?? []).filter(({ from }) => from === undefined),
     ...spellings.flatMap((url) => (found.get(url) ?? []).filter(({ from }) => from !== undefined)),

@@ -2,7 +2,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { skillsAddCommand } from '../skills.js';
@@ -24,6 +24,16 @@ import {
   writeConfig,
   writeEntry,
 } from './lock-test-project.js';
+
+// The cache of a git registry gets its folder when the module loads, so HOME is set before
+const home = await vi.hoisted(async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const folder = mkdtempSync(join(tmpdir(), 'prs-lock-home-'));
+  process.env['HOME'] = folder;
+  return folder;
+});
 
 const BASE = 'https://git.example.com/org/';
 
@@ -61,7 +71,11 @@ const lockfileText = async (): Promise<string> =>
 
 const compiled = (): Promise<string> => readFile('CLAUDE.md', 'utf-8');
 
-const emptyCache = (): Promise<void> => rm('home/.promptscript', { recursive: true, force: true });
+const emptyCache = async (): Promise<void> => {
+  for (const root of ['home', home]) {
+    await rm(join(root, '.promptscript'), { recursive: true, force: true });
+  }
+};
 
 /**
  * Lock, compile and validate with an empty cache, lock again without a change, and get the
@@ -113,6 +127,7 @@ describe('prs lock then prs compile', () => {
     server.close();
     await leaveProject(project);
     await rm(served, { recursive: true, force: true });
+    await rm(join(home, '.promptscript'), { recursive: true, force: true });
   });
 
   it('reads every import again when a registry file holds the repository back', async () => {
