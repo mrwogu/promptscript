@@ -4382,6 +4382,59 @@ describe('Stage 1.5: Reference Integrity', () => {
     expect(result.errors).toHaveLength(0);
   });
 
+  it('should reject two hashes which spellings of one repository record', async () => {
+    const repoUrl = 'github.com/org/repo';
+    const version = 'v1.0.0';
+    const loc: SourceLocation = {
+      file: `/cache/registries/${repoUrl}/${version}/rules/main.prs`,
+      line: 1,
+      column: 1,
+    };
+    const referenceKey = `${repoUrl}\0rules/references/guide.md\0${version}`;
+    const ast = createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'skills',
+          loc,
+          content: {
+            type: 'ObjectContent',
+            properties: {
+              skill: { description: 'test', references: ['./references/guide.md'] },
+            },
+            loc,
+          },
+        },
+      ],
+    });
+    mockResolve.mockResolvedValue(createResolveSuccess(ast));
+    const compiler = createTestCompiler({
+      resolver: {
+        registryPath: '/registry',
+        lockfile: {
+          version: 1,
+          dependencies: {
+            [repoUrl]: { version, commit: 'a'.repeat(40), integrity: 'sha256-test' },
+            [`https://${repoUrl}`]: { version, commit: 'a'.repeat(40), integrity: 'sha256-test' },
+          },
+          references: {
+            [`https://${referenceKey}`]: { hash: 'sha256-other', lockedAt: 'now' },
+            [referenceKey]: {
+              hash: 'sha256-reference',
+              lockedAt: '2026-04-01T12:00:00Z',
+            },
+          },
+        },
+      },
+      formatters: [],
+    });
+
+    const result = await compiler.compile('./test.prs');
+
+    expect(result.success).toBe(false);
+    expect(result.errors[0]?.message).toContain('different hashes');
+  });
+
   it('should collect references from blocks without source files', async () => {
     const locWithoutFile = { line: 1, column: 1 } as SourceLocation;
     const ast = createTestProgram({

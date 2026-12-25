@@ -27,6 +27,11 @@ const distinct = (requests: VersionRequest[]): string[] => [
   ...new Set(requests.map((request) => request.version)),
 ];
 
+// Not by locale, so that every machine writes the same lockfile
+function byCodeUnit(first: string, second: string): number {
+  return first < second ? -1 : 1;
+}
+
 /** Equal for two sets of requests which lead to the same version. */
 export function versionSignature(requests: VersionRequest[]): string {
   return [
@@ -36,7 +41,7 @@ export function versionSignature(requests: VersionRequest[]): string {
       )
     ),
   ]
-    .sort()
+    .sort(byCodeUnit)
     .join('\n');
 }
 
@@ -44,6 +49,23 @@ const listed = (requests: VersionRequest[]): string =>
   requests
     .map(({ version, from, at }) => `${from ?? at ?? 'your project'} asks for ${version}`)
     .join(', ');
+
+/** The pin when only the project asks for versions. */
+async function projectPin<T>(
+  requests: VersionRequest[],
+  resolvePin: (versions: string[]) => Promise<T>
+): Promise<T> {
+  const asked = explicit(requests);
+  const own = distinct(asked);
+  try {
+    return await resolvePin(own.length > 0 ? own : ['latest']);
+  } catch (error) {
+    if (!(error instanceof NoFittingVersionError) || own.length === 1) throw error;
+    throw new NoFittingVersionError(
+      `${error.message}. ${listed(asked)}. Write one version in your project.`
+    );
+  }
+}
 
 /**
  * Pick the version of a repository. Ranges are combined. A version which the project
@@ -75,19 +97,7 @@ export async function chooseVersion<T extends { version: string }>(
     if (!(error instanceof NoFittingVersionError)) throw error;
   };
 
-  if (files.length === 0) {
-    try {
-      return meetsAll(await resolvePin(own.length > 0 ? own : ['latest']));
-    } catch (error) {
-      onlyNoMatch(error);
-      if (own.length === 1) throw error;
-      const asked = explicit(requests).filter((request) => request.from === undefined);
-      throw new NoFittingVersionError(
-        `${(error as NoFittingVersionError).message}. ${listed(asked)}. ` +
-          'Write one version in your project.'
-      );
-    }
-  }
+  if (files.length === 0) return meetsAll(await projectPin(requests, resolvePin));
   if (own.length === 0) {
     try {
       return { pin: await resolvePin(all), overridden: [] };

@@ -59,7 +59,6 @@ import {
   isContentNode,
   resolveGuardRequires,
 } from '@promptscript/core';
-import { isInsideCachePath } from './reference-hasher.js';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
   FileLoader,
@@ -106,7 +105,7 @@ import {
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
 import { RegistryCache } from './registry-cache.js';
-import { hashContent, isRealPathInside } from './reference-hasher.js';
+import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
 import { hasGitSegment, isRepositoryTarget, LinkRefusedError } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
@@ -419,9 +418,11 @@ function shownImportPath(
   imports: Map<string, string>
 ): string {
   const repository = repositoryKey(redactRepoUrl(repoUrl));
-  const name = `${repository}${version ? `@${version}` : ''}`;
+  const suffix = version ? `@${version}` : '';
+  const name = `${repository}${suffix}`;
   for (let copy = 1; ; copy++) {
-    const path = `${REGISTRY_MARKER_PREFIX}${name}${copy > 1 ? `~${copy}` : ''}/${fileName}`;
+    const number = copy > 1 ? `~${copy}` : '';
+    const path = `${REGISTRY_MARKER_PREFIX}${name}${number}/${fileName}`;
     if ((imports.get(path) ?? marker) === marker) {
       imports.set(path, marker);
       return path;
@@ -775,7 +776,7 @@ export class Resolver {
       createResolutionContext(),
       compositionContext
     );
-    if (resolved.ast) await this.checkOutReferences(resolved.ast);
+    if (resolved.canonicalAst) await this.checkOutReferences(resolved.canonicalAst.blocks);
     return resolved;
   }
 
@@ -789,8 +790,8 @@ export class Resolver {
   }
 
   /** Fetch the folders of skill references which the sparse checkouts left out. */
-  private async checkOutReferences(ast: Program): Promise<void> {
-    for (const [root, folders] of missingReferenceFolders(ast, this.checkouts.keys())) {
+  private async checkOutReferences(blocks: CanonicalProgram['blocks']): Promise<void> {
+    for (const [root, folders] of missingReferenceFolders(blocks, this.checkouts.keys())) {
       const gitRegistry = this.getGitRegistry(this.checkouts.get(root)!);
       if (await gitRegistry.isSparseCheckout(root)) {
         await gitRegistry.addSparsePaths(root, [...folders]);
@@ -1238,7 +1239,7 @@ export class Resolver {
     if (!marker) return target;
     const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
     // Another repository has no path on disk before it is fetched
-    if (!origin || marker.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
+    if (marker.repoUrl !== origin?.repoUrl || marker.version !== origin.version) {
       return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
     }
     const path = join(origin.root, fileName);
@@ -2246,7 +2247,7 @@ export class Resolver {
 
     try {
       if (this.options.onRegistryImport) {
-        const importer = [...context.resolving].at(-1) ?? '';
+        const importer = [...context.resolving].slice(-1).join('');
         const origin = context.registryFiles.get(importer) ?? this.defaultRegistryOrigin(importer);
         const from =
           origin &&

@@ -37,6 +37,7 @@ describe('findLockedReference', () => {
     ['another version', lockfile({ version: 'v2' }), HTTPS, 'r.md'],
     ['another file', lockfile(), HTTPS, 'other.md'],
     ['another repository', lockfile(), 'https://github.com/org/z', 'r.md'],
+    ['a lockfile without references', { version: 1, dependencies: {} }, HTTPS, 'r.md'],
   ])('does not take the hash of %s', (_name, lock, url, path) => {
     expect(findLockedReference(lock, url, path, 'v1')).toBeUndefined();
   });

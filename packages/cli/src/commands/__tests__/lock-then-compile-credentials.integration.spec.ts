@@ -96,7 +96,7 @@ describe('a repository URL with a password', () => {
     expect(inspected).toContain('composedFrom');
     expect(written[1]).toContain('PHASE');
     expect(
-      JSON.stringify([resolved.ast, resolved.provenance, resolved.errors.map(String)])
+      JSON.stringify([resolved.canonicalAst, resolved.provenance, resolved.errors.map(String)])
     ).not.toContain(SECRET);
     for (const text of [locked, compiled, inspected, ...written]) {
       expect(text).not.toContain(SECRET);
