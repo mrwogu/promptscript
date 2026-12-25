@@ -3,6 +3,7 @@ import { TARGET_CAPABILITIES } from '@promptscript/core';
 import type { Program, SourceLocation, Value } from '@promptscript/core';
 import { BUILTIN_FORMATTERS } from '../builtin-formatters.js';
 import { formatProgram } from '../formatter-adapter.js';
+import { getSkillInvocationWarnings } from '../skill-invocation-warnings.js';
 import type { FormatOptions, FormatterOutput, FormatterWarning } from '../types.js';
 
 type Target = keyof typeof BUILTIN_FORMATTERS;
@@ -100,12 +101,31 @@ describe('skill invocation warnings', () => {
     ['a skill for the user', { userInvocable: true }, {}],
     ['a skill without the field', {}, {}],
     ['a file without the key', { __rawFrontmatter: 'name: deploy' }, {}],
-    ['a file with other text', { __rawFrontmatter: 'name: [' }, {}],
+    ['a file with broken YAML', { __rawFrontmatter: 'name: [' }, {}],
+    ['a file with an unknown alias', { __rawFrontmatter: 'name: *none' }, {}],
+    ['a file without keys', { __rawFrontmatter: 'deploy' }, {}],
     ['a version without skills', { userInvocable: false }, { version: 'multifile' }],
     ['no skills', { userInvocable: false }, { targetConfig: { includeSkills: false } }],
     ['other skills', { userInvocable: false }, { targetConfig: { includeSkills: ['other'] } }],
   ])('should not warn for %s', (_name, skill, options) => {
     expect(invocationWarnings('grok', skill, options)).toEqual([]);
+  });
+
+  it('should not warn for a block with only a text', () => {
+    const ast = program({});
+    ast.blocks[0]!.content = { type: 'TextContent', value: 'Use the skills.', loc };
+
+    const { warnings } = formatProgram(new BUILTIN_FORMATTERS.grok(), ast, { version: 'full' });
+
+    expect(warnings).toBeUndefined();
+  });
+
+  it('should not warn without skills or for an unknown target', () => {
+    const ast = program({ deploy: { userInvocable: false } });
+
+    expect(getSkillInvocationWarnings({ ...ast, blocks: [] }, 'kiro')).toEqual([]);
+    expect(getSkillInvocationWarnings(ast, 'unknown')).toEqual([]);
+    expect(getSkillInvocationWarnings(ast, 'kiro')).toHaveLength(1);
   });
 
   it('should name all skills in one warning', () => {
