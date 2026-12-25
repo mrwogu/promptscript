@@ -10,13 +10,15 @@ description: Breaking changes in PromptScript 2.0 which can stop a project which
 A version range such as `^1.29.0` and the Docker tag `1` stay on 1.x. They do not get 2.0 or later
 fixes until you update them.
 
-| Change                                                                                        | You are affected when                                                                        |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                          |
-| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`      |
-| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                   |
-| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill |
-| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later              |
+| Change                                                                                        | You are affected when                                                                          |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [Registry tokens go only over https](#registry-tokens-go-only-over-https)                     | a registry URL starts with `http://` and the registry needs a token                            |
+| [Some lockfiles need `prs lock` once](#some-lockfiles-need-prs-lock-once)                     | your project has its own `@skills` block and imports a registry skill with `references`        |
+| [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
+| [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
+| [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
+| [MCP server configs are checked more strictly](#mcp-server-configs-are-checked-more-strictly) | an agent has its own MCP config, or a server has `args` or `timeoutMs`                         |
+| [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
 
 ## Check Your Project
 
@@ -105,6 +107,22 @@ PS035 now also checks the MCP server configs of agents, including
 
 An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
+
+## A Seal Holds for a Local Skill
+
+`sealed` now also applies when a local skill has the name of an inherited or imported skill.
+`prs validate` and `prs compile` stop with `Cannot change sealed property 'content' on skill "s"` when
+the local skill changes a sealed property. They stop with
+`Cannot change protected property 'sealed' on skill "s"` when it removes a name from `sealed`.
+
+Remove the property from the local skill, or give the local skill another name. The author of the
+inherited skill can also remove the property from `sealed`.
+
+With `sealed: true` a local skill also cannot add a property that can be sealed and that the inherited
+skill does not have, such as `trigger`. A name in `sealed` which is a parameter needs a value before
+another skill, an `@extend` or an `@override` changes such a property.
+
+See [Sealed Properties](skill-overlays.md#sealed-properties).
 
 ## Import Paths Are Checked More Strictly
 
