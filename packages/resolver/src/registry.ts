@@ -1,4 +1,4 @@
-import { existsSync, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { FileNotFoundError } from '@promptscript/core';
 import { redactRepoUrl, redactUrl } from './git-url-utils.js';
@@ -20,7 +20,8 @@ export interface Registry {
    * Check if a file exists in the registry.
    *
    * @param path - Path to check
-   * @returns True if the file exists
+   * @returns True if the file exists, false if the registry does not have it
+   * @throws When the registry cannot be read, so that nobody takes this for a missing file
    */
   exists(path: string): Promise<boolean>;
 
@@ -31,6 +32,40 @@ export interface Registry {
    * @returns Array of file/directory names
    */
   list(path: string): Promise<string[]>;
+}
+
+/** Whether an error of the file system says that there is no such file. */
+function isMissingFile(error: unknown): boolean {
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/**
+ * Read a file. An error for a missing one is a {@link FileNotFoundError}.
+ *
+ * @internal
+ */
+export async function readRegistryFile(path: string): Promise<string> {
+  try {
+    return await fs.readFile(path, 'utf-8');
+  } catch (error) {
+    throw isMissingFile(error) ? new FileNotFoundError(path) : error;
+  }
+}
+
+/**
+ * Whether there is a file or folder. Other errors, such as a missing permission, are thrown.
+ *
+ * @internal
+ */
+export async function registryPathExists(path: string): Promise<boolean> {
+  try {
+    await fs.stat(path);
+    return true;
+  } catch (error) {
+    if (isMissingFile(error)) return false;
+    throw error;
+  }
 }
 
 /**
@@ -59,22 +94,11 @@ export class FileSystemRegistry implements Registry {
   }
 
   async fetch(path: string): Promise<string> {
-    const fullPath = this.resolvePath(path);
-
-    try {
-      return await fs.readFile(fullPath, 'utf-8');
-    } catch (err) {
-      const error = err as NodeJS.ErrnoException;
-      if (error.code === 'ENOENT') {
-        throw new FileNotFoundError(fullPath);
-      }
-      throw err;
-    }
+    return readRegistryFile(this.resolvePath(path));
   }
 
   async exists(path: string): Promise<boolean> {
-    const fullPath = this.resolvePath(path);
-    return existsSync(fullPath);
+    return registryPathExists(this.resolvePath(path));
   }
 
   async list(path: string): Promise<string[]> {
@@ -141,6 +165,21 @@ function redirectTarget(location: string, from: string): string {
 
 function isHttps(url: string): boolean {
   return URL.canParse(url) && new URL(url).protocol === 'https:';
+}
+
+/** An answer of the registry which is no success. */
+class HttpStatusError extends Error {
+  constructor(
+    readonly status: number,
+    statusText: string
+  ) {
+    super(`HTTP ${status}: ${statusText}`);
+  }
+}
+
+/** Whether an error is the answer that there is no such file. The text of an error can hold "404" too. */
+function isNotFoundAnswer(error: unknown): boolean {
+  return error instanceof HttpStatusError && error.status === 404;
 }
 
 interface CacheEntry {
@@ -249,8 +288,10 @@ export class HttpRegistry implements Registry {
   /**
    * Check if an error should not be retried.
    */
-  private isNonRetryableError(error: Error & { isClientError?: boolean }): boolean {
-    return error.isClientError === true || error.name === 'AbortError';
+  private isNonRetryableError(error: Error): boolean {
+    const isClientError =
+      error instanceof HttpStatusError && error.status >= 400 && error.status < 500;
+    return isClientError || error.name === 'AbortError';
   }
 
   /**
@@ -261,15 +302,7 @@ export class HttpRegistry implements Registry {
       return response;
     }
 
-    const errorMessage = `HTTP ${response.status}: ${response.statusText}`;
-    const error = new Error(errorMessage) as Error & { isClientError?: boolean };
-
-    // Mark client errors (4xx) as non-retryable
-    if (response.status >= 400 && response.status < 500) {
-      error.isClientError = true;
-    }
-
-    throw error;
+    throw new HttpStatusError(response.status, response.statusText);
   }
 
   /**
@@ -287,14 +320,9 @@ export class HttpRegistry implements Registry {
 
         return this.handleResponse(response);
       } catch (err) {
-        const error = (err instanceof Error ? err : new Error(String(err))) as Error & {
-          isClientError?: boolean;
-        };
+        const error = err instanceof Error ? err : new Error(String(err));
 
         if (this.isNonRetryableError(error)) {
-          if (error.name === 'AbortError') {
-            throw new Error(`Request timeout after ${this.timeout}ms`, { cause: err });
-          }
           throw error;
         }
 
@@ -309,6 +337,16 @@ export class HttpRegistry implements Registry {
     }
 
     throw lastError ?? new Error('Unknown fetch error');
+  }
+
+  /** The error to show for a request which failed. */
+  private requestError(action: string, path: string, error: unknown): Error {
+    let message = error instanceof Error ? error.message : String(error);
+    if (error instanceof Error && error.name === 'AbortError') {
+      message = `Request timeout after ${this.timeout}ms`;
+    }
+    const clean = message.replaceAll(this.baseUrl, () => redactRepoUrl(this.baseUrl));
+    return new Error(`Failed to ${action} ${path}: ${redactUrl(clean)}`, { cause: error });
   }
 
   /**
@@ -343,24 +381,21 @@ export class HttpRegistry implements Registry {
 
       return content;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes('404')) {
+      if (isNotFoundAnswer(err)) {
         throw new FileNotFoundError(path);
       }
-      const clean = message.replaceAll(this.baseUrl, () => redactRepoUrl(this.baseUrl));
-      throw new Error(`Failed to fetch ${path}: ${redactUrl(clean)}`, { cause: err });
+      throw this.requestError('fetch', path, err);
     }
   }
 
   async exists(path: string): Promise<boolean> {
     try {
       const url = this.buildUrl(path);
-      const response = await this.fetchWithTimeout(url, {
-        method: 'HEAD',
-      });
-      return response.ok;
-    } catch {
-      return false;
+      this.handleResponse(await this.fetchWithTimeout(url, { method: 'HEAD' }));
+      return true;
+    } catch (err) {
+      if (isNotFoundAnswer(err)) return false;
+      throw this.requestError('check', path, err);
     }
   }
 
@@ -412,26 +447,37 @@ export class CompositeRegistry implements Registry {
   }
 
   async fetch(path: string): Promise<string> {
-    let lastError: Error | undefined;
+    let missing: FileNotFoundError | undefined;
+    const failures: unknown[] = [];
 
     for (const registry of this.registries) {
       try {
         return await registry.fetch(path);
       } catch (err) {
-        lastError = err instanceof Error ? err : new Error(String(err));
         // Continue to next registry
+        if (err instanceof FileNotFoundError) missing = err;
+        else failures.push(err);
       }
     }
 
-    throw lastError ?? new FileNotFoundError(path);
+    // A registry which cannot be read could have the file
+    if (failures.length > 0) throw failures.at(-1);
+    throw missing ?? new FileNotFoundError(path);
   }
 
   async exists(path: string): Promise<boolean> {
+    const failures: unknown[] = [];
+
     for (const registry of this.registries) {
-      if (await registry.exists(path)) {
-        return true;
+      try {
+        if (await registry.exists(path)) return true;
+      } catch (err) {
+        // As in fetch(), the next registry can have the file
+        failures.push(err);
       }
     }
+
+    if (failures.length > 0) throw failures.at(-1);
     return false;
   }
 

@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
-import type { Registry } from './registry.js';
+import { registryPathExists, type Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
@@ -257,10 +257,21 @@ export class GitRefNotFoundError extends Error {
 }
 
 /**
+ * A message without its URLs and paths. A name or a port there can hold the words
+ * and numbers which tell the errors of Git apart.
+ */
+function withoutPaths(message: string): string {
+  return message
+    .split(/\s+/)
+    .filter((word) => !word.includes('/'))
+    .join(' ');
+}
+
+/**
  * Check if an error is a ref not found error.
  */
 function isRefError(error: Error): boolean {
-  const message = error.message.toLowerCase();
+  const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('could not find remote branch') ||
     message.includes("couldn't find remote ref") ||
@@ -331,16 +342,10 @@ function isMissingRepository(error: unknown): boolean {
 }
 
 /**
- * Whether Git failed because of missing or wrong credentials. Words with a slash
- * are URLs and paths. They are left out, because a name or a port there can hold
- * "403" or "authentication" too.
+ * Whether Git failed because of missing or wrong credentials.
  */
 function isAuthFailure(error: Error): boolean {
-  const message = error.message
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => !word.includes('/'))
-    .join(' ');
+  const message = withoutPaths(error.message.toLowerCase());
   return (
     message.includes('authentication') ||
     message.includes('could not read from remote') ||
@@ -440,25 +445,14 @@ export class GitRegistry implements Registry {
    * Check if a file exists in the registry.
    *
    * @param path - Path to check (may include version tag)
-   * @returns True if the file exists
+   * @returns True if the file exists, false if the repository does not have it
+   * @throws GitCloneError if cloning fails
+   * @throws GitRefNotFoundError if the ref doesn't exist
    */
   async exists(path: string): Promise<boolean> {
-    try {
-      const { path: basePath, version } = parseVersionedPath(path);
-      const ref = version ?? this.defaultRef;
-
-      const repoPath = await this.ensureCloned(ref);
-      const filePath = this.resolveFilePath(repoPath, basePath);
-
-      return existsSync(filePath);
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(this.url, this.timeout, error);
-      }
-      if (isRedirectError(error)) throw error;
-      return false;
-    }
+    const { path: basePath, version } = parseVersionedPath(path);
+    const repoPath = await this.ensureCloned(version ?? this.defaultRef);
+    return registryPathExists(this.resolveFilePath(repoPath, basePath));
   }
 
   /**

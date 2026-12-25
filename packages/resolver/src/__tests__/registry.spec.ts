@@ -134,6 +134,24 @@ describe('HttpRegistry', () => {
       await expect(registry.fetch('missing.prs')).rejects.toThrow(FileNotFoundError);
     });
 
+    it.each([
+      ['a status text', () => ({ ok: false, status: 400, statusText: 'No route 404' })],
+      [
+        'an address',
+        () => {
+          throw new Error('connect ECONNREFUSED 127.0.0.1:4040');
+        },
+      ],
+    ])('should not take "404" in %s for a missing file', async (_name, answer) => {
+      const registry = createHttpRegistry({
+        baseUrl: 'https://registry.example.com',
+        retry: { maxRetries: 0, initialDelay: 0 },
+      });
+      mockFetch.mockImplementationOnce(async () => answer());
+
+      await expect(registry.fetch('test.prs')).rejects.toThrow('Failed to fetch test.prs');
+    });
+
     it('should add bearer auth header', async () => {
       const registry = createHttpRegistry({
         baseUrl: 'https://registry.example.com',
@@ -262,11 +280,40 @@ describe('HttpRegistry', () => {
         baseUrl: 'https://registry.example.com',
       });
 
-      mockFetch.mockResolvedValueOnce({ ok: false });
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: 'Not Found' });
 
       const result = await registry.exists('test.prs');
 
       expect(result).toBe(false);
+    });
+
+    it.each([401, 500])('should throw for the status %i', async (status) => {
+      const registry = createHttpRegistry({ baseUrl: 'https://registry.example.com' });
+      mockFetch.mockResolvedValueOnce({ ok: false, status, statusText: 'No 404' });
+
+      await expect(registry.exists('test.prs')).rejects.toThrow(
+        `Failed to check test.prs: HTTP ${status}: No 404`
+      );
+    });
+
+    it('should throw when the registry cannot be reached, without its password', async () => {
+      const baseUrl = 'https://bot:dummy-secret@registry.example.com/404';
+      const registry = createHttpRegistry({ baseUrl });
+      mockFetch.mockRejectedValueOnce(new Error(`Cannot reach ${baseUrl}`));
+
+      await expect(registry.exists('test.prs')).rejects.toThrow(
+        'Failed to check test.prs: Cannot reach https://registry.example.com/404'
+      );
+    });
+
+    it('should name the time limit', async () => {
+      const registry = createHttpRegistry({
+        baseUrl: 'https://registry.example.com',
+        timeout: 10,
+      });
+      mockFetch.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
+
+      await expect(registry.exists('test.prs')).rejects.toThrow('Request timeout after 10ms');
     });
   });
 
@@ -398,6 +445,35 @@ describe('CompositeRegistry', () => {
     const result = await composite.exists('test.prs');
 
     expect(result).toBe(true);
+  });
+
+  describe('with a registry which cannot be read', () => {
+    const unreachable = {
+      fetch: vi.fn().mockRejectedValue(new Error('Network error')),
+      exists: vi.fn().mockRejectedValue(new Error('Network error')),
+      list: vi.fn(),
+    };
+    const holding = (hasFile: boolean) => ({
+      fetch: hasFile
+        ? vi.fn().mockResolvedValue('content')
+        : vi.fn().mockRejectedValue(new FileNotFoundError('test.prs')),
+      exists: vi.fn().mockResolvedValue(hasFile),
+      list: vi.fn(),
+    });
+
+    it('uses the file of another registry', async () => {
+      const composite = createCompositeRegistry([unreachable, holding(true)]);
+
+      expect(await composite.exists('test.prs')).toBe(true);
+      expect(await composite.fetch('test.prs')).toBe('content');
+    });
+
+    it('does not report a missing file', async () => {
+      const composite = createCompositeRegistry([unreachable, holding(false)]);
+
+      await expect(composite.exists('test.prs')).rejects.toThrow('Network error');
+      await expect(composite.fetch('test.prs')).rejects.toThrow('Network error');
+    });
   });
 
   it('list should combine entries from all registries', async () => {

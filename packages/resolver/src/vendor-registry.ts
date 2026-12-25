@@ -9,10 +9,9 @@
  * @packageDocumentation
  */
 
-import { readFile, stat, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FileNotFoundError } from '@promptscript/core';
-import type { Registry } from './registry.js';
+import { readRegistryFile, registryPathExists, type Registry } from './registry.js';
 
 /**
  * Registry that reads from a local vendor directory (e.g. .promptscript/vendor/).
@@ -30,16 +29,7 @@ export class VendorRegistry implements Registry {
    * @throws FileNotFoundError if the file is not in the vendor directory
    */
   async fetch(path: string): Promise<string> {
-    const fullPath = join(this.vendorDir, path);
-    try {
-      return await readFile(fullPath, 'utf-8');
-    } catch (err) {
-      const error = err as NodeJS.ErrnoException;
-      if (error.code === 'ENOENT') {
-        throw new FileNotFoundError(fullPath);
-      }
-      throw err;
-    }
+    return readRegistryFile(join(this.vendorDir, path));
   }
 
   /**
@@ -47,14 +37,10 @@ export class VendorRegistry implements Registry {
    *
    * @param path - Path relative to the vendor directory
    * @returns True if the file exists
+   * @throws When the vendor directory cannot be read
    */
   async exists(path: string): Promise<boolean> {
-    try {
-      await stat(join(this.vendorDir, path));
-      return true;
-    } catch {
-      return false;
-    }
+    return registryPathExists(join(this.vendorDir, path));
   }
 
   /**
