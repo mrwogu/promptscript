@@ -948,6 +948,31 @@ command = "echo old # promptscript-generated:owned"
         expect(mockWriteFile).not.toHaveBeenCalled();
         expect(mockPrompts.select).not.toHaveBeenCalled();
       });
+
+      it('should name the cause for a JSON file which changes during the run', async () => {
+        const outputs = new Map([['.mcp.json', createMockOutput('.mcp.json', 'new')]]);
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs,
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        // The check before the writes sees the file as planned, the write loop does not
+        let reads = 0;
+        mockReadFile.mockImplementation((path: string) =>
+          Promise.resolve(path.endsWith('.mcp.json') && ++reads > 1 ? '{}' : 'new')
+        );
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('JSON files cannot carry a marker')
+        );
+        expect(mockWriteFile).not.toHaveBeenCalled();
+      });
     });
 
     describe('with --force flag', () => {
