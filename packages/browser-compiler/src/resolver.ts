@@ -82,6 +82,13 @@ import {
   splitImportVersion,
   assertVersionPlace,
   resolveGuardRequires,
+  SKILL_APPEND_PROPERTIES,
+  SKILL_MERGE_PROPERTIES,
+  skillStrategy,
+  stampSkillBaseSource,
+  traceSkillProperty,
+  withLayerTrace,
+  type SkillLayerEntry,
 } from '@promptscript/core';
 import { VirtualFileSystem } from './virtual-fs.js';
 import { resolveSkillComposition } from './skill-composition.js';
@@ -326,12 +333,6 @@ function isValueRecord(value: unknown): value is Record<string, Value> {
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
 
-/** Properties where array elements are appended (deduplicated), and examples by name. */
-const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
-
-/** Properties where objects are shallow-merged (extension wins per key). */
-const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
-
 /**
  * Type guard for values that should be treated as a skill object. The parser
  * emits nested object literals inside `@skills` as plain `Record<string, Value>`,
@@ -534,7 +535,7 @@ export class BrowserResolver {
       };
     }
 
-    let ast = dropInternalSkillKeys(parseData.ast, this.logger);
+    let ast = stampSkillBaseSource(dropInternalSkillKeys(parseData.ast, this.logger), absPath);
     const sequentialOperations = this.usesSequentialOperationsAfterComposition(ast, absPath);
     ast = normalizeBlockAliases(ast, {
       preserveDeclarationOrder: sequentialOperations,
@@ -1444,7 +1445,11 @@ export class BrowserResolver {
       skillContext,
       joinsItems
     );
-    const content = keepStringAtPath(block.name, path, block.content, merged);
+    const kept = keepStringAtPath(block.name, path, block.content, merged);
+    const content =
+      skillContext && path.length > 1 && !isSkillList
+        ? traceSkillProperty(block.content, kept, path, ext)
+        : kept;
     return {
       ...block,
       content,
@@ -1788,14 +1793,16 @@ export class BrowserResolver {
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
     const sealed = base['sealed'];
+    const trace: SkillLayerEntry[] = [];
     for (const [key, extVal] of Object.entries(ext.properties)) {
       if (isResolverSkillKey(key)) continue;
       // Block overrides of sealed replace-strategy properties
       assertNotSealed(sealed, key, ext.loc);
       base[key] = this.mergeSkillProperty(key, base[key], extVal, ext.loc);
+      trace.push({ property: key, source: ext.loc.file, ...skillStrategy(key) });
     }
     // Dash entries next to an `items` field are kept apart from it, and both are its value
-    return plainFields({ ...ext, properties: base });
+    return withLayerTrace(plainFields({ ...ext, properties: base }), trace);
   }
 
   /** Merge one value with the strategy of its name. */

@@ -51,6 +51,12 @@ import {
   isNodeOfType,
   isParserNode,
   recordCreatedReferenceSources,
+  SKILL_APPEND_PROPERTIES,
+  SKILL_MERGE_PROPERTIES,
+  skillStrategy,
+  traceSkillProperty,
+  withLayerTrace,
+  type SkillLayerEntry,
 } from '@promptscript/core';
 import { recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
@@ -59,12 +65,6 @@ import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
 /** Properties where the extension value replaces the base value. */
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
-
-/** Properties where array elements are appended (deduplicated), and examples by name. */
-const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
-
-/** Properties where objects are shallow-merged (extension wins per key). */
-const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 // ── AST-node type guards ─────────────────────────────────────────────
 
@@ -725,58 +725,6 @@ function recordReferenceSources(
   };
 }
 
-interface LayerTraceEntry {
-  property: string;
-  source: string;
-  strategy: string;
-  action: string;
-}
-
-/** The skill with the entries added to its trace of the `@extend` blocks. */
-function withLayerTrace(
-  skill: Record<string, Value>,
-  trace: readonly LayerTraceEntry[]
-): Record<string, Value> {
-  if (trace.length === 0) return skill;
-  const existing = Array.isArray(skill['__layerTrace']) ? (skill['__layerTrace'] as unknown[]) : [];
-  return { ...skill, __layerTrace: [...existing, ...trace] as unknown as Value };
-}
-
-function hasProperties(content: BlockContent): content is ObjectContent | MixedContent {
-  return content.type === 'ObjectContent' || content.type === 'MixedContent';
-}
-
-/**
- * Record an `@extend` with a path into a property of a skill. A skill which the
- * `@extend` creates has no layer below, so it gets no trace.
- */
-function traceSkillProperty(
-  before: BlockContent,
-  merged: BlockContent,
-  path: readonly string[],
-  ext: ExtendBlock
-): BlockContent {
-  const [skillName, property] = path as [string, string];
-  if (!hasProperties(before) || !hasProperties(merged)) return merged;
-  const skill = merged.properties[skillName];
-  if (!isSkillRecordCandidate(skill)) return merged;
-  if (!isSkillRecordCandidate(before.properties[skillName])) return merged;
-  // A text at the content path goes after the text of the skill
-  const appends = property === 'content' && path.length === 2 && ext.content.type === 'TextContent';
-  const how = appends ? { strategy: 'append', action: 'appended' } : skillStrategy(property);
-  const entry = { property, source: ext.loc.file, ...how };
-  const traced = withLayerTrace(skill, [entry]);
-  return { ...merged, properties: { ...merged.properties, [skillName]: traced } };
-}
-
-/** How an `@extend` changes a property of a skill. */
-function skillStrategy(property: string): Pick<LayerTraceEntry, 'strategy' | 'action'> {
-  if (SKILL_REPLACE_PROPERTIES.has(property)) return { strategy: 'replace', action: 'replaced' };
-  if (SKILL_APPEND_PROPERTIES.has(property)) return { strategy: 'append', action: 'appended' };
-  if (SKILL_MERGE_PROPERTIES.has(property)) return { strategy: 'merge', action: 'merged' };
-  return { strategy: 'unknown', action: 'merged' };
-}
-
 /**
  * Skill-aware merge: applies replace/append/shallow-merge strategies
  * based on the property name within a skill definition.
@@ -793,7 +741,7 @@ function mergeSkillValue(
   logger?: Logger
 ): Value {
   const base = propertyBag(existing);
-  const trace: LayerTraceEntry[] = [];
+  const trace: SkillLayerEntry[] = [];
   const sealed = base['sealed'];
   const source = ext.loc.file;
 

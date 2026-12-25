@@ -1,0 +1,216 @@
+[
+  {
+    "name": "an @extend which skips a layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'content' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "an @extend of the next layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a property path which skips a layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review.description { \"\"\"new\"\"\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'description' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "an @extend of the whole block which skips a layer",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills { \"code-review\": { content: \"new\" } }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'content' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "a hand-written base source",
+    "policy": {
+      "name": "adjacent",
+      "kind": "layer-boundary",
+      "description": "d",
+      "severity": "error",
+      "layers": ["@core", "@team", "@project"],
+      "maxDistance": 1
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" __baseSource: \"@project/x.prs\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": [
+      "[adjacent] Skill 'code-review' property 'content' was overridden by '@project' which is 2 layer(s) away from '@core'"
+    ]
+  },
+  {
+    "name": "a protected property",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a property path to a protected property",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review.content { \"\"\"new\"\"\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a property which is not protected",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { description: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a protected property of a skill composed from the layer",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint the code.\" }\n}\n",
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a protected property of a skill without phases of the layer",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a registry which is not allowed",
+    "policy": {
+      "name": "allow",
+      "kind": "registry-allowlist",
+      "description": "d",
+      "severity": "error",
+      "allowed": ["@core", "@team"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@project/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @project/overlay\n"
+    },
+    "errors": ["[allow] Skill 'code-review' was modified by registry '@project'"]
+  },
+  {
+    "name": "an allowed registry",
+    "policy": {
+      "name": "allow",
+      "kind": "registry-allowlist",
+      "description": "d",
+      "severity": "error",
+      "allowed": ["@core", "@team"]
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  }
+]

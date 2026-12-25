@@ -311,6 +311,26 @@ describe('evaluatePolicies – property-protection', () => {
     expect(violations).toHaveLength(0);
   });
 
+  it.each(['@core/lint.prs', '/home/user/cache/@core/lint.prs'])(
+    'matches targetPattern against the record of a resolver, from %s',
+    (source) => {
+      const ast = makeAst([
+        makeSkillsBlock({
+          mySkill: {
+            __composedFrom: [{ name: 'lint', source, composedBlocks: [] }],
+            __layerTrace: [
+              { property: 'content', source: 'x.prs', strategy: 'replace', action: 'replaced' },
+            ],
+          },
+        }),
+      ]);
+
+      const violations = evaluatePolicies([{ ...policy, targetPattern: '@core/*' }], ast);
+
+      expect(violations).toHaveLength(1);
+    }
+  );
+
   it('respects targetPattern — flags skills that match the pattern', () => {
     // Arrange
     const policyWithPattern = {

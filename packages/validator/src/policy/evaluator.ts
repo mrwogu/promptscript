@@ -30,9 +30,9 @@ interface LayerTraceEntry {
   action: string;
 }
 
+/** The record of a phase of a composed skill. Its source is the one field a policy reads. */
 interface ComposedFromEntry {
   source: string;
-  phase: string;
 }
 
 function isLayerTraceEntry(value: unknown): value is LayerTraceEntry {
@@ -47,7 +47,7 @@ function isLayerTraceEntry(value: unknown): value is LayerTraceEntry {
 
 function isComposedFromEntry(value: unknown): value is ComposedFromEntry {
   if (!isRecord(value)) return false;
-  return typeof value['source'] === 'string' && typeof value['phase'] === 'string';
+  return typeof value['source'] === 'string';
 }
 
 function getLayerTrace(skill: Record<string, unknown>): LayerTraceEntry[] {
@@ -73,7 +73,8 @@ function getComposedFrom(skill: Record<string, unknown>): ComposedFromEntry[] {
 function matchesTargetPattern(composedFrom: ComposedFromEntry[], targetPattern: string): boolean {
   const registry = extractRegistry(targetPattern);
   if (registry === null) return false;
-  return composedFrom.some((entry) => entry.source.startsWith(registry + '/'));
+  // A source is a `@name/...` path or a resolved file below a `@name` folder
+  return composedFrom.some((entry) => extractRegistry(entry.source) === registry);
 }
 
 // ============================================================

@@ -4682,6 +4682,12 @@ export type Severity = 'error' | 'warning' | 'info';
 export function sha256Hex(text: string): string;
 
 // @internal
+export const SKILL_APPEND_PROPERTIES: ReadonlySet<string>;
+
+// @internal
+export const SKILL_MERGE_PROPERTIES: ReadonlySet<string>;
+
+// @internal
 export const SKILL_REPLACE_PROPERTY_NAMES: readonly ["content", "description", "trigger", "userInvocable", "allowedTools", "disableModelInvocation", "context", "agent", "license"];
 
 // @internal
@@ -4712,6 +4718,18 @@ export interface SkillDefinition {
     requires?: string[];
     trigger?: string;
     userInvocable?: boolean;
+}
+
+// @internal
+export interface SkillLayerEntry {
+    // (undocumented)
+    action: string;
+    // (undocumented)
+    property: string;
+    // (undocumented)
+    source: string;
+    // (undocumented)
+    strategy: string;
 }
 
 // @internal
@@ -4772,6 +4790,9 @@ export interface SkillsSource {
     readonly loc: SourceLocation;
 }
 
+// @internal
+export function skillStrategy(property: string): Pick<SkillLayerEntry, 'strategy' | 'action'>;
+
 // @public
 export interface SourceAttribution {
     author?: string;
@@ -4807,6 +4828,9 @@ export function splitTextFields<T>(written: Record<string, T>): {
 
 // @internal
 export function splitToolList(value: string): string[];
+
+// @internal
+export function stampSkillBaseSource(ast: Program, source: string, prepare?: (skill: Record<string, Value>) => Record<string, Value>): Program;
 
 // @internal
 export function stepIntoItems(name: string, list: Value, write: (element: Value) => Value): Value | undefined;
@@ -5192,6 +5216,9 @@ export function toNativeAgentName(name: string): string;
 export function toolListItem(item: string): string | undefined;
 
 // @internal
+export function traceSkillProperty(before: BlockContent, merged: BlockContent, path: readonly string[], ext: ExtendBlock): BlockContent;
+
+// @internal
 export function trimText(text: string): string;
 
 // @public
@@ -5465,6 +5492,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function withLayerTrace(skill: Record<string, Value>, trace: readonly SkillLayerEntry[]): Record<string, Value>;
 
 // @internal
 export function withLocalPlaces(body: BlockBody, other: BlockBody, file: string): BlockBody;

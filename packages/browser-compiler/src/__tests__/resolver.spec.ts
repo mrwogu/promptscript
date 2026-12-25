@@ -1298,6 +1298,15 @@ plain
       expect(skills.content.properties['review']).toEqual({
         description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
         type: 'TextContent',
+        __baseSource: 'project.prs',
+        __layerTrace: [
+          {
+            property: 'description',
+            source: 'project.prs',
+            strategy: 'replace',
+            action: 'replaced',
+          },
+        ],
       });
     });
 

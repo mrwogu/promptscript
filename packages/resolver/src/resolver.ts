@@ -54,6 +54,7 @@ import {
   isNodeOfType,
   isContentNode,
   resolveGuardRequires,
+  stampSkillBaseSource,
 } from '@promptscript/core';
 import {
   FileLoader,
@@ -140,37 +141,6 @@ interface NativeDiscovery {
   localDiscoveryPath: string;
   discoveryOptions: NativeSkillOptions;
   skillDiscoveryOptions: NativeSkillOptions;
-}
-
-/**
- * Record the file that defines each skill, so the layer-boundary policy can
- * measure how far an @extend is from the base definition. Runs before imports
- * are merged, so it only sees this file's own skills, and it overwrites any
- * `__baseSource` written by hand so a file cannot claim another layer. A
- * hand-written `__referenceSources` is dropped, as only the resolver sets it. A
- * skill which is a text gets no such field: it has no fields, and a block merge
- * would take it for a map.
- */
-function stampSkillBaseSource(ast: Program, source: string): Program {
-  let changed = false;
-  const blocks = ast.blocks.map((block) => {
-    if (!isCompositionBlock(block)) return block;
-
-    changed = true;
-    const properties: Record<string, Value> = {};
-    for (const [name, skill] of Object.entries(block.content.properties)) {
-      if (!isValueRecord(skill) || isNodeOfType(skill, 'TextContent')) {
-        properties[name] = skill;
-        continue;
-      }
-      const own = withoutContentChanges({ ...skill, __baseSource: source });
-      delete own['__referenceSources'];
-      properties[name] = own;
-    }
-    return { ...block, content: { ...block.content, properties } };
-  });
-
-  return changed ? { ...ast, blocks } : ast;
 }
 
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
@@ -1433,7 +1403,7 @@ export class Resolver {
       const result = await this.loadAndParseMd(absPath, source, mdErrors);
       errors.push(...mdErrors);
       // Stamp here, not in doResolve: directory scans set their own per-skill path.
-      const mdAst = result.ast && stampSkillBaseSource(result.ast, absPath);
+      const mdAst = result.ast && stampSkillBaseSource(result.ast, absPath, withoutContentChanges);
       if (mdAst) {
         context.parsedFiles.set(absPath, {
           ast: mdAst,
@@ -1448,7 +1418,7 @@ export class Resolver {
     errors.push(...parseErrors);
     if (!parsed) return { ast: null };
 
-    const ast = stampSkillBaseSource(parsed, absPath);
+    const ast = stampSkillBaseSource(parsed, absPath, withoutContentChanges);
     context.parsedFiles.set(absPath, {
       ast,
       errors: parseErrors,
@@ -2176,14 +2146,17 @@ export class Resolver {
         dependencies.add(resolvedFullPath);
         const source = await readFile(resolvedFullPath, 'utf-8');
         const mdResult = await this.loadAndParseMd(resolvedFullPath, source, errors);
-        resolvedAST = mdResult.ast && stampSkillBaseSource(mdResult.ast, resolvedFullPath);
+        resolvedAST =
+          mdResult.ast &&
+          stampSkillBaseSource(mdResult.ast, resolvedFullPath, withoutContentChanges);
       } else if (!isRoot && existsSync(resolvedFullPath)) {
         // Found a .prs file — parse it
         this.logger.debug(`Found .prs file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
         const source = await this.loader.load(resolvedFullPath);
         const parsed = this.parseSource(source, resolvedFullPath, errors);
-        resolvedAST = parsed && stampSkillBaseSource(parsed, resolvedFullPath);
+        resolvedAST =
+          parsed && stampSkillBaseSource(parsed, resolvedFullPath, withoutContentChanges);
       } else if (isMdPath) {
         // Explicit .md path that does not exist — do not fall through to
         // directory auto-discovery (subPath is a file, not a directory).
