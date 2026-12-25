@@ -3,58 +3,76 @@ import { ownLine, startsBelowMarker, startsWithLevel } from '../block-start.js';
 import { listItem } from '../list-item.js';
 import { blockText, labelled } from '../node-text.js';
 
+/** One example per line, `name: "text"`, with the text as in JSON. */
+function examples(lines: string): [string, string][] {
+  return lines
+    .trim()
+    .split('\n')
+    .map((line) => {
+      const at = line.indexOf(': ');
+      return [line.slice(0, at).trim(), JSON.parse(line.slice(at + 2)) as string];
+    });
+}
+
 describe('ownLine', () => {
-  it.each([
-    ['a heading', '## Rules\nText.'],
-    ['a heading without text', '#\nText.'],
-    ['a quote', '> a\n> b'],
-    ['a thematic break of stars', '***\nText.'],
-    ['a thematic break with spaces', '- - -\nText.'],
-    ['a block tag', '<div>\n**a**\n</div>'],
-    ['a block tag with an attribute', '<details open>\na\n</details>'],
-    ['an empty block tag', '<hr/>\nText.'],
-    ['raw HTML', '<pre>\na\n\nb\n</pre>'],
-    ['a comment over more lines', '<!-- a\n\nb -->'],
-    ['a processing instruction over more lines', '<?a\n\nb ?>'],
-    ['character data over more lines', '<![CDATA[\n\nb ]]>'],
-  ])('starts %s on the next line', (_name, text) => {
+  it.each(
+    examples(String.raw`
+    a heading: "## Rules\nText."
+    a heading without text: "#\nText."
+    a quote: "> a\n> b"
+    a thematic break of stars: "***\nText."
+    a thematic break with spaces: "- - -\nText."
+    a block tag: "<div>\n**a**\n</div>"
+    a block tag with an attribute: "<details open>\na\n</details>"
+    an empty block tag: "<hr/>\nText."
+    raw HTML: "<pre>\na\n\nb\n</pre>"
+    a comment over more lines: "<!-- a\n\nb -->"
+    a processing instruction over more lines: "<?a\n\nb ?>"
+    character data over more lines: "<![CDATA[\n\nb ]]>"
+    `)
+  )('starts %s on the next line', (_name, text) => {
     expect(ownLine(text)).toBe('\n');
   });
 
-  it.each([
-    ['a table', '| a | b |\n| --- | :-: |\n| c | d |'],
-    ['a table without outer pipes', 'a | b\n--- | ---\nc | d'],
-    ['a table with a pipe in a cell', '| a \\| b |\n| --- |'],
-    ['an underlined heading', 'Rules\n=====\nText.'],
-    ['a heading of two lines', 'Rules\nand more\n---\nText.'],
-    ['a heading with a number', 'Rules\n3. of all\n---'],
-    ['a thematic break of dashes', '---\nText.'],
-    ['an empty list item', '-\n  a\n- b'],
-    ['an empty numbered item', '1.\n   a'],
-    ['a list which counts from two', '2. a\n3. b'],
-    ['a list with a number of nine digits', '123456789. a\nb'],
-  ])('starts %s below a blank line', (_name, text) => {
+  it.each(
+    examples(String.raw`
+    a table: "| a | b |\n| --- | :-: |\n| c | d |"
+    a table without outer pipes: "a | b\n--- | ---\nc | d"
+    a table with a pipe in a cell: "| a \\| b |\n| --- |"
+    an underlined heading: "Rules\n=====\nText."
+    a heading of two lines: "Rules\nand more\n---\nText."
+    a heading with a number: "Rules\n3. of all\n---"
+    a thematic break of dashes: "---\nText."
+    an empty list item: "-\n  a\n- b"
+    an empty numbered item: "1.\n   a"
+    a list which counts from two: "2. a\n3. b"
+    a list with a number of nine digits: "123456789. a\nb"
+    `)
+  )('starts %s below a blank line', (_name, text) => {
     expect(ownLine(text)).toBe('\n\n');
   });
 
-  it.each([
-    ['prose', 'Text.\nMore.'],
-    ['a number of ten digits', '1234567890. release\nMore.'],
-    ['a hash in prose', '#1 is first.\nMore.'],
-    ['pipes in prose', 'a | b\nc | d'],
-    ['a row with another count of cells', 'a | b\n--- | --- | ---'],
-    ['dashes behind a blank line', 'Text.\n\n---\nMore.'],
-    ['dashes behind a list', 'Text.\n- a\n---'],
-    ['dashes which are indented code or text', 'Text.\n    ---'],
-    ['an inline tag', '<b>Text</b> here.\nMore.'],
-    ['another tag', '<rules>\nText.\n</rules>'],
-    ['a tag with a block tag as its prefix', '<diver>\nText.'],
-    ['a comment on one line', '<!-- a -->\nText.'],
-    ['raw HTML on one line', '<pre>a</pre>\nText.'],
-    ['a heading on one line', '## Rules'],
-    ['a quote on one line', '> 5'],
-    ['a thematic break on one line', '---'],
-  ])('leaves %s behind the label', (_name, text) => {
+  it.each(
+    examples(String.raw`
+    prose: "Text.\nMore."
+    a number of ten digits: "1234567890. release\nMore."
+    a hash in prose: "#1 is first.\nMore."
+    pipes in prose: "a | b\nc | d"
+    a row with another count of cells: "a | b\n--- | --- | ---"
+    dashes behind a blank line: "Text.\n\n---\nMore."
+    dashes behind a list: "Text.\n- a\n---"
+    dashes which are indented code or text: "Text.\n    ---"
+    an inline tag: "<b>Text</b> here.\nMore."
+    another tag: "<rules>\nText.\n</rules>"
+    a tag with a block tag as its prefix: "<diver>\nText."
+    a comment on one line: "<!-- a -->\nText."
+    a comment with another end: "<!-- a --!>\nText."
+    raw HTML on one line: "<pre>a</pre>\nText."
+    a heading on one line: "## Rules"
+    a quote on one line: "> 5"
+    a thematic break on one line: "---"
+    `)
+  )('leaves %s behind the label', (_name, text) => {
     expect(ownLine(text)).toBeUndefined();
   });
 });

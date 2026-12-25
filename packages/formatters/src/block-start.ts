@@ -23,7 +23,7 @@ const BLOCK_TAGS = new Set(
 /** HTML which goes on over blank lines until its end. */
 const RAW_HTML: readonly (readonly [RegExp, RegExp])[] = [
   [/^<(?:pre|script|style|textarea)(?:[\s>]|$)/i, /<\/(?:pre|script|style|textarea)>/i],
-  [/^<!--/, /-->/],
+  [/^<!--/, /--!?>/],
   [/^<\?/, /\?>/],
   [/^<!\[CDATA\[/, /\]\]>/],
 ];
