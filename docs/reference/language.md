@@ -1271,9 +1271,12 @@ which also matches other names, such as `*` or `mcp__*`, and for a pattern such
 as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
 `disallowedTools` stay.
 
-Other targets do not write the limits of a top-level server into the agent file.
-Cursor, Grok and Codex give `PS4003` for such a server. Factory gives no warning,
-because it applies the limits of `.factory/mcp.json` to droids.
+GitHub narrows such a server or leaves it out. Cursor, Grok and Codex do not
+apply the limits and give `PS4003`. Factory gives no warning, because it applies
+the limits of `.factory/mcp.json` to droids.
+
+A Claude agent gets `PS4003` for every tool which its `tools` list names and a
+limit takes, with the name of the limit.
 
 The value of an inline header such as `Authorization` is written into the agent
 file as it is.

@@ -21,6 +21,8 @@ export type McpTransport = 'stdio' | 'http' | 'sse';
  * A parsed MCP server definition from the @mcpServers block.
  */
 export interface McpServerDefinition {
+  /** The key which turned the server off, when it was not `disabled`. */
+  disabledAs?: 'enabled';
   /** Server name (key from @mcpServers block). */
   name: string;
   /** Transport type. */
@@ -66,6 +68,11 @@ function readEnv(server: McpServerDefinition, env: Value | undefined): void {
 function commandList(command: readonly Value[], args: Value | undefined): string[] {
   const list = [...command, ...(Array.isArray(args) ? args : [])];
   return list.filter((part): part is string => typeof part === 'string');
+}
+
+/** `disabledAs` of a config which turned the server off with `enabled: false`. */
+function writtenOffKey(config: Record<string, Value>): Pick<McpServerDefinition, 'disabledAs'> {
+  return config['enabled'] === false ? { disabledAs: 'enabled' } : {};
 }
 
 /**
@@ -125,6 +132,7 @@ export function extractMcpServers(mcpServersBlock: {
 
     const disabled = obj['disabled'];
     if (typeof disabled === 'boolean') server.disabled = disabled;
+    Object.assign(server, writtenOffKey(value as Record<string, Value>));
 
     const enabledTools = obj['enabledTools'];
     if (Array.isArray(enabledTools)) {
@@ -169,7 +177,7 @@ export function definedMcpServers(block: {
 /** The fields of a server which limit what an agent may do with it. */
 export type McpServerLimits = Pick<
   McpServerDefinition,
-  'disabled' | 'enabledTools' | 'disabledTools'
+  'disabled' | 'disabledAs' | 'enabledTools' | 'disabledTools'
 >;
 
 /** One server of the `mcpServers` field of an agent. */
@@ -264,6 +272,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   if (config['command'] === undefined && config['url'] === undefined) {
     const limits: McpServerLimits = {};
     if (properties['disabled'] === true) limits.disabled = true;
+    Object.assign(limits, writtenOffKey(config));
     const enabled = properties['enabledTools'];
     if (Array.isArray(enabled)) limits.enabledTools = enabled as string[];
     if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools as string[];
@@ -297,13 +306,21 @@ export function limitKeys(limits: McpServerLimits): (keyof McpServerLimits)[] {
   return keys;
 }
 
+/** A limit as the user wrote it, to name it in a message. */
+export function writtenLimit(limits: McpServerLimits, key: keyof McpServerLimits): string {
+  return key === 'disabled' && limits.disabledAs ? 'enabled: false' : key;
+}
+
 /** A top-level server with the limits of the entry which names it. */
 export function narrowServer(
   server: McpServerDefinition,
   limits: McpServerLimits
 ): McpServerDefinition {
   const narrowed = { ...server };
-  if (limits.disabled) narrowed.disabled = true;
+  if (limits.disabled) {
+    narrowed.disabled = true;
+    narrowed.disabledAs = limits.disabledAs;
+  }
   if (limits.enabledTools) {
     const defined = server.enabledTools;
     narrowed.enabledTools =

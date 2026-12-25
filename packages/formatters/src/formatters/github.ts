@@ -240,8 +240,19 @@ function agentMcpServers(
   const droppedMcp = written.flatMap(({ name, enabledTools }) => {
     const { enabledTools: own = [], disabledTools: denied = [] } = named.get(name) ?? {};
     const lost = own.filter((tool) => !enabledTools?.includes(tool));
+    const off = available.find((server) => server.name === name)?.disabledTools ?? [];
+    const top = lost.filter((tool) => !denied.includes(tool));
     return [
-      { server: name, tools: lost.filter((tool) => !denied.includes(tool)) },
+      {
+        server: name,
+        tools: top.filter((tool) => off.includes(tool)),
+        limit: '"disabledTools" in @mcpServers',
+      },
+      {
+        server: name,
+        tools: top.filter((tool) => !off.includes(tool)),
+        limit: '"enabledTools" in @mcpServers',
+      },
       { server: name, tools: lost.filter((tool) => denied.includes(tool)), deniedByEntry: true },
     ].filter(({ tools }) => tools.length > 0);
   });
