@@ -129,6 +129,18 @@ failed with `File not found`. Look at the diff of the generated files.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
+## A `@skills` Block With a Text Is Handled Like One Without
+
+A `@skills` block with a free text next to its skills is now handled like one without the text. This
+can change a project which compiled before:
+
+- In the CLI, when a `@use` brings a skill with the name of one that is already there, and the two
+  definitions differ, the error is `Duplicate skill name(s) detected`. Equal definitions are no error.
+  Rename or remove one of the two skills. From syntax `1.5.0` a block below the `@use` can name the
+  skill without an error.
+- A phase file with such a block keeps the instructions of the phase. They were lost before, so the
+  text of a composed skill can change.
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of
