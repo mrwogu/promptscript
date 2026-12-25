@@ -34,6 +34,7 @@ import type {
   Logger,
   Program,
   Block,
+  BlockEntry,
   MixedContent,
   BlockContent,
   ObjectContent,
@@ -2308,11 +2309,7 @@ function skillValueNodes(
     block.canonicalBody ?? blockContentToBody(block.content),
     block.content
   );
-  return (skill, key) => {
-    const entry = entries.find((item) => item.type === 'FieldEntry' && item.name === skill);
-    if (entry?.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return undefined;
-    return entry.value.fields.find((field) => field.name === key)?.value;
-  };
+  return (skill, key) => fieldValue(entryValue(entries, skill), key);
 }
 
 function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
@@ -2625,15 +2622,20 @@ async function readImportedContracts(
 
 /** The canonical value of a skill in the skills block. */
 function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
-  const entry = block?.canonicalBody?.entries.find(
-    (candidate) => candidate.type === 'FieldEntry' && candidate.name === name
-  );
+  return entryValue(block?.canonicalBody?.entries ?? [], name);
+}
+
+/** The value of a field of a body. A field which is written again replaces the one before. */
+function entryValue(entries: readonly BlockEntry[], name: string): ValueNode | undefined {
+  const entry = [...entries]
+    .reverse()
+    .find((candidate) => candidate.type === 'FieldEntry' && candidate.name === name);
   return entry?.type === 'FieldEntry' ? (entry.value as ValueNode) : undefined;
 }
 
 function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
   if (node?.type !== 'ObjectValueNode') return undefined;
-  return node.fields.find((field) => field.name === name)?.value;
+  return [...node.fields].reverse().find((field) => field.name === name)?.value;
 }
 
 /** Whether a text of the value is written in another file than the given one. */
