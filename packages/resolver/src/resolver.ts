@@ -92,7 +92,9 @@ import { collectSkillResources, toSkillResourceValues } from './skill-resources.
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
 import {
+  keepSeals,
   recordOverriddenContent,
+  recordSeals,
   withoutContentChanges,
   withoutContentKeys,
 } from './extended-content.js';
@@ -961,6 +963,8 @@ export class Resolver {
       maxDepth: this.options.guardRequiresDepth ?? 3,
     });
 
+    ast = recordSeals(ast, absPath);
+
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
       ast,
@@ -1570,7 +1574,10 @@ export class Resolver {
             });
             result = {
               ...replaced,
-              blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+              blocks: keepSeals(
+                result.blocks,
+                recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath)
+              ),
             };
             const [overridden, ...below] = effectiveCompositionPath(
               result.blocks,
@@ -2623,6 +2630,11 @@ export class Resolver {
           // The skills on the disk of the project are not those of the registry file.
           declareFound: createSkillDeclarer(new Set(), resolvingFile, this.logger),
         });
+      }
+
+      // As for a local file, after the statements: they bring the seals of other files.
+      if (resolvedAST && !isRoot && existsSync(resolvedFullPath)) {
+        resolvedAST = recordSeals(resolvedAST, resolvedFullPath);
       }
 
       const result: ResolvedAST = {

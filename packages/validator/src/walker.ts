@@ -116,6 +116,8 @@ const RESOLVER_SKILL_METADATA = [
   '__replacedContent',
   '__appendedContent',
   '__addedTools',
+  '__listsFile',
+  '__sealedBy',
 ];
 
 /**

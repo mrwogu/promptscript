@@ -158,6 +158,69 @@ describe('statements of a registry file', () => {
     });
   });
 
+  describe('with a sealed skill which has phases', () => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }';
+    const phase = `${meta}\n@skills { p: { description: "p" content: "PHASE" allowedTools: ["Read"] } }`;
+    const block = (fields: string): string => `@skills {\n  s: { ${fields} }\n  @use ./p\n}`;
+    const skillMd = (body: string, tools = ''): string =>
+      `---\nname: s\ndescription: d\n${tools}---\n${body}\n`;
+    const own = 'description: "d" content: "c"';
+    const parents: [string, Record<string, string>][] = [
+      ['its block', { 'base.prs': block(`${own} sealed: true`) }],
+      [
+        'its import',
+        {
+          'root.prs': block(`${own} sealed: ["content"]`),
+          'base.prs': '@use ./root\n@skills { s: { sealed: ["allowedTools"] } }',
+        },
+      ],
+      ['its parent', { 'root.prs': block(`${own} sealed: true`), 'base.prs': '@inherit ./root' }],
+      [
+        'itself and its parent',
+        {
+          'root.prs': block(`${own} sealed: ["content"]`),
+          'base.prs': '@inherit ./root\n@skills { s: { sealed: ["allowedTools"] } }',
+        },
+      ],
+    ];
+
+    it.each(parents)('should know a seal of %s, like for a local file', async (_name, parent) => {
+      const files = Object.fromEntries(
+        Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
+      );
+      await seed(ACME, { ...files, 'p.prs': phase });
+      write(project, { ...files, 'p.prs': phase });
+      const outcome = async (base: string, file: string): Promise<string> => {
+        write(project, { 'skills/s/SKILL.md': file });
+        return resolve(`${block('')}\n@inherit ${base}`, {}, meta).then(messages, String);
+      };
+
+      for (const file of [
+        skillMd('n', 'allowed-tools: [Read]\n'),
+        skillMd('c'),
+        skillMd('c', 'allowed-tools: [Bash]\n'),
+        skillMd('c', 'allowed-tools: [Read]\n'),
+      ]) {
+        const local = await outcome('./base', file);
+
+        expect(await outcome('@acme/base', file)).toBe(local);
+      }
+      expect(await outcome('@acme/base', skillMd('n'))).toContain('Cannot change sealed property');
+    });
+
+    it('should compose the inline @use which an @extend of the file adds', async () => {
+      await seed(ACME, {
+        'base.prs': `${LEGACY}\n@skills { s: { ${own} } }\n@extend skills {\n  @use ./p\n}`,
+        'p.prs': phase.replace('1.7.0', '1.0.0'),
+      });
+
+      const result = await resolve('@inherit @acme/base', {}, LEGACY);
+
+      expect(messages(result)).toBe('');
+      expect(printed(result)).toContain('PHASE');
+    });
+  });
+
   describe.each([
     ['syntax 1.0', LEGACY],
     ['syntax 1.6', META],

@@ -136,6 +136,7 @@ describe.each(['1.2.0', '1.7.0'])('references of phases of an imported SKILL.md:
     expect(errors).toEqual([]);
     const skill = blockEntry(ast, 'skills', 'review');
     expect(Object.keys(skill)).not.toContain('__addedReferences');
+    expect(Object.keys(skill)).not.toContain('__listsFile');
     const paths = skill['references'] as string[];
     return Object.fromEntries(
       paths.map((path) => [
@@ -198,6 +199,29 @@ describe.each(['1.2.0', '1.7.0'])('references of phases of an imported SKILL.md:
       });
 
       expect(found).toEqual({ 'a.md': [skillFile], [path]: [file] });
+    }
+  );
+
+  it.each([
+    ['a removed path', '["!a.md"]', []],
+    ['an added path, after the ones of the SKILL.md', '["own.md"]', ['a.md', 'own.md']],
+  ])(
+    'should keep the changes of an @extend which also replaces the content: %s',
+    async (_name, references, expected) => {
+      const files = { '@skills/review/SKILL.md': OWN, '@skills/review/a.md': 'a' };
+      const fields = `{ content: "NEW" references: ${references} }`;
+
+      for (const extend of [
+        `@extend skills { review: ${fields} }\n`,
+        `@extend skills.review ${fields}\n`,
+      ]) {
+        const found = await referencesOf({
+          ...files,
+          'project.prs': `@use @skills/review\n${extend}`,
+        });
+
+        expect(Object.keys(found)).toEqual(expected);
+      }
     }
   );
 

@@ -4,6 +4,8 @@ import {
   isTextContent,
   joinReferenceFiles,
   joinSkillText,
+  sealedNames,
+  sealedProperties,
   skillReferenceFiles,
   TEXT_PARTS,
   textList,
@@ -41,6 +43,15 @@ const ADDED_REFERENCES = '__addedReferences';
 /** The tools which phases added to the ones of a skill, by the file with the inline `@use`. */
 const ADDED_TOOLS = '__addedTools';
 
+/**
+ * The key on a skill with the `SKILL.md` which its `references` and `scripts` were read from. The
+ * content tells this too, but an `@extend` can replace it.
+ */
+const LISTS_FILE = '__listsFile';
+
+/** The key on a skill with the files which seal it, and what each of them seals. */
+const SEALED_BY = '__sealedBy';
+
 function isRecord(value: unknown): value is Record<string, Value> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -48,6 +59,16 @@ function isRecord(value: unknown): value is Record<string, Value> {
 /** Whether an `@extend` or an `@override` replaced the content of the skill. */
 export function hasReplacedContent(skill: Record<string, Value>): boolean {
   return skill[REPLACED_CONTENT] === true;
+}
+
+/** Whether the lists of a skill, whose content was replaced later, are from this `SKILL.md`. */
+export function hasListsOf(skill: Record<string, Value>, file: string): boolean {
+  return hasReplacedContent(skill) && skill[LISTS_FILE] === file;
+}
+
+/** Record the `SKILL.md` which the lists of the skill are read from. */
+export function recordListsFile(file: string): Record<string, Value> {
+  return { [LISTS_FILE]: file };
 }
 
 /** The texts which `@extend` blocks appended to the content of the skill. */
@@ -195,16 +216,74 @@ function recordAddedTools(
   return { ...composed, [ADDED_TOOLS]: { ...files, [file]: tools } };
 }
 
+/** The seals which other files than `file` have on the skill. */
+function sealsOfOthers(skill: Record<string, Value>, file: string): Value[] {
+  const seals = skill[SEALED_BY];
+  if (!Array.isArray(seals)) return [];
+  return seals.filter(isRecord).flatMap((seal) => (seal['file'] === file ? [] : [seal['sealed']!]));
+}
+
+/** Whether one of the seals has the property. A name without a value can be any property. */
+function hasSeal(seals: readonly Value[], property: string): boolean {
+  return seals.some(
+    (sealed) =>
+      sealedProperties(sealed).has(property) ||
+      sealedNames(sealed).some((name) => name.includes('{{'))
+  );
+}
+
+/**
+ * Record on each skill what `file` seals and the files below it do not. A merge joins these, but
+ * `sealed` does not tell which file it is from. Call this after the statements of the file.
+ */
+export function recordSeals(ast: Program, file: string): Program {
+  const blocks = ast.blocks.map((block) => {
+    if (block.name !== 'skills') return block;
+    const names = Object.keys((block.content as ObjectContent).properties ?? {});
+    const content = changeSkills(block.content, names, (skill) => {
+      const sealed = skill['sealed'];
+      const seals = sealsOfOthers(skill, file);
+      if (sealed === undefined || seals.includes(true)) return skill;
+      const known = new Set(seals.flatMap((seal) => sealedNames(seal)));
+      if (sealed !== true && sealedNames(sealed).every((name) => known.has(name))) return skill;
+      const before = Array.isArray(skill[SEALED_BY]) ? skill[SEALED_BY] : [];
+      return { ...skill, [SEALED_BY]: [...before, { file, sealed }] };
+    });
+    return content === block.content ? block : { ...block, content };
+  });
+  return { ...ast, blocks };
+}
+
+/** Keep who seals a skill when an `@override` replaces the whole skill. */
+export function keepSeals(before: readonly Block[], after: Block[]): Block[] {
+  const skillsOf = (blocks: readonly Block[]): Record<string, Value> => {
+    const content = blocks.find(({ name }) => name === 'skills')?.content;
+    return (content as ObjectContent | undefined)?.properties ?? {};
+  };
+  const skills = skillsOf(before);
+  return after.map((block) => {
+    if (block.name !== 'skills') return block;
+    const content = changeSkills(block.content, Object.keys(skills), (skill, name) => {
+      const previous = skills[name];
+      const seals = isRecord(previous) ? previous[SEALED_BY] : undefined;
+      return seals === undefined ? skill : { ...skill, [SEALED_BY]: seals };
+    });
+    return content === block.content ? block : { ...block, content };
+  });
+}
+
 /**
  * The skill without the text and the tools of the phases which `file` composed into it, to compare
  * it with its `SKILL.md`. The phases of another file are a part of the skill which that file gives.
+ * A property which another file seals stays as it is, because that file can have the same phases.
  */
 export function withoutOwnPhases(
   skill: Record<string, Value>,
   file: string
 ): Record<string, Value> {
   const result = { ...skill };
-  const content = skill['content'];
+  const seals = sealsOfOthers(skill, file);
+  const content = hasSeal(seals, 'content') ? undefined : skill['content'];
   const text = isTextContent(content) ? content.value : undefined;
   const appended = appendedContent(skill);
   if (appended?.loc.file === file && text?.endsWith(appended.value)) {
@@ -212,7 +291,7 @@ export function withoutOwnPhases(
     if (own === '') delete result['content'];
     else result['content'] = own;
   }
-  const files = skill[ADDED_TOOLS];
+  const files = hasSeal(seals, 'allowedTools') ? undefined : skill[ADDED_TOOLS];
   const added = new Set(isRecord(files) ? textList(files[file]) : []);
   if (added.size > 0) {
     const tools = textList(skill['allowedTools']).filter((tool) => !added.has(tool));
@@ -271,7 +350,14 @@ export function recordOverriddenContent(blocks: Block[], path: readonly string[]
 }
 
 const isContentKey = (key: string): boolean =>
-  [REPLACED_CONTENT, APPENDED_CONTENT, ADDED_REFERENCES, ADDED_TOOLS].includes(key);
+  [
+    REPLACED_CONTENT,
+    APPENDED_CONTENT,
+    ADDED_REFERENCES,
+    ADDED_TOOLS,
+    LISTS_FILE,
+    SEALED_BY,
+  ].includes(key);
 
 /** The node of a skill, without the content keys among its fields. */
 function withoutContentFields(node: ValueNode): ValueNode {
