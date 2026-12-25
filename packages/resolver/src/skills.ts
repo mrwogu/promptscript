@@ -53,6 +53,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { isGitFolder, isInGitFolder } from './git-folders.js';
 import {
   appendedContent,
   hasReplacedContent,
@@ -60,7 +61,6 @@ import {
   withNativeSources,
   withAppendedContent,
 } from './extended-content.js';
-import { VENDOR_GIT_DIR } from './vendor-manifest.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -1214,23 +1214,6 @@ export function normalizeSafeRelativePath(value: string): string | undefined {
   return normalized.length > 0 ? normalized.join('/') : undefined;
 }
 
-/** The folders of Git data: of a clone, and of a vendored copy. */
-const GIT_FOLDERS: ReadonlySet<string> = new Set(['.git', VENDOR_GIT_DIR]);
-
-/** Whether a folder name is one of Git data, also in the forms in which some systems open it. */
-function isGitFolder(name: string): boolean {
-  const [folder = ''] = name.split(':', 1);
-  let end = folder.length;
-  while (end > 0 && ' .'.includes(folder.charAt(end - 1))) end--;
-  const opened = folder.slice(0, end).toLowerCase();
-  return GIT_FOLDERS.has(opened) || /^git~\d+$/.test(opened);
-}
-
-/** Whether a relative path goes through a folder of Git data, or names it. */
-function isInGitFolder(path: string): boolean {
-  return path.split(/[\\/]/).some(isGitFolder);
-}
-
 /**
  * Refuse a file in a folder of Git data.
  *
@@ -1903,10 +1886,15 @@ function getResourceFallbackLocation(
   );
 }
 
-function assertReferenceSize(size: number, path: string, location: SourceLocation): void {
+function assertFileSize(
+  kind: 'Reference' | 'Script',
+  size: number,
+  path: string,
+  location: SourceLocation
+): void {
   if (size <= MAX_RESOURCE_SIZE) return;
   throw new ResolveError(
-    `Reference file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${path}`,
+    `${kind} file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${path}`,
     location
   );
 }
@@ -1978,7 +1966,7 @@ export async function resolveSkillReferences(
     const linkedRef = relative(realBasePath, realFullPath);
     assertOutsideGitFolder(linkedRef, ref, 'references', resourceLocation);
     // Before the read, so a huge file is never in memory
-    assertReferenceSize(referenceStat.size, normalizedRef, resourceLocation);
+    assertFileSize('Reference', referenceStat.size, normalizedRef, resourceLocation);
 
     let content: string;
     try {
@@ -1991,7 +1979,7 @@ export async function resolveSkillReferences(
 
     const size = Buffer.byteLength(content, 'utf-8');
 
-    assertReferenceSize(size, normalizedRef, resourceLocation);
+    assertFileSize('Reference', size, normalizedRef, resourceLocation);
 
     totalSize += size;
     if (totalSize > MAX_TOTAL_RESOURCE_SIZE) {
@@ -2115,6 +2103,7 @@ export async function resolveSkillScripts(
     }
     const linkedScript = relative(realBasePath, realFullPath);
     assertOutsideGitFolder(linkedScript, scriptPath, 'scripts', resourceLocation);
+    assertFileSize('Script', stat.size, normalizedScriptPath, resourceLocation);
 
     let content: string;
     try {
@@ -2130,12 +2119,7 @@ export async function resolveSkillScripts(
 
     const size = Buffer.byteLength(content, 'utf-8');
 
-    if (size > MAX_RESOURCE_SIZE) {
-      throw new ResolveError(
-        `Script file exceeds ${MAX_RESOURCE_SIZE / 1_048_576}MB limit: ${normalizedScriptPath}`,
-        resourceLocation
-      );
-    }
+    assertFileSize('Script', size, normalizedScriptPath, resourceLocation);
 
     totalSize += size;
     if (totalSize > MAX_TOTAL_RESOURCE_SIZE) {

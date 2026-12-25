@@ -303,6 +303,11 @@ describe('the files in references of a skill in the output', () => {
       ],
       ['an @extend', { 'lib/s.prs': skill('s'), 'project.prs': LAST }, 'project.prs:5'],
       [
+        'an import and an @extend with the same missing file',
+        { 'lib/s.prs': long('s', 'gone.md'), 'project.prs': LAST },
+        'project.prs:5',
+      ],
+      [
         'an @extend of a SKILL.md',
         { 'lib/s/SKILL.md': md('s'), 'lib/s/n.md': 'n', 'project.prs': LAST },
         'project.prs:5',
@@ -426,16 +431,28 @@ describe('the files in references of a skill in the output', () => {
     expect(errors).toEqual(['Total skill resource size exceeds 10MB limit']);
   });
 
-  it('should keep the limit for the number of files', async () => {
-    const names = Array.from({ length: 101 }, (_, index) => `n${index}.md`);
-    const list = names.map((name) => `"${name}"`).join(', ');
+  it('should refuse a list with too many files, before it looks for them', async () => {
+    const list = Array.from({ length: 4000 }, (_, index) => `"n${index}.md"`).join(', ');
 
-    const { errors } = await compileFiles({
-      ...Object.fromEntries(names.map((name) => [name, name])),
+    const { errors, places } = await compileFiles({
       'project.prs': `@skills { s: { description: "d" content: "c" references: [${list}] } }\n`,
     });
 
-    expect(errors).toEqual([expect.stringContaining('Too many skill resource files (max 100)')]);
+    expect(errors).toEqual(['Too many reference files (4000, max 100)']);
+    expect(places).toEqual(['project.prs:2']);
+  });
+
+  it('should count the files beside a SKILL.md', async () => {
+    const names = Array.from({ length: 100 }, (_, index) => `lib/s/n${index}.md`);
+
+    const { errors } = await compileFiles({
+      ...Object.fromEntries(names.map((name) => [name, name])),
+      'lib/s/SKILL.md': '---\nname: s\ndescription: d\n---\n\ntext\n',
+      'own.md': 'own',
+      'project.prs': '@use ./lib/s\n@extend skills.s { references: ["own.md"] }\n',
+    });
+
+    expect(errors).toEqual(['Too many skill resource files (max 100)']);
   });
 
   it('should warn about a directive in a copied file', async () => {

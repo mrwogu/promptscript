@@ -8,7 +8,7 @@ import {
   skillReferenceFiles,
 } from '@promptscript/core';
 import type { Block, Logger, Program, SourceLocation, Value } from '@promptscript/core';
-import { referencePlaces } from './reference-places.js';
+import { referencePlaces, type ReferencePlaces } from './reference-places.js';
 import { MAX_RESOURCE_COUNT, MAX_TOTAL_RESOURCE_SIZE } from './skill-resource-limits.js';
 import { toSkillResourceValues } from './skill-resources.js';
 import { normalizeSafeRelativePath, resolveSkillReferences, type SkillResource } from './skills.js';
@@ -66,17 +66,33 @@ class ReferenceCollector {
   readonly added: SkillResource[] = [];
   readonly files: string[] = [];
   private readonly copied: Map<string, CopiedFile>;
+  private readonly written: ReferencePlaces;
   private size = 0;
 
   constructor(
     private readonly skillName: string,
     resources: readonly Value[],
-    private readonly block: Block,
+    block: Block,
     private readonly projectRoot: string,
     private readonly logger: Logger
   ) {
     this.copied = copiedFiles(resources);
+    this.written = referencePlaces(block, skillName);
     for (const { content } of this.copied.values()) this.size += Buffer.byteLength(content);
+  }
+
+  /**
+   * Refuse a list which is too long, before a file of it is read.
+   *
+   * @throws ResolveError when the skill lists more files than it can have
+   */
+  assertListFits(references: Iterable<string>): void {
+    const listed = new Set([...references].map(outputKey));
+    if (listed.size <= MAX_RESOURCE_COUNT) return;
+    throw new SkillLimitError(
+      `Too many reference files (${listed.size}, max ${MAX_RESOURCE_COUNT})`,
+      this.written.around[0]
+    );
   }
 
   /**
@@ -93,8 +109,13 @@ class ReferenceCollector {
     const places = listedIn.map((source) => ({ source, file: resolve(dirname(source), path) }));
     this.files.push(...places.map(({ file }) => file));
     const found = places.filter(({ file }) => existsSync(file));
-    if (found.length === 0 && this.copied.has(outputKey(path))) return;
-    for (const place of found.length > 0 ? found : places.slice(0, 1)) {
+    if (found.length === 0) {
+      if (this.copied.has(outputKey(path))) return;
+      // No file has it, so the error names the one with a known line
+      const listing = this.written.items.get(reference)?.file;
+      found.push(places.find(({ source }) => source === listing) ?? places[0]!);
+    }
+    for (const place of found) {
       if (this.copied.get(outputKey(path))?.origin !== place.file)
         await this.add(path, place, this.locate(reference, place.source));
     }
@@ -102,15 +123,10 @@ class ReferenceCollector {
 
   /** Where the file lists the path. Its first line when the place is not known. */
   private locate(reference: string, source: string): SourceLocation {
-    return (
-      referencePlaces(this.block, this.skillName, reference).find(
-        ({ file }) => file === source
-      ) ?? {
-        file: source,
-        line: 1,
-        column: 1,
-      }
-    );
+    const item = this.written.items.get(reference);
+    if (item?.file === source) return item;
+    const near = this.written.around.find(({ file }) => file === source);
+    return near ?? { file: source, line: 1, column: 1 };
   }
 
   private async add(path: string, place: ReferencePlace, loc: SourceLocation): Promise<void> {
@@ -194,13 +210,19 @@ export async function withReferencedFiles(
     const { resources } = skill;
     const own = Array.isArray(resources) ? resources : [];
     const collector = new ReferenceCollector(name, own, block, projectRoot, logger);
-    for (const [reference, sources] of skillReferenceFiles(skill, block.loc.file)) {
-      try {
-        await collector.collect(reference, sources);
-      } catch (error) {
-        errors.push(error instanceof ResolveError ? error : new ResolveError(String(error)));
-        if (error instanceof SkillLimitError) break;
+    const listed = skillReferenceFiles(skill, block.loc.file);
+    try {
+      collector.assertListFits(listed.keys());
+      for (const [reference, sources] of listed) {
+        try {
+          await collector.collect(reference, sources);
+        } catch (error) {
+          if (error instanceof SkillLimitError) throw error;
+          errors.push(error instanceof ResolveError ? error : new ResolveError(String(error)));
+        }
       }
+    } catch (error) {
+      errors.push(error as SkillLimitError);
     }
     files.push(...collector.files);
     if (collector.added.length === 0) return skill;

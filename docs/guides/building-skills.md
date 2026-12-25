@@ -137,7 +137,7 @@ Compilation stops with an error when:
 - two different files have the same path in the output. Rename one of them, or put it into another folder
 - one file needs the path of another one as a folder, such as `notes` and `notes/a.md`
 
-The error names the line which lists the path.
+The error names the file which lists the path, and in a `.prs` file also the line.
 
 The validator checks that referenced files use allowed extensions (PS025) and don't contain sensitive content (PS026).
 

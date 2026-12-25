@@ -17,17 +17,20 @@ export function listedItems(block: Block, skillName: string): Map<string, Source
   return places;
 }
 
-/**
- * The places where the path of a skill can be written, best first: the item of the list, the
- * field, the skill, and the skills of its phases.
- */
-export function referencePlaces(block: Block, skillName: string, path: string): SourceLocation[] {
+/** Where the paths in the `references` of a skill can be written. */
+export interface ReferencePlaces {
+  /** The item of each path in the list. */
+  readonly items: ReadonlyMap<string, SourceLocation>;
+  /** The places for a path without an item, best first: field, skill, phases, block. */
+  readonly around: readonly SourceLocation[];
+}
+
+export function referencePlaces(block: Block, skillName: string): ReferencePlaces {
   const skill = skillNode(block, skillName);
   const list = fieldValue(skill, 'references');
   const phases = fieldValue(skill, '__composedFrom');
   const definitions = phases ? valueNodeToValue(phases) : [];
-  return [
-    listedItems(block, skillName).get(path),
+  const around = [
     list?.loc,
     skill?.loc,
     ...(Array.isArray(definitions) ? definitions : []).map(
@@ -35,6 +38,7 @@ export function referencePlaces(block: Block, skillName: string, path: string): 
     ),
     block.loc,
   ].filter((loc) => loc !== undefined);
+  return { items: listedItems(block, skillName), around };
 }
 
 /**
