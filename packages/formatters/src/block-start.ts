@@ -118,7 +118,7 @@ export function plainLine(text: string): string {
   if (ITEM_NUMBER.test(line)) return line.replace(ITEM_NUMBER, '$1\\');
   // The rest of a fence could open inline code or struck text, which ends in a later value
   if (OPEN_FENCE.test(line))
-    return line.replace(/^(?:`+|~+)/, (run) => run.replaceAll(/./g, '\\$&'));
+    return line.replace(/^(?:`+|~+)/, (run) => run.replaceAll(/./g, String.raw`\$&`));
   const isMark =
     isListLine(line) ||
     EMPTY_ITEM.test(line) ||
