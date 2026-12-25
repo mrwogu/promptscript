@@ -584,6 +584,25 @@ describe('validateCommand --fix', () => {
     }
   );
 
+  it.each([
+    ['""', 'an invalid syntax version ""'],
+    ['"1.0.0-01"', 'an invalid syntax version "1.0.0-01"'],
+    ['123', 'a syntax version which is not a string'],
+    ['null', 'a syntax version which is not a string'],
+  ])('should name the file which it skips for syntax %s', async (syntax, reason) => {
+    const file = join(tmpDir, '.promptscript', 'project.prs');
+    const source = `@meta { id: "test" syntax: ${syntax} }\n`;
+    mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
+    writeFileSync(file, source);
+
+    await validateCommand({ fix: true, files: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(console.log).toHaveBeenCalledWith(`Skipping: ${file} has ${reason}`);
+    expect(console.log).toHaveBeenCalledWith('\n1 file(s) skipped.');
+    expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
+  });
+
   it('should fix a valid syntax version with build metadata', async () => {
     mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });
     writeFileSync(

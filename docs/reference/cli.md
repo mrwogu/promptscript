@@ -630,6 +630,8 @@ compiler reports them, usually absolute. With several files, `errors` and `warni
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
+`--fix` skips a file whose `syntax` is not a valid version, such as `""`, `123` or `"1.0.0-01"`, and prints its name. Write the version by hand, then fix it again.
+
 `--fix` leaves a file unchanged, with a warning, when the new syntax version would change how its quote fences are read. If you meant a long fence, declare syntax `1.7.0` by hand and do not run `prs fmt` before, because it writes the old reading. Otherwise run `prs fmt` on the file, then fix it again.
 
 ---

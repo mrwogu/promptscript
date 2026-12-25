@@ -555,6 +555,16 @@ async function resolveForFix(
   return ast;
 }
 
+function isSyntaxVersion(version: unknown): version is string {
+  return typeof version === 'string' && isValidSemver(version);
+}
+
+function describeInvalidSyntax(version: unknown): string {
+  return typeof version === 'string'
+    ? `an invalid syntax version "${version}"`
+    : 'a syntax version which is not a string';
+}
+
 /**
  * Auto-fix syntax version issues in .prs files.
  */
@@ -593,13 +603,11 @@ async function runFix(requestedFiles?: string[]): Promise<void> {
   for (const filePath of files) {
     const content = readFileSync(filePath, 'utf-8');
     const parseResult = parse(content);
-    if (!parseResult.ast?.meta?.fields?.['syntax']) continue;
+    const declaredVersion = parseResult.ast?.meta?.fields?.['syntax'];
+    if (!parseResult.ast?.meta || declaredVersion === undefined) continue;
 
-    const declaredVersion = parseResult.ast.meta.fields['syntax'];
-    if (typeof declaredVersion !== 'string') continue;
-
-    if (!isValidSemver(declaredVersion)) {
-      console.log(`Skipping: ${filePath} has an invalid syntax version "${declaredVersion}"`);
+    if (!isSyntaxVersion(declaredVersion)) {
+      console.log(`Skipping: ${filePath} has ${describeInvalidSyntax(declaredVersion)}`);
       skippedCount++;
       continue;
     }
