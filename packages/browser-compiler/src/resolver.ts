@@ -52,6 +52,7 @@ import {
   keepSeals,
   recordSeals,
   withForeignSeals,
+  withoutSeals,
   inheritedSkills,
   mergeBlockCollections,
   bindParams,
@@ -363,6 +364,12 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
+/** The result for the caller of the resolver. The cache keeps the seals for an importing file. */
+function resultWithoutSeals(result: ResolvedAST): ResolvedAST {
+  const ast = result.ast && withoutSeals(result.ast);
+  return ast === result.ast ? result : { ...result, ast };
+}
+
 /** The registry or the installed package which has the file, or undefined for the project. */
 function ownerOf(path: string): string | undefined {
   if (path.startsWith('@')) return '@';
@@ -421,7 +428,8 @@ export class BrowserResolver {
       throw new CircularDependencyError([...this.resolving, absPath]);
     }
 
-    if (this.resolving.size === 0) {
+    const isEntry = this.resolving.size === 0;
+    if (isEntry) {
       const entryDir = this.dirname(absPath);
       // Composed skill markers are relative to the entry directory when no
       // project root is set, so cached results from another entry are stale.
@@ -434,7 +442,8 @@ export class BrowserResolver {
     // Check cache
     if (this.cacheEnabled && this.cache.has(absPath)) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      return this.cache.get(absPath)!;
+      const cached = this.cache.get(absPath)!;
+      return isEntry ? resultWithoutSeals(cached) : cached;
     }
     this.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
@@ -447,7 +456,7 @@ export class BrowserResolver {
         this.cache.set(absPath, result);
       }
 
-      return result;
+      return isEntry ? resultWithoutSeals(result) : result;
     } finally {
       this.resolving.delete(absPath);
     }
@@ -637,11 +646,12 @@ export class BrowserResolver {
     ast = recordSeals(ast, absPath);
 
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
+    const written = withoutSeals(ast);
     return {
       ast,
-      canonicalAst: normalizeProgram(ast),
+      canonicalAst: normalizeProgram(written),
       sources: [...new Set(sources)],
-      provenance: collectProvenance(ast, {
+      provenance: collectProvenance(written, {
         entry: absPath,
         inherited: inheritedProvenance,
         events: provenanceEvents,

@@ -5530,6 +5530,9 @@ export function withoutResolverData<T extends {
 // @internal
 export function withoutResolverKeys<T extends BlockContent>(content: T): T;
 
+// @internal
+export function withoutSeals(ast: Program): Program;
+
 // @public
 export const XML_CONVENTION: OutputConvention;
 

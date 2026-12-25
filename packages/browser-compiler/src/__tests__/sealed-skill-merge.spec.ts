@@ -148,4 +148,25 @@ describe('sealed when a skill is merged by name in the browser', () => {
 
     expect(errors.map(({ message }) => message)).toEqual(expected);
   });
+
+  it('should keep who seals a skill only for an importing file', async () => {
+    const meta = '@meta { id: "t" syntax: "1.7.0" }\n';
+    const fs = new VirtualFileSystem({
+      '@co/base.prs': meta + BASE,
+      '@co/mid.prs': `${meta}@inherit ./base\n@skills { s: { description: "m" } }\n`,
+      'other.prs': meta + NEW,
+      'project.prs': `${meta}@use @co/mid\n@inherit ./other\n`,
+    });
+    const resolver = new BrowserResolver({ fs });
+
+    // Both results of the same resolver, the second one from the cache
+    const results = [await resolver.resolve('@co/mid.prs'), await resolver.resolve('@co/mid.prs')];
+    const { errors } = await resolver.resolve('project.prs');
+
+    for (const { ast, canonicalAst, provenance } of results) {
+      expect(ast?.blocks).toHaveLength(1);
+      expect(JSON.stringify([ast, canonicalAst, provenance])).not.toContain('__sealedBy');
+    }
+    expect(errors.map(({ message }) => message)).toEqual([CONTENT]);
+  });
 });

@@ -1,4 +1,4 @@
-import type { Block, Program, Value } from './types/index.js';
+import type { Block, BlockBody, Program, Value } from './types/index.js';
 import { sealedNames } from './block-override.js';
 import { isPlainObject } from './utils/index.js';
 
@@ -122,4 +122,33 @@ export function withForeignSeals(
     if (sealed !== undefined) return { ...skill, sealed };
     return Object.fromEntries(Object.entries(skill).filter(([key]) => key !== 'sealed'));
   });
+}
+
+function bodyWithoutSeals(body: BlockBody): BlockBody {
+  const entries = body.entries.map((entry) => {
+    if (entry.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return entry;
+    const fields = entry.value.fields.filter(({ name }) => name !== SEALED_BY_KEY);
+    return fields.length === entry.value.fields.length
+      ? entry
+      : { ...entry, value: { ...entry.value, fields } };
+  });
+  return { ...body, entries };
+}
+
+/**
+ * The program without the files which seal its skills. Only an importing file needs them.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function withoutSeals(ast: Program): Program {
+  const blocks = mapSkills(ast.blocks, (skill) =>
+    skill[SEALED_BY_KEY] === undefined
+      ? skill
+      : Object.fromEntries(Object.entries(skill).filter(([key]) => key !== SEALED_BY_KEY))
+  ).map((block, index) =>
+    block === ast.blocks[index] || !block.canonicalBody
+      ? block
+      : { ...block, canonicalBody: bodyWithoutSeals(block.canonicalBody) }
+  );
+  return blocks.some((block, index) => block !== ast.blocks[index]) ? { ...ast, blocks } : ast;
 }
