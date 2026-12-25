@@ -602,10 +602,10 @@ export interface ComposedPhase {
 }
 
 // @internal
-export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: {
-    readonly name: string;
-    readonly block: Block;
-}): Record<string, Value>;
+export function composeSkill(skill: Record<string, Value>, phases: readonly ResolvedPhase[], currentFile: string, input: SkillPlace): Record<string, Value>;
+
+// @internal
+export function composeSkills(block: Block, content: ObjectContent, skillNames: ReadonlySet<string> | undefined, compose: (skill: Record<string, Value>, place: SkillPlace) => Record<string, Value>): ObjectContent;
 
 // @internal
 export function consumeInlineUses(ast: Program): Program;
@@ -668,6 +668,9 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 
 // @internal
 export function createPathReference(path: string, loc: SourceLocation): PathReference;
+
+// @internal
+export function createPhaseComposer(resolve: PhaseComposer['compose'], errors: ResolveError[]): PhaseComposer;
 
 // @internal
 export function createTargetCapability(target: KnownTarget, seed: TargetCapabilitySeed): TargetCapability;
@@ -3777,6 +3780,12 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export interface PhaseComposer {
+    compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program>;
+    composeAgain(ast: Program, before: readonly Block[]): Promise<Program>;
+}
+
+// @internal
 export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'];
 
 // @internal
@@ -4753,6 +4762,14 @@ export interface SkillPhaseFields {
 
 // @internal
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
+
+// @internal
+export interface SkillPlace {
+    // (undocumented)
+    readonly block: Block;
+    // (undocumented)
+    readonly name: string;
+}
 
 // @internal
 export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
