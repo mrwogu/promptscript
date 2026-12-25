@@ -51,6 +51,7 @@ import {
   isNodeOfType,
   isParserNode,
 } from '@promptscript/core';
+import { recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
 
 // ── Skill-aware merge strategy sets ──────────────────────────────────
@@ -176,8 +177,14 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
   const merged = mergeExtension(target, deepPath, extension, replacementKeys, skillContext, logger);
   assertEntryTexts(target.name, target.content, merged.content, ext.loc);
   warnAboutReplacedShortcuts(target, merged, ext.loc, logger);
+  const applied = skillContext
+    ? {
+        ...merged,
+        content: recordContentChanges(target, merged.content, deepPath, extension),
+      }
+    : merged;
 
-  return [...blocks.slice(0, idx), merged, ...blocks.slice(idx + 1)];
+  return [...blocks.slice(0, idx), applied, ...blocks.slice(idx + 1)];
 }
 
 function assertSkillPathCanExtend(content: BlockContent, path: string[], ext: ExtendBlock): void {
