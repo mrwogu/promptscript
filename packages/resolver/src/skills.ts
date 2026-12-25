@@ -53,6 +53,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { hasGitSegment, isRepositoryTarget, mayReadPath } from './repository-files.js';
 import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
@@ -1785,7 +1786,7 @@ export async function discoverSkillResources(
 
     // Skip files inside skipped directories
     const pathSegments = relPath.split(sep);
-    if (pathSegments.some((s) => SKIP_DIRS.has(s))) continue;
+    if (pathSegments.some((s) => SKIP_DIRS.has(s)) || hasGitSegment(relPath)) continue;
 
     // Apply .skillignore rules
     if (ignoreRules && isIgnoredByRules(relPathNormalized, ignoreRules)) {
@@ -1918,7 +1919,7 @@ export async function resolveSkillReferences(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Reference path escapes skill directory: ${normalizedRef}`, {
         ...resourceLocation,
       });
@@ -2056,7 +2057,7 @@ export async function resolveSkillScripts(
         ...resourceLocation,
       });
     }
-    if (!isInside(realBasePath, realFullPath) || realBasePath === realFullPath) {
+    if (!isRepositoryTarget(realFullPath, realBasePath)) {
       throw new ResolveError(`Script path escapes skill directory: ${normalizedScriptPath}`, {
         ...resourceLocation,
       });
@@ -2134,6 +2135,8 @@ export interface NativeSkillOptions {
    * is the `.promptscript` directory.
    */
   projectRoot?: string;
+  /** Project root for the rules of the registry folder. */
+  registryProjectRoot?: string;
   /** Logger for reporting skipped files and resolution decisions. */
   logger?: Logger;
   /**
@@ -3154,6 +3157,16 @@ export async function resolveNativeSkills(
     const isProjectFile = !isSkillsDir && !isRegistry && !isFallback;
     const found = skillMdPath ? await fileExists(skillMdPath) : false;
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
+
+    if (
+      found &&
+      skillMdPath &&
+      !mayReadPath(skillMdPath, registryPath, options?.registryProjectRoot)
+    ) {
+      throw new ResolveError(
+        `Path traversal detected: skill '${skillName}' links outside the repository.`
+      );
+    }
 
     if (skillMdPath && found) {
       const rawContent = await readSkillFile(skillMdPath, logger);

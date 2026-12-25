@@ -1,11 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { type Server } from 'node:http';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { LockfileDependency } from '@promptscript/core';
 import { stringify as stringifyYaml } from 'yaml';
 import { compileCommand } from '../compile.js';
 import { lockCommand } from '../lock.js';
 import { skillsAddCommand, skillsUpdateCommand } from '../skills.js';
+import { validateCommand } from '../validate.js';
+import { vendorSyncCommand } from '../vendor.js';
 import {
   createRepository,
   publish,
@@ -25,7 +29,7 @@ import {
 
 const REPO = 'https://git.test/org/repo';
 const SKILL = 'git.test/org/repo/sk/demo/SKILL.md';
-const withPassword = (password: string): string => `https://bot:${password}@git.test/org/repo`;
+const withAccount = (account: string): string => `https://bot:${account}@git.test/org/repo`;
 
 describe.skipIf(process.platform === 'win32')('one repository used in several ways', () => {
   let served: string;
@@ -67,7 +71,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('keeps the version of a registry import when a skill is added and updated', async () => {
-    await configure(`  '@x': '${withPassword('PW1')}'`);
+    await configure(`  '@x': '${withAccount('PW1')}'`);
     await writeEntry('@inherit @x/co/base@1.0.0');
     await publish(served, { 'later.txt': 'later\n' });
     await lock();
@@ -83,7 +87,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('repairs a lockfile with two pins of one repository with prs skills update', async () => {
-    await configure(`  '@x': '${withPassword('PW1')}'`);
+    await configure(`  '@x': '${withAccount('PW1')}'`);
     await writeEntry('@inherit @x/co/base@1.0.0');
     const latest = await publish(served, { 'later.txt': 'later\n' });
     await lock();
@@ -94,7 +98,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
     const pinned = old.dependencies[REPO]!;
     const moved = { version: 'latest', commit: latest };
     old.dependencies = {
-      [withPassword('PW1')]: {
+      [withAccount('PW1')]: {
         version: '1.0.0',
         commit: first,
         integrity: pinned.integrity,
@@ -115,7 +119,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('checks references in the cache folder that is at the locked commit', async () => {
-    const aliases = [`  '@x': '${withPassword('PW1')}'`, `  '@y': '${withPassword('PW2')}'`];
+    const aliases = [`  '@x': '${withAccount('PW1')}'`, `  '@y': '${withAccount('PW2')}'`];
     await configure(...aliases);
     await writeEntry('@use @x/skills/a');
     await lock();
@@ -129,7 +133,7 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
   });
 
   it('does not accept a reference from a folder because its hash matches', async () => {
-    const aliases = [`  '@x': '${withPassword('PW1')}'`, `  '@y': '${withPassword('PW2')}'`];
+    const aliases = [`  '@x': '${withAccount('PW1')}'`, `  '@y': '${withAccount('PW2')}'`];
     await configure(...aliases);
     await writeEntry('@use @x/skills/a');
     await lock();
@@ -148,6 +152,31 @@ describe.skipIf(process.platform === 'win32')('one repository used in several wa
 
     expect(process.exitCode, printed()).toBe(1);
     expect(printed()).toContain('hash mismatch');
+  });
+
+  it('pins the import of a registry file from another repository', async () => {
+    const commit = await publish(served, {
+      'co/uses.prs':
+        '@meta { id: "uses" syntax: "1.0.0" }\n@use git.test/org/other/co/extra\n@use @core/base\n',
+      '@core/base.prs': '@meta { id: "base" syntax: "1.0.0" }\n@standards { c: ["three"] }\n',
+      'co/extra.prs': '@meta { id: "extra" syntax: "1.0.0" }\n@standards { b: ["two"] }\n',
+    });
+    execFileSync('git', ['clone', '--quiet', '--bare', 'repo.git', 'other.git'], {
+      cwd: join(served, 'org'),
+    });
+    await configure(`  '@x': '${withAccount('PW1')}'`);
+    await writeEntry('@use @x/co/uses');
+
+    await lock();
+
+    expect(await sharedPin()).toMatchObject({ commit });
+    expect((await readLockfile()).dependencies['https://git.test/org/other']).toMatchObject({
+      commit,
+    });
+    await compile();
+    await succeeds(() => validateCommand({}));
+    await succeeds(() => vendorSyncCommand({}));
+    await compile();
   });
 
   it('does not print a query token in a Git error', async () => {
