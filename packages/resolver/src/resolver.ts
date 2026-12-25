@@ -384,6 +384,28 @@ function redactRef(ref: string): string {
 }
 
 /**
+ * The name which composition keeps for an inline import of another repository. It ends up in
+ * the AST and in messages, so it holds no user part of the URL. Two URLs which differ only
+ * there get a number.
+ */
+function shownImportPath(
+  { repoUrl, version }: { repoUrl: string; version: string },
+  fileName: string,
+  marker: string,
+  imports: Map<string, string>
+): string {
+  const repository = repositoryKey(redactRepoUrl(repoUrl));
+  const name = `${repository}${version ? `@${version}` : ''}`;
+  for (let copy = 1; ; copy++) {
+    const path = `${REGISTRY_MARKER_PREFIX}${name}${copy > 1 ? `~${copy}` : ''}/${fileName}`;
+    if ((imports.get(path) ?? marker) === marker) {
+      imports.set(path, marker);
+      return path;
+    }
+  }
+}
+
+/**
  * Options for the resolver.
  */
 export interface ResolverOptions extends LoaderOptions {
@@ -1177,12 +1199,12 @@ export class Resolver {
     const target = this.resolveRef(ref, fromFile, context);
     const origin = context.registryFiles.get(fromFile);
     const marker = parseRegistryMarker(target);
-    if (!origin || marker?.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
-      // A repository is not a path on disk, so composition asks for it by its marker
-      if (marker) context.inlineRegistryImports.set(target, target);
-      return target;
-    }
+    if (!marker) return target;
     const fileName = /\.(?:prs|md)$/.test(marker.path) ? marker.path : `${marker.path}.prs`;
+    // Another repository has no path on disk before it is fetched
+    if (!origin || marker.repoUrl !== origin.repoUrl || marker.version !== origin.version) {
+      return shownImportPath(marker, fileName, target, context.inlineRegistryImports);
+    }
     const path = join(origin.root, fileName);
     context.inlineRegistryImports.set(path, target);
     return path;
