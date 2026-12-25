@@ -1272,23 +1272,45 @@ const SKILL_VARIABLE_PATTERN = /\{\{(\w+(?:\.\w+)*)\}\}/g;
 function filledSkillPart(
   part: TextPart,
   params: ParamDefinition[] | undefined,
-  args: Record<string, Value>
+  args: Record<string, Value>,
+  placeOfArgument: ArgumentPlace
 ): TextPart | undefined {
   if (!params?.length) return undefined;
-  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, skillReplacer(params, args));
+  // A default is no argument, so it stays with SKILL.md
+  const placeOf = (name: string): SourceLocation | TextPart | undefined =>
+    params.some((param) => param.name === name) && Object.hasOwn(args, name)
+      ? placeOfArgument(name)
+      : undefined;
+  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, skillReplacer(params, args), placeOf);
   return filled.from ? filled : undefined;
+}
+
+/** Where the argument of a skill parameter is written. */
+type ArgumentPlace = (name: string) => SourceLocation | TextPart | undefined;
+
+/** The arguments are read as {@link extractSkillArgs} reads them. */
+function argumentPlace(valueNode: (key: string) => ValueNode | undefined): ArgumentPlace {
+  return (name) => {
+    const value = fieldValue(valueNode('params'), name) ?? valueNode(name);
+    const parts = value?.loc[TEXT_PARTS];
+    // A text joined from several places has no single one, so it stays with SKILL.md
+    if (parts && parts.length > 1) return undefined;
+    return parts?.[0] ?? value?.loc;
+  };
 }
 
 /** The frontmatter strings, with the description as skill parameters fill it. */
 function withFilledDescription(
   strings: SkillFrontmatterLocations['strings'],
   parsed: ParsedSkillMd,
-  args: Record<string, Value>
+  args: Record<string, Value>,
+  placeOfArgument: ArgumentPlace
 ): SkillFrontmatterLocations['strings'] {
   const written = strings.get('description')?.[0];
   if (!written) return strings;
   const { value, loc, exact } = written;
-  const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, args);
+  const source = { text: value, loc, reshaped: !exact };
+  const part = filledSkillPart(source, parsed.params, args, placeOfArgument);
   if (!part) return strings;
   return new Map(strings).set('description', [{ ...written, value: part.text, part }]);
 }
@@ -2876,6 +2898,7 @@ export async function resolveNativeSkills(
 
         // Extract skill arguments from .prs for interpolation
         const skillArgs = extractSkillArgs(skillObj);
+        const placeOfArgument = argumentPlace((key) => valueNode(skillName, key));
 
         // Use native content (with interpolation if params defined). The content of an
         // @extend is an overlay on it, so it stays, and what one appended goes after it.
@@ -2884,7 +2907,8 @@ export async function resolveNativeSkills(
             ? interpolateSkillContent(parsed.content, parsed.params, skillArgs)
             : parsed.content;
           const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
-          const filled = filledSkillPart({ text: parsed.content, loc }, parsed.params, skillArgs);
+          const source = { text: parsed.content, loc };
+          const filled = filledSkillPart(source, parsed.params, skillArgs, placeOfArgument);
           const body = {
             type: 'TextContent',
             value: interpolated,
@@ -2960,7 +2984,7 @@ export async function resolveNativeSkills(
         if (frontmatterLocations) {
           nativeStrings.set(
             skillName,
-            withFilledDescription(frontmatterLocations.strings, parsed, skillArgs)
+            withFilledDescription(frontmatterLocations.strings, parsed, skillArgs, placeOfArgument)
           );
         }
         nativeLocations.set(
