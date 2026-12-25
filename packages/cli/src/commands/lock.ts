@@ -542,12 +542,15 @@ function toRemoteUrl(repoUrl: string): string {
 }
 
 /** A token clone and a fetch of a commit say in an error that the ref is not there. */
-function asMissingRef(thrown: unknown): Error {
+function asMissingRef(thrown: unknown, repoUrl: string): Error {
   const error = thrown instanceof Error ? thrown : new Error(String(thrown));
-  const missing =
-    error instanceof GitRefNotFoundError ||
-    /couldn't find remote ref|not our ref/i.test(error.message);
-  return missing ? new NoFittingVersionError(error.message) : error;
+  const said = /(?:couldn't find remote ref|not our ref)(?: ([0-9a-f]{40}))?/i.exec(error.message);
+  if (said?.[1]) {
+    return new NoFittingVersionError(`Commit ${said[1]} is not in ${redactRepoUrl(repoUrl)}`);
+  }
+  const missing = said !== null || error instanceof GitRefNotFoundError;
+  // The askers are written behind the message, with a full stop before them
+  return missing ? new NoFittingVersionError(error.message.replace(/\.$/, '')) : error;
 }
 
 /**
@@ -631,7 +634,7 @@ export async function resolveRemoteDependency(
         ...(fallbackUrl ? { gitUrl: fallbackUrl } : {}),
       };
     } catch (error) {
-      lastError = asMissingRef(error);
+      lastError = asMissingRef(error, repoUrl);
       if (isGitTimeoutError(lastError)) {
         break;
       }
