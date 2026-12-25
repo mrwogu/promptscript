@@ -799,7 +799,13 @@ name. Such a lockfile now fails `prs compile` and `prs validate --strict` with
 
 ### Integrity Hashes
 
-The `dependencies` map pins each remote repository to an exact commit.
+The `dependencies` map pins each remote repository to an exact commit. The commit covers every file
+of a repository, such as the `scripts` of a skill. When the cached copy of a pinned repository has a
+changed or missing file, `prs compile` clones it again.
+
+The `references` map lists only the files of `references`. A skill that is read from the `@skills`
+folder of the default Git registry has no entries there.
+
 Registry-sourced files listed by `@skills.references` are recorded separately in
 the top-level `references` map using the repository URL, relative path, and
 locked version as the key. This applies to aliased imports and the default Git
