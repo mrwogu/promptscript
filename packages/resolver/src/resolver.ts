@@ -355,7 +355,7 @@ export interface ResolverOptions extends LoaderOptions {
   /** Base directory for the registry cache (defaults to ~/.promptscript/cache) */
   cacheDir?: string;
   /** The Git repository which `registryPath` is a checkout of, when the registry is one */
-  registryRepository?: { directory: string; url: string };
+  registryRepository?: { directory: string; urls: readonly string[] };
   /** Vendored registry directory to prefer over cache and network access */
   vendorDir?: string;
   /** Repository roots that use a cache layout other than RegistryCache */
@@ -657,7 +657,9 @@ export class Resolver {
       createResolutionContext(),
       compositionContext
     );
-    return { ...result, origins: this.origins };
+    // The result object is the cached one, so a cache hit returns the same object
+    result.origins = this.origins;
+    return result;
   }
 
   private async resolveWithContext(

@@ -1,5 +1,4 @@
-import { POLICY_SCOPE, repositoryAddress } from '@promptscript/core';
-import type { PromptScriptConfig, ScopedPolicy, UserConfig } from '@promptscript/core';
+import type { PromptScriptConfig, UserConfig } from '@promptscript/core';
 import { registryPlace } from './registry-place.js';
 
 /**
@@ -216,34 +215,10 @@ export function mergeConfigs(
     merged.registry = deepMergeRegistry(merged.registry, cliFlags.registry);
   }
 
-  markRepointedRegistry(merged);
-
   // Merge targets from CLI flags if provided
   if (cliFlags?.targets) {
     merged.targets = cliFlags.targets;
   }
 
   return merged;
-}
-
-/** The place a `registry` setting reads files from, or undefined when it names none. */
-function registrySource(registry: PromptScriptConfig['registry']): string | undefined {
-  if (registry?.git) {
-    return `git ${repositoryAddress(registry.git.url)} ${registry.git.path ?? ''}`;
-  }
-  return registry?.path ?? registry?.url;
-}
-
-/**
- * A registry name of a policy means the folder of the registry which its declaring config
- * sets. Mark the policies for which the project reads another one.
- */
-function markRepointedRegistry(config: PromptScriptConfig): void {
-  const effective = registrySource(config.registry) ?? './registry';
-  for (const policy of config.policies ?? []) {
-    const scope = (policy as ScopedPolicy)[POLICY_SCOPE];
-    if (!scope) continue;
-    const declared = registrySource(scope.registry as PromptScriptConfig['registry']);
-    scope.registryRepointed = declared !== undefined && declared !== effective;
-  }
 }

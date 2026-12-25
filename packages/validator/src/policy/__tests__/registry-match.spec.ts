@@ -63,6 +63,15 @@ describe('isFromRegistry', () => {
     expect(isFromRegistry(origin, entry, { registries: {}, ...extra })).toBe(expected);
   });
 
+  it('keeps a name of a repointed registry for what a policy protects', () => {
+    const origin: FileOrigin = { kind: 'registry', path: '@core/a.prs' };
+    const repointed = { registries: {}, registryRepointed: true };
+
+    expect(isFromRegistry(origin, '@core', repointed, 'some')).toBe(true);
+    expect(patternNames(origin, repointed, 'some')).toEqual([['@core/a.prs']]);
+    expect(patternNames(origin, repointed, 'every')).toEqual([]);
+  });
+
   it('gives a name which the config defines as an alias to the alias only', () => {
     const origin: FileOrigin = { kind: 'registry', path: '@company/a.prs' };
 
@@ -75,15 +84,15 @@ describe('patternNames', () => {
     const origin = fetched('packages/prs/core/lint.prs', 'github.com/company/monorepo');
 
     expect(patternNames(origin, scope, 'every')).toEqual([
-      'github.com/company/monorepo/packages/prs/core/lint.prs',
-      '@nested/core/lint.prs',
+      ['github.com/company/monorepo/packages/prs/core/lint.prs'],
+      ['@nested/core/lint.prs'],
     ]);
   });
 
   it('keeps the path of a file outside the root of an alias', () => {
     const origin = fetched('docs/lint.prs', 'github.com/company/monorepo');
 
-    expect(patternNames(origin, scope, 'every')).toContain('@nested/docs/lint.prs');
+    expect(patternNames(origin, scope, 'every')).toContainEqual(['@nested/docs/lint.prs']);
   });
 
   it('names a file of a Git registry by its folder and its address', () => {
@@ -94,13 +103,22 @@ describe('patternNames', () => {
     };
 
     expect(patternNames(origin, scope, 'every')).toEqual([
-      '@core/a.prs',
-      'github.com/o/r/registry/@core/a.prs',
+      ['@core/a.prs'],
+      ['github.com/o/r/registry/@core/a.prs'],
     ]);
   });
 
   it.each([
-    ['skills/a.prs', ['skills/a.prs']],
+    ['every', [['a.test/r/a.prs', 'b.test/r/a.prs']]],
+    ['some', [['a.test/r/a.prs'], ['b.test/r/a.prs']]],
+  ] as const)('names a file with two addresses for "%s"', (match, names) => {
+    const origin = fetched('a.prs', 'a.test/r', 'b.test/r');
+
+    expect(patternNames(origin, { registries: {} }, match)).toEqual(names);
+  });
+
+  it.each([
+    ['skills/a.prs', [['skills/a.prs']]],
     ['@core/a.prs', []],
   ])('names the local file %s as %o', (path, names) => {
     expect(patternNames({ kind: 'local', path }, scope, 'some')).toEqual(names);
@@ -130,10 +148,17 @@ describe('policyOrigins', () => {
     expect(policyOrigins(policy, record).scope.registries).toBe(scope.registries);
   });
 
-  it('takes the scope which the declaring config set on the policy', () => {
-    const declared = { registries: {} };
+  it.each([
+    ['/p/registry', false],
+    ['/shared/registry', true],
+  ])('takes the scope of the declaring config, with its registry %s', (directory, repointed) => {
+    const declared = { registries: {}, registry: { directory } };
     const scoped: PolicyDefinition & ScopedPolicy = { ...policy, [POLICY_SCOPE]: declared };
+    const reading = new OriginRecord({ registryDirectory: '/p/registry' });
 
-    expect(policyOrigins(scoped, record).scope).toBe(declared);
+    expect(policyOrigins(scoped, reading).scope).toEqual({
+      ...declared,
+      registryRepointed: repointed,
+    });
   });
 });

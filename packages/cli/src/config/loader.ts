@@ -9,7 +9,12 @@ import {
   POLICY_SCOPE,
   PSError,
 } from '@promptscript/core';
-import type { PromptScriptConfig, RegistriesConfig, ScopedPolicy } from '@promptscript/core';
+import type {
+  DeclaredRegistry,
+  PromptScriptConfig,
+  RegistriesConfig,
+  ScopedPolicy,
+} from '@promptscript/core';
 import { parseConfigYaml } from './env-yaml.js';
 import { loadUserAndSystemConfig } from './user-config.js';
 import { loadEnvOverrides } from './env-config.js';
@@ -175,7 +180,7 @@ async function loadConfigFile(
 
   const basePath = config['extends'];
   if (typeof basePath !== 'string') {
-    if (extendedFrom !== undefined) scopePolicies(config);
+    if (extendedFrom !== undefined) scopePolicies(config, absolutePath);
     return config;
   }
 
@@ -202,7 +207,7 @@ async function loadConfigFile(
   }
   if (policies !== undefined) merged['policies'] = policies;
   if (governance !== undefined) merged['governance'] = governance;
-  if (extendedFrom !== undefined) scopePolicies(merged);
+  if (extendedFrom !== undefined) scopePolicies(merged, absolutePath);
   return merged;
 }
 
@@ -211,9 +216,10 @@ async function loadConfigFile(
  * registry name. A file which extends it cannot change it. Policies of its own bases
  * already have theirs, and policies of the project use the effective config.
  */
-function scopePolicies(config: Record<string, unknown>): void {
-  const { policies, registries, registry } = config;
+function scopePolicies(config: Record<string, unknown>, configFile: string): void {
+  const { policies, registries } = config;
   if (!Array.isArray(policies)) return;
+  const registry = declaredRegistry(config['registry'], dirname(configFile));
   for (const policy of policies) {
     if (!isPlainObject(policy)) continue;
     (policy as ScopedPolicy)[POLICY_SCOPE] ??= {
@@ -221,6 +227,18 @@ function scopePolicies(config: Record<string, unknown>): void {
       ...(registry === undefined ? {} : { registry }),
     };
   }
+}
+
+/** The registry a config sets. A local path is one of the folder of the config. */
+function declaredRegistry(registry: unknown, folder: string): DeclaredRegistry | undefined {
+  const { git, path, url } = (registry ?? {}) as NonNullable<PromptScriptConfig['registry']>;
+  if (git) {
+    const urls = [git.url, git.fallbackUrl].filter((each) => each !== undefined);
+    return { urls, path: git.path ?? '' };
+  }
+  // A URL registry reads the local path too
+  if (path === undefined && url === undefined) return undefined;
+  return { directory: resolve(folder, path ?? './registry') };
 }
 
 /** Merge an extended config pair; a reserved key is reported at the extending file. */

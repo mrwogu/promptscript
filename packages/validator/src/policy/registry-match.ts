@@ -1,7 +1,7 @@
 import {
   OriginRecord,
   POLICY_SCOPE,
-  repositoryAddress,
+  policyAddress,
   type FileOrigin,
   type PolicyDefinition,
   type PolicyScope,
@@ -18,7 +18,12 @@ export type AddressMatch = 'every' | 'some';
 /** What one policy knows about files: the record, and the registries its names stand for. */
 export interface PolicyOrigins {
   of(file: string): FileOrigin | undefined;
-  scope: PolicyScope;
+  scope: MatchScope;
+}
+
+/** A scope, with whether the project reads another registry than the declaring config sets. */
+export interface MatchScope extends PolicyScope {
+  registryRepointed?: boolean;
 }
 
 /** The record for a program which was not read by a resolver: virtual registry paths. */
@@ -28,7 +33,8 @@ export function virtualOrigins(): OriginRecord {
 
 export function policyOrigins(policy: PolicyDefinition, record: OriginRecord): PolicyOrigins {
   const scope = (policy as ScopedPolicy)[POLICY_SCOPE] ?? { registries: record.registries };
-  return { of: (file) => record.of(file), scope };
+  const registryRepointed = scope.registry !== undefined && !record.reads(scope.registry);
+  return { of: (file) => record.of(file), scope: { ...scope, registryRepointed } };
 }
 
 interface AliasPlace {
@@ -42,12 +48,12 @@ function aliasPlace(entry: string | RegistryAliasEntry): AliasPlace {
     typeof entry === 'string' ? { url: entry } : entry;
   const urls = fallbackUrl === undefined ? [url] : [url, fallbackUrl];
   return {
-    addresses: new Set(urls.map(repositoryAddress)),
+    addresses: new Set(urls.map(policyAddress)),
     root: (root ?? '').replace(/^\/+|\/+$/g, ''),
   };
 }
 
-function ownAlias(scope: PolicyScope, name: string): AliasPlace | undefined {
+function ownAlias(scope: MatchScope, name: string): AliasPlace | undefined {
   return Object.hasOwn(scope.registries, name) ? aliasPlace(scope.registries[name]!) : undefined;
 }
 
@@ -61,7 +67,7 @@ function covers(
 
 /** The addresses an address entry accepts: itself, and the fallbacks declared for it. */
 function addressesOf(entry: string, scope: PolicyScope): Set<string> {
-  const address = repositoryAddress(entry);
+  const address = policyAddress(entry);
   const accepted = new Set([address]);
   for (const declared of Object.values(scope.registries)) {
     const place = aliasPlace(declared);
@@ -70,9 +76,19 @@ function addressesOf(entry: string, scope: PolicyScope): Set<string> {
   return accepted;
 }
 
-/** The `@name` folder of the configured registry which holds the file, when a name means it. */
-function registryFolder(origin: FileOrigin, scope: PolicyScope): string | undefined {
-  if (origin.kind !== 'registry' || scope.registryRepointed) return undefined;
+/**
+ * The `@name` folder of the configured registry which holds the file, when a name means it.
+ * A repointed registry keeps its names for what a policy protects, and loses them for what
+ * it accepts.
+ */
+function registryFolder(
+  origin: FileOrigin,
+  scope: MatchScope,
+  match: AddressMatch
+): string | undefined {
+  if (origin.kind !== 'registry' || (scope.registryRepointed && match === 'every')) {
+    return undefined;
+  }
   const folder = origin.path.split('/')[0]!;
   return Object.hasOwn(scope.registries, folder) ? undefined : folder;
 }
@@ -84,7 +100,7 @@ function registryFolder(origin: FileOrigin, scope: PolicyScope): string | undefi
 export function isFromRegistry(
   origin: FileOrigin,
   entry: string,
-  scope: PolicyScope,
+  scope: MatchScope,
   match: AddressMatch = 'every'
 ): boolean {
   if (origin.kind === 'local') return false;
@@ -94,32 +110,35 @@ export function isFromRegistry(
   }
   const alias = ownAlias(scope, entry);
   if (alias) return addresses !== undefined && covers(alias.addresses, addresses, match);
-  return registryFolder(origin, scope) === entry;
+  return registryFolder(origin, scope, match) === entry;
 }
 
 /**
  * The names a `targetPattern` can reach a file by: the path of a local file, the folder of
  * the configured registry, the address of a repository, and each alias of the declaring
- * config which covers it. A local file has no name which starts with `@`.
+ * config which covers it. A pattern matches a group when it matches every name of it. A
+ * local file has no name which starts with `@`.
  */
 export function patternNames(
   origin: FileOrigin,
-  scope: PolicyScope,
+  scope: MatchScope,
   match: AddressMatch
-): string[] {
-  if (origin.kind === 'local') return origin.path.startsWith('@') ? [] : [origin.path];
-  const names =
-    registryFolder(origin, scope) === undefined ? [] : [(origin as { path: string }).path];
+): string[][] {
+  if (origin.kind === 'local') return origin.path.startsWith('@') ? [] : [[origin.path]];
+  const names: string[][] = [];
+  if (origin.kind === 'registry' && registryFolder(origin, scope, match) !== undefined) {
+    names.push([origin.path]);
+  }
   const { repository } = origin;
   if (!repository) return names;
-  names.push(`${repository.addresses[0]}/${repository.path}`);
+  const addressed = repository.addresses.map((address) => `${address}/${repository.path}`);
+  names.push(...(match === 'every' ? [addressed] : addressed.map((name) => [name])));
   for (const name of Object.keys(scope.registries)) {
     const alias = aliasPlace(scope.registries[name]!);
     if (!covers(alias.addresses, repository.addresses, match)) continue;
     const inRoot = alias.root !== '' && repository.path.startsWith(`${alias.root}/`);
-    names.push(
-      `${name}/${inRoot ? repository.path.slice(alias.root.length + 1) : repository.path}`
-    );
+    const path = inRoot ? repository.path.slice(alias.root.length + 1) : repository.path;
+    names.push([`${name}/${path}`]);
   }
   return names;
 }
@@ -128,5 +147,7 @@ export function patternNames(
 export function originLabel(origin: FileOrigin): string {
   if (origin.kind === 'local') return origin.path;
   if (origin.repository) return origin.repository.addresses.join(', ');
-  return (origin as { path: string }).path.split('/')[0]!;
+  // A repository file always has its repository
+  if (origin.kind !== 'registry') return '';
+  return origin.path.split('/')[0]!;
 }

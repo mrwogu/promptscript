@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Block, ObjectContent, Program } from '@promptscript/core';
-import { OriginRecord } from '@promptscript/core';
+import { OriginRecord, POLICY_SCOPE } from '@promptscript/core';
 import { evaluatePolicies } from '../evaluator.js';
 
 // ============================================================
@@ -693,5 +693,62 @@ describe('extractRegistry', () => {
     const { extractRegistry } = await import('../evaluator.js');
     expect(extractRegistry('/home/user/project/local.prs')).toBeNull();
     expect(extractRegistry('/absolute/path/without/registry.prs')).toBeNull();
+  });
+});
+
+describe('evaluatePolicies: what the record does not know for certain', () => {
+  const record = new OriginRecord({
+    projectRoot: '/p',
+    fetchedDirectories: ['/cache'],
+  });
+  record.addRepository('/cache/core', ['https://host.test/core']);
+  record.addRepository('/cache/project', ['https://host.test/project']);
+  record.addRepository('/cache/mixed', ['https://host.test/project', 'https://evil.test/p']);
+  record.addRepository('/cache/two', ['https://host.test/team', 'https://host.test/project']);
+  const registries = {
+    '@core': 'https://host.test/core',
+    '@team': 'https://host.test/team',
+    '@project': 'https://host.test/project',
+  };
+  const layers: PolicyDefinition = {
+    name: 'layers',
+    kind: 'layer-boundary',
+    severity: 'error',
+    layers: ['@core', '@team', '@project'],
+  };
+  const run = (base: string, source: string, policy: PolicyDefinition = layers) => {
+    const scoped = { ...policy, [POLICY_SCOPE]: { registries } };
+    const trace = [{ property: 'content', source, strategy: 'replace', action: 'replaced' }];
+    const ast = makeAst([makeSkillsBlock({ s: { __baseSource: base, __layerTrace: trace } })]);
+    return evaluatePolicies([scoped], ast, record).map((violation) => violation.message);
+  };
+
+  it.each([
+    ['/cache/core/a.prs', '/cache/project/a.prs', '2 layer(s) away'],
+    ['/cache/core/a.prs', '/cache/two/a.prs', 'not certainly'],
+    ['/cache/core/a.prs', '/cache/mixed/a.prs', 'not certainly'],
+    ['/cache/core/a.prs', '/cache/other/a.prs', 'unknown origin'],
+    ['/cache/other/a.prs', '/cache/project/a.prs', 'skill of unknown origin'],
+  ])('reports a change of %s by %s', (base, source, reason) => {
+    expect(run(base, source)).toEqual([expect.stringContaining(reason)]);
+  });
+
+  it.each([
+    ['/cache/core/a.prs', '/p/a.prs'],
+    ['/p/a.prs', '/cache/project/a.prs'],
+  ])('reports no change of %s by %s', (base, source) => {
+    expect(run(base, source)).toEqual([]);
+  });
+
+  it('protects a skill of an unknown defining file', () => {
+    const protection: PolicyDefinition = {
+      name: 'protected',
+      kind: 'property-protection',
+      severity: 'error',
+      properties: ['content'],
+      targetPattern: '@core/*',
+    };
+
+    expect(run('/cache/other/a.prs', '/p/a.prs', protection)).toHaveLength(1);
   });
 });

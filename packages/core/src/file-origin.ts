@@ -24,11 +24,12 @@ export interface RepositoryPlace {
 export interface PolicyScope {
   /** Aliases which the declaring config defines */
   registries: RegistriesConfig;
-  /** The declaring config sets `registry`, and the project uses another one */
-  registryRepointed?: boolean;
-  /** `registry` as the declaring config sets it */
-  registry?: unknown;
+  /** The registry which the declaring config sets, when it sets one */
+  registry?: DeclaredRegistry;
 }
+
+/** A configured registry: a folder, or a folder of a Git repository. */
+export type DeclaredRegistry = { directory: string } | { urls: readonly string[]; path: string };
 
 /**
  * Key of the scope on a policy object. It is a symbol, so no config file can write it.
@@ -40,30 +41,58 @@ export interface ScopedPolicy {
   [POLICY_SCOPE]?: PolicyScope;
 }
 
+const DEFAULT_PORTS: Record<string, string> = {
+  https: '443',
+  http: '80',
+  ssh: '22',
+  git: '9418',
+};
+
 /**
- * The one spelling of a repository address: host and path, without scheme, user, default
- * port, query, fragment or `.git`.
+ * The one spelling of the address a repository is fetched from: host and path, without user,
+ * default port, query, fragment or `.git`. HTTPS and SSH give the same address. `http://`,
+ * `git://` and local paths keep their scheme, so they never equal it. Text without a scheme
+ * which is not the `host:path` form of SSH is a local path, as Git reads it.
  */
 export function repositoryAddress(url: string): string {
-  let rest = url
+  const text = url
     .trim()
     .replaceAll('\\', '/')
     .replace(/[?#].*$/, '');
-  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(rest)?.[1]?.toLowerCase();
-  if (scheme === undefined) {
-    // scp form: [user@]host:path
-    rest = rest.replace(/^(?:[^/@]*@)?([^/:]+):(?!\d+(?:\/|$))/, '$1/');
-  } else {
-    rest = rest.slice(scheme.length + 3);
+  const written = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text);
+  if (written) {
+    return hostAndPath(written[1]!.toLowerCase(), text.slice(written[0].length));
   }
+  // The `[user@]host:path` form of SSH. A single letter before the colon is a drive
+  const scp = /^(?:[^/@]*@)?([^/:]{2,}):(.*)$/.exec(text);
+  return scp
+    ? hostAndPath('ssh', `${scp[1]}/${scp[2]!.replace(/^\/+/, '')}`)
+    : `file://${trimmed(text)}`;
+}
+
+/**
+ * The address an entry of a policy, or a URL of its config, names. Text without a scheme,
+ * such as `github.com/company/standards`, is a network address there.
+ */
+export function policyAddress(entry: string): string {
+  const text = entry.trim();
+  const isShorthand = !text.includes(':') && /^[\w-]+(?:\.[\w-]+)+(?:\/|$)/.test(text);
+  return repositoryAddress(isShorthand ? `https://${text}` : text);
+}
+
+function hostAndPath(scheme: string, rest: string): string {
+  if (scheme === 'file') return `file://${trimmed(rest)}`;
   const slash = rest.indexOf('/');
   const authority = slash === -1 ? rest : rest.slice(0, slash);
-  const path = slash === -1 ? '' : rest.slice(slash);
-  const host = authority
-    .slice(authority.lastIndexOf('@') + 1)
-    .toLowerCase()
-    .replace(/:(?:22|80|443)$/, '');
-  return `${host}${path}`.replace(/\/+$/, '').replace(/\.git(?=\/|$)/, '');
+  let host = authority.slice(authority.lastIndexOf('@') + 1).toLowerCase();
+  const port = `:${DEFAULT_PORTS[scheme] ?? ''}`;
+  if (host.endsWith(port)) host = host.slice(0, -port.length);
+  const address = trimmed(`${host}${slash === -1 ? '' : rest.slice(slash)}`);
+  return scheme === 'https' || scheme === 'ssh' ? address : `${scheme}://${address}`;
+}
+
+function trimmed(path: string): string {
+  return path.replace(/\/+$/, '').replace(/\.git(?=\/|$)/, '');
 }
 
 /** Settings of an {@link OriginRecord}. Every directory and file is an absolute or virtual path. */
@@ -78,7 +107,7 @@ export interface OriginRecordOptions {
    */
   registryDirectory?: string;
   /** The Git repository the configured registry is a checkout of */
-  registryRepository?: { directory: string; url: string };
+  registryRepository?: { directory: string; urls: readonly string[] };
   /** Directories of fetched repositories. A file there is unknown until its repository is */
   fetchedDirectories?: readonly string[];
 }
@@ -99,6 +128,24 @@ export class OriginRecord {
   /** Aliases of the effective config. */
   get registries(): RegistriesConfig {
     return this.options.registries ?? {};
+  }
+
+  /**
+   * Whether the configured registry is the given one, and nothing else can provide it.
+   */
+  reads(declared: DeclaredRegistry): boolean {
+    const { registryDirectory: directory, registryRepository: source } = this.options;
+    if (directory === undefined) return false;
+    if ('directory' in declared) {
+      return !source && slashed(directory) === slashed(declared.directory);
+    }
+    if (!source) return false;
+    const accepted = new Set(declared.urls.map(policyAddress));
+    const inRepository = below(slashed(directory), slashed(source.directory)) ?? '';
+    return (
+      source.urls.every((url) => accepted.has(repositoryAddress(url))) &&
+      inRepository === declared.path.replace(/^\/+|\/+$/g, '')
+    );
   }
 
   /**
@@ -147,7 +194,10 @@ export class OriginRecord {
       path: inside,
       ...(source && inRepository !== undefined
         ? {
-            repository: { addresses: [repositoryAddress(source.url)], path: inRepository },
+            repository: {
+              addresses: [...new Set(source.urls.map(repositoryAddress))],
+              path: inRepository,
+            },
           }
         : {}),
     };

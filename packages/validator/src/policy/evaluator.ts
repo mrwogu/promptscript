@@ -7,7 +7,12 @@ import type {
   Program,
   Value,
 } from '@promptscript/core';
-import { equalCopies, extractRegistry, type OriginRecord } from '@promptscript/core';
+import {
+  equalCopies,
+  extractRegistry,
+  type FileOrigin,
+  type OriginRecord,
+} from '@promptscript/core';
 import { minimatch } from 'minimatch';
 import { blockEntries } from '../rules/skill-fields.js';
 import {
@@ -92,10 +97,12 @@ function matchesPattern(
   match: AddressMatch
 ): boolean {
   const origin = origins.of(file);
-  const names = origin ? patternNames(origin, origins.scope, match) : [file];
+  const groups = origin ? patternNames(origin, origins.scope, match) : [[file]];
   const named = withoutExtension(pattern);
   const glob = named.includes('/') ? named.replace(/\/\*$/, '/**') : `${named}/**`;
-  return names.some((name) => minimatch(withoutExtension(name), glob, { dot: true }));
+  return groups.some((names) =>
+    names.every((name) => minimatch(withoutExtension(name), glob, { dot: true }))
+  );
 }
 
 /** Whether a file of a registry, as a resolver read it, is one the pattern accepts. */
@@ -108,17 +115,58 @@ function isRegistryTarget(file: string, pattern: string, origins: PolicyOrigins)
   );
 }
 
-/** The layer of a file, when it comes from a registry which the policy names. */
-function layerOf(
-  file: string,
+/** The layers a file may come from, by any address it may have. */
+function layersOf(
+  origin: FileOrigin | undefined,
   policy: LayerBoundaryPolicy,
-  origins: PolicyOrigins,
-  match: AddressMatch
+  origins: PolicyOrigins
+): string[] {
+  if (!origin) return [];
+  return policy.layers.filter((layer) => isFromRegistry(origin, layer, origins.scope, 'some'));
+}
+
+/** How far apart two sets of layers can be. */
+function layerDistance(
+  policy: LayerBoundaryPolicy,
+  sources: readonly string[],
+  targets: readonly string[]
+): { distance: number; source: string; target: string } {
+  let furthest = { distance: 0, source: sources[0]!, target: sources[0]! };
+  for (const source of sources) {
+    for (const target of targets) {
+      const distance = Math.abs(policy.layers.indexOf(source) - policy.layers.indexOf(target));
+      if (distance > furthest.distance) furthest = { distance, source, target };
+    }
+  }
+  return furthest;
+}
+
+/**
+ * Why a change breaks a layer boundary, or undefined when it does not. A change of a local
+ * file, or of a registry the policy does not name, has no layer.
+ */
+function boundaryBreach(
+  policy: LayerBoundaryPolicy,
+  source: string,
+  baseSource: string | null,
+  origins: PolicyOrigins
 ): string | undefined {
-  const origin = origins.of(file);
-  return (
-    origin && policy.layers.find((layer) => isFromRegistry(origin, layer, origins.scope, match))
-  );
+  const origin = origins.of(source);
+  if (origin?.kind === 'local') return undefined;
+  if (!origin) return `by a file of unknown origin '${source}'`;
+  const sources = layersOf(origin, policy, origins);
+  if (sources.length === 0) return undefined;
+  if (!sources.some((layer) => isFromRegistry(origin, layer, origins.scope))) {
+    return `by '${originLabel(origin)}', which is not certainly '${sources.join("' or '")}'`;
+  }
+  const base = baseSource === null ? undefined : origins.of(baseSource);
+  if (baseSource !== null && !base) {
+    return `by '${originLabel(origin)}' in a skill of unknown origin '${baseSource}'`;
+  }
+  const maxDistance = policy.maxDistance ?? 1;
+  const furthest = layerDistance(policy, sources, layersOf(base, policy, origins));
+  if (furthest.distance <= maxDistance) return undefined;
+  return `by '${furthest.source}' which is ${furthest.distance} layer(s) away from '${furthest.target}' (max allowed: ${maxDistance})`;
 }
 
 /**
@@ -146,31 +194,18 @@ function evaluateLayerBoundary(
   origins: PolicyOrigins
 ): PolicyViolation[] {
   const violations: PolicyViolation[] = [];
-  const trace = getLayerTrace(skill);
-  if (trace.length === 0) return violations;
 
-  const baseLayer = baseSource === null ? undefined : layerOf(baseSource, policy, origins, 'some');
-
-  const maxDistance = policy.maxDistance ?? 1;
-
-  for (const entry of trace) {
-    const sourceLayer = layerOf(entry.source, policy, origins, 'every');
-    if (sourceLayer === undefined) continue;
-    const targetLayer = baseLayer ?? sourceLayer;
-
-    const distance = Math.abs(
-      policy.layers.indexOf(sourceLayer) - policy.layers.indexOf(targetLayer)
-    );
-    if (distance > maxDistance) {
-      violations.push({
-        policyName: policy.name,
-        kind: policy.kind,
-        severity: policy.severity,
-        message: `Skill '${skillName}' property '${entry.property}' was overridden by '${sourceLayer}' which is ${distance} layer(s) away from '${targetLayer}' (max allowed: ${maxDistance})`,
-        suggestion: `Ensure overrides come from adjacent layers. Allowed distance is ${maxDistance}.`,
-        source: entry.source,
-      });
-    }
+  for (const entry of getLayerTrace(skill)) {
+    const breach = boundaryBreach(policy, entry.source, baseSource, origins);
+    if (breach === undefined) continue;
+    violations.push({
+      policyName: policy.name,
+      kind: policy.kind,
+      severity: policy.severity,
+      message: `Skill '${skillName}' property '${entry.property}' was overridden ${breach}`,
+      suggestion: `Ensure overrides come from adjacent layers. Allowed distance is ${policy.maxDistance ?? 1}.`,
+      source: entry.source,
+    });
   }
 
   return violations;
@@ -187,11 +222,13 @@ function evaluatePropertyProtection(
   if (trace.length === 0) return violations;
 
   // With a targetPattern, the policy protects the skills which a matching file defines, and
-  // matching files of a registry can change them
+  // matching files of a registry can change them. A file of unknown origin may match
   const { targetPattern } = policy;
   if (
     targetPattern !== undefined &&
-    !definingFiles(skill).some((file) => matchesPattern(file, targetPattern, origins, 'some'))
+    !definingFiles(skill).some(
+      (file) => !origins.of(file) || matchesPattern(file, targetPattern, origins, 'some')
+    )
   ) {
     return violations;
   }

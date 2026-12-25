@@ -64,7 +64,7 @@ export function projectResolverOptions(
     projectRoot,
     vendorDir: context.vendorDir,
     referenceRoots: registryReferenceRoots(registry),
-    registryRepository: registryRepository(registry),
+    registryRepository: registryRepository(registry, config),
     lockfile: context.lockfile,
     registries: config?.registries,
     skillTargets: config?.skillTargets,
@@ -72,15 +72,19 @@ export function projectResolverOptions(
   };
 }
 
-/** The repository a Git registry is a checkout of. */
-function registryRepository(registry: {
-  repositoryUrl?: string;
-  repositoryPath?: string;
-}): ResolverOptions['registryRepository'] {
+/**
+ * The repository a Git registry is a checkout of, with every URL it may come from: the one
+ * of the lockfile, the configured one and its fallback.
+ */
+function registryRepository(
+  registry: { repositoryUrl?: string; repositoryPath?: string },
+  config: PromptScriptConfig | undefined
+): ResolverOptions['registryRepository'] {
   const { repositoryUrl, repositoryPath } = registry;
-  return repositoryUrl && repositoryPath
-    ? { directory: repositoryPath, url: repositoryUrl }
-    : undefined;
+  if (!repositoryUrl || !repositoryPath) return undefined;
+  const git = config?.registry?.git;
+  const urls = [git?.url, repositoryUrl, git?.fallbackUrl].filter((url) => url !== undefined);
+  return { directory: repositoryPath, urls };
 }
 
 /** Reference roots of a Git registry checkout, keyed by its repository URL. */

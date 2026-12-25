@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { OriginRecord, repositoryAddress } from '../file-origin.js';
+import {
+  type DeclaredRegistry,
+  OriginRecord,
+  policyAddress,
+  repositoryAddress,
+} from '../file-origin.js';
 
 describe('repositoryAddress', () => {
   it.each([
@@ -10,18 +15,37 @@ describe('repositoryAddress', () => {
     'ssh://git@github.com:22/company/standards.git',
     'git@github.com:company/standards.git',
     'github.com:company/standards',
-    'github.com/company/standards',
-    '  github.com/company/standards  ',
+    '  git@github.com:/company/standards  ',
   ])('gives %s one spelling', (url) => {
     expect(repositoryAddress(url)).toBe('github.com/company/standards');
   });
 
   it.each([
     ['https://host.test:8443/o/r', 'host.test:8443/o/r'],
-    ['file:///tmp/repo.git', '/tmp/repo'],
     ['https://host.test', 'host.test'],
+    ['https://host.test:22/o/r', 'host.test:22/o/r'],
+    ['http://github.com:80/o/r', 'http://github.com/o/r'],
+    ['git://github.com:9418/o/r.git', 'git://github.com/o/r'],
+    ['file:///tmp/repo.git', 'file:///tmp/repo'],
+    ['/tmp/repo.git', 'file:///tmp/repo'],
+    ['github.com/company/standards', 'file://github.com/company/standards'],
+    ['./github.com:x/y', 'file://./github.com:x/y'],
+    [String.raw`C:\repos\standards`, 'file://C:/repos/standards'],
   ])('keeps what tells %s apart', (url, address) => {
     expect(repositoryAddress(url)).toBe(address);
+  });
+});
+
+describe('policyAddress', () => {
+  it.each([
+    ['github.com/company/standards', 'github.com/company/standards'],
+    ['github.com/company/standards.git', 'github.com/company/standards'],
+    ['git@github.com:company/standards', 'github.com/company/standards'],
+    ['http://github.com/company/standards', 'http://github.com/company/standards'],
+    ['/tmp/repo', 'file:///tmp/repo'],
+    ['../repo', 'file://../repo'],
+  ])('reads the entry %s as %s', (entry, address) => {
+    expect(policyAddress(entry)).toBe(address);
   });
 });
 
@@ -70,7 +94,7 @@ describe('OriginRecord', () => {
   it('knows a file of a Git registry by its place in the repository too', () => {
     const git = new OriginRecord({
       registryDirectory: '/g/checkout/registry',
-      registryRepository: { directory: '/g/checkout', url: 'https://github.com/o/r' },
+      registryRepository: { directory: '/g/checkout', urls: ['https://github.com/o/r'] },
     });
 
     expect(git.of('/g/checkout/registry/@core/a.prs')).toEqual({
@@ -78,6 +102,37 @@ describe('OriginRecord', () => {
       path: '@core/a.prs',
       repository: { addresses: ['github.com/o/r'], path: 'registry/@core/a.prs' },
     });
+  });
+
+  it.each<[DeclaredRegistry, boolean]>([
+    [{ directory: '/p/registry/' }, true],
+    [{ directory: '/shared/registry' }, false],
+    [{ urls: ['https://github.com/o/r'], path: '' }, false],
+  ])('tells whether it reads the folder %o', (declared, expected) => {
+    const local = new OriginRecord({ registryDirectory: '/p/registry' });
+
+    expect(local.reads(declared)).toBe(expected);
+  });
+
+  it.each<[DeclaredRegistry, boolean]>([
+    [{ urls: ['github.com/o/r', 'https://mirror.test/o/r'], path: '/registry/' }, true],
+    [{ urls: ['github.com/o/r'], path: 'registry' }, false],
+    [{ urls: ['github.com/o/r', 'https://mirror.test/o/r'], path: '' }, false],
+    [{ directory: '/g/checkout/registry' }, false],
+  ])('tells whether it reads the repository %o', (declared, expected) => {
+    const git = new OriginRecord({
+      registryDirectory: '/g/checkout/registry',
+      registryRepository: {
+        directory: '/g/checkout',
+        urls: ['https://github.com/o/r', 'https://mirror.test/o/r'],
+      },
+    });
+
+    expect(git.reads(declared)).toBe(expected);
+  });
+
+  it('reads no registry without one', () => {
+    expect(new OriginRecord().reads({ directory: '/p' })).toBe(false);
   });
 
   it('reads the paths of a virtual registry', () => {

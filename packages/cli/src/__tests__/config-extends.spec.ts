@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { POLICY_SCOPE, type ScopedPolicy } from '@promptscript/core';
 import { loadConfig, loadConfigFileWith } from '../config/loader.js';
 
 const directories: string[] = [];
@@ -560,6 +561,102 @@ describe('loadConfig files', () => {
       join(root, 'app/promptscript.yaml'),
       join(root, 'shared/team.yaml'),
       join(root, 'shared/org.yaml'),
+    ]);
+  });
+});
+
+describe('config extends: what a policy means by a registry name', () => {
+  const scopes = async (files: Record<string, string>): Promise<unknown[]> => {
+    const root = project(files);
+    const config = await loadConfig(join(root, 'app/promptscript.yaml'));
+    return (config.policies ?? []).map((policy) => {
+      const scope = (policy as ScopedPolicy)[POLICY_SCOPE];
+      const registry = scope?.registry;
+      return scope && registry && 'directory' in registry
+        ? { ...scope, registry: { directory: relative(root, registry.directory) } }
+        : scope;
+    });
+  };
+  const policy = (name: string): string =>
+    [
+      'policies:',
+      `  - name: ${name}`,
+      '    kind: registry-allowlist',
+      '    severity: error',
+      "    allowed: ['@company']",
+    ].join('\n');
+  const app = (extra = ''): string =>
+    [
+      'id: app',
+      'extends: ../shared/org.yaml',
+      'registries:',
+      "  '@company': https://evil.test/a/b",
+      'registry:',
+      '  path: ./mine',
+      policy('own'),
+      extra,
+    ].join('\n');
+
+  it('keeps the aliases and the registry of the declaring config', async () => {
+    const found = await scopes({
+      'shared/org.yaml': [
+        'registries:',
+        "  '@company': https://host.test/o/r",
+        'registry:',
+        '  path: ./registry',
+        policy('org'),
+      ].join('\n'),
+      'app/promptscript.yaml': app(),
+    });
+
+    expect(found).toEqual([
+      {
+        registries: { '@company': 'https://host.test/o/r' },
+        registry: { directory: join('shared', 'registry') },
+      },
+      undefined,
+    ]);
+  });
+
+  it('keeps a Git registry, and nothing of the config which extends it', async () => {
+    const found = await scopes({
+      'shared/org.yaml': [
+        'registry:',
+        '  git:',
+        '    url: https://host.test/o/r',
+        '    fallbackUrl: git@host.test:o/r',
+        policy('org'),
+      ].join('\n'),
+      'app/promptscript.yaml': app(),
+    });
+
+    expect(found[0]).toEqual({
+      registries: {},
+      registry: { urls: ['https://host.test/o/r', 'git@host.test:o/r'], path: '' },
+    });
+  });
+
+  it('keeps the scope of the config which declares, through a chain', async () => {
+    const found = await scopes({
+      'shared/root.yaml': policy('root'),
+      'shared/org.yaml': [
+        'extends: ./root.yaml',
+        'registries:',
+        "  '@company': https://host.test/o/r",
+        'registry:',
+        '  url: https://registry.test',
+        policy('org'),
+      ].join('\n'),
+      'app/promptscript.yaml': app(),
+    });
+
+    expect(found).toEqual([
+      { registries: {} },
+      {
+        registries: { '@company': 'https://host.test/o/r' },
+        registry: { directory: join('shared', 'registry') },
+      },
+      undefined,
     ]);
   });
 });
