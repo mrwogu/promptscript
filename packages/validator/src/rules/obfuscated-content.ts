@@ -1,3 +1,5 @@
+import { TEXT_PARTS, textPartSpans } from '@promptscript/core';
+import type { SourceLocation } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
 import { uncoveredMatches } from '../import-exclusions.js';
@@ -87,18 +89,56 @@ const DECODED_CONTENT_SECURITY_PATTERNS: Array<{ pattern: RegExp; description: s
  * Pattern to match a whole Base64 data URI, with the parameters of its media type.
  */
 const DATA_URI_PATTERN =
-  /data:(?<mediaType>[a-z]+\/[\w.+-]+)(?:;[\w.+-]+=[\w.+%-]+){0,8};base64,(?<content>[A-Za-z0-9+/]+={0,2})/g;
+  /data:(?<mediaType>[a-z]+\/[\w.+-]+)(?<parameters>(?:;[\w.+-]+=[\w.+%-]+){0,8});base64,(?<content>[A-Za-z0-9+/]+={0,2})/g;
 
 /**
- * Media types of the data URIs which are recognized: images, texts and JSON.
+ * Media types whose content is a text.
  */
-const DATA_URI_MEDIA_TYPE = /^(?:image\/|text\/|application\/json$)/;
+const TEXT_MEDIA_TYPE = /^(?:text\/.+|application\/json|image\/svg\+xml)$/i;
 
 /**
- * Pattern to detect Base64-encoded content.
- * Matches strings that look like Base64 encoding (A-Za-z0-9+/ with optional padding).
+ * Character sets of a text in a data URI which are known.
  */
-const BASE64_PATTERN = /(?:[A-Za-z0-9+/]{4}){8,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?/g;
+const TEXT_CHARSETS = new Set(['utf-8', 'utf8', 'us-ascii', 'iso-8859-1', 'utf-16le', 'utf-16be']);
+
+/**
+ * The first bytes of the binary image types, as hex.
+ */
+const IMAGE_SIGNATURES: ReadonlyMap<string, RegExp> = new Map([
+  ['image/png', /^89504e470d0a1a0a/],
+  ['image/jpeg', /^ffd8ff/],
+  ['image/jpg', /^ffd8ff/],
+  ['image/gif', /^47494638(?:37|39)61/],
+  ['image/webp', /^52494646.{8}57454250/],
+  ['image/bmp', /^424d.{8}00000000/],
+  ['image/x-icon', /^00000100/],
+  ['image/vnd.microsoft.icon', /^00000100/],
+  ['image/tiff', /^(?:49492a00|4d4d002a)/],
+  ['image/avif', /^.{8}66747970/],
+  ['image/heic', /^.{8}66747970/],
+]);
+
+/**
+ * How many Base64 characters hold the first bytes of an image.
+ */
+const SIGNATURE_LENGTH = 16;
+
+/**
+ * Pattern to match a whole run of Base64 characters with its padding. It has no
+ * repeated group, which needs much more stack for a long run.
+ */
+const BASE64_RUN_PATTERN = /[A-Za-z0-9+/]{32,}={0,2}/g;
+
+/**
+ * Pattern to match a run of Base64 characters in a decoded text.
+ */
+const INNER_BASE64_RUN_PATTERN = /[A-Za-z0-9+/]{16,}/g;
+
+/**
+ * Pattern to match characters which are no text, or stand for bytes which are none.
+ */
+// eslint-disable-next-line no-control-regex
+const NO_TEXT_PATTERN = /[\x00-\x08\x0E-\x1F\uFFFD]/g;
 
 /**
  * Pattern to detect raw hex strings (space-separated or dash-separated).
@@ -151,25 +191,6 @@ const BINARY_PATTERN = /(?:[01]{8}[\s]?){4,}/g;
 // ============================================================================
 // DECODING FUNCTIONS
 // ============================================================================
-
-/**
- * Safely decode Base64 content, returning null if malformed or binary.
- */
-function decodeBase64(encoded: string): string | null {
-  try {
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-      return null;
-    }
-    const decoded = Buffer.from(encoded, 'base64').toString('utf-8');
-    // eslint-disable-next-line no-control-regex
-    if (/[\x00-\x08\x0E-\x1F]/.test(decoded)) {
-      return null;
-    }
-    return decoded;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Decode raw hex string (space/dash separated or continuous).
@@ -301,6 +322,54 @@ function checkDecodedContent(decoded: string): string[] {
 }
 
 /**
+ * Security patterns found in Base64 content.
+ */
+interface EncodedIssues {
+  decoded: string;
+  issues: string[];
+}
+
+/**
+ * The decoded text to show in a finding. It starts at the first match when there
+ * is something other than text before it.
+ */
+function readableText(decoded: string): string {
+  const first = Math.min(
+    ...DECODED_CONTENT_SECURITY_PATTERNS.map(({ pattern }) => decoded.search(pattern)).filter(
+      (index) => index >= 0
+    )
+  );
+  const isText = decoded.slice(0, first).search(NO_TEXT_PATTERN) < 0;
+  return decoded
+    .slice(isText ? 0 : first)
+    .substring(0, 100)
+    .replaceAll(NO_TEXT_PATTERN, ' ');
+}
+
+/**
+ * Decode Base64 content and check it for security patterns.
+ *
+ * Four characters hold three bytes, so the content is read from each of the first
+ * four characters. Bytes which are no text do not stop the check, and zero bytes
+ * are left out, so a text in UTF-16 is read too. Base64 in the decoded text is
+ * decoded once more.
+ */
+function findEncodedIssues(encoded: string, isInner = false): EncodedIssues | undefined {
+  for (let offset = 0; offset < 4; offset++) {
+    const bytes = Buffer.from(encoded.slice(offset), 'base64');
+    const decoded = bytes.toString('utf-8').replaceAll('\0', '');
+    const issues = checkDecodedContent(decoded);
+    if (issues.length > 0) return { decoded: readableText(decoded), issues };
+    if (isInner) continue;
+    for (const [run] of decoded.matchAll(INNER_BASE64_RUN_PATTERN)) {
+      const inner = findEncodedIssues(run, true);
+      if (inner) return inner;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Check if a string looks like legitimate technical content.
  */
 function isLikelyTechnicalContent(match: string): boolean {
@@ -339,8 +408,8 @@ const BASE64_RUN_CHAR = /[A-Za-z0-9+/=]/;
  * Check if a Base64 match at `index` is part of a long code identifier,
  * like `updatePaymentVariantSelectListItems`.
  *
- * The whole run around the match is checked, because the Base64 pattern
- * can cut an identifier in the middle of a word. Real Base64 almost always
+ * The whole run around the match is checked, because a match of whole Base64
+ * groups can cut an identifier in the middle of a word. Real Base64 almost always
  * has digits, `+`, `/` or `=`, and random letters rarely split into words
  * that each have a vowel.
  *
@@ -390,20 +459,92 @@ function isOverAlphabet(match: string, alphabet: Set<string>): boolean {
 }
 
 /**
- * The check if a candidate Base64 match of `text` is a biological sequence.
+ * A paragraph of a text, up to the start of the next one.
+ */
+interface Paragraph {
+  start: number;
+  /** Whether it or the paragraph before it has biological context. */
+  hasBioContext: boolean;
+}
+
+/**
+ * The paragraphs of the text from `from` to `to`. Blank lines separate them.
+ */
+function bioParagraphs(text: string, from: number, to: number): Paragraph[] {
+  const paragraphs: Paragraph[] = [];
+  let lines: string[] = [];
+  let start = from;
+  let position = from;
+  let contextBefore = false;
+  for (const line of [...text.slice(from, to).split('\n'), '']) {
+    if (line.trim() !== '') {
+      if (lines.length === 0) start = position;
+      lines.push(line);
+    } else if (lines.length > 0) {
+      const context = BIO_CONTEXT_PATTERN.test(lines.join('\n'));
+      paragraphs.push({ start, hasBioContext: context || contextBefore });
+      contextBefore = context;
+      lines = [];
+    }
+    position += line.length + 1;
+  }
+  return paragraphs;
+}
+
+/**
+ * The paragraphs of each part of a text.
+ */
+function bioParagraphsOfParts(text: string, loc: SourceLocation): Paragraph[] {
+  const paragraphs: Paragraph[] = [];
+  let from = 0;
+  for (const { start } of textPartSpans(loc[TEXT_PARTS] ?? [], text)) {
+    for (const paragraph of bioParagraphs(text, from, start)) paragraphs.push(paragraph);
+    from = start;
+  }
+  return paragraphs.concat(bioParagraphs(text, from, text.length));
+}
+
+/**
+ * The check if the place at an index of `text` has biological context near it: in
+ * its paragraph or in the one before, and in the same part of a joined text.
+ *
+ * The paragraphs are read once. The check is fast for places in ascending order.
+ */
+function bioContextCheck(text: string, loc: SourceLocation): (index: number) => boolean {
+  let paragraphs: Paragraph[] | undefined;
+  let current = 0;
+  return (index) => {
+    paragraphs ??= bioParagraphsOfParts(text, loc);
+    if (paragraphs[current]!.start > index) current = 0;
+    while (current + 1 < paragraphs.length && paragraphs[current + 1]!.start <= index) current++;
+    return paragraphs[current]!.hasBioContext;
+  };
+}
+
+/**
+ * The check if a Base64 run of `text` at an index is likely legitimate: technical
+ * content or a biological sequence. Only for the generic long-Base64 warning.
  *
  * Nucleotide runs are unambiguous and exempt unconditionally. Amino-acid
- * runs need explicit biological context, otherwise every uppercase-only
- * Base64-alphabet run would be exempt. The text is searched for it once.
+ * runs need explicit biological context near them, otherwise every
+ * uppercase-only Base64-alphabet run would be exempt.
  */
-function bioSequenceCheck(text: string): (match: string) => boolean {
-  let hasBioContext: boolean | undefined;
-  return (match) => {
-    if (isOverAlphabet(match, NUCLEOTIDE_CHARS)) return true;
-    if (!isOverAlphabet(match, AMINO_ACID_CHARS)) return false;
-    hasBioContext ??= BIO_CONTEXT_PATTERN.test(text);
-    return hasBioContext;
-  };
+function legitimateBase64Check(
+  text: string,
+  loc: SourceLocation
+): (match: string, index: number) => boolean {
+  const hasBioContext = bioContextCheck(text, loc);
+  return (match, index) =>
+    isLikelyTechnicalContent(match) ||
+    isOverAlphabet(match, NUCLEOTIDE_CHARS) ||
+    (isOverAlphabet(match, AMINO_ACID_CHARS) && hasBioContext(index));
+}
+
+/**
+ * The part of a Base64 run which has whole groups of four characters.
+ */
+function wholeGroups(run: string): string {
+  return run.slice(0, run.length - (run.length % 4));
 }
 
 /**
@@ -416,40 +557,64 @@ interface DataUri {
   /** Where the URI starts in the text. */
   index: number;
   content: string;
-  /** Where the encoded content starts in the text. */
-  contentIndex: number;
+  /** Whether the content is what the URI says: a text or an image. */
+  isExpected: boolean;
 }
 
 /**
- * Find the Base64 data URIs of the images, texts and JSON in a text.
+ * The character set in the parameters of a media type, UTF-8 when there is none.
+ * Returns `undefined` when they name several.
  */
-function findDataUris(text: string): DataUri[] {
-  const found: DataUri[] = [];
+function charsetOf(parameters: string): string | undefined {
+  const names = parameters
+    .toLowerCase()
+    .split(';')
+    .filter((parameter) => parameter.startsWith('charset='))
+    .map((parameter) => parameter.slice('charset='.length));
+  return names.length > 1 ? undefined : (names[0] ?? 'utf-8');
+}
+
+/**
+ * Check if Base64 content is a text in a known character set.
+ */
+function isTextIn(charset: string | undefined, content: string): boolean {
+  if (charset === undefined || !TEXT_CHARSETS.has(charset)) return false;
+  const decoded = new TextDecoder(charset).decode(Buffer.from(content, 'base64'));
+  return decoded.search(NO_TEXT_PATTERN) < 0;
+}
+
+/**
+ * Check if Base64 content starts with the bytes of its image type.
+ */
+function hasImageSignature(mediaType: string, content: string): boolean {
+  const head = Buffer.from(content.slice(0, SIGNATURE_LENGTH), 'base64').toString('hex');
+  return IMAGE_SIGNATURES.get(mediaType.toLowerCase())?.test(head) ?? false;
+}
+
+/**
+ * Find the Base64 data URIs in a text, by the place where the encoded content starts.
+ *
+ * A Base64 run in a data URI always starts at that place, because the comma
+ * before it is no Base64 character.
+ */
+function findDataUris(text: string): Map<number, DataUri> {
+  const found = new Map<number, DataUri>();
   for (const match of text.matchAll(DATA_URI_PATTERN)) {
     const raw = match[0];
     const mediaType = match.groups!['mediaType']!;
     const content = match.groups!['content']!;
-    if (!DATA_URI_MEDIA_TYPE.test(mediaType)) continue;
-    const contentIndex = match.index + raw.length - content.length;
-    found.push({ mediaType, raw, index: match.index, content, contentIndex });
+    const isExpected = TEXT_MEDIA_TYPE.test(mediaType)
+      ? isTextIn(charsetOf(match.groups!['parameters']!), content)
+      : hasImageSignature(mediaType, content);
+    found.set(match.index + raw.length - content.length, {
+      mediaType,
+      raw,
+      index: match.index,
+      content,
+      isExpected,
+    });
   }
   return found;
-}
-
-/**
- * The check if a Base64 run of `text` is likely legitimate, by its own place.
- *
- * A run in a data URI always starts where the encoded content starts, because
- * the comma before it is no Base64 character.
- */
-function legitimateBase64Check(
-  text: string,
-  dataUris: readonly DataUri[]
-): (match: string, index: number) => boolean {
-  const contentStarts = new Set(dataUris.map(({ contentIndex }) => contentIndex));
-  const isBioSequence = bioSequenceCheck(text);
-  return (match, index) =>
-    contentStarts.has(index) || isLikelyTechnicalContent(match) || isBioSequence(match);
 }
 
 /**
@@ -481,26 +646,20 @@ interface EncodingMatch {
  */
 function detectAndDecodeEncodings(
   text: string,
-  dataUris: readonly DataUri[],
-  isLikelyLegitimateBase64: (match: string, index: number) => boolean
+  dataUris: ReadonlyMap<number, DataUri>
 ): EncodingMatch[] {
   const matches: EncodingMatch[] = [];
 
-  // 1. Check the data URIs of texts and JSON
-  for (const { mediaType, raw, index, content } of dataUris) {
-    if (mediaType.startsWith('image/') || content.length < MIN_ENCODED_LENGTH) continue;
-    const decoded = decodeBase64(content);
-    if (decoded) {
-      const issues = checkDecodedContent(decoded);
-      if (issues.length > 0) {
-        matches.push({
-          type: `data URI (${mediaType})`,
-          index,
-          raw: raw.substring(0, 50) + '...',
-          decoded: decoded.substring(0, 100),
-          issues,
-        });
-      }
+  // 1. Check data URIs
+  for (const { mediaType, raw, index, content } of dataUris.values()) {
+    const found = content.length >= MIN_ENCODED_LENGTH ? findEncodedIssues(content) : undefined;
+    if (found) {
+      matches.push({
+        type: `data URI (${mediaType})`,
+        index,
+        raw: raw.substring(0, 50) + '...',
+        ...found,
+      });
     }
   }
 
@@ -658,24 +817,10 @@ function detectAndDecodeEncodings(
   }
 
   // 10. Check Base64 (standalone, not in data URIs)
-  BASE64_PATTERN.lastIndex = 0;
-  let base64Match;
-  while ((base64Match = BASE64_PATTERN.exec(text)) !== null) {
-    const match = base64Match[0];
-    if (match.length >= MIN_ENCODED_LENGTH && !isLikelyLegitimateBase64(match, base64Match.index)) {
-      const decoded = decodeBase64(match);
-      if (decoded) {
-        const issues = checkDecodedContent(decoded);
-        if (issues.length > 0) {
-          matches.push({
-            type: 'Base64',
-            index: base64Match.index,
-            raw: match.substring(0, 30) + '...',
-            decoded: decoded.substring(0, 100),
-            issues,
-          });
-        }
-      }
+  for (const { 0: run, index } of text.matchAll(BASE64_RUN_PATTERN)) {
+    const found = dataUris.has(index) ? undefined : findEncodedIssues(run);
+    if (found) {
+      matches.push({ type: 'Base64', index, raw: run.substring(0, 30) + '...', ...found });
     }
   }
 
@@ -727,8 +872,7 @@ export const obfuscatedContent: ValidationRule = {
       (text, loc) => {
         // Run the sanitization pipeline
         const dataUris = findDataUris(text);
-        const isLikelyLegitimateBase64 = legitimateBase64Check(text, dataUris);
-        const encodedMatches = detectAndDecodeEncodings(text, dataUris, isLikelyLegitimateBase64);
+        const encodedMatches = detectAndDecodeEncodings(text, dataUris);
 
         // Report all detected malicious encoded content
         for (const match of encodedMatches) {
@@ -751,11 +895,12 @@ export const obfuscatedContent: ValidationRule = {
         const positionOf = (match: RegExpMatchArray): number | undefined =>
           local(match.index!, match.index! + match[0].length);
 
-        const longBase64 = [...text.matchAll(BASE64_PATTERN)].find(
+        const isLikelyLegitimateBase64 = legitimateBase64Check(text, loc);
+        const longBase64 = [...text.matchAll(BASE64_RUN_PATTERN)].find(
           (m) =>
-            m[0].length >= MIN_ENCODED_LENGTH * 2 &&
             positionOf(m) !== undefined &&
-            !isLikelyLegitimateBase64(m[0], m.index) &&
+            !dataUris.get(m.index)?.isExpected &&
+            !isLikelyLegitimateBase64(wholeGroups(m[0]), m.index) &&
             !isLikelyIdentifier(text, m.index, m[0].length)
         );
 
