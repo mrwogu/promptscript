@@ -128,6 +128,9 @@ export interface ArrayValueNode extends CanonicalNode {
 export function assertEntryTexts(blockName: string, before: BlockContent, after: BlockContent, source: SourceLocation): void;
 
 // @internal
+export function assertNotSealed(sealed: Value | undefined, property: string, location: SourceLocation): void;
+
+// @internal
 export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<KnownTarget, TargetDefinition>>): void;
 
 // @internal
@@ -1349,6 +1352,9 @@ export function findPositionKey(value: unknown): string | undefined;
 
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
+
+// @internal
+export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
 
 // @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
@@ -2894,6 +2900,9 @@ export interface InheritDeclaration extends BaseNode {
     // (undocumented)
     readonly type: 'InheritDeclaration';
 }
+
+// @internal
+export function inheritedSkills(parent: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
 
 // @public
 export interface InheritOperation extends CanonicalNode {
@@ -4729,6 +4738,14 @@ export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, bloc
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @internal
+export interface SkillsSource {
+    // (undocumented)
+    readonly canonicalBody?: BlockBody;
+    // (undocumented)
+    readonly loc: SourceLocation;
+}
 
 // @public
 export interface SourceAttribution {
