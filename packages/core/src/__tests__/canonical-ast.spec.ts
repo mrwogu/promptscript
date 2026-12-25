@@ -3092,6 +3092,12 @@ describe('the places in a joined `items` list', () => {
     expect(contentBesideEntries(undefined, content, base, ['a', 'items'])).toBe(content);
     expect(contentBesideEntries(body, list, base, ['a', 'items'])).toBe(list);
     expect(contentBesideEntries(body, content, base, ['a'])).toBe(content);
+    const folded: BlockContent = { ...content, properties: { items: ['f'], j: 'J' } };
+    const beside = createBlockBody(
+      [{ type: 'ListEntry', value: createValueNode('f', at(2)), loc: at(2) }],
+      at(2)
+    );
+    expect(contentBesideEntries(beside, folded, base, ['a', 'items'])).toBe(folded);
     expect(contentBesideEntries(body, content, base, ['a', 'items'], false)).toBe(content);
   });
 
