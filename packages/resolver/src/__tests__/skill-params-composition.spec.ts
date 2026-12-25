@@ -263,7 +263,7 @@ describe('a phase file which extends the content of a skill with parameters', ()
   it('should not ask for a value when the content is replaced', async () => {
     const result = await outcome(files('@extend skills.review { content: "OWN" }'));
 
-    expect(result).toContain('### Instructions\\nOWN');
+    expect(result).toContain(String.raw`### Instructions\nOWN`);
     expect(result).not.toContain('BODY');
   });
 
@@ -279,7 +279,7 @@ describe('a phase file which extends the content of a skill with parameters', ()
       'p.prs': ops('./ph(l: "py")'),
     });
 
-    expect(result).toContain('BODY py end.\\n\\nMORE');
+    expect(result).toContain(String.raw`BODY py end.\n\nMORE`);
   });
 
   it('should put a text appended in an import after the body which the entry fills', async () => {
@@ -289,6 +289,6 @@ describe('a phase file which extends the content of a skill with parameters', ()
       'p.prs': `${META}@inherit ./base\n@extend skills.review { language: "go" }\n`,
     });
 
-    expect(result).toContain('BODY go end.\\n\\nMORE');
+    expect(result).toContain(String.raw`BODY go end.\n\nMORE`);
   });
 });
