@@ -180,6 +180,12 @@ const INNER_BASE64_RUN = runPattern('[A-Za-z0-9+/]', 16);
 const HEX_RUN = runPattern('[0-9A-Fa-f]', 16);
 
 /**
+ * Pattern to match a word of ASCII letters in UTF-16. Each security pattern has a word
+ * of three letters or more.
+ */
+const UTF16_WORD_PATTERN = /(?:[A-Za-z]\0){3}|(?:\0[A-Za-z]){3}/;
+
+/**
  * Pattern to match characters which are no text, or stand for bytes which are none.
  */
 // eslint-disable-next-line no-control-regex
@@ -223,12 +229,35 @@ function* runsOf(text: string, pattern: RunPattern): Generator<Run> {
 }
 
 /**
+ * The texts which bytes can hold, without zero bytes: in UTF-8, in Latin-1 when they
+ * are not valid UTF-8, and in UTF-16 when they have a word in it. The word can start at
+ * an even or an odd byte.
+ */
+function* textsOf(bytes: Buffer): Generator<string> {
+  const text = bytes.toString('utf-8');
+  yield text.replaceAll('\0', '');
+  if (text.includes('\uFFFD')) yield decodeAs('iso-8859-1', bytes);
+  if (!UTF16_WORD_PATTERN.test(text)) return;
+  for (const start of [0, 1]) {
+    yield decodeAs('utf-16le', bytes.subarray(start));
+    yield decodeAs('utf-16be', bytes.subarray(start));
+  }
+}
+
+/**
+ * Decode bytes in a character set, without zero bytes.
+ */
+function decodeAs(charset: string, bytes: Buffer): string {
+  return new TextDecoder(charset).decode(bytes).replaceAll('\0', '');
+}
+
+/**
  * The texts which Base64 content can hold. Four characters hold three bytes, so the
  * content is read from each of the first four characters.
  */
 function* base64Texts(encoded: string): Generator<string> {
   for (let offset = 0; offset < 4; offset++) {
-    yield Buffer.from(encoded.slice(offset), 'base64').toString('utf-8');
+    yield* textsOf(Buffer.from(encoded.slice(offset), 'base64'));
   }
 }
 
@@ -238,9 +267,7 @@ function* base64Texts(encoded: string): Generator<string> {
  */
 function* hexTexts(digits: string): Generator<string> {
   for (let offset = 0; offset < 2; offset++) {
-    const bytes = Buffer.from(digits.slice(offset), 'hex');
-    yield bytes.toString('utf-8');
-    yield bytes.toString('latin1');
+    yield* textsOf(Buffer.from(digits.slice(offset), 'hex'));
   }
 }
 
