@@ -17,6 +17,9 @@ describe('the history of appended list entries', () => {
 @extend skills.s.references {
   - "b.md"
 }
+@extend standards.n {
+  - "o"
+}
 `,
     });
 
@@ -36,6 +39,7 @@ describe('the history of appended list entries', () => {
       'standards.n.list[1]': [8],
       'skills.s.references[0]': [],
       'skills.s.references[1]': [11],
+      'standards.n.items[0]': [14],
     });
   });
 });

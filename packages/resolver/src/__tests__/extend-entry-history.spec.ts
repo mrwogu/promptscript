@@ -79,4 +79,17 @@ describe.each(['1.0.0', '1.6.0'])('the history of appended list entries, syntax 
 
     expect(steps['standards.testing[0]']).toEqual([4]);
   });
+
+  it.each<[string, string, Record<string, number[]>]>([
+    ['an object with a list', 'n {\n  - "o"\n}', { 'standards.n.items[0]': [4] }],
+    [
+      'an object, next to a field',
+      'n {\n  y: "2"\n  - "o"\n  - "p"\n}',
+      { 'standards.n.items[0]': [5], 'standards.n.items[1]': [6] },
+    ],
+  ])('has a step on each entry added over %s', async (_name, extension, expected) => {
+    const steps = await extendSteps(syntax, `@use ./base\n@extend standards.${extension}\n`);
+
+    expect(steps).toMatchObject(expected);
+  });
 });

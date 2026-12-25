@@ -30,6 +30,12 @@ describe('collectProvenanceEvents for the entries of a path', () => {
     ['no entry which the list lacks', 's.list', ['a'], ['s.list']],
     ['no entry for a text', 's.list', 'b', ['s.list']],
     ['no entry for a path which is not there', 's.other', ['b'], ['s.other']],
+    [
+      'the place of the entry in `items`',
+      's.list',
+      { items: ['b'] },
+      ['s.list', 's.list.items[0]'],
+    ],
   ])('gives %s', (_name, targetPath, list, expected) => {
     expect(paths(targetPath, blockBody(list))).toEqual(expected);
   });

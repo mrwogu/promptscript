@@ -396,6 +396,21 @@ function bodyAtPath(body: BlockBody, targetPath: string): BlockBody {
   return { ...body, entries };
 }
 
+/** The path and the final list of the dash entries. Over an object, they are in `items`. */
+function listOfEntries(
+  atTarget: BlockBody | undefined,
+  targetPath: string,
+  finalBody: BlockBody | undefined
+): [string, BlockBody | undefined] {
+  const isOverObject =
+    finalBody !== undefined &&
+    atTarget?.entries.some((entry) => entry.type === 'ListEntry') === false &&
+    atTarget.entries.some((entry) => entry.type === 'FieldEntry' && entry.name === 'items');
+  if (!isOverObject) return [targetPath, atTarget];
+  const listPath = `${targetPath}.items`;
+  return [listPath, bodyAtPath(finalBody, listPath)];
+}
+
 /** @internal Used by the resolver for provenance trace building. */
 export interface ProvenanceEventOptions {
   /** Final content used to map incoming values to final canonical positions. */
@@ -491,6 +506,7 @@ export function collectProvenanceEvents(
     : options.finalContent && blockContentToBody(options.finalContent);
   const baseBody =
     options.baseBody ?? (options.baseContent ? blockContentToBody(options.baseContent) : undefined);
+  const [listPath, finalList] = listOfEntries(finalBody, targetPath, options.finalBody);
   const usedFinalListIndexes = new Set<number>();
   for (const entry of body.entries) {
     if (entry.type === 'FieldEntry') {
@@ -509,12 +525,12 @@ export function collectProvenanceEvents(
         finalNodeForEntry(baseBody, entry)
       );
     } else if (entry.type === 'ListEntry') {
-      const finalIndex = finalListIndexForEntry(finalBody, entry, usedFinalListIndexes);
+      const finalIndex = finalListIndexForEntry(finalList, entry, usedFinalListIndexes);
       if (finalBody && finalIndex < 0) {
         listIndex++;
         continue;
       }
-      const path = `${targetPath}[${finalBody ? finalIndex : listIndex}]`;
+      const path = `${listPath}[${finalBody ? finalIndex : listIndex}]`;
       listIndex++;
       if (finalBody) usedFinalListIndexes.add(finalIndex);
       collectEventValuePaths(
@@ -526,7 +542,7 @@ export function collectProvenanceEvents(
         action,
         strategy,
         targetPath,
-        finalNodeForEntry(finalBody, entry),
+        finalNodeForEntry(finalList, entry),
         options.resolveDetails,
         finalNodeForEntry(baseBody, entry)
       );
