@@ -53,7 +53,7 @@ import type {
   TextPart,
 } from '@promptscript/core';
 import { bodyLoc, makeObjectContent } from './ast-factory.js';
-import { isGitFolder, isInGitFolder } from './git-folders.js';
+import { cacheFilesIn, isGitFolder, isInGitFolder } from './git-folders.js';
 import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
@@ -1757,7 +1757,10 @@ export async function discoverSkillResources(
 
   // Resolve the real path of the skill directory to compare against
   const realSkillDir = await realpath(skillDir);
-  const excludedResourcePaths = new Set(excludedPaths.map((path) => resolve(path)));
+  const excludedResourcePaths = new Set([
+    ...excludedPaths.map((path) => resolve(path)),
+    ...cacheFilesIn(resolve(skillDir)),
+  ]);
 
   for (const entry of entries) {
     // Enforce aggregate count limit

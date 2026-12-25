@@ -2,6 +2,9 @@ import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { cacheIdentity } from './git-url-utils.js';
 
+/** The file which the cache writes into the checkout of a repository. */
+export const REGISTRY_META_FILE = '.prs-registry-meta.json';
+
 interface CacheMeta {
   commit: string;
   cachedAt: number;
@@ -52,7 +55,7 @@ export class RegistryCache {
 
   async has(repoUrl: string, version: string): Promise<boolean> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), REGISTRY_META_FILE);
       await stat(metaPath);
       return true;
     } catch {
@@ -63,7 +66,7 @@ export class RegistryCache {
   async set(repoUrl: string, version: string, commit: string): Promise<string> {
     const cachePath = this.getCachePath(repoUrl, version);
     await mkdir(cachePath, { recursive: true });
-    const metaPath = join(cachePath, '.prs-registry-meta.json');
+    const metaPath = join(cachePath, REGISTRY_META_FILE);
 
     // Reject symlinks: a cloned repo could contain .prs-registry-meta.json as a
     // symlink to an arbitrary host path, causing this write to overwrite that target.
@@ -90,7 +93,7 @@ export class RegistryCache {
       return false;
     }
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), REGISTRY_META_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       const meta = parsed as CacheMeta;
@@ -102,7 +105,7 @@ export class RegistryCache {
 
   async getMeta(repoUrl: string, version: string): Promise<CacheMeta | null> {
     try {
-      const metaPath = join(this.getCachePath(repoUrl, version), '.prs-registry-meta.json');
+      const metaPath = join(this.getCachePath(repoUrl, version), REGISTRY_META_FILE);
       const raw = await readFile(metaPath, 'utf-8');
       const parsed: unknown = JSON.parse(raw);
       return parsed as CacheMeta;
