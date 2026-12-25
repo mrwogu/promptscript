@@ -23,6 +23,7 @@ import {
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  skillReferenceFiles,
 } from '@promptscript/core';
 
 // ── Configuration constants ────────────────────────────────────────
@@ -330,6 +331,7 @@ async function resolveInlineUse(
     skillParts: skillDef.skillParts ?? [],
     allowedTools: skillDef.allowedTools,
     references: skillDef.references,
+    ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
@@ -363,6 +365,7 @@ interface ExtractedSkillDef {
   skillParts?: readonly TextPart[];
   allowedTools: string[];
   references: string[];
+  referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
@@ -427,6 +430,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
     name: matchName,
     definitionLoc,
     ...skillPhaseFields(obj),
+    referenceFiles: skillReferenceFiles(obj, skillsBlock.loc.file),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
   };
 }

@@ -3283,3 +3283,41 @@ describe('the places in a joined `items` list', () => {
     ]);
   });
 });
+
+describe('dash entries over an object', () => {
+  const at = (line: number): SourceLocation => ({ file: 'p.prs', line, column: 1 });
+  const object = (properties: Record<string, Value>): ObjectContent => ({
+    type: 'ObjectContent',
+    properties,
+    loc: at(1),
+  });
+
+  it('get their own places in its items', () => {
+    const base = object({ git: { commits: ['a'] } });
+    const incoming = createBlockBody(
+      [2, 3].map((line) => ({
+        type: 'ListEntry' as const,
+        value: createValueNode(`n${line}`, at(line)),
+        loc: at(line),
+      })),
+      at(1)
+    );
+
+    const reconciled = reconcileBlockBodyAtPath(
+      blockContentToBody(base),
+      incoming,
+      base,
+      object({ items: ['n2', 'n3'] }),
+      object({ git: { commits: ['a'], items: ['n2', 'n3'] } }),
+      ['git']
+    );
+
+    const git = reconciled.entries[0]!;
+    if (git.type !== 'FieldEntry' || git.value.type !== 'ObjectValueNode') {
+      throw new Error('Expected git object field');
+    }
+    const items = git.value.fields.find((field) => field.name === 'items')!.value;
+    if (items.type !== 'ArrayValueNode') throw new Error('Expected items list');
+    expect(items.elements.map((element) => element.loc)).toEqual([at(2), at(3)]);
+  });
+});

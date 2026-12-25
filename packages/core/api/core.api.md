@@ -3057,7 +3057,13 @@ export function itemsPartIndex(list: unknown): number;
 export function joinedLocation(own: SourceLocation, first: TextContent, second: TextContent): SourceLocation;
 
 // @internal
+export function joinReferenceFiles(...all: readonly ReadonlyMap<string, string[]>[]): Map<string, string[]>;
+
+// @internal
 export function joinSkillText(first: TextContent, second: TextContent): TextContent;
+
+// @internal
+export function keepMergedReferenceSources(inherited: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
 
 // @internal
 export function keepsText(existing: unknown, written: unknown): boolean;
@@ -4349,6 +4355,12 @@ export function reconcileBlockBodyAtPath(baseBody: BlockBody | undefined, incomi
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
 
 // @internal
+export function recordCreatedReferenceSources(before: Block, after: Block, file: string): Block;
+
+// @internal
+export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
+
+// @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;
 
 // @public
@@ -4489,6 +4501,7 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
     definitionLoc?: SourceLocation;
     label: string;
     provenance?: ProvenanceTrace;
+    referenceFiles?: ReadonlyMap<string, string[]>;
     source: string;
     syntaxFeatures: SyntaxFeatureUsage[];
 }
@@ -4710,6 +4723,9 @@ export interface SkillPhaseFields {
 
 // @internal
 export function skillPhaseFields(skill: Readonly<Record<string, Value>>): SkillPhaseFields;
+
+// @internal
+export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, blockFile: string): Map<string, string[]>;
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
