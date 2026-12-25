@@ -6,6 +6,7 @@ import {
   dropInternalSkillKeys,
   noopLogger,
   type Logger,
+  type Block,
   type BlockContent,
   type CanonicalProgram,
   type ExtendBlock,
@@ -29,6 +30,8 @@ import {
   getInlineUses,
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
+  findSealedMergeErrors,
+  inheritedSkills,
   keepMergedReferenceSources,
   mergeBlockCollections,
   recordOverrideReferenceSources,
@@ -489,6 +492,30 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
   }
 }
 
+interface InheritOptions {
+  /** The parent is below the local blocks, so its values win. */
+  readonly parentWins?: boolean;
+  /** Gets the blocks of the parent before the merge, when its values do not win. */
+  readonly onParent?: (blocks: Block[]) => void;
+}
+
+/**
+ * What a later step can still give to the skills of a file. Only the entry file
+ * has every skill argument: a parent or an import can take one from its
+ * parameters, or get it from the file which uses it. The skill which a
+ * composition takes from a file gets nothing later. After an error the
+ * arguments may be incomplete, so that error is the only one to report.
+ */
+function deferral(
+  isEntry: boolean,
+  composition: CompositionResolutionContext | undefined,
+  errors: readonly ResolveError[]
+): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+  const failed = errors.length > 0;
+  const later = failed || !isEntry;
+  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+}
+
 /**
  * Resolver for PromptScript files with inheritance and import support.
  *
@@ -778,6 +805,8 @@ export class Resolver {
     ast = ensureAgentProvenance(ast, absPath);
     this.logger.debug(`AST node count: ${this.countNodes(ast)}`);
 
+    const localBlocks = ast.blocks;
+    let parentBlocks: Block[] = [];
     if (sequentialOperations) {
       ast = await this.resolveSequentialOperations(
         ast,
@@ -801,7 +830,7 @@ export class Resolver {
         errors,
         context,
         inheritedProvenance,
-        false
+        { onParent: (blocks) => (parentBlocks = blocks) }
       );
       ast = await this.resolveImports(
         ast,
@@ -816,6 +845,7 @@ export class Resolver {
 
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
+      const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
       ast = await this.resolveComposition(
         ast,
         absPath,
@@ -826,6 +856,7 @@ export class Resolver {
         provenanceEvents,
         compositionContext
       );
+      errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
 
     // Apply extensions
@@ -892,7 +923,7 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
     );
 
     // Auto-discover command files from local and universal directories
@@ -1068,6 +1099,7 @@ export class Resolver {
 
     for (const operation of operations) {
       const before = skillsText(result);
+      const { blocks: blocksBefore } = result;
       switch (operation.type) {
         case 'InheritOperation':
           result = await this.resolveInherit(
@@ -1083,7 +1115,7 @@ export class Resolver {
             errors,
             context,
             inheritedProvenance,
-            true
+            { parentWins: true }
           );
           if (skillsText(result) !== before) declareFound.merged();
           break;
@@ -1131,6 +1163,7 @@ export class Resolver {
             provenanceEvents,
             compositionContext
           );
+          errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
         case 'ExtendOperation': {
@@ -1208,6 +1241,7 @@ export class Resolver {
               provenanceEvents,
               compositionContext
             );
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -1277,6 +1311,7 @@ export class Resolver {
               provenanceEvents,
               compositionContext
             );
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -1527,7 +1562,7 @@ export class Resolver {
     errors: ResolveError[],
     context: ResolutionContext,
     inheritedProvenance: ProvenanceEntry[] = [],
-    parentWins = false
+    { parentWins = false, onParent }: InheritOptions = {}
   ): Promise<Program> {
     if (!ast.inherit) {
       return ast;
@@ -1588,20 +1623,23 @@ export class Resolver {
 
         this.logger.debug(`Merging with parent AST`);
         const inherited = resolveInheritance(resolvedParent, ast);
-        return parentWins
-          ? {
-              ...inherited,
-              blocks: keepMergedReferenceSources(
-                resolvedParent.blocks,
-                ast.blocks,
-                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                  localFile: ast.loc.file,
-                })
-              ),
-            }
-          : inherited;
+        const blocks = parentWins
+          ? keepMergedReferenceSources(
+              resolvedParent.blocks,
+              ast.blocks,
+              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                content: INHERITANCE_MERGE_POLICY,
+                outputOrder: 'base',
+                localFile: ast.loc.file,
+              })
+            )
+          : inherited.blocks;
+        if (parentWins) {
+          errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
+        } else {
+          onParent?.(resolvedParent.blocks);
+        }
+        return { ...inherited, blocks };
       }
     } catch (err) {
       if (err instanceof CircularDependencyError) {
