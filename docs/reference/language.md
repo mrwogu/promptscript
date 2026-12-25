@@ -1349,6 +1349,9 @@ Verification` there when the section holds a fenced code block. A section ends a
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
 
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence or indented code, it starts below the label, so the list keeps its levels.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
