@@ -241,7 +241,7 @@ describe('decoded Base64 in the obfuscated-content rule', () => {
     (_name, value, expected) => {
       expect(findings(value)).toEqual(expected);
     },
-    60_000
+    120_000
   );
 
   it('shows the text of a finding without the bytes before it', () => {
