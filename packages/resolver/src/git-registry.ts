@@ -21,7 +21,7 @@ import type { Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
-import { replaceFolder } from './checkout-swap.js';
+import { replaceFolder, restoreFolder } from './checkout-swap.js';
 import { GitCacheManager, METADATA_FILE } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
@@ -980,6 +980,10 @@ export class GitRegistry implements Registry {
     assertGitRef(ref, this.url);
     // Check if we have a valid cache
     if (this.cacheEnabled) {
+      await restoreFolder(
+        this.cacheManager.getCachePath(this.url, ref),
+        async (folder) => (await this.cacheManager.get(this.url, ref, folder)) !== null
+      );
       const entry = await this.cacheManager.get(this.url, ref);
 
       if (entry && !entry.isStale) {
@@ -1017,18 +1021,18 @@ export class GitRegistry implements Registry {
       cachePath,
       async (folder) => {
         await this.clone(folder, ref);
-        if (commit) await this.checkoutCommit(folder, commit);
+        if (commit !== undefined) await this.checkoutCommit(folder, commit);
         const commitHash = commit ?? (await this.getCurrentCommit(folder));
         await this.cacheManager.set(this.url, ref, commitHash, folder);
-        if (commit) await verify(folder, commit);
+        if (commit !== undefined) await verify(folder, commit);
       },
-      async () => {
-        const entry = await this.cacheManager.get(this.url, ref);
+      async (folder) => {
+        const entry = await this.cacheManager.get(this.url, ref, folder);
         if (!entry) return false;
         // Without a commit, an older copy is what this clone replaces
-        if (!commit) return entry.metadata.lastUpdated >= startedAt;
+        if (commit === undefined) return entry.metadata.lastUpdated >= startedAt;
         try {
-          await verify(cachePath, commit);
+          await verify(folder, commit);
           return true;
         } catch {
           return false;
@@ -1200,20 +1204,8 @@ export class GitRegistry implements Registry {
         throw createGitTimeoutError(this.url, this.timeout, error);
       }
 
-      // If ref is a tag or commit, try direct checkout
-      if (isRefError(error)) {
-        try {
-          await git.fetch(['origin', '--tags', '--depth=1']);
-          await git.checkout(ref);
-          return;
-        } catch (fallbackErr) {
-          const error = fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
-          if (isGitTimeoutError(error)) {
-            throw createGitTimeoutError(this.url, this.timeout, error);
-          }
-          throw new GitRefNotFoundError(ref, this.url);
-        }
-      }
+      // The copy still has a ref which was deleted in the repository, so it is not used here
+      if (isRefError(error)) throw new GitRefNotFoundError(ref, this.url);
 
       throw this.redacted(error);
     }

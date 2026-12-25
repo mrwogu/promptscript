@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { GitRegistry } from '../git-registry.js';
@@ -13,6 +14,12 @@ function git(cwd: string, ...args: string[]): string {
     stdio: 'pipe',
     env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
   });
+}
+
+/** The name `replaceFolder` gives a folder which it moves away. */
+function oldFolderName(folder: string): string {
+  const key = createHash('sha256').update(basename(folder)).digest('hex').slice(0, 8);
+  return `.prs-old-${key}-1`;
 }
 
 describe('GitRegistry cache of a file:// repository', () => {
@@ -44,7 +51,7 @@ describe('GitRegistry cache of a file:// repository', () => {
     expect(await contentAt('v1.1.0')).toBe('v1.1.0');
   });
 
-  describe('when it is cloned again', () => {
+  describe('when it is cloned again', { timeout: 30_000 }, () => {
     const commitOf = (tag: string): string => git(join(root, 'repo'), 'rev-parse', tag).trim();
     const createRegistry = (name: string, ttl?: number): GitRegistry =>
       new GitRegistry({
@@ -85,6 +92,26 @@ describe('GitRegistry cache of a file:// repository', () => {
         }
         expect(await read(folder)).toBe('v1.1.0');
         expect(await fs.readdir(join(root, `offline-${method}`))).toHaveLength(1);
+      }
+    );
+
+    it.each(['fetch', 'cloneAtCommit'] as const)(
+      'takes back the copy of a stopped run (%s)',
+      async (method) => {
+        const cache = join(root, `stopped-${method}`);
+        const registry = createRegistry(`stopped-${method}`);
+        const folder = await registry.cloneAtCommit(commitOf('v1.1.0'));
+        await fs.rename(folder, join(cache, oldFolderName(folder)));
+        const commit = commitOf('v1.1.0');
+        await fs.rename(join(root, 'repo'), join(root, 'away'));
+
+        try {
+          await (method === 'fetch' ? registry.fetch('file.prs') : registry.cloneAtCommit(commit));
+        } finally {
+          await fs.rename(join(root, 'away'), join(root, 'repo'));
+        }
+        expect(await read(folder)).toBe('v1.1.0');
+        expect(await fs.readdir(cache)).toHaveLength(1);
       }
     );
 

@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { replaceFolder } from '../checkout-swap.js';
+import { replaceFolder, restoreFolder } from '../checkout-swap.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...original, rename: vi.fn(original.rename) };
+});
 
 const never = (): Promise<boolean> => Promise.resolve(false);
 
@@ -16,7 +21,19 @@ describe('replaceFolder', () => {
   };
   const content = (): Promise<string> => readFile(join(target, 'file'), 'utf-8');
 
+  /** Let the renames with these numbers fail, as for a folder which is in use. */
+  const failRenames = async (...numbers: number[]): Promise<void> => {
+    const { rename: original } =
+      await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    let count = 0;
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (numbers.includes(++count)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      await original(from, to);
+    });
+  };
+
   beforeEach(async () => {
+    await failRenames();
     parent = await mkdtemp(join(tmpdir(), 'prs-swap-'));
     target = join(parent, 'v1');
   });
@@ -109,6 +126,69 @@ describe('replaceFolder', () => {
     );
 
     expect(await content()).toBe('faster');
+  });
+
+  it.each([
+    ['the old folder', [1, 2]],
+    ['the new folder', [2, 5]],
+    ['the way back too', [2, 3, 4]],
+  ])('tries again when a folder is in use for a moment: %s', async (_name, failing) => {
+    await fill(target, 'old');
+    await failRenames(...failing);
+
+    await replaceFolder(target, (folder) => fill(folder, 'new'), never);
+
+    expect(await content()).toBe('new');
+    expect(await readdir(parent)).toEqual(['v1']);
+  });
+
+  it('keeps a folder which stays in use', async () => {
+    await fill(target, 'old');
+    await failRenames(1, 2, 3, 4, 5, 6);
+
+    const startedAt = Date.now();
+    await expect(replaceFolder(target, (folder) => fill(folder, 'new'), never)).rejects.toThrow(
+      'EBUSY'
+    );
+
+    expect(Date.now() - startedAt).toBeGreaterThan(900);
+    expect(await content()).toBe('old');
+    expect(await readdir(parent)).toEqual(['v1']);
+  });
+
+  describe('after a run which was stopped between the renames', () => {
+    const usable = (): Promise<boolean> => Promise.resolve(true);
+
+    beforeEach(async () => {
+      await fill(target, 'old');
+      // From the second rename on, nothing works
+      await failRenames(...Array.from({ length: 20 }, (_, index) => index + 2));
+      await expect(replaceFolder(target, (folder) => fill(folder, 'new'), never)).rejects.toThrow();
+      await failRenames();
+      expect(await readdir(parent)).toEqual([expect.stringMatching(/^\.prs-old-/)]);
+    });
+
+    it('takes the old folder back when it is usable', async () => {
+      const build = vi.fn();
+
+      await replaceFolder(target, build, usable);
+
+      expect(build).not.toHaveBeenCalled();
+      expect(await content()).toBe('old');
+      expect(await readdir(parent)).toEqual(['v1']);
+    });
+
+    it('builds a new one when it is not', async () => {
+      await replaceFolder(target, (folder) => fill(folder, 'newer'), never);
+
+      expect(await content()).toBe('newer');
+    });
+
+    it('does not take it for another folder', async () => {
+      expect(await restoreFolder(join(parent, 'v2'), usable)).toBe(false);
+      expect(await restoreFolder(target, usable)).toBe(true);
+      expect(await readdir(parent)).toEqual(['v1']);
+    });
   });
 
   it('removes what a stopped run left behind a day ago', async () => {

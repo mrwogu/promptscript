@@ -44,6 +44,17 @@ function cacheName(repoUrl: string): string {
   return accountKey ? `_${accountKey}/${name}` : name;
 }
 
+/** Whether a folder is a complete checkout of the cache. */
+export async function isRegistryCheckout(folder: string): Promise<boolean> {
+  try {
+    await stat(join(folder, '.prs-registry-meta.json'));
+    // Without its own Git data, the folder is no checkout of the repository.
+    return (await lstat(join(folder, '.git'))).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** Record the commit of a checkout in its folder. */
 export async function writeRegistryMeta(folder: string, commit: string): Promise<void> {
   const metaPath = join(folder, '.prs-registry-meta.json');
@@ -89,10 +100,7 @@ export class RegistryCache {
 
   async has(repoUrl: string, version: string): Promise<boolean> {
     try {
-      const cachePath = this.getCachePath(repoUrl, version);
-      await stat(join(cachePath, '.prs-registry-meta.json'));
-      // Without its own Git data, the folder is no checkout of the repository.
-      return (await lstat(join(cachePath, '.git'))).isDirectory();
+      return await isRegistryCheckout(this.getCachePath(repoUrl, version));
     } catch {
       return false;
     }

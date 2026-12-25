@@ -277,7 +277,7 @@ export class GitCacheManager {
     constructor(options?: GitCacheManagerOptions);
     cleanupStale(): Promise<number>;
     clear(): Promise<void>;
-    get(url: string, ref: string): Promise<CacheEntry | null>;
+    get(url: string, ref: string, folder?: string): Promise<CacheEntry | null>;
     getCachePath(url: string, ref: string): string;
     getSize(): Promise<number>;
     isValid(url: string, ref: string): Promise<boolean>;

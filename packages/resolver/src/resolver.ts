@@ -99,7 +99,7 @@ import {
   type ResolvedCompositionFile,
 } from './skill-composition.js';
 import { GitRegistry } from './git-registry.js';
-import { RegistryCache, writeRegistryMeta } from './registry-cache.js';
+import { RegistryCache, isRegistryCheckout, writeRegistryMeta } from './registry-cache.js';
 import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
@@ -683,9 +683,9 @@ export class Resolver {
         await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
         if (commit) await this.verifyCacheCommit(folder, commit);
       },
-      async () =>
-        (await this.registryCache.has(repoUrl, version)) &&
-        (!commit || (await this.isCacheAtCommit(cachePath, commit)))
+      async (folder) =>
+        (await isRegistryCheckout(folder)) &&
+        (!commit || (await this.isCacheAtCommit(folder, commit)))
     );
   }
 

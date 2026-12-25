@@ -127,10 +127,11 @@ export class GitCacheManager {
    *
    * @param url - Git repository URL
    * @param ref - Git ref (branch/tag/commit)
+   * @param folder - The folder which holds the checkout; the cache directory by default
    * @returns Cache entry or null if not found
    */
-  async get(url: string, ref: string): Promise<CacheEntry | null> {
-    const cachePath = this.getCachePath(url, ref);
+  async get(url: string, ref: string, folder?: string): Promise<CacheEntry | null> {
+    const cachePath = folder ?? this.getCachePath(url, ref);
 
     if (!existsSync(cachePath)) {
       return null;

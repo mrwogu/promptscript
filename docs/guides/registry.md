@@ -227,6 +227,10 @@ When you configure a Git registry, the CLI handles everything automatically:
 2. **On subsequent uses:** The cached version is used if not stale (default: 1 hour TTL)
 3. **On cache expiry:** The registry is updated with `git fetch`
 
+With a lockfile, the cached version is used whatever its age when it matches the locked commit. Otherwise the locked commit is cloned again.
+
+When the repository or the configured `ref` no longer exists, or cannot be reached, the command fails instead of using an expired copy.
+
 ```
 prs init --yes
     ↓

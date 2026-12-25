@@ -1,13 +1,14 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const NEW_PREFIX = '.prs-new-';
 const OLD_PREFIX = '.prs-old-';
 /** Only a run which was stopped leaves a folder behind for this long. */
 const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000;
-const SWAP_ATTEMPTS = 3;
+/** On Windows a folder cannot be renamed while a program has a file of it open. */
+const SWAP_DELAYS_MS = [50, 100, 200, 300, 400];
 const CHECK_ATTEMPTS = 10;
 const CHECK_DELAY_MS = 200;
 
@@ -39,11 +40,12 @@ async function removeLeftovers(parent: string): Promise<void> {
 async function isReplacedByOther(
   target: string,
   before: string | undefined,
-  isUsable: () => Promise<boolean>
+  isUsable: (folder: string) => Promise<boolean>
 ): Promise<boolean> {
   for (let check = 1; ; check++) {
-    if (await isUsable()) return true;
-    if (check === CHECK_ATTEMPTS || (await folderIdentity(target)) === before) return false;
+    if (await isUsable(target)) return true;
+    const current = await folderIdentity(target);
+    if (check === CHECK_ATTEMPTS || !current || current === before) return false;
     await delay(CHECK_DELAY_MS);
   }
 }
@@ -61,6 +63,39 @@ async function swap(source: string, target: string, old: string): Promise<void> 
   }
 }
 
+/** The start of the name of a replaced folder. It tells which folder that was. */
+function oldPrefix(target: string): string {
+  const key = createHash('sha256').update(basename(target)).digest('hex').slice(0, 8);
+  return `${OLD_PREFIX}${key}-`;
+}
+
+/**
+ * Take back the folder which a stopped {@link replaceFolder} had moved away.
+ *
+ * @param target - The folder; nothing is done when it is there
+ * @param isUsable - Whether a folder can be used at `target`
+ * @returns Whether `target` was restored
+ */
+export async function restoreFolder(
+  target: string,
+  isUsable: (folder: string) => Promise<boolean>
+): Promise<boolean> {
+  if (await folderIdentity(target)) return false;
+  const parent = dirname(target);
+  const names = await readdir(parent).catch(() => []);
+  for (const name of names.filter((candidate) => candidate.startsWith(oldPrefix(target)))) {
+    const old = join(parent, name);
+    if (!(await isUsable(old))) continue;
+    try {
+      await rename(old, target);
+      return true;
+    } catch {
+      // The run which moved it goes on, or another one took it back
+    }
+  }
+  return false;
+}
+
 /**
  * Build a folder next to `target` and put it there when it is complete. Until then, and when
  * `build` fails, the folder at `target` stays. When another run was faster and its folder is
@@ -68,35 +103,41 @@ async function swap(source: string, target: string, old: string): Promise<void> 
  *
  * @param target - The folder to create or replace
  * @param build - Fills the folder it gets
- * @param isUsable - Whether the folder which is at `target` now can be used
+ * @param isUsable - Whether a folder can be used at `target` instead of a new one
  */
 export async function replaceFolder(
   target: string,
   build: (folder: string) => Promise<void>,
-  isUsable: () => Promise<boolean>
+  isUsable: (folder: string) => Promise<boolean>
 ): Promise<void> {
   const parent = dirname(target);
   await mkdir(parent, { recursive: true });
+  if (await restoreFolder(target, isUsable)) return;
   await removeLeftovers(parent);
   const id = randomBytes(4).toString('hex');
   const source = join(parent, `${NEW_PREFIX}${id}`);
-  const old = join(parent, `${OLD_PREFIX}${id}`);
+  const old = join(parent, `${oldPrefix(target)}${id}`);
   const before = await folderIdentity(target);
   try {
     await build(source);
-    for (let attempt = 1; ; attempt++) {
+    for (let attempt = 0; ; attempt++) {
       if (await isReplacedByOther(target, before, isUsable)) return;
       try {
         await swap(source, target, old);
         return;
       } catch (error) {
-        if (attempt === SWAP_ATTEMPTS) throw error;
+        const pause = SWAP_DELAYS_MS[attempt];
+        if (pause === undefined || !(await folderIdentity(source))) throw error;
+        await delay(pause);
       } finally {
-        // Without a folder at `target`, the old one is the only copy
+        // Without a folder at `target`, the old one is the only copy. The next attempt, or
+        // the next run, needs it.
         if (await folderIdentity(target)) await rm(old, { recursive: true, force: true });
       }
     }
   } finally {
+    // Fails when there is no old folder, or when it or `target` is in use
+    if (!(await folderIdentity(target))) await rename(old, target).catch(() => undefined);
     await rm(source, { recursive: true, force: true });
   }
 }
