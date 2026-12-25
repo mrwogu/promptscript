@@ -459,7 +459,7 @@ describe('statements of a registry file', () => {
     const result = await resolve('@use @acme/standards', { onRegistryImport });
 
     expect(result.errors).toEqual([]);
-    expect(onRegistryImport).toHaveBeenCalledWith(OTHER, 'latest');
+    expect(onRegistryImport).toHaveBeenCalledWith(OTHER, 'latest', `standards.prs in ${ACME}`);
   });
 
   it.each([

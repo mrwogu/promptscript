@@ -215,6 +215,9 @@ export function findFallbackUrl(repoUrl: string, registries: RegistriesConfig): 
 // @public
 export function findLockedDependency(dependencies: Lockfile['dependencies'], repoUrl: string, options?: LockLookupOptions): [string, LockfileDependency] | undefined;
 
+// @public
+export function findLockedReference(lockfile: Lockfile, repoUrl: string, relativePath: string, version: string): string | undefined;
+
 // @internal
 export function findRegistryEntry(repoUrl: string, registries: RegistriesConfig): RegistryAliasEntry | undefined;
 
@@ -671,7 +674,7 @@ export interface ResolverOptions extends LoaderOptions {
     cacheDir?: string;
     guardRequiresDepth?: number;
     logger?: Logger;
-    onRegistryImport?: (repoUrl: string, version: string) => Promise<void>;
+    onRegistryImport?: (repoUrl: string, version: string, from?: string) => Promise<void>;
     readOnly?: boolean;
     referenceRoots?: Record<string, string[]>;
     skills?: NativeSkillOptions;
