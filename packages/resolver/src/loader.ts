@@ -10,7 +10,12 @@ import {
 } from '@promptscript/core';
 import type { PathReference, RegistriesConfig, Lockfile } from '@promptscript/core';
 import { assertSafeRepoUrl } from './git-url-utils.js';
-import { isWithin, mayReadPath, registryBoundOf } from './repository-files.js';
+import {
+  isWithin,
+  linkOutOfFolder,
+  mayReadPath,
+  registryBoundOf,
+} from './repository-files.js';
 import type { Registry } from './registry.js';
 import { expandAlias } from './alias-resolver.js';
 
@@ -116,7 +121,7 @@ export class FileLoader {
         ? 'is not a file of the registry'
         : 'is a link and its target is missing';
       throw new ResolveError(
-        `Path traversal detected: ${path} ${reason}.`,
+        this.linkOutOfFolder(path, path) ?? `Path traversal detected: ${path} ${reason}.`,
         undefined,
         ErrorCode.FILE_NOT_FOUND
       );
@@ -129,6 +134,11 @@ export class FileLoader {
       }
       throw err;
     }
+  }
+
+  /** The message for a path which `mayRead` refuses as a link out of the registry folder. */
+  linkOutOfFolder(path: string, shown: string): string | undefined {
+    return linkOutOfFolder(path, shown, this.registryPath, this.projectRoot);
   }
 
   /**

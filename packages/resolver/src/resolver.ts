@@ -2659,9 +2659,11 @@ export class Resolver {
     this.logger.verbose(`Directory import detected: ${dirPath}`);
     const mayRead: MayRead = bound ?? ((path) => this.loader.mayRead(path));
     if (!(await mayRead(dirPath))) {
+      const name = `'${basename(dirPath)}'`;
       errors.push(
         new ResolveError(
-          `Path traversal detected: '${basename(dirPath)}' links outside the repository.`
+          this.loader.linkOutOfFolder(dirPath, name) ??
+            `Path traversal detected: ${name} links outside the repository.`
         )
       );
       return { ast: null };
@@ -2672,7 +2674,8 @@ export class Resolver {
     } catch (error: unknown) {
       // A registry import gives a bound and reports the error itself.
       if (bound || !(error instanceof LinkRefusedError)) throw error;
-      errors.push(error);
+      const message = this.loader.linkOutOfFolder(error.path, error.path);
+      errors.push(message ? new ResolveError(message) : error);
       return { ast: null };
     }
 
