@@ -20,7 +20,8 @@ export function yamlScalarKeptIfExact(written: string, value: string): string {
     (['1.1', '1.2'] as const).every((version) => {
       try {
         const options = { version, logLevel: 'error' } as const;
-        const parsed = parseYaml(`key: ${written}`, options) as { key?: unknown };
+        // At the end of a document `yaml` takes a quoted scalar which is not closed
+        const parsed = parseYaml(`key: ${written}\nend: 1`, options) as { key?: unknown };
         return parsed.key === value;
       } catch {
         return false;

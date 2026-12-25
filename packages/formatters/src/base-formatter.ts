@@ -1675,11 +1675,13 @@ export abstract class BaseFormatter implements Formatter {
       value.includes('"') ||
       value.includes(':') ||
       value.includes(' #') ||
-      /^(?:~|null|true|false|yes|no|on|off)$/i.test(value) ||
+      /^(?:~|null|true|false|yes|no|on|off|y|n|\._*)$/i.test(value) ||
       /^\.(?:inf|nan)$/i.test(value) ||
       /^[-+]?(?:\d|\.\d)/.test(value) ||
       value === '---' ||
-      value === '...';
+      value === '...' ||
+      // YAML 1.1 takes values such as `e1` and `._5` for another type
+      this.yamlPlain(value) !== value;
 
     if (!needsQuoting) {
       return value;

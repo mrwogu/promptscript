@@ -87,6 +87,10 @@ names both files. The same applies to `inputs` and `outputs`, see
 [Skill Contracts](../guides/skill-contracts.md#overriding-a-contract-in-prs). Skills in `.promptscript/skills/` that
 no file declares are added once, by the entry file.
 
+An imported or inherited skill can bring the `description` of its own `SKILL.md`. When no `.prs`
+file gives one, that description is used over the one of another `SKILL.md` for the same skill,
+such as the one in `.promptscript/skills/`, and the warning names the file it comes from.
+
 ## Skill Capabilities
 
 | Capability                       | Purpose                            |
