@@ -503,6 +503,7 @@ describe('sealed when a skill is merged by name', () => {
       const phase =
         META + '@skills { p: { description: "p" content: "PHASE" allowedTools: ["Bash"] } }\n';
       const block = (fields: string): string => `@skills {\n  s: { ${fields} }\n  @use ./p\n}\n`;
+      const TOOLS = `Cannot change sealed property 'allowedTools' on skill "s"${HINT}`;
       const contentOf = (merged: unknown): string =>
         (merged as { content: { value: string } }).content.value;
 
@@ -569,6 +570,26 @@ describe('sealed when a skill is merged by name', () => {
         expect(messages).toEqual([]);
         expect(contentOf(merged)).toMatch(/^n\n\n[^]*PHASE/);
       });
+
+      it.each([
+        ['Bash', 'allowed-tools: [Bash]\n', undefined],
+        ['no tools', '', TOOLS],
+        ['other tools', 'allowed-tools: [Read]\n', TOOLS],
+      ])(
+        'should compare the tools of a parent, which a phase above @inherit has too, with %s',
+        async (_name, extra, expected) => {
+          await resolveProject({
+            'p.prs': phase,
+            'project.prs': `${META}${block('content: "c"')}@inherit ./sub/.promptscript/project\n`,
+            'sub/.promptscript/project.prs':
+              META + skill('content: "c" allowedTools: ["Bash"] sealed: ["allowedTools"]'),
+            'skills/s/SKILL.md': md('c', extra),
+          }).then(
+            ({ messages }) => expect(messages).toEqual(expected ? [expected] : []),
+            (error: unknown) => expect((error as ResolveError).message).toBe(expected)
+          );
+        }
+      );
 
       it('should report phases which change a sealed skill with the same file', async () => {
         const result = resolveProject({

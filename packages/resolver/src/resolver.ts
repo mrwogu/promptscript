@@ -91,6 +91,7 @@ import {
   recordOverriddenContent,
   withoutContentChanges,
   withoutContentKeys,
+  withoutToolsOfParent,
 } from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
@@ -1654,11 +1655,14 @@ export class Resolver {
           ? keepMergedReferenceSources(
               resolvedParent.blocks,
               ast.blocks,
-              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
-                content: INHERITANCE_MERGE_POLICY,
-                outputOrder: 'base',
-                localFile: ast.loc.file,
-              })
+              withoutToolsOfParent(
+                mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+                  content: INHERITANCE_MERGE_POLICY,
+                  outputOrder: 'base',
+                  localFile: ast.loc.file,
+                }),
+                resolvedParent.blocks
+              )
             )
           : inherited.blocks;
         if (parentWins) {

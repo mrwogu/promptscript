@@ -58,6 +58,8 @@ import {
   hasReplacedContent,
   withAddedReferences,
   withAppendedContent,
+  hasListsOf,
+  recordListsFile,
   withoutOwnPhases,
 } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
@@ -2820,11 +2822,12 @@ function nativeLists(
   file: string,
   skill: Record<string, Value>
 ): Record<string, Value> {
-  const readBefore = nativeSkillFile(skill) === file;
+  const readBefore = nativeSkillFile(skill) === file || hasListsOf(skill, file);
   const reads = (key: string): boolean => !readBefore || skill[key] === undefined;
   return {
     ...(references && reads('references') && withAddedReferences(references, file, skill)),
     ...(scripts && reads('scripts') && { scripts }),
+    ...recordListsFile(file),
   };
 }
 
