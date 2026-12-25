@@ -197,7 +197,9 @@ describe('an error about an address which Git cannot reach', () => {
 
     expect(error?.message).toMatch(/^(?:Failed to clone|Authentication failed)/);
     expect(probe.accessible).toBe(false);
-    expect(`${error?.message}\n${probe.error}`).not.toMatch(/pw|secret/);
+    // The random name of the folder can hold "pw"
+    const shown = `${error?.message}\n${probe.error}`.replaceAll(folder, '');
+    expect(shown).not.toMatch(/pw|secret/);
   });
 });
 
@@ -251,6 +253,8 @@ describe('an error of Git which names the address in another form', () => {
 
     expect(messages).not.toContain(undefined);
     expect(messages.join('\n')).toContain('127.0.0.1');
-    expect(messages.join('\n')).not.toMatch(/no error|pw|secret/);
+    // The random name of the folder can hold "pw"
+    const shown = messages.join('\n').replaceAll(folder, '');
+    expect(shown).not.toMatch(/no error|pw|secret/);
   });
 });
