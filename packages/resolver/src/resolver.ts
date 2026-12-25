@@ -333,6 +333,17 @@ type CompositionBlock = Program['blocks'][number] & {
   content: Extract<BlockContent, { type: 'ObjectContent' | 'MixedContent' }>;
 };
 
+/** What a composition takes from the resolution of its file. */
+interface CompositionRun {
+  absPath: string;
+  sources: string[];
+  dependencies: Set<string>;
+  errors: ResolveError[];
+  context: ResolutionContext;
+  provenanceEvents: ProvenanceEvent[];
+  compositionContext?: CompositionResolutionContext;
+}
+
 function isCompositionBlock(block: Program['blocks'][number]): block is CompositionBlock {
   return (
     block.name === 'skills' &&
@@ -903,19 +914,15 @@ export class Resolver {
             }
           )
         );
-        if (hasPendingComposition(extended.blocks)) {
-          extended = await this.resolveComposition(
-            extended,
-            absPath,
-            sources,
-            dependencies,
-            errors,
-            context,
-            provenanceEvents,
-            compositionContext
-          );
-          errors.push(...findSealedMergeErrors(blocksBefore, extended.blocks, extension));
-        }
+        extended = await this.composeExtended(extended, extension, blocksBefore, {
+          absPath,
+          sources,
+          dependencies,
+          errors,
+          context,
+          provenanceEvents,
+          compositionContext,
+        });
       }
       ast = {
         ...extended,
@@ -1811,6 +1818,28 @@ export class Resolver {
     }
 
     return result;
+  }
+
+  /** Compose the inline @use which an @extend added, when it added one. */
+  private async composeExtended(
+    extended: Program,
+    extension: ExtendBlock,
+    blocksBefore: readonly Block[],
+    run: CompositionRun
+  ): Promise<Program> {
+    if (!hasPendingComposition(extended.blocks)) return extended;
+    const composed = await this.resolveComposition(
+      extended,
+      run.absPath,
+      run.sources,
+      run.dependencies,
+      run.errors,
+      run.context,
+      run.provenanceEvents,
+      run.compositionContext
+    );
+    run.errors.push(...findSealedMergeErrors(blocksBefore, composed.blocks, extension));
+    return composed;
   }
 
   /**
