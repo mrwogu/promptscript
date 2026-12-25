@@ -1,3 +1,5 @@
+import { extname, relative } from 'node:path';
+import { skillReferenceSources } from '@promptscript/core';
 import { describe, expect, it } from 'vitest';
 import { blockEntry, useSkillProject } from './skill-project.js';
 
@@ -116,3 +118,97 @@ describe.each(['1.2.0', '1.7.0'])(
     });
   }
 );
+
+describe.each(['1.2.0', '1.7.0'])('references of phases of an imported SKILL.md: %s', (syntax) => {
+  const project = useSkillProject();
+  const PH = '@skills { ph: { description: "x" content: "PH" references: ["p.md"] } }\n';
+  const Q = '@extend skills.review {\n  references: ["q.md"]\n}\n';
+  const own = (references: string): string =>
+    `---\nname: review\ndescription: Review\n${references}---\n\nBODY\n`;
+  const OWN = own('references:\n  - a.md\n');
+
+  async function referencesOf(files: Record<string, string>): Promise<Record<string, string[]>> {
+    const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
+    const sources = Object.entries({ 'ph.prs': PH, 'lib/review/a.md': 'a', ...files }).map(
+      ([name, text]) => [name, name.endsWith('.prs') ? meta + text : text]
+    );
+    const { ast, errors } = await project.resolve(Object.fromEntries(sources));
+    expect(errors).toEqual([]);
+    const skill = blockEntry(ast, 'skills', 'review');
+    expect(Object.keys(skill)).not.toContain('__addedReferences');
+    const paths = skill['references'] as string[];
+    return Object.fromEntries(
+      paths.map((path) => [
+        path,
+        skillReferenceSources(skill, '', path)
+          .map((file) => relative(project.path(''), file))
+          .filter((file) => extname(file) !== ''),
+      ])
+    );
+  }
+
+  const FROM = {
+    'a.md': ['lib/review/SKILL.md'],
+    'p.md': ['ph.prs'],
+    'q.md': ['project.prs'],
+  };
+  const pick = (names: string[]): Record<string, string[]> =>
+    Object.fromEntries(names.map((name) => [name, FROM[name as keyof typeof FROM]]));
+
+  it.each<[string, Record<string, string>, string[]]>([
+    ['a phase', { 'project.prs': IMPORT + PHASE }, ['a.md', 'p.md']],
+    ['a path after the phase', { 'project.prs': IMPORT + PHASE + Q }, ['a.md', 'p.md', 'q.md']],
+    ['a path before the phase', { 'project.prs': IMPORT + Q + PHASE }, ['a.md', 'q.md', 'p.md']],
+    ['a path without a phase', { 'project.prs': IMPORT + Q }, ['a.md', 'q.md']],
+    [
+      'a phase in a base',
+      { 'base.prs': IMPORT + PHASE, 'project.prs': `@inherit ./base\n${Q}` },
+      ['a.md', 'p.md', 'q.md'],
+    ],
+    [
+      'the named form',
+      {
+        'base.prs': IMPORT,
+        'project.prs': '@inherit ./base\n@skills {\n  review: {}\n  @use ./ph\n}\n',
+      },
+      ['a.md', 'p.md'],
+    ],
+    [
+      'a removed path',
+      { 'project.prs': `${IMPORT}${PHASE}@extend skills.review { references: ["!a.md"] }\n` },
+      ['p.md'],
+    ],
+  ])('should keep the paths of both: %s', async (_name, files, expected) => {
+    const found = await referencesOf({ 'lib/review/SKILL.md': OWN, ...files });
+
+    expect(Object.entries(found)).toEqual(Object.entries(pick(expected)));
+  });
+
+  it.each([
+    ['a phase', PHASE, 'p.md', 'ph.prs'],
+    ['an @extend', Q, 'q.md', 'project.prs'],
+  ])(
+    'should keep the paths next to a SKILL.md of the project: %s',
+    async (_name, body, path, file) => {
+      const skillFile = '.promptscript/skills/review/SKILL.md';
+      const found = await referencesOf({
+        [skillFile]: OWN,
+        '.promptscript/skills/review/a.md': 'a',
+        'project.prs': `@skills { review: { references: ["own.md"] } }\n${body}`,
+      });
+
+      expect(found).toEqual({ 'a.md': [skillFile], [path]: [file] });
+    }
+  );
+
+  it('should look for a path of both next to the SKILL.md first', async () => {
+    const skillFile = '.promptscript/skills/review/SKILL.md';
+    const found = await referencesOf({
+      [skillFile]: own('references:\n  - p.md\n'),
+      '.promptscript/skills/review/p.md': 'p',
+      'project.prs': `@skills { review: {} }\n${PHASE}`,
+    });
+
+    expect(found).toEqual({ 'p.md': [skillFile, 'ph.prs'] });
+  });
+});
