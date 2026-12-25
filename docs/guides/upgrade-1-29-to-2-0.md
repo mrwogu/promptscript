@@ -167,6 +167,10 @@ When these files import other repositories and your project has a lockfile, `prs
 The registry cache has a new folder, so repositories are fetched once more. Without access to the
 network, run `prs vendor sync` before you update.
 
+A link in a registry folder which leads out of the folder is refused, also when the folder is no Git
+checkout. When the folder lies inside your project, its links can lead to any file of the project. Copy
+the linked file into the folder, or link the whole registry folder instead.
+
 A registry address which starts with the name of a Git remote helper, such as
 `http::https://host/owner/repo`, is refused. Write `https://host/owner/repo` instead.
 

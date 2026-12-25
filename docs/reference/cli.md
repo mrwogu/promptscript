@@ -2004,6 +2004,7 @@ A repository has one version in the lockfile, and every import from it is read a
 - When your project writes no version, the versions of all registry files have to fit together.
   Ranges are combined. An import without a version fits any version. When no version fits,
   `prs lock` fails and names each file. Write the version to use in a `@use` of your project.
+  Only the files of the versions which get locked count.
 - When an imported path does not exist at the chosen version, `prs lock` fails, says who asked for
   that version and leaves the lockfile as it was.
 - A way to write the URL which nothing imports, such as an unused alias, takes no version from

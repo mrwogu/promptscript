@@ -59,7 +59,7 @@ async function publishRepository(tag: string, rule: string): Promise<void> {
   );
   await writeFile(join(work, 'refs/r.md'), 'r\n');
   gitIn(work)('add', '.');
-  gitIn(work)('commit', '--quiet', '-m', 'c');
+  gitIn(work)('-c', 'commit.gpgSign=false', 'commit', '--quiet', '-m', 'c');
   gitIn(work)('tag', tag);
   gitIn(work)('push', '--quiet', join(served, 'org/y.git'), 'main', tag);
 }

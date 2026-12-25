@@ -58,6 +58,7 @@ import {
   isNodeOfType,
   isContentNode,
   resolveGuardRequires,
+  splitImportVersion,
 } from '@promptscript/core';
 import { missingReferenceFolders } from './reference-checkout.js';
 import {
@@ -527,6 +528,14 @@ interface RegistryOrigin {
   root: string;
 }
 
+/** Whether a parsed file has an inline `@use`, so its result depends on the composition depth. */
+function hasInlineUses(ast: Program): boolean {
+  return [...ast.blocks, ...ast.extends].some(({ content }) => {
+    if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return false;
+    return (content.inlineUses?.length ?? 0) > 0;
+  });
+}
+
 /** Whether a parsed file asks the resolver to do anything with other blocks or files. */
 function hasStatements(ast: Program): boolean {
   return (
@@ -656,6 +665,8 @@ export class Resolver {
   private readonly checkouts = new Map<string, string>();
   private readonly loader: FileLoader;
   private readonly cache: Map<string, ResolvedAST>;
+  /** The registry imports whose file has an inline `@use`. */
+  private readonly composingImports = new Set<string>();
   private readonly cacheEnabled: boolean;
   private readonly logger: Logger;
   private readonly options: ResolverOptions;
@@ -2132,12 +2143,14 @@ export class Resolver {
         resolvePath: (ref: string, fromFile: string): string => {
           // Build a PathReference from the raw string, matching how the parser does it
           const isRelative = ref.startsWith('./') || ref.startsWith('../');
-          const segments = ref.split('/').filter((s) => s !== '.' && s !== '..');
+          const { path, version } = isRelative ? { path: ref } : splitImportVersion(ref);
+          const segments = path.split('/').filter((s) => s !== '.' && s !== '..');
 
           const pathRef = {
             type: 'PathReference' as const,
             raw: ref,
             segments,
+            version,
             isRelative,
             loc: { file: fromFile, line: 1, column: 1, offset: 0 },
           };
@@ -2150,7 +2163,7 @@ export class Resolver {
         ): Promise<ResolvedCompositionFile> => {
           const marker = context.inlineRegistryImports.get(subPath);
           const subResult = marker
-            ? await this.resolveRegistryImport(marker, errors, context)
+            ? await this.resolveRegistryImport(marker, errors, context, childContext)
             : await this.resolveWithContext(subPath, context, childContext);
           if (subResult.sources.length > 0) {
             sources.push(...subResult.sources);
@@ -2210,15 +2223,18 @@ export class Resolver {
   private async resolveRegistryImport(
     marker: string,
     errors: ResolveError[],
-    context: ResolutionContext
+    context: ResolutionContext,
+    compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
+    // A stored result was resolved at another depth, which matters when the file composes.
+    const isReusable = (): boolean => !compositionContext || !this.composingImports.has(marker);
     const preflightResult = context.preflightRegistryImports.get(marker);
     if (preflightResult) {
       context.preflightRegistryImports.delete(marker);
       if (preflightResult.type === 'error') {
         throw preflightResult.error;
       }
-      return preflightResult.result;
+      if (isReusable()) return preflightResult.result;
     }
 
     const parsed = parseRegistryMarker(marker);
@@ -2237,7 +2253,7 @@ export class Resolver {
     const dependencies = new Set<string>();
 
     // Check internal AST cache
-    if (this.cacheEnabled && this.cache.has(marker)) {
+    if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
       return this.cache.get(marker)!;
     }
@@ -2542,7 +2558,9 @@ export class Resolver {
             )
           );
         } else {
-          const mayRead = (path: string): Promise<boolean> => isRealPathInside(path, cachePath);
+          // The repository root itself is no file or folder in the repository.
+          const mayRead = async (path: string): Promise<boolean> =>
+            (isRoot && path === cachePath) || (await isRealPathInside(path, cachePath));
           this.logger.debug(
             `No .prs found, trying directory scan and auto-discovery: ${discoverDir}`
           );
@@ -2594,12 +2612,14 @@ export class Resolver {
         resolvingFile = resolvedFullPath;
         context.resolving.add(resolvingFile);
         context.registryFiles.set(resolvingFile, { repoUrl, version, root: cachePath });
+        if (hasInlineUses(resolvedAST)) this.composingImports.add(marker);
         resolvedAST = await this.resolveStatements(resolvedAST, resolvingFile, context, {
           sources,
           dependencies,
           errors,
           inheritedProvenance,
           provenanceEvents,
+          compositionContext,
           // The skills on the disk of the project are not those of the registry file.
           declareFound: createSkillDeclarer(new Set(), resolvingFile, this.logger),
         });
@@ -2625,7 +2645,7 @@ export class Resolver {
       }
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
-      if (this.cacheEnabled) {
+      if (this.cacheEnabled && isReusable()) {
         this.cache.set(marker, { ...result, errors: errors.slice(firstDiagnostic) });
       }
 

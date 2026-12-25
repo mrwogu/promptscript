@@ -444,37 +444,26 @@ async function fetchAndValidateRemoteSkill(
     }
 
     const filePath = join(cloneDir, skillFilePath);
+    const refused = (message: string): FetchedSkill => ({
+      content: '',
+      integrity: '',
+      valid: false,
+      issues: [{ severity: 'error', code: 'SK000', message }],
+    });
+    const missing = `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`;
+    // A link of the clone must not lead the read to a file which is not of the repository.
+    if (!(await isRealPathInside(filePath, cloneDir))) {
+      return refused(
+        existsSync(filePath)
+          ? `File '${skillFilePath}' is not a file of ${redactRepoUrl(repoUrl)}.`
+          : missing
+      );
+    }
     let content: string;
     try {
       content = await readFile(filePath, 'utf-8');
     } catch {
-      return {
-        content: '',
-        integrity: '',
-        valid: false,
-        issues: [
-          {
-            severity: 'error',
-            code: 'SK000',
-            message: `File '${skillFilePath}' does not exist in ${redactRepoUrl(repoUrl)} at ${options.version}.`,
-          },
-        ],
-      };
-    }
-    // A link of the clone must not lead the read to a file which is not of the repository.
-    if (!(await isRealPathInside(filePath, cloneDir))) {
-      return {
-        content: '',
-        integrity: '',
-        valid: false,
-        issues: [
-          {
-            severity: 'error',
-            code: 'SK000',
-            message: `File '${skillFilePath}' is not a file of ${redactRepoUrl(repoUrl)}.`,
-          },
-        ],
-      };
+      return refused(missing);
     }
     const integrity = hashContent(Buffer.from(content, 'utf-8'));
     if (!options.validateFrontmatter) {

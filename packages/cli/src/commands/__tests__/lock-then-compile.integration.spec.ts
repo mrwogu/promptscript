@@ -56,7 +56,7 @@ async function publishTo(name: string, files: Record<string, string>, tag?: stri
     await writeFile(join(work, path), content);
   }
   gitIn(work)('add', '.');
-  gitIn(work)('commit', '--quiet', '-m', 'c');
+  gitIn(work)('-c', 'commit.gpgSign=false', 'commit', '--quiet', '-m', 'c');
   if (tag) gitIn(work)('tag', tag);
   gitIn(work)('push', '--quiet', '--tags', bare, 'main');
 }
@@ -159,6 +159,59 @@ describe('prs lock then prs compile', () => {
 
     expect(output).toContain("path 'n' does not exist");
     expect(output).toContain(`${BASE}y is read at v1.0.0, asked for by a.prs in ${BASE}x`);
+    await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+  });
+
+  it('names nobody for the pin of an added skill when another repository fails', async () => {
+    await publishTo('z', { 'sk/m/SKILL.md': SKILL_MD }, 'v1.0.0');
+    await publishTo('x', { 'a.prs': prs('a') });
+    await publishTo('y', { 'c.prs': prs('y') });
+    await writeEntry('');
+    await succeeds(() => skillsAddCommand('github.com/org/z/sk/m/SKILL.md@v1.0.0', {}));
+    await writeEntry('@use @y/n');
+
+    const output = await failingLock();
+
+    expect(output).toContain("path 'n' does not exist");
+    expect(output).not.toContain('is read at');
+  });
+
+  // The newest `a` asks for another version of `b` than the `a` which the graph ends up with
+  async function publishOutdatedRequest(second: string): Promise<void> {
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('b', { 'm.prs': prs('b2') }, 'v2.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', second) }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a2', '@use github.com/org/b/m@v2.0.0') });
+    await publishTo('x', {
+      'm.prs': prs('x', '@use github.com/org/a/m@v1.0.0\n@use github.com/org/b/m@v1.0.0'),
+    });
+    await writeConfig();
+    await writeEntry('@use github.com/org/a/m\n@use github.com/org/x/m');
+  }
+
+  it('drops the requests of a version which is not selected', async () => {
+    await publishOutdatedRequest('');
+
+    await lockThenCompile();
+
+    const versions = Object.fromEntries(
+      Object.entries((await readLockfile()).dependencies).map(([url, { version }]) => [
+        url,
+        version,
+      ])
+    );
+    expect(versions['https://github.com/org/b']).toBe('v1.0.0');
+    expect(await compiled()).not.toContain('rule b2');
+  });
+
+  it('refuses two versions which the selected files ask for', async () => {
+    await publishOutdatedRequest('@use github.com/org/b/m@v2.0.0');
+
+    const output = await failingLock();
+
+    expect(output).toContain('v1.0.0');
+    expect(output).toContain('v2.0.0');
+    expect(output).toContain('fits all imports');
     await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
   });
 
