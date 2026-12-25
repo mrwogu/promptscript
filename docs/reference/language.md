@@ -1823,7 +1823,8 @@ themselves.
 | PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
-PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
+PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
+`= value` default of a field, which no target prints and no prompt composes.
 
 ## @extend Block
 
