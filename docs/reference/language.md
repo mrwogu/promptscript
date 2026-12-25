@@ -1271,6 +1271,10 @@ which also matches other names, such as `*` or `mcp__*`, and for a pattern such
 as `get_*` in a limit. `"*"` in `disabledTools` denies the server. Your own
 `disallowedTools` stay.
 
+Other targets do not write the limits of a top-level server into the agent file.
+Cursor, Grok and Codex give `PS4003` for such a server. Factory gives no warning,
+because it applies the limits of `.factory/mcp.json` to droids.
+
 The value of an inline header such as `Authorization` is written into the agent
 file as it is.
 

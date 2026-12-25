@@ -355,7 +355,7 @@ function describeDeniedServer(
     },
     empty: {
       message: `is limited with "${field}", which leaves nothing in the "tools" list of the agent. An agent without tools may not start.`,
-      suggestion: 'Add an enabled tool to the "tools" list of the agent.',
+      suggestion: 'Add a tool which is not denied to the "tools" list of the agent.',
     },
   };
   const { message, suggestion } = causes[reason];
@@ -440,11 +440,11 @@ const NAMES_ONLY_MCP_TARGETS: ReadonlySet<string> = new Set(['cursor', 'factory'
 function describeIgnoredLimit(
   prefix: string,
   target: string,
-  limit: string,
+  limits: string,
   location: SourceLocation
 ): FormatterWarning {
   return agentCompatibilityWarning(
-    `${prefix} is limited with "${limit}", but target "${target}" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.`,
+    `${prefix} is limited with ${limits}, but target "${target}" cannot limit MCP tools per subagent. The agent gets every MCP tool of the session.`,
     'Limit the server in the MCP settings of the target.',
     location
   );
@@ -476,10 +476,14 @@ function describeNamedEntryLoss(
   if (limit !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
     return [describeLimitLoss(prefix, target, limit, location)];
   }
-  const warnings =
-    limit === undefined ? [] : [describeIgnoredLimit(prefix, target, limit, location)];
   const [definedLimit] = defined && !server ? limitKeys(defined) : [];
-  if (limit === undefined && definedLimit !== undefined) {
+  const warnings: FormatterWarning[] = [];
+  if (limit !== undefined) {
+    const also = definedLimit === undefined ? [] : [`"${definedLimit}" in @mcpServers`];
+    const named = [`"${limit}"`, ...also].join(' and ');
+    warnings.push(describeIgnoredLimit(prefix, target, named, location));
+  } else if (definedLimit !== undefined && target !== 'factory') {
+    // Factory applies the limits of its MCP file to droids
     warnings.push(describeDefinedLimit(prefix, target, definedLimit, location));
   }
   if (!NAMES_ONLY_MCP_TARGETS.has(target)) return warnings;
@@ -514,10 +518,12 @@ function describeSessionServers(
 ): FormatterWarning[] {
   const [own] = limitKeys(server ?? limits);
   const [definedLimit] = defined && !server ? limitKeys(defined) : [];
-  const limit = own ?? definedLimit;
-  if (!server && limit === undefined) return [];
-  const source = own === undefined ? ' in @mcpServers' : '';
-  const what = server ? 'has its own config' : `is limited with "${limit}"${source}`;
+  const named = [
+    ...(own === undefined ? [] : [`"${own}"`]),
+    ...(definedLimit === undefined ? [] : [`"${definedLimit}" in @mcpServers`]),
+  ];
+  if (!server && named.length === 0) return [];
+  const what = server ? 'has its own config' : `is limited with ${named.join(' and ')}`;
   return [
     agentCompatibilityWarning(
       `${prefix} ${what}, which target "codex" does not apply from an agent file. The agent gets the MCP servers of the session.`,

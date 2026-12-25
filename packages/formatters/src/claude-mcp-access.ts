@@ -35,7 +35,7 @@ export interface SharedMcpName {
 
 export interface DeniedMcpServer {
   server: string;
-  field: 'enabledTools' | 'disabledTools';
+  field: 'disabled' | 'enabledTools' | 'disabledTools';
   /**
    * `pattern`: the limit names a pattern, not only tools. `list`: there is no
    * `tools` list to narrow. `empty`: the list would have no entry left.
@@ -64,7 +64,7 @@ function unkeptLimit(
   limits: McpServerLimits,
   allow: readonly string[] | undefined,
   server: string
-): DeniedMcpServer['field'] | undefined {
+): 'enabledTools' | 'disabledTools' | undefined {
   const enabled = limitKeys(limits).includes('enabledTools') ? limits.enabledTools : undefined;
   if (hasToolPattern(limits.disabledTools)) return 'disabledTools';
   if (!enabled) return undefined;
@@ -119,6 +119,52 @@ function effectiveLimits(
   return { disabled, enabledTools, disabledTools };
 }
 
+/** The enabled tools of an entry which the narrowed list does not have. */
+function lostTools(
+  enabled: readonly string[],
+  narrowed: readonly string[],
+  server: string
+): string[] {
+  return enabled.filter((tool) => !narrowed.includes(`${server}__${toolNamePart(tool)}`));
+}
+
+/**
+ * What the agent loses when only the top-level server limits it: the tools
+ * which its list names, or every enabled one when none is left.
+ */
+function unkeptNames(
+  allow: readonly string[],
+  narrowed: readonly string[],
+  server: string,
+  enabled: readonly string[],
+  defined: McpServerDefinition | undefined
+): string[] {
+  const prefix = `${server}__`;
+  const named = allow.filter(
+    (tool) => tool.startsWith(prefix) && !tool.includes('*') && !narrowed.includes(tool)
+  );
+  if (named.length > 0) return named.map((tool) => tool.slice(prefix.length));
+  if (narrowed.some((tool) => tool.startsWith(prefix))) return [];
+  return enabled.filter((tool) => allowedByServer(defined, tool));
+}
+
+/** Set the narrowed `tools` list and record what the agent loses with it. */
+function keepTools(
+  access: ClaudeMcpAccess,
+  entry: AgentMcpEntry,
+  server: string,
+  narrowed: string[],
+  enabled: readonly string[],
+  defined: McpServerDefinition | undefined
+): void {
+  const own = (entry.server ?? entry.limits).enabledTools;
+  const lost = own
+    ? lostTools(own, narrowed, server)
+    : unkeptNames(access.tools ?? [], narrowed, server, enabled, defined);
+  if (lost.length > 0) access.dropped.push({ server: entry.name, tools: lost });
+  access.tools = narrowed;
+}
+
 /** Deny rules of the limits of one entry, and what is left of its server. */
 function addEntry(
   access: ClaudeMcpAccess,
@@ -149,17 +195,7 @@ function addEntry(
     deny.set(entry.name, [wholeServerRule(entry.name)]);
     return;
   }
-  if (narrowed && enabled) {
-    access.tools = narrowed;
-    // A tool which only the server enables and denies is no loss
-    const own = (entry.server ?? entry.limits).enabledTools;
-    const dropped = enabled.filter(
-      (tool) =>
-        !narrowed.includes(`${server}__${toolNamePart(tool)}`) &&
-        (own?.includes(tool) || allowedByServer(defined, tool))
-    );
-    if (dropped.length > 0) access.dropped.push({ server: entry.name, tools: dropped });
-  }
+  if (narrowed && enabled) keepTools(access, entry, server, narrowed, enabled, defined);
   const tools = limits.disabledTools ?? [];
   if (tools.length > 0) {
     deny.set(
@@ -170,6 +206,25 @@ function addEntry(
   access.servers.push(
     entry.server ? { ...entry, server: { ...entry.server, enabledTools: undefined } } : entry
   );
+}
+
+/** The denied servers, when the agent's `tools` list names nothing else. */
+function reportEmptied(
+  access: ClaudeMcpAccess,
+  entries: readonly AgentMcpEntry[],
+  deny: ReadonlyMap<string, string[]>
+): void {
+  const whole = entries
+    .map((entry) => entry.name)
+    .filter((name) => deny.get(name)?.includes(wholeServerRule(name)));
+  const isOf = (tool: string, name: string): boolean =>
+    grantOf(tool, `mcp__${toolNamePart(name)}`) === 'server';
+  const allow = access.tools ?? [];
+  if (allow.length === 0 || !allow.every((tool) => whole.some((name) => isOf(tool, name)))) return;
+  for (const server of whole) {
+    const isReported = access.denied.some((denied) => denied.server === server);
+    if (!isReported) access.denied.push({ server, field: 'disabled', reason: 'empty' });
+  }
 }
 
 /** The other servers which a deny rule of a server also matches. */
@@ -211,6 +266,7 @@ export function claudeMcpAccess(
     const defined = entry.server ? undefined : servers.find((s) => s.name === entry.name);
     addEntry(access, entry, deny, defined);
   }
+  reportEmptied(access, entries, deny);
   if (deny.size > 0) {
     const rules = [...deny.values()].flat();
     access.disallowedTools = [...new Set([...(disallowedTools ?? []), ...rules])];
