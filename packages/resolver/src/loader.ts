@@ -197,8 +197,10 @@ export class FileLoader {
       // Path traversal check: resolved path must remain under the project root.
       // Uses relative() instead of startsWith() so the check works with both
       // forward-slash (Unix) and backslash (Windows) path separators.
+      // A file of a registry outside the project stays within the registry instead
+      const bound = registryBoundOf(fromFile, this.registryPath, this.projectRoot);
       const rel = relative(this.projectRoot, resolved);
-      if (rel.startsWith('..') || isAbsolute(rel)) {
+      if (!(bound && isWithin(bound, resolved)) && (rel.startsWith('..') || isAbsolute(rel))) {
         throw new Error(`Path traversal outside project root is not allowed: ${ref.raw}`);
       }
 
