@@ -25,6 +25,11 @@ async function settings(files: Record<string, string>, body: string): Promise<st
   expect(errors).toEqual([]);
   const skills = [...outputs].filter(([path]) => path.endsWith('skills/y/SKILL.md'));
   expect(skills).toHaveLength(TARGETS.length);
+  // Both read the setting in another place than the common fields
+  if (body.includes(HIDDEN)) {
+    expect(outputs.has('.agents/skills/y/agents/openai.yaml')).toBe(true);
+    expect(outputs.get('.windsurf/skills/y/SKILL.md')?.content).toContain('triggers: [user]');
+  }
   return skills.map(([, { content }]) =>
     content
       .split('\n')
@@ -44,13 +49,16 @@ describe('the invocation settings of a .prs file for a skill with a SKILL.md', (
     ],
   ])('should win over a %s file for each target', async (_name, path, use, body) => {
     const hiddenFile = skillMd('disable-model-invocation: true', 'user-invocable: false');
+    const quoted = skillMd('disable-model-invocation: "true"', 'user-invocable: "false"');
 
     const added = await settings({ [path]: skillMd() }, use + body(HIDDEN));
+    const unquoted = await settings({ [path]: quoted }, use + body(HIDDEN));
     const replaced = await settings({ [path]: hiddenFile }, use + body(SHOWN));
 
     const hidden = ['disable-model-invocation: true', 'user-invocable: false'];
     const shown = ['disable-model-invocation: false', 'user-invocable: true'];
     expect(added).toEqual(TARGETS.map(() => hidden));
+    expect(unquoted).toEqual(TARGETS.map(() => hidden));
     expect(replaced).toEqual(TARGETS.map(() => shown));
   });
 });

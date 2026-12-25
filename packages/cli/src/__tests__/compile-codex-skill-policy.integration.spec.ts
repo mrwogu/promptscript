@@ -91,15 +91,18 @@ describe('agents/openai.yaml of a skill', () => {
     });
   });
 
-  it('should have no warning when the file of the user has the policy', async () => {
+  it.each([
+    ['in lines', MINE_WITH_POLICY],
+    ['in one line', `${MINE}policy: { allow_implicit_invocation: false }\n`],
+  ])('should have no warning when the file of the user has the policy: %s', async (_name, mine) => {
     await createProject();
     await compile();
-    await write(POLICY, MINE_WITH_POLICY);
+    await write(POLICY, mine);
     await setting(true);
 
     expect(await compile()).toBeUndefined();
 
-    expect(await read(POLICY)).toBe(MINE_WITH_POLICY);
+    expect(await read(POLICY)).toBe(mine);
     expect(keptWarnings()).toEqual([]);
   });
 
