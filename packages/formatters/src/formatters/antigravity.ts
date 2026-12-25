@@ -12,6 +12,7 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { behind, blockText, joinValues, labelled } from '../node-text.js';
 
 /**
  * Supported Antigravity format versions.
@@ -615,7 +616,7 @@ ${this.stripAllIndent(content)}`;
     if (context) {
       const items = this.extractTechStackFromContext(context);
       if (items.length > 0) {
-        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${items.join('\n')}`;
+        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${this.stackLines(items)}`;
       }
     }
 
@@ -624,11 +625,17 @@ ${this.stripAllIndent(content)}`;
     if (standards) {
       const items = this.extractTechStackFromStandards(standards);
       if (items.length > 0) {
-        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${items.join(', ')}`;
+        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${joinValues(items)}`;
       }
     }
 
     return null;
+  }
+
+  /** One line for each item. An item with more lines ends with a blank line, so it does not take in the next. */
+  private stackLines(items: string[]): string {
+    const lines = items.map((item) => (item.includes('\n') ? `${item}\n` : item));
+    return lines.join('\n').trimEnd();
   }
 
   /**
@@ -644,20 +651,20 @@ ${this.stripAllIndent(content)}`;
     const techStack = props['techStack'];
     if (techStack) {
       const arr = Array.isArray(techStack) ? techStack : [techStack];
-      items.push(`**Stack:** ${arr.map((entry) => this.valueToString(entry)).join(', ')}`);
+      items.push(`**Stack:**${behind(joinValues(arr.map((entry) => this.valueToString(entry))))}`);
     }
 
     // Extract languages
     const languages = props['languages'];
     if (languages) {
       const arr = Array.isArray(languages) ? languages : [languages];
-      items.push(`**Languages:** ${arr.map((l) => this.valueToString(l)).join(', ')}`);
+      items.push(`**Languages:**${behind(joinValues(arr.map((l) => this.valueToString(l))))}`);
     }
 
     // Extract runtime
     const runtime = props['runtime'];
     if (runtime) {
-      items.push(`**Runtime:** ${this.valueToString(runtime)}`);
+      items.push(`**Runtime:**${behind(this.valueToString(runtime))}`);
     }
 
     // Extract monorepo info
@@ -671,7 +678,7 @@ ${this.stripAllIndent(content)}`;
           `**Monorepo:** ${this.valueToString(tool)} with ${this.valueToString(pm)} workspaces`
         );
       } else if (tool) {
-        items.push(`**Monorepo:** ${this.valueToString(tool)}`);
+        items.push(`**Monorepo:**${behind(this.valueToString(tool))}`);
       }
     }
 
@@ -679,7 +686,7 @@ ${this.stripAllIndent(content)}`;
     const frameworks = props['frameworks'];
     if (frameworks) {
       const arr = Array.isArray(frameworks) ? frameworks : [frameworks];
-      items.push(`**Frameworks:** ${arr.map((f) => this.valueToString(f)).join(', ')}`);
+      items.push(`**Frameworks:**${behind(joinValues(arr.map((f) => this.valueToString(f))))}`);
     }
 
     return items;
@@ -847,13 +854,17 @@ ${this.markdownList(items)}`;
 
     const eslint = configObj['eslint'];
     if (eslint) {
-      const list = this.markdownList([`ESLint: ${this.standardsExtractor.stringify(eslint)}`]);
+      const list = this.markdownList([
+        labelled('ESLint', this.standardsExtractor.stringify(eslint)),
+      ]);
       subsections.push(`### ESLint\n\n${list}`);
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const list = this.markdownList([`Vite root: ${this.standardsExtractor.stringify(vite)}`]);
+      const list = this.markdownList([
+        labelled('Vite root', this.standardsExtractor.stringify(vite)),
+      ]);
       subsections.push(`### Vite/Vitest\n\n${list}`);
     }
 
@@ -883,9 +894,9 @@ ${subsections.join('\n\n')}`;
       const valueStr =
         value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)
           ? this.shortcutSummary(value)
-          : this.valueToString(value).trim();
+          : blockText(this.valueToString(value));
       // Avoid trailing space when value is empty
-      items.push(valueStr ? `**${key}**: ${valueStr}` : `**${key}**:`);
+      items.push(valueStr ? labelled(`**${key}**`, valueStr) : `**${key}**:`);
     }
 
     // Only return if there are non-workflow commands

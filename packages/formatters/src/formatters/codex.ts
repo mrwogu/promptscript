@@ -12,13 +12,18 @@ import {
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import { nameList, textField } from '../text-field.js';
-import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import {
+  appendAgentCapabilityWarnings,
+  getAgentMcpCapabilityWarnings,
+  type AgentMcpServers,
+} from '../agent-capability-warnings.js';
 import { toTargetModel } from '../model-mapping.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
   serializeMcpServersToJsonString,
   type McpServerDefinition,
+  toCodexHeaders,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
 import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
@@ -97,8 +102,18 @@ function mcpServerTomlConfig(server: McpServerDefinition): Record<string, unknow
   const config: Record<string, unknown> = {};
   if (server.command) config['command'] = server.command;
   if (server.url) config['url'] = server.url;
-  if (server.headers) config['headers'] = server.headers;
+  // Codex refuses header keys on a stdio server
+  if (server.transport !== 'stdio' && server.headers) {
+    Object.assign(config, toCodexHeaders(server.headers).config);
+  }
   if (server.env) config['env'] = server.env;
+  if (server.enabledTools) config['enabled_tools'] = server.enabledTools;
+  if (server.disabledTools) config['disabled_tools'] = server.disabledTools;
+  if (server.disabled) config['enabled'] = false;
+  if (server.timeoutMs) {
+    config['startup_timeout_sec'] = server.timeoutMs / 1000;
+    config['tool_timeout_sec'] = server.timeoutMs / 1000;
+  }
   return config;
 }
 
@@ -126,6 +141,21 @@ function mcpServerTableLines(serverName: string, config: Record<string, unknown>
   ];
 }
 
+/** An `mcpServers` object holds the server configs themselves, not their names. */
+function isInlineServerMap(mcpServers: Value | undefined): mcpServers is Record<string, Value> {
+  const isList = textField(mcpServers) !== undefined || Array.isArray(mcpServers);
+  return !isList && mcpServers !== null && typeof mcpServers === 'object';
+}
+
+/** The top-level servers which the mcpServers field names. */
+function namedMcpServers(
+  mcpServers: Value | undefined,
+  definedMcpServers: readonly McpServerDefinition[]
+): McpServerDefinition[] {
+  const names = isInlineServerMap(mcpServers) ? [] : nameList(mcpServers);
+  return definedMcpServers.filter((server) => names.includes(server.name));
+}
+
 /**
  * mcp_servers section lines from the mcpServers field.
  *
@@ -137,8 +167,7 @@ function agentMcpServerLines(
   mcpServers: Value | undefined,
   resolvedMcpServers?: ReadonlyMap<string, Record<string, unknown>>
 ): string[] {
-  const isInline = textField(mcpServers) === undefined && !Array.isArray(mcpServers);
-  if (isInline && mcpServers !== null && typeof mcpServers === 'object') {
+  if (isInlineServerMap(mcpServers)) {
     const servers = plainValue(mcpServers) as Record<string, unknown>;
     return Object.entries(servers)
       .filter(([, config]) => config !== null && typeof config === 'object')
@@ -455,6 +484,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     // Override agent files with full TOML including all fields.
     // super.format() already applied the agent targeting, do the same here.
     const targetedAst = this.targetedAst(ast, options);
+    const agentMcpServers: AgentMcpServers[] = [];
     const agentsBlock = targetedAst.blocks.find((b) => b.name === 'agents');
     if (agentsBlock && agentsBlock.content.type === 'ObjectContent') {
       const nativeNames = this.getNativeAgentNameMap(targetedAst);
@@ -464,6 +494,10 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
         if (!isValidAgentName(agentName)) continue;
         const agent = agentValue as Record<string, Value>;
         const nativeAgentName = nativeNames.get(agentName) ?? agentName;
+        agentMcpServers.push({
+          agentName: nativeAgentName,
+          servers: namedMcpServers(agent['mcpServers'], definedMcpServers),
+        });
         const toml = serializeAgentToml(
           nativeAgentName,
           agent,
@@ -480,6 +514,11 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
       }
     }
 
+    const warnings = [
+      ...hookWarnings,
+      ...getAgentMcpCapabilityWarnings(targetedAst, agentMcpServers, this.name, ['headers']),
+    ];
+
     if (extraFiles.length > 0) {
       // Replace any base-generated agent files with native TOML
       const additionalFiles = (result.additionalFiles ?? []).filter(
@@ -490,9 +529,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
       );
       return {
         ...result,
-        ...(hookWarnings.length > 0
-          ? { warnings: [...(result.warnings ?? []), ...hookWarnings] }
-          : {}),
+        ...(warnings.length > 0 ? { warnings: [...(result.warnings ?? []), ...warnings] } : {}),
         additionalFiles: [...additionalFiles, ...extraFiles],
         managedOutputDirectories: [...(result.managedOutputDirectories ?? []), ...managedDirs],
         managedOutputFiles: [
@@ -507,9 +544,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     return {
       ...result,
-      ...(hookWarnings.length > 0
-        ? { warnings: [...(result.warnings ?? []), ...hookWarnings] }
-        : {}),
+      ...(warnings.length > 0 ? { warnings: [...(result.warnings ?? []), ...warnings] } : {}),
       managedOutputFiles: [
         ...new Set([
           ...(result.managedOutputFiles ?? []),

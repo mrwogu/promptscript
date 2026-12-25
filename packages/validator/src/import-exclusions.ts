@@ -192,10 +192,6 @@ export const EVERY_MATCH: MatchFilter = (start) => start;
 /**
  * Which matches of a text a rule reports, or `undefined` when excludes cover all of it.
  *
- * Each part of a joined text is checked against its own file. A location in a file which has
- * no part holds text of another file, so such a part is covered only when both files are.
- * Text which no part holds belongs to the file of the location.
- *
  * @internal
  */
 export function reportableMatches(
@@ -204,13 +200,31 @@ export function reportableMatches(
   loc: SourceLocation,
   config: ValidatorConfig
 ): MatchFilter | undefined {
-  const excluded = isRuleExcludedForLocation(rule, loc, config);
+  return uncoveredMatches(text, loc, (at) => isRuleExcludedForLocation(rule, at, config));
+}
+
+/**
+ * Which matches of a text are outside the files which `isCovered` names, or `undefined` when
+ * all of the text is in them.
+ *
+ * Each part of a joined text is checked against its own file. A location in a file which has
+ * no part holds text of another file, so such a part is covered only when both files are.
+ * Text which no part holds belongs to the file of the location.
+ *
+ * @internal
+ */
+export function uncoveredMatches(
+  text: string,
+  loc: SourceLocation,
+  isCovered: (at: SourceLocation) => boolean
+): MatchFilter | undefined {
+  const excluded = isCovered(loc);
   const parts = loc[TEXT_PARTS];
   if (!parts) return excluded ? undefined : EVERY_MATCH;
 
   const held = !parts.some((part) => part.loc.file === loc.file);
   const covered = new Set<TextPart>(
-    parts.filter((part) => isRuleExcludedForLocation(rule, part.loc, config) && (!held || excluded))
+    parts.filter((part) => isCovered(part.loc) && (!held || excluded))
   );
   if (covered.size === 0) return EVERY_MATCH;
   if (excluded && parts.every((part) => covered.has(part))) return undefined;
