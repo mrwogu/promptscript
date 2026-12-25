@@ -314,7 +314,7 @@ folder, the same registry folder (`@name`) of the file and the same history of
 `@extend` blocks. Texts are equal by their value, not by the place where they are written.
 Another definition is the error `Duplicate skill name(s) detected`. Of two equal
 definitions the first one stays, their lists are not joined, and the order of
-`@use` does not change the findings of the validator. A block below
+`@use` does not change which rules report. A block below
 the `@use` can still change the skill, from syntax `1.5.0`.
 
 For incompatible block shapes, the existing target body wins. Under syntax

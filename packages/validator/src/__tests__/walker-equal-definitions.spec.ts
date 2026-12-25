@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import {
-  EQUAL_DEFINITIONS_KEY,
-  createValueNode,
-  type Program,
-  type Value,
-} from '@promptscript/core';
+import { EQUAL_DEFINITIONS_KEY, type Program, type Value } from '@promptscript/core';
 import { walkText, type WalkTextOptions } from '../walker.js';
 
 const at = (file: string): Program['loc'] => ({ file, line: 1, column: 1, offset: 0 });
 
-/** An equal definition of another file, with or without its entry. */
-function definition(value: Value, withEntry = true): Value {
+/** An equal definition of another file with these texts. */
+function definition(...texts: string[]): Value {
   const loc = at('two.prs');
-  const entry = { type: 'FieldEntry', name: 'a', value: createValueNode(value, loc), loc };
-  return { file: 'two.prs', value, ...(withEntry ? { entry } : {}) } as unknown as Value;
+  return JSON.stringify({ file: 'two.prs', texts: texts.map((text) => ({ text, loc })) });
 }
 
 /** The texts of the other file which a walk visits. */
@@ -44,46 +38,30 @@ function walked(skill: Value, options: WalkTextOptions): string[] {
   return texts;
 }
 
-const copy = { description: 'd', content: 'c', resources: ['r'], __baseSource: 'two.prs' };
+const skill = (fields: Record<string, Value>, ...texts: string[]): Value => ({
+  ...fields,
+  [EQUAL_DEFINITIONS_KEY]: [definition(...texts)],
+});
 
 describe('walkText and equal definitions of a skill', () => {
   it('visits their texts when asked', () => {
-    const skill = { [EQUAL_DEFINITIONS_KEY]: [definition(copy)] };
+    const texts = walked(skill({ content: 'c' }, 'c'), { equalDefinitions: true });
 
-    const texts = walked(skill, { equalDefinitions: true });
-
-    expect(texts).toEqual(['d', 'c', 'r']);
+    expect(texts).toEqual(['c']);
   });
 
   it('visits none of them otherwise', () => {
-    const skill = { [EQUAL_DEFINITIONS_KEY]: [definition(copy)] };
-
-    const texts = walked(skill, {});
+    const texts = walked(skill({ content: 'c' }, 'c'), {});
 
     expect(texts).toEqual([]);
   });
 
-  it('leaves out skipped resources and fields which an @extend replaced', () => {
-    const skill = {
-      __layerTrace: [
-        { property: 'content', action: 'replaced' },
-        { property: 'description', action: 'appended' },
-        'no record',
-      ],
-      [EQUAL_DEFINITIONS_KEY]: [definition(copy)],
-    };
+  it('visits only a text which the skill still has, alone or as a part', () => {
+    const appended = skill({ content: 'first\n\nmore' }, 'first', 'gone');
 
-    const texts = walked(skill, { equalDefinitions: true, skipSkillResources: true });
+    const texts = walked(appended, { equalDefinitions: true });
 
-    expect(texts).toEqual(['d']);
-  });
-
-  it('visits nothing for a definition without a place', () => {
-    const skill = { [EQUAL_DEFINITIONS_KEY]: [definition(copy, false)] };
-
-    const texts = walked(skill, { equalDefinitions: true });
-
-    expect(texts).toEqual([]);
+    expect(texts).toEqual(['first']);
   });
 
   it('walks a @skills block which is a text', () => {

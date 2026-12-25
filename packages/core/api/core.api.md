@@ -753,10 +753,12 @@ export type EnvironmentVariableProvider = (name: string) => string | undefined;
 export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
 
 // @internal
+export function equalDefinitions(skill: Value | undefined): EqualSkillDefinition[];
+
+// @internal
 export interface EqualSkillDefinition {
-    entry?: FieldEntry;
     file: string;
-    value: Value;
+    texts: SkillText[];
 }
 
 // @public
@@ -4768,6 +4770,17 @@ export interface SkillsSource {
     // (undocumented)
     readonly loc: SourceLocation;
 }
+
+// @internal
+export interface SkillText {
+    // (undocumented)
+    loc: SourceLocation;
+    // (undocumented)
+    text: string;
+}
+
+// @internal
+export function skillTexts(skill: Value, loc: SourceLocation, node?: ValueNode): SkillText[];
 
 // @public
 export interface SourceAttribution {

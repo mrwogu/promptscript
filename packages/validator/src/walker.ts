@@ -15,7 +15,6 @@ import type {
   UseDeclaration,
   TextEdit,
   TextPart,
-  EqualSkillDefinition,
 } from '@promptscript/core';
 import {
   EQUAL_DEFINITIONS_KEY,
@@ -25,6 +24,8 @@ import {
   isPositionKey,
   isSourceLocation,
   isTextContent,
+  equalDefinitions,
+  skillTexts,
   valueNodeToValue,
 } from '@promptscript/core';
 
@@ -63,8 +64,8 @@ export interface WalkTextOptions {
    */
   skipSkillResources?: boolean;
   /**
-   * Walk also the equal definitions of a skill which are not part of the output, so that an
-   * exclude of one file says nothing about the text of another one.
+   * Walk also the texts of the equal definitions of a skill which are not part of the output,
+   * at their own places.
    */
   equalDefinitions?: boolean;
 }
@@ -88,7 +89,7 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
     walkBlockContent(content, block.loc, callback, exclude, body);
     walkPresentationTitles(block.canonicalBody, callback);
     if (block.name === 'skills' && options?.equalDefinitions) {
-      walkEqualDefinitions(block.content, callback, exclude, skipResources);
+      walkEqualDefinitions(block.content, callback);
     }
   }
 
@@ -112,44 +113,20 @@ export function walkText(ast: Program, callback: TextCallback, options?: WalkTex
 }
 
 /** The texts of the equal definitions of each skill, at their places. */
-function walkEqualDefinitions(
-  content: BlockContent,
-  callback: TextCallback,
-  exclude: Set<string> | undefined,
-  skipResources: boolean
-): void {
+function walkEqualDefinitions(content: BlockContent, callback: TextCallback): void {
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return;
   for (const skill of Object.values(content.properties)) {
-    const fields = asRecord(skill);
-    const definitions: unknown = fields?.[EQUAL_DEFINITIONS_KEY];
-    if (!fields || !Array.isArray(definitions)) continue;
-    const unprinted = [...RESOLVER_SKILL_METADATA, ...replacedFields(fields)];
-    if (skipResources) unprinted.push('resources');
-    for (const definition of definitions as EqualSkillDefinition[]) {
-      walkDefinition(definition, unprinted, callback, exclude);
+    const definitions = equalDefinitions(skill);
+    if (definitions.length === 0) continue;
+    // A later declaration can replace a text, so only a text which the skill still has counts.
+    // An appended text leaves the first one as a part.
+    const current = skillTexts(skill, content.loc).map(({ text }) => text);
+    for (const { texts } of definitions) {
+      for (const { text, loc } of texts) {
+        if (current.some((value) => value.includes(text.trim()))) callback(text, loc);
+      }
     }
   }
-}
-
-/** The fields which an `@extend` replaced, so their first texts are not part of the output. */
-function replacedFields(skill: Record<string, Value>): string[] {
-  const trace = skill['__layerTrace'];
-  return (Array.isArray(trace) ? trace : []).flatMap((item) => {
-    const { action, property } = asRecord(item) ?? {};
-    return action === 'replaced' && typeof property === 'string' ? [property] : [];
-  });
-}
-
-function walkDefinition(
-  { value, entry }: EqualSkillDefinition,
-  unprinted: readonly string[],
-  callback: TextCallback,
-  exclude: Set<string> | undefined
-): void {
-  if (!entry) return;
-  const fields = { ...asRecord(value) };
-  for (const key of unprinted) delete fields[key];
-  walkField(fields, entry.loc, callback, exclude, entry);
 }
 
 /**

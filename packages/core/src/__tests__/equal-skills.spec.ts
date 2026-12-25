@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EQUAL_DEFINITIONS_KEY,
+  equalDefinitions,
   createBlockBody,
   createValueNode,
   resolveUseImport,
+  skillTexts,
   type Block,
   type Program,
   type UseDeclaration,
@@ -61,8 +62,8 @@ function skillsOf(program: Program): Record<string, Record<string, unknown>> {
 }
 
 function definitionFiles(skill: Record<string, unknown>): string[] | undefined {
-  const definitions = skill[EQUAL_DEFINITIONS_KEY] as { file: string }[] | undefined;
-  return definitions?.map(({ file }) => file);
+  const definitions = equalDefinitions(skill as Value);
+  return definitions.length > 0 ? definitions.map(({ file }) => file) : undefined;
 }
 
 const skill = (): Value => ({ description: 'd' });
@@ -121,5 +122,39 @@ describe('two equal definitions of a skill', () => {
     );
 
     expect(skillsOf(merged)['a']).toBe('text');
+  });
+
+  it('records only the file, the texts and their places of each other definition', () => {
+    const value = (): Value => ({
+      description: 'd',
+      content: 'x'.repeat(1000),
+      references: ['a.md'],
+      resources: ['not recorded'],
+    });
+    let merged = skills('0.prs', { a: value() });
+    const sizes = [1, 2, 3, 4].map((index) => {
+      merged = resolveUseImport(merged, use(), skills(`${index}.prs`, { a: value() }));
+      return JSON.stringify(skillsOf(merged)['a']).length;
+    });
+
+    const [one = 0, two = 0, three = 0, four = 0] = sizes;
+    expect(two - one).toBeLessThan(1400);
+    expect(four - three).toBe(two - one);
+    expect(equalDefinitions(skillsOf(merged)['a'] as Value)[0]!.texts).toHaveLength(3);
+  });
+});
+
+describe('skillTexts', () => {
+  const loc = at('a.prs');
+
+  it.each<[string, Value, string[]]>([
+    ['a string', 'a', ['a']],
+    ['a text', { type: 'TextContent', value: 'b', loc: at('b.prs') }, ['b']],
+    ['a list', ['d', 'e'], ['d', 'e']],
+    ['no text', null, []],
+    ['a number', 1, []],
+    ['resolver data', { __baseSource: 'f', resources: ['g'], __rawFrontmatter: 'h' }, ['h']],
+  ])('reads %s', (_name, value, texts) => {
+    expect(skillTexts(value, loc).map(({ text }) => text)).toEqual(texts);
   });
 });
