@@ -603,6 +603,8 @@ export async function buildGeneratedManifest(
   const isForeign = ({ path }: FormatterOutput): boolean => {
     const file = resolve(outputRoot, path);
     if (previous?.files[path] !== undefined || written?.has(file)) return false;
+    // A config.toml which the user wrote can equal the output, listing it would remove it later
+    if (isCodexConfigPath(path) && written !== undefined) return true;
     if (ownLineEndings?.has(file)) return true;
     const skillFile = skillResources.get(path) ?? (path.endsWith('/SKILL.md') ? path : undefined);
     if (skillFile === undefined || written === undefined) return false;

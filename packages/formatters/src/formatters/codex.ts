@@ -273,8 +273,12 @@ function agentMcpServerLines(
 ): string[] {
   const find = (name: string): McpServerDefinition | undefined =>
     definedMcpServers.find((server) => server.name === name);
-  const table = (name: string, config: object): string[] =>
-    mcpServerTableLines(name, codexMcpServerConfig(config));
+  const table = (name: string, config: object): string[] => {
+    // Codex cannot connect to sse, which the warnings report
+    const { transport, type } = config as { transport?: unknown; type?: unknown };
+    if ((find(name)?.transport ?? transport ?? type) === 'sse') return [];
+    return mcpServerTableLines(name, codexMcpServerConfig(config));
+  };
 
   if (!isInlineServerMap(mcpServers)) {
     return nameList(mcpServers).flatMap((name) => {

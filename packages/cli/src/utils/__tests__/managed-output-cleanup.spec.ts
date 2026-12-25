@@ -1574,6 +1574,32 @@ describe('Codex config.toml and mcp.json', () => {
     expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
   });
 
+  it('should keep a config.toml whose only edit is a PromptScript hook', async () => {
+    const hook = `[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\ntype = "command"\ncommand = "x # promptscript-generated:a"\n`;
+    const edited = `${generatedFile}\n${hook}`;
+    const root = await project({ '.codex/config.toml': edited });
+
+    const planned = outputs(false);
+    planned.get('AGENTS.md')!.managedOutputDirectories = ['.codex'];
+
+    const result = await cleanupManagedOutputs(planned, { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+    expect(await readFile(join(root, '.codex/config.toml'), 'utf-8')).toBe(edited);
+  });
+
+  it.each([
+    ['a line above the header', `model = "x"\n${generatedFile}`],
+    ['no marker line', generatedFile.replace(`${marker}\n`, '')],
+  ])('should say that it keeps an edited config.toml with %s', async (_, content) => {
+    const root = await project({ '.codex/config.toml': content });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
+  });
+
   it('should keep a hand-written config.toml', async () => {
     const root = await project({ '.codex/config.toml': servers });
 

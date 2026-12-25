@@ -298,6 +298,15 @@ export async function cleanupManagedOutputs(
     unresolvedWorker = true;
   };
 
+  // A config.toml which the user edited holds settings which only they can write again.
+  // Decided first, as the steps below take out hooks, after which the hash can match.
+  for (const file of managedFiles) {
+    if (desiredFiles.has(file) || !isCodexConfigPath(file)) continue;
+    if (!(await isEditedCodexConfig(file))) continue;
+    edited.push(file);
+    desiredFiles.add(file);
+  }
+
   // An index under a custom name is not found by the walk below, which knows `index.json` only.
   await Promise.all(
     omitted.indexes.map((index) =>
@@ -332,11 +341,6 @@ export async function cleanupManagedOutputs(
 
   for (const file of managedFiles) {
     if (desiredFiles.has(file)) continue;
-    // A config.toml which the user edited holds settings which only they can write again
-    if (isCodexConfigPath(file) && (await isEditedCodexConfig(file))) {
-      edited.push(file);
-      continue;
-    }
     await removeManagedFile(
       file,
       outputRoot,
@@ -641,11 +645,15 @@ async function removeRetiredFile(
   return removeStaleFile({ path: retired.path, sha256 }, outputRoot, dryRun, onUnresolvedWorker);
 }
 
-/** Whether a generated config.toml was changed since. A file without a marker is not ours. */
+/** A header line of a generated config.toml, wherever the user's edit left it. */
+const CODEX_CONFIG_HEADER =
+  /^\uFEFF?# (?:promptscript-generated: |PromptScript does not overwrite this file)/m;
+
+/** Whether a generated config.toml was changed since. A file without a header is not ours. */
 async function isEditedCodexConfig(file: string): Promise<boolean> {
   if (!(await safeLstat(file))?.isFile()) return false;
   const content = await readFile(file, 'utf-8');
-  return /^\uFEFF?# promptscript-generated: /.test(content) && !isUneditedGeneratedFile(content);
+  return CODEX_CONFIG_HEADER.test(content) && !isUneditedGeneratedFile(content);
 }
 
 async function removeManagedFile(

@@ -4,33 +4,40 @@
 
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
+import { parse } from 'smol-toml';
 
 const LISTED = 5;
+/** A key which can be named. Any other can be a URL or a header with a token in it. */
+const NAMEABLE_KEY = /^[A-Za-z0-9_-]{1,40}$/;
 
-/** Tables and keys of a TOML text, each key with the line which sets it. */
-function tomlEntries(content: string): Map<string, string> {
-  const entries = new Map<string, string>();
-  let table = '';
-  for (const line of content.split('\n').map((raw) => raw.trim())) {
-    if (line.startsWith('[')) {
-      table = line.slice(0, line.lastIndexOf(']') + 1);
-      entries.set(table, table);
-    } else if (line.includes('=') && !line.startsWith('#')) {
-      const key = line.slice(0, line.indexOf('=')).trim();
-      entries.set(table ? `${table} ${key}` : key, line);
-    }
-  }
-  return entries;
+type TomlTable = Record<string, unknown>;
+
+function isTable(value: unknown): value is TomlTable {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? !(value instanceof Date)
+    : false;
 }
 
-/** What the file holds that compile would not write now. A new table stands for its keys. */
-function ownEntries(existing: string, planned: string): string[] {
-  const generated = tomlEntries(planned);
-  const own = [...tomlEntries(existing)].filter(([name, line]) => generated.get(name) !== line);
-  const tables = own.map(([name]) => name).filter((name) => name.endsWith(']'));
-  return own
-    .map(([name]) => name)
-    .filter((name) => !tables.some((table) => name.startsWith(`${table} `)));
+/** The content, undefined when it is not TOML. */
+function parseToml(content: string): TomlTable | undefined {
+  try {
+    return parse(content);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Key paths of the file that compile would not write now. No value is ever named.
+ * A new table stands for its keys.
+ */
+function ownKeys(existing: TomlTable, planned: TomlTable, prefix = ''): string[] {
+  return Object.entries(existing).flatMap(([key, value]) => {
+    const path = `${prefix}${NAMEABLE_KEY.test(key) ? key : '"..."'}`;
+    const generated = Object.hasOwn(planned, key) ? planned[key] : undefined;
+    if (isTable(value) && isTable(generated)) return ownKeys(value, generated, `${path}.`);
+    return JSON.stringify(value) === JSON.stringify(generated) ? [] : [path];
+  });
 }
 
 /**
@@ -47,7 +54,10 @@ export function codexConfigNote(outputPath: string, existing: string, planned: s
       'into a project directory instead. --force replaces the file and your settings are lost.'
     );
   }
-  const own = ownEntries(existing, planned);
+  const parsed = parseToml(existing);
+  // A table such as [mcp_servers] is new only as a whole, name what is in it
+  const generated = { mcp_servers: {}, ...parseToml(planned) };
+  const own = parsed ? ownKeys(parsed, generated) : [];
   const more = own.length > LISTED ? ` and ${own.length - LISTED} more` : '';
   const list =
     own.length > 0

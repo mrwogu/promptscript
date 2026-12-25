@@ -282,6 +282,14 @@ function describeServerLoss(
   }
   const warn = (message: string, suggestion = MCP_SETTINGS_SUGGESTION): FormatterWarning =>
     agentCompatibilityWarning(`${prefix} ${message}`, suggestion, location);
+  if (target === 'codex' && server.transport === 'sse') {
+    return [
+      warn(
+        `uses transport "sse", which target "codex" does not support, and will be omitted.`,
+        'Use a streamable HTTP endpoint with transport "http".'
+      ),
+    ];
+  }
   const stdio = server.transport === 'stdio';
   const variables = Object.entries(server.envFrom ?? {});
 
@@ -322,6 +330,15 @@ function describeServerLoss(
       )
     );
   }
+  if (target === 'codex' && !stdio && BRACED_REFERENCE.test(server.url ?? '')) {
+    warnings.push(
+      warn(
+        'url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+        'Write the URL in full, or send the variable as a header with { fromEnv: "NAME" }.'
+      )
+    );
+  }
+
   if (target === 'codex' && stdio) {
     warnings.push(...describeTextReferences(prefix, server, location));
     warnings.push(

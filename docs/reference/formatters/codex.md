@@ -93,7 +93,8 @@ only one agent writes inline is not added there. A value which Codex cannot hold
 is reported with `PS4002`, and a server without a command or url is left out.
 
 Codex connects to stdio and streamable HTTP servers only, so an `sse` server
-is left out. A `${NAME}` in `env` or `command` is sent as text. `env` with
+is left out, also of agent files. A `${NAME}` in `env`, `command` or `url` is
+sent as text. `env` with
 `KEY: "${KEY}"` or `{ fromEnv: "KEY" }` passes the variable through `env_vars`.
 
 PromptScript writes a header of two lines into the file, with a hash of the

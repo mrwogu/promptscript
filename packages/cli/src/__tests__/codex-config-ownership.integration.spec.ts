@@ -63,11 +63,9 @@ describe.each([
 
     expect(await compile()).toBe(1);
     await project('second');
-    await compile();
-    process.stdout.write(errors() + (await read(CONFIG)));
     expect(await compile()).toBe(1);
 
-    expect(errors()).toContain('[mcp_servers.mine]');
+    expect(errors()).toContain('mcp_servers.mine');
     expect(await read(CONFIG)).toContain('[mcp_servers.mine]');
   });
 
@@ -140,5 +138,19 @@ describe('generated agent and command files with markers none', () => {
 
     expect(await read(AGENT)).toContain('two');
     expect(await read(COMMAND)).toContain('two');
+  });
+});
+
+describe('a hand-written config.toml equal to the output, with markers none', () => {
+  it('is not listed, so it is not removed with the servers', async () => {
+    await createProject('  markers: none\n');
+    await project('first');
+    await write(CONFIG, '[mcp_servers.first]\ncommand = "first"\n');
+    expect(await compile()).toBeUndefined();
+    await project();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(CONFIG)).toContain('[mcp_servers.first]');
   });
 });

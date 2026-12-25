@@ -130,6 +130,45 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     ]);
   });
 
+  it('should warn about a variable reference in a url', () => {
+    const output = format({ s: { url: 'https://example.com/${KEY}/mcp' } });
+
+    expect(output.warnings?.map((w) => `${w.code} ${w.message}`)).toEqual([
+      'PS4002 MCP server "s" url has a variable reference which target "codex" does not expand. Codex sends it as text.',
+    ]);
+  });
+
+  it('should leave sse servers out of agent files too', () => {
+    const ast = program({ q: { transport: 'sse', url: 'https://example.com/sse' }, s: STDIO });
+    const agent = (mcpServers: unknown): Value =>
+      ({ description: 'd', content: 'c', mcpServers }) as Value;
+    ast.blocks.push({
+      type: 'Block',
+      name: 'agents',
+      content: {
+        type: 'ObjectContent',
+        properties: {
+          named: agent(['q', 's']),
+          inline: agent({ own: { type: 'sse', url: 'https://example.com/own' } }),
+        },
+        loc,
+      },
+      loc,
+    });
+
+    const output = new CodexFormatter().format(ast);
+
+    expect(file(output, '.codex/agents/named.toml')).toContain('[mcp_servers.s]');
+    expect(file(output, '.codex/agents/named.toml')).not.toContain('[mcp_servers.q]');
+    expect(file(output, '.codex/agents/inline.toml')).not.toContain('mcp_servers');
+    const sse = output.warnings?.filter((w) => w.message.includes('"sse"')).map((w) => w.message);
+    expect(sse).toEqual([
+      'MCP server "q" uses transport "sse", which target "codex" does not support, and will be omitted.',
+      'Agent "named": MCP server "q" uses transport "sse", which target "codex" does not support, and will be omitted.',
+      'Agent "inline": MCP server "own" uses transport "sse", which target "codex" does not support, and will be omitted.',
+    ]);
+  });
+
   it('should leave out an sse server, which Codex cannot connect to', () => {
     const output = format({
       old: { transport: 'sse', url: 'https://example.com/sse', headers: { A: '$B' } },
