@@ -20,6 +20,37 @@ describe('a finding in a composed skill', () => {
   });
 });
 
+describe('a template in a context block of a phase', () => {
+  const composed = (use: string, block: string): Map<string, string> =>
+    new Map([
+      [
+        'project.prs',
+        `${META}\n@skills {\n  demo: { description: "d" content: "c" }\n  ${use}\n}\n`,
+      ],
+      [
+        'ph.prs',
+        `@meta { id: "p" syntax: "1.7.0" params: { l?: string } }\n@skills { ph: { content: "c" } }\n${block}\n`,
+      ],
+    ]);
+
+  it.each([
+    ['next to a text', '@knowledge { """TXT""" a: {{l}} }'],
+    ['in a nested field', '@standards { a: { b: [{{l}}] } }'],
+  ])('should be an error when nothing fills it: %s', async (_place, block) => {
+    const { errors } = await compile(composed('@use ./ph', block), 'project.prs');
+
+    expect(errors.map(({ message }) => message).join()).toContain('Nothing fills {{l}}');
+  });
+
+  it('should take the argument of the @use', async () => {
+    const files = composed('@use ./ph(l: "py")', '@knowledge { """TXT""" a: {{l}} }');
+    const { errors, outputs } = await compile(files, 'project.prs', { formatters: ['claude'] });
+
+    expect(errors).toEqual([]);
+    expect([...outputs.values()].map(({ content }) => content).join()).toContain('- a: py');
+  });
+});
+
 describe('a finding in a filled parameter', () => {
   it.each([
     ['a text block', `@identity {\n  """\n  {{note}}\n  """\n}`],

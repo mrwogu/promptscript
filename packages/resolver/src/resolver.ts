@@ -527,6 +527,23 @@ interface InheritOptions {
 }
 
 /**
+ * What a later step can still give to the skills of a file. Only the entry file
+ * has every skill argument: a parent or an import can take one from its
+ * parameters, or get it from the file which uses it. The skill which a
+ * composition takes from a file gets nothing later. After an error the
+ * arguments may be incomplete, so that error is the only one to report.
+ */
+function deferral(
+  isEntry: boolean,
+  composition: CompositionResolutionContext | undefined,
+  errors: readonly ResolveError[]
+): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+  const failed = errors.length > 0;
+  const later = failed || !isEntry;
+  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+}
+
+/**
  * Resolver for PromptScript files with inheritance and import support.
  *
  * Handles:
@@ -942,7 +959,7 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
     );
 
     // Auto-discover command files from local and universal directories

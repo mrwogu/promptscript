@@ -21,12 +21,15 @@ import {
   reconcileBlockBody,
   composeSkill,
   phaseContextBlocks,
+  rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  textList,
   skillReferenceFiles,
 } from '@promptscript/core';
 import { recordPhases } from './extended-content.js';
+import { composedSkillName } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -248,6 +251,23 @@ function bindSubSkillParams(
 }
 
 /**
+ * Reject a `{{template}}` in an argument which goes into the text that the composition takes
+ * from a SKILL.md.
+ */
+function rejectUnfilledArguments(ast: Program, absPath: string): void {
+  const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
+  if (skills?.type !== 'ObjectContent') return;
+  const name = composedSkillName(Object.keys(skills.properties), absPath);
+  const skill = skills.properties[name ?? ''];
+  if (!isSkillObject(skill)) return;
+  const obj = skill as Record<string, Value>;
+  const params = obj['params'] as Record<string, Value> | undefined;
+  rejectUnfilledTemplates(
+    textList(obj['__templateArgs']).map((param) => params?.[param] ?? obj[param])
+  );
+}
+
+/**
  * Resolve a single inline @use declaration to a phase.
  */
 async function resolveInlineUse(
@@ -312,6 +332,7 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
@@ -401,8 +422,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   const props = (skillsBlock.content as ObjectContent).properties;
   const skillNames = Object.keys(props);
 
-  // Try to match by filename first, then use first entry
-  const matchName = skillNames.find((n) => n === fileBaseName) ?? skillNames[0];
+  const matchName = composedSkillName(skillNames, absPath);
   if (!matchName) {
     return {
       name: fileBaseName,
