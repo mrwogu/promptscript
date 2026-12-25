@@ -9,9 +9,13 @@
  * @packageDocumentation
  */
 
-import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readRegistryFile, registryPathExists, type Registry } from './registry.js';
+import {
+  listRegistryFolder,
+  readRegistryFile,
+  registryPathExists,
+  type Registry,
+} from './registry.js';
 
 /**
  * Registry that reads from a local vendor directory (e.g. .promptscript/vendor/).
@@ -48,13 +52,11 @@ export class VendorRegistry implements Registry {
    *
    * @param path - Directory path relative to the vendor directory
    * @returns Array of entry names, or empty array if directory does not exist
+   * @throws When the vendor directory cannot be read
    */
   async list(path: string): Promise<string[]> {
-    try {
-      return await readdir(join(this.vendorDir, path));
-    } catch {
-      return [];
-    }
+    const entries = await listRegistryFolder(join(this.vendorDir, path));
+    return entries.map((entry) => entry.name);
   }
 }
 

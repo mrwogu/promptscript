@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import type { SimpleGit, SimpleGitOptions } from 'simple-git';
 import { simpleGit } from 'simple-git';
 import { FileNotFoundError, isGitTimeoutError } from '@promptscript/core';
-import { registryPathExists, type Registry } from './registry.js';
+import { listRegistryFolder, registryPathExists, type Registry } from './registry.js';
 import { buildGitEnvironment } from './git-environment.js';
 import { getGitCommand } from './git-executable.js';
 import { NULL_DEVICE, verifyGitRepositoryCheckout } from './vendor-manifest.js';
@@ -459,30 +459,15 @@ export class GitRegistry implements Registry {
    * List files in a directory.
    *
    * @param path - Directory path (may include version tag)
-   * @returns Array of file/directory names
+   * @returns Array of file/directory names, empty if the repository does not have the directory
+   * @throws GitCloneError if cloning fails
+   * @throws GitRefNotFoundError if the ref doesn't exist
    */
   async list(path: string): Promise<string[]> {
-    try {
-      const { path: basePath, version } = parseVersionedPath(path);
-      const ref = version ?? this.defaultRef;
-
-      const repoPath = await this.ensureCloned(ref);
-      const dirPath = this.resolveDirectoryPath(repoPath, basePath);
-
-      if (!existsSync(dirPath)) {
-        return [];
-      }
-
-      const entries = await fs.readdir(dirPath, { withFileTypes: true });
-      return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      if (isGitTimeoutError(error)) {
-        throw createGitTimeoutError(this.url, this.timeout, error);
-      }
-      if (isRedirectError(error)) throw error;
-      return [];
-    }
+    const { path: basePath, version } = parseVersionedPath(path);
+    const repoPath = await this.ensureCloned(version ?? this.defaultRef);
+    const entries = await listRegistryFolder(this.resolveDirectoryPath(repoPath, basePath));
+    return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
   }
 
   /**

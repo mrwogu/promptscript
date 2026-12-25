@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { FileNotFoundError } from '@promptscript/core';
 import { redactRepoUrl, redactUrl } from './git-url-utils.js';
@@ -29,7 +29,8 @@ export interface Registry {
    * List files in a directory.
    *
    * @param path - Directory path
-   * @returns Array of file/directory names
+   * @returns Array of file/directory names, empty if the registry does not have the directory
+   * @throws When the registry cannot be read, so that nobody takes this for an empty directory
    */
   list(path: string): Promise<string[]>;
 }
@@ -69,6 +70,34 @@ export async function registryPathExists(path: string): Promise<boolean> {
 }
 
 /**
+ * The entries of a folder, none when it is missing. Other errors are thrown.
+ *
+ * @internal
+ */
+export async function listRegistryFolder(path: string): Promise<Dirent[]> {
+  try {
+    return await fs.readdir(path, { withFileTypes: true });
+  } catch (error) {
+    if (isMissingFile(error)) return [];
+    throw error;
+  }
+}
+
+/** The names in the index of a folder of an HTTP registry. */
+function parseIndex(content: string): string[] {
+  let index: unknown;
+  try {
+    index = JSON.parse(content);
+  } catch {
+    // Told below, without the text of the answer
+  }
+  if (Array.isArray(index) && index.every((name): name is string => typeof name === 'string')) {
+    return index;
+  }
+  throw new Error('.index.json is not a JSON list of names');
+}
+
+/**
  * Options for FileSystemRegistry.
  */
 export interface FileSystemRegistryOptions {
@@ -102,14 +131,8 @@ export class FileSystemRegistry implements Registry {
   }
 
   async list(path: string): Promise<string[]> {
-    const fullPath = this.resolvePath(path);
-
-    try {
-      const entries = await fs.readdir(fullPath, { withFileTypes: true });
-      return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-    } catch {
-      return [];
-    }
+    const entries = await listRegistryFolder(this.resolvePath(path));
+    return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
   }
 }
 
@@ -125,6 +148,8 @@ export interface HttpRegistryOptions {
     type: 'bearer' | 'basic';
     /** Token for bearer auth, or "username:password" for basic */
     token: string;
+    /** Where the token comes from, to name it in errors. Default: `registry.auth.token`. */
+    tokenSource?: string;
   };
   /** Cache settings */
   cache?: {
@@ -182,6 +207,28 @@ function isNotFoundAnswer(error: unknown): boolean {
   return error instanceof HttpStatusError && error.status === 404;
 }
 
+/** What a header value cannot hold, such as a line break. Whitespace at its end is cut off. */
+const NOT_IN_A_HEADER = /[^\t\x20-\x7E\x80-\xFF]/;
+
+/** Shorter parts of a token are too common in other words to be replaced. */
+const MIN_SECRET_PART = 4;
+
+/** The token in every form an error of a request can hold, the longest first. */
+function secretForms(token: string): string[] {
+  const parts = [token, token.trim(), ...token.split(/[\s:]+/)];
+  return parts
+    .flatMap((part) => [part, Buffer.from(part).toString('base64')])
+    .filter((part) => part.length >= MIN_SECRET_PART)
+    .sort((left, right) => right.length - left.length);
+}
+
+/** The code of a network error, such as `ECONNREFUSED`. The text of `fetch` leaves it out. */
+function networkErrorCode(error: unknown): string | undefined {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]+$/.test(code) ? code : undefined;
+}
+
 interface CacheEntry {
   content: string;
   timestamp: number;
@@ -214,6 +261,12 @@ export class HttpRegistry implements Registry {
       warn(
         `Registry token not sent to ${redactRepoUrl(this.baseUrl)}: a token is sent only ` +
           'over https://. Use an https:// URL in registry.url.'
+      );
+    } else if (this.auth?.type === 'bearer' && NOT_IN_A_HEADER.test(this.auth.token.trimEnd())) {
+      // Checked here, because the error of a request would quote the token
+      throw new Error(
+        `The registry token in ${this.auth.tokenSource ?? 'registry.auth.token'} holds a line ` +
+          'break or another character that cannot be sent. Set it to the token only.'
       );
     }
   }
@@ -341,12 +394,21 @@ export class HttpRegistry implements Registry {
 
   /** The error to show for a request which failed. */
   private requestError(action: string, path: string, error: unknown): Error {
+    const registry = redactRepoUrl(this.baseUrl);
     let message = error instanceof Error ? error.message : String(error);
     if (error instanceof Error && error.name === 'AbortError') {
       message = `Request timeout after ${this.timeout}ms`;
     }
-    const clean = message.replaceAll(this.baseUrl, () => redactRepoUrl(this.baseUrl));
-    return new Error(`Failed to ${action} ${path}: ${redactUrl(clean)}`, { cause: error });
+    let clean = redactUrl(message.replaceAll(this.baseUrl, () => registry));
+    for (const secret of this.auth ? secretForms(this.auth.token) : []) {
+      clean = clean.replaceAll(secret, '***');
+    }
+    const code = networkErrorCode(error);
+    return new Error(
+      `Failed to ${action} ${path} from ${registry}: ${clean}${code ? ` (${code})` : ''}`,
+      // The cause would hold what was taken out of the message
+      clean === message ? { cause: error } : undefined
+    );
   }
 
   /**
@@ -405,18 +467,11 @@ export class HttpRegistry implements Registry {
     const url = this.buildUrl(`${path}/.index.json`);
 
     try {
-      const response = await this.fetchWithTimeout(url, {
-        method: 'GET',
-      });
-
-      if (!response.ok) {
-        return [];
-      }
-
-      const content = await response.text();
-      return JSON.parse(content) as string[];
-    } catch {
-      return [];
+      const response = this.handleResponse(await this.fetchWithTimeout(url, { method: 'GET' }));
+      return parseIndex(await response.text());
+    } catch (err) {
+      if (isNotFoundAnswer(err)) return [];
+      throw this.requestError('list', path, err);
     }
   }
 
@@ -484,6 +539,7 @@ export class CompositeRegistry implements Registry {
   async list(path: string): Promise<string[]> {
     const allEntries = new Set<string>();
 
+    // An error is thrown: without the entries of one registry the list would be incomplete
     for (const registry of this.registries) {
       const entries = await registry.list(path);
       entries.forEach((e) => allEntries.add(e));

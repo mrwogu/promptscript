@@ -23,6 +23,7 @@ describe.each([
     const registry = create(root);
 
     expect(await registry.exists(path)).toBe(false);
+    expect(await registry.list(path)).toEqual([]);
     await expect(registry.fetch(path)).rejects.toThrow(FileNotFoundError);
   });
 
@@ -32,6 +33,7 @@ describe.each([
     const registry = create(root);
 
     await expect(registry.exists('loop.prs')).rejects.toThrow('ELOOP');
+    await expect(registry.list('loop.prs')).rejects.toThrow('ELOOP');
     await expect(registry.fetch('loop.prs')).rejects.toThrow('ELOOP');
   });
 });

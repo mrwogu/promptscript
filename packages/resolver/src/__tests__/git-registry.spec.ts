@@ -312,7 +312,7 @@ describe('GitRegistry', () => {
       expect(files).toEqual([]);
     });
 
-    it('should return empty array on error', async () => {
+    it('should throw the clone error', async () => {
       mockGit.clone.mockRejectedValueOnce(new Error('Network error'));
 
       const registry = new GitRegistry({
@@ -320,8 +320,7 @@ describe('GitRegistry', () => {
         cacheDir: testCacheDir,
       });
 
-      const files = await registry.list('@company');
-      expect(files).toEqual([]);
+      await expect(registry.list('@company')).rejects.toThrow(GitCloneError);
     });
 
     it('should rethrow typed timeout errors', async () => {

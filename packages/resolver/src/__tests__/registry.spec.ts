@@ -292,7 +292,7 @@ describe('HttpRegistry', () => {
       mockFetch.mockResolvedValueOnce({ ok: false, status, statusText: 'No 404' });
 
       await expect(registry.exists('test.prs')).rejects.toThrow(
-        `Failed to check test.prs: HTTP ${status}: No 404`
+        `Failed to check test.prs from https://registry.example.com: HTTP ${status}: No 404`
       );
     });
 
@@ -302,7 +302,7 @@ describe('HttpRegistry', () => {
       mockFetch.mockRejectedValueOnce(new Error(`Cannot reach ${baseUrl}`));
 
       await expect(registry.exists('test.prs')).rejects.toThrow(
-        'Failed to check test.prs: Cannot reach https://registry.example.com/404'
+        'Failed to check test.prs from https://registry.example.com/404: Cannot reach https://registry.example.com/404'
       );
     });
 
@@ -333,16 +333,31 @@ describe('HttpRegistry', () => {
       expect(result).toEqual(['file1.prs', 'file2.prs']);
     });
 
-    it('should return empty array on error', async () => {
-      const registry = createHttpRegistry({
-        baseUrl: 'https://registry.example.com',
-      });
+    const listed = (): Promise<string[]> =>
+      createHttpRegistry({ baseUrl: 'https://registry.example.com' }).list('@company');
 
+    it('should return empty array without an index', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, statusText: 'Not Found' });
+
+      expect(await listed()).toEqual([]);
+    });
+
+    it('should throw when the registry cannot be read', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
+      await expect(listed()).rejects.toThrow(
+        'Failed to list @company from https://registry.example.com: Network error'
+      );
 
-      const result = await registry.list('@company');
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Error' });
+      await expect(listed()).rejects.toThrow(
+        'Failed to list @company from https://registry.example.com: HTTP 500'
+      );
+    });
 
-      expect(result).toEqual([]);
+    it.each(['<html>', '{"a": 1}', '[1]'])('should not take %s for an index', async (text) => {
+      mockFetch.mockResolvedValueOnce({ ok: true, text: () => Promise.resolve(text) });
+
+      await expect(listed()).rejects.toThrow('.index.json is not a JSON list of names');
     });
   });
 
@@ -451,14 +466,20 @@ describe('CompositeRegistry', () => {
     const unreachable = {
       fetch: vi.fn().mockRejectedValue(new Error('Network error')),
       exists: vi.fn().mockRejectedValue(new Error('Network error')),
-      list: vi.fn(),
+      list: vi.fn().mockRejectedValue(new Error('Network error')),
     };
     const holding = (hasFile: boolean) => ({
       fetch: hasFile
         ? vi.fn().mockResolvedValue('content')
         : vi.fn().mockRejectedValue(new FileNotFoundError('test.prs')),
       exists: vi.fn().mockResolvedValue(hasFile),
-      list: vi.fn(),
+      list: vi.fn().mockResolvedValue(['test.prs']),
+    });
+
+    it('does not return an incomplete list', async () => {
+      const composite = createCompositeRegistry([holding(true), unreachable]);
+
+      await expect(composite.list('')).rejects.toThrow('Network error');
     });
 
     it('uses the file of another registry', async () => {
