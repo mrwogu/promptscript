@@ -617,10 +617,9 @@ function withSealedList(block: Block, other: Block): Block {
     const otherSealed = otherSkill['sealed'] as Value | undefined;
     const sealedName = textField(sealed);
     const isJoined =
-      sealed !== undefined &&
       sealedName !== undefined &&
       (Array.isArray(otherSealed) || (textField(otherSealed) ?? sealedName) !== sealedName);
-    return [name, isJoined ? ({ ...skill, sealed: [sealed] } as Value) : skill];
+    return [name, isJoined ? ({ ...skill, sealed: [sealed as Value] } as Value) : skill];
   });
   return { ...block, content: { ...content, properties: Object.fromEntries(skills) } };
 }

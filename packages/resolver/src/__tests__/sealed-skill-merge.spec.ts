@@ -20,6 +20,7 @@ describe('sealed when a skill is merged by name', () => {
   afterEach(() => rm(root, { recursive: true, force: true }));
 
   async function resolveProject(files: Record<string, string>) {
+    await rm(root, { recursive: true, force: true });
     for (const [name, text] of Object.entries(files)) {
       await mkdir(dirname(join(root, name)), { recursive: true });
       await writeFile(join(root, name), text);
@@ -252,6 +253,29 @@ describe('sealed when a skill is merged by name', () => {
       expect(await firstError(result)).toContain(tools + HINT);
     });
 
+    it('should accept a file without frontmatter, which changes no property', async () => {
+      const { messages, skill: merged } = await resolveProject({
+        'base.prs': META + skill('content: "c" allowedTools: ["Read"] sealed: true'),
+        'project.prs': `${META}@use ./base\n`,
+        'skills/s/SKILL.md': 'c\n',
+      });
+
+      expect(messages).toEqual([]);
+      expect(merged).toMatchObject({ allowedTools: ['Read'] });
+    });
+
+    it('should read a tool with nested brackets as one tool', async () => {
+      const { messages } = await resolveProject({
+        'base.prs':
+          META +
+          skill('description: "d" content: "c" allowedTools: ["Bash(echo $(pwd) *)"] sealed: true'),
+        'project.prs': `${META}@use ./base\n`,
+        'skills/s/SKILL.md': md('c', 'allowed-tools: Bash(echo $(pwd) *)\n'),
+      });
+
+      expect(messages).toEqual([]);
+    });
+
     it('should report a file beside a library file which changes the skill of another file', async () => {
       const result = resolveProject({
         'base.prs': META + skill('description: "d" content: "c" sealed: true'),
@@ -443,6 +467,24 @@ describe('sealed when a skill is merged by name', () => {
 
       expect(messages).toEqual([]);
       expect(merged).toMatchObject({ content: 'c' });
+    });
+
+    it('should tell that a skill keeps its content when the registry file is not read', async () => {
+      await resolveProject({
+        'project.prs': META + skill('description: "d" content: "c" sealed: true'),
+        '@skills/s/SKILL.md': md('n'),
+      });
+      const inline: string[] = [];
+      const resolver = new Resolver({
+        registryPath: root,
+        projectRoot: root,
+        localPath: root,
+        onInlineSkill: (name) => inline.push(name),
+      });
+
+      await resolver.resolve(join(root, 'project.prs'));
+
+      expect(inline).toEqual(['s']);
     });
 
     it('should skip a registry file which changes another sealed property', async () => {

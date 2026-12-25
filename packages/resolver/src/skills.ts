@@ -2863,11 +2863,11 @@ function isSameText(left: Value | undefined, right: Value | undefined): boolean 
 /** The tools of a text like `Read, Bash(git log)`. A space inside brackets does not end a name. */
 function splitTools(text: string): string[] {
   const names = [''];
-  let isInside = false;
+  let depth = 0;
   for (const char of text) {
-    if (char === '(') isInside = true;
-    if (char === ')') isInside = false;
-    if (!isInside && /[\s,]/.test(char)) names.push('');
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (depth <= 0 && /[\s,]/.test(char)) names.push('');
     else names[names.length - 1] += char;
   }
   return names.filter(Boolean);
@@ -3270,7 +3270,7 @@ export async function resolveNativeSkills(
           const isCopy =
             !isSameFile &&
             source !== null &&
-            isSameText(await readFile(source, 'utf-8').catch(() => undefined), rawContent);
+            isSameText(await readSkillFile(source, logger), rawContent);
           const before = isSameFile
             ? valuesOutside(skillObj, skillMdPath, (key) => valueNode(skillName, key))
             : replaceValues(skillObj, skillObj['__rawFrontmatter']);
