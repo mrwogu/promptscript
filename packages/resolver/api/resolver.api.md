@@ -688,6 +688,9 @@ export function resolveVendoredRepository(vendorDir: string, repoUrl: string, ex
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
 
 // @public
+export function resolveWindowsProgram(name: string, pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;
+
+// @public
 export function restoreLockfileCredentials(lockfile: Lockfile, configuredUrls: readonly string[]): Lockfile;
 
 // @public

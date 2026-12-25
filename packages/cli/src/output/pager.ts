@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { absolutePathEnvironment } from '@promptscript/resolver';
+import { absolutePathEnvironment, resolveWindowsProgram } from '@promptscript/resolver';
 
 /**
  * Check if stdout is an interactive terminal (TTY).
@@ -14,6 +14,15 @@ export function isTTY(): boolean {
  */
 export function getPagerCommand(): string {
   return process.env['PAGER'] ?? 'less';
+}
+
+/**
+ * The program to start for a pager command, or undefined when there is none. Windows looks for
+ * a bare name in the working directory first, so it is searched in PATH here.
+ */
+function pagerProgram(command: string | undefined): string | undefined {
+  if (!command || process.platform !== 'win32' || /[\\/:]/.test(command)) return command;
+  return resolveWindowsProgram(command, process.env['PATH']);
 }
 
 /**
@@ -67,13 +76,14 @@ export class Pager {
         args.push('-R');
       }
 
-      if (!cmd) {
+      const program = pagerProgram(cmd);
+      if (!program) {
         console.log(content);
         resolve();
         return;
       }
 
-      const pager: ChildProcess = spawn(cmd, args, {
+      const pager: ChildProcess = spawn(program, args, {
         stdio: ['pipe', 'inherit', 'inherit'],
         env: {
           ...absolutePathEnvironment(),

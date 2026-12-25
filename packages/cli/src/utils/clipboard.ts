@@ -10,7 +10,7 @@ const CLIPBOARD_COMMANDS: Record<string, [string, string[]][]> = {
   ],
   // Windows looks for a bare name in the working directory first
   win32: [
-    [win32.join(process.env['SystemRoot'] ?? String.raw`C:\Windows`, 'System32', 'clip.exe'), []],
+    [win32.join(process.env['SystemRoot'] || String.raw`C:\Windows`, 'System32', 'clip.exe'), []],
   ],
 };
 
