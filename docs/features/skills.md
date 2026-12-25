@@ -133,7 +133,9 @@ Factory skills with a `SKILL.md` get only the fields which the
 [Factory docs](https://docs.factory.com/harness/skills) list, whichever file sets them: `name`,
 `description`, `allowed-tools`, `enabled`, `user-invocable`, `disable-model-invocation`, `license`,
 `compatibility`, `version` and `metadata`. Set `enabled` and `version` in the `SKILL.md`.
-`compatibility` is one text there, so a list is left out.
+`compatibility` is one text there, so a list is left out. A `version: 1.0` is written as `"1.0"`,
+because it must be text. An `enabled` which is not `true` or `false` is left out, and `prs validate`
+reports it as `PS050`.
 
 An imported or inherited skill can bring the `description` of its own `SKILL.md`. When no `.prs`
 file gives one, that description is used over the one of another `SKILL.md` for the same skill,

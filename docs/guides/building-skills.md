@@ -165,7 +165,8 @@ Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent
 With `userInvocable: false` only the agent can use the skill, and it is not in the `/` menu. With
 `disableModelInvocation: true` only the user can start the skill. Both must be `true` or `false`
 without quotes. `prs validate` reports another value as `PS050`, also in the frontmatter of a
-`SKILL.md`. A value in a `.prs` file wins over the one of the `SKILL.md`.
+`SKILL.md`. It also checks `enabled`, which exists only in a `SKILL.md`. A value in a `.prs` file wins
+over the one of the `SKILL.md`.
 
 A target gets these settings when its documentation has a field for them:
 

@@ -119,7 +119,8 @@ Claude Code and GitHub Copilot.
 The fields `enabled`, `license`, `compatibility`, `version` and `metadata` of a `SKILL.md` were left out
 of the skill for Factory. Now they are written, as the Factory docs list them. The next `prs compile` adds
 the lines. A skill with `enabled: false` in its `SKILL.md` is now turned off in Factory too. A
-`compatibility` with a list is still left out, because Factory documents one text.
+`compatibility` with a list is still left out, because Factory documents one text. A `version: 1.0` is
+written as `"1.0"`, and an `enabled` which is not `true` or `false` is left out.
 
 ## Phases Go Only into the Skills of Their Block
 

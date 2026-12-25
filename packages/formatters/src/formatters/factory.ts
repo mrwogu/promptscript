@@ -2,7 +2,7 @@ import { blockText, joinValues, labelled } from '../node-text.js';
 import { skillTools, splitToolList, isTextContent, isParserNode } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
-import { isMap, isNode, isScalar, parseDocument } from 'yaml';
+import { isMap, isNode, isScalar, parse, parseDocument } from 'yaml';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import {
   MarkdownInstructionFormatter,
@@ -1206,7 +1206,6 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     'description',
     'user-invocable',
     'disable-model-invocation',
-    'enabled',
   ]);
 
   /**
@@ -1220,6 +1219,26 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     'version',
     'metadata',
   ]);
+
+  /** Droid needs a boolean. `"false"` in quotes says what it means, other values do not. */
+  private enabledLine(value: unknown): string[] {
+    const text = String(value).trim().toLowerCase();
+    return text === 'true' || text === 'false' ? [`enabled: ${text}`] : [];
+  }
+
+  /**
+   * The source of a value without quotes which a YAML reader can take as a number, a boolean or a
+   * date, in a field which Factory documents as text. The source keeps `1.10` as it is.
+   */
+  private unquotedNonText(name: string, value: unknown): string | undefined {
+    if (!FactoryFormatter.FACTORY_SKILL_INFO_FIELDS.has(name)) return undefined;
+    if (!isScalar(value) || value.type !== 'PLAIN' || value.source === undefined) return undefined;
+    // YAML 1.1 also has dates and yes/no, and some readers still take them.
+    const isText =
+      typeof value.value === 'string' &&
+      typeof parse(value.source, { version: '1.1' }) === 'string';
+    return isText ? undefined : value.source;
+  }
 
   private isFactorySkillField(name: string, value: unknown): boolean {
     if (FactoryFormatter.FACTORY_SKILL_FRONTMATTER_FIELDS.has(name)) return true;
@@ -1252,11 +1271,18 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     const filtered: string[] = [];
     for (const pair of document.contents.items) {
       if (!isScalar(pair.key) || !pair.key.range) continue;
-      if (!this.isFactorySkillField(String(pair.key.value), pair.value)) continue;
+      const name = String(pair.key.value);
+      if (name === 'enabled') {
+        filtered.push(...this.enabledLine(isScalar(pair.value) ? pair.value.value : undefined));
+        continue;
+      }
+      if (!this.isFactorySkillField(name, pair.value)) continue;
       const start = pair.key.range[0];
       // range[1] is the end of the value itself, before any trailing comment
       const end = isNode(pair.value) && pair.value.range ? pair.value.range[1] : pair.key.range[1];
-      filtered.push(...rawFrontmatter.slice(start, end).trimEnd().split('\n'));
+      const source = rawFrontmatter.slice(start, end).trimEnd();
+      const text = this.unquotedNonText(name, pair.value);
+      filtered.push(...(text === undefined ? source.split('\n') : [`${name}: "${text}"`]));
     }
     return filtered;
   }
@@ -1283,6 +1309,13 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (atColumnZero) {
         pendingBlank = [];
         if (line.startsWith('#')) continue;
+        const enabled = /^enabled\s*:(.*)$/.exec(line);
+        if (enabled) {
+          keep = false;
+          const value = enabled[1]!.split(' #')[0]!.trim();
+          filtered.push(...this.enabledLine(value.replace(/^(["'])(.*)\1$/, '$2')));
+          continue;
+        }
         const keyMatch = /^([a-zA-Z][a-zA-Z0-9_-]*)\s*:/.exec(line);
         keep =
           keyMatch !== null && FactoryFormatter.FACTORY_SKILL_FRONTMATTER_FIELDS.has(keyMatch[1]!);

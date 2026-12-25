@@ -1736,6 +1736,43 @@ Body.
     });
 
     it.each([
+      ['version', '1.0', '"1.0"'],
+      ['version', '1.10 # next', '"1.10"'],
+      ['version', '2026-01-02', '"2026-01-02"'],
+      ['version', '0x10', '"0x10"'],
+      ['version', '2', '"2"'],
+      ['license', 'true', '"true"'],
+      ['license', 'no', '"no"'],
+      ['compatibility', '.5', '".5"'],
+      ['version', '1.2.3-beta', '1.2.3-beta'],
+      ['version', "'1.0'", "'1.0'"],
+      ['license', 'Apache 2.0', 'Apache 2.0'],
+      ['enabled', '"false"', 'false'],
+      ['enabled', "'True'", 'true'],
+      ['enabled', '|\n  false', 'false'],
+      ['enabled', 'true', 'true'],
+    ])('should write %s: %s with the documented type', (field, value, written) => {
+      const content = factorySkill(`name: migrate\ndescription: d\n${field}: ${value}\n`);
+
+      expect(content).toContain(`---\nname: migrate\ndescription: d\n${field}: ${written}\n---\n`);
+    });
+
+    it.each([
+      ['enabled: yes', ''],
+      ['enabled: false # off', 'enabled: false\n'],
+      ["enabled: 'false'", 'enabled: false\n'],
+    ])('should check enabled when frontmatter is not valid YAML: %s', (line, written) => {
+      const content = factorySkill(`name: migrate\ndescription: Use when: x\n${line}`);
+
+      expect(content).toContain(`---\nname: migrate\ndescription: Use when: x\n${written}---\n`);
+    });
+
+    it.each([
+      ['enabled', ''],
+      ['enabled', ' yes'],
+      ['enabled', ' 0'],
+      ['enabled', ' [false]'],
+      ['version', ' ~'],
       ['compatibility', '\n  - claude-code\n  - droid'],
       ['compatibility', ' { droid: true }'],
       ['license', ' [MIT]'],

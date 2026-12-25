@@ -103,6 +103,22 @@ describe('PS050: valid-skill-invocation', () => {
       expect(validate({ __rawFrontmatter: raw.replace("'no'", 'false') })).toEqual([]);
     });
 
+    it.each([
+      ['enabled: "false"', 'has "false" for "enabled" in its SKILL.md'],
+      ['enabled: yes', 'has yes for "enabled" in its SKILL.md'],
+      ['enabled:', 'has no value for "enabled" in its SKILL.md'],
+      ['enabled: ~ # later', 'has no value for "enabled" in its SKILL.md'],
+    ])('should warn about %s', (line, expected) => {
+      expect(validate(raw(line)).map(({ message }) => message)).toEqual([
+        expect.stringContaining(expected),
+      ]);
+    });
+
+    it('should take enabled with a boolean, and only in the frontmatter', () => {
+      expect(validate(raw('enabled: false'))).toEqual([]);
+      expect(validate({ enabled: 'no', __rawFrontmatter: 'name: deploy' })).toEqual([]);
+    });
+
     it('should report the value of a .prs file once', () => {
       const skill = { userInvocable: 'no', __rawFrontmatter: 'user-invocable: "no"' };
 
