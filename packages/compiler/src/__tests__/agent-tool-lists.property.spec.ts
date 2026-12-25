@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { splitToolList, toolListItem, type Program, type Value } from '@promptscript/core';
 import { ClaudeFormatter, FactoryFormatter, GitHubFormatter } from '@promptscript/formatters';
-import { validate } from '@promptscript/validator';
+import { allRules, Validator } from '@promptscript/validator';
 import { parse as parseYaml } from 'yaml';
 
 const loc = { file: 'tools.prs', line: 1, column: 1, offset: 0 };
@@ -25,8 +25,13 @@ function program(tools: Value): Program {
   };
 }
 
+// Only PS033 is read here, and the other rules took most of the time of a case.
+const validator = new Validator({
+  disableRules: allRules.map(({ id }) => id).filter((id) => id !== 'PS033'),
+});
+
 function isAccepted(ast: Program): boolean {
-  const { errors, warnings } = validate(ast);
+  const { errors, warnings } = validator.validate(ast);
   return ![...errors, ...warnings].some(({ ruleId }) => ruleId === 'PS033');
 }
 
@@ -76,9 +81,14 @@ const tokens: Array<[string, string]> = [
   ['toString', 'toString'],
 ];
 
-function check(text: string, names: string[], item = toolListItem(text)): void {
-  for (const [index, form] of forms.entries()) {
-    const ast = program(form(text));
+function check(
+  text: string,
+  names: string[],
+  item = toolListItem(text),
+  checked = [...forms.keys()]
+): void {
+  for (const index of checked) {
+    const ast = program(forms[index]!(text));
     // One list item names one tool, which may be the item as written.
     const itemNames = item === undefined ? [] : [item];
     const listNames = index < 2 ? names : itemNames;
@@ -142,19 +152,34 @@ describe('agent tool lists, from the text to the agent file', { timeout: 60_000 
     }
   });
 
+  const pickPart = random(7);
+  const parts = ['a', 'B', ' ', '(', ')', ',', '-', '- ', '\n', '\r\n', "'", '"', ':', '#'];
+  const generated = [
+    ...new Set(
+      Array.from({ length: 1500 }, () =>
+        Array.from({ length: pickPart([1, 2, 4, 8, 12]) }, () => pickPart(parts)).join('')
+      )
+    ),
+  ];
+
   it('agrees with itself on generated text', () => {
-    const pick = random(7);
-    const parts = ['a', 'B', ' ', '(', ')', ',', '-', '- ', '\n', '\r\n', "'", '"', ':', '#'];
-    for (let run = 0; run < 1500; run++) {
-      const text = Array.from({ length: pick([1, 2, 4, 8, 12]) }, () => pick(parts)).join('');
-      const names = splitToolList(text);
+    for (const text of generated) {
       const item = toolListItem(text);
       if (item !== undefined) expect(toolListItem(item), JSON.stringify(text)).toBe(item);
-      for (const name of names) expect(splitToolList(name), JSON.stringify(text)).toEqual([name]);
+      for (const name of splitToolList(text)) {
+        expect(splitToolList(name), JSON.stringify(text)).toEqual([name]);
+      }
+    }
+  });
+
+  // One case for each form: all of them in one case came close to the time limit.
+  it.each([...forms.keys()])('writes the names of generated text, form %i', (form) => {
+    for (const text of generated) {
+      const names = splitToolList(text);
       // Repeated names are dropped by some targets and kept by others.
       if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) continue;
 
-      check(text, names);
+      check(text, names, toolListItem(text), [form]);
     }
   });
 });
