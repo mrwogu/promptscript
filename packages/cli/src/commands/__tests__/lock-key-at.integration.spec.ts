@@ -12,6 +12,8 @@ import {
   publish,
   readLockfile,
   succeeds,
+  clearOutput,
+  printed,
   writeEntry,
 } from './lock-test-project.js';
 
@@ -123,4 +125,22 @@ describe.skipIf(process.platform === 'win32')('the lockfile key of git@host:path
       await succeeds(() => vendorCheckCommand({}));
     }
   );
+
+  it('reports an extra manifest entry under the short key', async () => {
+    await configure(`  '@x': ${first}`);
+    await writeEntry('@use @x/base');
+    await lock();
+    await succeeds(() => vendorSyncCommand({}));
+    const stored = JSON.parse(await readFile(manifest, 'utf-8')) as {
+      dependencies: Record<string, unknown>;
+    };
+    stored.dependencies['b.com/x'] = stored.dependencies[first];
+    await writeFile(manifest, JSON.stringify(stored));
+    clearOutput();
+
+    await vendorCheckCommand({});
+
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain('b.com/x: not present in lockfile');
+  });
 });

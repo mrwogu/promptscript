@@ -40,4 +40,13 @@ describe('the lockfile key of git@host:path', () => {
       'b.com/x',
     ]);
   });
+
+  it('should leave a bare key to its own repository when the other one has an entry', () => {
+    const own = 'git@one.example:a@b.com/x';
+    const lockfile = { version: 1 as const, dependencies: { [own]: entry, 'b.com/x': entry } };
+
+    const { dependencies } = restoreLockfileCredentials(lockfile, [own]);
+
+    expect(Object.keys(dependencies)).toEqual([own, 'b.com/x']);
+  });
 });

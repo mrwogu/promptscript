@@ -260,15 +260,24 @@ export function hasLockfileCredentials(lockfile: Lockfile): boolean {
   ].some((url) => lockRepositoryUrl(url) !== url);
 }
 
-/** Let an older lockfile find a repository, unless two of them had its name. */
-function addFormerNames(configured: Map<string, string>, urls: readonly string[]): void {
+/**
+ * Let an older lockfile find a repository, unless two of them had its name, or
+ * it has an entry of its own and the short one belongs to another repository.
+ */
+function addFormerNames(
+  configured: Map<string, string>,
+  urls: readonly string[],
+  lockfile: Lockfile
+): void {
+  const stored = new Set(Object.keys(lockfile.dependencies).map(lockRepositoryUrl));
   const owners = new Map<string, Set<string>>();
   for (const url of urls) {
     const former = formerLockName(url);
     if (former) owners.set(former, (owners.get(former) ?? new Set()).add(url));
   }
   for (const [former, [first, ...others]] of owners) {
-    if (first && others.length === 0 && !configured.has(former)) configured.set(former, first);
+    if (!first || others.length > 0 || stored.has(lockRepositoryUrl(first))) continue;
+    if (!configured.has(former)) configured.set(former, first);
   }
 }
 
@@ -288,7 +297,7 @@ export function restoreLockfileCredentials(
     const clean = lockRepositoryUrl(url);
     if (!configured.has(clean)) configured.set(clean, url);
   }
-  addFormerNames(configured, configuredUrls);
+  addFormerNames(configured, configuredUrls, lockfile);
   return renameRepositories(lockfile, (url) =>
     configuredUrls.includes(url) ? url : (configured.get(lockRepositoryUrl(url)) ?? url)
   );

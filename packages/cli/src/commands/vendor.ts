@@ -189,8 +189,11 @@ export async function vendorCheckCommand(_options: VendorCheckOptions): Promise<
       throw new Error(`Vendor manifest is missing: ${VENDOR_MANIFEST_FILE}`);
     }
     const issues: Array<{ repoUrl: string; issue: string }> = [];
-    const expectedKeys = new Set(deps.flatMap(([repoUrl]) => manifestNames(repoUrl)));
     const entries = readVendorEntries(manifest);
+    // One name per repository: a second entry under its other name is an extra one
+    const expectedKeys = new Set(
+      deps.map(([repoUrl]) => manifestNames(repoUrl).find((name) => entries.has(name)))
+    );
 
     for (const [repoUrl, dep] of deps) {
       const manifestEntry = manifestNames(repoUrl)
