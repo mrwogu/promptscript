@@ -53,6 +53,8 @@ describe('the skills which get the phases of an inline @use', () => {
     return {
       'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
       'noted.prs': `${meta}@skills {\n  """Notes"""\n  noted: { description: "n" content: "PHASE" }\n}\n`,
+      'shadow.prs': `${meta}@skills {\n  """Notes"""\n  a: { description: "s" content: "s" }\n}\n`,
+      'strict.prs': `${meta}@skills {\n  """Notes"""\n  a: { description: "s" content: "s" sealed: ["content"] }\n}\n`,
       'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
       'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
       'lib/old.prs': `@meta { id: "o" syntax: "1.2.0" }\n@skills { old: { description: "o" content: "o" } }\n@extend skills {\n  @use ../other\n}\n`,
@@ -118,4 +120,17 @@ describe('the skills which get the phases of an inline @use', () => {
     const content = provenance.entries.find(({ path }) => path === 'skills.c.content');
     expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
   });
+
+  it.each(['shadow', 'strict'])(
+    'should report a skill name which %s.prs has in a block with a text',
+    async (file) => {
+      const project = `@skills { a: { description: "o" content: "OWN" } @use ./phase }\n@use ./${file}\n`;
+
+      const { errors } = await resolveProject('1.7.0', project);
+
+      expect(errors.map(({ message }) => message)).toEqual([
+        expect.stringContaining('Duplicate skill name(s) detected'),
+      ]);
+    }
+  );
 });

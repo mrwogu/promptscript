@@ -129,6 +129,12 @@ failed with `File not found`. Look at the diff of the generated files.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
+## A Duplicate Skill Name Is Reported Beside a Text
+
+A `@use` of a file which has a skill with the name of one of yours, and a different definition, is the
+error `Duplicate skill name(s) detected`. There was no error when one of the two `@skills` blocks had a
+free text next to its skills. Now there is, so rename one of the two skills.
+
 ## Import Paths Are Checked More Strictly
 
 An `@` which starts a path segment is now part of the path, so `@company/@org/base` works. Because of

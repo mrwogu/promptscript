@@ -13,11 +13,18 @@ import {
 
 const LOC = { file: 'import.prs', line: 1, column: 1, offset: 0 };
 
-function block(name: string, properties: Record<string, Value>): Block {
+function block(name: string, properties: Record<string, Value>, text?: string): Block {
   return {
     type: 'Block',
     name,
-    content: { type: 'ObjectContent', properties, loc: LOC },
+    content: text
+      ? {
+          type: 'MixedContent',
+          text: { type: 'TextContent', value: text, loc: LOC },
+          properties,
+          loc: LOC,
+        }
+      : { type: 'ObjectContent', properties, loc: LOC },
     loc: LOC,
   };
 }
@@ -118,6 +125,21 @@ describe('block import', () => {
     expect(() =>
       resolveUseImport(target, use(), program([block('skills', { review: { content: 'Local' } })]))
     ).not.toThrow();
+  });
+
+  it.each([
+    ['the local block', 'Notes', undefined],
+    ['the imported block', undefined, 'Notes'],
+    ['both blocks', 'Notes', 'Notes'],
+  ])('compares the skills with a text in %s', (_name, local, other) => {
+    const target = program([block('skills', { review: { content: 'Local' } }, local)]);
+    const source = (content: string): Program =>
+      program([block('skills', { review: { content } }, other)]);
+
+    expect(() => resolveUseImport(target, use(), source('Imported'))).toThrow(
+      /Duplicate skill name/
+    );
+    expect(() => resolveUseImport(target, use(), source('Local'))).not.toThrow();
   });
 
   it('rejects conflicting prompt entries but permits identical ones', () => {

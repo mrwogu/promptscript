@@ -76,7 +76,7 @@ function assertNoDuplicateEntries(
   source: Program,
   declaration: UseDeclaration
 ): void {
-  const skills = findConflictingEntries(target, source, 'skills', serializeEntry);
+  const skills = findConflictingEntries(target, source, 'skills', serializeEntry, true);
   if (skills.length > 0) {
     throw new ResolveError(
       `Duplicate skill name(s) detected when importing '${declaration.path.raw}': ${skills.join(', ')}`,
