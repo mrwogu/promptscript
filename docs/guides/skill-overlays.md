@@ -215,8 +215,9 @@ For an imported skill folder, a removed path leaves the output too: the file is 
 which an `@override` of `references` leaves out. A file which the skill also lists in `scripts` is still
 copied. The body is not changed, so check it for links to the file.
 
-A file which an earlier compile wrote stays on the disk. With
-[`output.manifest: true`](../reference/config.md#output) the next compile deletes it, unless it was edited.
+A file which an earlier compile wrote stays on the disk. When
+[`output.manifest`](../reference/config.md#output) was already on in that compile, the next compile
+deletes it, unless it was edited.
 
 ### Unmatched Negations
 
