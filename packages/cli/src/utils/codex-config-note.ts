@@ -5,6 +5,7 @@
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { parse } from 'smol-toml';
+import { describeCodexMergeObstacle } from './managed-output-cleanup.js';
 
 const LISTED = 5;
 /** A key which can be named. Any other can be a URL or a header with a token in it. */
@@ -61,8 +62,9 @@ export function codexConfigNote(outputPath: string, existing: string, planned: s
     own.length > 0
       ? ` It has what PromptScript would not write now: ${own.slice(0, LISTED).join(', ')}${more}.`
       : '';
+  const obstacle = describeCodexMergeObstacle(existing, planned);
   return (
-    `.codex/config.toml was written or edited by hand.${list} Move your settings to ` +
+    `.codex/config.toml was written or edited by hand.${list}${obstacle ? ` ${obstacle}` : ''} Move your settings to ` +
     '~/.codex/config.toml, delete the file and compile again, or run prs compile in a ' +
     'terminal and answer No to keep it. --force replaces it and they are lost.'
   );

@@ -255,3 +255,79 @@ describe.each([AGENT, COMMAND])('the generated file %s', (path) => {
     expect(await read(path)).toBe(own);
   });
 });
+
+describe('the compile after a merge into a config.toml of the user', () => {
+  const HOOKS =
+    '[[hooks.PreToolUse]]\nmatcher = "Bash"\n\n[[hooks.PreToolUse.hooks]]\n' +
+    'type = "command"\ncommand = "echo # promptscript-generated:a"\n';
+  const USER = '[features]\nweb_search = true\n';
+
+  async function limits(maxThreads: number): Promise<void> {
+    await write(
+      'promptscript.yaml',
+      `id: t\nsyntax: '1.6.0'\ntargets:\n  - codex:\n      maxThreads: ${maxThreads}\n` +
+        'includePromptScriptSkill: false\noutput:\n  markers: static\n'
+    );
+  }
+
+  async function merged(existing: string): Promise<string> {
+    await enterDirectory();
+    await limits(4);
+    await project();
+    await write(CONFIG, existing);
+    expect(await compile()).toBeUndefined();
+    return read(CONFIG);
+  }
+
+  it.each([
+    ['LF', `${USER}\n${HOOKS}`],
+    ['CRLF', `${USER}\n${HOOKS}`.replaceAll('\n', '\r\n')],
+  ])('finds nothing to change with %s', async (_name, existing) => {
+    const content = await merged(existing);
+    vi.mocked(console.log).mockClear();
+
+    expect(await compile({ dryRun: true })).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(CONFIG)).toBe(content);
+    const lines = vi.mocked(console.log).mock.calls.flat().join('\n');
+    expect(lines).not.toMatch(/Would overwrite.*config\.toml|Would conflict/);
+  });
+
+  it('merges a changed setting and keeps what the user has', async () => {
+    await merged(`${USER}\n${HOOKS}`);
+    await limits(9);
+
+    expect(await compile()).toBeUndefined();
+
+    const content = await read(CONFIG);
+    expect(content).toContain('max_threads = 9');
+    expect(content).not.toContain('max_threads = 4');
+    expect(content).toContain('web_search = true');
+  });
+
+  it('does not take over a setting which the user wrote', async () => {
+    await enterDirectory();
+    await limits(4);
+    await project();
+    const own = `[agents]\nmax_threads = 4\n\n${USER}`;
+    await write(CONFIG, own);
+
+    expect(await compile()).toBeUndefined();
+    await limits(9);
+    expect(await compile()).toBe(1);
+
+    expect(await read(CONFIG)).toBe(own);
+  });
+
+  it('refuses a file of the user which lacks the setting', async () => {
+    await enterDirectory();
+    await limits(4);
+    await project();
+    await write(CONFIG, USER);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(CONFIG)).toBe(USER);
+  });
+});

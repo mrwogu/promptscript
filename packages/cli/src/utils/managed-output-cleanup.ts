@@ -1444,7 +1444,56 @@ export function migrateCodexConfig(
   const settingsOnly =
     lines.length > 0 &&
     lines.every((line) => /^(?:max_threads|max_depth|agents_file) = /.test(line));
-  return settingsOnly && lines.every((line) => generated.has(line)) ? generatedContent : undefined;
+  if (settingsOnly && lines.every((line) => generated.has(line))) return generatedContent;
+  return mergeAgain(existingContent, generatedContent);
+}
+
+/**
+ * The merge of a later run, over a file which holds settings of the user. A line
+ * which PromptScript merged in carries a mark and follows the config, a line of
+ * the user is never changed.
+ */
+function mergeAgain(existingContent: string, generatedContent: string): string | undefined {
+  // A file with the header is owned or refused as a whole
+  if (CODEX_CONFIG_HEADER.test(existingContent)) return undefined;
+  const existing = parseTomlTable(existingContent.replace(/\r$/, ''));
+  if (!existing) return undefined;
+  const marked = existingContent.split('\n').some(isMergedLine);
+  // Without a mark only a file which clearly is the user's: the settings alone or
+  // MCP servers can be what PromptScript wrote before, which the ownership check judges
+  if (!marked && looksGenerated(existing)) return undefined;
+  const merged = mergePromptScriptCodexConfig(existingContent, generatedContent, true);
+  if (merged === undefined) return undefined;
+  if (isDeepStrictEqual(parseTomlTable(merged), existing)) return existingContent;
+  return marked ? merged : undefined;
+}
+
+/** Whether a file without a mark can be one which compile wrote as a whole. */
+function looksGenerated(config: Record<string, unknown>): boolean {
+  if ('mcp_servers' in config) return true;
+  return Object.entries(config).every(([key, value]) => {
+    if (CODEX_SETTINGS.has(key)) return true;
+    const agents = key === 'agents' ? getJsonObject(value) : undefined;
+    return agents !== undefined && Object.keys(agents).every((name) => CODEX_SETTINGS.has(name));
+  });
+}
+
+function parseTomlTable(content: string): Record<string, unknown> | undefined {
+  try {
+    return parseToml(content);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The limits which PromptScript generates, and what earlier releases wrote at the top. */
+const CODEX_SETTINGS: ReadonlySet<string> = new Set(['max_threads', 'max_depth', 'agents_file']);
+
+/** Marks a line which PromptScript merged into a file of the user, as hooks carry one. */
+const MERGED_MARK = ' # set by PromptScript';
+
+function isMergedLine(line: string): boolean {
+  return line.trimEnd().endsWith(MERGED_MARK);
 }
 
 function getHookOutputContract(
@@ -1592,10 +1641,14 @@ export function removePromptScriptOwnedCodexHooks(
 /**
  * The user's `.codex/config.toml` with the generated `[agents]` keys, or undefined
  * when that cannot be written without changing anything else in the file.
+ *
+ * @param keepOwn - Keep each line without a mark, and give up when one of them
+ *   holds another value than the generated setting
  */
 export function mergePromptScriptCodexConfig(
   existingContent: string,
-  generatedContent: string
+  generatedContent: string,
+  keepOwn = false
 ): string | undefined {
   // The merged file holds settings of the user, so it does not take the marker
   const [header, ...settings] = generatedContent
@@ -1609,30 +1662,86 @@ export function mergePromptScriptCodexConfig(
     return undefined;
   }
 
-  const keys = new Set(settings.map((line) => line.slice(0, line.indexOf(' '))));
+  const keys = new Set(settings.map(settingKey));
   // Codex reads both names into one setting
-  const replaced = new Set(keys);
-  if (keys.has('max_threads')) replaced.add('max_concurrent_threads_per_session');
+  const nameOf = (key: string): string =>
+    key === 'max_concurrent_threads_per_session' && keys.has('max_threads') ? 'max_threads' : key;
 
-  let inAgents = false;
-  let inRoot = true;
-  const preserved = existingContent.split('\n').filter((line) => {
-    const table = tableOfHeader(line);
-    if (table !== undefined) {
-      inRoot = false;
-      inAgents = table === 'agents';
+  const eol = existingContent.includes('\r\n') ? '\r\n' : '\n';
+  // Taking out the old hooks can leave a lone CR at the end
+  const text = existingContent.replace(/\r$/, '').replaceAll('\r\n', '\n');
+  const own = new Set<string>();
+  const comments = new Map<string, string>();
+  const droppedRoot = new Set<string>();
+  const droppedAgents = new Set<string>();
+  let table: string | undefined;
+  const preserved = text.split('\n').filter((line) => {
+    table = tableOfHeader(line) ?? table;
+    if (table !== undefined && table !== 'agents') return true;
+    const key = settingKey(line);
+    const merged = isMergedLine(line) && CODEX_SETTINGS.has(key);
+    // Before the first table Codex ignores the settings, earlier releases wrote them there
+    if (!merged && !keys.has(table === undefined ? key : nameOf(key))) return true;
+    if (!merged && keepOwn) {
+      if (table !== undefined) own.add(key);
+      return true;
     }
-    const key = /^\s*(["']?)([A-Za-z0-9_]+)\1\s*=/.exec(line)?.[2] ?? '';
-    // Earlier releases wrote the settings before the first table, where Codex ignores them
-    if (inRoot) return !keys.has(key);
-    return !inAgents || !replaced.has(key);
+    const unmarked = merged ? line.trimEnd().slice(0, -MERGED_MARK.length) : line;
+    const comment = /=\s*\d+(\s*#.*?)\s*$/.exec(unmarked)?.[1];
+    if (comment) comments.set(nameOf(key), comment);
+    (table === undefined ? droppedRoot : droppedAgents).add(key);
+    return false;
   });
+
+  const held = new Set([...own].map(nameOf));
+  const added = settings
+    .filter((line) => !held.has(settingKey(line)))
+    .map((line) => `${line}${comments.get(settingKey(line)) ?? ''}${MERGED_MARK}`);
   const at = preserved.findIndex((line) => tableOfHeader(line) === 'agents');
-  if (at >= 0) preserved.splice(at + 1, 0, ...settings);
-  const content = preserved.join('\n').trim();
-  const added = [header, ...settings].join('\n');
-  const merged = at >= 0 ? `${content}\n` : `${content ? `${content}\n\n` : ''}${added}\n`;
-  return isMergeOf(merged, existingContent, generatedContent, keys, replaced) ? merged : undefined;
+  if (at >= 0) preserved.splice(at + 1, 0, ...added);
+  const rest = preserved.join('\n').trim();
+  const appended = at < 0 && added.length > 0 ? [header, ...added].join('\n') : '';
+  const content = `${[rest, appended].filter(Boolean).join('\n\n')}\n`;
+
+  // Only the generated settings may differ, also where a line based edit goes wrong.
+  // The expected tables are edited copies of parsed ones, as smol-toml gives no plain objects
+  const expected = parseTomlTable(text);
+  const result = parseTomlTable(content);
+  const generated = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
+  const fresh = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
+  if (!expected || !result || !generated || !fresh) return undefined;
+  const agents = getJsonObject(expected['agents'] ?? fresh);
+  if (!agents) return undefined;
+  for (const key of droppedRoot) delete expected[key];
+  if (expected['agents'] !== undefined) for (const key of droppedAgents) delete agents[key];
+  for (const key of own) {
+    if (agents[key] !== generated[nameOf(key)]) return undefined;
+  }
+  for (const key of held) delete generated[key];
+  if (added.length > 0) expected['agents'] = Object.assign(agents, generated);
+  return isDeepStrictEqual(result, expected) ? content.replaceAll('\n', eol) : undefined;
+}
+
+/**
+ * Why the settings could not be merged into a file which PromptScript merged into
+ * before, or whose old hooks it takes out.
+ */
+export function describeCodexMergeObstacle(
+  existingContent: string,
+  generatedContent: string
+): string | undefined {
+  if (!generatedContent.split('\n').includes('[agents]')) return undefined;
+  if (!parseTomlTable(existingContent.replace(/\r$/, ''))) return 'The file is not valid TOML.';
+  const merged = existingContent.split('\n').some(isMergedLine);
+  const pruned = removePromptScriptOwnedCodexHooks('.codex/config.toml', existingContent);
+  if (!merged && !pruned) return undefined;
+  const content = pruned?.content ?? existingContent;
+  if (mergePromptScriptCodexConfig(content, generatedContent) === undefined) {
+    return 'The limits can only be added to an [agents] table, not to dotted keys or an inline table.';
+  }
+  return mergePromptScriptCodexConfig(content, generatedContent, true) === undefined
+    ? 'A limit which you wrote has another value than the config. Remove it or set the same value.'
+    : undefined;
 }
 
 /** The name of the table which a line opens, in any spelling TOML allows for it. */
@@ -1646,37 +1755,9 @@ function tableOfHeader(line: string): string | undefined {
   return isTable && Object.keys(value).length === 0 ? name : '';
 }
 
-function parseTomlTable(content: string): Record<string, unknown> | undefined {
-  try {
-    return parseToml(content);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Whether the merged text is TOML which differs from the user's only in the
- * generated keys. This also covers the forms which a line based edit gets wrong.
- */
-function isMergeOf(
-  merged: string,
-  existingContent: string,
-  generatedContent: string,
-  keys: ReadonlySet<string>,
-  replaced: ReadonlySet<string>
-): boolean {
-  // The expected tables are edited copies of parsed ones, as smol-toml gives no plain objects
-  const expected = parseTomlTable(existingContent);
-  const result = parseTomlTable(merged);
-  const added = parseTomlTable(generatedContent);
-  const generated = getJsonObject(parseTomlTable(generatedContent)?.['agents']);
-  if (!expected || !result || !added || !generated) return false;
-  const agents = getJsonObject(expected['agents'] ?? added['agents']);
-  if (!agents) return false;
-  for (const key of keys) delete expected[key];
-  if (expected['agents'] !== undefined) for (const key of replaced) delete agents[key];
-  expected['agents'] = Object.assign(agents, generated);
-  return isDeepStrictEqual(result, expected);
+/** The key of a `key = value` line, or an empty string. */
+function settingKey(line: string): string {
+  return /^\s*(["']?)([A-Za-z0-9_]+)\1\s*=/.exec(line)?.[2] ?? '';
 }
 
 export function removePromptScriptOwnedHooks(

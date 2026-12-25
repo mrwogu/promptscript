@@ -631,6 +631,11 @@ const INTEGRATION_NOTES: Record<string, string> = {
     'rewrites and removes them. A file which an earlier release wrote without one is',
     'taken over only while it holds exactly what compile writes now.',
     '',
+    'When `prs compile` takes the old hooks of PromptScript out of a file of yours, it',
+    'merges `maxThreads` and `maxDepth` into `[agents]`. Each merged line ends with',
+    '`# set by PromptScript` and follows the config. Lines without it are yours and are',
+    'not changed: with another value there, `prs compile` does not write the file.',
+    '',
     'Native MCP reference: <https://developers.openai.com/codex/mcp>',
   ].join('\n'),
 };
