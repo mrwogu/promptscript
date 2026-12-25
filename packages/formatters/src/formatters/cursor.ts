@@ -446,7 +446,7 @@ export class CursorFormatter extends BaseFormatter {
 
           const agentLines: string[] = ['---'];
           const nativeAgentName = nativeNames.get(agentName) ?? agentName;
-          agentLines.push(`name: ${nativeAgentName}`);
+          agentLines.push(`name: ${this.yamlPlain(nativeAgentName)}`);
           if (description) agentLines.push(`description: ${this.yamlDoubleQuoted(description)}`);
           // The model name may also be written as a text block.
           const model = textField(obj['model']);
@@ -784,7 +784,7 @@ ${fullText}`;
     const description = this.extractProjectDescription(ast);
     const lines = [
       '---',
-      `description: ${JSON.stringify(description)}`,
+      `description: ${this.yamlDoubleQuoted(description)}`,
       'alwaysApply: true',
       '---',
     ];
