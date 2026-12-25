@@ -21,7 +21,7 @@ import { toTargetModel } from '../model-mapping.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
+  serializeMcpFile,
   type McpServerDefinition,
   parseAgentMcpEntries,
   isInlineServerMap,
@@ -543,7 +543,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     if (definedMcpServers.length > 0) {
       extraFiles.push({
         path: '.codex/mcp.json',
-        content: serializeMcpServersToJsonString(definedMcpServers),
+        content: serializeMcpFile(this.name, definedMcpServers),
       });
       managedDirs.push('.codex');
     }

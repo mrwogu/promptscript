@@ -10,14 +10,12 @@ import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
   extractMcpServers,
-  serializeMcpServersToJsonString,
-  withoutFileLimits,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   isInlineServerMap,
   narrowServer,
   hasToolPattern,
-  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import {
   extractHooks,
@@ -486,10 +484,7 @@ export class GitHubFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.vscode/mcp.json',
-          content: serializeMcpServersToJsonString(withoutFileLimits(servers), {
-            wrapperKey: 'servers',
-            envReference: MCP_ENV_REFERENCES[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers, { wrapperKey: 'servers' }),
         });
       }
     }

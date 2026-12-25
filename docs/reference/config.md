@@ -637,14 +637,26 @@ The `@mcpServers`, `@hooks`, and `@plugins` blocks (syntax 1.4.0+) are emitted t
 | `zed`         | `.zed/settings.json`             | -                                 | -                       |
 | `crush`       | `.crush/mcp.json`                | -                                 | -                       |
 
-A server which is off (`disabled: true`, `enabled: false`, an empty
+A server is off with `disabled: true`, `enabled: false`, an empty
 `enabledTools`, `"*"` in `disabledTools`, or a `disabledTools` list which covers
-every enabled tool) is left out of `.mcp.json`,
-`.cursor/mcp.json` and `.vscode/mcp.json`. A server of the same name in your
-user settings is not stopped by this. These three files have no key which limits
-tools, so `enabledTools` and `disabledTools` are not written and give `PS4002`.
-For Claude Code, add each tool to turn off to `settings.permissions.deny` as
-`mcp__server__tool`.
+every enabled tool. Check the `tools` list of MCP servers, because an MCP server
+without tools is written as disabled where the file can say that, and is left
+out elsewhere. A server of the same name in your user settings is not stopped by
+this.
+
+| Target                   | Server which is off | Enabled tools   | Disabled tools   |
+| ------------------------ | ------------------- | --------------- | ---------------- |
+| `factory`, `antigravity` | `disabled: true`    | `enabledTools`  | `disabledTools`  |
+| `qwen-code`              | `disabled: true`    | `includeTools`  | `excludeTools`   |
+| `crush`                  | `disabled: true`    | `enabled_tools` | `disabled_tools` |
+| `gemini`                 | left out            | `includeTools`  | `excludeTools`   |
+| `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
+| `cline`                  | `disabled: true`    | not written     | not written      |
+| Other targets            | left out            | not written     | not written      |
+
+A list which is not written, and a `*` pattern in `disabledTools`, give
+`PS4002`. For Claude Code, add each tool to turn off to
+`settings.permissions.deny` as `mcp__server__tool`.
 
 Cline, Goose and OpenHands document no project MCP file. Their files are still
 written, with `PS4002`.

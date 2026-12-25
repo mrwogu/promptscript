@@ -29,12 +29,10 @@ import {
   type McpServerDefinition,
   definedMcpServers,
   extractMcpServers,
-  serializeMcpServersToJsonString,
-  withoutFileLimits,
+  serializeMcpFile,
   serializeMcpServersToYamlInline,
   parseAgentMcpEntries,
   type AgentMcpEntry,
-  MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
 import {
   claudeMcpAccess,
@@ -438,9 +436,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (servers.length > 0) {
         additionalFiles.push({
           path: '.mcp.json',
-          content: serializeMcpServersToJsonString(withoutFileLimits(servers), {
-            envReference: MCP_ENV_REFERENCES[this.name],
-          }),
+          content: serializeMcpFile(this.name, servers),
         });
       }
     }

@@ -17,6 +17,7 @@ import {
   isServerOff,
   limitKeys,
   MCP_ENV_REFERENCES,
+  MCP_FILE_KEYS,
   toolNamePart,
   type McpServerDefinition,
 } from './mcp-helpers.js';
@@ -99,11 +100,13 @@ export function getResourceCapabilityWarnings(
 
 /** Whether the formatter of a target writes an MCP file for a version. */
 function writesMcpFile(target: KnownTarget, version: string | undefined): boolean {
-  // Cursor and Grok write no MCP file when no version is set
-  if (target === 'cursor') return version === 'full';
+  // Grok writes no MCP file when no version is set
   if (target === 'grok' && version === undefined) return false;
-  const resolved = resolveTargetVersion(TARGET_CAPABILITIES[target], version);
-  return UNREAD_MCP_FILES[target] ? resolved !== 'simple' : resolved === 'full';
+  const capability = TARGET_CAPABILITIES[target];
+  const resolved = resolveTargetVersion(capability, version);
+  return capability.resources.some(
+    (resource) => resource.kind === 'mcp' && resource.versions.includes(resolved)
+  );
 }
 
 /** What `extractMcpServers` does not take of the tool lists of a server. */
@@ -135,14 +138,6 @@ function getToolListWarnings(ast: Program, target: KnownTarget): FormatterWarnin
   });
 }
 
-/** Targets whose project MCP file has no key which limits a server. */
-const UNLIMITED_MCP_FILES: ReadonlySet<KnownTarget> = new Set([
-  'claude',
-  'cursor',
-  'github',
-  'grok',
-]);
-
 /** Targets which document no project MCP file, with where their servers are set. */
 const UNREAD_MCP_FILES: Partial<Record<KnownTarget, string>> = {
   cline: 'the user-level "cline_mcp_settings.json"',
@@ -150,20 +145,33 @@ const UNREAD_MCP_FILES: Partial<Record<KnownTarget, string>> = {
   openhands: 'the MCP settings of OpenHands',
 };
 
-/** Tool lists which `withoutFileLimits` takes from an MCP file. */
+/** Tool lists which the MCP file of a target does not apply. */
 function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
   const block = findMcpServersBlock(ast);
-  if (!block || !UNLIMITED_MCP_FILES.has(target)) return [];
+  if (!block) return [];
 
+  const keys = MCP_FILE_KEYS[target] ?? {};
   return extractMcpServers(block).flatMap((server) => {
     if (isServerOff(server)) return [];
-    const fields = limitKeys(server).map((key) => `"${key}"`);
-    if (fields.length === 0) return [];
+    const unwritten = limitKeys(server).filter(
+      (key) => key !== 'disabled' && keys[key] === undefined
+    );
+    // No tool documents `*` in its list of disabled tools
+    const patterns = keys.disabledTools
+      ? (server.disabledTools ?? []).filter((tool) => tool.includes('*'))
+      : [];
+    const parts = unwritten.map((key) => `"${key}"`);
+    if (patterns.length > 0) {
+      parts.push(
+        `the patterns ${patterns.map((tool) => `"${tool}"`).join(', ')} of "disabledTools"`
+      );
+    }
+    if (parts.length === 0) return [];
     return [
       {
         code: 'PS4002',
         ruleName: 'target-compatibility',
-        message: `MCP server "${server.name}": target "${target}" does not apply ${fields.join(' and ')} from its MCP file, so the tools are not limited there.`,
+        message: `MCP server "${server.name}": target "${target}" does not apply ${parts.join(' and ')} from its MCP file, so the tools are not limited there.`,
         suggestion:
           target === 'claude'
             ? describeDenyRules(server)
