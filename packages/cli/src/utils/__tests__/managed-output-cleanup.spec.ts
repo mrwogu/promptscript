@@ -400,7 +400,7 @@ describe('cleanupManagedOutputs', () => {
 
     expect(JSON.parse(merged!)).toEqual({
       permissions: {
-        allow: ['Bash(npm test)'],
+        allow: ['Read', 'Bash(npm test)'],
         deny: ['Read(./.env)'],
         defaultMode: 'plan',
       },
@@ -752,9 +752,9 @@ command = "echo owned # promptscript-generated:owned"
   });
 
   it('should reject malformed existing hook JSON and unsupported paths', () => {
-    expect(
+    expect(() =>
       mergePromptScriptHookOutput('.claude/settings.json', '{"hooks":[]}', '{}')
-    ).toBeUndefined();
+    ).toThrow('"hooks" is not an object');
     expect(removePromptScriptOwnedHooks('.unknown/hooks.json', '{}')).toBeUndefined();
     expect(
       removePromptScriptOwnedHooks('.claude/settings.json', '{"hooks":"invalid"}')

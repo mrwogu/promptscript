@@ -27,7 +27,7 @@ import {
   withRecordedHashes,
   unmarkSkillSources,
 } from '../utils/generated-manifest.js';
-import { removeStaleGeneratedFiles } from '../utils/managed-output-cleanup.js';
+import { removeStaleGeneratedFiles, unreadableMergeNote } from '../utils/managed-output-cleanup.js';
 import { loadProjectLockfile } from '../utils/project-config.js';
 import { trackSkillSources } from '../utils/skill-sources.js';
 import { formatKeptFilesHint } from '../utils/output-ownership.js';
@@ -174,6 +174,23 @@ function reportKeptFiles(changes: CompilationDiffChange[]): void {
   );
   if (kept.length === 0) return;
   ConsoleOutput.error(formatKeptFilesHint(new Set(kept.map((change) => change.path)).size));
+}
+
+/**
+ * Name the merged settings files which could not be read, since `--force` would replace them
+ * as a whole. Written to stderr, so the JSON report on stdout stays as it is.
+ */
+async function reportUnreadableSettings(
+  outputs: Iterable<FormatterOutput>,
+  outputRoot: string
+): Promise<void> {
+  for (const output of outputs) {
+    const outputPath = resolve(outputRoot, output.path);
+    // A file which cannot be opened has its own warning in the report.
+    const existing = await readFile(outputPath, 'utf-8').catch(() => undefined);
+    const note = existing === undefined ? undefined : unreadableMergeNote(output.path, existing);
+    if (note) ConsoleOutput.error(`${outputPath}${note}`);
+  }
 }
 
 /**
@@ -457,6 +474,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     if (isJsonFormat) {
       const report = await buildReport();
       console.log(JSON.stringify(report, null, 2));
+      await reportUnreadableSettings(outputs.values(), outputRoot);
       if (!check) return;
       const stale = getOutdatedChanges(report);
       if (stale.length > 0) process.exitCode = 1;
@@ -524,6 +542,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
 
     // Flush output through pager
     await pager.flush();
+    await reportUnreadableSettings(outputs.values(), outputRoot);
 
     if (outdated.length > 0) {
       for (const change of outdated) {
