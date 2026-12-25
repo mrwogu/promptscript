@@ -161,6 +161,10 @@ The `params` field defines parameters for parameterized inheritance:
 | `boolean` | `enabled: boolean`     | `true` or `false`     |
 | `enum`    | `mode: enum("a", "b")` | One of listed options |
 
+Any other type in `params`, such as `range` or an object, is an error. A plain
+value such as `x: "s"` is an error too. Write each name once, without quotes, and
+do not use a reserved word such as `string` as a name.
+
 **Parameter Modifiers:**
 
 | Pattern                    | Meaning                     |
@@ -168,6 +172,25 @@ The `params` field defines parameters for parameterized inheritance:
 | `name: string`             | Required, must be provided  |
 | `name?: string`            | Optional, can be omitted    |
 | `name: string = "default"` | Optional with default value |
+
+A field of `@meta`, also one in a nested object, takes no `?`, no `!` and no default.
+That is an error. For `params`, write them on a parameter.
+
+Only the `params` field of `@meta` declares parameters. In any other place
+`{ name: string }` is an ordinary object whose values are type names, at any depth.
+
+A type name is not an argument. In the `params` of a skill in `@skills`,
+`language: string` and `language: string = "go"` pass no value, so the default in
+`SKILL.md` applies. Write `language: "go"` to pass a value.
+
+A required skill parameter which gets no value is an error which names the skill
+and the parameter. Give the value in `@skills` or with `@extend`, or add a
+`default` in `SKILL.md`. `required: false` is not read. This also applies to an
+imported or composed `SKILL.md`, including one from a third party, and to a skill
+with its own `content`. To keep that content, remove or rename the `SKILL.md`.
+A composed file gets its values from itself and from the arguments of its
+`@use`. A `{{name}}` in the `params` of a skill takes the value of the
+parameter `name` of a parameterized file.
 
 ## Syntax Versions
 
@@ -2062,7 +2085,7 @@ on append-strategy properties (`references`, `requires`).
 
 ### Sealed Properties
 
-Prevent `@extend` from overriding specific replace-strategy properties:
+Prevent higher layers from overriding specific replace-strategy properties:
 
 ```promptscript
 @skills {
@@ -2082,6 +2105,10 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 `sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
 name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
+
+The seal also holds for a local `@skills` block which has a skill with the name of an inherited or
+imported skill. The local skill can repeat a sealed value and seal more properties, but it cannot
+change a sealed property or remove a name from `sealed`.
 
 ### Internal Keys
 

@@ -128,6 +128,9 @@ export interface ArrayValueNode extends CanonicalNode {
 export function assertEntryTexts(blockName: string, before: BlockContent, after: BlockContent, source: SourceLocation): void;
 
 // @internal
+export function assertNotSealed(sealed: Value | undefined, property: string, location: SourceLocation): void;
+
+// @internal
 export function assertTargetDefinitionConsistency(definitions?: Readonly<Record<KnownTarget, TargetDefinition>>): void;
 
 // @internal
@@ -1345,10 +1348,16 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
 } | undefined;
 
 // @internal
+export function findNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): ValueNodes[T] | undefined;
+
+// @internal
 export function findPositionKey(value: unknown): string | undefined;
 
 // @public
 export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
+
+// @internal
+export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
 
 // @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {
@@ -2895,6 +2904,9 @@ export interface InheritDeclaration extends BaseNode {
     readonly type: 'InheritDeclaration';
 }
 
+// @internal
+export function inheritedSkills(parent: readonly Block[], local: readonly Block[], merged: readonly Block[]): Block[];
+
 // @public
 export interface InheritOperation extends CanonicalNode {
     // (undocumented)
@@ -3498,11 +3510,9 @@ export interface ObjectContent extends BaseNode {
 
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
-    // (undocumented)
     readonly defaultValue?: ValueNode;
     // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
@@ -4408,6 +4418,9 @@ export class RegistryPathNotFoundError extends ResolveError {
     readonly importPath: string;
 }
 
+// @internal
+export function rejectUnfilledTemplates(values: unknown): void;
+
 // @public
 export type ReleaseEnvironmentName = string & {
     readonly __brand?: 'ReleaseEnvironmentName';
@@ -4729,6 +4742,14 @@ export function skillReferenceFiles(skill: Readonly<Record<string, Value>>, bloc
 
 // @public
 export function skillReferenceSources(skill: object, blockFile: string, reference?: string): string[];
+
+// @internal
+export interface SkillsSource {
+    // (undocumented)
+    readonly canonicalBody?: BlockBody;
+    // (undocumented)
+    readonly loc: SourceLocation;
+}
 
 // @public
 export interface SourceAttribution {
@@ -5397,6 +5418,9 @@ export interface ValueStep {
 
 // @internal
 export function valueText(value: Value): string;
+
+// @internal
+export function valueToText(value: Value): string;
 
 // @internal
 export interface VersionedImport {
