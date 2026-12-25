@@ -131,6 +131,9 @@ failed with `File not found`. Look at the diff of the generated files.
 An inline `@use` in the `@extend` of one skill, such as `@extend skills.review`, had no effect. Now its
 phases go into that skill. Remove the `@use` if you do not want them.
 
+`prs lock` now reads an inline `@use` in `@extend` and `@override` too. Run it once when a phase there
+imports from a registry.
+
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
 
 ## Import Paths Are Checked More Strictly
