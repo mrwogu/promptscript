@@ -43,7 +43,7 @@ function compile(
 const TARGETS = FormatterRegistry.list().filter((target) => compile(target, {}).file !== undefined);
 
 /** How each target says that a server is off. A target which is not here leaves it out. */
-const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'qwen-code', 'roo'];
+const WRITES_OFF = ['antigravity', 'cline', 'crush', 'factory', 'roo'];
 
 /** The keys of the enabled and disabled tools which a target reads. */
 const TOOL_KEYS: Record<string, [string | undefined, string | undefined]> = {

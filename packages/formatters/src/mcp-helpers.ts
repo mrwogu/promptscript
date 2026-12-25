@@ -369,7 +369,7 @@ export const MCP_FILE_KEYS: Readonly<Partial<Record<string, McpFileKeys>>> = {
   crush: { off: true, enabledTools: 'enabled_tools', disabledTools: 'disabled_tools' },
   factory: ALL_FILE_KEYS,
   gemini: { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
-  'qwen-code': { off: true, enabledTools: 'includeTools', disabledTools: 'excludeTools' },
+  'qwen-code': { enabledTools: 'includeTools', disabledTools: 'excludeTools' },
   roo: { off: true, disabledTools: 'disabledTools' },
 };
 

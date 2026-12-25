@@ -647,7 +647,7 @@ this.
 | Target                   | Server which is off | Enabled tools   | Disabled tools   |
 | ------------------------ | ------------------- | --------------- | ---------------- |
 | `factory`, `antigravity` | `disabled: true`    | `enabledTools`  | `disabledTools`  |
-| `qwen-code`              | `disabled: true`    | `includeTools`  | `excludeTools`   |
+| `qwen-code`              | left out            | `includeTools`  | `excludeTools`   |
 | `crush`                  | `disabled: true`    | `enabled_tools` | `disabled_tools` |
 | `gemini`                 | left out            | `includeTools`  | `excludeTools`   |
 | `roo`                    | `disabled: true`    | not written     | `disabledTools`  |
