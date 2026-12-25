@@ -1,3 +1,6 @@
+import type { ObjectContent, Value } from './types/index.js';
+import { textList } from './utils/text-field.js';
+
 /**
  * Files a skill's `references` paths can be relative to, best first: the file
  * that defines the skill, then the file of the `@skills` block. The block alone
@@ -24,6 +27,25 @@ export function skillReferenceSources(
   }
   const sources = [base, blockFile];
   return [...new Set(sources.filter((file): file is string => typeof file === 'string' && !!file))];
+}
+
+/**
+ * Each path in `references` of the skills of a program, with its skill and the block of the skill.
+ *
+ * @internal Shared by the packages.
+ */
+export function listSkillReferences<T extends { readonly name: string; readonly content: object }>(
+  blocks: readonly T[]
+): { reference: string; skill: Record<string, Value>; block: T }[] {
+  return blocks
+    .filter(({ name }) => name === 'skills')
+    .flatMap((block) =>
+      Object.values((block.content as Partial<ObjectContent>).properties ?? {}).flatMap((value) => {
+        if (typeof value !== 'object' || value === null) return [];
+        const skill = value as Record<string, Value>;
+        return textList(skill['references']).map((reference) => ({ reference, skill, block }));
+      })
+    );
 }
 
 /**

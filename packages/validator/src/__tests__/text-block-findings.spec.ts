@@ -4,7 +4,10 @@ import { circularGuardRequires } from '../rules/circular-guard-requires.js';
 import { skillContracts } from '../rules/skill-contracts.js';
 import { skillDependencies } from '../rules/skill-dependencies.js';
 import { skillParams } from '../rules/skill-params.js';
+import { validAppendNegation } from '../rules/valid-append-negation.js';
 import { validGuardRequires } from '../rules/valid-guard-requires.js';
+import { validModelReference } from '../rules/valid-model-reference.js';
+import { validSealedProperty } from '../rules/valid-sealed-property.js';
 import { validSkillReferences } from '../rules/valid-skill-references.js';
 import { validSkillResources } from '../rules/valid-skill-resources.js';
 import type { ValidationRule } from '../types.js';
@@ -59,6 +62,30 @@ const CASES: Case[] = [
     validGuardRequires,
     'guards',
     (w) => ({ g: { requires: [w('gone')] } }),
+  ],
+  [
+    "Negation prefix '!' is only effective in @extend blocks",
+    validAppendNegation,
+    'skills',
+    (w) => ({ s: { references: [w('!a.md')] } }),
+  ],
+  [
+    "Sealed property 'references' in skill 's' is not a replace-strategy property",
+    validSealedProperty,
+    'skills',
+    (w) => ({ s: { sealed: [w('references')] } }),
+  ],
+  [
+    "Sealed property 'references' in skill 's' is not a replace-strategy property",
+    validSealedProperty,
+    'skills',
+    (w) => ({ s: { sealed: w('references') } }),
+  ],
+  [
+    'Agent "a": model "claude-3-5-sonnet"',
+    validModelReference,
+    'agents',
+    (w) => ({ a: { model: w('claude-3-5-sonnet') } }),
   ],
   [
     'Circular dependency detected in guard requires chain involving "a".',

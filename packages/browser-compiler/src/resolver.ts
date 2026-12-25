@@ -63,11 +63,13 @@ import {
   composeBlockBodies,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  contentBesideEntries,
   listContentAtPath,
   listContentOverList,
   resolveUseImport,
   resolveAgentTargetPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   type TemplateContext,
   authoredFields,
   mergeMixedIntoSkillValue,
@@ -308,24 +310,6 @@ const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', '
 
 /** Properties where objects are shallow-merged (extension wins per key). */
 const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
-
-/**
- * Resolve the `sealed` property value into a set of enforceable property names.
- * Only replace-strategy property names are enforceable; others are silently ignored.
- * Mirrors `resolveSealedKeys` in `@promptscript/resolver/extensions`.
- */
-function resolveSealedKeys(val: unknown): Set<string> {
-  if (val === true) {
-    return new Set(SKILL_REPLACE_PROPERTIES);
-  }
-  let names: string[];
-  if (Array.isArray(val)) {
-    names = val.filter((el): el is string => typeof el === 'string');
-  } else {
-    return new Set();
-  }
-  return new Set(names.filter((n) => SKILL_REPLACE_PROPERTIES.has(n)));
-}
 
 /**
  * Type guard for values that should be treated as a skill object. The parser
@@ -709,6 +693,7 @@ export class BrowserResolver {
               : mergeBlockCollections(result.blocks, [block], {
                   content: INHERITANCE_MERGE_POLICY,
                   outputOrder: 'base',
+                  localFile: block.loc.file,
                 }),
           };
           localBlockNames.add(block.name);
@@ -951,6 +936,7 @@ export class BrowserResolver {
               blocks: mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
                 content: INHERITANCE_MERGE_POLICY,
                 outputOrder: 'base',
+                localFile: ast.loc.file,
               }),
             }
           : inherited;
@@ -1196,6 +1182,7 @@ export class BrowserResolver {
       blocks: mergeBlockCollections(parent.blocks, child.blocks, {
         content: INHERITANCE_MERGE_POLICY,
         outputOrder: 'base',
+        localFile: child.loc.file,
       }),
       inherit: undefined,
       uses: child.uses,
@@ -1339,7 +1326,7 @@ export class BrowserResolver {
     }
 
     const properties = isNodeOfType(skill, 'ObjectContent') ? skill.properties : skill;
-    if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
+    if (sealedProperties(properties['sealed']).has(propertyName)) {
       throw new ResolveError(
         `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
         ext.loc
@@ -1391,7 +1378,9 @@ export class BrowserResolver {
           )
         : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
-    const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
+    const newContent = isSkill
+      ? withoutResolverKeys(ext.content)
+      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path);
     // A list for a property of a skill has the rules of the property
     const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
@@ -1480,8 +1469,8 @@ export class BrowserResolver {
     }
 
     const rest = path.slice(1);
-    const write = (target: Value | undefined): Value =>
-      this.mergeExtendValue(target, extContent, replacementKeys, skillContext);
+    const write = (target: Value | undefined, content = extContent): Value =>
+      this.mergeExtendValue(target, content, replacementKeys, skillContext);
     const next = (value: Value): Value =>
       this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext);
     const below = (key: string, value: Value): Value =>
@@ -1554,14 +1543,14 @@ export class BrowserResolver {
     }
     const merge = (target: Value | undefined, content: BlockContent): Value =>
       this.mergeExtendValue(target, content, replacementKeys);
-    const write = (target: Value | undefined): Value => {
-      if (skillContext && extContent.type === 'ObjectContent') {
-        return this.mergeIntoSkillValue(target, extContent);
+    const write = (target: Value | undefined, content = extContent): Value => {
+      if (skillContext && content.type === 'ObjectContent') {
+        return this.mergeIntoSkillValue(target, content);
       }
-      if (skillContext && extContent.type === 'MixedContent') {
-        return mergeMixedIntoSkillValue(target, extContent, (content) => merge(target, content));
+      if (skillContext && content.type === 'MixedContent') {
+        return mergeMixedIntoSkillValue(target, content, (fields) => merge(target, fields));
       }
-      return merge(target, extContent);
+      return merge(target, content);
     };
     return step.write(mergeIntoItems(currentKey, existing, extContent, write) ?? write(existing));
   }
@@ -1736,7 +1725,7 @@ export class BrowserResolver {
    */
   private mergeSkillValue(existing: Record<string, Value>, ext: ObjectContent): Value {
     const base: Record<string, Value> = { ...existing };
-    const sealedKeys = resolveSealedKeys(base['sealed']);
+    const sealedKeys = sealedProperties(base['sealed']);
     // Dash entries next to an `items` field are kept apart from it, and both are its value
     return mergeWithEntries<Value>(base, ext, (fields) => {
       for (const [key, extVal] of Object.entries(fields)) {
@@ -1762,7 +1751,7 @@ export class BrowserResolver {
     loc: SourceLocation
   ): Value {
     if (base !== undefined && keepsText(base, ext)) return base;
-const joined = mergeSkillItems(key, base, ext, loc, (part) =>
+    const joined = mergeSkillItems(key, base, ext, loc, (part) =>
       this.mergeSkillProperty(key, part, ext, loc)
     );
     if (joined !== undefined) return joined;

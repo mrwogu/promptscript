@@ -9,7 +9,7 @@ import type {
   StandardsEntry,
   StandardsExtractionOptions,
 } from './types.js';
-import { joinValues, labelled, nodeText } from '../node-text.js';
+import { blockText, joinValues, labelled, nodeText } from '../node-text.js';
 import { getSectionTitle, NON_CODE_KEYS, normalizeSectionName } from './types.js';
 
 /**
@@ -151,7 +151,7 @@ export class StandardsExtractor {
     }
     // String format: typescript: "Strict mode enabled"
     else if (typeof value === 'string' && value.trim()) {
-      items.push(value.trim());
+      items.push(blockText(value));
     }
 
     if (items.length === 0) return null;
@@ -184,7 +184,7 @@ export class StandardsExtractor {
 
       const str = this.valueToString(objValue);
       if (str) {
-        items.push(`${objKey}: ${str}`);
+        items.push(labelled(objKey, str));
       }
     }
   }
@@ -250,7 +250,7 @@ export class StandardsExtractor {
     }
     // String format: documentation: "Keep docs updated"
     else if (typeof doc === 'string' && doc.trim()) {
-      items.push(doc.trim());
+      items.push(blockText(doc));
     }
 
     return items.length > 0 ? { items, rawValue: doc } : undefined;
@@ -333,7 +333,7 @@ export class StandardsExtractor {
     if (Array.isArray(value)) {
       return joinValues(value.map((v) => this.valueToString(v)));
     }
-    if (isTextContent(value)) return value.value.trim();
+    if (isTextContent(value)) return blockText(value.value);
     // Plain object (Record<string, Value>) - convert to key-value string
     if (typeof value === 'object') {
       const entries = Object.entries(value as Record<string, Value>);

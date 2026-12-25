@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  SKILL_REPLACE_PROPERTY_NAMES,
   appendSkillList,
   deepMerge,
   isResolverSkillKey,
@@ -11,6 +12,8 @@ import {
   itemsPartFor,
   itemsPartIndex,
   plainFields,
+  sealedNames,
+  sealedProperties,
   mergeSkillFields,
   normalizePath,
   skillListItems,
@@ -69,6 +72,32 @@ describe('the lists of a skill', () => {
     expect(skillListItems({ type: 'ArrayContent', elements, loc })).toEqual(['a', 'b']);
     expect(skillListItems({ a: '1' })).toBeUndefined();
     expect(skillListItems({ type: 'ArrayContent', elements })).toBeUndefined();
+  });
+
+  it('reads a text block as its text', () => {
+    const block = (value: string): Value => ({ type: 'TextContent', value: ` ${value}\n`, loc });
+
+    expect(appendSkillList([block('a.md'), 'b.md'], [block('!b.md'), block('c.md')])).toEqual([
+      'a.md',
+      'c.md',
+    ]);
+  });
+
+  it.each<[Value | undefined, string[], string[]]>([
+    [['content', 'references'], ['content', 'references'], ['content']],
+    [[{ type: 'TextContent', value: ' content\n', loc }], ['content'], ['content']],
+    ['content', ['content'], ['content']],
+    [{ type: 'TextContent', value: 'content', loc }, ['content'], ['content']],
+    [false, [], []],
+    [undefined, [], []],
+  ])('reads the names of a seal: %j', (value, names, properties) => {
+    expect(sealedNames(value)).toEqual(names);
+    expect([...sealedProperties(value)]).toEqual(properties);
+  });
+
+  it('seals each property with a replace strategy', () => {
+    expect(sealedNames(true)).toEqual([]);
+    expect([...sealedProperties(true)]).toEqual([...SKILL_REPLACE_PROPERTY_NAMES]);
   });
 
   it('appends, removes and warns', () => {
@@ -254,6 +283,25 @@ describe('the element of a list `items` which takes the next write', () => {
     expect(mergeIntoItems('items', 'a', ext, mark)).toBeUndefined();
     expect(mergeIntoItems('other', list, ext, mark)).toBeUndefined();
     expect(mergeIntoItems('items', list, text('N') as BlockContent, mark)).toBeUndefined();
+  });
+
+  it('puts the dash entries of a statement in front of the element it writes into', () => {
+    const list: Value = ['e', { q: 'Q' }];
+    const ext: ObjectContent = {
+      type: 'ObjectContent',
+      properties: { j: 'J' },
+      listItems: ['e', 'f'],
+      loc,
+    };
+    const contents: BlockContent[] = [];
+
+    const result = mergeIntoItems('items', list, ext, (_, content) => {
+      contents.push(content);
+      return 'written';
+    });
+
+    expect(result).toEqual(['e', 'f', 'written']);
+    expect(contents).toEqual([{ type: 'ObjectContent', properties: { j: 'J' }, loc }]);
   });
 
   it('takes a path below the list into its map', () => {

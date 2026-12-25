@@ -115,14 +115,15 @@ Every PromptScript file must have a `@meta` block defining metadata:
 }
 ```
 
-| Field    | Required | Description                          |
-| -------- | -------- | ------------------------------------ |
-| `id`     | Yes      | Unique identifier (string)           |
-| `syntax` | Yes      | PromptScript syntax version (semver) |
-| `org`    | No       | Organization name                    |
-| `team`   | No       | Team name                            |
-| `tags`   | No       | Array of tags                        |
-| `params` | No       | Parameter definitions for templates  |
+| Field         | Required | Description                              |
+| ------------- | -------- | ---------------------------------------- |
+| `id`          | Yes      | Unique identifier (string)               |
+| `syntax`      | Yes      | PromptScript syntax version (semver)     |
+| `org`         | No       | Organization name                        |
+| `team`        | No       | Team name                                |
+| `tags`        | No       | Array of tags                            |
+| `description` | No       | Description, used by `agentsFrontmatter` |
+| `params`      | No       | Parameter definitions for templates      |
 
 ### Parameter Definitions
 
@@ -1348,6 +1349,9 @@ Verification` there when the section holds a fenced code block. A section ends a
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
 
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence or indented code, it starts below the label, so the list keeps its levels.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
@@ -1629,6 +1633,8 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `command`   | Yes\*    | string[] | Non-empty argument array (stdio only) |
 | `url`       | Yes\*    | string   | HTTP(S) URL (http/sse only)           |
 | `env`       | No       | object   | Non-secret environment values         |
+
+`headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
 
 Plaintext values are rejected for secret-bearing environment keys. Current target serializers emit
 string environment values only, so provide credentials through target-native runtime or secret
@@ -1942,7 +1948,9 @@ take its place.
 An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
 it is the only map there. In a list without a map, a `"""` text at the end takes the next map or text.
 This also holds for a list which you wrote yourself, such as `items: ["a", { b: "1" }]`. Dash entries
-and a list without maps go in front of that map or text. Any other list is replaced by a map as usual,
+and a list without maps go in front of that map or text. A list which holds a text of its own goes
+after a text, so that the texts keep their order. Dash entries written next to fields or a `"""` text
+are entries of the list too, and the fields or the text go into that map or text. Any other list is replaced by a map as usual,
 and `items!` replaces the whole value.
 
 This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
@@ -2040,7 +2048,8 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 </a>
 <!-- playground-link-end -->
 
-`sealed: true` seals all replace-strategy properties. Attempting to override a sealed
+`sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
+name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
 
 ### Internal Keys

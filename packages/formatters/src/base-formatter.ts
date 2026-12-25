@@ -26,6 +26,7 @@ import {
   trimText as trimRawText,
 } from '@promptscript/core';
 import { applyAgentTargeting } from './agent-targeting.js';
+import { yamlDoubleQuotedScalar, yamlScalarKeptIfExact } from './yaml-scalar.js';
 import {
   createFenceTracker,
   fenceMarker,
@@ -46,7 +47,14 @@ import {
 import { ConventionRenderer } from './convention-renderer.js';
 import { StandardsExtractor } from './extractors/index.js';
 import { bulletList, stripListMarker } from './list-item.js';
-import { entriesFirst, joinValues, labelled, nodeContent, nodeText } from './node-text.js';
+import {
+  blockText,
+  entriesFirst,
+  joinValues,
+  labelled,
+  nodeContent,
+  nodeText,
+} from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import type {
@@ -175,7 +183,7 @@ export abstract class BaseFormatter implements Formatter {
   private plainValue(value: Value, isData: boolean): Value {
     if (Array.isArray(value)) return value.map((item) => this.plainValue(item, isData));
     if (value === null || typeof value !== 'object') return value;
-    if (isTextContent(value)) return isData ? value.value.trim() : value;
+    if (isTextContent(value)) return isData ? blockText(value.value) : value;
     const node = nodeText(value);
     if (node !== undefined) return node;
     const content = nodeContent(value);
@@ -517,10 +525,18 @@ export abstract class BaseFormatter implements Formatter {
   ]);
 
   /**
-   * Escape a value for use inside a double-quoted YAML scalar.
+   * Escape a value for use inside a double-quoted YAML scalar. A raw line break would
+   * fold into a space, or end the frontmatter in front of a `---` line.
    */
   protected yamlQuoted(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return value
+      .replaceAll('\\', '\\\\')
+      .replaceAll('"', String.raw`\"`)
+      .replaceAll(/(?!\t)\p{Cc}/gu, (char) => {
+        if (char === '\n') return String.raw`\n`;
+        if (char === '\r') return String.raw`\r`;
+        return String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`;
+      });
   }
 
   /**
@@ -615,7 +631,7 @@ export abstract class BaseFormatter implements Formatter {
   protected documentationItem(value: Value | undefined, defaultText: string): string | null {
     if (value === undefined || value === null || value === false) return null;
     if (typeof value === 'string' || isParserNode(value)) {
-      const authored = this.valueToString(value).trim();
+      const authored = blockText(this.valueToString(value));
       return authored.length > 0 ? authored : null;
     }
     return value ? defaultText : null;
@@ -680,7 +696,7 @@ export abstract class BaseFormatter implements Formatter {
     }
     items.push('Format: `<type>(<scope>): <description>`');
     if (Array.isArray(types)) items.push(`Types: \`${types.map(String).join('`, `')}\``);
-    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
     if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
 
     const known = ['format', 'maxSubjectLength', 'scope', 'example'];
@@ -697,9 +713,9 @@ export abstract class BaseFormatter implements Formatter {
   protected gitFieldItems(git: Record<string, Value>): string[] {
     const items: string[] = [];
     const { format, types, scope, example } = git;
-    if (format) items.push(`Format: ${this.valueToString(format)}`);
-    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
-    if (scope) items.push(`Scope: ${this.standardsExtractor.stringify(scope)}`);
+    if (format) items.push(labelled('Format', this.valueToString(format)));
+    if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
+    if (scope) items.push(labelled('Scope', this.standardsExtractor.stringify(scope)));
     if (example) items.push(`Example: \`${this.standardsExtractor.stringify(example)}\``);
 
     const known = ['format', 'scope', 'example'];
@@ -720,7 +736,7 @@ export abstract class BaseFormatter implements Formatter {
       );
     }
     if (Array.isArray(types)) {
-      items.push(`Supported diagram types: ${types.map(String).join(', ')}, etc.`);
+      items.push(labelled('Supported diagram types', joinValues([...types.map(String), 'etc.'])));
     }
 
     const known = ['format', 'example'];
@@ -740,7 +756,7 @@ export abstract class BaseFormatter implements Formatter {
     const items: string[] = [];
     const { format, types } = diagrams;
     if (format) items.push(`Use ${this.valueToString(format)} for diagrams`);
-    if (Array.isArray(types)) items.push(`Types: ${types.map(String).join(', ')}`);
+    if (Array.isArray(types)) items.push(labelled('Types', joinValues(types.map(String))));
 
     const known = ['format'];
     if (Array.isArray(types)) known.push('types');
@@ -947,9 +963,13 @@ export abstract class BaseFormatter implements Formatter {
     return trimBlankLines(format(section).replace(header, ''));
   }
 
-  /** Indented code needs a blank line below the text which introduces it. */
+  /**
+   * Indented code needs a blank line below the text which introduces it. So does a
+   * marker alone on its line, or it would underline the text as a heading.
+   */
   protected introduce(intro: string, content: string): string {
-    return `${intro}${indentWidth(content.split('\n', 1)[0] ?? '') >= 4 ? '\n\n' : '\n'}${content}`;
+    const [first = ''] = content.split('\n', 1);
+    return `${intro}${indentWidth(first) >= 4 || first === '-' ? '\n\n' : '\n'}${content}`;
   }
 
   /**
@@ -1648,6 +1668,8 @@ export abstract class BaseFormatter implements Formatter {
       value === '' ||
       value.trim() !== value ||
       /\p{Cc}/u.test(value) ||
+      // PyYAML fails on a plain `=` or `<<`
+      /^(?:=|<<)$/.test(value) ||
       /^[,:[\]{}#&*!|>'"%@`?+-]/.test(value) ||
       value.includes("'") ||
       value.includes('"') ||
@@ -1676,10 +1698,23 @@ export abstract class BaseFormatter implements Formatter {
 
   /** A double quoted YAML scalar. JSON leaves some characters raw that YAML rejects. */
   protected yamlDoubleQuoted(value: string): string {
-    return JSON.stringify(value).replaceAll(
-      /\p{Cc}/gu,
-      (char) => String.raw`\u${char.codePointAt(0)!.toString(16).padStart(4, '0')}`
-    );
+    return yamlDoubleQuotedScalar(value);
+  }
+
+  /** `written` when it reads back as `value`, else `value` double quoted. */
+  protected yamlKeptIfExact(written: string, value: string): string {
+    return yamlScalarKeptIfExact(written, value);
+  }
+
+  /** Unquoted, or double quoted when it does not read back as written. */
+  protected yamlPlain(value: string): string {
+    return this.yamlKeptIfExact(value, value);
+  }
+
+  /** Single quoted, or double quoted for an apostrophe, escaped only when needed. */
+  protected yamlPreferredQuoted(value: string): string {
+    const quote = value.includes("'") ? '"' : "'";
+    return this.yamlKeptIfExact(`${quote}${value}${quote}`, value);
   }
 
   /**

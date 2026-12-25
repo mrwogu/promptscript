@@ -40,7 +40,9 @@ import {
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
   SKILL_REPLACE_PROPERTY_NAMES,
+  sealedProperties,
   resolveAgentTargetPath,
+  contentBesideEntries,
   listContentAtPath,
   listContentOverList,
   authoredFields,
@@ -65,31 +67,8 @@ const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 // ── AST-node type guards ─────────────────────────────────────────────
 
-function isArrayContent(v: unknown): v is ArrayContent {
-  return isNodeOfType(v, 'ArrayContent');
-}
-
 function isObjectContent(v: unknown): v is ObjectContent {
   return isNodeOfType(v, 'ObjectContent');
-}
-
-/**
- * Resolve the `sealed` property value into a set of enforceable property names.
- * Only replace-strategy property names are enforceable; others are silently ignored.
- */
-function resolveSealedKeys(val: unknown): Set<string> {
-  if (val === true) {
-    return new Set(SKILL_REPLACE_PROPERTIES);
-  }
-  let names: string[];
-  if (Array.isArray(val)) {
-    names = val.filter((el): el is string => typeof el === 'string');
-  } else if (isArrayContent(val)) {
-    names = val.elements.filter((el): el is string => typeof el === 'string');
-  } else {
-    return new Set();
-  }
-  return new Set(names.filter((n) => SKILL_REPLACE_PROPERTIES.has(n)));
 }
 
 /**
@@ -223,7 +202,7 @@ function assertSkillPathCanExtend(content: BlockContent, path: string[], ext: Ex
   }
 
   const properties = isObjectContent(skill) ? skill.properties : skill;
-  if (resolveSealedKeys(properties['sealed']).has(propertyName)) {
+  if (sealedProperties(properties['sealed']).has(propertyName)) {
     throw new ResolveError(
       `Cannot override sealed property '${propertyName}' on skill (sealed by base definition)`,
       ext.loc
@@ -291,7 +270,9 @@ function mergeExtensionAtPath(
       )
     : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
   const newContent =
-    skillContext && path.length === 1 ? withoutResolverKeys(ext.content) : ext.content;
+    skillContext && path.length === 1
+      ? withoutResolverKeys(ext.content)
+      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path);
   // A list for a property of a skill has the rules of the property
   const isSkillList = skillContext && list !== undefined && path.length === 2;
   const extContent: BlockContent = isSkillList
@@ -401,8 +382,8 @@ function mergeAtPath(
   }
 
   const rest = path.slice(1);
-  const write = (target: Value | undefined): Value =>
-    mergeValue(target, extContent, replacementKeys, skillContext, logger);
+  const write = (target: Value | undefined, content = extContent): Value =>
+    mergeValue(target, content, replacementKeys, skillContext, logger);
   const next = (value: Value): Value =>
     mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, logger);
   const below = (key: string, value: Value): Value =>
@@ -489,14 +470,14 @@ function mergeAtPathValue(
   // The value of a skill property has no trace of its own, the skill has it
   const merge = (target: Value | undefined, content: BlockContent): Value =>
     mergeValue(target, content, replacementKeys, false, logger);
-  const write = (target: Value | undefined): Value => {
-    if (skillContext && extContent.type === 'ObjectContent') {
-      return mergeIntoSkillValue(target, extContent);
+  const write = (target: Value | undefined, content = extContent): Value => {
+    if (skillContext && content.type === 'ObjectContent') {
+      return mergeIntoSkillValue(target, content);
     }
-    if (skillContext && extContent.type === 'MixedContent') {
-      return mergeMixedIntoSkillValue(target, extContent, (content) => merge(target, content));
+    if (skillContext && content.type === 'MixedContent') {
+      return mergeMixedIntoSkillValue(target, content, (fields) => merge(target, fields));
     }
-    return merge(target, extContent);
+    return merge(target, content);
   };
   return step.write(mergeIntoItems(currentKey, existing, extContent, write) ?? write(existing));
 }
@@ -781,7 +762,7 @@ function mergeSkillValue(
 ): Value {
   const base = propertyBag(existing);
   const trace: LayerTraceEntry[] = [];
-  const sealedKeys = resolveSealedKeys(base['sealed']);
+  const sealedKeys = sealedProperties(base['sealed']);
   const source = ext.loc.file;
 
   // Dash entries next to an `items` field are kept apart from it, and both are its value
@@ -847,10 +828,10 @@ function mergeSkillProperty(
   logger?: Logger
 ): Value {
   if (base !== undefined && keepsText(base, ext)) return base;
-const joined = mergeSkillItems(key, base, ext, loc, (part) =>
-      mergeSkillProperty(key, part, ext, loc, logger)
-    );
-    if (joined !== undefined) return joined;
+  const joined = mergeSkillItems(key, base, ext, loc, (part) =>
+    mergeSkillProperty(key, part, ext, loc, logger)
+  );
+  if (joined !== undefined) return joined;
   let merged: Value | undefined;
   if (SKILL_APPEND_PROPERTIES.has(key)) {
     merged =

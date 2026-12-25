@@ -40,9 +40,14 @@ export function entriesFirst(entries: readonly Value[], field: Value | undefined
  * text as the field `text` and its dash entries as `items`. A node with only a
  * text or only entries is that text or that list. Undefined for any other value.
  *
+ * @param value - The value to read
+ * @param readText - How a text block becomes text, `trim` when it is not given
  * @internal Shared by the packages, not part of the API.
  */
-export function nodeContent(value: Value): Value | undefined {
+export function nodeContent(
+  value: Value,
+  readText = (text: string): string => text.trim()
+): Value | undefined {
   const node: unknown = value;
   if (!isContentNode(node) || node.type === 'TextContent') return undefined;
   if (node.type === 'ArrayContent') return node.elements;
@@ -50,7 +55,7 @@ export function nodeContent(value: Value): Value | undefined {
   const fields = Object.entries(node.properties);
   const items = node.listItems ?? [];
   if (!text && fields.length === 0 && items.length > 0) return items;
-  if (text && fields.length === 0 && items.length === 0) return text.value.trim();
+  if (text && fields.length === 0 && items.length === 0) return readText(text.value);
   const entries = new Map<string, Value>(fields);
   // A field of the same name stays next to the text or the entries of the node
   const add = (key: string, added: Value): void => {
@@ -59,7 +64,7 @@ export function nodeContent(value: Value): Value | undefined {
   };
   if (items.length > 0) entries.set('items', entriesFirst(items, entries.get('items')));
   if (!text) return Object.fromEntries(entries);
-  add('text', text.value.trim());
+  add('text', readText(text.value));
   // The text is written above the fields
   const { text: first, ...rest } = Object.fromEntries(entries);
   return { text: first!, ...rest };

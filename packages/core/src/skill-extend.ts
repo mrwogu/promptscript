@@ -17,6 +17,7 @@ import {
   mergeNamedFields,
   uniqueConcat,
 } from './utils/merge.js';
+import { textList } from './utils/text-field.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -79,16 +80,23 @@ export function mergeIntoItems(
   name: string,
   list: Value | undefined,
   ext: BlockContent,
-  write: (element: Value) => Value
+  write: (element: Value, content: BlockContent) => Value
 ): Value | undefined {
   if (name !== 'items' || !Array.isArray(list)) return undefined;
   if (ext.type === 'ArrayContent') {
     const items = { items: ext.elements };
     return mergeNamedFields<Record<string, Value>>({ items: list }, items, ext.loc)['items'];
   }
-  const written = ext.type === 'ObjectContent' ? plainFields(ext) : ext;
+  // Dash entries next to fields or a text are entries of the list, the rest is for its element
+  const { listItems, ...content } = ext as ObjectContent;
+  const rest = content as BlockContent;
+  const written = rest.type === 'ObjectContent' ? rest.properties : rest;
   const part = itemsPartFor(list, written);
-  return part < 0 ? undefined : writeElement(list, part, write);
+  if (part < 0) return undefined;
+  const element = write(list[part]!, rest);
+  // The element which takes a write is the last one
+  const before = list.slice(0, part);
+  return [...(listItems ? uniqueConcat(before, listItems) : before), element];
 }
 
 /**
@@ -204,7 +212,8 @@ export function mergeMixedIntoSkillValue(
  * @internal Shared by the resolvers.
  */
 export function skillListItems(value: unknown): string[] | undefined {
-  return listElements(value)?.filter((item): item is string => typeof item === 'string');
+  const elements = listElements(value);
+  return elements && textList(elements as Value[]);
 }
 
 /**
