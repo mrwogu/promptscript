@@ -1827,7 +1827,8 @@ themselves.
 | PS046 | warning  | Slots in the system message                                                                                                                                             |
 
 PS045 and PS018 also apply, see [Versions and Diagnostics](language/versions-and-diagnostics.md).
-PS045 skips fenced code blocks, inline code spans and escaped `\{{`.
+PS045 skips fenced code blocks, inline code spans and escaped `\{{`. PS043 and PS045 also skip the
+`= value` default of a field, which no target prints and no prompt composes.
 
 ## @extend Block
 
@@ -1956,6 +1957,25 @@ fields already keeps its text and gets the new fields.
 
 A placeholder such as `{{name}}` or a type name such as `string` cannot hold fields. Written fields
 take its place.
+
+An `@extend` which writes a map to a list `items` merges into the map at the end of that list, when
+it is the only map there and has at least one field. In a list without a map, a `"""` text at the end
+takes the next map or text, also in the values of a skill. This also holds for a list which you wrote
+yourself, such as `items: ["a", { b: "1" }]`. Dash entries and a list without maps go in front of that
+map or text. A list which holds a text of its own goes after a text, so that the texts keep their
+order. Any other list is replaced by a map as usual, for example `items: ["a", {}]`. `items!` replaces
+the whole value. In `@skills`, which has no `!`, use `@override skills.review.metadata.items { ... }`.
+
+Dash entries join the list also when the same statement writes more than them:
+
+- `@extend x.items { - "e" b: "B" }`: the fields go into that map or text. A `"""` text next to the
+  entries does the same.
+- `@extend x { - "e" items: { b: "B" } }`: the map goes into that map or text. A text in `items` goes
+  into that text. Over a list with a map it is an entry of its own, in front of the map.
+
+This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
+`@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
+`skills.review.items`, does not have this rule.
 
 ### Replacing Regular Block Fields
 
