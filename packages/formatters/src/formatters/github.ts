@@ -20,7 +20,10 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import {
+  appendAgentCapabilityWarnings,
+  getAgentMcpCapabilityWarnings,
+} from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { behind, joinValues, labelled } from '../node-text.js';
@@ -377,6 +380,12 @@ export class GitHubFormatter extends BaseFormatter {
     for (const agent of customAgents) {
       additionalFiles.push(this.generateCustomAgentFile(agent));
     }
+    const mcpWarnings = getAgentMcpCapabilityWarnings(
+      ast,
+      customAgents.map(({ name, mcpServers = [] }) => ({ agentName: name, servers: mcpServers })),
+      this.name,
+      ['disabled', 'disabledTools', 'timeoutMs', 'headers']
+    );
 
     // Generate AGENTS.md
     const agentsFile = this.generateAgentsFile(ast);
@@ -409,6 +418,7 @@ export class GitHubFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n\n') + '\n',
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
+      ...(mcpWarnings.length > 0 ? { warnings: mcpWarnings } : {}),
     };
   }
 
@@ -981,9 +991,9 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     // Render MCP servers inline in frontmatter (GitHub Copilot format)
-    if (config.mcpServers && config.mcpServers.length > 0) {
-      lines.push('mcp-servers:');
-      lines.push(serializeMcpServersToYamlInline(config.mcpServers, '  '));
+    const mcpServers = config.mcpServers?.filter((server) => !server.disabled) ?? [];
+    if (mcpServers.length > 0) {
+      lines.push('mcp-servers:', serializeMcpServersToYamlInline(mcpServers, '  '));
     }
 
     lines.push('---');
