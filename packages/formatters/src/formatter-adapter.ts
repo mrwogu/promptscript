@@ -7,6 +7,7 @@ import {
 } from '@promptscript/core';
 import { resolveOutputPathTokens } from './path-tokens.js';
 import { appendResourceCapabilityWarnings } from './resource-capability-warnings.js';
+import { appendSkillInvocationWarnings } from './skill-invocation-warnings.js';
 import type {
   CanonicalFormatter,
   Formatter,
@@ -28,7 +29,7 @@ export function isLegacyFormatter(formatter: Formatter): formatter is LegacyForm
 
 /**
  * Format a program, resolve `{{prs.*}}` path tokens for the target, and
- * report authored resource blocks the target drops.
+ * report authored resource blocks the target drops and skills it cannot use as written.
  */
 export function formatProgram(
   formatter: Formatter,
@@ -37,7 +38,12 @@ export function formatProgram(
 ): FormatterOutput {
   const output = resolveOutputPathTokens(runFormatter(formatter, ast, options), formatter, options);
   const program = isCanonicalProgram(ast) ? toLegacyProgram(ast) : ast;
-  return appendResourceCapabilityWarnings(output, program, formatter.name, options?.version);
+  return appendSkillInvocationWarnings(
+    appendResourceCapabilityWarnings(output, program, formatter.name, options?.version),
+    program,
+    formatter.name,
+    options
+  );
 }
 
 /**
