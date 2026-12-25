@@ -3417,7 +3417,7 @@ export interface NamespaceDefinition {
 }
 
 // @internal
-export function nodeContent(value: Value): Value | undefined;
+export function nodeContent(value: Value, readText?: (text: string) => string): Value | undefined;
 
 // @internal
 export function nodeText(value: Value): string | undefined;
@@ -3472,7 +3472,11 @@ export interface ObjectContent extends BaseNode {
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
     // (undocumented)
+    readonly defaultValue?: ValueNode;
+    // (undocumented)
     readonly name: string;
+    // (undocumented)
+    readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
     // (undocumented)
