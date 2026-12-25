@@ -137,6 +137,7 @@ describe('valid-semver rule (PS003)', () => {
       expect(isValidSemver('1.00.0')).toBe(false);
       expect(isValidSemver('invalid')).toBe(false);
       expect(isValidSemver('')).toBe(false);
+      expect(isValidSemver('1.0.0-01')).toBe(false);
       expect(isValidSemver('1.0.0-alpha..1')).toBe(false);
       expect(isValidSemver('1.0.0+')).toBe(false);
       expect(isValidSemver('1.0.0-alpha+')).toBe(false);

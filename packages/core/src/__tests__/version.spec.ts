@@ -72,6 +72,30 @@ describe('parseVersion', () => {
     expect(() => parseVersion('01.0.0')).toThrow('Invalid semantic version');
     expect(() => parseVersion('1.0.0+')).toThrow('Invalid semantic version');
   });
+
+  it.each([
+    '1.0.0-',
+    '1.0.0-01',
+    '1.0.0-alpha.01',
+    '1.0.0-alpha..1',
+    '1.0.0-alpha_1',
+    '1.0.0-alpha+',
+    '1.0.0+build..1',
+    '1.0.0+a+b',
+    '1.0.0\n',
+  ])('should throw for %j', (version) => {
+    expect(() => parseVersion(version)).toThrow('Invalid semantic version');
+  });
+
+  it.each([
+    ['1.0.0-0', '0'],
+    ['1.0.0-alpha.0', 'alpha.0'],
+    ['1.0.0-0a', '0a'],
+    ['1.0.0--01', '-01'],
+    ['1.0.0-rc-1.2+001', 'rc-1.2'],
+  ])('should read the prerelease of %s', (version, prerelease) => {
+    expect(parseVersion(version).prerelease).toBe(prerelease);
+  });
 });
 
 describe('compareVersions', () => {

@@ -557,7 +557,7 @@ describe('validateCommand --fix', () => {
     expect(console.log).not.toHaveBeenCalledWith('No syntax version fixes needed.');
   });
 
-  it.each(['01.0.0', '1.0.0+'])(
+  it.each(['01.0.0', '1.0.0+', '1.0.0-01'])(
     'should skip syntax "%s" even when the file has an @agents block',
     async (syntax) => {
       mkdirSync(join(tmpDir, '.promptscript'), { recursive: true });

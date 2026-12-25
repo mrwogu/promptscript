@@ -15,8 +15,23 @@ export interface SemVer {
  */
 export type CompareResult = -1 | 0 | 1;
 
+const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([^+]+))?(?:\+(.+))?$/;
+const IDENTIFIER = /^[0-9A-Za-z-]+$/;
+const LEADING_ZERO = /^0\d+$/;
+
+function isValidBuild(build: string | undefined): boolean {
+  return build === undefined || build.split('.').every((id) => IDENTIFIER.test(id));
+}
+
 /**
- * Parse a semantic version string.
+ * A prerelease has the same identifiers as build metadata, but a number can not start with zero.
+ */
+function isValidPrerelease(prerelease: string | undefined): boolean {
+  return isValidBuild(prerelease) && !prerelease?.split('.').some((id) => LEADING_ZERO.test(id));
+}
+
+/**
+ * Parse a semantic version string. Build metadata is checked, but it is not in the result.
  *
  * @param version - Version string (e.g., "1.2.3", "1.0.0-beta.1")
  * @returns Parsed version object
@@ -24,11 +39,9 @@ export type CompareResult = -1 | 0 | 1;
  * @internal Shared semver helper.
  */
 export function parseVersion(version: string): SemVer {
-  const match = version.match(
-    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
-  );
+  const match = VERSION.exec(version);
 
-  if (!match) {
+  if (!match || !isValidPrerelease(match[4]) || !isValidBuild(match[5])) {
     throw new Error(`Invalid semantic version: ${version}`);
   }
 

@@ -215,11 +215,7 @@ export function fixSyntaxVersion(
   targetVersion: string,
   metaOffset?: number
 ): string | null {
-  try {
-    if (compareVersions(targetVersion, currentVersion) <= 0) return null;
-  } catch {
-    return null;
-  }
+  if (compareVersions(targetVersion, currentVersion) <= 0) return null;
 
   // Same offsets as `content`, so this scan only has to know `"""`.
   const scan = maskLongFences(content);
