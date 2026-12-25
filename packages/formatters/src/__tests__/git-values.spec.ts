@@ -38,3 +38,14 @@ describe('the linked commit format in @standards.git', () => {
     expect(output).toContain('- Types: `feat`,\n  - c\n  - d\n\n  `fix`\n');
   });
 });
+
+describe('a tech stack with very many lines', () => {
+  it('is read for cursor', { timeout: 60_000 }, () => {
+    const properties = { techStack: 'a\n'.repeat(150_000) };
+    const content = { type: 'ObjectContent' as const, properties, loc: createLoc(1) };
+
+    const output = renderTarget('cursor', createProgram([createBlock('context', content, 1)]));
+
+    expect(output).toContain(`Tech stack: ${'a, '.repeat(149_999)}a\n`);
+  });
+});

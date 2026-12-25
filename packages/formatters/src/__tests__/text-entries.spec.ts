@@ -77,6 +77,12 @@ describe('textValues', () => {
     ],
     ['code at the start as one value', '    a\n    b\n\nc', ['    a\n    b\n\nc']],
     ['each line of a fence without a closer', '```sh\na', ['```sh', 'a']],
+    ['a numbered list as one value on each line', '1. a\n2. b', ['1. a', '2. b']],
+    [
+      'a numbered list with a fence as one value',
+      '1. a\n2. b\n```\nc\n```',
+      ['1. a\n2. b\n```\nc\n```'],
+    ],
   ])('reads %s', (_name, text, expected) => {
     expect(textValues(text)).toEqual(expected);
   });

@@ -30,11 +30,14 @@ export function nodeContent(value: Value): Value | undefined {
 export function joinValues(values: readonly string[], mark = ','): string {
   const [first = '', ...rest] = values;
   let joined = first;
+  // The last piece tells how the text ends, without a search in all of it
+  let piece = first;
   let isInBlock = first.includes('\n') && endsInBlock(first);
   for (const value of rest) {
-    const isBelow = isInBlock || endsWithFence(joined);
-    if (isInBlock) joined += `\n\n${value}`;
-    else joined += isBelow ? `\n${value}` : `${mark}${behind(value)}`;
+    const isBelow = isInBlock || endsWithFence(piece);
+    if (isInBlock) piece = `\n\n${value}`;
+    else piece = isBelow ? `\n${value}` : `${mark}${behind(value)}`;
+    joined += piece;
     // Behind other text, a value of one line starts no block
     const written = isBelow ? `\n${value}` : value;
     isInBlock = written.includes('\n') && endsInBlock(written);

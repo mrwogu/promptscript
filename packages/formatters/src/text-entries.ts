@@ -5,7 +5,7 @@ import {
   removeFencedColumns,
   widthOf,
 } from '@promptscript/core';
-import { createIndentCleaner, fenceMarker, type TextLine } from './code-fences.js';
+import { createIndentCleaner, fenceMarker, isListLine, type TextLine } from './code-fences.js';
 import { stripListMarker } from './list-item.js';
 import { blockText } from './node-text.js';
 
@@ -79,13 +79,22 @@ export function textEntries(
 
 /**
  * The values of a text which has one on each line. Code is no list of values, so a
- * fence stays with the value above, and a text which starts with code is one value.
+ * fence stays with the value above. A text which starts with code is one value, and
+ * so is a list with other markers than dashes when it has a fence.
  */
 export function textValues(text: string): string[] {
   const lines = readLines(text);
   if (lines.find((line) => line.text)?.indented) return [blockText(text)];
-  if (lines.some((line) => line.kind !== 'text')) return textEntries(text);
+  if (lines.some((line) => line.kind !== 'text')) {
+    return lines.some(isOtherItem) ? [blockText(text)] : textEntries(text);
+  }
   return lines.map((line) => stripListMarker(line.text.trim())).filter((line) => line.length > 0);
+}
+
+/** Whether a line is an item of a list which keeps its marker, such as `1. a`. */
+function isOtherItem({ kind, text }: SourceLine): boolean {
+  const line = text.trim();
+  return (kind === 'text' || kind === 'open') && isListLine(line) && stripListMarker(line) === line;
 }
 
 /** The lines of a text. A fence without a closer is none, so its lines are text at the margin. */

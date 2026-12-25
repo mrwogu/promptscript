@@ -13,8 +13,10 @@ const HEADING_UNDERLINE = /^(?:=+|-+)$/;
 const DELIMITER_CELL = /^:?-+:?$/;
 const FOOTNOTE = /^\[\^[^\]\s]+\]:\s/;
 /** The label of a link reference, and what is behind it. */
-const LINK_REFERENCE = /^\[([^[\]]+)\]:(.*)$/;
+const LINK_REFERENCE = /^\[((?:\\.|[^[\]\\])+)\]:(.*)$/;
 const LINK_TITLE = /^(?:"[^"]*"|'[^']*'|\([^()]*\))?$/;
+/** A target which is one without a doubt: a scheme, a path or `<...>`. */
+const LINK_TARGET = /^(?:[a-z][a-z\d+.-]+:\/\/\S|mailto:\S|<[^<>]*>$|\.{0,2}\/)/i;
 /** The tags which open an HTML block of CommonMark, also below text. */
 const BLOCK_TAGS = new Set(
   (
@@ -43,16 +45,44 @@ function opensHtml(line: string): boolean {
   return RAW_HTML.some(([open, close]) => open.test(line) && !close.test(line));
 }
 
-/**
- * Whether a line is a footnote or a link reference, which is only one below a blank line.
- * Its target looks like a URL, a path or an anchor, so `[Format]: json` stays text.
- */
-function isDefinition(line: string): boolean {
-  if (FOOTNOTE.test(line)) return true;
-  const [, label = '', link = ''] = LINK_REFERENCE.exec(line) ?? [];
-  const [target = ''] = link.trim().split(/\s/, 1);
+/** The label and the target of a line which Markdown reads as a link reference. */
+function linkReference(line: string): { label: string; target: string } | undefined {
+  const [, name = '', link = ''] = LINK_REFERENCE.exec(line) ?? [];
+  const label = name.trim();
+  const [target = ''] = /^(?:<[^<>]*>|\S+)/.exec(link.trim()) ?? [];
   const title = link.trim().slice(target.length).trim();
-  return label.trim() !== '' && /[./#:]/.test(target) && LINK_TITLE.test(title);
+  return label && target && LINK_TITLE.test(title) ? { label, target } : undefined;
+}
+
+/** The text where Markdown reads links, in lower case as it compares labels. None with HTML. */
+function proseOf(lines: readonly string[]): string {
+  if (lines.some((line) => line.trim().startsWith('<'))) return '';
+  const track = createLineTracker(lines);
+  return lines
+    .filter((line, index) => track(line, index).kind === 'text' && indentWidth(line) < 4)
+    .join('\n')
+    .replaceAll(/`[^`]*`/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Whether the text starts with a footnote or a link reference, which is only one below
+ * a blank line. Markdown does not show a link reference, so `[Version]: 1.2.3` is text
+ * unless its target is clearly a link or other text uses its label. One such line in the
+ * text is enough to leave all of it behind the label.
+ */
+function startsWithDefinition(lines: readonly string[]): boolean {
+  const first = String(lines[0]).trim();
+  if (FOOTNOTE.test(first)) return true;
+  if (linkReference(first) === undefined) return false;
+  const references = lines.flatMap((line) => linkReference(line.trim()) ?? []);
+  const unclear = references.filter(({ target }) => !LINK_TARGET.test(target));
+  if (unclear.length === 0) return true;
+  const labels = new Set(references.map(({ label }) => label.toLowerCase()));
+  // Of two with the same label, Markdown takes the first
+  if (labels.size < references.length) return false;
+  const prose = proseOf(lines.filter((line) => linkReference(line.trim()) === undefined));
+  return unclear.every(({ label }) => prose.includes(`[${label.toLowerCase()}]`));
 }
 
 /** Whether a line starts a block, also right below a line of text. */
@@ -111,7 +141,7 @@ export function ownLine(text: string): '\n' | '\n\n' | undefined {
     DASHES.test(first) ||
     EMPTY_ITEM.test(first) ||
     (isListLine(first) && LATER_NUMBER.test(first)) ||
-    isDefinition(first) ||
+    startsWithDefinition(lines) ||
     startsTable(first, second);
   if (needsBlank) return '\n\n';
   if (interruptsText(first)) return '\n';
@@ -196,7 +226,8 @@ export function endsInBlock(text: string): boolean {
     THEMATIC_BREAK.test(last) ||
     (paragraph.length > 1 && HEADING_UNDERLINE.test(last)) ||
     FOOTNOTE.test(String(paragraph[0])) ||
-    paragraph.every(isDefinition) ||
+    ((start > 0 || startsWithDefinition(paragraph)) &&
+      paragraph.every((line) => linkReference(line) !== undefined)) ||
     endsRawHtml(lines, last) ||
     (start > 0 && LONE_TAG.test(String(paragraph[0]))) ||
     paragraph.some(

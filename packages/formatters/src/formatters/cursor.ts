@@ -869,7 +869,9 @@ ${fullText}`;
   private extractTechFromContext(content: Block['content'], items: string[]): void {
     // Try tech-stack key first
     const tech = this.getProp(content, 'tech-stack') ?? this.getProp(content, 'techStack');
-    if (tech) items.push(...this.extractListItems(tech));
+    if (tech) {
+      for (const item of this.extractListItems(tech)) items.push(item);
+    }
 
     // Also check individual fields
     const languages = this.getProp(content, 'languages');

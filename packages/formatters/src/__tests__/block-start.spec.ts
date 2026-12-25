@@ -54,6 +54,10 @@ describe('ownLine', () => {
     a link reference: "[a]: https://a.example\nSee [a]."
     a link reference with a title: "[the docs]: ./docs \"Docs\"\nSee."
     a link reference in angle brackets: "[a]: <docs/a.md> 'A'\nSee."
+    a link reference with an escaped bracket: "[a\\]b]: https://a.example\nSee."
+    a link reference to an address: "[mail]: mailto:a@b.example\nWrite."
+    a link reference to a file which is used: "[Docs]: docs/a.md\nSee [text][docs]."
+    two link references: "[a]: /a\n[b]: b.md\nSee [b]."
     a footnote: "[^1]: Note.\n\nSee[^1]."
     a list which counts from two: "2. a\n3. b"
     a list with a number of nine digits: "123456789. a\nb"
@@ -68,6 +72,12 @@ describe('ownLine', () => {
     a number of ten digits: "1234567890. release\nMore."
     a label in brackets: "[Format]: json\nMore."
     a label in brackets before prose: "[Path]: ./src is the source\nMore."
+    a version in brackets: "[Version]: 1.2.3\nUse it."
+    a time in brackets: "[Time]: 12:30\nBe there."
+    an issue in brackets: "[Issue]: #12\nFix it."
+    a media type in brackets: "[Format]: application/json\nSend it."
+    a version below a link reference: "[a]: /a\n[Version]: 1.2.3\nUse it."
+    a version which is written twice: "[Version]: 1.2.3\n\n[Version]: 1.2.4"
     empty brackets: "[ ]: ./src\nMore."
     a link reference on one line: "[a]: https://a.example"
     a hash in prose: "#1 is first.\nMore."
@@ -87,6 +97,23 @@ describe('ownLine', () => {
     a thematic break on one line: "---"
     `)
   )('leaves %s behind the label', (_name, text) => {
+    expect(ownLine(text)).toBeUndefined();
+  });
+});
+
+describe('a line in brackets whose label is used', () => {
+  it('starts below the label of the field', () => {
+    expect(ownLine('[Version]: 1.2.3\nSee [version].')).toBe('\n\n');
+  });
+
+  it.each([
+    '[Version]: 1.2.3\nRun `[version]`.',
+    '[Version]: 1.2.3\n```\n[version]\n```',
+    '[Version]: 1.2.3\n    [version]',
+    '[Version]: 1.2.3\n<pre>\n[version]\n</pre>',
+    '[Version]: 1.2.3\n[Version]: 1.2.4\nSee [version].',
+    '[Version]: 1.2.3\n[Time]: 12:30\nSee [version].',
+  ])('stays behind it for %j', (text) => {
     expect(ownLine(text)).toBeUndefined();
   });
 });
