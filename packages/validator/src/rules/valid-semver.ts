@@ -1,10 +1,11 @@
 import type { ValidationRule } from '../types.js';
 
-const SEMVER_CORE = '(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)';
-const SEMVER_PRERELEASE =
-  '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*';
-const SEMVER_BUILD = '[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*';
-const SEMVER_RE = new RegExp(`^${SEMVER_CORE}(?:-${SEMVER_PRERELEASE})?(?:\\+${SEMVER_BUILD})?$`);
+const SEMVER_CORE = String.raw`(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)`;
+const SEMVER_PRERELEASE = String.raw`(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*`;
+const SEMVER_BUILD = String.raw`[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*`;
+const SEMVER_RE = new RegExp(
+  String.raw`^${SEMVER_CORE}(?:-${SEMVER_PRERELEASE})?(?:\+${SEMVER_BUILD})?$`
+);
 
 /**
  * Check if a string is a valid semantic version (SemVer 2.0.0).
