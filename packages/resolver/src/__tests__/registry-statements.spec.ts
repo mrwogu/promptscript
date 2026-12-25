@@ -184,28 +184,29 @@ describe('statements of a registry file', () => {
       ],
     ];
 
-    it.each(parents)('should know a seal of %s, like for a local file', async (_name, parent) => {
-      const files = Object.fromEntries(
-        Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
-      );
-      await seed(ACME, { ...files, 'p.prs': phase });
-      write(project, { ...files, 'p.prs': phase });
-      const outcome = async (base: string, file: string): Promise<string> => {
-        write(project, { 'skills/s/SKILL.md': file });
-        return resolve(`${block('')}\n@inherit ${base}`, {}, meta).then(messages, String);
-      };
+    const skillFiles: [string, boolean][] = [
+      [skillMd('n'), true],
+      [skillMd('n', 'allowed-tools: [Read]\n'), true],
+      [skillMd('c'), true],
+      [skillMd('c', 'allowed-tools: [Bash]\n'), true],
+      [skillMd('c', 'allowed-tools: [Read]\n'), false],
+    ];
 
-      for (const file of [
-        skillMd('n', 'allowed-tools: [Read]\n'),
-        skillMd('c'),
-        skillMd('c', 'allowed-tools: [Bash]\n'),
-        skillMd('c', 'allowed-tools: [Read]\n'),
-      ]) {
-        const local = await outcome('./base', file);
+    describe.each(parents)('with a seal of %s', (_name, parent) => {
+      it.each(skillFiles)('should be like for a local file: %j', async (file, refused) => {
+        const files = Object.fromEntries(
+          Object.entries(parent).map(([name, text]) => [name, `${meta}\n${text}`])
+        );
+        await seed(ACME, { ...files, 'p.prs': phase });
+        write(project, { ...files, 'p.prs': phase, 'skills/s/SKILL.md': file });
+        const outcome = (base: string): Promise<string> =>
+          resolve(`${block('')}\n@inherit ${base}`, {}, meta).then(messages, String);
 
-        expect(await outcome('@acme/base', file)).toBe(local);
-      }
-      expect(await outcome('@acme/base', skillMd('n'))).toContain('Cannot change sealed property');
+        const imported = await outcome('@acme/base');
+
+        expect(imported).toBe(await outcome('./base'));
+        expect(imported.includes('Cannot change sealed property')).toBe(refused);
+      });
     });
 
     it('should compose the inline @use which an @extend of the file adds', async () => {
