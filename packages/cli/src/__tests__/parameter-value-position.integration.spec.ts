@@ -142,6 +142,28 @@ describe('the place of a filled parameter', () => {
       ]);
     });
 
+    it.each(['params.p', 'p'])(
+      'stays with SKILL.md for an argument joined from two files, in %s',
+      async (path) => {
+        await write('.promptscript/skills/s/SKILL.md', skill('fine'));
+        const given = path === 'p' ? 's: { p: """fine""" }' : 's: { params: { p: """fine""" } }';
+        await write(
+          'imp/base.prs',
+          `@meta { id: "b" syntax: "1.6.0" }\n@skills {\n  ${given}\n}\n`
+        );
+        await write(
+          '.promptscript/project.prs',
+          `${META}\n\n@inherit ../imp/base\n@extend skills.s.${path} {\n  """${phrase}"""\n}\n`
+        );
+
+        // The phrase of the project is found where it is written too
+        expect([...new Set(await validated('PS005'))]).toEqual([
+          '.promptscript/project.prs:5',
+          '.promptscript/skills/s/SKILL.md:10',
+        ]);
+      }
+    );
+
     it('stays with SKILL.md for a default', async () => {
       const found = await places('@skills { s: {} }', phrase);
 

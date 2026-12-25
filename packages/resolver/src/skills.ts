@@ -1286,7 +1286,10 @@ type ArgumentPlace = (name: string) => SourceLocation | TextPart | undefined;
 function argumentPlace(valueNode: (key: string) => ValueNode | undefined): ArgumentPlace {
   return (name) => {
     const value = fieldValue(valueNode('params'), name) ?? valueNode(name);
-    return value?.loc[TEXT_PARTS]?.[0] ?? value?.loc;
+    const parts = value?.loc[TEXT_PARTS];
+    // A text joined from several places has no single one, so it stays with SKILL.md
+    if (parts && parts.length > 1) return undefined;
+    return parts?.[0] ?? value?.loc;
   };
 }
 
