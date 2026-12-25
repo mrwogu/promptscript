@@ -5,6 +5,7 @@ import {
   getSkillPhaseSourceLabel,
   isPromptTarget,
   markerStamp,
+  editGuard,
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
@@ -206,14 +207,15 @@ function addMarkerToOutput(
     return output;
   }
 
+  // Codex users write this file by hand too, so ownership needs a mark which an edit breaks
+  if (path === '.codex/config.toml') {
+    const marker = generateYamlMarker(source, target, mode);
+    return { ...output, content: `${marker}\n${editGuard(content)}\n${content}` };
+  }
+
   // Skip if marker already present (check for both HTML and YAML patterns)
   if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
     return output;
-  }
-
-  // Codex users write this file by hand too, so ownership needs a mark
-  if (path === '.codex/config.toml') {
-    return { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
   // Only add to markdown files

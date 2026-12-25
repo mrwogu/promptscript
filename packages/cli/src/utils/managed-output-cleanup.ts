@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { FormatterOutput } from '@promptscript/compiler';
-import type { RetiredOutputFile } from '@promptscript/core';
+import { isUneditedGeneratedFile, type RetiredOutputFile } from '@promptscript/core';
 import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
 import { compareCodeUnits, isPromptTarget, type OmittedManagedDirectory } from '@promptscript/core';
@@ -230,6 +230,8 @@ function requestWorkerOperation(
 }
 
 export interface ManagedOutputCleanupResult {
+  /** Generated files which stay because the user edited them. */
+  edited?: string[];
   /** Obsolete files removed, or that would be removed in dry-run mode */
   removed: string[];
   /** Mixed hook files rewritten to remove PromptScript-owned entries */
@@ -290,6 +292,7 @@ export async function cleanupManagedOutputs(
   const removed: string[] = [];
   const rewritten: string[] = [];
   const removedDirectories: string[] = [];
+  const edited: string[] = [];
   let unresolvedWorker = false;
   const reportUnresolvedWorker = (): void => {
     unresolvedWorker = true;
@@ -329,6 +332,11 @@ export async function cleanupManagedOutputs(
 
   for (const file of managedFiles) {
     if (desiredFiles.has(file)) continue;
+    // A config.toml which the user edited holds settings which only they can write again
+    if (isCodexConfigPath(file) && (await isEditedCodexConfig(file))) {
+      edited.push(file);
+      continue;
+    }
     await removeManagedFile(
       file,
       outputRoot,
@@ -368,6 +376,7 @@ export async function cleanupManagedOutputs(
   return {
     removed,
     ...(rewritten.length > 0 ? { rewritten } : {}),
+    ...(edited.length > 0 ? { edited } : {}),
     removedDirectories,
     ...(unresolvedWorker ? { unresolvedSelfInvocation: true } : {}),
   };
@@ -630,6 +639,13 @@ async function removeRetiredFile(
   if (content.toString('utf-8').replaceAll('\r\n', '\n') !== retired.content) return undefined;
   const sha256 = createHash('sha256').update(content).digest('hex');
   return removeStaleFile({ path: retired.path, sha256 }, outputRoot, dryRun, onUnresolvedWorker);
+}
+
+/** Whether a generated config.toml was changed since. A file without a marker is not ours. */
+async function isEditedCodexConfig(file: string): Promise<boolean> {
+  if (!(await safeLstat(file))?.isFile()) return false;
+  const content = await readFile(file, 'utf-8');
+  return /^\uFEFF?# promptscript-generated: /.test(content) && !isUneditedGeneratedFile(content);
 }
 
 async function removeManagedFile(
@@ -1555,7 +1571,7 @@ export function mergePromptScriptCodexConfig(
   // The merged file holds settings of the user, so it does not take the marker
   const generatedLines = generatedContent
     .split('\n')
-    .filter((line) => line.trim().length > 0 && !line.startsWith('# promptscript-generated:'));
+    .filter((line) => line.trim().length > 0 && !line.startsWith('#'));
   if (
     generatedLines.length === 0 ||
     generatedLines.some((line) => !isValidGeneratedAssignment(line))

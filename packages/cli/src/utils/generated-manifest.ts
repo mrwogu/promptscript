@@ -7,7 +7,7 @@ import {
   compareCodeUnits,
   isGeneratedByPromptScript,
 } from '@promptscript/core';
-import { isHookOutputPath } from './managed-output-cleanup.js';
+import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
 
 /** File name of the generated files manifest, written in the output directory. */
@@ -77,7 +77,10 @@ export function hashContent(content: string | Buffer): string {
  * with entries of the user, so the existing hook ownership rules handle them.
  */
 export function isManifestTracked(output: FormatterOutput): boolean {
-  return output.merge === undefined && !isHookOutputPath(output.path);
+  // config.toml is a hook path, but it is written whole unless the run merged it
+  return (
+    output.merge === undefined && (!isHookOutputPath(output.path) || isCodexConfigPath(output.path))
+  );
 }
 
 /**

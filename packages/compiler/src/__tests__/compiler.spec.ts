@@ -3789,7 +3789,7 @@ describe('addMarkerToOutput edge cases', () => {
 
     const output = result.outputs.get('.codex/config.toml');
     expect(output?.content).toMatch(
-      /^# promptscript-generated: static \| source: .* \| target: codex\nmax_threads = 4\n$/
+      /^# promptscript-generated: static \| source: .* \| target: codex\n# PromptScript does not overwrite this file once edited\. content: [0-9a-f]{8}\nmax_threads = 4\n$/
     );
     expect(output?.retiredOutputFiles).toEqual([{ path: '.codex/mcp.json', content: '{}\n' }]);
   });

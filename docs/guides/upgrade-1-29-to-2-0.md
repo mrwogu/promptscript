@@ -99,8 +99,10 @@ The `codex` target writes the servers of `@mcpServers` as `[mcp_servers.<name>]`
 - **Codex now starts these servers** in a trusted project. Check the list before you compile.
 - `prs compile` removes `.codex/mcp.json` while it holds what your current `@mcpServers` gives.
   A file with other content stays. Delete it yourself if PromptScript wrote it.
-- A `.codex/config.toml` which you wrote yourself is not overwritten, so `prs compile` stops.
-  Move your settings to `~/.codex/config.toml` and delete the project file.
+- A `.codex/config.toml` which you wrote or edited is not overwritten, so `prs compile` stops.
+  This holds also for settings added below the generated header. Move your settings to
+  `~/.codex/config.toml` and delete the project file.
+- An `sse` server is left out, because Codex cannot connect to it.
 
 ## MCP Server Configs Are Checked More Strictly
 

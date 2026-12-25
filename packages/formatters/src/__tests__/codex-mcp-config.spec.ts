@@ -108,6 +108,40 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     ]);
   });
 
+  it('should forward a variable which env names by its own key', () => {
+    const output = format({ s: { ...STDIO, env: { TOKEN: '${TOKEN}' } } });
+
+    expect(file(output, '.codex/config.toml')).toContain('env_vars = ["TOKEN"]\n');
+    expect(output.warnings).toBeUndefined();
+  });
+
+  it('should warn about a variable reference which Codex sends as text', () => {
+    const output = format({
+      s: {
+        transport: 'stdio',
+        command: ['run', '--key=${KEY}', 'echo $HOME'],
+        env: { A: 'x-${A}' },
+      },
+    });
+
+    expect(output.warnings?.map((w) => `${w.code} ${w.message} ${w.suggestion}`)).toEqual([
+      'PS4002 MCP server "s" env "A" has a variable reference which target "codex" does not expand. Codex sends it as text. Use { fromEnv: "NAME" }.',
+      'PS4002 MCP server "s" command has a variable reference which target "codex" does not expand. Codex sends it as text. Pass the variable with { fromEnv: "NAME" } in env and let the server read it.',
+    ]);
+  });
+
+  it('should leave out an sse server, which Codex cannot connect to', () => {
+    const output = format({
+      old: { transport: 'sse', url: 'https://example.com/sse', headers: { A: '$B' } },
+      s: STDIO,
+    });
+
+    expect(file(output, '.codex/config.toml')).not.toContain('old');
+    expect(output.warnings?.map((w) => w.message)).toEqual([
+      'MCP server "old" uses transport "sse", which target "codex" does not support, and will be omitted.',
+    ]);
+  });
+
   it('should leave out a server without a command or url', () => {
     const output = format({ broken: { transport: 'stdio' } });
 

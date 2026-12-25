@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
+import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
+
+const CONFIG = '.codex/config.toml';
+const AGENT = '.codex/agents/a.toml';
+const COMMAND = '.gemini/commands/t.toml';
+
+async function createProject(output: string, targets = ['codex']): Promise<void> {
+  await enterDirectory();
+  await write(
+    'promptscript.yaml',
+    `id: t\nsyntax: '1.6.0'\ntargets:\n${targets.map((name) => `  - ${name}\n`).join('')}` +
+      `includePromptScriptSkill: false\noutput:\n${output}`
+  );
+}
+
+function project(server?: string, text = 'one'): Promise<void> {
+  const servers = server
+    ? `@mcpServers { ${server}: { transport: "stdio" command: ["${server}"] } }\n`
+    : '';
+  return write(
+    '.promptscript/project.prs',
+    `@meta { id: "t" syntax: "1.6.0" }\n@identity { """Tester.""" }\n${servers}` +
+      `@agents { a: { description: "d" content: """${text}""" } }\n` +
+      `@shortcuts { "/t": { prompt: true content: """${text}""" } }\n`
+  );
+}
+
+const addOwnServer = async (): Promise<void> =>
+  write(CONFIG, `${await read(CONFIG)}\n[mcp_servers.mine]\ncommand = "x"\n`);
+
+const errors = (): string => vi.mocked(console.error).mock.calls.flat().join('\n');
+
+useCompileHooks();
+
+describe.each([
+  '  markers: none\n',
+  '  markers: static\n',
+  '  markers: static\n  manifest: true\n',
+  '  markers: timestamp\n',
+])('the Codex config.toml with output %j', (output) => {
+  it('is rewritten and removed while nobody edits it', async () => {
+    await createProject(output);
+    await project('first');
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+
+    await project('second');
+    expect(await compile()).toBeUndefined();
+    expect(await read(CONFIG)).toContain('[mcp_servers.second]');
+
+    await project();
+    expect(await compile()).toBeUndefined();
+    expect(existsSync(CONFIG)).toBe(false);
+  });
+
+  it('is not overwritten once the user adds a server, and the message names it', async () => {
+    await createProject(output);
+    await project('first');
+    await compile();
+    await addOwnServer();
+
+    expect(await compile()).toBe(1);
+    await project('second');
+    await compile();
+    process.stdout.write(errors() + (await read(CONFIG)));
+    expect(await compile()).toBe(1);
+
+    expect(errors()).toContain('[mcp_servers.mine]');
+    expect(await read(CONFIG)).toContain('[mcp_servers.mine]');
+  });
+
+  it('stays when the user edited it and the servers are dropped', async () => {
+    await createProject(output);
+    await project('first');
+    await compile();
+    await addOwnServer();
+    await project();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(CONFIG)).toContain('[mcp_servers.mine]');
+  });
+
+  it('is replaced with --force', async () => {
+    await createProject(output);
+    await project('first');
+    await compile();
+    await addOwnServer();
+
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(await read(CONFIG)).not.toContain('mine');
+  });
+});
+
+describe('an edited config.toml which the manifest lists', () => {
+  it('is warned about once when the servers are dropped', async () => {
+    await createProject('  markers: static\n  manifest: true\n');
+    await project('first');
+    await compile();
+    await addOwnServer();
+    await project();
+    vi.mocked(console.log).mockClear();
+
+    await compile();
+
+    const lines = vi.mocked(console.log).mock.calls.map((call) => call.join(' '));
+    expect(lines.filter((line) => line.includes('edited after'))).toHaveLength(1);
+  });
+});
+
+describe('a config.toml merged with settings of the user', () => {
+  it('is not listed as generated in the manifest', async () => {
+    await createProject('  markers: none\n');
+    await write(
+      'promptscript.yaml',
+      `id: t\nsyntax: '1.6.0'\ntargets:\n  - codex:\n      maxThreads: 4\n` +
+        `includePromptScriptSkill: false\noutput:\n  markers: none\n`
+    );
+    await project();
+    await write(CONFIG, 'model = "x"\n\n[[hooks.stop]]\nid = "a"\ncommand = ["b"]\n');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read('.promptscript-generated.json').catch(() => '')).not.toContain(CONFIG);
+    expect(await read(CONFIG)).toContain('model = "x"');
+  });
+});
+
+describe('generated agent and command files with markers none', () => {
+  it('are rewritten and removed by the manifest', async () => {
+    await createProject('  markers: none\n', ['codex', 'gemini']);
+    await project(undefined, 'one');
+    await compile();
+
+    await project(undefined, 'two');
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(AGENT)).toContain('two');
+    expect(await read(COMMAND)).toContain('two');
+  });
+});

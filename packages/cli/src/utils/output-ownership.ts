@@ -1,3 +1,4 @@
+import { isUneditedGeneratedFile } from '@promptscript/core';
 import {
   isCodexConfigPath,
   isHookOutputPath,
@@ -23,8 +24,8 @@ export function hasPromptScriptMarker(content: string): boolean {
 }
 
 export function isPromptScriptOwnedOutput(path: string, content: string): boolean {
-  // Only the first line counts: hook commands in this file carry a marker too
-  if (isCodexConfigPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
+  // Only the header counts: hook commands in this file carry a marker too
+  if (isCodexConfigPath(path)) return isUneditedGeneratedFile(content);
   if (isHookOutputPath(path)) {
     return isPromptScriptOwnedHookOutput(path, content);
   }

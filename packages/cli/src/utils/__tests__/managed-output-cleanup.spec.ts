@@ -3,6 +3,7 @@ import { lstat, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { FormatterOutput } from '@promptscript/compiler';
+import { editGuard } from '@promptscript/core';
 import {
   cleanupManagedOutputs,
   createHookOutputSafely,
@@ -1517,6 +1518,7 @@ describe('Codex config.toml and mcp.json', () => {
   const marker =
     '# promptscript-generated: 2026-07-15T00:00:00.000Z | source: project.prs | target: codex';
   const servers = '[mcp_servers.s]\ncommand = "npx"\n';
+  const generatedFile = `${marker}\n${editGuard(servers)}\n${servers}`;
   const oldMcp = '{\n  "mcpServers": {}\n}\n';
 
   afterEach(async () => {
@@ -1554,11 +1556,22 @@ describe('Codex config.toml and mcp.json', () => {
   }
 
   it('should remove a generated config.toml which is not produced anymore', async () => {
-    const root = await project({ '.codex/config.toml': `${marker}\n\n${servers}` });
+    const root = await project({ '.codex/config.toml': generatedFile });
 
     const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
 
     expect(result.removed).toEqual([join(root, '.codex/config.toml')]);
+  });
+
+  it('should keep a generated config.toml which was edited, and say so', async () => {
+    const root = await project({
+      '.codex/config.toml': `${generatedFile}\n[mcp_servers.mine]\ncommand = "x"\n`,
+    });
+
+    const result = await cleanupManagedOutputs(outputs(false), { outputRoot: root });
+
+    expect(result.removed).toEqual([]);
+    expect(result.edited).toEqual([join(root, '.codex/config.toml')]);
   });
 
   it('should keep a hand-written config.toml', async () => {

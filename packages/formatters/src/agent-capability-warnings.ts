@@ -240,6 +240,35 @@ function isHiddenPattern(tools: readonly string[] | undefined): boolean {
   return hasToolPattern(tools) && !tools?.includes('*');
 }
 
+const BRACED_REFERENCE = /\$\{[A-Za-z_]/;
+
+/** References in a stdio server, which Codex does not expand. */
+function describeTextReferences(
+  prefix: string,
+  { command = [], env = {} }: McpServerDefinition,
+  location: SourceLocation | undefined
+): FormatterWarning[] {
+  const warn = (part: string, suggestion: string): FormatterWarning =>
+    agentCompatibilityWarning(
+      `${prefix} ${part} has a variable reference which target "codex" does not expand. Codex sends it as text.`,
+      suggestion,
+      location
+    );
+  const warnings = Object.entries(env)
+    // The key of the same name is forwarded through env_vars
+    .filter(([key, value]) => value !== `\${${key}}` && BRACED_REFERENCE.test(value))
+    .map(([key]) => warn(`env "${key}"`, 'Use { fromEnv: "NAME" }.'));
+  if (command.some((part) => BRACED_REFERENCE.test(part))) {
+    warnings.push(
+      warn(
+        'command',
+        'Pass the variable with { fromEnv: "NAME" } in env and let the server read it.'
+      )
+    );
+  }
+  return warnings;
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
   prefix: string,
@@ -294,6 +323,7 @@ function describeServerLoss(
     );
   }
   if (target === 'codex' && stdio) {
+    warnings.push(...describeTextReferences(prefix, server, location));
     warnings.push(
       ...variables
         .filter(([key, variable]) => key !== variable)

@@ -176,7 +176,9 @@ function codexEnv(env: unknown, envFrom: unknown): Record<string, unknown> {
   const fixed: Record<string, unknown> = {};
   const variables: Record<string, unknown> = { ...(envFrom as Record<string, unknown>) };
   for (const [key, value] of Object.entries(env ?? {})) {
-    const variable = (value as { fromEnv?: unknown } | null)?.fromEnv;
+    // `KEY: "${KEY}"` asks for the variable of the same name, which Codex can forward
+    const variable =
+      value === `\${${key}}` ? key : (value as { fromEnv?: unknown } | null)?.fromEnv;
     if (variable === undefined) fixed[key] = value;
     else variables[key] = variable;
   }
@@ -215,7 +217,7 @@ function mcpServerTableLines(serverName: string, config: Record<string, unknown>
 function projectConfigToml(
   settings: FormatOptions['targetConfig'],
   servers: readonly McpServerDefinition[]
-): { content: string; skipped: string[] } {
+): { content: string; skipped: string[]; written: McpServerDefinition[] } {
   const keys: string[] = [];
   if (typeof settings?.maxThreads === 'number' && settings.maxThreads > 0) {
     keys.push(`max_threads = ${Math.floor(settings.maxThreads)}`);
@@ -229,13 +231,20 @@ function projectConfigToml(
 
   const sections = keys.length > 0 ? [keys.join('\n')] : [];
   const skipped: string[] = [];
+  const written: McpServerDefinition[] = [];
   for (const server of servers) {
+    // Codex connects to stdio and streamable HTTP servers only
+    if (server.transport === 'sse') continue;
     const config = codexMcpServerConfig(server);
     // Codex does not start with a table which names no transport
     if (config['command'] === undefined && config['url'] === undefined) skipped.push(server.name);
-    else sections.push(mcpServerTableLines(server.name, config).join('\n'));
+    else {
+      sections.push(mcpServerTableLines(server.name, config).join('\n'));
+      written.push(server);
+    }
   }
-  return { content: sections.length > 0 ? `${sections.join('\n\n')}\n` : '', skipped };
+  const content = sections.length > 0 ? `${sections.join('\n\n')}\n` : '';
+  return { content, skipped, written };
 }
 
 /** The server of each entry of the mcpServers field, its own or a top-level one. */
@@ -600,8 +609,17 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
 
     const warnings = [
       ...hookWarnings,
+      ...definedMcpServers
+        .filter((server) => server.transport === 'sse')
+        .map(({ name }) => ({
+          code: 'PS4002',
+          ruleName: 'target-compatibility',
+          message: `MCP server "${name}" uses transport "sse", which target "codex" does not support, and will be omitted.`,
+          suggestion: 'Use a streamable HTTP endpoint with transport "http".',
+          location: mcpServersBlock?.loc,
+        })),
       ...getMcpFileCapabilityWarnings(
-        definedMcpServers,
+        projectConfig.written,
         this.name,
         ['headers', 'env'],
         mcpServersBlock?.loc

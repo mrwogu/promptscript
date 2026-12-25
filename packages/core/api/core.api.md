@@ -731,6 +731,9 @@ export function displacedProfile(candidate: ModelDriftCandidate, profiles: reado
 // @internal
 export function dropInternalSkillKeys(ast: Program, logger?: Pick<Logger, 'warn'>): Program;
 
+// @internal
+export function editGuard(body: string): string;
+
 // @public
 export function effectiveGovernance(entry: GovernanceMeta, defaults: GovernanceMeta): GovernanceMeta;
 
@@ -3052,6 +3055,9 @@ export function isTemplateExpression(value: unknown): value is TemplateExpressio
 
 // @public
 export function isTextContent(val: unknown): val is TextContent;
+
+// @internal
+export function isUneditedGeneratedFile(content: string): boolean;
 
 // @public
 export function isValidLockfile(data: unknown): data is Lockfile;
