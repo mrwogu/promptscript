@@ -251,8 +251,8 @@ describe('decoded Base64 in the obfuscated-content rule', () => {
   });
 
   it.each([
-    ['a run', 'QUJD'.repeat(2 * 1024 * 1024), ['long Base64 @1']],
-    ['an image', `data:image/png;base64,iVBORw0KGgo${'QUJD'.repeat(2 * 1024 * 1024)}`, []],
+    ['a run', '////'.repeat(2 * 1024 * 1024), ['long Base64 @1']],
+    ['an image', `data:image/png;base64,iVBORw0KGgo${'////'.repeat(2 * 1024 * 1024)}`, []],
   ])(
     'reads %s of 8 MB',
     (_name, value, expected) => {
