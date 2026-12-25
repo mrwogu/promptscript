@@ -149,4 +149,28 @@ describe('compile with output.header', () => {
 
     expect(await read(path)).toBe(broken);
   });
+  it.each([false, true])(
+    'should remove the hooks of a broken file when @hooks is gone, dry run %s',
+    async (dryRun) => {
+      await writeConfig(undefined);
+      await compileCommand({ cwd: directory });
+      const hooks = await hookFiles();
+      for (const path of hooks) {
+        await writeFile(join(directory, path), withInjectedHeader(await read(path)));
+      }
+      await writeFile(
+        join(directory, '.promptscript', 'project.prs'),
+        '@meta { id: "header-json" syntax: "1.6.0" }\n@identity { """\n  Helper.\n""" }\n'
+      );
+      await writeConfig(HEADER);
+
+      await compileCommand({ cwd: directory, dryRun });
+
+      const printed = vi.mocked(console.log).mock.calls.join('\n');
+      for (const path of hooks) {
+        if (dryRun) expect(printed, path).toContain(path);
+        else expect(await filesBelow(directory), path).not.toContain(path);
+      }
+    }
+  );
 });

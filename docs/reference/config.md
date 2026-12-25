@@ -1222,7 +1222,7 @@ output:
 | Field       | Type     | Default     | Description                                                                                                                           |
 | ----------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseDir`   | string   | `.`         | Base directory for generated output                                                                                                   |
-| `header`    | string   | -           | Header added to Markdown and plain rules files after PromptScript metadata and frontmatter, never to JSON, TOML, YAML or code         |
+| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter, never to JSON, TOML, YAML or code                               |
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |

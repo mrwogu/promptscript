@@ -1,4 +1,5 @@
 import { constants, existsSync } from 'node:fs';
+import { withoutInjectedHeader } from './output-plan.js';
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { createHash } from 'node:crypto';
@@ -253,6 +254,8 @@ export interface ManagedOutputCleanupOptions {
    * their output when a program has no prompts, and their old files still need cleanup.
    */
   omittedDirectories?: readonly OmittedManagedDirectory[];
+  /** The configured header, which older versions also wrote into JSON hook files */
+  header?: string;
 }
 
 interface DirectoryGuard {
@@ -334,7 +337,8 @@ export async function cleanupManagedOutputs(
       options.dryRun === true,
       removed,
       rewritten,
-      reportUnresolvedWorker
+      reportUnresolvedWorker,
+      options.header
     );
   }
 
@@ -594,13 +598,15 @@ async function removeManagedFile(
   dryRun: boolean,
   removed: string[],
   rewritten: string[],
-  onUnresolvedWorker: () => void
+  onUnresolvedWorker: () => void,
+  header: string | undefined
 ): Promise<void> {
   const fileStat = await safeLstat(file);
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return;
   const content = await readFile(file, 'utf-8');
   const prunedHooks =
-    removePromptScriptOwnedHooks(file, content) ?? removePromptScriptOwnedCodexHooks(file, content);
+    removePromptScriptOwnedHooks(file, withoutInjectedHeader(file, content, header)) ??
+    removePromptScriptOwnedCodexHooks(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
   const guards = await openAncestorDirectories(outputRoot, file);

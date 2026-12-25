@@ -584,6 +584,7 @@ export async function buildCompilationDiff(
       outputRoot,
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
+      header: options.header,
     });
     for (const removedPath of cleanup.removed) {
       // A file can disappear between the read-only cleanup scan and report.
@@ -613,8 +614,10 @@ export async function buildCompilationDiff(
         // A file can disappear between the read-only cleanup scan and report.
       }
       const prunedHooks =
-        removePromptScriptOwnedHooks(rewrittenPath, existingContent) ??
-        removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        removePromptScriptOwnedHooks(
+          rewrittenPath,
+          withoutInjectedHeader(rewrittenPath, existingContent, options.header)
+        ) ?? removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);
