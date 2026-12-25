@@ -2006,6 +2006,8 @@ A repository has one version in the lockfile, and every import from it is read a
   `prs lock` fails and names each file. Write the version to use in a `@use` of your project.
 - When an imported path does not exist at the chosen version, `prs lock` fails, says who asked for
   that version and leaves the lockfile as it was.
+- A way to write the URL which nothing imports, such as an unused alias, takes no version from
+  the other ways.
 
 When the vendor directory no longer matches the new lockfile, `prs lock` and `prs update` say so.
 Run `prs vendor sync`, else `prs compile` fails.
@@ -2048,6 +2050,8 @@ prs update [package] [options]
 | Argument    | Description                                                                  |
 | ----------- | ---------------------------------------------------------------------------- |
 | `[package]` | Specific package to update, e.g. `github.com/acme/base`. Omit to update all. |
+
+A name which matches one way to write a repository updates every way to write it.
 
 **Options:**
 
