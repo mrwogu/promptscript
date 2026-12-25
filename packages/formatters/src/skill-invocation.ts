@@ -48,7 +48,7 @@ const SUPPORTED_FIELDS: Partial<Record<KnownTarget, readonly SkillInvocationFiel
 };
 
 /** Several targets read the skills of this directory, so each writes the same file. */
-const SHARED_SKILL_DIRECTORY = '.agents/skills/';
+export const SHARED_SKILL_DIRECTORY = '.agents/skills/';
 
 /** Where Codex reads the settings of a skill, in the directory of the skill. */
 export const CODEX_SKILL_CONFIG_PATH = 'agents/openai.yaml';
@@ -76,7 +76,29 @@ function parsedYaml(text: string): Record<string, unknown> {
   }
 }
 
-/** Who can start a skill. The file of a `SKILL.md` keeps its own frontmatter, so that one counts. */
+/** Whether the frontmatter of a `SKILL.md` has a field. */
+export function hasSkillField(rawFrontmatter: string | undefined, field: string): boolean {
+  return rawFrontmatter !== undefined && field in parsedYaml(rawFrontmatter);
+}
+
+/** Who can start a skill in Windsurf by the `triggers` which its `SKILL.md` has itself. */
+export function ownSkillTriggers(rawFrontmatter: string | undefined): string[] | undefined {
+  if (rawFrontmatter === undefined) return undefined;
+  const triggers = parsedYaml(rawFrontmatter)['triggers'];
+  if (typeof triggers === 'string') return triggers.split(/[\s,]+/);
+  return Array.isArray(triggers) ? triggers.map(String) : undefined;
+}
+
+/** Whether the skills of a target are configured to be in the directory which targets share. */
+export function isSharedSkillDirectory(directory: string | undefined): boolean {
+  const segments = (directory ?? '').split('/').filter((part) => part !== '' && part !== '.');
+  return `${segments.join('/')}/`.startsWith(SHARED_SKILL_DIRECTORY);
+}
+
+/**
+ * Who can start a skill. The frontmatter of a `SKILL.md` has the values of the `.prs` files too,
+ * so only that one counts.
+ */
 export function skillInvocation(source: SkillInvocationSource): SkillInvocation {
   if (source.rawFrontmatter === undefined) {
     return {
@@ -93,6 +115,7 @@ export function skillInvocation(source: SkillInvocationSource): SkillInvocation 
 
 /** Crush makes a skill a command only when the field is true. */
 function crushLines(source: SkillInvocationSource, hidden: SkillInvocation): string[] {
+  if (hasSkillField(source.rawFrontmatter, 'user-invocable')) return [];
   if (hidden.isHiddenFromUser) return ['user-invocable: false'];
   const isCommand = source.userInvocable === true || hidden.isHiddenFromModel;
   return isCommand ? ['user-invocable: true'] : [];
@@ -100,14 +123,14 @@ function crushLines(source: SkillInvocationSource, hidden: SkillInvocation): str
 
 /** Devin reads the skills of Windsurf. A list without the user or the model keeps that one out. */
 function triggerLines(source: SkillInvocationSource, hidden: SkillInvocation): string[] {
-  if (source.rawFrontmatter && 'triggers' in parsedYaml(source.rawFrontmatter)) return [];
+  if (hasSkillField(source.rawFrontmatter, 'triggers')) return [];
   if (hidden.isHiddenFromModel) return ['triggers: [user]'];
   return hidden.isHiddenFromUser ? ['triggers: [model]'] : [];
 }
 
 /**
  * The frontmatter lines which say who can start a skill, for a target without a skill file of its
- * own format. The frontmatter of a `SKILL.md` has its own lines already.
+ * own format. The frontmatter of a `SKILL.md` has the common lines already.
  */
 export function skillInvocationLines(
   target: string,
@@ -120,7 +143,10 @@ export function skillInvocationLines(
     return isWritten ? ['disable-model-invocation: true'] : [];
   }
   if (target === 'windsurf') return triggerLines(source, hidden);
-  if (target === 'gitlab-duo' || source.rawFrontmatter !== undefined) return [];
+  if (source.rawFrontmatter !== undefined) {
+    return target === 'crush' ? crushLines(source, hidden) : [];
+  }
+  if (target === 'gitlab-duo') return [];
 
   const lines: string[] = [];
   if (hidden.isHiddenFromModel && supportsSkillInvocation(target, 'disableModelInvocation')) {

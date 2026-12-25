@@ -523,6 +523,37 @@ export async function unmarkSkillSources(
   }
 }
 
+/** A file which a target adds to a skill directory itself. Other resources have no marker. */
+const ADDED_SKILL_FILE = /^# promptscript-generated: /;
+
+/**
+ * Take the files out of the plan which a target adds to the directory of a skill, and which the
+ * user has written there. A resource without a marker is seen as generated when the skill is, but
+ * these files have a marker, so one without it belongs to the user.
+ *
+ * @param outputs - Planned outputs by path, changed in place
+ * @param outputRoot - Output directory
+ * @param manifest - Generated files manifest of the previous run
+ * @returns the content of the files that stay, by absolute path
+ */
+export async function keepAddedSkillFiles(
+  outputs: Map<string, FormatterOutput>,
+  outputRoot: string,
+  manifest: GeneratedManifest | undefined
+): Promise<Map<string, string>> {
+  const kept = new Map<string, string>();
+  for (const path of collectSkillResourcePaths(outputs.keys()).keys()) {
+    if (!ADDED_SKILL_FILE.test(outputs.get(path)?.content ?? '')) continue;
+    const absolutePath = resolve(outputRoot, path);
+    const existing = await readFile(absolutePath, 'utf-8').catch(() => undefined);
+    if (existing === undefined || isPromptScriptOwnedOutput(path, existing)) continue;
+    if (isOwnedByManifest(manifest, path, existing)) continue;
+    outputs.delete(path);
+    kept.set(absolutePath, existing);
+  }
+  return kept;
+}
+
 /** Manifest keys of the skill files that were read as sources. */
 async function sourceKeys(read: readonly string[], outputRoot: string): Promise<string[]> {
   if (read.length === 0) return [];

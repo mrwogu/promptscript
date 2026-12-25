@@ -267,7 +267,76 @@ describe('who can start a skill', () => {
     });
   });
 
+  describe('for Crush', () => {
+    it('should make a SKILL.md which is hidden from the model a command', () => {
+      const raw = 'name: deploy\ndescription: D\ndisable-model-invocation: true';
+      const hidden = `${raw}\nuser-invocable: false`;
+
+      expect(skillFiles('crush', { __rawFrontmatter: raw })['SKILL.md']).toContain(
+        `${raw}\nuser-invocable: true\n---`
+      );
+      expect(skillFiles('crush', { __rawFrontmatter: hidden })['SKILL.md']).toContain(
+        `${hidden}\n---`
+      );
+    });
+  });
+
+  describe('in the directory which targets share', () => {
+    const RAW = 'name: deploy\ndescription: D';
+    const hiddenModel: Value = `${RAW}\ndisable-model-invocation: true`;
+    const hiddenUser: Value = `${RAW}\nuser-invocable: false`;
+
+    it.each<[Target, Record<string, Value>, string]>([
+      ['windsurf', { disableModelInvocation: true }, '"triggers"'],
+      ['windsurf', { userInvocable: false }, '"triggers"'],
+      ['windsurf', { __rawFrontmatter: hiddenModel }, '"triggers"'],
+      ['crush', { disableModelInvocation: true }, '"user-invocable: true"'],
+      ['crush', { __rawFrontmatter: hiddenModel }, '"user-invocable: true"'],
+      ['qwen-code', { userInvocable: false }, '"user-invocable: false"'],
+      ['codebuddy', { userInvocable: false }, '"user-invocable: false"'],
+    ])('should warn that %s does not get %o', (target, skill, field) => {
+      for (const skillBaseDir of ['.agents/skills', './.agents/skills/']) {
+        const messages = invocationWarnings(target, skill, { targetConfig: { skillBaseDir } });
+
+        expect(messages).toMatchObject([
+          { code: 'PS4002', message: expect.stringContaining(`needs ${field}`) },
+        ]);
+      }
+    });
+
+    it.each<[Target, Record<string, Value>, string]>([
+      ['qwen-code', { disableModelInvocation: true }, '.agents/skills'],
+      ['qwen-code', { __rawFrontmatter: hiddenUser }, '.agents/skills'],
+      ['qwen-code', { userInvocable: false }, '.qwen/other'],
+      ['crush', { userInvocable: false }, '.agents/skills'],
+      ['crush', { __rawFrontmatter: `${hiddenModel}\nuser-invocable: true` }, '.agents/skills'],
+      ['windsurf', { __rawFrontmatter: `${hiddenModel}\ntriggers: [user]` }, '.agents/skills'],
+      ['claude', { userInvocable: false }, '.agents/skills'],
+      ['gitlab-duo', { userInvocable: false }, '.agents/skills'],
+    ])('should not warn when %s has %o', (target, skill, skillBaseDir) => {
+      expect(invocationWarnings(target, skill, { targetConfig: { skillBaseDir } })).toEqual([]);
+    });
+  });
+
   describe('for Windsurf', () => {
+    it.each([
+      ['disable-model-invocation: true', '[user, model]', ['disableModelInvocation: true']],
+      ['disable-model-invocation: true', 'user model', ['disableModelInvocation: true']],
+      ['user-invocable: false', '[user]', ['userInvocable: false']],
+      ['disable-model-invocation: true', '[user]', []],
+      ['user-invocable: false', 'model', []],
+      ['license: MIT', '[model]', []],
+      ['user-invocable: false\ndisable-model-invocation: true', '[]', []],
+    ])('should warn when the triggers of the skill differ: %s, %s', (line, triggers, settings) => {
+      const raw = `name: deploy\ndescription: D\n${line}\ntriggers: ${triggers}`;
+
+      const messages = invocationWarnings('windsurf', { __rawFrontmatter: raw });
+
+      expect(messages.map(({ message }) => /instead of "([^"]+)"/.exec(message)?.[1])).toEqual(
+        settings
+      );
+    });
+
     it('should be added to the frontmatter of a SKILL.md without triggers', () => {
       const raw = 'name: deploy\ndescription: D\ndisable-model-invocation: true';
       const withTriggers = `${raw}\ntriggers: [user, model]`;
