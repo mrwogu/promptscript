@@ -1,6 +1,7 @@
 import { trimText } from '../code-fences.js';
 import type { Block, Program, Value } from '@promptscript/core';
-import { isTextContent } from '@promptscript/core';
+import { isTextContent, trimText as trimRawText } from '@promptscript/core';
+import { joinValues, labelled } from '../node-text.js';
 import { BaseFormatter } from '../base-formatter.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
@@ -11,7 +12,7 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { nameList, textField } from '../text-field.js';
+import { nameList, textField, textList } from '../text-field.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import {
@@ -439,13 +440,13 @@ export class CursorFormatter extends BaseFormatter {
         if (value && typeof value === 'object' && !Array.isArray(value)) {
           if (!this.isSafeAgentName(agentName)) continue;
           const obj = value as Record<string, Value>;
-          const description = obj['description'] ? this.valueToString(obj['description']) : '';
+          const description = obj['description'] ? this.descriptionText(obj['description']) : '';
           const content = obj['content'] ? this.valueToString(obj['content']) : '';
           if (!description && !content) continue;
 
           const agentLines: string[] = ['---'];
           const nativeAgentName = nativeNames.get(agentName) ?? agentName;
-          agentLines.push(`name: ${nativeAgentName}`);
+          agentLines.push(`name: ${this.yamlPlain(nativeAgentName)}`);
           if (description) agentLines.push(`description: ${this.yamlDoubleQuoted(description)}`);
           // The model name may also be written as a text block.
           const model = textField(obj['model']);
@@ -549,7 +550,7 @@ export class CursorFormatter extends BaseFormatter {
       const standards = this.findBlock(ast, 'standards');
       const categorizer = new GlobCategorizer(this.standardsExtractor);
       const categorized = categorizer.categorize(
-        globPatterns.filter((p): p is string => typeof p === 'string'),
+        textList(globPatterns),
         standards?.content ?? null
       );
 
@@ -577,7 +578,7 @@ export class CursorFormatter extends BaseFormatter {
         name: key,
         patterns: applyTo.map((p) => this.valueToString(p)),
         content: obj['content'] ? this.valueToString(obj['content']) : undefined,
-        description: obj['description'] ? this.valueToString(obj['description']) : `${key} rules`,
+        description: obj['description'] ? this.descriptionText(obj['description']) : `${key} rules`,
       });
     }
 
@@ -597,9 +598,9 @@ export class CursorFormatter extends BaseFormatter {
     // Frontmatter with globs
     const fm = [
       '---',
-      `description: ${JSON.stringify(config.description ?? '')}`,
+      `description: ${this.yamlDoubleQuoted(config.description ?? '')}`,
       `globs:`,
-      ...config.patterns.map((p) => `  - ${JSON.stringify(p)}`),
+      ...config.patterns.map((p) => `  - ${this.yamlDoubleQuoted(p)}`),
       '---',
     ];
     sections.push(fm.join('\n'));
@@ -664,7 +665,7 @@ export class CursorFormatter extends BaseFormatter {
         if (!this.isSafeName(fileName)) continue;
         commands.push({
           path: `.cursor/commands/${fileName}.md`,
-          content: content.trim(),
+          content: trimText(content),
         });
       }
     }
@@ -755,7 +756,9 @@ ${fullText}`;
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
         const text = this.extractText(context.content);
         if (text) {
-          return projectTitle ? `${resolveSectionTitle(ast, 'project')}:\n${text}` : text;
+          return projectTitle
+            ? this.introduce(`${resolveSectionTitle(ast, 'project')}:`, text)
+            : text;
         }
       }
     }
@@ -781,7 +784,7 @@ ${fullText}`;
     const description = this.extractProjectDescription(ast);
     const lines = [
       '---',
-      `description: ${JSON.stringify(description)}`,
+      `description: ${this.yamlDoubleQuoted(description)}`,
       'alwaysApply: true',
       '---',
     ];
@@ -820,7 +823,7 @@ ${fullText}`;
     if (context) {
       const projectText = this.getProp(context.content, 'project');
       if (projectText && typeof projectText === 'string') {
-        return { text: projectText.trim(), org };
+        return { text: trimText(projectText), org };
       }
     }
 
@@ -840,7 +843,10 @@ ${fullText}`;
   private techStack(ast: Program): string | null {
     const items = this.extractTechStackItems(ast);
     return items.length > 0
-      ? `${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech stack' })}: ${items.join(', ')}`
+      ? labelled(
+          resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech stack' }),
+          joinValues(items)
+        )
       : null;
   }
 
@@ -903,7 +909,10 @@ ${fullText}`;
     if (arch) {
       const text = typeof arch === 'string' ? arch : this.valueToString(arch);
       if (text.trim()) {
-        return `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:\n${text.trim()}`;
+        return this.introduce(
+          `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:`,
+          trimText(text)
+        );
       }
     }
 
@@ -954,15 +963,20 @@ ${fullText}`;
     }
 
     if (!body) return null;
-    return `${resolveSectionTitle(ast, 'context', { defaultTitle: 'Context' })}:
-${body}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'context', { defaultTitle: 'Context' })}:`,
+      body
+    );
   }
 
   private codeStyle(ast: Program): string | null {
     const list = this.markdownList(this.extractCodeStyleItems(ast));
     const body = [this.standardsText(ast), list].filter(Boolean).join('\n\n');
     if (!body) return null;
-    return `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:\n${body}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'code-standards', { defaultTitle: 'Code style' })}:`,
+      body
+    );
   }
 
   private extractCodeStyleItems(ast: Program): string[] {
@@ -989,7 +1003,10 @@ ${body}`;
       if (git && typeof git === 'object' && !Array.isArray(git)) {
         const items = this.extractGitItems(git as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${this.markdownList(items)}`;
+          return this.introduce(
+            `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:`,
+            this.markdownList(items)
+          );
         }
       }
     }
@@ -1001,7 +1018,10 @@ ${body}`;
       if (commits && typeof commits === 'object' && !Array.isArray(commits)) {
         const items = this.extractGitItems(commits as Record<string, Value>);
         if (items.length > 0) {
-          return `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:\n${this.markdownList(items)}`;
+          return this.introduce(
+            `${resolveSectionTitle(ast, 'git-commits', { defaultTitle: 'Git Commits' })}:`,
+            this.markdownList(items)
+          );
         }
       }
     }
@@ -1029,13 +1049,16 @@ ${body}`;
       return;
     }
     const rendered = this.standardsExtractor.stringify(value);
-    if (rendered) items.push(`${key}: ${rendered}`);
+    if (rendered) items.push(labelled(key, rendered));
   }
 
   private configFiles(ast: Program): string | null {
     const items = this.extractConfigItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'configuration-files', { defaultTitle: 'Config' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractConfigItems(ast: Program): string[] {
@@ -1072,7 +1095,7 @@ ${body}`;
     for (const [key, value] of Object.entries(config as Record<string, Value>)) {
       const valueItems = this.extractListItems(value);
       if (valueItems.length > 0) {
-        items.push(`${key}: ${valueItems.join('; ')}`);
+        items.push(labelled(key, joinValues(valueItems, ';')));
       }
     }
     return items;
@@ -1104,7 +1127,10 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Development Commands');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:\n${trimText(match.replace('## Development Commands', ''))}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'commands', { defaultTitle: 'Development Commands' })}:`,
+      trimText(match.replace('## Development Commands', ''))
+    );
   }
 
   private postWork(ast: Program): string | null {
@@ -1115,13 +1141,19 @@ ${body}`;
     const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
 
-    return `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:\n${trimText(match.replace('## Post-Work Verification', ''))}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'post-work', { defaultTitle: 'Post-Work Verification' })}:`,
+      trimText(match.replace('## Post-Work Verification', ''))
+    );
   }
 
   private documentation(ast: Program): string | null {
     const items = this.extractDocItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'documentation', { defaultTitle: 'Documentation' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractDocItems(ast: Program): string[] {
@@ -1160,7 +1192,10 @@ ${body}`;
   private diagrams(ast: Program): string | null {
     const items = this.extractDiagramItems(ast);
     if (items.length === 0) return null;
-    return `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'diagrams', { defaultTitle: 'Diagrams' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractDiagramItems(ast: Program): string[] {
@@ -1188,7 +1223,7 @@ ${body}`;
     const items: string[] = [];
     if (diagObj[formatKey]) items.push(`Use ${this.valueToString(diagObj[formatKey])}`);
     if (diagObj['types'] && Array.isArray(diagObj['types'])) {
-      items.push(`Types: ${diagObj['types'].map((t) => this.valueToString(t)).join(', ')}`);
+      items.push(labelled('Types', joinValues(diagObj['types'].map((t) => this.valueToString(t)))));
     }
     for (const [key, value] of Object.entries(diagObj)) {
       if (key === formatKey || (key === 'types' && Array.isArray(value))) continue;
@@ -1202,7 +1237,7 @@ ${body}`;
     if (!content) return null;
 
     const title = resolveSourceSectionTitle(ast, 'knowledge');
-    return title ? `${title}:\n${content}` : content;
+    return title ? this.introduce(`${title}:`, content) : content;
   }
 
   private examples(ast: Program): string | null {
@@ -1222,10 +1257,10 @@ ${body}`;
       parts.push(
         '',
         '**Input:**',
-        this.renderCodeFence(example.input.trim()),
+        this.renderCodeFence(trimRawText(example.input)),
         '',
         '**Output:**',
-        this.renderCodeFence(example.output.trim())
+        this.renderCodeFence(trimRawText(example.output))
       );
     }
 
@@ -1239,7 +1274,10 @@ ${body}`;
     const items = this.restrictionItems(block);
     if (items.length === 0) return null;
 
-    return `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:\n${this.markdownList(items)}`;
+    return this.introduce(
+      `${resolveSectionTitle(ast, 'restrictions', { defaultTitle: 'Never' })}:`,
+      this.markdownList(items)
+    );
   }
 
   private extractListItems(value: Value): string[] {
@@ -1250,7 +1288,7 @@ ${body}`;
       const obj = value as Record<string, Value>;
       const items: string[] = [];
       for (const [key, val] of Object.entries(obj)) {
-        items.push(`${key}: ${this.valueToString(val)}`);
+        items.push(labelled(key, this.valueToString(val)));
       }
       return items;
     }

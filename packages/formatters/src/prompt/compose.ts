@@ -1,5 +1,7 @@
 import {
   COMPOSABLE_BLOCKS,
+  dedentLines,
+  trimText,
   type Block,
   type BlockContent,
   type ComposableBlock,
@@ -9,7 +11,7 @@ import {
   isTextContent,
   isNodeOfType,
 } from '@promptscript/core';
-import { nodeContent, nodeText, opensWithFence } from '../node-text.js';
+import { nodeContent, nodeText, ownLine } from '../node-text.js';
 import { stripListMarker } from '../list-item.js';
 
 /*
@@ -59,7 +61,7 @@ function trimTrailingBlanks(line: string): string {
 }
 
 function trimLines(text: string): string {
-  return text.split('\n').map(trimTrailingBlanks).join('\n').trim();
+  return trimText(text.split('\n').map(trimTrailingBlanks).join('\n'));
 }
 
 /** Join the non-empty lines of a text with one space each. */
@@ -73,17 +75,7 @@ export function singleLine(text: string): string {
 
 /** Remove the common indentation of all lines, so the indentation below the first line is kept. */
 function dedent(text: string): string {
-  const lines = text.split('\n');
-  const indents = lines
-    .filter((line) => line.trim().length > 0)
-    .map((line) => line.length - line.trimStart().length);
-  // Infinity when every line is blank
-  const margin = Math.min(...indents);
-  if (margin === 0 || margin === Infinity) return text.trim();
-  return lines
-    .map((line) => line.slice(margin))
-    .join('\n')
-    .trim();
+  return trimText(dedentLines(text.split('\n')).join('\n'));
 }
 
 function isInternal(name: string): boolean {
@@ -114,12 +106,15 @@ function isPlainObject(value: Value): value is Record<string, Value> {
 }
 
 function indented(pad: string, text: string, label: string): string[] {
-  // A fence behind a label is no fence, so it starts below it
-  if (label && opensWithFence(text)) {
-    return [`${pad}- ${label.trimEnd()}`, ...text.split('\n').map((line) => `${pad}  ${line}`)];
-  }
   const [first = '', ...rest] = text.split('\n');
-  return [`${pad}- ${label}${first}`, ...rest.map((line) => `${pad}  ${line}`)];
+  const start = label || /^[ \t]/.test(text) ? ownLine(text) : undefined;
+  const marker = `${pad}- ${label}`;
+  if (start === undefined) {
+    return [marker + first.trimStart(), ...rest.map((line) => `${pad}  ${line}`)];
+  }
+  // An item can start with one blank line, a label needs another one in front of code
+  const blank = label && start === '\n\n' ? [''] : [];
+  return [marker.trimEnd(), ...blank, ...text.split('\n').map((line) => `${pad}  ${line}`)];
 }
 
 function itemLines(source: Value, depth: number): string[] {
@@ -141,7 +136,10 @@ function propertyLines(key: string, source: Value, depth: number): string[] {
   const text = scalarText(value);
   if (text !== undefined) return indented(pad, text, `${key}: `);
   if (Array.isArray(value)) {
-    return [`${pad}- ${key}:`, ...value.flatMap((item) => itemLines(item, depth + 1))];
+    const items = value.flatMap((item) => itemLines(item, depth + 1));
+    // A marker alone right below the label would make it a heading
+    const blank = items[0]?.trim() === '-' ? [''] : [];
+    return [`${pad}- ${key}:`, ...blank, ...items];
   }
   if (isPlainObject(value)) {
     const children = Object.entries(value).flatMap(([name, nested]) =>

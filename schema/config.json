@@ -812,7 +812,7 @@
         "agentsFrontmatter": {
           "type": "string",
           "const": "experimental",
-          "description": "AGENTS.md v1.1 frontmatter mode.\n- `experimental`: emit YAML frontmatter with `description` and `tags` from",
+          "description": "AGENTS.md v1.1 frontmatter mode.\n- `experimental`: emit YAML frontmatter with the `description` and `tags` of the meta block\n- omitted: no frontmatter (default, byte-compatible with existing output)\n\nOnly valid for targets whose fixture accepts frontmatter.",
           "default": "undefined (no frontmatter)"
         },
         "autoMode": {

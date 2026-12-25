@@ -11,7 +11,8 @@ This guide helps you migrate existing AI instructions to PromptScript.
 
 This guide converts third-party instruction files into PromptScript.
 Existing PromptScript 1.15 projects should use
-[Upgrade 1.15 to 1.16](upgrade-1-15-to-1-16.md).
+[Upgrade 1.15 to 1.16](upgrade-1-15-to-1-16.md), and 1.29 projects
+[Upgrade 1.29 to 2.0](upgrade-1-29-to-2-0.md).
 :::
 
 ## Choose a Migration Command

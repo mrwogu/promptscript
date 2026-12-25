@@ -1,3 +1,4 @@
+import { skillListItems } from './skill-extend.js';
 import { withoutInternalSkillKeys } from './skill-internal-keys.js';
 import type { Logger } from './logger.js';
 import type {
@@ -20,6 +21,7 @@ import {
   createBlockBody,
   createValueNode,
   isMixedContentNode,
+  listContentOverList,
   reconcileBlockBody,
   valueNodeToValue,
 } from './canonical-ast.js';
@@ -27,6 +29,7 @@ import { ResolveError } from './errors/index.js';
 import { deepClone } from './utils/index.js';
 import { resolveAgentTargetPath } from './agent-names.js';
 import { isFixedNodeField } from './utils/merge.js';
+import { textField } from './utils/text-field.js';
 import { stepIntoValue } from './value-fields.js';
 
 /** @internal Used by the resolver for @override. */
@@ -80,14 +83,25 @@ function getProperties(content: BlockContent): Record<string, Value> | undefined
   return undefined;
 }
 
-function resolveSealedKeys(value: Value | undefined): Set<string> {
+/**
+ * The names which `sealed` of a skill lists. One name does not need a list.
+ *
+ * @internal
+ */
+export function sealedNames(value: Value | undefined): string[] {
+  const name = textField(value);
+  return name === undefined ? (skillListItems(value) ?? []) : [name];
+}
+
+/**
+ * The properties which `sealed` of a skill protects. Only a property with a replace strategy can
+ * be sealed, any other name has no effect.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function sealedProperties(value: Value | undefined): Set<string> {
   if (value === true) return new Set(SKILL_REPLACE_PROPERTIES);
-  if (!Array.isArray(value)) return new Set();
-  return new Set(
-    value.filter(
-      (entry): entry is string => typeof entry === 'string' && SKILL_REPLACE_PROPERTIES.has(entry)
-    )
-  );
+  return new Set(sealedNames(value).filter((name) => SKILL_REPLACE_PROPERTIES.has(name)));
 }
 
 function replacementToBlockContent(
@@ -250,13 +264,48 @@ function replaceValueNodeAtPath(
   };
 }
 
+/** The dash entries of a block without a field `items` are this field. This puts the new ones there. */
+function withRootEntries(
+  body: BlockBody,
+  path: readonly string[],
+  replacement: OverrideReplacement
+): BlockBody {
+  if (path.length !== 1 || path[0] !== 'items') return body;
+  if (replacement.type !== 'ValueReplacement' || replacement.value.type !== 'ArrayValueNode') {
+    return body;
+  }
+  const { elements } = replacement.value;
+  const first = body.entries.findIndex((entry) => entry.type === 'ListEntry');
+  const hasOwnField = body.entries.some(
+    (entry) => entry.type === 'FieldEntry' && entry.name === 'items'
+  );
+  if (first < 0 || hasOwnField || elements.length === 0) return body;
+
+  return createBlockBody(
+    [
+      ...body.entries.slice(0, first),
+      ...elements.map(({ value, loc }) => ({ type: 'ListEntry' as const, value, loc })),
+      ...body.entries.slice(first).filter((entry) => entry.type !== 'ListEntry'),
+    ],
+    body.loc,
+    {
+      projection: body.legacyProjection,
+      ...(body.legacyText ? { text: body.legacyText } : {}),
+    }
+  );
+}
+
 function replaceCanonicalBodyAtPath(
   block: Block,
   content: BlockContent,
   path: readonly string[],
   replacement: OverrideReplacement
 ): BlockBody {
-  const base = block.canonicalBody ?? blockContentToBody(block.content);
+  const base = withRootEntries(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    path,
+    replacement
+  );
   const reconciled = reconcileBlockBody(base, content);
   const root = path[0];
   if (!root) return reconciled;
@@ -338,6 +387,23 @@ function createValueNodeFromBlockReplacement(replacement: BlockReplacement): Val
   return fallback;
 }
 
+/** Dash entries which replace a nested list are the new list, as if written in brackets. */
+function listReplacementOverList(
+  base: BlockContent,
+  path: readonly string[],
+  replacement: OverrideReplacement
+): OverrideReplacement {
+  if (path.length === 0 || replacement.type === 'ValueReplacement') return replacement;
+
+  const { body, loc } = replacement;
+  if (!listContentOverList(body, base, path, loc)) return replacement;
+
+  const elements = body.entries
+    .filter((entry) => entry.type === 'ListEntry')
+    .map((entry) => ({ type: 'ArrayElementNode' as const, value: entry.value, loc: entry.loc }));
+  return { type: 'ValueReplacement', value: { type: 'ArrayValueNode', elements, loc }, loc };
+}
+
 function missingPathError(
   targetPath: string,
   segment: string,
@@ -402,7 +468,7 @@ function assertSealedSkillReplacement(
     for (const [skillName, skillValue] of Object.entries(skills)) {
       const skill = getRecord(skillValue);
       if (!skill) continue;
-      const sealed = resolveSealedKeys(skill['sealed']);
+      const sealed = sealedProperties(skill['sealed']);
       const candidateSkill = getRecord(candidate[skillName]);
       if (!candidateSkill) {
         if (sealed.size === 0) continue;
@@ -429,7 +495,7 @@ function assertSealedSkillReplacement(
   const skillName = path[0]!;
   const existingSkill = getRecord(skills[skillName]);
   if (!existingSkill) return;
-  const sealed = resolveSealedKeys(existingSkill['sealed']);
+  const sealed = sealedProperties(existingSkill['sealed']);
 
   if (path.length === 1) {
     const candidateSkill = getRecord(replacementToValue(replacement, location, targetPath));
@@ -608,13 +674,14 @@ export function applyOverride(
     );
   }
 
+  const replacement = listReplacementOverList(target.content, path, override.replacement);
   const content =
     path.length === 0
-      ? replacementToBlockContent(override.replacement, override.loc, override.targetPath)
+      ? replacementToBlockContent(replacement, override.loc, override.targetPath)
       : replaceNestedContent(
           target.content,
           path,
-          replacementToValue(override.replacement, override.loc, override.targetPath),
+          replacementToValue(replacement, override.loc, override.targetPath),
           override.targetPath,
           override.loc
         );
@@ -623,8 +690,8 @@ export function applyOverride(
     content,
     canonicalBody:
       path.length === 0
-        ? valueReplacementToBlockBody(override.replacement, content)
-        : replaceCanonicalBodyAtPath(target, content, path, override.replacement),
+        ? valueReplacementToBlockBody(replacement, content)
+        : replaceCanonicalBodyAtPath(target, content, path, replacement),
   };
 
   return {

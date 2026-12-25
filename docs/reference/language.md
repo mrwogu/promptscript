@@ -115,14 +115,15 @@ Every PromptScript file must have a `@meta` block defining metadata:
 }
 ```
 
-| Field    | Required | Description                          |
-| -------- | -------- | ------------------------------------ |
-| `id`     | Yes      | Unique identifier (string)           |
-| `syntax` | Yes      | PromptScript syntax version (semver) |
-| `org`    | No       | Organization name                    |
-| `team`   | No       | Team name                            |
-| `tags`   | No       | Array of tags                        |
-| `params` | No       | Parameter definitions for templates  |
+| Field         | Required | Description                              |
+| ------------- | -------- | ---------------------------------------- |
+| `id`          | Yes      | Unique identifier (string)               |
+| `syntax`      | Yes      | PromptScript syntax version (semver)     |
+| `org`         | No       | Organization name                        |
+| `team`        | No       | Team name                                |
+| `tags`        | No       | Array of tags                            |
+| `description` | No       | Description, used by `agentsFrontmatter` |
+| `params`      | No       | Parameter definitions for templates      |
 
 ### Parameter Definitions
 
@@ -354,6 +355,7 @@ Control which blocks are imported using the reserved `only` and `exclude` parame
 
 - `only` and `exclude` are mutually exclusive — using both is a validation error (PS021)
 - Values are block type names: `identity`, `context`, `standards`, `knowledge`, `skills`, `shortcuts`, `commands`, `guards`, `restrictions`, `agents`, etc.
+- A name can also be a `"""` text block
 - Unknown block names produce a warning (for forward compatibility)
 - Block filtering does not apply to `@inherit` directives
 
@@ -385,6 +387,7 @@ When importing from a repository or directory that contains multiple skills, con
 
 - `includes` and `excludes` are mutually exclusive — using both is a validation error (PS021)
 - Values are skill names (the keys inside the `@skills` block, matching the skill's frontmatter `name`)
+- A name can also be a `"""` text block
 - If neither is specified, all skills are imported (current behavior)
 - Skill filtering applies to imports that produce a `@skills` block (directory imports, remote repo imports)
 - Can be combined with `only`/`exclude` block filters — they operate at different levels (blocks vs skills within a block)
@@ -450,7 +453,9 @@ The identity block defines who the AI assistant should be.
 
 :::tip[Best Practice]
 Start your `@identity` with "You are..." for consistent output across all formatters.
-Multiline strings are automatically dedented to remove source indentation. Text that starts on the
+Multiline strings are automatically dedented: the indentation that all lines share is removed. A tab
+goes to the next tab stop of four. A line that is deeper keeps the rest, also the first one, so four
+more spaces make an indented code block, and a nested list keeps its levels. Text that starts on the
 line of the opening `"""` is not measured: the common indentation of the lines below it is removed.
 Nested lists and code get flat this way, for example `"""- parent` with its children below. Start them
 on a new line, so the first line counts and the nesting is kept.
@@ -1344,6 +1349,9 @@ Verification` there when the section holds a fenced code block. A section ends a
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
 
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence or indented code, it starts below the label, so the list keeps its levels.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
@@ -1626,6 +1634,8 @@ Defines project-local MCP (Model Context Protocol) server configurations. Requir
 | `url`       | Yes\*    | string   | HTTP(S) URL (http/sse only)           |
 | `env`       | No       | object   | Non-secret environment values         |
 
+`headers` must be an object with quoted strings, and `enabledTools` and `disabledTools` lists of quoted strings.
+
 Plaintext values are rejected for secret-bearing environment keys. Current target serializers emit
 string environment values only, so provide credentials through target-native runtime or secret
 management rather than `.prs` source.
@@ -1891,11 +1901,12 @@ An object without fields changes neither of them.
 A `"""` text which an `@extend` writes to a new name, a map, a list or a string takes its place. It is
 a text value too, by path and by name, so a later `@extend` adds fields to it or appends to it.
 
-Some values are read only as a string: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole
-entry, `model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an
-input, an output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and
-`@commands`, and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text
-written by path is a string, and a next text replaces it.
+Some values are strings: everything in `@hooks`, `@mcpServers` and `@plugins`, a whole entry,
+`model`, `specModel` and `isolation` in `@agents`, `model`, `context` and the `type` of an input, an
+output or a parameter in `@skills`, `mode`, `workflow` and `steps` in `@shortcuts` and `@commands`,
+and `activation`, `globs`, `glob` and `files` directly in `@guards`. There, a new text written by
+path is a string, and a next text replaces it. A `"""` text by name is read as the string too. Only in
+`@hooks` and `@mcpServers`, write a quoted string.
 
 Where an output writes a value as data, a `"""` text is the same as the string: a parameter of a skill
 with a `SKILL.md`, a value of an MCP server of an agent and the values of a composed phase. A text
@@ -1991,7 +2002,7 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
-For a skill with a `SKILL.md`, that is its body. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
 
 ### Reference Negation
 
@@ -2028,7 +2039,8 @@ Prevent `@extend` from overriding specific replace-strategy properties:
 </a>
 <!-- playground-link-end -->
 
-`sealed: true` seals all replace-strategy properties. Attempting to override a sealed
+`sealed: true` seals all replace-strategy properties. One name can be written without a list, and a
+name can also be a `"""` text block. Attempting to override a sealed
 property is a compilation error. Append-strategy properties are not affected.
 
 ### Internal Keys
@@ -2794,8 +2806,11 @@ then adds to that replacement. A root override replaces the complete block body:
 
 Root replacements accept regular text, object, array, or mixed block bodies.
 Nested replacements also accept standalone object, string, number, boolean, and
-`null` values. The complete target path must already exist when the operation
-runs. Missing targets and traversal through scalar values are errors.
+`null` values. Over a list, a body with nothing but dash entries is the new list:
+`@override standards.testing { - "Use Vitest" }` writes `["Use Vitest"]`. Over any other
+value, such entries are an object with the field `items`. The complete target path must
+already exist when the operation runs. Missing targets and traversal through scalar values
+are errors.
 
 Operations use declaration order in syntax `1.5.0`. This includes `@inherit`,
 top-level `@use`, local blocks, `@extend`, and `@override`. An `@override` used

@@ -620,7 +620,7 @@ async function writeOutputs(
   if (grown.length > 0) {
     const grownList = grown.map((path) => `  - ${path}`).join('\n');
     throw new PSError(
-      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the SKILL.md to .promptscript/skills.`,
+      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
       ErrorCode.INVALID_PATH
     );
   }

@@ -319,4 +319,16 @@ describe('the content of an @extend beside SKILL.md', () => {
       }
     }
   );
+
+  it('overrides a block of skills which is only a text', async () => {
+    await add('.promptscript/layer.prs', meta('l', '1.6.0') + '@skills { """Old""" }\n');
+
+    const { result } = await resolveEntry(
+      '@inherit ./layer\n@override skills { """New""" }',
+      '1.6.0'
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(JSON.stringify(result.canonicalAst.blocks)).toContain('New');
+  });
 });

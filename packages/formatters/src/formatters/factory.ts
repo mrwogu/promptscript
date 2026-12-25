@@ -1,4 +1,4 @@
-import { joinValues, labelled } from '../node-text.js';
+import { blockText, joinValues, labelled } from '../node-text.js';
 import { splitToolList, isTextContent, isParserNode } from '@promptscript/core';
 import type { FactoryHooksFile, Program, Value } from '@promptscript/core';
 import { posix } from 'node:path';
@@ -338,7 +338,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
           }));
           commands.push({
             name: commandName,
-            description: obj['description'] ? this.valueToString(obj['description']) : name,
+            description: obj['description'] ? this.descriptionText(obj['description']) : name,
             argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
             content: obj['content'] ? this.valueToString(obj['content']) : '',
             agent: obj['agent']
@@ -368,17 +368,17 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       lines.push(`argument-hint: ${this.yamlString(factoryConfig.argumentHint)}`);
     }
     if (factoryConfig.agent) {
-      lines.push(`agent: ${factoryConfig.agent}`);
+      lines.push(`agent: ${this.yamlPlain(factoryConfig.agent)}`);
     }
     if (factoryConfig.tools && factoryConfig.tools.length > 0) {
-      const toolsArray = factoryConfig.tools.map((t) => `'${t}'`).join(', ');
+      const toolsArray = factoryConfig.tools.map((t) => this.yamlSingleQuoted(t)).join(', ');
       lines.push(`tools: [${toolsArray}]`);
     }
     if (factoryConfig.handoffs && factoryConfig.handoffs.length > 0) {
       lines.push('handoffs: ');
       for (const handoff of factoryConfig.handoffs) {
         lines.push(`  - label: ${this.yamlString(handoff.label)}`);
-        lines.push(`    agent: ${handoff.agent}`);
+        lines.push(`    agent: ${this.yamlPlain(handoff.agent)}`);
         if (handoff.prompt) {
           lines.push(`    prompt: ${this.yamlString(handoff.prompt)}`);
         }
@@ -419,7 +419,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           userInvocable: obj['userInvocable'] !== false,
           disableModelInvocation: obj['disableModelInvocation'] === true,
@@ -560,7 +560,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     obj: Record<string, Value>,
     options?: FormatOptions
   ): FactoryDroidConfig | undefined {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return undefined; // description is required
 
     return {
@@ -591,7 +591,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
     // YAML frontmatter
     lines.push('---');
-    lines.push(`name: ${droidConfig.name}`);
+    lines.push(`name: ${this.yamlPlain(droidConfig.name)}`);
 
     if (droidConfig.description) {
       lines.push(`description: ${this.yamlString(droidConfig.description)}`);
@@ -671,7 +671,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
       if (existingSkillNames.has(name)) continue;
 
       const applyTo = (obj['applyTo'] as Value[]).map((g) => this.valueToString(g));
-      const baseDesc = obj['description'] ? this.valueToString(obj['description']) : name;
+      const baseDesc = obj['description'] ? this.descriptionText(obj['description']) : name;
       const enrichedDesc =
         applyTo.length > 0 ? `${baseDesc} (applies to: ${applyTo.join(', ')})` : baseDesc;
 
@@ -894,7 +894,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
   private ruleValueToString(value: Value): string {
     if (value === null || value === undefined) return '';
-    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'string') return blockText(value);
     if (typeof value === 'number' || typeof value === 'boolean') return String(value);
     if (Array.isArray(value)) {
       return joinValues(

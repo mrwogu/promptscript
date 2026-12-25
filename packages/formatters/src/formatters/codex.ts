@@ -21,6 +21,10 @@ import {
   type McpServerDefinition,
 } from '../mcp-helpers.js';
 import { findPluginsBlock, extractPlugins, serializePluginsToJson } from '../plugin-helpers.js';
+import { escapeTomlString, tomlKey, tomlMultilineString } from '../toml.js';
+
+/** The limit of the AGENTS.md v1.1 proposal. */
+const MAX_FRONTMATTER_DESCRIPTION = 200;
 
 /**
  * Supported Codex output format versions.
@@ -51,24 +55,6 @@ export const CODEX_VERSIONS: Readonly<
 } as const;
 
 /**
- * Escape a string for TOML double-quoted context.
- */
-function escapeTomlString(str: string): string {
-  const escaped = str.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
-  return escapeTomlControls(escaped, '\t');
-}
-
-/** Write as escapes the control characters that a TOML string cannot hold. */
-function escapeTomlControls(str: string, kept: string): string {
-  const escapes: Record<string, string> = { '\n': String.raw`\n`, '\r': String.raw`\r` };
-  return str.replaceAll(/\p{Cc}/gu, (char) => {
-    if (kept.includes(char)) return char;
-    const code = char.codePointAt(0)!.toString(16).padStart(4, '0');
-    return escapes[char] ?? String.raw`\u` + code;
-  });
-}
-
-/**
  * Serialize a value to TOML format.
  * Supports: strings, numbers, booleans, arrays, and multiline strings.
  */
@@ -85,12 +71,7 @@ function serializeTomlValue(value: unknown, indent = ''): string {
   if (typeof value === 'string') {
     // Use multiline string for content with newlines
     if (value.includes('\n')) {
-      const quoted = value
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\\', String.raw`\\`)
-        .replaceAll('"""', String.raw`\"\"\"`);
-      const escaped = escapeTomlControls(quoted, '\t\n');
-      return `"""\n${escaped}"""`;
+      return tomlMultilineString(value);
     }
     return `"${escapeTomlString(value)}"`;
   }
@@ -103,7 +84,7 @@ function serializeTomlValue(value: unknown, indent = ''): string {
     // Serialize as inline table
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length === 0) return '{}';
-    const pairs = entries.map(([k, v]) => `${k} = ${serializeTomlValue(v, indent)}`);
+    const pairs = entries.map(([k, v]) => `${tomlKey(k)} = ${serializeTomlValue(v, indent)}`);
     return `{ ${pairs.join(', ')} }`;
   }
   return '""';
@@ -130,17 +111,9 @@ function agentInstructionsLines(content: Value | undefined): string[] {
   return text === undefined ? [] : [`developer_instructions = ${serializeTomlValue(text)}`];
 }
 
-/**
- * TOML table header for one MCP server name.
- *
- * Bare TOML keys allow alphanumerics, hyphens, and underscores; any other
- * character (a dot in "team.fs", a space) must be quoted or the header
- * turns into nested table segments instead of the literal key.
- */
+/** TOML table header for one MCP server name. */
 function mcpServerTomlTableHeader(serverName: string): string {
-  return /^[A-Za-z0-9_-]+$/.test(serverName)
-    ? `[mcp_servers.${serverName}]`
-    : `[mcp_servers."${escapeTomlString(serverName)}"]`;
+  return `[mcp_servers.${tomlKey(serverName)}]`;
 }
 
 /**
@@ -149,7 +122,7 @@ function mcpServerTomlTableHeader(serverName: string): string {
 function mcpServerTableLines(serverName: string, config: Record<string, unknown>): string[] {
   return [
     mcpServerTomlTableHeader(serverName),
-    ...Object.entries(config).map(([key, val]) => `${key} = ${serializeTomlValue(val)}`),
+    ...Object.entries(config).map(([key, val]) => `${tomlKey(key)} = ${serializeTomlValue(val)}`),
   ];
 }
 
@@ -316,42 +289,27 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     const mode = options?.targetConfig?.agentsFrontmatter;
     if (mode !== 'experimental') return undefined;
 
-    const metaBlock = ast.blocks.find((b) => b.name === 'meta');
-    if (!metaBlock || metaBlock.content.type !== 'ObjectContent') return undefined;
-
-    const props = metaBlock.content.properties;
-    const description = props['description'];
-    const tags = props['tags'];
-
-    const lines: string[] = ['---'];
-
-    if (typeof description === 'string') {
-      // Enforce description length (max 500 chars per AGENTS.md spec)
-      const truncated = description.slice(0, 500);
-      lines.push(`description: "${truncated.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+    const fields: string[] = [];
+    const description = textField(ast.meta?.fields['description']);
+    if (description) {
+      const short = [...description].slice(0, MAX_FRONTMATTER_DESCRIPTION).join('');
+      fields.push(`description: ${this.yamlDoubleQuoted(short)}`);
     }
 
-    if (Array.isArray(tags)) {
-      const uniqueTags = [...new Set(tags.filter((t): t is string => typeof t === 'string'))];
-      if (uniqueTags.length > 0) {
-        // Normalize tags to lowercase kebab-case
-        const normalized = uniqueTags.map((t) =>
-          t
-            .toLowerCase()
-            .replace(/\s+/g, '-')
-            .replace(/[^a-z0-9-]/g, '')
-        );
-        const valid = normalized.filter((t) => t.length > 0);
-        if (valid.length > 0) {
-          lines.push(`tags: [${valid.map((t) => `"${t}"`).join(', ')}]`);
-        }
-      }
+    // Lowercase kebab-case, each tag once
+    const written = ast.meta?.fields['tags'];
+    const tags = (Array.isArray(written) ? nameList(written) : []).map((tag) =>
+      tag
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^a-z0-9-]/g, '')
+    );
+    const unique = [...new Set(tags)].filter((tag) => tag.length > 0);
+    if (unique.length > 0) {
+      fields.push(`tags: [${unique.map((tag) => JSON.stringify(tag)).join(', ')}]`);
     }
 
-    lines.push('---');
-    lines.push('');
-
-    return lines.join('\n');
+    return fields.length > 0 ? ['---', ...fields, '---', ''].join('\n') : undefined;
   }
 
   /**

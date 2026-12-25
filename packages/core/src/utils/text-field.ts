@@ -12,3 +12,13 @@ export function textField(value: Value | undefined): string | undefined {
   if (isNodeOfType(value, 'TextContent')) return value.value.trim();
   return isNodeOfType(value, 'TemplateExpression') ? `{{${value.name}}}` : undefined;
 }
+
+/**
+ * The strings and text blocks of a list. Any other value gives an empty list.
+ *
+ * @internal
+ */
+export function textList(value: Value | undefined): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => textField(item)).filter((text) => text !== undefined);
+}

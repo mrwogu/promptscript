@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeProgram } from '@promptscript/core';
+import { interpolateAST, normalizeProgram, type FieldEntry } from '@promptscript/core';
 import { parse, parseCanonical, parseCanonicalOrThrow, parseOrThrow } from '../index.js';
 
 describe('canonical AST', () => {
@@ -299,4 +299,73 @@ describe('canonical AST', () => {
     expect(meta.ast).not.toBeNull();
     expect(meta.errors[0]?.message).toContain('only valid on direct @extend fields');
   });
+
+  it('fills direct and nested defaults, including objects in arrays and overrides', () => {
+    const ast = parseOrThrow(`
+      @meta { id: "defaults" syntax: "1.6.0" }
+      @standards {
+        direct?: string = "{{name}}"
+        nested: { y?: "b" = "{{name}}" }
+        list: [{ y?: "b" = "{{name}}" }]
+      }
+      @override standards.nested { { y?: "b" = "{{name}}" } }
+    `);
+
+    const filled = interpolateAST(ast, {
+      params: new Map([['name', 'World']]),
+      sourceFile: 'defaults.prs',
+    });
+
+    const field = { optional: true, defaultValue: { value: 'World' } };
+    const nested = { fields: [{ ...field, name: 'y', value: { value: 'b' } }] };
+    expect(filled.blocks[0]!.canonicalBody!.entries).toMatchObject([
+      { ...field, name: 'direct' },
+      { name: 'nested', value: nested },
+      { name: 'list', value: { elements: [{ value: nested }] } },
+    ]);
+    expect(filled.overrides?.[0]?.replacement).toMatchObject({ value: nested });
+    expect(ast.blocks[0]!.canonicalBody!.entries[1]).toMatchObject({
+      value: { fields: [{ defaultValue: { value: '{{name}}' } }] },
+    });
+  });
+
+  it('keeps the optional mark and default of nested fields', () => {
+    const ast = parseCanonicalOrThrow('@standards { a: { y?: "b" = "c" z: "d" } }');
+
+    expect(ast.blocks[0]!.body.entries[0]).toMatchObject({
+      value: {
+        fields: [
+          { name: 'y', optional: true, value: { value: 'b' }, defaultValue: { value: 'c' } },
+          { name: 'z', value: { value: 'd' } },
+        ],
+      },
+    });
+    const { value } = ast.blocks[0]!.body.entries[0] as FieldEntry;
+    const plain = value.type === 'ObjectValueNode' ? value.fields[1] : undefined;
+    expect(Object.keys(plain!).sort()).toEqual(['loc', 'name', 'type', 'value']);
+  });
+
+  it.each([
+    ['one field', 'x: string', ['x']],
+    ['several fields', 'x: string, y: number', ['x', 'y']],
+    ['a plain field after it', 'x?: string = "d", y: "z"', ['x', 'y']],
+  ])('reads an object that starts with a type name as an object: %s', (_name, body, names) => {
+    const ast = parseOrThrow(`@standards { a: { ${body} } }`);
+
+    const { content } = ast.blocks[0]!;
+    if (content.type !== 'ObjectContent') throw new Error('Expected object content');
+    expect(Object.keys(content.properties['a'] as object)).toEqual(names);
+    expect(content.properties['a']).toMatchObject({
+      x: { type: 'TypeExpression', kind: 'string' },
+    });
+  });
+
+  it.each(['params', '"params"', "'params'", 'params?'])(
+    'still reads the value of %s as parameter definitions',
+    (key) => {
+      const ast = parseOrThrow(`@meta { id: "p" syntax: "1.0.0" ${key}: { x?: string = "d" } }`);
+
+      expect(ast.meta?.params).toMatchObject([{ name: 'x', optional: true, defaultValue: 'd' }]);
+    }
+  );
 });

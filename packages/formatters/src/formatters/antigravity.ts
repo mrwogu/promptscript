@@ -4,6 +4,7 @@ import { isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
+import { textField } from '../text-field.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
 import {
   findMcpServersBlock,
@@ -11,6 +12,7 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { behind, blockText, joinValues, labelled } from '../node-text.js';
 
 /**
  * Supported Antigravity format versions.
@@ -278,7 +280,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const props = this.getProps(guards.content);
 
       // Check for explicit activation property first
-      const explicitActivation = props['activation'];
+      const explicitActivation = textField(props['activation']);
       if (explicitActivation === 'model') return 'model';
       if (explicitActivation === 'manual') return 'manual';
 
@@ -307,9 +309,11 @@ export class AntigravityFormatter extends BaseFormatter {
       if (guards) {
         const props = this.getProps(guards.content);
         const raw = props['globs'] ?? props['glob'] ?? props['files'];
-        const globArray = Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : [];
+        const globArray = (Array.isArray(raw) ? raw : [raw ?? ''])
+          .map((glob) => this.valueToString(glob))
+          .filter((glob) => glob !== '');
         if (globArray.length > 0) {
-          lines.push(`globs: [${globArray.map((g) => `"${this.yamlQuoted(g)}"`).join(', ')}]`);
+          lines.push(`globs: [${globArray.map((g) => this.yamlDoubleQuoted(g)).join(', ')}]`);
         }
       }
     }
@@ -407,7 +411,7 @@ export class AntigravityFormatter extends BaseFormatter {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
 
       const obj = value as Record<string, Value>;
-      const description = obj['description'] ? this.valueToString(obj['description']) : '';
+      const description = obj['description'] ? this.descriptionText(obj['description']) : '';
       const content = obj['content'] ? this.valueToString(obj['content']) : '';
       if (!description && !content) continue;
 
@@ -444,7 +448,7 @@ export class AntigravityFormatter extends BaseFormatter {
     const cleanName = this.workflowFileName(name);
     if (!this.isSafeName(cleanName)) return null;
 
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     return {
       path: `.agent/workflows/${cleanName}.md`,
       content: this.renderWorkflowDocument(this.formatWorkflowTitle(name), description, content),
@@ -471,14 +475,14 @@ export class AntigravityFormatter extends BaseFormatter {
       const obj = value as Record<string, Value>;
       const rawPaths = obj['paths'] ?? obj['applyTo'];
       const paths = Array.isArray(rawPaths) ? rawPaths.map((p) => this.valueToString(p)) : [];
-      const description = obj['description'] ? this.valueToString(obj['description']) : '';
+      const description = obj['description'] ? this.descriptionText(obj['description']) : '';
       const content = obj['content'] ? this.valueToString(obj['content']) : '';
       if (!content.trim() && !description) continue;
 
       const lines = ['---', `title: "${this.yamlQuoted(this.formatWorkflowTitle(name))}"`];
       lines.push(`activation: "${paths.length > 0 ? 'glob' : 'always'}"`);
       if (paths.length > 0) {
-        lines.push(`globs: [${paths.map((p) => `"${this.yamlQuoted(p)}"`).join(', ')}]`);
+        lines.push(`globs: [${paths.map((p) => this.yamlDoubleQuoted(p)).join(', ')}]`);
       }
       lines.push(`description: "${this.yamlQuoted(description)}"`, '---', '');
       if (content.trim()) lines.push(this.normalizeMarkdownForPrettier(this.dedent(content)));
@@ -536,7 +540,7 @@ export class AntigravityFormatter extends BaseFormatter {
     const lines: string[] = [
       '---',
       `title: "${this.yamlQuoted(this.formatWorkflowTitle(name))}"`,
-      `description: "${this.yamlQuoted(this.valueToString(description))}"`,
+      `description: "${this.yamlQuoted(this.descriptionText(description))}"`,
       '---',
       '',
       '## Steps',
@@ -548,9 +552,9 @@ export class AntigravityFormatter extends BaseFormatter {
       steps.forEach((step, index) => {
         lines.push(`${index + 1}. ${this.valueToString(step)}`);
       });
-    } else if (typeof steps === 'string') {
+    } else {
       // Parse steps from string format
-      const stepLines = steps
+      const stepLines = (textField(steps) ?? '')
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line.length > 0);
@@ -592,7 +596,7 @@ export class AntigravityFormatter extends BaseFormatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        content = this.extractText(context.content).trim();
+        content = this.extractText(context.content);
       }
     }
 
@@ -612,7 +616,7 @@ ${this.stripAllIndent(content)}`;
     if (context) {
       const items = this.extractTechStackFromContext(context);
       if (items.length > 0) {
-        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${items.join('\n')}`;
+        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${this.stackLines(items)}`;
       }
     }
 
@@ -621,11 +625,17 @@ ${this.stripAllIndent(content)}`;
     if (standards) {
       const items = this.extractTechStackFromStandards(standards);
       if (items.length > 0) {
-        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${items.join(', ')}`;
+        return `## ${resolveSectionTitle(ast, 'tech-stack', { defaultTitle: 'Tech Stack' })}\n\n${joinValues(items)}`;
       }
     }
 
     return null;
+  }
+
+  /** One line for each item. An item with more lines ends with a blank line, so it does not take in the next. */
+  private stackLines(items: string[]): string {
+    const lines = items.map((item) => (item.includes('\n') ? `${item}\n` : item));
+    return lines.join('\n').trimEnd();
   }
 
   /**
@@ -641,20 +651,20 @@ ${this.stripAllIndent(content)}`;
     const techStack = props['techStack'];
     if (techStack) {
       const arr = Array.isArray(techStack) ? techStack : [techStack];
-      items.push(`**Stack:** ${arr.map((entry) => this.valueToString(entry)).join(', ')}`);
+      items.push(`**Stack:**${behind(joinValues(arr.map((entry) => this.valueToString(entry))))}`);
     }
 
     // Extract languages
     const languages = props['languages'];
     if (languages) {
       const arr = Array.isArray(languages) ? languages : [languages];
-      items.push(`**Languages:** ${arr.map((l) => this.valueToString(l)).join(', ')}`);
+      items.push(`**Languages:**${behind(joinValues(arr.map((l) => this.valueToString(l))))}`);
     }
 
     // Extract runtime
     const runtime = props['runtime'];
     if (runtime) {
-      items.push(`**Runtime:** ${this.valueToString(runtime)}`);
+      items.push(`**Runtime:**${behind(this.valueToString(runtime))}`);
     }
 
     // Extract monorepo info
@@ -668,7 +678,7 @@ ${this.stripAllIndent(content)}`;
           `**Monorepo:** ${this.valueToString(tool)} with ${this.valueToString(pm)} workspaces`
         );
       } else if (tool) {
-        items.push(`**Monorepo:** ${this.valueToString(tool)}`);
+        items.push(`**Monorepo:**${behind(this.valueToString(tool))}`);
       }
     }
 
@@ -676,7 +686,7 @@ ${this.stripAllIndent(content)}`;
     const frameworks = props['frameworks'];
     if (frameworks) {
       const arr = Array.isArray(frameworks) ? frameworks : [frameworks];
-      items.push(`**Frameworks:** ${arr.map((f) => this.valueToString(f)).join(', ')}`);
+      items.push(`**Frameworks:**${behind(joinValues(arr.map((f) => this.valueToString(f))))}`);
     }
 
     return items;
@@ -729,7 +739,7 @@ ${content}`;
         if (archText.trim()) {
           return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
-${this.stripAllIndent(archText.trim())}`;
+${trimText(this.stripAllIndent(archText))}`;
         }
       }
     }
@@ -844,13 +854,17 @@ ${this.markdownList(items)}`;
 
     const eslint = configObj['eslint'];
     if (eslint) {
-      const list = this.markdownList([`ESLint: ${this.standardsExtractor.stringify(eslint)}`]);
+      const list = this.markdownList([
+        labelled('ESLint', this.standardsExtractor.stringify(eslint)),
+      ]);
       subsections.push(`### ESLint\n\n${list}`);
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
-      const list = this.markdownList([`Vite root: ${this.standardsExtractor.stringify(vite)}`]);
+      const list = this.markdownList([
+        labelled('Vite root', this.standardsExtractor.stringify(vite)),
+      ]);
       subsections.push(`### Vite/Vitest\n\n${list}`);
     }
 
@@ -880,9 +894,9 @@ ${subsections.join('\n\n')}`;
       const valueStr =
         value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)
           ? this.shortcutSummary(value)
-          : this.valueToString(value);
+          : blockText(this.valueToString(value));
       // Avoid trailing space when value is empty
-      items.push(valueStr ? `**${key}**: ${valueStr}` : `**${key}**:`);
+      items.push(valueStr ? labelled(`**${key}**`, valueStr) : `**${key}**:`);
     }
 
     // Only return if there are non-workflow commands

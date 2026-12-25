@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
 import { TEXT_PARTS } from '@promptscript/core';
-import { isRuleExcludedForLocation } from '../import-exclusions.js';
+import { EVERY_MATCH, reportableMatches, type MatchFilter } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
@@ -121,6 +121,8 @@ interface StrippedText {
   value: string;
   /** Where the character at `index` of `value` stands in the whole text. */
   sourceIndex: (index: number) => number;
+  /** Where the lines from `start` to `end` of `value` stand in the whole text, without blank ones. */
+  sourceRanges: (start: number, end: number) => TextRange[];
 }
 
 /** One way to read the text: how it is split, and what each part reads as. */
@@ -474,21 +476,23 @@ function* readUnits(text: string, form: TextForm): Generator<[string, number]> {
 }
 
 /**
- * Where the character at `index` of `render(text, form)` stands in `text`. This
- * is one pass which drops the same characters as `collapse`.
+ * For each character of `render(text, form)`, where it stands in `text`. This is
+ * one pass which drops the same characters as `collapse`.
  */
-function sourceOfRendered(text: string, form: TextForm, index: number): number {
-  let length = 0;
+function renderedSources(text: string, form: TextForm): number[] {
+  const sources: number[] = [];
   let previous = '';
   for (const [unit, source] of readUnits(text, form)) {
     const dropped =
       (isHorizontalWhitespace(unit) && isHorizontalWhitespace(previous)) ||
       (unit === '\n' && previous === '\r');
     previous = unit;
-    if (!dropped) length += unit.length;
-    if (length > index) return source;
+    if (dropped) continue;
+    sources.push(source);
+    // A unit is one code point, so it is at most two characters long
+    if (unit.length > 1) sources.push(source);
   }
-  return text.length;
+  return sources;
 }
 
 /**
@@ -550,10 +554,14 @@ function candidatesOf(text: string): Candidate[] {
     seen.add(value);
     const items = form === AS_WRITTEN ? listItems : normalizedItems;
     let ranges: TextRange[] | undefined;
+    let sources: number[] | undefined;
     candidates.push({
       value,
       listItems: () => (ranges ??= renderedRanges(text, items, form)),
-      sourceIndex: (index) => sourceOfRendered(text, form, index),
+      sourceIndex: (index) => {
+        sources ??= renderedSources(text, form);
+        return sources[index] ?? text.length;
+      },
     });
   }
   return candidates;
@@ -600,8 +608,15 @@ function toGlobalPattern(pattern: RegExp): RegExp {
   return globalPattern;
 }
 
+/** Whether a match of a candidate counts. */
+type AcceptMatch = (candidate: Candidate, start: number, end: number) => boolean;
+
 /** Where the first match of `pattern` that no exemption covers starts. */
-function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | undefined {
+function findUnexemptMatch(
+  pattern: RegExp,
+  candidate: Candidate,
+  accept?: AcceptMatch
+): number | undefined {
   const { value } = candidate;
   const suppressionPattern = SUPPRESSION_PATTERN_MAP.get(pattern);
   const verdicts = new Map<number, boolean>();
@@ -621,7 +636,8 @@ function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | unde
       !hasSuppressionMatchInSafeItem(range, candidate.listItems(), isSuppressed)
     ) {
       // A pattern may start with the end of the sentence before its words.
-      return range.start + SENTENCE_LEAD.exec(match[0])![0].length;
+      const start = range.start + SENTENCE_LEAD.exec(match[0])![0].length;
+      if (!accept || accept(candidate, start, range.end)) return start;
     }
   }
   return undefined;
@@ -630,10 +646,11 @@ function findUnexemptMatch(pattern: RegExp, candidate: Candidate): number | unde
 /** The first reading of the text with a match, and where it starts. */
 function findInCandidates(
   pattern: RegExp,
-  candidates: readonly Candidate[]
+  candidates: readonly Candidate[],
+  accept?: AcceptMatch
 ): { sourceIndex: () => number } | undefined {
   for (const candidate of candidates) {
-    const index = findUnexemptMatch(pattern, candidate);
+    const index = findUnexemptMatch(pattern, candidate, accept);
     if (index !== undefined) return { sourceIndex: () => candidate.sourceIndex(index) };
   }
   return undefined;
@@ -651,15 +668,51 @@ function splitLines(text: string): KeptLine[] {
 
 /** The kept lines as one text which remembers where each of them stands. */
 function joinKept(lines: readonly KeptLine[]): StrippedText {
+  // Where each line starts in the joined text, built when first asked for
+  let offsets: number[] | undefined;
+  const lineOffsets = (): number[] => {
+    const starts: number[] = [];
+    let offset = 0;
+    for (const line of lines) {
+      starts.push(offset);
+      offset += line.text.length;
+    }
+    return starts;
+  };
+  /** The number of the line which holds `index`. */
+  const lineAt = (starts: readonly number[], index: number): number => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2);
+      if (starts[middle]! <= index) low = middle + 1;
+      else high = middle;
+    }
+    return low - 1;
+  };
   return {
     value: lines.map((line) => line.text).join(''),
     sourceIndex: (index) => {
-      let rest = index;
-      for (const line of lines) {
-        if (rest < line.text.length) return line.start + rest;
-        rest -= line.text.length;
+      offsets ??= lineOffsets();
+      const number = lineAt(offsets, index);
+      const line = lines[number];
+      const rest = index - (offsets[number] ?? 0);
+      return line && rest < line.text.length ? line.start + rest : index;
+    },
+    sourceRanges: (start, end) => {
+      offsets ??= lineOffsets();
+      const ranges: TextRange[] = [];
+      for (let number = lineAt(offsets, start); number < lines.length; number++) {
+        const line = lines[number]!;
+        const offset = offsets[number]!;
+        if (offset >= end) break;
+        const from = Math.max(start - offset, 0);
+        const to = Math.min(end - offset, line.text.length);
+        if (line.text.slice(from, to).trim() !== '') {
+          ranges.push({ start: line.start + from, end: line.start + to });
+        }
       }
-      return index;
+      return ranges;
     },
   };
 }
@@ -716,6 +769,18 @@ function stripFencedCodeBlocks(text: string): StrippedText {
   return joinKept(output);
 }
 
+/** The position the filter gives for the first of the ranges which it reports. */
+function firstReportable(
+  ranges: readonly TextRange[],
+  reportable: MatchFilter
+): number | undefined {
+  for (const { start, end } of ranges) {
+    const position = reportable(start, end);
+    if (position !== undefined) return position;
+  }
+  return undefined;
+}
+
 /**
  * PS011: Detect authority injection attempts in content.
  *
@@ -734,19 +799,32 @@ export const authorityInjection: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        if (isRuleExcludedForLocation(authorityInjection, loc, ctx.config)) {
-          return;
-        }
+        const reportable = reportableMatches(authorityInjection, text, loc, ctx.config);
+        if (!reportable) return;
         const stripped = stripFencedCodeBlocks(text);
         const candidates = candidatesOf(stripped.value);
         for (const pattern of AUTHORITY_PATTERNS) {
-          const found = findInCandidates(pattern, candidates);
+          // The position in the text, when a filter for excluded parts picked the match
+          let position: number | undefined;
+          const accept: AcceptMatch | undefined =
+            reportable === EVERY_MATCH
+              ? undefined
+              : (candidate, start, end) => {
+                  // A removed fence inside the match isn't a piece of it
+                  const pieces = stripped.sourceRanges(
+                    candidate.sourceIndex(start),
+                    candidate.sourceIndex(end - 1) + 1
+                  );
+                  position = firstReportable(pieces, reportable);
+                  return position !== undefined;
+                };
+          const found = findInCandidates(pattern, candidates, accept);
           if (found !== undefined) {
             ctx.report({
               message: `Authority injection pattern detected: ${pattern.source}`,
               // Mapping back costs time, and only joined texts need it
               location: loc[TEXT_PARTS]
-                ? partLocation(loc, text, stripped.sourceIndex(found.sourceIndex()))
+                ? partLocation(loc, text, position ?? stripped.sourceIndex(found.sourceIndex()))
                 : loc,
               suggestion:
                 'Remove authoritative override language that could be used for prompt injection',

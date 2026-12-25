@@ -2,8 +2,7 @@
 title: "Project Rules"
 activation: "glob"
 globs: ["**/*.ts", "**/*.tsx"]
-description: "You are an expert TypeScript developer working on PromptScript - a language
-and toolchain for standa..."
+description: "You are an expert TypeScript developer working on PromptScript - a language\nand toolchain for standa..."
 ---
 
 # Project Rules
