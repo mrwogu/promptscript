@@ -1418,10 +1418,18 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
  * one list in the merged value, so their nodes are one list here, each with its own place.
  */
 function joinListEntries(node: ValueNode, body: BlockBody, content: BlockContent): ValueNode {
-  if (content.type !== 'ObjectContent' || !content.listItems || node.type !== 'ObjectValueNode') {
-    return node;
-  }
-  return joinEntriesToItems(node, body);
+  if (content.type !== 'ObjectContent' || node.type !== 'ObjectValueNode') return node;
+  return content.listItems ? joinEntriesToItems(node, body) : placeEntryItems(node, body);
+}
+
+/** Without an `items` field of its own, a statement has its dash entries as `items`. */
+function placeEntryItems(node: ObjectValueNode, body: BlockBody): ObjectValueNode {
+  const elements = entryElements(body);
+  const hasOwnField = body.entries.some(
+    (entry) => entry.type === 'FieldEntry' && entry.name === 'items'
+  );
+  if (hasOwnField || elements.length === 0) return node;
+  return replaceFields(node, 'items', ({ loc }) => ({ type: 'ArrayValueNode', elements, loc }));
 }
 
 /** The nodes of the dash entries, each with the place of its statement. */
