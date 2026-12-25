@@ -1261,6 +1261,13 @@ entries are not listed; managed cleanup handles them. After the manifest is
 turned on or lost, `prs compile` can ask for `--force` for a skill resource that
 differs from the new output.
 
+JSON files, such as the MCP files `.mcp.json`, `.codex/mcp.json`,
+`.factory/mcp.json`, `.gemini/mcp_config.json` and `.vscode/mcp.json`, cannot
+carry a marker. Without the manifest, `prs compile` cannot tell its own JSON file
+from one written by hand, so it does not overwrite a JSON file whose content
+differs. Set `output.manifest: true` to let it rewrite its own files. A file
+which already differs has no record yet: run `prs compile --force` once.
+
 The manifest also tells the bundled `promptscript` skill apart from a skill of
 your own. A target such as `codex` writes it into the universal directory, and
 without a marker only the manifest shows that the file is a generated copy.
