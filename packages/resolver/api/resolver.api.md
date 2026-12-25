@@ -468,6 +468,7 @@ export function makeTextContent(value: string, file?: string, source?: string): 
 export interface NativeSkillOptions {
     composed?: boolean;
     deferParams?: boolean;
+    deferSealErrors?: boolean;
     deferTemplates?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;

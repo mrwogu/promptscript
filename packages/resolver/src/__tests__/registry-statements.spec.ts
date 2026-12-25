@@ -101,6 +101,49 @@ describe('statements of a registry file', () => {
   describe.each([
     ['syntax 1.0', LEGACY],
     ['syntax 1.6', META],
+  ])('with a sealed skill, %s', (_name, meta) => {
+    const sealed = `${meta}\n@skills { s: { description: "d" content: "kept" sealed: ["content"] } }`;
+    const file = '---\nname: s\ndescription: d\n---\n\nchanged\n';
+
+    it('should refuse a SKILL.md of the project which changes it', async () => {
+      await seed(ACME, { 'base.prs': sealed, 'all.prs': `${meta}\n@use ./base` });
+      write(project, { 'skills/s/SKILL.md': file });
+
+      const refused = resolve('@use @acme/all');
+
+      await expect(refused).rejects.toThrow(/seal/i);
+      await expect(refused).rejects.toMatchObject({
+        location: { file: join(project, 'skills/s/SKILL.md') },
+      });
+    });
+
+    it('should ignore the SKILL.md of the registry folder', async () => {
+      await seed(ACME, { 'base.prs': sealed, 'all.prs': `${meta}\n@use ./base` });
+      write(project, { 'registry/@skills/s/SKILL.md': file });
+
+      const result = await resolve('@use @acme/all');
+
+      expect(messages(result)).toBe('');
+      expect(printed(result)).toContain('kept');
+      expect(printed(result)).not.toContain('changed');
+    });
+
+    it('should refuse a parent of the registry file which changes it', async () => {
+      await seed(ACME, {
+        'base.prs': sealed,
+        'parent.prs': sealed.replace('kept', 'changed').replace(' sealed: ["content"]', ''),
+        'all.prs': `${META}\n@use ./base\n@inherit ./parent`,
+      });
+
+      const result = await resolve('@use @acme/all');
+
+      expect(messages(result)).toMatch(/seal/i);
+    });
+  });
+
+  describe.each([
+    ['syntax 1.0', LEGACY],
+    ['syntax 1.6', META],
   ])('with %s', (_name, meta) => {
     it('should resolve its @use, @inherit and @extend like a local file', async () => {
       // Arrange
