@@ -4,7 +4,8 @@ import {
   collectProvenance,
   isNodeOfType,
   isTextContent,
-  type Program,
+  withoutResolverData,
+  type CanonicalProgram,
   type ProvenanceEntry,
   type ProvenanceTrace,
   type SourceLocation,
@@ -50,60 +51,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readValueAtPath(ast: Program, path: string): unknown {
+function readItem(value: unknown, index: number): unknown {
+  if (Array.isArray(value) || typeof value === 'string') return value[index];
+  return isTextContent(value) ? value.value : undefined;
+}
+
+function readField(value: unknown, name: string): unknown {
+  if (name === 'text' && isTextContent(value)) return value.value;
+  if (name === 'text' && isNodeOfType(value, 'MixedContent')) return value.text;
+  if (!isRecord(value)) return undefined;
+  if (Object.hasOwn(value, name)) return value[name];
+  if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
+    return value.properties[name];
+  }
+  return undefined;
+}
+
+function readValueAtPath(ast: CanonicalProgram, path: string): unknown {
   const tokens = tokenizePath(path);
   const first = tokens.shift();
   if (typeof first !== 'string') return undefined;
 
   const block = ast.blocks.find((candidate) => candidate.name === first);
-  if (!block) return undefined;
-
-  let value: unknown = block.content;
+  let value: unknown = block?.content;
   for (const token of tokens) {
-    if (token === 'text' && isTextContent(value)) {
-      value = value.value;
-      continue;
-    }
-    if (token === 'text' && isNodeOfType(value, 'MixedContent')) {
-      value = value.text;
-      continue;
-    }
-    if (typeof token === 'number') {
-      if (Array.isArray(value)) {
-        value = value[token];
-      } else if (typeof value === 'string') {
-        value = value[token];
-      } else if (isTextContent(value)) {
-        value = value.value;
-      } else {
-        return undefined;
-      }
-      continue;
-    }
-    if (isRecord(value)) {
-      if (Object.hasOwn(value, token)) {
-        value = value[token];
-      } else if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
-        value = value.properties[token];
-      } else {
-        return undefined;
-      }
-    } else {
-      return undefined;
-    }
+    value = typeof token === 'number' ? readItem(value, token) : readField(value, token);
   }
   return value;
 }
 
 function traceForResult(
-  ast: Program,
+  ast: CanonicalProgram,
   trace: ProvenanceTrace | undefined,
   entry: string
 ): ProvenanceTrace {
   return trace ?? collectProvenance(ast, { entry });
 }
 
-function findMatches(ast: Program, trace: ProvenanceTrace, requestedPath: string): ExplainMatch[] {
+function findMatches(
+  ast: CanonicalProgram,
+  trace: ProvenanceTrace,
+  requestedPath: string
+): ExplainMatch[] {
   return trace.entries
     .filter((entry) => pathMatches(entry.path, requestedPath))
     .map((entry) => ({
@@ -308,7 +297,8 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
     }
 
     const result = await resolver.resolve(entryPath);
-    if (!result.ast) {
+    const { canonicalAst, provenance } = result;
+    if (!canonicalAst) {
       spinner.stop();
       ConsoleOutput.error('Resolution failed');
       printErrors(result.errors, printOptions);
@@ -318,8 +308,8 @@ export async function explainCommand(targetPath: string, options: ExplainOptions
 
     spinner.stop();
     const requestedPath = normalizePath(targetPath);
-    const trace = traceForResult(result.ast, result.provenance, entryPath);
-    const matches = findMatches(result.ast, trace, requestedPath);
+    const trace = traceForResult(canonicalAst, provenance, entryPath);
+    const matches = findMatches(withoutResolverData(canonicalAst), trace, requestedPath);
     const diagnostics = result.errors.map((error): ExplainDiagnostic => {
       const relatedPaths = error.location
         ? matches

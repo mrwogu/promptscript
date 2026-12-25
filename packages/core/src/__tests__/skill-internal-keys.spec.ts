@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dropInternalSkillKeys, withoutInternalSkillKeys } from '../skill-internal-keys.js';
+import {
+  dropInternalSkillKeys,
+  withoutInternalSkillKeys,
+  withoutResolverData,
+} from '../skill-internal-keys.js';
 import { blockBodyToContent, createBlockBody, createValueNode } from '../canonical-ast.js';
 import type {
   Block,
@@ -138,5 +142,57 @@ describe('dropInternalSkillKeys', () => {
     expect(withoutInternalSkillKeys(ofValue({ __a: '1', b: '2' }), ['s'])).toEqual(
       ofValue({ b: '2' })
     );
+  });
+
+  describe('withoutResolverData', () => {
+    const block = (name: string, properties: Record<string, Value>): Block => ({
+      type: 'Block',
+      name,
+      content: { type: 'ObjectContent', properties, loc },
+      loc,
+    });
+    const program = (...blocks: Block[]): Program => ({
+      type: 'Program',
+      loc,
+      uses: [],
+      blocks,
+      extends: [],
+    });
+
+    it('should remove the keys of the resolver from skills and guards only', () => {
+      // Arrange
+      const ast = program(
+        block('skills', {
+          __mine: { __baseSource: 'a.prs', __layerTrace: [], metadata: { __m: '1' } },
+          text: 'Body',
+        }),
+        block('guards', { g: { __resolvedRequires: [], __own: '2' } }),
+        block('standards', { __team: { __rule: 'r' } })
+      );
+
+      // Act
+      const result = withoutResolverData(ast);
+
+      // Assert
+      expect(result).toEqual(
+        program(
+          block('skills', { __mine: { metadata: { __m: '1' } }, text: 'Body' }),
+          block('guards', { g: { __own: '2' } }),
+          block('standards', { __team: { __rule: 'r' } })
+        )
+      );
+      expect(ast.blocks[0]!.content).toHaveProperty('properties.__mine.__baseSource');
+    });
+
+    it('should keep a block without properties', () => {
+      const text = {
+        type: 'Block',
+        name: 'skills',
+        content: { type: 'TextContent', value: 'Intro', loc },
+        loc,
+      } as Block;
+
+      expect(withoutResolverData(program(text)).blocks[0]).toBe(text);
+    });
   });
 });
