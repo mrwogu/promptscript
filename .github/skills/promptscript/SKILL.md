@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-25T12:37:04.932Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2026-12-25T13:00:15.168Z | source: .promptscript/project.prs | target: github
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -920,7 +920,8 @@ Prevent higher layers from changing specified replace-strategy properties:
 
 `sealed: true` seals all replace-strategy properties. Attempting to override a sealed
 property is a hard compilation error, also for a local skill with the same name or a
-`SKILL.md` which changes a sealed value from a `.prs` file. `@extend` and `@override` cannot set `sealed`. A local skill can seal
+`SKILL.md` which changes a sealed value from a `.prs` file. A `SKILL.md` from `@skills` in
+the registry is ignored there. `@extend` and `@override` cannot set `sealed`. A local skill can seal
 more properties, but not fewer. Append-strategy properties remain extendable.
 Validator PS029 warns about invalid entries in `sealed`.
 

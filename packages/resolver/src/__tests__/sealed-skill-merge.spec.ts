@@ -479,7 +479,7 @@ describe('sealed when a skill is merged by name', () => {
         registryPath: root,
         projectRoot: root,
         localPath: root,
-        onInlineSkill: (name) => inline.push(name),
+        skills: { onInlineSkill: (name) => inline.push(name) },
       });
 
       await resolver.resolve(join(root, 'project.prs'));
