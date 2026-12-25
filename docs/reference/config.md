@@ -865,6 +865,13 @@ its default directory. For example, this writes Factory skills under
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |
 
+An existing `.claude/settings.json` keeps your own entries. The
+`permissions.allow`, `ask`, `deny` and `additionalDirectories` lists are joined:
+your rules come first, then the new ones from the config, each once. A rule which
+you remove from the config stays in the file, because PromptScript cannot tell it
+from a rule you wrote. Delete it from the file yourself. Each of these lists must
+be a list of strings, or the compile stops and writes no file.
+
 **Codex Native Output:**
 
 The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md`:
