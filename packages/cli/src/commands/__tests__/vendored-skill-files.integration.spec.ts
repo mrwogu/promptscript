@@ -46,6 +46,6 @@ describe('the files of a skill in a vendored repository', () => {
     await compile();
 
     const files = await readdir('.claude/skills/root', { recursive: true });
-    expect(files.toSorted((a, b) => a.localeCompare(b))).toEqual(['docs', 'docs/a.md', 'SKILL.md']);
+    expect(new Set(files)).toEqual(new Set(['SKILL.md', 'docs', 'docs/a.md']));
   });
 });
