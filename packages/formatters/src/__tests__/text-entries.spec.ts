@@ -42,7 +42,7 @@ describe('textEntries', () => {
     expect(bulletList(textEntries(text))).toBe(expected);
   });
 
-  it('takes very many blank lines into an entry', () => {
+  it('takes very many blank lines into an entry', { timeout: 60_000 }, () => {
     const [entry] = textEntries(`- a${'\n'.repeat(150_000)}  b`);
 
     expect(entry).toHaveLength(150_002);

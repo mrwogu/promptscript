@@ -1,5 +1,5 @@
 import { nodeContent as readNode, trimText, type Value } from '@promptscript/core';
-import { endsInBlock, ownLine, startsWithLevel } from './block-start.js';
+import { endsInBlock, ownLine, plainLine, startsWithLevel } from './block-start.js';
 
 export { entriesFirst, nodeText } from '@promptscript/core';
 
@@ -35,11 +35,12 @@ export function joinValues(values: readonly string[], mark = ','): string {
   let isInBlock = first.includes('\n') && endsInBlock(first);
   for (const value of rest) {
     const isBelow = isInBlock || endsWithFence(piece);
-    if (isInBlock) piece = `\n\n${value}`;
-    else piece = isBelow ? `\n${value}` : `${mark}${behind(value)}`;
+    const below = plainLine(value);
+    if (isInBlock) piece = `\n\n${below}`;
+    else piece = isBelow ? `\n${below}` : `${mark}${behind(value)}`;
     joined += piece;
     // Behind other text, a value of one line starts no block
-    const written = isBelow ? `\n${value}` : value;
+    const written = isBelow ? `\n${below}` : value;
     isInBlock = written.includes('\n') && endsInBlock(written);
   }
   return joined;

@@ -1394,6 +1394,7 @@ its target starts with a scheme such as `https://`, with `/`, `./` or `../`, or 
 The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
 value ends with a list, a heading, a table, a quote or another such block, the next value starts below
 it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+Below such a block it stays text: its mark is escaped, as in `\> 5`.
 
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. In `@restrictions` it moves into the
