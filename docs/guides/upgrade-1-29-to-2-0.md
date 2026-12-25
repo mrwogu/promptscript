@@ -162,4 +162,7 @@ When these files import other repositories and your project has a lockfile, `prs
 The registry cache has a new folder, so repositories are fetched once more. Without access to the
 network, run `prs vendor sync` before you update.
 
+A registry address which starts with the name of a Git remote helper, such as
+`http::https://host/owner/repo`, is refused. Write `https://host/owner/repo` instead.
+
 See [Imports inside a Registry File](registry.md#imports-inside-a-registry-file).
