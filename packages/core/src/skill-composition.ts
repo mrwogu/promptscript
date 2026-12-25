@@ -1,3 +1,4 @@
+import { EQUAL_DEFINITIONS_KEY } from './equal-skills.js';
 import { ResolveError } from './errors/index.js';
 import {
   blockContentText,
@@ -135,5 +136,7 @@ export function composeSkill(
     result['__referenceSources'] = Object.fromEntries(joinReferenceFiles(ownFiles, ...phaseFiles));
   }
   result['__composedFrom'] = phases.map(composedPhase) as unknown as Value;
+  const copies = [own, ...phases].flatMap((fields) => fields.equalDefinitions ?? []);
+  if (copies.length > 0) result[EQUAL_DEFINITIONS_KEY] = copies as unknown as Value;
   return result;
 }

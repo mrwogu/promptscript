@@ -7,6 +7,7 @@
 import type { Block } from '@promptscript/core';
 import type { BlockContent } from '@promptscript/core';
 import type { CanonicalProgram } from '@promptscript/core';
+import { EqualSkillCopies } from '@promptscript/core';
 import type { ExtendBlock } from '@promptscript/core';
 import type { GovernanceConfig } from '@promptscript/core';
 import type { Lockfile } from '@promptscript/core';
@@ -304,7 +305,7 @@ export type SupportedLanguage = 'en' | 'pl' | 'es' | 'de' | 'fr' | 'pt' | 'ru' |
 export const suspiciousUrls: ValidationRule;
 
 // @public
-type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
+type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean, copies?: readonly EqualSkillCopies[]) => void;
 
 // @public
 export const unicodeSecurity: ValidationRule;

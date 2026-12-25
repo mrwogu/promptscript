@@ -753,12 +753,12 @@ export type EnvironmentVariableProvider = (name: string) => string | undefined;
 export const EQUAL_DEFINITIONS_KEY = "__equalDefinitions";
 
 // @internal
-export function equalDefinitions(skill: Value | undefined): EqualSkillDefinition[];
+export function equalCopies(skill: Value | undefined): EqualSkillCopies[];
 
 // @internal
-export interface EqualSkillDefinition {
-    file: string;
-    texts: SkillText[];
+export interface EqualSkillCopies {
+    files: string[];
+    places: SourceLocation[];
 }
 
 // @public
@@ -4744,6 +4744,7 @@ export interface SkillPhaseFields {
     content?: string;
     // (undocumented)
     description?: string;
+    equalDefinitions?: EqualSkillCopies[];
     // (undocumented)
     inputs?: Record<string, Value>;
     // (undocumented)
@@ -4770,17 +4771,6 @@ export interface SkillsSource {
     // (undocumented)
     readonly loc: SourceLocation;
 }
-
-// @internal
-export interface SkillText {
-    // (undocumented)
-    loc: SourceLocation;
-    // (undocumented)
-    text: string;
-}
-
-// @internal
-export function skillTexts(skill: Value, loc: SourceLocation, node?: ValueNode): SkillText[];
 
 // @public
 export interface SourceAttribution {

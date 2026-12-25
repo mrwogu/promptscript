@@ -1,3 +1,4 @@
+import { EQUAL_DEFINITIONS_KEY } from './equal-skills.js';
 import { isTextContent } from './utils/merge.js';
 import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
@@ -358,16 +359,20 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
   if (isNodeOfType(value, 'TypeExpression')) return value;
 
   // Plain object - interpolate all values
-  if (typeof value === 'object') {
-    const result: Record<string, Value> = {};
-    for (const [key, val] of Object.entries(value as Record<string, Value>)) {
-      result[key] =
-        key === '__referenceSources' ? interpolatePaths(val, ctx) : interpolateValue(val, ctx);
-    }
-    return result;
-  }
+  if (typeof value === 'object') return interpolateFields(value, ctx);
 
   return value;
+}
+
+/** Fill the values of an object. The places of equal definitions are resolver data. */
+function interpolateFields(fields: Record<string, Value>, ctx: TemplateContext): Value {
+  const result: Record<string, Value> = {};
+  for (const [key, val] of Object.entries(fields)) {
+    if (key === EQUAL_DEFINITIONS_KEY) result[key] = val;
+    else if (key === '__referenceSources') result[key] = interpolatePaths(val, ctx);
+    else result[key] = interpolateValue(val, ctx);
+  }
+  return result;
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  type SkillPhaseFields,
   textList,
   skillReferenceFiles,
 } from '@promptscript/core';
@@ -354,6 +355,7 @@ async function resolveInlineUse(
     references: skillDef.references,
     ...(skillDef.referenceFiles ? { referenceFiles: skillDef.referenceFiles } : {}),
     requires: skillDef.requires,
+    equalDefinitions: skillDef.equalDefinitions,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
     contextBlocks,
@@ -388,6 +390,7 @@ interface ExtractedSkillDef {
   references: string[];
   referenceFiles?: ReadonlyMap<string, string[]>;
   requires: string[];
+  equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
 }

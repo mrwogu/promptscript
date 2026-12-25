@@ -1,84 +1,28 @@
 /**
- * Two equal definitions of a skill name are one skill. The first one stays as it is, and each
- * other one leaves a small record on it: its file, its texts and their places.
+ * Two equal definitions of a skill name are one skill. The first one stays as it is, and the
+ * skill keeps the places of the other ones: their texts are the same, only their files are new.
  */
-import type {
-  Block,
-  FieldEntry,
-  Program,
-  SourceLocation,
-  Value,
-  ValueNode,
-} from './types/index.js';
-import { isInternalSkillKey } from './skill-internal-keys.js';
-import { isPlainObject, isTextContent } from './utils/index.js';
+import type { Block, FieldEntry, Program, SourceLocation, Value } from './types/index.js';
+import { isPlainObject } from './utils/index.js';
 import { isParserNode } from './utils/content-nodes.js';
 
 /**
- * The key of a skill which holds its equal definitions of other files.
+ * Skill data with the places of the equal definitions of the skill.
  *
  * @internal Used by the resolver and the validator.
  */
 export const EQUAL_DEFINITIONS_KEY = '__equalDefinitions';
 
 /**
- * A text of a skill and its place.
+ * A definition of a skill, or of a phase of it, and the other places which define the same.
  *
  * @internal Used by the resolver and the validator.
  */
-export interface SkillText {
-  text: string;
-  loc: SourceLocation;
-}
-
-/**
- * An equal definition of a skill which is not part of the output.
- *
- * @internal Used by the resolver and the validator.
- */
-export interface EqualSkillDefinition {
-  /** File which writes it */
-  file: string;
-  /** Its texts */
-  texts: SkillText[];
-}
-
-/** The fields of a definition which hold no text of its own. */
-function isUnread(key: string): boolean {
-  return key === 'resources' || (isInternalSkillKey(key) && key !== '__rawFrontmatter');
-}
-
-/** The places of the fields or items of a canonical node, by name or position. */
-function childNodes(
-  node: ValueNode | undefined
-): Map<string, { value: ValueNode; loc: SourceLocation }> {
-  if (node?.type === 'ObjectValueNode') {
-    return new Map(node.fields.map((field) => [field.name, field]));
-  }
-  const elements = node?.type === 'ArrayValueNode' ? node.elements : [];
-  return new Map(elements.map((element, index) => [String(index), element]));
-}
-
-/**
- * The texts of a skill, each with its place, or with `loc` when its place is not known. A skill
- * resource is no text of a definition.
- *
- * @param skill - A skill of a `@skills` block
- * @param loc - Place of the skill
- * @param node - Canonical node of the skill, which has the places of its values
- *
- * @internal Used by the resolver and the validator.
- */
-export function skillTexts(skill: Value, loc: SourceLocation, node?: ValueNode): SkillText[] {
-  if (typeof skill === 'string') return [{ text: skill, loc }];
-  if (isTextContent(skill)) return [{ text: skill.value, loc: skill.loc }];
-  if (skill === null || typeof skill !== 'object') return [];
-  const nodes = childNodes(node);
-  return Object.entries(skill).flatMap(([key, value]) => {
-    if (isUnread(key) || (key === 'loc' && isParserNode(skill))) return [];
-    const child = nodes.get(key);
-    return skillTexts(value as Value, child?.loc ?? loc, child?.value);
-  });
+export interface EqualSkillCopies {
+  /** Files which hold the texts of the definition that is part of the output */
+  files: string[];
+  /** Places of the equal definitions, each of another file */
+  places: SourceLocation[];
 }
 
 /**
@@ -108,38 +52,71 @@ function skillFields(program: Program): Record<string, Value> | undefined {
 }
 
 /**
- * The records of a skill. Each one is kept as a string, so no step of a resolver copies or
- * compares its parts.
+ * The equal definitions which a skill keeps.
  *
  * @param skill - A skill of a `@skills` block
  *
  * @internal Used by the resolver and the validator.
  */
-export function equalDefinitions(skill: Value | undefined): EqualSkillDefinition[] {
+export function equalCopies(skill: Value | undefined): EqualSkillCopies[] {
   const value: unknown = isPlainObject(skill) ? skill[EQUAL_DEFINITIONS_KEY] : undefined;
-  return Array.isArray(value)
-    ? (value as string[]).map((record) => JSON.parse(record) as EqualSkillDefinition)
-    : [];
+  return Array.isArray(value) ? (value as EqualSkillCopies[]) : [];
 }
 
-/** The definitions of a skill with the ones of an equal skill of an imported program. */
-function joinedDefinitions(
+/** Add the files of all places in a value or a canonical node. */
+function addFiles(value: unknown, files: Set<string>): void {
+  if (typeof value !== 'object' || value === null) return;
+  const { file } = value as { file?: unknown };
+  if (typeof file === 'string' && 'offset' in value) files.add(file);
+  for (const item of Object.values(value)) addFiles(item, files);
+}
+
+/**
+ * The place of the definition of a skill, and the files which hold its texts. A definition can
+ * be made up of several files, such as one with `@inherit`.
+ */
+function definitionOf(
+  program: Program,
+  name: string,
+  skill: Record<string, Value>
+): { place: SourceLocation; files: string[] } {
+  const block = program.blocks.find((candidate) => candidate.name === 'skills')!;
+  const { file, line, column, offset } = (fieldEntry(block, name) ?? block).loc;
+  const files = new Set([file]);
+  const base = skill['__baseSource'];
+  if (typeof base === 'string') files.add(base);
+  addFiles(skill['content'], files);
+  for (const entry of block.canonicalBody?.entries ?? []) {
+    if (entry.type === 'FieldEntry' && entry.name === name) addFiles(entry, files);
+  }
+  return { place: { file, line, column, offset }, files: [...files] };
+}
+
+/** The copies of a skill with the ones of an equal skill of an imported program. */
+function joinedCopies(
   target: Program,
   source: Program,
   name: string,
   skill: Record<string, Value>,
   other: Record<string, Value>
-): EqualSkillDefinition[] {
-  const block = source.blocks.find((candidate) => candidate.name === 'skills')!;
-  const entry = fieldEntry(block, name);
-  const file = entryFile(source, 'skills', name);
-  const known = new Set([entryFile(target, 'skills', name)]);
-  const own = { file, texts: skillTexts(other, (entry ?? block).loc, entry?.value) };
-  return [...equalDefinitions(skill), own, ...equalDefinitions(other)].filter((definition) => {
-    if (known.has(definition.file)) return false;
-    known.add(definition.file);
+): EqualSkillCopies[] {
+  const kept = definitionOf(target, name, skill);
+  const added = definitionOf(source, name, other);
+  const isOf = (files: string[]) => (copies: EqualSkillCopies) =>
+    copies.files.some((file) => files.includes(file));
+  const places = [
+    ...equalCopies(skill).filter(isOf(kept.files)),
+    { files: added.files, places: [added.place] },
+    ...equalCopies(other).filter(isOf(added.files)),
+  ].flatMap((copies) => copies.places);
+  const known = new Set(kept.files);
+  const unique = places.filter((place) => {
+    if (known.has(place.file)) return false;
+    known.add(place.file);
     return true;
   });
+  const rest = equalCopies(skill).filter((copies) => !isOf(kept.files)(copies));
+  return unique.length > 0 ? [{ files: kept.files, places: unique }, ...rest] : rest;
 }
 
 /**
@@ -169,11 +146,11 @@ export function withoutEqualSkills(
     const skill = targetSkills[name];
     const other = sourceSkills[name];
     if (!isPlainObject(skill) || !isPlainObject(other) || isParserNode(skill)) continue;
-    const definitions = joinedDefinitions(target, source, name, skill, other);
-    if (definitions.length === 0) continue;
+    const copies = joinedCopies(target, source, name, skill, other);
+    if (copies.length === 0) continue;
     properties[name] = {
       ...(skill as Record<string, Value>),
-      [EQUAL_DEFINITIONS_KEY]: definitions.map((definition) => JSON.stringify(definition)),
+      [EQUAL_DEFINITIONS_KEY]: copies as unknown as Value,
     };
   }
 

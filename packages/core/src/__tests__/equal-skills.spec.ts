@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  equalDefinitions,
+  equalCopies,
   createBlockBody,
   createValueNode,
   resolveUseImport,
-  skillTexts,
+  interpolateAST,
   type Block,
   type Program,
   type UseDeclaration,
@@ -62,8 +62,8 @@ function skillsOf(program: Program): Record<string, Record<string, unknown>> {
 }
 
 function definitionFiles(skill: Record<string, unknown>): string[] | undefined {
-  const definitions = equalDefinitions(skill as Value);
-  return definitions.length > 0 ? definitions.map(({ file }) => file) : undefined;
+  const files = equalCopies(skill as Value).flatMap(({ places }) => places.map(({ file }) => file));
+  return files.length > 0 ? files : undefined;
 }
 
 const skill = (): Value => ({ description: 'd' });
@@ -124,13 +124,8 @@ describe('two equal definitions of a skill', () => {
     expect(skillsOf(merged)['a']).toBe('text');
   });
 
-  it('records only the file, the texts and their places of each other definition', () => {
-    const value = (): Value => ({
-      description: 'd',
-      content: 'x'.repeat(1000),
-      references: ['a.md'],
-      resources: ['not recorded'],
-    });
+  it('keeps only one place of each other definition', () => {
+    const value = (): Value => ({ description: 'd', content: 'x'.repeat(1000) });
     let merged = skills('0.prs', { a: value() });
     const sizes = [1, 2, 3, 4].map((index) => {
       merged = resolveUseImport(merged, use(), skills(`${index}.prs`, { a: value() }));
@@ -138,23 +133,50 @@ describe('two equal definitions of a skill', () => {
     });
 
     const [one = 0, two = 0, three = 0, four = 0] = sizes;
-    expect(two - one).toBeLessThan(1400);
+    expect(two - one).toBeLessThan(100);
     expect(four - three).toBe(two - one);
-    expect(equalDefinitions(skillsOf(merged)['a'] as Value)[0]!.texts).toHaveLength(3);
+    expect(equalCopies(skillsOf(merged)['a'] as Value)).toEqual([
+      { files: ['0.prs'], places: [1, 2, 3, 4].map((index) => at(`${index}.prs`)) },
+    ]);
   });
-});
 
-describe('skillTexts', () => {
-  const loc = at('a.prs');
+  it('counts the SKILL.md of a definition as its file', () => {
+    const value = (file: string): Value => ({ description: 'd', __baseSource: `${file}.md` });
+    const first = skills('one.prs', { a: value('one') });
+    const second = skills('two.prs', { a: value('one') });
 
-  it.each<[string, Value, string[]]>([
-    ['a string', 'a', ['a']],
-    ['a text', { type: 'TextContent', value: 'b', loc: at('b.prs') }, ['b']],
-    ['a list', ['d', 'e'], ['d', 'e']],
-    ['no text', null, []],
-    ['a number', 1, []],
-    ['resolver data', { __baseSource: 'f', resources: ['g'], __rawFrontmatter: 'h' }, ['h']],
-  ])('reads %s', (_name, value, texts) => {
-    expect(skillTexts(value, loc).map(({ text }) => text)).toEqual(texts);
+    const merged = resolveUseImport(first, use(), second);
+
+    expect(equalCopies(skillsOf(merged)['a'] as Value)).toEqual([
+      { files: ['one.prs', 'one.md'], places: [at('two.prs')] },
+    ]);
+  });
+
+  it('keeps the records of the phases of a skill', () => {
+    const phase = { files: ['phase.prs'], places: [at('other.prs')] };
+    const value = (): Value => ({
+      description: 'd',
+      __equalDefinitions: [phase] as unknown as Value,
+    });
+
+    const merged = resolveUseImport(
+      skills('one.prs', { a: value() }),
+      use(),
+      skills('two.prs', { a: value() })
+    );
+
+    expect(equalCopies(skillsOf(merged)['a'] as Value)).toEqual([
+      { files: ['one.prs'], places: [at('two.prs')] },
+      phase,
+    ]);
+  });
+
+  it('leaves the places alone when parameters are filled', () => {
+    const copies = [{ files: ['{{a}}.prs'], places: [at('{{a}}.prs')] }] as unknown as Value;
+    const program = skills('one.prs', { a: { __equalDefinitions: copies } });
+
+    const filled = interpolateAST(program, { params: new Map(), sourceFile: 'one.prs' });
+
+    expect(skillsOf(filled)['a']!['__equalDefinitions']).toEqual(copies);
   });
 });
