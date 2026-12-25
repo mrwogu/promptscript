@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { discoverNativeContent } from '../auto-discovery.js';
-import { isGitFolder, isInGitFolder } from '../git-folders.js';
+import { hasGitSegment } from '../repository-files.js';
 import { Resolver } from '../resolver.js';
 import { discoverSkillResources } from '../skills.js';
 
@@ -20,15 +20,15 @@ describe('the folders of Git data', () => {
   afterEach(() => rm(directory, { recursive: true, force: true }));
 
   it.each([...FOLDERS, '.git.', '.git ', '.git::$DATA'])('should have the name %s', (name) => {
-    expect(isGitFolder(name)).toBe(true);
-    expect(isInGitFolder(`a/${name}/config`)).toBe(true);
-    expect(isInGitFolder(`a\\${name}\\config`)).toBe(true);
+    expect(hasGitSegment(name)).toBe(true);
+    expect(hasGitSegment(`a/${name}/config`)).toBe(true);
+    expect(hasGitSegment(`a\\${name}\\config`)).toBe(true);
   });
 
   it.each(['git', '.github', '.gitignore', 'git~', 'my.git', ''])(
     'should not have the name %j',
     (name) => {
-      expect(isGitFolder(name)).toBe(false);
+      expect(hasGitSegment(name)).toBe(false);
     }
   );
 
