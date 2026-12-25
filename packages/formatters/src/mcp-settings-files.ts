@@ -112,8 +112,9 @@ export function isMcpSettingsTarget(target: string): boolean {
 
 /**
  * The servers as a settings file of a target says them, with the plan to merge
- * them into the file of the user. Each server which the block declares and this
- * output does not write is removed there, so a server turned off does not stay.
+ * them into the file of the user. The plan has `{ write }` for each server of
+ * the output, and `{ remove }` for each other server which the block declares,
+ * with the entry which an earlier compile wrote for it, or null.
  */
 export function serializeMcpSettingsFile(
   target: string,
@@ -125,18 +126,33 @@ export function serializeMcpSettingsFile(
   if (declared.length === 0) return undefined;
 
   const reference = MCP_ENV_REFERENCES[target];
-  const servers = fitFileLimits(
-    extractMcpServers({ content: block.content }),
-    MCP_FILE_KEYS[target] ?? {}
-  );
-  const written = new Map<string, Entry>();
-  for (const server of servers) {
+  const keys = MCP_FILE_KEYS[target] ?? {};
+  const servers = extractMcpServers({ content: block.content });
+  const toEntry = (server: McpServerDefinition): Entry | undefined => {
     const entry = file.entry(server, mcpEnv(server, reference));
-    if (entry) written.set(server.name, compact(entry));
+    return entry && compact(entry);
+  };
+  const written = new Map<string, Entry>();
+  for (const server of fitFileLimits(servers, keys)) {
+    const entry = toEntry(server);
+    if (entry) written.set(server.name, entry);
   }
 
+  /** The entry of a server while it was on. */
+  const earlier = (name: string): Entry | null => {
+    const server = servers.find((candidate) => candidate.name === name);
+    if (!server) return null;
+    const [on] = fitFileLimits([{ ...server, disabled: undefined }], keys);
+    return (on && toEntry(on)) ?? null;
+  };
+
   const content = JSON.stringify({ [file.key]: Object.fromEntries(written) }, null, 2) + '\n';
-  const value = Object.fromEntries(declared.map((name) => [name, written.get(name) ?? null]));
+  const value = Object.fromEntries(
+    declared.map((name) => {
+      const entry = written.get(name);
+      return [name, entry ? { write: entry } : { remove: earlier(name) }];
+    })
+  );
   return {
     content,
     merge: { format: 'json', owner: target, operations: [{ path: file.key, value }] },

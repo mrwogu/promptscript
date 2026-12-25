@@ -1,7 +1,15 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ErrorCode, PSError } from '@promptscript/core';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { applyEdits, createScanner, modify, parse, type ParseError } from 'jsonc-parser';
+import {
+  applyEdits,
+  createScanner,
+  modify,
+  parse,
+  parseTree,
+  type Node,
+  type ParseError,
+} from 'jsonc-parser';
 import {
   mergePromptScriptHookOutput,
   removePromptScriptOwnedHooks,
@@ -35,6 +43,39 @@ function readObject(path: string, text: string): JsonObject {
   return parsed;
 }
 
+function properties(node: Node | undefined): [string, Node | undefined][] {
+  if (node?.type !== 'object') return [];
+  return (node.children ?? []).map(({ children = [] }) => [
+    String(children[0]?.value),
+    children[1],
+  ]);
+}
+
+/** A key which a value of the file has twice, at any depth. */
+function repeatedKey(node: Node | undefined): string | undefined {
+  const names = properties(node).map(([name]) => name);
+  const own = names.find((name, index) => names.indexOf(name) !== index);
+  if (own !== undefined) return own;
+  return (node?.children ?? []).map(repeatedKey).find((name) => name !== undefined);
+}
+
+/** A tool reads one of two equal keys, and an edit changes the other. */
+function refuseRepeatedKeys(path: string, text: string, plan: StructuredMergePlan): void {
+  const root = properties(parseTree(text));
+  for (const { path: key, value } of plan.operations) {
+    const maps = root.filter(([name]) => name === key);
+    if (maps.length > 1) throw unmergeable(path, `that file has "${key}" twice`);
+    const servers = properties(maps[0]?.[1]).filter(([name]) =>
+      Object.hasOwn(value as JsonObject, name)
+    );
+    const names = servers.map(([name]) => name);
+    const repeated =
+      names.find((name, index) => names.indexOf(name) !== index) ??
+      servers.map(([, node]) => repeatedKey(node)).find((name) => name !== undefined);
+    if (repeated !== undefined) throw unmergeable(path, `that file has "${repeated}" twice`);
+  }
+}
+
 function comments(text: string): string[] {
   const scanner = createScanner(text, false);
   const found: string[] = [];
@@ -44,55 +85,168 @@ function comments(text: string): string[] {
   return found;
 }
 
-/** Set one value in JSON text, or remove it, and leave the rest as written. */
+/** Set one value in JSON text, or remove it, in the indentation of the file. */
 function edit(text: string, path: string[], value: unknown): string {
+  const indent = /^([ \t]+)["{}[\]]/m.exec(text)?.[1] ?? '  ';
   const formattingOptions = {
-    insertSpaces: true,
-    tabSize: 2,
+    insertSpaces: !indent.startsWith('\t'),
+    tabSize: indent.length,
     eol: text.includes('\r\n') ? '\r\n' : '\n',
   };
   return applyEdits(text, modify(text, path, value, { formattingOptions }));
 }
 
-/** Set each server of one key, or remove it where the plan has null. */
+/** What the plan asks for one server, see `serializeMcpSettingsFile`. */
+interface ServerChange {
+  write?: JsonObject;
+  remove?: JsonObject | null;
+}
+
+interface Edit {
+  keys: string[];
+  value: unknown;
+}
+
+/** Keys of which an object of a server is merged, not replaced. */
+const MERGED_KEYS: ReadonlySet<string> = new Set(['env', 'environment', 'headers']);
+
+/** The keys which say how a tool connects to a server. */
+const CONNECTION_KEYS = ['command', 'url', 'httpUrl', 'tcp'];
+
+/**
+ * The keys to change in an entry of the file, so that it holds the generated
+ * ones. Every other key of the entry stays.
+ */
+function entryEdits(path: string, name: string, current: JsonObject, entry: JsonObject): Edit[] {
+  const connection = CONNECTION_KEYS.find((key) => Object.hasOwn(entry, key));
+  const other = CONNECTION_KEYS.find((key) => key !== connection && Object.hasOwn(current, key));
+  if (connection !== undefined && other !== undefined) {
+    throw unmergeable(
+      path,
+      `server "${name}" has "${other}" there and "${connection}" in @mcpServers. ` +
+        'PromptScript cannot tell whose it is; remove the entry if the server moved'
+    );
+  }
+
+  const edits = Object.entries(entry).flatMap(([key, value]): Edit[] => {
+    const own = current[key];
+    if (MERGED_KEYS.has(key) && isObject(value) && isObject(own)) {
+      return Object.entries(value)
+        .filter(([part, text]) => !isDeepStrictEqual(own[part], text))
+        .map(([part, text]) => ({ keys: [key, part], value: text }));
+    }
+    return isDeepStrictEqual(own, value) ? [] : [{ keys: [key], value }];
+  });
+  // The arguments belong to the command, so old ones do not follow a new one
+  const args = current['args'];
+  if (typeof entry['command'] === 'string' && !entry['args'] && Array.isArray(args)) {
+    if (args.length > 0) edits.push({ keys: ['args'], value: [] });
+  }
+  return edits;
+}
+
+function isOff(entry: JsonObject): boolean {
+  return entry['enabled'] === false || entry['disabled'] === true;
+}
+
+type Note = (message: string) => void;
+
+/** The edit for a server which the output leaves out, when compile wrote its entry. */
+function removalEdits(
+  server: string,
+  current: unknown,
+  remove: JsonObject | null | undefined,
+  note: Note
+): Edit[] {
+  if (current === undefined) return [];
+  if (isDeepStrictEqual(current, remove)) {
+    note(`Removed ${server}.`);
+    return [{ keys: [], value: undefined }];
+  }
+  if (!isObject(current) || !isOff(current)) {
+    note(
+      `${server} is off or cannot be written in @mcpServers, but compile cannot ` +
+        'prove that it wrote this entry. It stays; remove it there.'
+    );
+  }
+  return [];
+}
+
+/** The edits for a server which the output writes over an entry of the file. */
+function updateEdits(
+  server: string,
+  current: JsonObject,
+  edits: Edit[],
+  write: JsonObject,
+  note: Note
+): Edit[] {
+  if (edits.length > 0) {
+    note(`Changed ${server}: ${edits.map((change) => change.keys.join('.')).join(', ')}.`);
+  }
+  if (isOff(current) && !isOff(write)) {
+    note(`${server} is off there and stays off. Remove that key to turn it on.`);
+  }
+  return edits;
+}
+
+/** The edits of one entry, with keys relative to it. */
+function serverEdits(
+  path: string,
+  name: string,
+  current: unknown,
+  { write, remove }: ServerChange,
+  note: Note
+): Edit[] {
+  const server = `MCP server "${name}" in ${path}`;
+  if (!write) return removalEdits(server, current, remove, note);
+  if (current === undefined) return [{ keys: [], value: write }];
+  if (!isObject(current)) throw unmergeable(path, `server "${name}" is not an object`);
+  return updateEdits(server, current, entryEdits(path, name, current, write), write, note);
+}
+
+/** Apply the changes of the plan to each server of one map. */
 function editServers(
   path: string,
   text: string,
-  { path: key, value }: StructuredMergeOperation
+  { path: key, value }: StructuredMergeOperation,
+  note: Note
 ): string {
   const own = readObject(path, text)[key] ?? undefined;
   if (own !== undefined && !isObject(own)) throw unmergeable(path, `"${key}" is not an object`);
 
   let edited = text;
-  for (const [name, entry] of Object.entries(value as JsonObject)) {
+  for (const [name, change] of Object.entries(value as Record<string, ServerChange>)) {
     const current = own && Object.hasOwn(own, name) ? own[name] : undefined;
-    if (entry === null) {
-      if (current !== undefined) edited = edit(edited, [key, name], undefined);
-    } else if (!isDeepStrictEqual(current, entry)) {
-      edited = edit(edited, [key, name], entry);
+    for (const { keys, value: next } of serverEdits(path, name, current, change, note)) {
+      edited = edit(edited, [key, name, ...keys], next);
     }
   }
   return edited;
 }
 
 /**
- * Put the generated MCP servers into a settings file of the user. Other keys,
- * other servers and comments stay. A server which the plan names with null is
- * removed.
+ * Put the generated MCP servers into a settings file of the user. Only the
+ * generated keys of a server are set, and every other key, server and comment
+ * stays. A server which is off now is removed only while its entry is the one
+ * which compile wrote.
  *
- * @throws PSError when the file cannot be read, or when a change would remove
- *   one of its comments.
+ * @param note - Takes one line for each entry of the user which changes or
+ *   stays against @mcpServers.
+ * @throws PSError when the file cannot be read, when it has a key twice, when an
+ *   entry has another transport, or when a change would remove a comment.
  */
 export function mergeMcpSettings(
   path: string,
   existingContent: string,
-  plan: StructuredMergePlan
+  plan: StructuredMergePlan,
+  note: Note = () => undefined
 ): string {
   const bom = existingContent.startsWith('\uFEFF') ? '\uFEFF' : '';
   const original = existingContent.slice(bom.length);
   let text = original.trim() === '' ? '{}\n' : original;
   readObject(path, text);
-  for (const operation of plan.operations) text = editServers(path, text, operation);
+  refuseRepeatedKeys(path, text, plan);
+  for (const operation of plan.operations) text = editServers(path, text, operation, note);
 
   // No edit adds a comment, so fewer comments means that one is gone
   if (comments(text).length < comments(original).length) {
@@ -105,28 +259,24 @@ export function mergeMcpSettings(
  * The content to write over an existing file which holds settings of the user,
  * or undefined when compile does not merge into that file.
  */
-export function mergeOutput(output: FormatterOutput, existing: string): string | undefined {
+export function mergeOutput(
+  output: FormatterOutput,
+  existing: string,
+  note?: Note
+): string | undefined {
   const { path, content, merge, retiredOutputFiles } = output;
   if (merge === undefined) return mergePromptScriptHookOutput(path, existing, content);
   // The whole file of an earlier release holds nothing of the user
   const retired = retiredOutputFiles?.find((file) => file.path === path);
   if (existing.replaceAll('\r\n', '\n') === retired?.content) return content;
-  if ('hooks' in (JSON.parse(content) as object)) {
-    return removeServers(mergePromptScriptHookOutput(path, existing, content), merge);
-  }
-  const pruned = removePromptScriptOwnedHooks(path, existing)?.content;
-  return mergeMcpSettings(path, pruned ?? existing, merge);
-}
 
-function removeServers(merged: string | undefined, plan: StructuredMergePlan): string | undefined {
-  if (merged === undefined) return undefined;
-  return mergeMcpSettings('.gemini/settings.json', merged, {
-    ...plan,
-    operations: plan.operations.map(({ path, value }) => ({
-      path,
-      value: Object.fromEntries(
-        Object.entries(value as Record<string, unknown>).filter(([, entry]) => entry === null)
-      ),
-    })),
-  });
+  const { hooks } = JSON.parse(content) as { hooks?: unknown };
+  if (hooks === undefined) {
+    const pruned = removePromptScriptOwnedHooks(path, existing)?.content;
+    return mergeMcpSettings(path, pruned ?? existing, merge, note);
+  }
+  // Read first, because the hook merge keeps one of two equal keys
+  refuseRepeatedKeys(path, existing, merge);
+  const merged = mergePromptScriptHookOutput(path, existing, JSON.stringify({ hooks }));
+  return merged === undefined ? undefined : mergeMcpSettings(path, merged, merge, note);
 }

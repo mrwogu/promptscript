@@ -118,22 +118,19 @@ describe('a target without a documented project MCP file', () => {
   });
 });
 
-describe.each(['claude', 'cursor', 'github', 'grok'])(
-  'the MCP file warnings of %s',
-  (target) => {
-    it.each([undefined, 'simple', 'multifile', 'full'])(
-      'should be given only when version %s writes the file',
-      (version) => {
-        const ast = program({ s: { disabledTools: ['delete'] } });
-        const output = FormatterRegistry.get(target)!.format(ast, { version });
-        const written = (output.additionalFiles ?? []).some((file) => /mcp/.test(file.path));
+describe.each(['claude', 'cursor', 'github', 'grok'])('the MCP file warnings of %s', (target) => {
+  it.each([undefined, 'simple', 'multifile', 'full'])(
+    'should be given only when version %s writes the file',
+    (version) => {
+      const ast = program({ s: { disabledTools: ['delete'] } });
+      const output = FormatterRegistry.get(target)!.format(ast, { version });
+      const written = (output.additionalFiles ?? []).some((file) => /mcp/.test(file.path));
 
-        const warnings = getResourceCapabilityWarnings(ast, target, version).filter((warning) =>
-          /does not apply/.test(warning.message)
-        );
+      const warnings = getResourceCapabilityWarnings(ast, target, version).filter((warning) =>
+        /does not apply/.test(warning.message)
+      );
 
-        expect(warnings.length > 0).toBe(written);
-      }
-    );
-  }
-);
+      expect(warnings.length > 0).toBe(written);
+    }
+  );
+});

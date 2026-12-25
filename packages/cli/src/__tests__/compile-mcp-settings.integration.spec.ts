@@ -111,4 +111,40 @@ describe('compile with MCP servers in a settings file', () => {
     expect(existsSync(join(directory, '.openhands', 'mcp_config.toml'))).toBe(false);
     expect(await read('.cline/cline_mcp_settings.json')).toBe('{ "mine": true }\n');
   });
+
+  it.each([
+    ['gemini', '.gemini/settings.json', 'mcpServers'],
+    ['qwen-code', '.qwen/settings.json', 'mcpServers'],
+    ['crush', 'crush.json', 'mcp'],
+    ['zed', '.zed/settings.json', 'context_servers'],
+    ['kilo', '.kilo/kilo.json', 'mcp'],
+  ])('should keep the token of the user for %s', async (target, path, key) => {
+    await write(
+      'promptscript.yaml',
+      JSON.stringify({ id: 'mcp-settings', syntax: '1.4.0', targets: [target] })
+    );
+    const own = {
+      env: { TOKEN: 'dummy-token' },
+      headers: { Authorization: 'Bearer dummy-auth' },
+      trust: true,
+    };
+    await write(path, JSON.stringify({ [key]: { s: own, off: own } }, null, 2) + '\n');
+    await writeSource(
+      '  s: { transport: "stdio" command: ["run"] env: { A: "b" } }\n' +
+        '  off: { transport: "stdio" command: ["run"] disabled: true }'
+    );
+
+    await compile();
+
+    const servers = (JSON.parse(await read(path)) as Record<string, Record<string, object>>)[key]!;
+    expect(servers['s']).toMatchObject({
+      env: { TOKEN: 'dummy-token' },
+      headers: { Authorization: 'Bearer dummy-auth' },
+      trust: true,
+    });
+    expect(servers['off']).toMatchObject(own);
+    const output = vi.mocked(console.log).mock.calls.concat(vi.mocked(console.warn).mock.calls);
+    expect(output.join('\n')).toContain('Changed MCP server "s"');
+    expect(output.join('\n')).not.toContain('dummy');
+  });
 });

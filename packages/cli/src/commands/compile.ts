@@ -785,7 +785,8 @@ async function writeOutputs(
     const mergedHookContent =
       existingContent === undefined || existingHookOutputOwned
         ? undefined
-        : (mergeOutput(output, existingContent) ?? migratedCodexContent);
+        : (mergeOutput(output, existingContent, (message) => ConsoleOutput.warning(message)) ??
+          migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
     if (isCodexConfigPath(output.path) && desiredContent !== output.content) {

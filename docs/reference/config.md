@@ -665,12 +665,20 @@ settings file which holds other settings too. `prs compile` merges into it, with
 and without `output.manifest`:
 
 - Other keys, other servers and comments stay.
-- A server of `@mcpServers` replaces the server of the same name. One which the
-  file cannot turn off, or which the tool cannot run, is removed from it.
+- For a server of `@mcpServers`, only the keys which `prs` writes are set.
+  `env` and `headers` are merged by name. Your other keys, such as `trust`,
+  stay, and a key which you remove from `@mcpServers` stays too.
+- A server which is turned off gets the "off" key where the file has one. In
+  `gemini` and `qwen-code` its entry is removed only while it is the entry
+  which `prs` wrote. Any other entry stays, with a warning: remove it there.
+- A server which is off in the file stays off, with a warning.
 - A server which you remove from `@mcpServers` stays in the file. Delete it
   there.
-- The command stops before it writes anything when the file is not valid JSON,
-  or when a change would remove a comment.
+- `prs compile` prints one line for each entry which it changes, without any
+  value.
+- The command stops before it writes anything when the file is not valid JSON
+  or has a key of a server twice, when an entry there connects another way
+  (`command` or `url`), or when a change would remove a comment.
 
 Cline, Goose and OpenHands document no project MCP file, so no file is written
 for them. `prs compile` reports `PS4002` with the place in the tool where the

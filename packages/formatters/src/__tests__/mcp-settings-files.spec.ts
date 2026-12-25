@@ -38,7 +38,7 @@ function settings(target: string, ast: Program): { content: unknown; removed: st
   const output = FormatterRegistry.get(target)!.format(ast, { version: 'full' });
   const file = output.additionalFiles!.find((candidate) => candidate.merge !== undefined)!;
   const value = file.merge!.operations[0]!.value as Record<string, unknown>;
-  const removed = Object.keys(value).filter((name) => value[name] === null);
+  const removed = Object.keys(value).filter((name) => 'remove' in (value[name] as object));
   return { content: JSON.parse(file.content), removed };
 }
 
@@ -118,6 +118,13 @@ describe('MCP servers in a settings file', () => {
         off: { type: 'local', command: ['x'], enabled: false },
       },
     });
+  });
+
+  it('should name the entry which it wrote for a server which is off now', () => {
+    const output = FormatterRegistry.get('gemini')!.format(program(SERVERS), { version: 'full' });
+    const file = output.additionalFiles!.find((candidate) => candidate.merge !== undefined)!;
+
+    expect(file.merge!.operations[0]!.value).toMatchObject({ off: { remove: { command: 'x' } } });
   });
 
   it('should remove a server with a tool list which cannot be read', () => {
