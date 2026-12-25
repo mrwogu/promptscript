@@ -66,6 +66,7 @@ import type {
   SkillFileConfig,
   SkillExample,
 } from './types.js';
+import { skillFrontmatter } from './raw-frontmatter.js';
 
 /** Link and diagram example used when `@standards` declares none. */
 export const CONVENTIONAL_COMMITS_URL = 'https://www.conventionalcommits.org/';
@@ -1805,8 +1806,7 @@ export abstract class BaseFormatter implements Formatter {
                   executable: typeof r['executable'] === 'boolean' ? r['executable'] : undefined,
                 }))
               : undefined,
-          rawFrontmatter:
-            typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          rawFrontmatter: skillFrontmatter(obj),
           disableModelInvocation: obj['disableModelInvocation'],
           userInvocable: obj['userInvocable'],
           examples: this.extractSkillExamples(obj),
