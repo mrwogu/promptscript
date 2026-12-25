@@ -55,6 +55,8 @@ import {
   isContentNode,
   resolveGuardRequires,
   stampSkillBaseSource,
+  SKILL_APPEND_PROPERTIES,
+  SKILL_MERGE_PROPERTIES,
 } from '@promptscript/core';
 import {
   FileLoader,
@@ -144,8 +146,6 @@ interface NativeDiscovery {
 }
 
 const SKILL_REPLACE_PROPERTIES = new Set<string>(SKILL_REPLACE_PROPERTY_NAMES);
-const SKILL_APPEND_PROPERTIES = new Set(['references', 'examples', 'requires', 'scripts']);
-const SKILL_MERGE_PROPERTIES = new Set(['params', 'inputs', 'outputs']);
 
 interface SkillLayerTraceEntry {
   readonly property: string;

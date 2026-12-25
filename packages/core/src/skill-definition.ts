@@ -9,8 +9,8 @@ import { textList } from './utils/text-field.js';
 
 /**
  * Data of the resolver which is compared too: it changes what is written for a skill, or a
- * policy checks the skill against it. The history of `@extend` is not compared, as the browser
- * compiler does not record it. The skill which stays keeps the histories of both.
+ * policy checks the skill against it. The history of `@extend` is not compared, as it names
+ * files, which differ between equal definitions. The skill which stays keeps both histories.
  */
 const COMPARED_DATA: ReadonlySet<string> = new Set([
   '__outputDir',
