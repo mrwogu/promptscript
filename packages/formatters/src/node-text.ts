@@ -16,7 +16,7 @@ function endsWithFence(text: string): boolean {
 function isCodeBelow(text: string): boolean {
   const lines = [...text.split('\n'), 'text'];
   const track = createFenceTracker(lines);
-  return lines.map(track).at(-1) === 'code';
+  return lines.map((line, index) => track(line, index)).at(-1) === 'code';
 }
 
 /** The text of a block as a value. Only a list, a fence or code keeps the indentation of its first line. */
@@ -30,6 +30,17 @@ export function nodeContent(value: Value): Value | undefined {
   return readNode(value, blockText);
 }
 
+/** The text with a value on a line below it, and the part which tells if a block is open at its end. */
+function joinBelow(text: string, value: string, isInBlock: boolean): [string, string] {
+  if (isCodeBelow(text)) {
+    // The value can close the fence, so all of the text counts
+    const joined = `${text}\n${value}`;
+    return [joined, joined];
+  }
+  const written = `\n${plainLine(value)}`;
+  return [`${text}${isInBlock ? '\n' : ''}${written}`, written];
+}
+
 /**
  * Join values with `, `, or another mark. A fence is only one on a line of its own, so no
  * value goes behind its closer and no opener goes behind other text. The other blocks are
@@ -41,14 +52,13 @@ export function joinValues(values: readonly string[], mark = ','): string {
   let joined = first;
   let isInBlock = first.includes('\n') && endsInBlock(first);
   for (const value of rest) {
-    const isBelow = isInBlock || endsWithFence(joined);
-    const isCode = isBelow && isCodeBelow(joined);
-    const below = isCode ? value : plainLine(value);
-    if (isInBlock && !isCode) joined += `\n\n${below}`;
-    else joined += isBelow ? `\n${below}` : `${mark}${behind(value)}`;
-    // Behind other text, a value of one line starts no block. One in a fence can close it
-    const outside = isBelow ? `\n${below}` : value;
-    const written = isCode ? joined : outside;
+    // Behind other text, a value of one line starts no block
+    let written = value;
+    if (isInBlock || endsWithFence(joined)) {
+      [joined, written] = joinBelow(joined, value, isInBlock);
+    } else {
+      joined += `${mark}${behind(value)}`;
+    }
     isInBlock = written.includes('\n') && endsInBlock(written);
   }
   return joined;
