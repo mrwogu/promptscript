@@ -1662,6 +1662,41 @@ flowchart TB
     });
   });
 
+  describe('agent capability warnings', () => {
+    it('reports PS4003 for @agents in every Antigravity version', () => {
+      // Arrange
+      const ast: Program = {
+        ...createMinimalProgram(),
+        blocks: [
+          {
+            type: 'Block',
+            name: 'agents',
+            content: {
+              type: 'ObjectContent',
+              properties: {
+                reviewer: {
+                  description: 'Reviews code',
+                  content: 'Review the change.',
+                },
+              },
+              loc: createLoc(),
+            },
+            loc: createLoc(),
+          },
+        ],
+      };
+
+      for (const version of ['simple', 'frontmatter', 'agents-md']) {
+        // Act
+        const result = formatter.format(ast, { version });
+
+        // Assert
+        const codes = (result.warnings ?? []).map((warning) => warning.code);
+        expect(codes, `version ${version}`).toContain('PS4003');
+      }
+    });
+  });
+
   describe('output convention support', () => {
     it('should support markdown convention', () => {
       const ast = createMinimalProgram();
