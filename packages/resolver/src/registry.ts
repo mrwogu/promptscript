@@ -404,8 +404,9 @@ export class HttpRegistry implements Registry {
       clean = clean.replaceAll(secret, '***');
     }
     const code = networkErrorCode(error);
+    const reason = code ? `${clean} (${code})` : clean;
     return new Error(
-      `Failed to ${action} ${path} from ${registry}: ${clean}${code ? ` (${code})` : ''}`,
+      `Failed to ${action} ${path} from ${registry}: ${reason}`,
       // The cause would hold what was taken out of the message
       clean === message ? { cause: error } : undefined
     );
