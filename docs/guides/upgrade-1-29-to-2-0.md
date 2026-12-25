@@ -18,6 +18,7 @@ fixes until you update them.
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
+| [`targetPattern` protects skills](#targetpattern-protects-skills)                             | a `property-protection` policy has a `targetPattern`                                           |
 
 ## Check Your Project
 
@@ -125,3 +126,28 @@ At syntax `1.6.0` and later the rules for `@use` did not run. Now they do, so `p
 - `PS021`: the filter of the import is wrong, for example `only` together with `exclude`.
 
 See [Registry](registry.md) for the forms of a path.
+
+## `targetPattern` Protects Skills
+
+A `property-protection` policy with a `targetPattern` reported nothing for most projects: it looked
+only at the phases of a composed skill, and compared only the start of the path. Now `prs validate`
+and `prs check` report a change of a protected property of each skill which a matching file defines.
+
+```yaml
+policies:
+  - name: core-immutability
+    kind: property-protection
+    severity: error
+    properties: ['content']
+    targetPattern: '@core/*'
+```
+
+With `@extend skills.review { content: "..." }` in `@team/overlay.prs`, on a skill which
+`@core/skills.prs` defines:
+
+- before: no finding;
+- after: `Skill 'review' has a protected property 'content' that was overridden by ...`.
+
+Move the change into a file which matches the pattern, remove it, or narrow the pattern, for example
+to `@core/security/*`. The whole path after `@name` now counts: see
+[Property Protection](policy-engine.md#property-protection).

@@ -41,7 +41,8 @@
   "types": "./src/index.d.ts",
   "dependencies": {
     "@swc/helpers": "~0.5.24",
-    "@promptscript/core": "workspace:*"
+    "@promptscript/core": "workspace:*",
+    "minimatch": "^11.0.19"
   },
   "publishConfig": {
     "access": "public",

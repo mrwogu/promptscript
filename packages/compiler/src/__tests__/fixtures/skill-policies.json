@@ -165,7 +165,7 @@
     ]
   },
   {
-    "name": "a protected property of a skill without phases of the layer",
+    "name": "a protected property of a skill defined in the layer",
     "policy": {
       "name": "protect",
       "kind": "property-protection",
@@ -178,6 +178,43 @@
       "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
       "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
       "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": [
+      "[protect] Skill 'code-review' has a protected property 'content' that was overridden by"
+    ]
+  },
+  {
+    "name": "a protected property of a skill of another folder of the registry",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/sec/*"
+    },
+    "files": {
+      "@core/lint.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  lint: { description: \"d\" content: \"Lint the code.\" }\n}\n",
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"Review.\" }\n  @use @core/lint\n}\n",
+      "@team/overlay.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/overlay\n"
+    },
+    "errors": []
+  },
+  {
+    "name": "a protected property changed by a file of the layer",
+    "policy": {
+      "name": "protect",
+      "kind": "property-protection",
+      "description": "d",
+      "severity": "error",
+      "properties": ["content"],
+      "targetPattern": "@core/*"
+    },
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  \"code-review\": { description: \"d\" content: \"c\" }\n}\n",
+      "@core/fix.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@extend skills.code-review { content: \"new\" }\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/fix\n"
     },
     "errors": []
   },

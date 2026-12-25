@@ -42,10 +42,10 @@ Three kinds check skill extensions: `layer-boundary`, `property-protection` and 
 
 Controls which layers can extend which, based on distance in a defined layer hierarchy.
 
-| Field         | Type       | Required | Description                              |
-| ------------- | ---------- | -------- | ---------------------------------------- |
-| `layers`      | `string[]` | Yes      | Ordered list of layers from base to leaf |
-| `maxDistance` | `number`   | No       | Maximum allowed distance (default: 1)    |
+| Field         | Type       | Required | Description                           |
+| ------------- | ---------- | -------- | ------------------------------------- |
+| `layers`      | `string[]` | Yes      | `@name` folders, ordered from base on |
+| `maxDistance` | `number`   | No       | Maximum allowed distance (default: 1) |
 
 Example: with `layers: ['@core', '@team', '@project']` and `maxDistance: 1`, a `@project` extension cannot directly modify a `@core` skill - it must go through `@team`.
 
@@ -55,12 +55,24 @@ The distance is measured between the registry of the file that defines the skill
 
 Prevents overriding specific properties on skills.
 
-| Field           | Type       | Required | Description                                           |
-| --------------- | ---------- | -------- | ----------------------------------------------------- |
-| `properties`    | `string[]` | Yes      | Properties that cannot be overridden                  |
-| `targetPattern` | `string`   | No       | Glob pattern to match target skills (e.g., `@core/*`) |
+| Field           | Type       | Required | Description                                   |
+| --------------- | ---------- | -------- | --------------------------------------------- |
+| `properties`    | `string[]` | Yes      | Properties that cannot be overridden          |
+| `targetPattern` | `string`   | No       | Glob for the files whose skills are protected |
 
-When `targetPattern` is specified, the policy only applies to skills that were composed from matching registries.
+With `targetPattern`, the policy protects a skill when a file that matches the pattern defines it, or
+when a phase of the skill comes from such a file. A change made by a file that matches the pattern is
+not reported.
+
+The pattern is compared with the path of the file from its `@name` folder, without the extension. A
+skill folder is named without `SKILL.md`. `@core` and `@core/*` also cover the folders below, so both
+are the same as `@core/**`:
+
+| Pattern          | Matches                                     | Does not match       |
+| ---------------- | ------------------------------------------- | -------------------- |
+| `@core/*`        | `@core/lint.prs`, `@core/security/lint.prs` | `@team/lint.prs`     |
+| `@core/lint`     | `@core/lint.prs`, `@core/lint/SKILL.md`     | `@core/sec/lint.prs` |
+| `@core/*/review` | `@core/security/review.prs`                 | `@core/review.prs`   |
 
 ### Registry Allowlist
 
@@ -604,7 +616,7 @@ policies:
     kind: layer-boundary
     description: 'Enforce layer hierarchy'
     severity: error
-    layers: ['@platform/core', '@teams', '@projects']
+    layers: ['@platform', '@teams', '@projects']
     maxDistance: 1
 
   - name: core-immutability
@@ -618,7 +630,7 @@ policies:
     kind: registry-allowlist
     description: 'Only approved registries can contribute extensions'
     severity: error
-    allowed: ['@platform/core', '@teams']
+    allowed: ['@platform', '@teams']
 ```
 
 This ensures:

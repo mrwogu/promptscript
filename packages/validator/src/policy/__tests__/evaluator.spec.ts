@@ -331,6 +331,59 @@ describe('evaluatePolicies – property-protection', () => {
     }
   );
 
+  const change = (source: string): Record<string, string> => ({
+    property: 'content',
+    source,
+    strategy: 'replace',
+    action: 'replaced',
+  });
+  const found = (targetPattern: string, skill: Record<string, unknown>): number => {
+    const ast = makeAst([makeSkillsBlock({ mySkill: skill })]);
+    return evaluatePolicies([{ ...policy, targetPattern }], ast).length;
+  };
+
+  it.each([
+    ['@platform/core/*', '@platform/core/lint.prs', 1],
+    ['@platform/core/*', '/r/@platform/core/security/lint.prs', 1],
+    ['@platform/core/*', '@platform/other/lint.prs', 0],
+    ['@core/lint', '@core/lint.prs', 1],
+    ['@core/lint', '/r/@core/lint/SKILL.md', 1],
+    ['@core/lint.prs', String.raw`C:\r\@core\lint.prs`, 1],
+    ['@core/lint', '@core/sec/lint.prs', 0],
+    ['@core', '@core/sec/lint.prs', 1],
+    ['@co*/*', '@core/lint.prs', 1],
+    ['*', '@core/lint.prs', 1],
+    ['*', '/project/lint.prs', 0],
+  ])('matches %s against a skill defined in %s', (pattern, file, expected) => {
+    const skill = { __baseSource: file, __layerTrace: [change('/project/local.prs')] };
+
+    expect(found(pattern, skill)).toBe(expected);
+  });
+
+  it('protects a skill against files which do not match the pattern only', () => {
+    const skill = {
+      __baseSource: '@core/skills.prs',
+      __layerTrace: [change('@core/fix.prs'), change('@team/overlay.prs')],
+    };
+
+    expect(found('@core/*', skill)).toBe(1);
+  });
+
+  it('reads the files of equal definitions', () => {
+    const skill = {
+      __baseSource: '/r/@platform/other/a.prs',
+      __equalDefinitions: [
+        {
+          files: ['/r/@platform/other/a.prs'],
+          places: [{ file: '/r/@platform/core/a.prs', line: 1, column: 1 }],
+        },
+      ],
+      __layerTrace: [change('/project/local.prs')],
+    };
+
+    expect(found('@platform/core/*', skill)).toBe(1);
+  });
+
   it('respects targetPattern — flags skills that match the pattern', () => {
     // Arrange
     const policyWithPattern = {

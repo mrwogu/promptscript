@@ -5,8 +5,10 @@ import type {
   PropertyProtectionPolicy,
   RegistryAllowlistPolicy,
   Program,
+  Value,
 } from '@promptscript/core';
-import { extractRegistry } from '@promptscript/core';
+import { equalCopies, extractRegistry } from '@promptscript/core';
+import { minimatch } from 'minimatch';
 import { blockEntries } from '../rules/skill-fields.js';
 
 export { extractRegistry };
@@ -66,15 +68,45 @@ function getComposedFrom(skill: Record<string, unknown>): ComposedFromEntry[] {
 // Helpers
 // ============================================================
 
+function withoutExtension(path: string): string {
+  return path.replace(/(?:\/SKILL)?\.(?:prs|md)$/, '');
+}
+
 /**
- * Checks whether a skill's composedFrom entries match the given target pattern.
- * The pattern format is `@registry/*` — only the registry prefix is matched.
+ * The path of a file from its registry folder (`@name`), without the extension. A skill folder
+ * is named without its `SKILL.md`. Null for a file without a registry folder.
  */
-function matchesTargetPattern(composedFrom: ComposedFromEntry[], targetPattern: string): boolean {
-  const registry = extractRegistry(targetPattern);
-  if (registry === null) return false;
-  // A source is a `@name/...` path or a resolved file below a `@name` folder
-  return composedFrom.some((entry) => extractRegistry(entry.source) === registry);
+function registryPath(source: string): string | null {
+  const registry = extractRegistry(source);
+  if (registry === null) return null;
+  const path = source.replaceAll('\\', '/');
+  const start = path.startsWith('@') ? 0 : path.indexOf(`/${registry}/`) + 1;
+  return withoutExtension(path.slice(start));
+}
+
+/**
+ * Whether a file matches a `targetPattern`. A pattern which is a registry or ends with `/*`
+ * covers all folders below it: `@core` and `@core/*` are `@core/**`.
+ */
+function matchesPattern(source: string, pattern: string): boolean {
+  const path = registryPath(source);
+  if (path === null) return false;
+  const named = withoutExtension(pattern);
+  const glob = named.includes('/') ? named.replace(/\/\*$/, '/**') : `${named}/**`;
+  return minimatch(path, glob, { dot: true });
+}
+
+/**
+ * The files which define a skill: its own, the ones of the phases it is composed of, and the
+ * ones of equal definitions, so the order of `@use` does not decide.
+ */
+function definingFiles(skill: Record<string, unknown>): string[] {
+  const base = skill['__baseSource'];
+  return [
+    ...(typeof base === 'string' ? [base] : []),
+    ...getComposedFrom(skill).map(({ source }) => source),
+    ...equalCopies(skill as Value).flatMap(({ places }) => places.map(({ file }) => file)),
+  ];
 }
 
 // ============================================================
@@ -131,18 +163,17 @@ function evaluatePropertyProtection(
   const trace = getLayerTrace(skill);
   if (trace.length === 0) return violations;
 
-  // If targetPattern is set, only check skills that match it
-  if (policy.targetPattern !== undefined) {
-    const composedFrom = getComposedFrom(skill);
-    if (!matchesTargetPattern(composedFrom, policy.targetPattern)) {
-      return violations;
-    }
-  }
+  // With a targetPattern, the policy protects the skills which a matching file defines, and
+  // those files can change them
+  const { targetPattern } = policy;
+  const isTarget = (file: string): boolean =>
+    targetPattern !== undefined && matchesPattern(file, targetPattern);
+  if (targetPattern !== undefined && !definingFiles(skill).some(isTarget)) return violations;
 
   const protectedSet = new Set(policy.properties);
 
   for (const entry of trace) {
-    if (protectedSet.has(entry.property)) {
+    if (protectedSet.has(entry.property) && !isTarget(entry.source)) {
       violations.push({
         policyName: policy.name,
         kind: policy.kind,
