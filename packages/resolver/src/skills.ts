@@ -2793,7 +2793,8 @@ function namePlace(
   const ownPair = fieldPair(own, name);
   if (ownPair) {
     // The project can write a name of an import too
-    const isOther = !ownFile.isProjectFile && field && field.loc.file !== ownFile.loc.file;
+    // The fields of an imported folder have the place of the folder
+    const isOther = !ownFile.isProjectFile && field && !isInside(field.loc.file, ownFile.loc.file);
     return isOther ? undefined : ownPlace(ownPair.key, ownFile);
   }
   if (!field) return undefined;
@@ -3159,6 +3160,10 @@ function writtenIn(file: string, known: Value, node: ValueNode): Value | undefin
       return value === undefined ? [] : [[key, value] as const];
     });
     own = Object.fromEntries(entries);
+  } else if (node.type === 'ArrayValueNode' && Array.isArray(known)) {
+    const written = node.elements.filter(({ value }) => isWrittenOutside(value, file));
+    const texts = new Set(written.map(({ value }) => JSON.stringify(valueNodeToValue(value))));
+    own = known.filter((item) => !texts.has(JSON.stringify(item)));
   } else if (!isWrittenOutside(node, file)) {
     own = known;
   }
@@ -3297,7 +3302,7 @@ function fillFrontmatterValues(
   if (parsed.description && !waits && (!description || isOpen('description'))) {
     filled['description'] = fill(parsed.description);
   }
-  if (parsed.params !== undefined && !Object.hasOwn(skill, 'params')) {
+  if (parsed.params !== undefined && isOpen('params')) {
     filled['params'] = parsed.params as unknown as Value;
   }
   for (const key of ['references', 'scripts'] as const) {
@@ -3316,6 +3321,14 @@ interface SkillFileUse {
   takesBody?: boolean;
   /** The parts which the skill has from other files. */
   others?: ReadonlyMap<string, FilePart>;
+  /** The file with the body, when it is not the one with the frontmatter. */
+  bodyFile?: SkillFile;
+}
+
+interface SkillFile {
+  path: string;
+  raw: string;
+  parsed: ParsedSkillMd;
 }
 
 /** The body of a skill file, or only its place while an argument can still come. */
@@ -3336,9 +3349,9 @@ function filledBody(
 /** A skill with the body and the frontmatter of its file, filled with its arguments. */
 function fillFromFile(
   skill: Record<string, Value>,
-  { path, raw, parsed }: { path: string; raw: string; parsed: ParsedSkillMd },
+  { path, raw, parsed }: SkillFile,
   { skillName, extendIn, deferParams, deferTemplates, prsValue, logger }: SkillFillOptions,
-  { takesBody = true, others = new Map() }: SkillFileUse = {}
+  { takesBody = true, others = new Map(), bodyFile = { path, raw, parsed } }: SkillFileUse = {}
 ): LoadedSkill {
   const filled: Record<string, Value> = { ...skill };
   const args = extractSkillArgs(skill);
@@ -3352,13 +3365,19 @@ function fillFromFile(
   const written = getSkillFrontmatterLocations(parsed);
   const place = written?.frontmatter ?? { file: path, line: 1, column: 1 };
   const fill = (text: string): string => fillPart({ text, loc: place }).text;
-  const body = takesBody ? parsed.content : '';
+  const body = takesBody ? bodyFile.parsed.content : '';
 
   // The composition checks these after it binds the arguments of its `@use`.
   delete filled['__templateArgs'];
   if (extendIn !== undefined) filled['__templateArgs'] = templateParams(parsed, body, args);
 
-  if (body) filled['content'] = filledBody(body, bodyLoc(raw, body, path), fillPart, waits);
+  if (body)
+    filled['content'] = filledBody(
+      body,
+      bodyLoc(bodyFile.raw, body, bodyFile.path),
+      fillPart,
+      waits
+    );
   fillFrontmatterValues(filled, skill, parsed, fill, waits);
   const own = fileParts(
     skill,
@@ -3396,6 +3415,108 @@ function fillFromFile(
   return { skill: filled, locations, rawFrontmatter, strings };
 }
 
+/** A value of the frontmatter which another skill file gave, and which this one does not take. */
+interface DroppedValue {
+  readonly key: string;
+  readonly file: string;
+  readonly value: Value;
+}
+
+/**
+ * The skill without the frontmatter which another skill file gave, for example an import. This file
+ * replaces all of it. A field which the project wrote stays next to the ones of this file, and a file
+ * without frontmatter gives only its body.
+ */
+function withoutOtherFile(
+  skill: Record<string, Value>,
+  path: string,
+  parsed: ParsedSkillMd
+): { declared: Record<string, Value>; dropped: DroppedValue[] } {
+  const declared = { ...skill };
+  const dropped: DroppedValue[] = [];
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  if (!known || parsed.rawFrontmatter === undefined) return { declared, dropped };
+
+  const values = { ...known };
+  const files = { ...(known[OTHER_FILES_KEY] as Record<string, Value> | undefined) };
+  for (const key of ['params', ...TEXT_KEYS] as const) {
+    const file = fileOfValue(skill, key);
+    if (file === undefined || file === path || !Object.hasOwn(skill, key)) continue;
+    const value = isFileValue(skill, key) ? undefined : withoutKnown(skill[key]!, known[key]!);
+    const own = parsed[key] as Value | undefined;
+    delete declared[key];
+    delete values[key];
+    if (value !== undefined) declared[key] = value;
+    if (isRecord(value) && isRecord(own)) {
+      declared[key] = { ...own, ...value };
+      values[key] = own;
+      files[key] = path;
+    }
+    dropped.push({ key, file, value: known[key]! });
+  }
+  declared[FILE_VALUES_KEY] = { ...values, [OTHER_FILES_KEY]: files };
+  return { declared, dropped };
+}
+
+/** The fields or items of a value which are not the known ones of a file. */
+function withoutKnown(value: Value, known: Value): Value | undefined {
+  if (Array.isArray(value) && Array.isArray(known)) {
+    const texts = new Set(known.map((item) => JSON.stringify(item)));
+    const own = value.filter((item) => !texts.has(JSON.stringify(item)));
+    return own.length > 0 ? own : undefined;
+  }
+  if (!isRecord(value) || !isRecord(known) || isValueNode(value)) return value;
+  const own = Object.entries(value as Record<string, Value>).filter(
+    ([name, item]) =>
+      !Object.hasOwn(known, name) || JSON.stringify(known[name]) !== JSON.stringify(item)
+  );
+  return own.length > 0 ? Object.fromEntries(own) : undefined;
+}
+
+/** What an agent loses without a message when the local file does not repeat it. */
+const WARNED_KEYS: ReadonlySet<string> = new Set(['inputs', 'outputs', 'allowedTools']);
+
+/** Warn about each contract field and tool of an import which the result does not have. */
+function warnDroppedValues(
+  dropped: readonly DroppedValue[],
+  skill: Record<string, Value>,
+  skillMdPath: string,
+  { skillName, logger }: SkillFillOptions
+): void {
+  const lost = new Map<string, string[]>();
+  for (const { key, file, value } of dropped) {
+    if (!WARNED_KEYS.has(key)) continue;
+    const names = valueNames(skill[key]);
+    const missing = [...valueNames(value)].filter((name) => !names.has(name));
+    if (missing.length === 0) continue;
+    const yamlKey = FRONTMATTER_KEYS.find(([skillKey]) => skillKey === key)![1];
+    lost.set(file, [...(lost.get(file) ?? []), `${yamlKey} (${missing.join(', ')})`]);
+  }
+  for (const [file, values] of lost) {
+    logger.warn(
+      `Skill '${skillName}': ${skillMdPath} replaces ${file} and does not have its ` +
+        `${values.join(', ')}. Add them to ${skillMdPath} to keep them.`
+    );
+  }
+}
+
+/** The field names of a contract, or the items of a list. */
+function valueNames(value: Value | undefined): ReadonlySet<string> {
+  if (Array.isArray(value)) return new Set(value.map((item) => String(item)));
+  return new Set(isRecord(value) ? Object.keys(value) : []);
+}
+
+/** The file which an imported skill has its frontmatter from, when the local file has none. */
+async function frontmatterSource(
+  skill: Record<string, Value>,
+  { path, parsed }: SkillFile
+): Promise<SkillFile | undefined> {
+  const file = parsed.rawFrontmatter === undefined ? recordedFile(skill)?.path : undefined;
+  if (file === undefined || file === path || !(await fileExists(file))) return undefined;
+  const raw = await readFile(file, 'utf-8');
+  return { path: file, raw, parsed: parseSkillMd(raw, file) };
+}
+
 /**
  * The skill filled from its SKILL.md at `skillMdPath`, else from the file which
  * it was imported from. Undefined when there is no such file.
@@ -3416,15 +3537,17 @@ async function loadSkill(
     }
     options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skill) !== undefined);
     const parsed = parseSkillMd(raw, skillMdPath);
-    const declared = { ...skill };
+    const { declared, dropped } = withoutOtherFile(skill, skillMdPath, parsed);
     // A SKILL.md always gives its own files
     if (parsed.references !== undefined) delete declared['references'];
     if (parsed.scripts !== undefined) delete declared['scripts'];
-    const others = await otherFileParts(declared, skillMdPath, parsed, fillOptions);
-    const source = { path: skillMdPath, raw, parsed };
+    const bodyFile = { path: skillMdPath, raw, parsed };
+    const source = (await frontmatterSource(skill, bodyFile)) ?? bodyFile;
+    const others = await otherFileParts(declared, source.path, source.parsed, fillOptions);
     // The content of an @extend is an overlay on the body, so it stays
     const takesBody = !hasReplacedContent(skill);
-    const loaded = fillFromFile(declared, source, fillOptions, { takesBody, others });
+    const loaded = fillFromFile(declared, source, fillOptions, { takesBody, others, bodyFile });
+    warnDroppedValues(dropped, loaded.skill, skillMdPath, fillOptions);
     await addSkillResources(loaded.skill, parsed, skillMdPath, sharedResources, logger);
     return loaded;
   } catch (error: unknown) {

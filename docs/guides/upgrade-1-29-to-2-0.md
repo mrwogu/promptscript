@@ -17,6 +17,7 @@ fixes until you update them.
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
+| [A local `SKILL.md` replaces the imported one](#a-local-skillmd-replaces-the-imported-one)    | a `SKILL.md` of your project has the name of a skill which you import or inherit               |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
 
 ## Check Your Project
@@ -62,6 +63,9 @@ prs lock
 git add promptscript.lock
 ```
 
+A `{{name}}` in the path of a skill reference is now filled with the parameter of the skill before the
+hash is written. A project which locks such a reference also needs `prs lock` once.
+
 ## `prs validate` Checks the Universal Directory
 
 `prs validate` and `prs check` now read the same files as `prs compile`, with the skills, commands
@@ -105,6 +109,45 @@ skill does not have, such as `trigger`. A name in `sealed` which is a parameter 
 another skill, an `@extend` or an `@override` changes such a property.
 
 See [Sealed Properties](skill-overlays.md#sealed-properties).
+
+## A Local `SKILL.md` Replaces the Imported One
+
+When a `SKILL.md` of your project has the name of an imported or inherited skill, all its frontmatter
+now comes from your file. Before, the output mixed the two files. For example with this import:
+
+```yaml
+# skills/review/SKILL.md, imported with @use
+name: review
+description: Shared review
+inputs:
+  scope: { type: string, description: What to review }
+license: MIT
+```
+
+and this file of the project:
+
+```yaml
+# .promptscript/skills/review/SKILL.md
+name: review
+description: Our review
+```
+
+| Value         | Before          | Now                        |
+| ------------- | --------------- | -------------------------- |
+| `description` | `Shared review` | `Our review`               |
+| `inputs`      | has `scope`     | no `inputs`, and a warning |
+| `license`     | dropped         | dropped                    |
+
+The warning names each input, output and allowed tool which only the imported file has:
+
+```text
+Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them.
+```
+
+Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of
+your file, and an `@override` of `inputs` is an error when your file has none. A value which a `.prs`
+file of your project writes stays. A local file without frontmatter replaces only the body. The
+`references` and `scripts` of the imported skill stay when your file does not have them.
 
 ## Import Paths Are Checked More Strictly
 

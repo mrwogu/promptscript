@@ -1469,8 +1469,10 @@ export class Resolver {
   private parseSource(source: string, filename: string, errors: ResolveError[]): Program | null {
     const { ast, errors: parseErrors } = parse(source, { filename });
     errors.push(...parseErrors.map((error) => fromParseError(error)));
-    if (ast) errors.push(...reservedKeyErrors(ast));
-    return ast && dropInternalSkillKeys(ast, this.logger);
+    if (!ast) return ast;
+    errors.push(...reservedKeyErrors(ast));
+    // The error is enough, so these keys get no warning
+    return dropInternalSkillKeys(withoutReservedKeys(ast, true), this.logger);
   }
 
   /**

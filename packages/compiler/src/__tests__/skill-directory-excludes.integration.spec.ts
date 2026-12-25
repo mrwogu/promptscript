@@ -134,12 +134,11 @@ describe('a local SKILL.md with the name of an excluded import', () => {
     ['---', 'name: a', 'description: d', ...fields, '---', 'body', ''].join('\n');
 
   it.each([
-    ['a value which only the import has', [`compatibility: ${PHRASE}`], '', 'n'],
+    ['a value which only the import has', [`compatibility: ${PHRASE}`], ''],
     [
       'a contract to which the project adds a field',
       ['inputs:', '  log:', `    description: ${PHRASE}`],
       '@extend skills.a { inputs: { more: { description: "m" } } }',
-      'n',
     ],
     [
       'a filled contract to which the project adds a field',
@@ -150,17 +149,18 @@ describe('a local SKILL.md with the name of an excluded import', () => {
         `    description: "${PHRASE} {{language}}"`,
       ],
       '@extend skills.a { language: "rust" inputs: { more: { description: "m" } } }',
-      'n',
     ],
-  ])('should still cover %s', async (_value, fields, extend, description) => {
+  ])('should still cover %s', async (_value, fields, extend) => {
     const files = {
       'imp/pack/a/SKILL.md': imported(...fields),
       'project.prs': file('@use ./imp/pack', extend),
-      [LOCAL]: local(`description: ${description}`),
     };
+    const bodyOnly = { ...files, [LOCAL]: 'body\n' };
 
-    expect(new Set(await findings(files, false))).not.toEqual(new Set());
-    expect(await findings(files, true)).toEqual([]);
+    expect(await findings(bodyOnly, false)).not.toEqual([]);
+    expect(await findings(bodyOnly, true)).toEqual([]);
+    // The frontmatter of a local file replaces the value
+    expect(await findings({ ...files, [LOCAL]: local('description: n') }, false)).toEqual([]);
   });
 
   it('should cover the description of an imported file, also in the local frontmatter', async () => {

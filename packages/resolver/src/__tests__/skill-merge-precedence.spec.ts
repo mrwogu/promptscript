@@ -535,7 +535,7 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       }
     );
 
-    it('should keep a registry field over the local one when @extend adds a field', async () => {
+    it('should keep the field of the local file and not the registry one when @extend adds a field', async () => {
       await mkdir(join(root, '@skills', 'x'), { recursive: true });
       await writeFile(
         join(root, '@skills', 'x', 'SKILL.md'),
@@ -548,7 +548,7 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
 
       expect(errors).toEqual([]);
       expect(parse(rawFrontmatter(skills))['inputs']).toMatchObject({
-        log: { description: 'registry' },
+        log: { description: 'from md' },
         more: { description: 'from prs' },
       });
     });

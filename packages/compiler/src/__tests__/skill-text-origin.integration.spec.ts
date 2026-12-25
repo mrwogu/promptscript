@@ -131,6 +131,23 @@ describe.each([
     expect(await findings(files, rule)).toEqual([]);
   });
 
+  it.each([
+    ['./imp/y', '@use ./imp/y'],
+    ['./imp', '@use ./imp'],
+    ['a file which uses ./imp/y', '@inherit ./imp/base'],
+  ])('should cover a field name of an imported folder: %s', async (_name, statement) => {
+    const files = {
+      [IMPORT]: md('description: d', 'inputs:', `  "${text}": { description: "I" }`),
+      'imp/base.prs': prs('@use ./y'),
+      [PROJECT]: prs(
+        statement,
+        '@extend skills.y.inputs { new: { type: string description: "P" } }'
+      ),
+    };
+
+    expect(await findings(files, rule)).toEqual([]);
+  });
+
   it('should cover the field when no other file has the text', async () => {
     const files = {
       [IMPORT]: imported,
@@ -143,6 +160,17 @@ describe.each([
 
     expect(await findings(files, rule)).toEqual([]);
   });
+});
+
+it('should report a default of a parameter where the local file writes it', async () => {
+  const parameter = `params: { p: { type: string, default: "${PHRASE}" } }`;
+  const files = {
+    [IMPORT]: md('description: d', parameter),
+    [LOCAL]: md('description: n', 'license: MIT', parameter),
+    [PROJECT]: prs('@use ./imp/y'),
+  };
+
+  expect(new Set(await findings(files, 'PS005'))).toEqual(new Set([`${LOCAL}:5`]));
 });
 
 describe('a .prs text which is equal to the filled text of an import', () => {
@@ -163,7 +191,10 @@ describe('a .prs text which is equal to the filled text of an import', () => {
     ],
   ];
   const locals: ReadonlyArray<[string, Files]> = [
-    ['a local file', { [LOCAL]: md('description: n') }],
+    [
+      'a local file',
+      { [LOCAL]: md('description: n', 'inputs:', '  log: { description: "Local" }') },
+    ],
     ['no local file', {}],
   ];
   const cases = forms.flatMap(([form, line]) =>

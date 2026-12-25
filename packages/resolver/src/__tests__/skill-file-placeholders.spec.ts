@@ -22,7 +22,8 @@ const skill = (description: string, body: string): string =>
 
 async function resolve(
   files: Record<string, string>,
-  skills?: NonNullable<ConstructorParameters<typeof Resolver>[0]>['skills']
+  skills?: ConstructorParameters<typeof Resolver>[0]['skills'],
+  logger?: ConstructorParameters<typeof Resolver>[0]['logger']
 ): Promise<ResolvedAST> {
   const root = mkdtempSync(join(tmpdir(), 'promptscript-placeholders-'));
   directories.push(root);
@@ -35,6 +36,7 @@ async function resolve(
     projectRoot: root,
     localPath: join(root, '.promptscript'),
     ...(skills && { skills }),
+    ...(logger && { logger }),
   });
   return resolver.resolve(join(root, 'p.prs'));
 }
@@ -286,6 +288,17 @@ describe('a name which nothing fills in the text of a .prs file', () => {
     expect(await messages(files)).toContain('The key "__fileValues" is reserved');
   });
 
+  it('should give only the error for the key of the resolver', async () => {
+    const warnings: string[] = [];
+    const logger = { verbose() {}, debug() {}, warn: (text: string) => warnings.push(text) };
+    const text = '@skills { review: { content: "c" __fileValues: { a: "b" } } }';
+
+    const result = await resolve({ 'b.prs': `${META}${text}\n` }, undefined, logger);
+
+    expect(result.errors.map(({ message }) => message).join()).toContain('"__fileValues"');
+    expect(warnings).toEqual([]);
+  });
+
   it('should allow the name of the key in a text', async () => {
     const files = { 'b.prs': `${META}@context { """The key __fileValues is reserved.""" }\n` };
 
@@ -519,7 +532,7 @@ describe('an imported skill file', () => {
       ['of a later file', '@skills { review: { language: "go" } }\n', undefined],
     ])('should be filled under a text which @extend appends %s', async (_form, first, same) => {
       const append = '@extend skills.review.content { """More""" }\n';
-      const files = same
+      const files: Record<string, string> = same
         ? { 'p.prs': ENTRY + use(path) + append + same }
         : {
             'b.prs': PARENT + use(path) + first + append,
@@ -662,12 +675,13 @@ describe('a filled block text in the frontmatter', () => {
   });
 });
 
-describe('a contract field of an imported skill next to a local SKILL.md of the same name', () => {
+describe('a contract field of an imported skill next to a local file without frontmatter', () => {
   const META = '@meta { id: "p" syntax: "1.6.0" }\n';
   const ADD = 'inputs: { new: { description: "P" } }';
   const source = (text: string): string =>
     `---\nname: y\ndescription: I\ninputs:\n  log: { description: "${text}" }\nparams: { language: { type: string, default: go } }\n---\nBODY I\n`;
-  const LOCAL = '---\nname: y\ndescription: N\n---\nBODY N\n';
+  // A file without frontmatter keeps the one of the import
+  const LOCAL = 'BODY N\n';
   const imports = [
     ['a file', 'ext/y.md', '@use ./ext/y.md\n'],
     ['a SKILL.md', 'ext/y/SKILL.md', '@use ./ext/y/SKILL.md\n'],
@@ -688,7 +702,8 @@ describe('a contract field of an imported skill next to a local SKILL.md of the 
     const expected = { log: { description: text }, new: { description: 'P' } };
 
     expect(result.errors).toEqual([]);
-    expect(found['description']).toBe('N');
+    expect(found['content']).toMatchObject({ value: 'BODY N' });
+    expect(found['description']).toBe('I');
     expect(found['inputs']).toMatchObject(expected);
     expect(parseYaml(found['__rawFrontmatter'] as string).inputs).toMatchObject(expected);
   }
@@ -727,5 +742,105 @@ describe('a contract field of an imported skill next to a local SKILL.md of the 
     };
 
     await expectContract(files, 'B py py {{other}}');
+  });
+});
+
+describe('the frontmatter of an imported skill next to a local SKILL.md of the same name', () => {
+  const META = '@meta { id: "p" syntax: "1.7.0" }\n';
+  const LOCAL = '.promptscript/skills/y/SKILL.md';
+  const field = (name: string): string => `  ${name}: { type: string, description: ${name} }`;
+  const file = (...lines: string[]): string => ['---', ...lines, '---', 'BODY', ''].join('\n');
+  const IMPORT = file(
+    'name: y',
+    'description: I',
+    'params: { p: { type: string, default: import } }',
+    'inputs:',
+    field('in'),
+    field('both'),
+    'outputs:',
+    field('out'),
+    'license: MIT',
+    'compatibility: node',
+    'metadata: { k: v }',
+    'allowed-tools: [Bash, Read]'
+  );
+  const imports = [
+    ['ext/y.md', '@use ./ext/y.md\n'],
+    ['ext/y/SKILL.md', '@use ./ext/y\n'],
+    ['registry/@skills/y/SKILL.md', '@use @skills/y/SKILL.md\n'],
+  ] as const;
+
+  async function run(files: Record<string, string>) {
+    const warnings: string[] = [];
+    const logger = { verbose() {}, debug() {}, warn: (text: string) => warnings.push(text) };
+    const result = await resolve(files, undefined, logger);
+    const block = result.canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const skill = (block?.content as ObjectContent).properties['y'] as Record<string, unknown>;
+    expect(result.errors).toEqual([]);
+    return { warnings, skill, raw: parseYaml(skill['__rawFrontmatter'] as string) };
+  }
+
+  it.each(imports)('should be replaced as a whole for %s', async (path, use) => {
+    const files = {
+      [path]: IMPORT,
+      [LOCAL]: file('name: y', 'description: L', 'params: { p: { type: string, default: l } }'),
+      'p.prs': META + use,
+    };
+    const { warnings, skill, raw } = await run(files);
+
+    expect(skill['description']).toBe('L');
+    expect(skill['params']).toMatchObject([{ name: 'p', defaultValue: 'l' }]);
+    for (const key of ['inputs', 'outputs', 'license', 'compatibility', 'metadata']) {
+      expect(skill).not.toHaveProperty(key);
+      expect(raw).not.toHaveProperty(key);
+    }
+    expect(skill).not.toHaveProperty('allowedTools');
+    expect(warnings).toEqual([
+      expect.stringContaining(
+        'does not have its inputs (in, both), outputs (out), allowed-tools (Bash, Read). Add them'
+      ),
+    ]);
+  });
+
+  it.each(
+    imports.flatMap(([path, use]) =>
+      [
+        '@extend skills.y.inputs { new: { type: string } }\n',
+        '@extend skills.y { inputs: { new: { type: string } } }\n',
+        '@skills { y: { inputs: { new: { type: string } } } }\n',
+      ].map((change) => [path, change, use] as const)
+    )
+  )('should not come back for %s with %s', async (path, change, use) => {
+    const { warnings, skill, raw } = await run({
+      [path]: IMPORT,
+      [LOCAL]: file('name: y', 'description: L', 'inputs:', '  both: { description: L }'),
+      'p.prs': META + use + change,
+    });
+
+    expect(new Set(Object.keys(skill['inputs'] as object))).toEqual(new Set(['both', 'new']));
+    expect(new Set(Object.keys(raw['inputs']))).toEqual(new Set(['both', 'new']));
+    expect(raw['inputs']['both']).toMatchObject({ description: 'L' });
+    expect(skill).not.toHaveProperty('outputs');
+    expect(warnings.join('\n')).toContain('inputs (in), outputs (out), allowed-tools (Bash, Read)');
+  });
+
+  it('should keep the tools which the project writes', async () => {
+    const { skill } = await run({
+      'registry/@skills/y/SKILL.md': IMPORT,
+      [LOCAL]: file('name: y', 'description: L'),
+      'p.prs': `${META}@use @skills/y/SKILL.md\n@skills { y: { allowedTools: ["Write"] } }\n`,
+    });
+
+    expect(skill['allowedTools']).toEqual(['Write']);
+  });
+
+  it('should give no warning when the local file has the same names', async () => {
+    const { warnings } = await run({
+      'ext/y/SKILL.md': IMPORT,
+      [LOCAL]: IMPORT.replace('description: I', 'description: L'),
+      'p.prs': `${META}@use ./ext/y\n`,
+    });
+
+    expect(warnings).toEqual([]);
   });
 });
