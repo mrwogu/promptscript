@@ -215,6 +215,9 @@ export function shownRefusedUrl(url: string): string {
   return scheme + url.slice(at + 1, query < 0 ? url.length : query);
 }
 
+/** The scheme of a URL, also behind the name of a remote helper, such as `http::https://`. */
+const URL_SCHEME = /^(?:[a-z][a-z\d+.-]*::)?[a-z][a-z\d+.-]*:\/\//i;
+
 /** The schemes whose URL has a host and a port to check. */
 const CHECKED_SCHEME = /^(?:https?|ssh|git):\/\//i;
 
@@ -240,11 +243,25 @@ function splitAuthority(rest: string): { host: string; behind: string } {
   };
 }
 
+/** Whether a `//` behind the scheme, and before any query, has an `@` behind it. */
+function hasSlashesInUserPart(address: string): boolean {
+  if (LOCAL_PATH.test(address)) return false;
+  // Words before a URL, as in `-u https://host/r`, do not make its scheme a user part
+  const url = address.slice(/^[^/?#@]*\s/.exec(address)?.[0].length ?? 0);
+  const rest = url.slice(URL_SCHEME.exec(url)?.[0].length ?? 0);
+  // A `?` or `#` before the first `/` starts no query, it stands in the user part too
+  const hasPath = rest[rest.search(/[/?#]/)] === '/';
+  const mark = hasPath ? rest.search(/\/\/|[?#]/) : rest.indexOf('//');
+  return rest[mark] === '/' && rest.includes('@', mark);
+}
+
 /**
  * A value which cannot be one URL: a `/`, `?` or `#` in its user part was not encoded, so
  * the start of the user part stands where the host and the port do.
  */
-function hasSplitUserPart(address: string): boolean {
+function hasSplitUserPart(value: string): boolean {
+  const address = value.trim();
+  if (hasSlashesInUserPart(address)) return true;
   const scheme = CHECKED_SCHEME.exec(address)?.[0];
   if (!scheme) return false;
   const rest = address.slice(scheme.length);
@@ -281,9 +298,10 @@ function mayHoldSplitUserPart(url: string): boolean {
  * @internal
  */
 export function isHiddenUrl(url: string): boolean {
-  // Credentials which the redaction finds are not a reason to shorten a URL
+  // Credentials which the redaction finds are not a reason to shorten a URL. But the message
+  // redaction can take a part of a split user part, so that is looked for before it.
+  if (hasSplitUserPart(redactOwnCredentials(url.trim()))) return true;
   const value = stripUrlCredentials(url.trim());
-  if (hasSplitUserPart(value)) return true;
   // The redaction drops the user, so the user `git` is looked for in the URL as given
   return !PLAIN_GIT_USER.test(url.trim()) && mayHoldSplitUserPart(value);
 }
@@ -310,17 +328,20 @@ export function assertWholeUserPart(url: string): void {
  */
 export function assertSafeRepoUrl(repoUrl: string): void {
   assertWholeUserPart(repoUrl);
-  if (!hasUnsafePathParts(stripUrlCredentials(repoUrl))) return;
+  const address = stripUrlCredentials(repoUrl);
+  // A query names no folder. In a local path, `?` is a character like any other.
+  const path = LOCAL_PATH.test(address) ? address : address.replace(/\?.*$/s, '');
+  if (!hasControlCharacter(address) && !hasUnsafePathParts(path)) return;
   const shown = shownRefusedUrl(repoUrl);
   // A `//host` value or one with user info is a URL which lacks its scheme, not a path.
   const local = /^(?:\/(?!\/)|\.|[a-z]:[/\\])/i.test(repoUrl) && !/[@?#]/.test(repoUrl);
   if (!local) {
     throw new Error(`Invalid Git repository URL (path traversal): ${shown}`);
   }
-  const path = shown.replaceAll('\\', '/');
-  const example = path.startsWith('.')
+  const localPath = shown.replaceAll('\\', '/');
+  const example = localPath.startsWith('.')
     ? 'file://<full path>'
-    : `file:///${path.replace(/^\//, '')}`;
+    : `file:///${localPath.replace(/^\//, '')}`;
   throw new Error(
     `Invalid Git repository URL: ${shown}. A local repository is written as a file:// URL: ` +
       `write ${example} instead.`
@@ -555,7 +576,7 @@ const SECRET_PARAMETER = /([?&][\w-]{0,40}(?:token|password|secret|key|auth)=)[^
 
 /** The credentials of the URL that the value starts with. */
 function redactOwnCredentials(url: string): string {
-  const scheme = /^(?:[a-z][a-z\d+.-]*::)?[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
+  const scheme = URL_SCHEME.exec(url)?.[0] ?? '';
   const rest = url.slice(scheme.length);
   const end = rest.search(scheme ? /[/?#]/ : /\//);
   const authority = end < 0 ? rest : rest.slice(0, end);

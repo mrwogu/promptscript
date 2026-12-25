@@ -22,7 +22,7 @@ vi.mock('node:crypto', async (importOriginal) => {
 });
 
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
-import { getCacheKey, redactRepoUrl } from '../git-url-utils.js';
+import { assertSafeRepoUrl, getCacheKey, redactRepoUrl } from '../git-url-utils.js';
 import { RegistryCache } from '../registry-cache.js';
 
 /** Each address, with "pw" and "secret" where a password, a token or a query value stands. */
@@ -43,6 +43,9 @@ const accepted = [
   'https://h.test/g/o/r?jwt=pwsecret',
   'https://h.test/g/o/r?sig=pwsecret',
   'https://h.test/g/o/r?sig=pw/secret',
+  'https://h.test/g/o/r?sig=pw//secret',
+  'https://h.test/g/o/r?sig=pw%2F%2Fsecret',
+  'https://h.test/g/o/r?sig=pw//x@secret',
   'https://h.test/g/o/r?jwt=pw@secret',
   'https://h.test/g/o/r?jwt=pw@secret/x',
   'https://h.test/g/o/r?a=pw&b=secret',
@@ -65,6 +68,17 @@ const refused = [
   'https://pw#secret@h.test/g/o/r',
   'https://pw?secret@h.test/g/o/r',
   'ssh://bot:pw/secret@h.test/g/o/r',
+  'https://bot:pw//secret@h.test/o/r',
+  'https://pw//secret@h.test/g/o/r',
+  'https://bot:pw//x//secret@h.test/g/o/r',
+  'https://bot://pwsecret@h.test/g/o/r',
+  'ssh://bot:pw//secret@h.test/g/o/r',
+  'git://pw//secret@h.test/g/o/r',
+  'bot:pw//secret@h.test/g/o/r',
+  'pw//secret@h.test/g/o/r',
+  'http::https://bot:pw//secret@h.test/g/o/r',
+  'bot:pw?x//secret@h.test/g/o/r',
+  ' https://bot:pw/secret@h.test/g/o/r',
 ];
 
 /** The folder of an ordinary address, which must never change without a reason. */
@@ -126,6 +140,25 @@ describe('an address with a password, a token or a query value', () => {
 describe('an ordinary address', () => {
   it.each(ordinary)('keeps the folder of %s', (url, folder) => {
     expect(folderOf(url)).toBe(`/cache/repositories/${folder}/v1.0.0`);
+  });
+});
+
+describe('a part of an address which could move a path', () => {
+  it.each(['https://h.test/o/r?sig=a//b', 'h.test/o/r?sig=a%2F%2Fb', 'git@h.test:o/r?sig=a//b'])(
+    'may stand in the query of %s',
+    (url) => {
+      expect(() => assertSafeRepoUrl(url)).not.toThrow();
+    }
+  );
+
+  it.each([
+    'https://h.test/o//r?sig=a',
+    'https://h.test/o/../r?sig=a',
+    'https://h.test/o/r?sig=a\nb',
+    'http::https://h.test/o/r',
+    'file:///srv/a?/../r',
+  ])('is refused in %j', (url) => {
+    expect(() => assertSafeRepoUrl(url)).toThrow('path traversal');
   });
 });
 
