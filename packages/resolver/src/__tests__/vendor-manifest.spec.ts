@@ -1000,6 +1000,13 @@ fi
     await writeFile(join(repositoryDir, 'base.prs'), '@meta { id: "base" }');
     await writeFile(join(repositoryDir, 'extra.prs'), '@meta { id: "extra" }');
     const commit = await initializeVendoredGitRepository(repositoryDir);
+    await execFileAsync('git', [
+      `--git-dir=${join(repositoryDir, VENDOR_GIT_DIR)}`,
+      `--work-tree=${repositoryDir}`,
+      'update-index',
+      '--skip-worktree',
+      'extra.prs',
+    ]);
     await rm(join(repositoryDir, 'extra.prs'));
 
     await expect(
@@ -1007,6 +1014,22 @@ fi
     ).rejects.toThrow('contents do not match');
     await expect(verifyWithAllowPartial(repositoryDir, commit)).resolves.toBeUndefined();
   });
+
+  it.each(['extra.prs', 'skills'])(
+    'rejects a file which is missing in a sparse checkout with allowPartial: %s',
+    async (removed) => {
+      const repositoryDir = await createTempDirectory();
+      await mkdir(join(repositoryDir, 'skills'));
+      await writeFile(join(repositoryDir, 'extra.prs'), '@meta { id: "extra" }');
+      await writeFile(join(repositoryDir, 'skills', 'a.txt'), 'a');
+      const commit = await initializeVendoredGitRepository(repositoryDir);
+      await rm(join(repositoryDir, removed), { recursive: true });
+
+      await expect(verifyWithAllowPartial(repositoryDir, commit)).rejects.toThrow(
+        'contents do not match'
+      );
+    }
+  );
 
   it('rejects worktree-specific Git configuration', async () => {
     const repositoryDir = await createTempDirectory();

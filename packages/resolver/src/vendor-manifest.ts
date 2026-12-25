@@ -549,6 +549,17 @@ export async function verifyGitRepositoryCheckout(
   ) {
     throw new Error(`Vendored repository contents do not match commit ${expectedCommit}`);
   }
+  if (options.allowPartial) {
+    // Lists the missing files, but not the ones which a sparse checkout leaves out.
+    const deleted = await execFileAsync(
+      getGitCommand(),
+      [...commonArgs, '-c', 'core.fsmonitor=false', 'ls-files', '--deleted', '-z'],
+      { env: environment, cwd: directory }
+    );
+    if (deleted.stdout !== '') {
+      throw new Error(`Vendored repository contents do not match commit ${expectedCommit}`);
+    }
+  }
   const batchSize = 100;
   for (let index = 0; index < regularFiles.length; index += batchSize) {
     const paths = regularFiles.slice(index, index + batchSize);
