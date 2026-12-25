@@ -840,10 +840,18 @@ describe('commands/init', () => {
       const factoryFrontmatter = parseYaml(factoryFrontmatterMatch![1]!) as Record<string, unknown>;
       const claudeFrontmatter = parseYaml(claudeFrontmatterMatch![1]!) as Record<string, unknown>;
 
-      expect(Object.keys(factoryFrontmatter)).toEqual(['name', 'description', 'user-invocable']);
+      expect(Object.keys(factoryFrontmatter)).toEqual([
+        'name',
+        'description',
+        'license',
+        'metadata',
+        'user-invocable',
+      ]);
       expect(factoryFrontmatter).toEqual({
         name: 'promptscript',
         description: sourceFrontmatter['description'],
+        license: 'MIT',
+        metadata: sourceFrontmatter['metadata'],
         'user-invocable': true,
       });
       expect(sourceFrontmatter['license']).toBe('MIT');

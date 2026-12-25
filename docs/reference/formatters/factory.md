@@ -86,6 +86,7 @@ sidebar:
 - Uses `AGENTS.md` as the main file (extends MarkdownInstructionFormatter)
 - Skills go to `.factory/skills/<name>/SKILL.md`
 - `argumentHint` is written as `argument-hint` for custom slash commands only. Factory has no such field for [skills](https://docs.factory.com/harness/skills), so the skill file does not have it
+- The frontmatter of a `SKILL.md` keeps the fields which Factory documents for skills, see [Fields in Both Files](../../features/skills.md#fields-in-both-files)
 - Agents are called "droids" - output to `.factory/droids/<name>.md`
 - Droid `model` and `specModel` values become API ids such as `claude-sonnet-4-5-20250929` or `gpt-5.3-codex`; `inherit` is written as is (see [Model Catalog](../models.md#target-model-names))
 - `@hooks` uses `.factory/hooks.json` with PascalCase event names in `multifile` and `full` modes. The file is keyed directly by event name (`{"PreToolUse": [...]}`); only `settings.json` wraps the map in `hooks`. A wrapped `hooks.json` from PromptScript 1.27 or earlier is read and rewritten in the bare shape

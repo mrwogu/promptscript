@@ -1588,12 +1588,11 @@ describe('FactoryFormatter', () => {
       expect(skill?.content).toContain('name: promptscript');
       expect(skill?.content).toContain('description: PromptScript language expert');
       expect(skill?.content).toContain('user-invocable: true');
+      expect(skill?.content).toContain('license: MIT');
+      expect(skill?.content).toContain('metadata:\n  author: PromptScript\n  homepage:');
 
-      // Unsupported fields and comments should be stripped
+      // Comments, a compatibility list and the tools without a value of the skill are left out
       expect(skill?.content).not.toContain('# promptscript-generated');
-      expect(skill?.content).not.toContain('license: MIT');
-      expect(skill?.content).not.toContain('metadata:');
-      expect(skill?.content).not.toContain('author: PromptScript');
       expect(skill?.content).not.toContain('compatibility:');
       expect(skill?.content).not.toContain('allowed-tools:');
     });
@@ -1681,6 +1680,9 @@ description: >-
   Produces: a report and a patch.
 
   Use when: the module is ready.
+license: MIT
+metadata:
+  Produces: nothing
 user-invocable: true
 ---
 
@@ -1689,7 +1691,7 @@ Body.
       );
     });
 
-    it('should drop comments and unsupported keys of any shape', () => {
+    it('should drop comments and keys of any shape which are not its own', () => {
       const content = factorySkill(
         `# leading comment
 name: migrate # trailing comment
@@ -1710,12 +1712,40 @@ name: migrate
 description: |
   Line one.
   Note: line two.
+metadata: { owner: team, tags: [a, b] }
 disable-model-invocation: true
 ---
 
 Body.
 `
       );
+    });
+
+    it('should keep the documented fields as they are written', () => {
+      const fields = [
+        'name: migrate',
+        'description: d',
+        'enabled: false',
+        'license: "MIT"',
+        'compatibility: droid',
+        'version: 1.0.0',
+        'metadata:\n  owner: platform-team',
+      ].join('\n');
+
+      expect(factorySkill(fields)).toContain(`---\n${fields}\n---\n`);
+    });
+
+    it.each([
+      ['compatibility', '\n  - claude-code\n  - droid'],
+      ['compatibility', ' { droid: true }'],
+      ['license', ' [MIT]'],
+      ['version', ' { major: 1 }'],
+      ['metadata', ' text'],
+      ['metadata', ''],
+    ])('should leave out %s with a value which is not documented:%s', (field, value) => {
+      const content = factorySkill(`name: migrate\ndescription: d\n${field}:${value}`);
+
+      expect(content).toContain('---\nname: migrate\ndescription: d\n---\n');
     });
 
     it('should fall back to the line filter when frontmatter is not valid YAML', () => {
@@ -1746,7 +1776,7 @@ license: MIT
       expect(factorySkill(raw)).toContain(expected);
     });
 
-    it('should handle empty lines within unsupported nested blocks', () => {
+    it('should keep empty lines within nested blocks', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1786,10 +1816,9 @@ license: MIT
       expect(skill?.content).toContain('description: A test skill');
       expect(skill?.content).toContain('user-invocable: true');
 
-      // Unsupported block with empty line inside should be stripped entirely
-      expect(skill?.content).not.toContain('metadata:');
-      expect(skill?.content).not.toContain('author: Test');
-      expect(skill?.content).not.toContain('homepage:');
+      expect(skill?.content).toContain(
+        'metadata:\n  author: Test\n\n  homepage: https://example.com\n'
+      );
     });
 
     it('should handle empty lines between fields in raw frontmatter', () => {
@@ -1887,7 +1916,7 @@ license: MIT
                 'unsupported-skill': {
                   description: 'Unsupported',
                   content: 'Content.',
-                  __rawFrontmatter: ['license: MIT', 'version: "1.0.0"'].join('\n'),
+                  __rawFrontmatter: ['argument-hint: a', 'model: "m"'].join('\n'),
                 },
               },
               loc: createLoc(),
@@ -1902,13 +1931,13 @@ license: MIT
       expect(skill).toBeDefined();
 
       // Unsupported fields are stripped and required fields are regenerated.
-      expect(skill?.content).not.toContain('license: MIT');
-      expect(skill?.content).not.toContain('version:');
+      expect(skill?.content).not.toContain('argument-hint:');
+      expect(skill?.content).not.toContain('model:');
       expect(skill?.content).toContain('name: unsupported-skill');
       expect(skill?.content).toContain('description: Unsupported');
     });
 
-    it('should handle deeply nested unsupported blocks', () => {
+    it('should keep deeply nested metadata', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -1943,9 +1972,7 @@ license: MIT
 
       expect(skill?.content).toContain('name: deep-skill');
       expect(skill?.content).toContain('description: Deep nesting');
-      expect(skill?.content).not.toContain('metadata:');
-      expect(skill?.content).not.toContain('nested:');
-      expect(skill?.content).not.toContain('deep-key:');
+      expect(skill?.content).toContain('metadata:\n  nested:\n    deep-key: deep-value\n');
     });
 
     it('should emit allowed-tools in YAML frontmatter', () => {
@@ -3051,8 +3078,7 @@ license: MIT
       expect(transformed).toContain('name: promptscript');
       expect(transformed).toContain('description: Test description');
       expect(transformed).toContain('user-invocable: true');
-      expect(transformed).not.toContain('license:');
-      expect(transformed).not.toContain('metadata:');
+      expect(transformed).toContain('license: MIT\nmetadata:\n  author: PromptScript\n');
       expect(transformed).not.toContain('compatibility:');
       expect(transformed).not.toContain('allowed-tools:');
       expect(transformed).toContain('# Body content');

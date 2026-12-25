@@ -38,15 +38,15 @@ const FACTORY = {
   'allowed-tools': ['Read', 'Bash'],
   'user-invocable': false,
   'disable-model-invocation': true,
+  license: 'MIT',
+  compatibility: 'Needs git',
+  metadata: { owner: 'core' },
 };
 const ALL = {
   ...FACTORY,
   'argument-hint': '[file]',
   context: 'fork',
   agent: 'team.reviewer',
-  license: 'MIT',
-  compatibility: 'Needs git',
-  metadata: { owner: 'core' },
 };
 
 /** The fields which each target writes. Only some map a model and the name of an agent. */

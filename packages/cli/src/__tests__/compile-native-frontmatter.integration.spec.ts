@@ -190,6 +190,6 @@ describe('compile native agent, command and skill frontmatter', () => {
     expect(skill['description']).toBe(
       'Checks a module against its spec. Produces: a pass or fail table.'
     );
-    expect(skill['license']).toBeUndefined();
+    expect(skill['license']).toBe('MIT');
   });
 });

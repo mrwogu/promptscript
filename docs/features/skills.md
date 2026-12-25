@@ -129,8 +129,11 @@ frontmatter has the `.prs` value, and the rest of the frontmatter stays as it is
 - The tools of an inline `@use` are added to the ones of `SKILL.md`, see
   [Skill Composition](../guides/skill-composition.md).
 
-Factory skills with a `SKILL.md` get only `name`, `description`, `allowed-tools`, `user-invocable` and
-`disable-model-invocation`, whichever file sets them.
+Factory skills with a `SKILL.md` get only the fields which the
+[Factory docs](https://docs.factory.com/harness/skills) list, whichever file sets them: `name`,
+`description`, `allowed-tools`, `enabled`, `user-invocable`, `disable-model-invocation`, `license`,
+`compatibility`, `version` and `metadata`. Set `enabled` and `version` in the `SKILL.md`.
+`compatibility` is one text there, so a list is left out.
 
 An imported or inherited skill can bring the `description` of its own `SKILL.md`. When no `.prs`
 file gives one, that description is used over the one of another `SKILL.md` for the same skill,

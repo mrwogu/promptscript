@@ -1197,24 +1197,41 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   // ============================================================
 
   /**
-   * Factory AI supported frontmatter fields for skills.
-   * Fields not in this set are stripped to avoid parsing failures.
+   * The frontmatter fields of a skill which decide how Factory uses it. They are kept as they are.
    *
-   * @see https://docs.factory.ai/cli/configuration/skills
+   * @see https://docs.factory.com/harness/skills
    */
   private static readonly FACTORY_SKILL_FRONTMATTER_FIELDS = new Set([
     'name',
     'description',
     'user-invocable',
     'disable-model-invocation',
+    'enabled',
   ]);
 
   /**
+   * The other documented fields, which are only information. They are kept when the value has the
+   * documented shape: a map for `metadata`, one text for the others. A list in `compatibility`,
+   * which other tools take, is not documented for Factory.
+   */
+  private static readonly FACTORY_SKILL_INFO_FIELDS = new Set([
+    'license',
+    'compatibility',
+    'version',
+    'metadata',
+  ]);
+
+  private isFactorySkillField(name: string, value: unknown): boolean {
+    if (FactoryFormatter.FACTORY_SKILL_FRONTMATTER_FIELDS.has(name)) return true;
+    if (!FactoryFormatter.FACTORY_SKILL_INFO_FIELDS.has(name)) return false;
+    return name === 'metadata' ? isMap(value) : isScalar(value) && value.value !== null;
+  }
+
+  /**
    * Filter raw YAML frontmatter to only include fields that Factory AI
-   * recognizes in skill SKILL.md files. Strips unsupported fields like
-   * `license`, `metadata`, `compatibility`, and comments, which cause Factory
-   * to fail to load the skill. The `allowed-tools` of a skill are written from
-   * its merged tools, as for a skill without a SKILL.md.
+   * documents for skill SKILL.md files. Fields such as `argument-hint` and
+   * `model`, and comments, are left out. The `allowed-tools` of a skill are
+   * written from its merged tools, as for a skill without a SKILL.md.
    *
    * The frontmatter is parsed as YAML and each kept key is copied from the
    * source text as it is, so quoting and folded lines do not change.
@@ -1235,7 +1252,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     const filtered: string[] = [];
     for (const pair of document.contents.items) {
       if (!isScalar(pair.key) || !pair.key.range) continue;
-      if (!FactoryFormatter.FACTORY_SKILL_FRONTMATTER_FIELDS.has(String(pair.key.value))) continue;
+      if (!this.isFactorySkillField(String(pair.key.value), pair.value)) continue;
       const start = pair.key.range[0];
       // range[1] is the end of the value itself, before any trailing comment
       const end = isNode(pair.value) && pair.value.range ? pair.value.range[1] : pair.key.range[1];
@@ -1245,7 +1262,8 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
   }
 
   /**
-   * Line based filter, used only when the frontmatter is not valid YAML.
+   * Line based filter, used only when the frontmatter is not valid YAML. It does not know the
+   * shape of a value, so it keeps only the fields which decide how Factory uses the skill.
    */
   private filterFactoryFrontmatterLines(rawFrontmatter: string): string[] {
     // A top-level key starts at column 0. Everything indented below it, blank

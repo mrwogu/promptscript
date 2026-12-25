@@ -13,6 +13,10 @@ description: >-
   compilation targets, including GitHub Copilot, Claude Code, Cursor,
   Antigravity, Factory AI, and AGENTS.md-based platforms, or about the
   bundle and prompt-text targets for application prompts.
+license: MIT
+metadata:
+  author: PromptScript
+  homepage: https://getpromptscript.dev
 user-invocable: true
 allowed-tools: ['Read', 'Write', 'Glob', 'Grep', 'Bash']
 ---

@@ -114,6 +114,13 @@ field only for custom slash commands, so the skill file does not have it any mor
 `prs compile` removes the line. Commands in `.factory/commands` keep it, and so do the skills for
 Claude Code and GitHub Copilot.
 
+## Factory Skills Keep More Fields of `SKILL.md`
+
+The fields `enabled`, `license`, `compatibility`, `version` and `metadata` of a `SKILL.md` were left out
+of the skill for Factory. Now they are written, as the Factory docs list them. The next `prs compile` adds
+the lines. A skill with `enabled: false` in its `SKILL.md` is now turned off in Factory too. A
+`compatibility` with a list is still left out, because Factory documents one text.
+
 ## Phases Go Only into the Skills of Their Block
 
 The phases of an inline `@use` in `@skills` also went into the inherited and imported skills, when the
