@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
-import type { Program, SourceLocation, Value } from '@promptscript/core';
+import type { Block, Program, SourceLocation, Value } from '@promptscript/core';
 import { ClaudeFormatter, CLAUDE_VERSIONS } from '../formatters/claude.js';
 import type { FormatterOutput } from '../types.js';
 import { createAstBuilders } from './ast-builders.js';
@@ -403,7 +403,7 @@ describe('ClaudeFormatter', () => {
       expect(result.content).toContain('TypeScript, React');
     });
 
-    it('should skip donts section when content is ObjectContent', () => {
+    it('should print the fields in the donts section when content is ObjectContent', () => {
       const ast: Program = {
         ...createMinimalProgram(),
         blocks: [
@@ -423,7 +423,7 @@ describe('ClaudeFormatter', () => {
       };
 
       const result = formatter.format(ast);
-      expect(result.content).not.toContain("## Don'ts");
+      expect(result.content).toContain("## Don'ts\n\n- Key: value");
     });
 
     it('should extract donts items from ObjectContent with items array', () => {
@@ -750,6 +750,15 @@ describe('ClaudeFormatter', () => {
       );
       return { skillFile, result };
     }
+
+    it('should write a skill name which ends with an apostrophe', () => {
+      const ast = createSkillsProgram({ "a.'": { description: 'D', content: 'C' } });
+
+      const result = formatter.format(ast, { version: 'full' });
+
+      const skillFile = result.additionalFiles?.find((f) => f.path.endsWith('/SKILL.md'));
+      expect(skillFile?.content).toContain(`name: "a.'"\n`);
+    });
 
     it('should map the raw frontmatter model through the catalog', () => {
       const { skillFile } = formatCommitSkill({
@@ -1690,6 +1699,43 @@ describe('ClaudeFormatter', () => {
       expect(testingRule?.content).toContain('- Test files: `*.spec.ts` next to source');
       expect(testingRule?.content).toContain('- Framework: Vitest');
       expect(testingRule?.content).not.toContain('Follow project testing conventions.');
+    });
+
+    it.each<[string, Record<string, Value>, string]>([
+      [
+        'start a list below its label',
+        {
+          typescript: { strictMode: true, exports: true },
+          naming: { files: '- `kebab-case.ts`\n- `*.spec.ts`' },
+        },
+        '- Strict TypeScript, no `any` types\n- Named exports only\n- Files:\n  - `kebab-case.ts`\n  - `*.spec.ts`',
+      ],
+      [
+        'leave out fields which are not set',
+        { typescript: { exports: true }, naming: { classes: 'PascalCase' } },
+        '- Named exports only',
+      ],
+      [
+        'keep a file name behind its label',
+        { typescript: { strictMode: true }, naming: { files: 'kebab-case' } },
+        '- Strict TypeScript, no `any` types\n- Files: kebab-case',
+      ],
+    ])('should %s in the code style rule', (_name, standards, expected) => {
+      const block = (name: string, properties: Record<string, Value>): Block => ({
+        type: 'Block',
+        name,
+        content: { type: 'ObjectContent', properties, loc: createLoc() },
+        loc: createLoc(),
+      });
+      const ast: Program = {
+        ...createMinimalProgram(),
+        blocks: [block('standards', standards), block('guards', { globs: ['**/*.ts'] })],
+      };
+
+      const result = formatter.format(ast, { version: 'full' });
+
+      const rule = result.additionalFiles?.find((file) => file.path.endsWith('code-style.md'));
+      expect(rule?.content.trimEnd().endsWith(`\n${expected}`)).toBe(true);
     });
 
     it('should use default testing rule content when no testing standards in rule file', () => {

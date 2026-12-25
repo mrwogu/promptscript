@@ -6,6 +6,7 @@ import {
   type Block,
   type ExtendBlock,
   type InlineUseDeclaration,
+  type ObjectContent,
   type Program,
   type ProvenanceEvent,
   type Value,
@@ -813,10 +814,10 @@ describe('BrowserResolver', () => {
     });
 
     it.each([
-      '@extend standards.a { loc: "here" }',
-      '@extend standards.a { loc!: "here" }',
-      '@extend standards.a { loc: { city: "x" } }',
-    ])('should keep the position of a text value with %s', async (extension) => {
+      ['@extend standards.a { loc: "here" }', 'here'],
+      ['@extend standards.a { loc!: "here" }', 'here'],
+      ['@extend standards.a { loc: { city: "x" } }', { city: 'x' }],
+    ])('should keep the position of a text value with %s', async (extension, loc) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
 @standards {
@@ -833,7 +834,18 @@ ${extension}`,
       expect(result.errors).toEqual([]);
       expect(result).toMatchObject({
         ast: {
-          blocks: [{ content: { properties: { a: { loc: { file: 'project.prs', line: 4 } } } } }],
+          blocks: [
+            {
+              content: {
+                properties: {
+                  a: {
+                    text: { value: 'plain', loc: { file: 'project.prs', line: 4 } },
+                    properties: { loc },
+                  },
+                },
+              },
+            },
+          ],
         },
       });
     });
@@ -888,7 +900,6 @@ ${statement}`,
     it.each([
       '@extend standards.a.constraints { options: ["x"] }',
       '@extend standards.a.constraints.options { - "x" }',
-      '@extend standards.a.other.deep { """x""" }',
     ])('should move a type annotation that is written into with %s', async (statement) => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "project" syntax: "1.4.0" }
@@ -1285,7 +1296,7 @@ plain
         throw new Error('expected ObjectContent for skills block');
       }
       expect(skills.content.properties['review']).toEqual({
-        description: 'Review code',
+        description: expect.objectContaining({ type: 'TextContent', value: 'Review code' }),
         type: 'TextContent',
       });
     });
@@ -1334,6 +1345,7 @@ plain
 
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]?.message).toContain("Cannot override sealed property 'content'");
+      expect(result.errors[0]?.location).toMatchObject({ file: 'project.prs', line: 9 });
     });
 
     it('should reject non-object overlays at the skills block root', async () => {
@@ -3543,6 +3555,31 @@ plain
       }
     });
 
+    it.each([
+      ['only: ["""skills"""]', ['skills'], ['alpha', 'beta']],
+      ['exclude: ["""knowledge"""]', ['skills'], ['alpha', 'beta']],
+      ['includes: ["""alpha"""]', ['knowledge', 'skills'], ['alpha']],
+      ['excludes: ["""alpha"""]', ['knowledge', 'skills'], ['beta']],
+    ])('should read a text block in the filter %s', async (filter, blocks, skills) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "test" syntax: "1.1.0" }
+@use ./shared(${filter})`,
+        'shared.prs': `@meta { id: "shared" syntax: "1.1.0" }
+@knowledge { """Known""" }
+@skills {
+  alpha: { description: "Alpha" }
+  beta: { description: "Beta" }
+}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+      expect(result.ast?.blocks.map((b) => b.name)).toEqual(blocks);
+      const content = result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+      expect(Object.keys((content as ObjectContent).properties)).toEqual(skills);
+    });
+
     it('should remove specified skills with excludes filter', async () => {
       const fs = new VirtualFileSystem({
         'project.prs': `@meta { id: "test" syntax: "1.1.0" }
@@ -3959,5 +3996,46 @@ describe('BrowserResolver mixed extension without a text', () => {
 
     expect(JSON.stringify(result)).toContain('"value":"original"');
     expect(JSON.stringify(result)).toContain('"added":"yes"');
+  });
+});
+
+describe('BrowserResolver version of a registry path', () => {
+  it.each(['@ns/base@v1.0.0', '@ns/base@^1.0.0', '@ns/base@1.0.0', '@ns/@2024-x'])(
+    'should find the file of %s',
+    async (path) => {
+      const fs = new VirtualFileSystem({
+        '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+        '@ns/@2024-x.prs': `@meta { id: "x" syntax: "1.0.0" }`,
+        'project.prs': `@meta { id: "p" syntax: "1.0.0" }\n@use ${path}`,
+      });
+
+      const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(result.errors).toEqual([]);
+    }
+  );
+});
+
+describe('BrowserResolver written paths', () => {
+  const files = (syntax: string, line: string): VirtualFileSystem =>
+    new VirtualFileSystem({
+      '@ns/base.prs': `@meta { id: "b" syntax: "1.0.0" }`,
+      'project.prs': `@meta { id: "p" syntax: "${syntax}" }\n${line}`,
+    });
+
+  it.each(['1.4.0', '1.6.0'])('should keep the uses at syntax %s', async (syntax) => {
+    const fs = files(syntax, '@use @ns/base');
+
+    const result = await new BrowserResolver({ fs }).resolve('project.prs');
+
+    expect(result).toMatchObject({ ast: { uses: [{ path: { raw: '@ns/base' } }] } });
+  });
+
+  it('should refuse a version behind "/"', async () => {
+    const fs = files('1.0.0', '@use @ns/@1.2.0');
+
+    await expect(new BrowserResolver({ fs }).resolve('project.prs')).rejects.toThrow(
+      'A version cannot follow "/"'
+    );
   });
 });

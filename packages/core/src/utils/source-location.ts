@@ -43,8 +43,10 @@ export function findPositionKey(value: unknown): string | undefined {
 /**
  * The parts of a text. Only a position made by the parser or a resolver is read,
  * so a text node which the author wrote counts as one part at `fallback`.
+ *
+ * @internal Shared by the merges and the composition of skills.
  */
-function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
+export function textParts(content: TextContent, fallback: SourceLocation): readonly TextPart[] {
   if (!isSourceLocation(content.loc)) return [{ text: content.value, loc: fallback }];
   const loc = withoutParts(content.loc);
   return content.loc[TEXT_PARTS] ?? [{ text: content.value, loc }];
@@ -85,6 +87,15 @@ export function heldLocation(own: SourceLocation, holder: TextContent): SourceLo
   return { ...loc, [TEXT_PARTS]: [...textParts(holder, loc)] };
 }
 
+/** Where an edit which made `text` places it. A part of another text cannot trace positions. */
+function placedEdit(
+  text: string,
+  place: SourceLocation | TextPart
+): Pick<TextEdit, 'loc' | 'value'> {
+  if (!('text' in place)) return { loc: place };
+  return place.text === text ? { value: place } : { loc: place.loc };
+}
+
 /**
  * A part with the matches of `pattern` replaced, which remembers where each
  * replacement is so a position in it can be traced to the file. `pattern` is
@@ -95,18 +106,76 @@ export function heldLocation(own: SourceLocation, holder: TextContent): SourceLo
 export function replacedText(
   part: TextPart,
   pattern: RegExp,
-  replace: (match: string, name: string) => string
+  replace: (match: string, name: string) => string,
+  placeOf?: (name: string) => SourceLocation | TextPart | undefined
 ): TextPart {
   const edits: TextEdit[] = [];
   let grown = 0;
   const text = part.text.replace(pattern, (match, name: string, offset: number) => {
     const value = replace(match, name);
-    if (value === match) return match;
-    edits.push({ at: offset + grown, length: value.length, sourceLength: match.length });
+    const loc = placeOf?.(name);
+    // A value which is written like its variable still has its own place
+    if (value === match && !loc) return match;
+    edits.push({
+      at: offset + grown,
+      length: value.length,
+      sourceLength: match.length,
+      ...(loc && placedEdit(value, loc)),
+    });
     grown += value.length - match.length;
     return value;
   });
   return edits.length === 0 ? part : { text, loc: part.loc, from: { part, edits } };
+}
+
+/**
+ * A range of a part, and where it is written.
+ *
+ * @internal Used by the validator.
+ */
+export interface TextPiece {
+  start: number;
+  end: number;
+  loc: SourceLocation;
+}
+
+/**
+ * The text of a part as ranges, in order, each with the location it is written
+ * at. A replacement which has a location of its own is a range of that location.
+ *
+ * @internal Used by the validator.
+ */
+export function textPieces(part: TextPart): TextPiece[] {
+  if (!part.from) return [{ start: 0, end: part.text.length, loc: part.loc }];
+  const source = textPieces(part.from.part);
+  const pieces: TextPiece[] = [];
+  let next = 0;
+  // Copy the pieces of the source from `from` to `to`, moved by `shift`
+  const copy = (from: number, to: number, shift: number): void => {
+    while (next < source.length && source[next]!.end <= from) next++;
+    for (let index = next; index < source.length && source[index]!.start < to; index++) {
+      const { start, end, loc } = source[index]!;
+      pieces.push({ start: Math.max(start, from) + shift, end: Math.min(end, to) + shift, loc });
+    }
+  };
+  let copied = 0;
+  let shift = 0;
+  for (const edit of part.from.edits) {
+    const at = edit.at - shift;
+    copy(copied, at, shift);
+    while (next < source.length && source[next]!.end <= at) next++;
+    // Without a location of its own the new text takes the one of what it replaced
+    if (edit.value) {
+      for (const p of textPieces(edit.value))
+        pieces.push({ ...p, start: p.start + edit.at, end: p.end + edit.at });
+    }
+    const loc = edit.loc ?? source[next]?.loc ?? part.loc;
+    if (!edit.value) pieces.push({ start: edit.at, end: edit.at + edit.length, loc });
+    copied = at + edit.sourceLength;
+    shift += edit.length - edit.sourceLength;
+  }
+  copy(copied, Number.MAX_SAFE_INTEGER - shift, shift);
+  return pieces;
 }
 
 /**
@@ -133,10 +202,32 @@ export function appendText(first: TextContent | undefined, second: TextContent):
 }
 
 /**
+ * Where each part of a joined text stands in `value`: from `start` to `end`, after
+ * the white space which begins at `from`. A part is looked up by its text without
+ * the outer white space, in the order of the parts.
+ *
+ * @internal Used by the validator.
+ */
+export function* textPartSpans(
+  parts: readonly TextPart[],
+  value: string
+): Generator<{ part: TextPart; from: number; start: number; end: number }> {
+  let from = 0;
+  for (const part of parts) {
+    const trimmed = part.text.trim();
+    if (trimmed === '') continue;
+    const start = value.indexOf(trimmed, from);
+    if (start < 0) continue;
+    const end = start + trimmed.length;
+    yield { part, from, start, end };
+    from = end;
+  }
+}
+
+/**
  * The part of a joined text which holds the character at `index` of `value`,
- * with the index of that character in the part. A part is looked up by its text
- * without the outer white space, in the order of the parts. White space before a
- * part counts as its first character.
+ * with the index of that character in the part. White space before a part counts
+ * as its first character.
  *
  * @internal Used by the validator walker.
  */
@@ -145,15 +236,9 @@ export function findTextPart(
   value: string,
   index: number
 ): { part: TextPart; index: number } | undefined {
-  let from = 0;
-  for (const part of parts) {
-    const trimmed = part.text.trim();
-    if (trimmed === '') continue;
-    const start = value.indexOf(trimmed, from);
-    if (start < 0) continue;
+  for (const { part, from, start, end } of textPartSpans(parts, value)) {
     const gap = index >= from && index < start && value.slice(from, start).trim() === '';
-    from = start + trimmed.length;
-    if (gap || (index >= start && index < from)) {
+    if (gap || (index >= start && index < end)) {
       const removed = part.text.length - part.text.trimStart().length;
       return { part, index: removed + Math.max(index - start, 0) };
     }

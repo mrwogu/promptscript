@@ -12,9 +12,11 @@ import {
   stringify,
 } from 'yaml';
 import {
+  describeYamlError,
   TEXT_PARTS,
   blockContentToBody,
   createValueNode,
+  dedentText,
   findPositionKey,
   isGeneratedByPromptScript,
   reconcileBlockBody,
@@ -24,12 +26,17 @@ import {
   stripLeadingHtmlMarker,
   valueToText,
   valueNodeToValue,
+  isTextContent,
+  findNodeOfType,
+  isNodeOfType,
+  textField,
 } from '@promptscript/core';
 import type {
   Logger,
   Program,
   Block,
   MixedContent,
+  BlockContent,
   ObjectContent,
   Value,
   TextContent,
@@ -37,12 +44,12 @@ import type {
   ParamType,
   SkillContractField,
   SourceLocation,
-  TemplateExpression,
   BlockBody,
   ValueNode,
   TextPart,
 } from '@promptscript/core';
-import { bodyLoc } from './ast-factory.js';
+import { bodyLoc, makeObjectContent } from './ast-factory.js';
+import { appendedContent, hasReplacedContent, withAppendedContent } from './extended-content.js';
 import { agentPropsFromFrontmatter, commandPropsFromFrontmatter } from './markdown-frontmatter.js';
 import {
   limitSkillResources,
@@ -206,7 +213,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
       yamlFrontmatter.fieldValueLocations
     );
 
-    const bodyContent = stripLeadingHtmlMarker(frontmatter.body).trim();
+    const bodyContent = dedentText(stripLeadingHtmlMarker(frontmatter.body));
 
     const result: ParsedSkillMd = {
       name: parsed.name,
@@ -234,7 +241,7 @@ export function parseSkillMd(content: string, sourceFile = '<skill>'): ParsedSki
   }
 
   return {
-    content: stripLeadingHtmlMarker(content).trim(),
+    content: dedentText(stripLeadingHtmlMarker(content)),
   };
 }
 
@@ -354,21 +361,19 @@ function parseYamlFrontmatter(
   }
 
   const document = parseDocument(frontmatter.raw, YAML_FRONTMATTER_OPTIONS);
-  if (document.errors.length > 0) {
-    const error = document.errors[0]!;
-    throw frontmatterError(
-      `YAML parse error: ${error.message}`,
-      sourceFile,
-      getYamlLocation(frontmatter, sourceFile, error.pos[0])
-    );
-  }
+  // The message of `yaml` quotes the broken line, which can hold a password
+  const problem = (
+    kind: string,
+    error: { message: string; code: string; pos: [number, number] }
+  ): never => {
+    const location = getYamlLocation(frontmatter, sourceFile, error.pos[0]);
+    const place = `at line ${location.line}, column ${location.column}`;
+    const reason = describeYamlError({ message: error.message, code: error.code }, place);
+    throw frontmatterError(`${kind}: ${reason}`, sourceFile, location);
+  };
+  if (document.errors.length > 0) problem('YAML parse error', document.errors[0]!);
   if (document.warnings.length > 0) {
-    const warning = document.warnings[0]!;
-    throw frontmatterError(
-      `YAML warning is not supported: ${warning.message}`,
-      sourceFile,
-      getYamlLocation(frontmatter, sourceFile, warning.pos[0])
-    );
+    problem('YAML warning is not supported', document.warnings[0]!);
   }
 
   rejectUnsafeYamlNodes(document.contents, sourceFile, frontmatter);
@@ -385,9 +390,9 @@ function parseYamlFrontmatter(
   try {
     value = document.toJS({ maxAliasCount: 0 });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+    const reason = error instanceof Error ? describeYamlError(error) : String(error);
     throw frontmatterError(
-      `YAML value resolution failed: ${message}`,
+      `YAML value resolution failed: ${reason}`,
       sourceFile,
       frontmatter.location
     );
@@ -1261,7 +1266,7 @@ function skillReplacer(
     if (value === undefined) {
       return match;
     }
-    const template = deferred ? undefined : findTemplate(value);
+    const template = deferred ? undefined : findNodeOfType(value, 'TemplateExpression');
     if (template) {
       throw new ResolveError(
         `Nothing fills {{${template.name}}}, the value of skill parameter '${varName}'.`,
@@ -1278,25 +1283,45 @@ const SKILL_VARIABLE_PATTERN = /\{\{(\w+(?:\.\w+)*)\}\}/g;
 function filledSkillPart(
   part: TextPart,
   params: ParamDefinition[] | undefined,
-  args: Record<string, Value>,
-  how: SkillInterpolation
+  { args, how, placeOfArgument }: SkillFill
 ): TextPart | undefined {
   if (!params?.length) return undefined;
-  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, skillReplacer(params, args, how));
+  // A default is no argument, so it stays with SKILL.md
+  const placeOf = (name: string): SourceLocation | TextPart | undefined =>
+    params.some((param) => param.name === name) && Object.hasOwn(args, name)
+      ? placeOfArgument(name)
+      : undefined;
+  const replace = skillReplacer(params, args, how);
+  const filled = replacedText(part, SKILL_VARIABLE_PATTERN, replace, placeOf);
   return filled.from ? filled : undefined;
+}
+
+/** Where the argument of a skill parameter is written. */
+type ArgumentPlace = (name: string) => SourceLocation | TextPart | undefined;
+
+/** The arguments are read as {@link extractSkillArgs} reads them. */
+function argumentPlace(valueNode: (key: string) => ValueNode | undefined): ArgumentPlace {
+  return (name) => {
+    const param = fieldValue(valueNode('params'), name);
+    // A type name in `params` is no argument
+    const value = param && param.type !== 'TypeExpressionValueNode' ? param : valueNode(name);
+    const parts = value?.loc[TEXT_PARTS];
+    // A text joined from several places has no single one, so it stays with SKILL.md
+    if (parts && parts.length > 1) return undefined;
+    return parts?.[0] ?? value?.loc;
+  };
 }
 
 /** The frontmatter strings, with the description as skill parameters fill it. */
 function withFilledDescription(
   strings: SkillFrontmatterLocations['strings'],
   parsed: ParsedSkillMd,
-  args: Record<string, Value>,
-  how: SkillInterpolation
+  fill: SkillFill
 ): SkillFrontmatterLocations['strings'] {
   const written = strings.get('description')?.[0];
-  if (!written) return strings;
+  if (!written || fill.waits) return strings;
   const { value, loc, exact } = written;
-  const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, args, how);
+  const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, fill);
   if (!part) return strings;
   return new Map(strings).set('description', [{ ...written, value: part.text, part }]);
 }
@@ -1309,6 +1334,60 @@ export interface SkillInterpolation {
   deferred?: boolean;
   /** Where to write an `@extend` for the skill of a composed file. */
   composedIn?: string;
+}
+
+/** What fills the texts which one skill takes from its SKILL.md. */
+interface SkillFill {
+  /** The skill arguments written in .prs files. */
+  readonly args: Record<string, Value>;
+  readonly how: SkillInterpolation;
+  readonly placeOfArgument: ArgumentPlace;
+  /**
+   * A file which uses this one can still give a missing value, so keep only the
+   * place of the body. The final file reads SKILL.md again.
+   */
+  readonly waits: boolean;
+}
+
+function skillFill(
+  parsed: ParsedSkillMd,
+  args: Record<string, Value>,
+  placeOfArgument: ArgumentPlace,
+  how: SkillInterpolation,
+  canWait: boolean
+): SkillFill {
+  return { args, how, placeOfArgument, waits: canWait && lacksArgument(parsed.params, args) };
+}
+
+function filledText(text: string, parsed: ParsedSkillMd, { args, how, waits }: SkillFill): string {
+  return waits ? '' : interpolateSkillContent(text, parsed.params, args, how);
+}
+
+/** The body of a SKILL.md with its parameters filled. */
+function filledBody(
+  parsed: ParsedSkillMd,
+  rawContent: string,
+  skillMdPath: string,
+  fill: SkillFill
+): TextContent {
+  const text = parsed.content;
+  const loc = bodyLoc(rawContent, text, skillMdPath);
+  const part = fill.waits ? undefined : filledSkillPart({ text, loc }, parsed.params, fill);
+  return {
+    type: 'TextContent',
+    value: filledText(text, parsed, fill),
+    loc: part ? { ...loc, [TEXT_PARTS]: [part] } : loc,
+  };
+}
+
+/** The description of a SKILL.md, when no .prs file writes one. */
+function filledDescription(
+  parsed: ParsedSkillMd,
+  written: Value | undefined,
+  fill: SkillFill
+): string | undefined {
+  if (!parsed.description || (textField(written) ?? written) || fill.waits) return undefined;
+  return filledText(parsed.description, parsed, fill);
 }
 
 /**
@@ -1346,24 +1425,10 @@ function recordTemplateParams(
 function templateParams(parsed: ParsedSkillMd, args: Record<string, Value>): string[] {
   return (parsed.params ?? [])
     .map((param) => param.name)
-    .filter((name) => parsed.content.includes(`{{${name}}}`) && findTemplate(args[name]!));
-}
-
-/**
- * The first `{{template}}` in a value which nothing has filled.
- *
- * @internal
- */
-export function findTemplate(value: Value): TemplateExpression | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  if ('loc' in value && 'type' in value && value.type === 'TemplateExpression') {
-    return value as unknown as TemplateExpression;
-  }
-  for (const nested of Object.values(value)) {
-    const found = findTemplate(nested as Value);
-    if (found) return found;
-  }
-  return undefined;
+    .filter(
+      (name) =>
+        parsed.content.includes(`{{${name}}}`) && findNodeOfType(args[name]!, 'TemplateExpression')
+    );
 }
 
 /** Whether a required parameter has no value, so far. */
@@ -1373,17 +1438,6 @@ function lacksArgument(
 ): boolean {
   return (params ?? []).some(
     (param) => !param.optional && param.defaultValue === undefined && args[param.name] === undefined
-  );
-}
-
-/** A type name says what an argument looks like. It is not an argument. */
-function isTypeName(value: Value): boolean {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'loc' in value &&
-    'type' in value &&
-    value.type === 'TypeExpression'
   );
 }
 
@@ -1420,7 +1474,7 @@ function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value
   if (paramsVal && typeof paramsVal === 'object' && !Array.isArray(paramsVal)) {
     const paramsObj = paramsVal as Record<string, Value>;
     for (const [key, value] of Object.entries(paramsObj)) {
-      if (key !== 'type' && key !== 'loc' && !isTypeName(value)) {
+      if (key !== 'type' && key !== 'loc' && !isNodeOfType(value, 'TypeExpression')) {
         args[key] = value;
       }
     }
@@ -1428,7 +1482,7 @@ function extractSkillArgs(skillObj: Record<string, Value>): Record<string, Value
 
   // Also extract top-level non-reserved properties as potential args
   for (const [key, value] of Object.entries(skillObj)) {
-    if (!SKILL_RESERVED_KEYS.has(key) && !(key in args) && !isTypeName(value)) {
+    if (!SKILL_RESERVED_KEYS.has(key) && !(key in args) && !isNodeOfType(value, 'TypeExpression')) {
       args[key] = value;
     }
   }
@@ -2101,8 +2155,11 @@ export interface NativeSkillOptions {
    * from another SKILL.md. It is read only when no other source has the skill.
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
-  /** Called with each SKILL.md that is read as the source of a skill. */
-  onSkillSource?: (skillMdPath: string, skillName: string) => void;
+  /**
+   * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
+   * that an `@extend` appended a text which goes after the body of the file.
+   */
+  onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
   /** Called with each skill whose content is written in a `.prs` file. */
   onInlineSkill?: (skillName: string) => void;
 }
@@ -2258,6 +2315,14 @@ async function discoverSkillDirs(
 
 const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
 
+/** The files which give the values of a skill, for the warning about a difference. */
+interface SkillValueSource {
+  skillName: string;
+  skillMdPath: string;
+  /** The .prs value of a key. */
+  prsValue: (key: string) => ValueNode | undefined;
+}
+
 /**
  * The .prs description, inputs and outputs win over the SKILL.md ones.
  * Formatters copy the raw SKILL.md frontmatter, so the values in it are
@@ -2268,17 +2333,15 @@ function rawFrontmatterWithPrsValues(
   parsed: ParsedSkillMd,
   rawFrontmatter: string,
   skill: Record<string, Value>,
-  otherSkillMd: ParsedSkillMd | undefined,
-  skillName: string,
-  skillMdPath: string,
+  importedContracts: ImportedContracts,
+  source: SkillValueSource,
   logger: Logger
 ): FrontmatterUpdate {
   const values: Record<string, unknown> = {};
 
-  const prsDescription = skill['description'];
+  const prsDescription = textField(skill['description']);
   if (
-    typeof prsDescription === 'string' &&
-    prsDescription.trim() !== '' &&
+    prsDescription?.trim() &&
     parsed.description !== undefined &&
     parsed.description.trim() !== prsDescription.trim()
   ) {
@@ -2291,7 +2354,7 @@ function rawFrontmatterWithPrsValues(
       skill[key],
       parsed[key] ?? {},
       written[key],
-      otherSkillMd?.[key]
+      importedContracts[key]
     );
     if (contract !== undefined) values[key] = contract;
   }
@@ -2299,7 +2362,7 @@ function rawFrontmatterWithPrsValues(
   const update = setFrontmatterValues(rawFrontmatter, values);
   // A contract that SKILL.md does not have replaces nothing.
   const replacedKeys = Object.keys(values).filter((key) => Object.hasOwn(written, key));
-  warnReplacedKeys(replacedKeys, update.text, skill, skillName, skillMdPath, logger);
+  warnReplacedKeys(replacedKeys, update.text, skill, source, logger);
   return update;
 }
 
@@ -2308,12 +2371,12 @@ function contractToWrite(
   prsValue: Value | undefined,
   nativeContract: Record<string, unknown>,
   writtenValue: unknown,
-  otherContract: Record<string, unknown> | undefined
+  importedContract: Record<string, unknown> | undefined
 ): Record<string, unknown> | undefined {
   const prsContract = contractFields(prsValue);
   if (prsContract === undefined) return undefined;
   // The contract of another SKILL.md, for example from a registry, is not a .prs one.
-  if (otherContract && isSameContract(prsContract, otherContract)) return undefined;
+  if (importedContract && isSameContract(prsContract, importedContract)) return undefined;
 
   const written = isRecord(writtenValue) ? writtenValue : {};
   const contract = mergeContract(prsContract, nativeContract, written);
@@ -2324,23 +2387,70 @@ function warnReplacedKeys(
   keys: readonly string[],
   updated: string,
   skill: Record<string, Value>,
-  skillName: string,
-  skillMdPath: string,
+  source: SkillValueSource,
   logger: Logger
 ): void {
   // The entry file resolves imported skills again; warn once per change.
-  const previous = frontmatterValues(skill['__rawFrontmatter']);
+  // Frontmatter of another SKILL.md says nothing about this one.
+  const readBefore = [null, source.skillMdPath].includes(nativeSkillFile(skill));
+  const previous = readBefore ? frontmatterValues(skill['__rawFrontmatter']) : {};
   const current = frontmatterValues(updated);
-  const prsFile =
-    typeof skill['__baseSource'] === 'string' ? skill['__baseSource'] : 'the .prs file';
   for (const key of keys) {
     if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
+    const files = [...changedFiles(source.prsValue(key), previous[key], current[key])];
+    const prsFiles = files.filter((file) => file.endsWith('.prs'));
+    const named = prsFiles.length > 0 ? prsFiles : files;
+    const file = named.length === 1 ? named[0]! : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
+    // The SKILL.md of another layer can give the value, so no .prs file has it.
+    const used = basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
     logger.warn(
-      `Skill '${skillName}': ${key} in ${prsFile} ${verb} from ${skillMdPath}. ` +
-        `Using the .prs ${key}.`
+      `Skill '${source.skillName}': ${key} in ${file} ${verb} from ${source.skillMdPath}. ` +
+        `Using ${used}.`
     );
   }
+}
+
+/** The files in which the changed parts of a value are written. */
+function changedFiles(
+  node: ValueNode | undefined,
+  previous: unknown,
+  current: unknown
+): ReadonlySet<string> {
+  const files = new Set<string>();
+  if (!node || JSON.stringify(previous) === JSON.stringify(current)) return files;
+  if (node.type === 'ObjectValueNode' && isRecord(current)) {
+    const before = isRecord(previous) ? previous : {};
+    for (const { name, value } of node.fields) {
+      // Written by the merge of an @extend, not by the user.
+      if (name === '__layerTrace') continue;
+      for (const file of changedFiles(value, before[name], current[name])) files.add(file);
+    }
+  }
+  if (files.size === 0) files.add(authoredFile(node));
+  return files;
+}
+
+/** The file of a value. One read from SKILL.md is placed in the project, but written in that file. */
+function authoredFile(node: ValueNode): string {
+  const written = writtenLoc(node).file;
+  return basename(written) === 'SKILL.md' ? written : node.loc.file;
+}
+
+/** The value of each key of the skills of a block, with its place. */
+function skillValueNodes(
+  block: Block | undefined
+): (skill: string, key: string) => ValueNode | undefined {
+  if (!block) return () => undefined;
+  const { entries } = reconcileBlockBody(
+    block.canonicalBody ?? blockContentToBody(block.content),
+    block.content
+  );
+  return (skill, key) => {
+    const entry = entries.find((item) => item.type === 'FieldEntry' && item.name === skill);
+    if (entry?.type !== 'FieldEntry' || entry.value.type !== 'ObjectValueNode') return undefined;
+    return entry.value.fields.find((field) => field.name === key)?.value;
+  };
 }
 
 function frontmatterValues(rawFrontmatter: unknown): Record<string, unknown> {
@@ -2361,8 +2471,9 @@ interface FrontmatterEdit {
 interface FrontmatterUpdate {
   original: string;
   text: string;
-  /** Not set when the whole frontmatter was printed again. */
-  edits?: readonly FrontmatterEdit[];
+  edits: readonly FrontmatterEdit[];
+  /** Set when the whole frontmatter was printed again. The edits are then ranges of `text`. */
+  printedAgain?: boolean;
 }
 
 /**
@@ -2375,11 +2486,11 @@ function rawFrontmatterParts(
   written: SourceLocation,
   source: (key: string) => TextPart | undefined
 ): TextPart[] | undefined {
-  const { original, text, edits } = update;
-  if (edits === undefined) return [{ text, loc: written, reshaped: true }];
+  const { original, text, edits, printedAgain } = update;
   if (edits.length === 0) return undefined;
 
   const originalPart = (start: number, end?: number): TextPart => {
+    if (printedAgain) return { text: text.slice(start, end), loc: written, reshaped: true };
     const lines = original.slice(0, start).split('\n');
     const line = written.line + lines.length - 1;
     const column = lines.at(-1)!.length + 1;
@@ -2390,7 +2501,8 @@ function rawFrontmatterParts(
   for (const edit of edits) {
     parts.push(originalPart(position, edit.start));
     const from = source(edit.key);
-    if (from && edit.key === 'description') parts.push(quotedPart(from, edit.text));
+    if (from && edit.key === 'description' && !printedAgain)
+      parts.push(quotedPart(from, edit.text));
     else parts.push({ text: edit.text, loc: from?.loc ?? written, reshaped: true });
     position = edit.end;
   }
@@ -2419,9 +2531,9 @@ function quotedPart(description: TextPart, quoted: string): TextPart {
 /** Whether a record is a text, type or template node and not a plain object. */
 function isValueNode(value: Record<string, unknown>): boolean {
   return (
-    value['type'] === 'TextContent' ||
-    value['type'] === 'TypeExpression' ||
-    value['type'] === 'TemplateExpression'
+    isTextContent(value) ||
+    isNodeOfType(value, 'TypeExpression') ||
+    isNodeOfType(value, 'TemplateExpression')
   );
 }
 
@@ -2429,11 +2541,11 @@ function isValueNode(value: Record<string, unknown>): boolean {
 function toFrontmatterValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(toFrontmatterValue);
   if (!isRecord(value)) return value;
-  if (value['type'] === 'TextContent') return value['value'];
-  if (value['type'] === 'TemplateExpression') return `{{${String(value['name'])}}}`;
+  if (isTextContent(value)) return value.value;
+  if (isNodeOfType(value, 'TemplateExpression')) return `{{${value.name}}}`;
   // A SKILL.md contract has no range type.
-  if (value['type'] === 'TypeExpression') {
-    return value['kind'] === 'range' ? 'number' : value['kind'];
+  if (isNodeOfType(value, 'TypeExpression')) {
+    return value.kind === 'range' ? 'number' : value.kind;
   }
 
   const result = createSafeRecord<unknown>();
@@ -2565,7 +2677,26 @@ function setFrontmatterValues(
   for (const [key, value] of Object.entries(values)) {
     document.set(key, document.createNode(value, { aliasDuplicateObjects: false }));
   }
-  return { original, text: document.toString({ lineWidth: 0 }).trimEnd() };
+  const printed = document.toString({ lineWidth: 0 }).trimEnd();
+  return {
+    original,
+    text: printed,
+    edits: printedRanges(printed, Object.keys(values)),
+    printedAgain: true,
+  };
+}
+
+/** Where the values of the given keys are in frontmatter which was printed again. */
+function printedRanges(text: string, keys: readonly string[]): FrontmatterEdit[] {
+  const root = parseDocument(text).contents;
+  const edits: FrontmatterEdit[] = [];
+  for (const item of isMap(root) ? root.items : []) {
+    const range = isNode(item.value) ? item.value.range : undefined;
+    if (!range || !isScalar(item.key) || !keys.includes(String(item.key.value))) continue;
+    const [start, end] = range;
+    edits.push({ key: String(item.key.value), start, end, text: text.slice(start, end) });
+  }
+  return edits;
 }
 
 function frontmatterEdit(
@@ -2608,17 +2739,58 @@ function frontmatterEdit(
   return { key, start, end, text: block + trailing };
 }
 
+type ImportedContracts = Pick<ParsedSkillMd, (typeof CONTRACT_KEYS)[number]>;
+
 /**
- * The SKILL.md that an import read the skill from, when it is not the file
- * that is read now.
+ * The contracts that the skill took from the SKILL.md of an import, when it is
+ * not the file that is read now. A contract written in a .prs file is left out,
+ * also when it is the same.
  */
-async function readOtherSkillMd(
+async function readImportedContracts(
   skill: Record<string, Value>,
-  skillMdPath: string
-): Promise<ParsedSkillMd | undefined> {
+  skillMdPath: string,
+  node: ValueNode | undefined
+): Promise<ImportedContracts> {
   const file = nativeSkillFile(skill);
-  if (file === null || file === skillMdPath || !(await fileExists(file))) return undefined;
-  return parseSkillMd(await readFile(file, 'utf-8'), file);
+  if (file === null || file === skillMdPath || !(await fileExists(file))) return {};
+  const parsed = parseSkillMd(await readFile(file, 'utf-8'), file);
+  const contracts: ImportedContracts = {};
+  for (const key of CONTRACT_KEYS) {
+    if (parsed[key] && !isWrittenOutside(fieldValue(node, key), file)) contracts[key] = parsed[key];
+  }
+  return contracts;
+}
+
+/** The canonical value of a skill in the skills block. */
+function skillNode(block: Block | undefined, name: string): ValueNode | undefined {
+  const entry = block?.canonicalBody?.entries.find(
+    (candidate) => candidate.type === 'FieldEntry' && candidate.name === name
+  );
+  return entry?.type === 'FieldEntry' ? (entry.value as ValueNode) : undefined;
+}
+
+function fieldValue(node: ValueNode | undefined, name: string): ValueNode | undefined {
+  if (node?.type !== 'ObjectValueNode') return undefined;
+  return node.fields.find((field) => field.name === name)?.value;
+}
+
+/** Whether a text of the value is written in another file than the given one. */
+function isWrittenOutside(node: ValueNode | undefined, file: string): boolean {
+  if (node === undefined) return false;
+  if (node.type === 'ObjectValueNode') {
+    return node.fields.some((field) => isWrittenOutside(field.value, file));
+  }
+  if (node.type === 'ArrayValueNode') {
+    return node.elements.some((element) => isWrittenOutside(element.value, file));
+  }
+  const written = writtenLoc(node);
+  const isText = node.type !== 'ScalarValueNode' || typeof node.value === 'string';
+  return isText && written.file !== file;
+}
+
+/** Where the text of a value is written, which can differ from the place of the value. */
+function writtenLoc(node: ValueNode): SourceLocation {
+  return node.loc[TEXT_PARTS]?.[0]?.loc ?? node.loc;
 }
 
 /** The SKILL.md a skill's content was already read from, if any. */
@@ -2627,6 +2799,72 @@ function nativeSkillFile(skill: Record<string, Value>): string | null {
   if (typeof content !== 'object' || content === null || Array.isArray(content)) return null;
   const loc = (content as { loc?: { file?: unknown } }).loc;
   return typeof loc?.file === 'string' && basename(loc.file) === 'SKILL.md' ? loc.file : null;
+}
+
+/** A file in a skills directory reads its skills from beside it, and discovers none. */
+function isInSkillsDirectory(sourceFile: string): boolean {
+  const sourceDir = dirname(sourceFile);
+  return sourceDir.includes('@skills') || sourceDir.endsWith('/skills');
+}
+
+/**
+ * The names of the skills {@link resolveNativeSkills} adds to a file which does not
+ * declare them.
+ */
+export async function findUndeclaredSkillNames(
+  sourceFile: string,
+  localPath: string,
+  options: NativeSkillOptions
+): Promise<Set<string>> {
+  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return new Set();
+
+  const universal = options.universalDir
+    ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
+    : null;
+  const directories = [resolve(localPath, 'skills'), ...(universal ? [universal] : [])];
+  const names: string[] = [];
+  for (const directory of directories) {
+    const found = await discoverSkillDirs(directory, options.isGeneratedCopy);
+    names.push(...found.keys());
+  }
+  return new Set(names);
+}
+
+/** The content of a `@skills` block as one which holds skills, with all that it has. */
+export function skillEntriesContent(content: BlockContent): ObjectContent | MixedContent {
+  if (content.type === 'TextContent') {
+    return { type: 'MixedContent', text: content, properties: {}, loc: content.loc };
+  }
+  // A block which is written in braces is never an array
+  return content as ObjectContent | MixedContent;
+}
+
+/** Where to write an `@extend` for the skill which a composition takes from the block. */
+function composedPlace(skillsBlock: Block | undefined): string {
+  // Nothing can be written after the skill of a composed SKILL.md or directory.
+  return skillsBlock?.loc.file.endsWith('.prs')
+    ? 'the composed file'
+    : 'a .prs file which you compose instead';
+}
+
+/** Undefined for a file which cannot be read, so the skill stays as it is. */
+async function readSkillFile(skillMdPath: string, logger: Logger): Promise<string | undefined> {
+  try {
+    return await readFile(skillMdPath, 'utf-8');
+  } catch {
+    logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+    return undefined;
+  }
+}
+
+function skillLoadError(error: unknown, skillName: string, skillMdPath: string): ResolveError {
+  if (error instanceof ResolveError) return error;
+  const reason = error instanceof Error ? error.message : String(error);
+  return new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+    file: skillMdPath,
+    line: 1,
+    column: 1,
+  });
 }
 
 /**
@@ -2658,14 +2896,9 @@ export async function resolveNativeSkills(
   // Find @skills block (may not exist yet if auto-discovery adds skills)
   const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
 
-  const skillsContent: ObjectContent =
-    skillsBlock && skillsBlock.content.type === 'ObjectContent'
-      ? (skillsBlock.content as ObjectContent)
-      : {
-          type: 'ObjectContent',
-          properties: {},
-          loc: { file: sourceFile, line: 1, column: 1 },
-        };
+  const skillsContent = skillsBlock
+    ? skillEntriesContent(skillsBlock.content)
+    : makeObjectContent({}, sourceFile);
 
   const updatedProperties: Record<string, Value> = { ...skillsContent.properties };
   let hasUpdates = false;
@@ -2673,7 +2906,7 @@ export async function resolveNativeSkills(
   // Determine base path for skills
   // If source file is in a skills directory, use its parent as base
   const sourceDir = dirname(sourceFile);
-  const isSkillsDir = sourceDir.includes('@skills') || sourceDir.endsWith('/skills');
+  const isSkillsDir = isInSkillsDirectory(sourceFile);
 
   // Auto-discover skills from local and universal directories
   // Tracks discovered skill name → absolute directory path for later resolution
@@ -2732,15 +2965,12 @@ export async function resolveNativeSkills(
 
   // A composed file gives away one skill, and nothing reads that file again.
   const picked = pickedSkill(options, updatedProperties, sourceFile);
-
-  // Nothing can be written after the skill of a composed SKILL.md or directory.
-  const extendIn = skillsBlock?.loc.file.endsWith('.prs')
-    ? 'the composed file'
-    : 'a .prs file which you compose instead';
+  const extendIn = composedPlace(skillsBlock);
 
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
   const frontmatterUpdates = new Map<string, FrontmatterUpdate>();
+  const valueNode = skillValueNodes(skillsBlock);
   const nativeStrings = new Map<string, SkillFrontmatterLocations['strings']>();
 
   // Resolve each skill's SKILL.md content and resources
@@ -2785,7 +3015,8 @@ export async function resolveNativeSkills(
           // and shared files apply. The registry does not outrank it.
           const other = nativeSkillFile(skillObj) ?? registryCandidate;
           // The copy is the last source left, unless the file writes the skill itself.
-          if (copy && skillObj['content'] === undefined && !(await fileExists(other))) return copy;
+          const writesContent = skillObj['content'] !== undefined;
+          if (copy && !writesContent && !(await fileExists(other))) return copy;
           return other;
         })();
 
@@ -2793,12 +3024,8 @@ export async function resolveNativeSkills(
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
     if (skillMdPath && found) {
-      let rawContent: string;
-      try {
-        rawContent = await readFile(skillMdPath, 'utf-8');
-      } catch {
-        // Failed to read skill file, keep original
-        logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+      const rawContent = await readSkillFile(skillMdPath, logger);
+      if (rawContent === undefined) {
         if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
         continue;
       }
@@ -2810,51 +3037,41 @@ export async function resolveNativeSkills(
           continue;
         }
 
-        options?.onSkillSource?.(skillMdPath, skillName);
+        options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skillObj) !== undefined);
         const parsed = parseSkillMd(rawContent, skillMdPath);
         const frontmatterLocations = getSkillFrontmatterLocations(parsed);
 
         // Update skill with native content
         const updatedSkill: Record<string, Value> = { ...skillObj };
 
-        // Extract skill arguments from .prs for interpolation
-        const skillArgs = extractSkillArgs(skillObj);
-
-        // A file which uses this one can still give a missing value, so keep
-        // only the place of the body. The final file reads SKILL.md again.
         const composed = skillName === picked;
-        const deferParams = options?.deferParams === true && !composed;
-        const waits = deferParams && lacksArgument(parsed.params, skillArgs);
-        const deferred = options?.deferTemplates === true;
-        const how = { skill: skillName, deferred, composedIn: composed ? extendIn : undefined };
-        const fill = (text: string): string => {
-          if (waits) return '';
-          if (!parsed.params) return text;
-          return interpolateSkillContent(text, parsed.params, skillArgs, how);
-        };
+        const fill = skillFill(
+          parsed,
+          extractSkillArgs(skillObj),
+          argumentPlace((key) => valueNode(skillName, key)),
+          {
+            skill: skillName,
+            deferred: options?.deferTemplates === true,
+            composedIn: composed ? extendIn : undefined,
+          },
+          options?.deferParams === true && !composed
+        );
 
+        const readsBody = !hasReplacedContent(skillObj);
         // The composition checks these after it binds the arguments of its `@use`.
-        recordTemplateParams(updatedSkill, composed, parsed, skillArgs);
+        recordTemplateParams(updatedSkill, composed && readsBody, parsed, fill.args);
 
-        // Use native content (with interpolation if params defined)
-        if (parsed.content) {
-          const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
-          const written = { text: parsed.content, loc };
-          const filled = waits
-            ? undefined
-            : filledSkillPart(written, parsed.params, skillArgs, how);
-          updatedSkill['content'] = {
-            type: 'TextContent',
-            value: fill(parsed.content),
-            loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
-          } as TextContent;
+        // Use native content (with interpolation if params defined). The content of an
+        // @extend is an overlay on it, so it stays, and what one appended goes after it.
+        if (parsed.content && readsBody) {
+          const body = filledBody(parsed, rawContent, skillMdPath, fill);
+          updatedSkill['content'] = withAppendedContent(body, skillObj);
         }
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        if (parsed.description && !skillObj['description'] && !waits) {
-          updatedSkill['description'] = fill(parsed.description);
-        }
+        const description = filledDescription(parsed, skillObj['description'], fill);
+        if (description !== undefined) updatedSkill['description'] = description;
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
           updatedSkill['params'] = parsed.params as unknown as Value;
@@ -2886,9 +3103,8 @@ export async function resolveNativeSkills(
             parsed,
             parsed.rawFrontmatter,
             skillObj,
-            await readOtherSkillMd(skillObj, skillMdPath),
-            skillName,
-            skillMdPath,
+            await readImportedContracts(skillObj, skillMdPath, skillNode(skillsBlock, skillName)),
+            { skillName, skillMdPath, prsValue: (key) => valueNode(skillName, key) },
             logger
           );
           frontmatterUpdates.set(skillName, update);
@@ -2901,10 +3117,9 @@ export async function resolveNativeSkills(
         }
 
         if (frontmatterLocations) {
-          const { strings } = frontmatterLocations;
           nativeStrings.set(
             skillName,
-            waits ? strings : withFilledDescription(strings, parsed, skillArgs, how)
+            withFilledDescription(frontmatterLocations.strings, parsed, fill)
           );
         }
         nativeLocations.set(
@@ -2995,15 +3210,7 @@ export async function resolveNativeSkills(
         updatedProperties[skillName] = updatedSkill;
         hasUpdates = true;
       } catch (error: unknown) {
-        if (error instanceof ResolveError) {
-          throw error;
-        }
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
-          file: skillMdPath,
-          line: 1,
-          column: 1,
-        });
+        throw skillLoadError(error, skillName, skillMdPath);
       }
     }
   }
@@ -3117,7 +3324,17 @@ function placeInSkillFile(
 }
 
 function textOf(value: Value): string {
-  return typeof value === 'string' ? value : '';
+  return textField(value) ?? '';
+}
+
+/** The text of a description as the frontmatter gets it, with its place. */
+function descriptionPart(node: ValueNode): TextPart {
+  const text = textOf(valueNodeToValue(node));
+  const part = node.loc[TEXT_PARTS]?.[0];
+  if (!part) return { text, loc: node.loc };
+  return node.type === 'TextValueNode' && part.text !== text
+    ? { text, loc: part.loc, reshaped: true }
+    : part;
 }
 
 /**
@@ -3156,8 +3373,7 @@ function withNativeLocations(
     if (!found || node.type !== 'ObjectValueNode') return node;
     const own = node.fields.find((field) => field.name === 'description')?.value;
     // A description which parameters filled is still the one of SKILL.md
-    const description =
-      own && (own.loc[TEXT_PARTS]?.[0] ?? { text: textOf(valueNodeToValue(own)), loc: own.loc });
+    const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
     return {
       ...node,
@@ -3240,9 +3456,10 @@ export function commandValueFromFile(
   logger?: Logger,
   parsed: MarkdownFrontmatter | null = parseMarkdownFrontmatter(content, sourceFile, logger)
 ): Value {
-  const loc = bodyLoc(content, parsed ? parsed.body : content.trim(), sourceFile);
+  const body = parsed ? parsed.body : dedentText(content);
+  const loc = bodyLoc(content, body, sourceFile);
   if (!parsed) {
-    return { type: 'TextContent', value: content.trim(), loc } as TextContent;
+    return { type: 'TextContent', value: body, loc };
   }
   const command: Record<string, Value> = {
     ...commandPropsFromFrontmatter(parsed.fields, sourceFile),
@@ -3489,7 +3706,7 @@ function parseLegacyFrontmatter(content: string): MarkdownFrontmatter | null {
     if (entry === null) return null;
     if (entry !== undefined) fields[entry.key] = entry.value;
   }
-  return { fields, body: stripLeadingHtmlMarker(lines.slice(end + 1).join('\n')).trim() };
+  return { fields, body: dedentText(stripLeadingHtmlMarker(lines.slice(end + 1).join('\n'))) };
 }
 
 /**
@@ -3546,7 +3763,7 @@ export function parseMarkdownFrontmatter(
     const parsed = parseYamlFrontmatter(frontmatter, sourceFile);
     return {
       fields: parsed.fields,
-      body: stripLeadingHtmlMarker(frontmatter.body).trim(),
+      body: dedentText(stripLeadingHtmlMarker(frontmatter.body)),
       strings: parsed.strings,
     };
   } catch (error: unknown) {

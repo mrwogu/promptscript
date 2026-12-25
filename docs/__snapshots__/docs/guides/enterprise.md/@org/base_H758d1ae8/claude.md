@@ -16,6 +16,9 @@ Core values:
 - Code review required
 - Documentation required
 - Testing required
+- Use conventional commits format
+- Branch naming: feature|bugfix|hotfix/TICKET-description
+- Pull request required
 
 ## Commands
 

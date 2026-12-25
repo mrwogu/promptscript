@@ -1,3 +1,6 @@
+import { listItem } from './list-item.js';
+import { escapeOutsideCode } from './code-spans.js';
+import { trimText } from './code-fences.js';
 import type {
   OutputConvention,
   PrettierMarkdownOptions,
@@ -111,16 +114,13 @@ export class ConventionRenderer {
       ? this.applyTemplate(renderer.end, { name: transformedName, level })
       : '';
 
-    let trimmedContent = content.trim();
+    let trimmedContent = trimText(content);
     if (!trimmedContent) {
       // Empty section - just opening and closing tags on same line or header only
       return end ? `${start}\n${end}` : start;
     }
 
-    // For markdown, escape special characters for Prettier compatibility
-    if (this.convention.name === 'markdown' && !this.verbatim) {
-      trimmedContent = this.escapeMarkdownSpecialChars(trimmedContent);
-    }
+    trimmedContent = this.escapeText(trimmedContent);
 
     const indentedContent = this.indentContent(trimmedContent, renderer, level);
 
@@ -136,11 +136,20 @@ export class ConventionRenderer {
   }
 
   /**
+   * Escape markdown special characters as `renderSection` does, for text that
+   * is written without a section of its own.
+   */
+  escapeText(content: string): string {
+    if (this.convention.name !== 'markdown' || this.verbatim) return content;
+    return escapeOutsideCode(content);
+  }
+
+  /**
    * Render a list of items.
    */
   renderList(items: string[]): string {
     const marker = this.getListMarker();
-    return items.map((item) => `${marker} ${item}`).join('\n');
+    return items.map((item) => listItem(item, marker)).join('\n');
   }
 
   /**
@@ -236,38 +245,6 @@ export class ConventionRenderer {
     }
 
     return result;
-  }
-
-  /**
-   * Escape markdown special characters for Prettier compatibility.
-   * - Escapes __ to \_\_ (to avoid emphasis)
-   * - Escapes * in glob patterns (like packages/*) outside backticks
-   */
-  private escapeMarkdownSpecialChars(content: string): string {
-    return content
-      .split('\n')
-      .map((line) => {
-        let result = line.replace(/__/g, '\\_\\_');
-        result = this.escapeGlobAsteriskOutsideBackticks(result);
-        return result;
-      })
-      .join('\n');
-  }
-
-  /**
-   * Escape glob asterisks (like packages/* or .cursor/rules/*.md) outside of backticks.
-   */
-  private escapeGlobAsteriskOutsideBackticks(line: string): string {
-    const parts = line.split('`');
-    return parts
-      .map((part, index) => {
-        // Even indices are outside backticks, odd indices are inside
-        if (index % 2 === 0) {
-          return part.replace(/\/\*/g, '/\\*');
-        }
-        return part;
-      })
-      .join('`');
   }
 
   private indentContent(content: string, renderer: SectionRenderer, level: number): string {

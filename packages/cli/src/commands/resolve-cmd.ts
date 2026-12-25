@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { parseYaml } from '../utils/yaml.js';
 import type { Lockfile, LockfileDependency, PathReference } from '@promptscript/core';
-import { isValidLockfile } from '@promptscript/core';
+import { isValidLockfile, splitImportVersion } from '@promptscript/core';
 import { parse } from '@promptscript/parser';
 import { openLockfile } from '../utils/lock-credentials.js';
 import type { ResolveCommandOptions } from '../types.js';
@@ -75,13 +75,11 @@ function parseImportReference(importPath: string): PathReference {
     throw new Error(result.errors[0]?.message ?? `Invalid import path: ${importPath}`);
   }
   if (isDirectUrl) {
-    const lastAt = importPath.lastIndexOf('@');
-    const version =
-      lastAt > 0 && importPath[lastAt - 1] !== '/' ? importPath.slice(lastAt + 1) : undefined;
+    const { path, version } = splitImportVersion(importPath);
     const correctedReference: PathReference = {
       ...reference,
       raw: importPath,
-      segments: (version ? importPath.slice(0, lastAt) : importPath).split('/'),
+      segments: (version ? path : importPath).split('/'),
     };
     if (version) correctedReference.version = version;
     else delete correctedReference.version;

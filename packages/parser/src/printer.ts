@@ -16,6 +16,7 @@ import type {
   InheritDeclaration,
   InlineUseDeclaration,
   MetaBlock,
+  ObjectFieldNode,
   ParamArgument,
   ParamDefinition,
   PrimitiveValue,
@@ -116,12 +117,21 @@ function textFence(text: string): string {
   return '"'.repeat(length);
 }
 
-/** Text block; the parser strips the common indent and trims, so any indent is safe. */
+const TAB_STOP = 4;
+
+/**
+ * Text block; the parser strips the common indent and the blank edges. It counts columns, so a
+ * text with tabs starts at a tab stop, or its tabs would get another width. Any indent is safe
+ * for other texts.
+ */
 function printText(text: string, closeIndent: string): string {
+  const indent = closeIndent + INDENT;
+  const width = Math.ceil(indent.length / TAB_STOP) * TAB_STOP;
+  const pad = text.includes('\t') ? indent.padEnd(width) : indent;
   // Only exactly empty lines stay empty; whitespace-only lines are content and must survive.
   const body = text
     .split('\n')
-    .map((line) => (line === '' ? '' : closeIndent + INDENT + line))
+    .map((line) => (line === '' ? '' : pad + line))
     .join('\n');
   const fence = textFence(text);
   return `${fence}\n${body}\n${closeIndent}${fence}`;
@@ -282,11 +292,13 @@ function printValueNode(
     case 'ObjectValueNode': {
       if (comments.length > 0) {
         const items = node.fields.map<Placed>((field) => {
-          const head = `${inner}${printKey(field.name)}${field.optional ? '?' : ''}: `;
+          const head = `${inner}${printObjectFieldHead(field)}`;
           return {
             loc: field.loc,
             holds: (comment) => isContainer(partAround(field, comment)),
-            print: (own) => [printField(head, field, inner, ctx, own, depth + 1)],
+            print: (own) => [
+              head + printFieldValue(field, inner, ctx, head.length, own, depth + 1),
+            ],
           };
         });
         const laidOut = closeList(
@@ -299,9 +311,8 @@ function printValueNode(
       }
       return printList(
         node.fields.map((field) => {
-          const head = `${printKey(field.name)}${field.optional ? '?' : ''}: `;
-          const column = inner.length + head.length;
-          return printField(head, field, inner, ctx, [], BLOCK_DEPTH, column);
+          const head = printObjectFieldHead(field);
+          return head + printFieldValue(field, inner, ctx, inner.length + head.length);
         }),
         '{',
         '}',
@@ -312,6 +323,10 @@ function printValueNode(
     default:
       return assertNever(node);
   }
+}
+
+function printObjectFieldHead(field: ObjectFieldNode): string {
+  return `${printKey(field.name)}${field.optional ? '?' : ''}: `;
 }
 
 function closeList(open: string, groups: string[][], close: string, indent: string): string {
@@ -568,40 +583,40 @@ function partAround(
   return start > offsetOf(value.loc) && offsetOf(comment.loc) > start ? defaultValue : value;
 }
 
-/** Print a field after its key: the value and, if there is one, the `= default`. */
-function printField(
-  head: string,
+/** Print the value of a field and its default. `used` is the width taken on the line before the value. */
+function printFieldValue(
   field: Pick<FieldEntry, 'value' | 'defaultValue'>,
   indent: string,
   ctx: PrintContext,
-  comments: readonly Comment[],
-  depth = BLOCK_DEPTH,
-  column = head.length
+  used: number,
+  comments: readonly Comment[] = [],
+  depth = BLOCK_DEPTH
 ): string {
+  const { value, defaultValue } = field;
   // A default that fits on one line follows the value, so the value must leave room for it.
-  const reserve = field.defaultValue ? defaultHeadWidth(field.defaultValue, indent, ctx) + 3 : 0;
-  const value = printValueNode(
-    field.value,
+  const reserve = defaultValue ? defaultHeadWidth(defaultValue, indent, ctx) + 3 : 0;
+  const printed = printValueNode(
+    value,
     indent,
     ctx,
-    PRINT_WIDTH - column - reserve,
-    comments.filter((comment) => partAround(field, comment) === field.value),
+    PRINT_WIDTH - used - reserve,
+    comments.filter((comment) => partAround(field, comment) === value),
     depth
   );
+  if (!defaultValue) return printed;
   // The default value follows the last line of the first value.
-  const used = value.includes('\n')
-    ? value.length - value.lastIndexOf('\n') - 1
-    : column + value.length;
-  if (!field.defaultValue) return `${head}${value}`;
+  const lastLine = printed.includes('\n')
+    ? printed.length - printed.lastIndexOf('\n') - 1
+    : used + printed.length;
   const fallback = printValueNode(
-    field.defaultValue,
+    defaultValue,
     indent,
     ctx,
-    PRINT_WIDTH - used - 3,
-    comments.filter((comment) => partAround(field, comment) === field.defaultValue),
+    PRINT_WIDTH - lastLine - 3,
+    comments.filter((comment) => partAround(field, comment) === defaultValue),
     depth
   );
-  return `${head}${value} = ${fallback}`;
+  return `${printed} = ${fallback}`;
 }
 
 function fieldMarker(entry: FieldEntry, replaced: ReadonlySet<string>): string {
@@ -623,7 +638,7 @@ function printEntry(
       return [indent + printText(entry.text, indent)];
     case 'FieldEntry': {
       const head = `${indent}${printKey(entry.name)}${fieldMarker(entry, replaced)}: `;
-      return [printField(head, entry, indent, ctx, comments)];
+      return [head + printFieldValue(entry, indent, ctx, head.length, comments)];
     }
     case 'ListEntry': {
       const { value } = entry;

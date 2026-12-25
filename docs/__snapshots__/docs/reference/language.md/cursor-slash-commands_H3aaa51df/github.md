@@ -3,4 +3,4 @@
 ## shortcuts
 
 - /review: Review code quality
-- /test: /test
+- /test: Write unit tests using:

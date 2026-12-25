@@ -40,13 +40,429 @@ describe('fields written into a text which also has fields', () => {
     expect(hits).toEqual([['project.prs', 3]]);
   });
 
-  it('should refuse something that is not text as the value', async () => {
-    const { messages } = await compile({
-      'base.prs': base,
+  it('should take a map of a child for the whole value', async () => {
+    const { hits, messages } = await compile({
+      'base.prs': file(`@standards { a: """${PHRASE}""" }`, '@extend standards.a { k: "x" }'),
       'project.prs': file('@inherit ./base', '@standards { a: { value: 5 } }'),
     });
 
+    expect(messages).toBe('');
+    expect(hits).toEqual([]);
+  });
+
+  it.each([
+    [`@extend standards.a { m: "${PHRASE}" }`, 't', 4],
+    [`@extend standards.a.k { """${PHRASE}""" }`, 't', 4],
+    [`@extend standards.a.text { """${PHRASE}""" }`, 't', 4],
+    [`@override standards.a.k { "${PHRASE}" }`, 't', 4],
+    [`@override standards.a.text { "${PHRASE}" }`, 't', 4],
+    ['@extend standards.a { m: "1" }', PHRASE, 2],
+    ['@override standards.a.k { "1" }', PHRASE, 2],
+  ])('should report the line where the words are written: %s', async (write, text, line) => {
+    const { hits } = await compile({
+      'project.prs': file(
+        `@standards { a: """${text}""" }`,
+        '@extend standards.a { k: "x" }',
+        write
+      ),
+    });
+
+    expect(hits).toEqual([['project.prs', line]]);
+  });
+});
+
+describe('a field written by name into a text of an import', () => {
+  const targets = [
+    ['standards', 'n'],
+    ['standards', 'c.n'],
+    ['context', 'n'],
+    ['knowledge', 'c.n'],
+    ['agents', 'r.note'],
+    ['skills', 'r.metadata.note'],
+  ] as const;
+  const cases = targets.flatMap(([block, path]) =>
+    ['@inherit', '@use'].map((load) => [load, block, path] as const)
+  );
+  /** `value` below the names of `path`, as an object. */
+  const nest = (path: string, value: string): string =>
+    path.split('.').reduceRight((inner, name) => `{ ${name}: ${inner} }`, value);
+
+  it.each(cases)('should have the line of its statement: %s, %s %s', async (load, block, path) => {
+    const imports = {
+      'a.prs': file(`@${block} ${nest(path, '"""t0"""')}`),
+      'b.prs': file(`${load} ./a`, `@extend ${block}.${path} { k: "x" }`),
+    };
+    const other = `@extend ${block} ${nest(path, '{ z: "1" }')}`;
+    const written = [
+      `{ m: "${PHRASE}" }`,
+      `{ k: "${PHRASE}" }`,
+      `{ value: "${PHRASE}" }`,
+      `{ text: "${PHRASE}" }`,
+      `{ m: { n: "${PHRASE}" } }`,
+    ];
+    for (const value of written) {
+      const { hits } = await compile({
+        ...imports,
+        'project.prs': file(`${load} ./b`, `@extend ${block} ${nest(path, value)}`, other),
+      });
+      expect(hits, value).toEqual([['project.prs', 3]]);
+    }
+  });
+
+  it.each(['@inherit', '@use'])('should keep the line of the import: %s', async (load) => {
+    const { hits } = await compile({
+      'a.prs': file('@standards { c: { n: """t0""" } }'),
+      'b.prs': file(`${load} ./a`, `@extend standards.c.n { k: "${PHRASE}" }`),
+      'project.prs': file(`${load} ./b`, '@extend standards { c: { n: { m: "1" } } }'),
+    });
+
+    expect(hits).toEqual([['b.prs', 3]]);
+  });
+});
+
+describe('a value of the parser which was changed more than once', () => {
+  const nested = (depth: number, text: string): string =>
+    depth === 0 ? text : `{ value: ${nested(depth - 1, text)} }`;
+  const extend = (value: string): string => `@extend standards.c { q: { n: ${value} } }`;
+
+  it.each([1, 2, 3])('should report text written after %i text blocks', async (depth) => {
+    const blocks = Array.from({ length: depth }, (_, i) => extend(nested(i + 1, '"""B"""')));
+    const { hits } = await compile({
+      'base.prs': file('@standards { c: { q: { n: """A""" } } }'),
+      'project.prs': file('@inherit ./base', ...blocks, extend(`{ value: "${PHRASE}" }`)),
+    });
+
+    expect(hits).toEqual([['project.prs', 3 + depth]]);
+  });
+
+  it('should refuse a value that is not text after two text blocks', async () => {
+    const { messages } = await compile({
+      'base.prs': file('@standards { c: { q: { n: """A""" } } }'),
+      'project.prs': file(
+        '@inherit ./base',
+        extend(nested(1, '"""B"""')),
+        extend(nested(2, '"""B"""')),
+        extend('{ value: 5 }')
+      ),
+    });
+
     expect(messages).toContain('The value of a text can only be replaced with text');
+  });
+
+  it('should report text written into a placeholder which an import changed', async () => {
+    const { hits } = await compile({
+      'first.prs': file('@standards { c: { q: { n: {{who}} } } }'),
+      'base.prs': file('@inherit ./first', extend('{ name: 1 }')),
+      'project.prs': file('@inherit ./base', extend(`{ type: "TextContent" value: "${PHRASE}" }`)),
+    });
+
+    expect(hits).toEqual([['project.prs', 3]]);
+  });
+});
+
+describe('fields which an object writes into a text with fields', () => {
+  const sources = (field: string, block: string, extend: string): Record<string, string> => ({
+    'ext/a.prs': file(
+      `@${block} { y: { description: "d" content: "c" ${field}: { n: """t0""" } } }`
+    ),
+    'ext/b.prs': file('@inherit ./a', `@extend ${extend} { n: { name: "x" } }`),
+  });
+  const kinds = [
+    ['skill', 'skills', 'cust', 'skills.y'],
+    ['input', 'skills', 'inputs', 'skills.y'],
+    ['metadata', 'skills', 'metadata', 'skills.y'],
+    ['agent', 'agents', 'cust', 'agents.y'],
+  ] as const;
+
+  describe.each(kinds)('in a field of %s', (_kind, block, field, owner) => {
+    const base = sources(field, block, `${owner}.${field}`);
+    const text = `@extend ${owner}.${field}.n { """t2""" a: "v3" }`;
+    const object = (value: string): string => `@extend ${owner} { ${field}: { n: ${value} } }`;
+
+    it.each([
+      ['a field which exists', object(`{ name: "${PHRASE}" }`)],
+      ['a new field', object(`{ other: "${PHRASE}" }`)],
+      ['a nested field', object(`{ deep: { z: "${PHRASE}" } }`)],
+      ['a field by path', `@extend ${owner}.${field}.n { other: "${PHRASE}" }`],
+      ['a field by path again', `@extend ${owner}.${field}.n { name: "${PHRASE}" }`],
+    ])('should report %s at the statement which wrote it', async (_name, last) => {
+      const { hits } = await compile({
+        ...base,
+        'project.prs': file('@use ./ext/b', text, last),
+      });
+
+      expect(new Set(hits.map(String))).toEqual(new Set(['project.prs,4']));
+    });
+  });
+
+  it.each([
+    ['a field which exists', 'name'],
+    ['a new field', 'other'],
+  ])('should report %s of a standard', async (_name, field) => {
+    const { hits } = await compile({
+      'ext/a.prs': file('@standards { c: { n: """t0""" } }'),
+      'ext/b.prs': file('@inherit ./a', '@extend standards.c { n: { name: "x" } }'),
+      'project.prs': file(
+        '@inherit ./ext/b',
+        '@extend standards.c.n { """t2""" a: "v3" }',
+        `@extend standards.c { n: { ${field}: "${PHRASE}" } }`
+      ),
+    });
+
+    expect(new Set(hits.map(String))).toEqual(new Set(['project.prs,4']));
+  });
+});
+
+describe('the type of an input which is a text with fields', () => {
+  const project = (type: string): Record<string, string> => ({
+    'project.prs': file(
+      `@skills { y: { description: "d" content: "c" inputs: { n: { type: "${type}" } } } }`,
+      '@extend skills.y.inputs.n { """D""" extra: "x" }'
+    ),
+  });
+
+  it('should report an unknown type', async () => {
+    const { messages } = await compile(project('bogus'));
+
+    expect(messages).toContain('input "n" has unknown type "bogus"');
+  });
+
+  it('should accept a known type', async () => {
+    const { messages } = await compile(project('string'));
+
+    expect(messages).not.toContain('unknown type');
+  });
+});
+
+describe('a field of a text with fields', () => {
+  const owners = [
+    ['a standard', '@standards { c: { n: %s } }', 'standards.c'],
+    [
+      'an agent',
+      '@agents { y: { description: "d" content: "c" cust: { n: %s } } }',
+      'agents.y.cust',
+    ],
+  ] as const;
+  const forms = [
+    ['by name', (owner: string, field: string) => `@extend ${owner} { n: { ${field} } }`],
+    ['in a block', (owner: string, field: string) => `@extend ${owner}.n { ${field} }`],
+  ] as const;
+  const names = ['type', 'text', 'loc', 'properties', 'note'];
+  const values = [`"${PHRASE}"`, `{ a: "${PHRASE}" }`];
+
+  const line = async (
+    definition: string,
+    owner: string,
+    body: string,
+    how: string,
+    last: (owner: string) => string
+  ): Promise<Set<string>> => {
+    const { hits } = await compile({
+      'ext/a.prs': file(definition.replace('%s', body), `@extend ${owner}.n { """T1""" k: "x" }`),
+      'project.prs': file(`${how} ./ext/a`, last(owner)),
+    });
+    return new Set(hits.map(String));
+  };
+
+  describe.each(owners)('in %s', (_owner, definition, owner) => {
+    describe.each(forms)('written %s', (_form, write) => {
+      it.each(names)('called %s keeps its own line', async (name) => {
+        for (const value of values) {
+          const last = (path: string): string => write(path, `${name}: ${value}`);
+
+          expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
+            new Set(['project.prs,3'])
+          );
+        }
+      });
+    });
+  });
+
+  it.each(['text', 'properties', 'loc'])(
+    'called %s which the text already has keeps its own line',
+    async (name) => {
+      const [, definition, owner] = owners[0];
+      const body = '{ text: "old" properties: { k: "o" } loc: { a: "o" } }';
+      const [, write] = forms[0];
+      const last = (path: string): string => write(path, `${name}: { a: "${PHRASE}" }`);
+
+      expect(await line(definition, owner, body, '@use', last)).toEqual(new Set(['project.prs,3']));
+    }
+  );
+
+  it.each([
+    ['text', 'text: { type: "x" b: "%s" }'],
+    ['text', 'text: { loc: "x" b: "%s" }'],
+    ['properties', 'properties: { type: "x" b: "%s" }'],
+    ['properties', 'properties: { note: { a: {{y}} b: "%s" } }'],
+    ['note', 'note: { a: {{y}} b: "%s" }'],
+    ['list', 'list: ["!o", "%s"]'],
+    ['str', 'str: """%s"""'],
+  ])('called %s written in part keeps its own line: %s', async (_name, field) => {
+    const body = '{ note: { a: {{x}} } list: ["o"] str: """o""" }';
+
+    for (const [, definition, owner] of owners) {
+      for (const [, write] of forms) {
+        const last = (path: string): string => write(path, field.replace('%s', PHRASE));
+
+        expect(await line(definition, owner, body, '@inherit', last)).toEqual(
+          new Set(['project.prs,3'])
+        );
+      }
+    }
+  });
+
+  it.each(['"%s"', '{ m: "%s" }', '["%s"]'])(
+    'called like one in properties keeps its own line: %s',
+    async (value) => {
+      const [, definition, owner] = owners[0];
+      const [, write] = forms[1];
+      const field = `properties: { k2: "o" } k2: ${value.replace('%s', PHRASE)}`;
+      const last = (path: string): string => write(path, field);
+
+      expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
+        new Set(['project.prs,3'])
+      );
+    }
+  );
+
+  it.each([`"${PHRASE}"`, `{ a: "${PHRASE}" }`])(
+    'a `loc` field of the author is kept when the type changes: %s',
+    async (loc) => {
+      const root = createTempProject({
+        'ext/a.prs': file(
+          '@standards { c: { n: """T0""" } }',
+          '@extend standards.c.n { """T1""" k: "x" }'
+        ),
+        'project.prs': file(
+          '@inherit ./ext/a',
+          `@extend standards.c { n: { type: "x" loc: ${loc} } }`
+        ),
+      });
+
+      const resolver = new Resolver({ registryPath: root, localPath: root });
+      const { canonicalAst } = await resolver.resolve(join(root, 'project.prs'));
+      const result = createValidator({}).validate(canonicalAst!);
+
+      expect(JSON.stringify(canonicalAst!.blocks)).toContain(PHRASE);
+      expect(result.all.map((message) => message.ruleId)).toContain('PS005');
+    }
+  );
+
+  it('called value next to a type keeps its own line', async () => {
+    const [, definition, owner] = owners[0];
+    const [, write] = forms[0];
+    const last = (path: string): string => write(path, `type: "TextContent" value: "${PHRASE}"`);
+
+    expect(await line(definition, owner, '{ z: "1" }', '@inherit', last)).toEqual(
+      new Set(['project.prs,3'])
+    );
+  });
+});
+
+describe('a text with a `loc` field of the author', () => {
+  const writes = [
+    `@extend standards.c.n.value { """${PHRASE}""" }`,
+    `@extend standards.c.n.text { """${PHRASE}""" }`,
+    `@extend standards.c.n { """${PHRASE}""" }`,
+    `@extend standards.c.n { value: "${PHRASE}" }`,
+    `@extend standards.c { n: { value: "${PHRASE}" } }`,
+  ];
+
+  it.each(
+    ['"city"', '{ note: "x" }'].flatMap((loc) => writes.map((write) => [loc, write] as const))
+  )('names the statement of a newer text, loc: %s, %s', async (loc, write) => {
+    const base = ['@standards { c: { n: """old""" } }', `@extend standards.c.n { loc: ${loc} }`];
+    const alone = await compile({ 'project.prs': file(...base, write) });
+    const imported = await compile({
+      'base.prs': file(...base),
+      'project.prs': file('@inherit ./base', '', '', '', write),
+    });
+
+    expect(alone.hits).toEqual([['project.prs', 4]]);
+    expect(imported.hits).toEqual([['project.prs', 6]]);
+  });
+});
+
+describe('the outputs of a field written below a text with fields', () => {
+  it.each([
+    '@extend standards.a.y.sub { added: "DEEPVALUE" }',
+    '@extend standards.a.y.sub.deep { added: "DEEPVALUE" }',
+    '@extend standards.a { y: { sub: { added: "DEEPVALUE" } } }',
+  ])('should have the text and the field of %s', async (write) => {
+    for (const before of ['"""old"""', '{ z: "1" }']) {
+      const root = createTempProject({
+        'project.prs': file(
+          `@standards { a: { y: ${before} } }`,
+          '@extend standards.a.y { """BODY""" sub: { k: "KEPT" } }',
+          write
+        ),
+      });
+      const targets = ['claude', 'github', 'cursor'];
+
+      const result = await createProjectCompiler(root, targets).compile(join(root, 'project.prs'));
+      const outputs = [...result.outputs.values()].map((output) => output.content);
+
+      expect(result.errors).toEqual([]);
+      expect(outputs.length).toBeGreaterThanOrEqual(targets.length);
+      for (const content of outputs) {
+        for (const text of ['BODY', 'KEPT', 'DEEPVALUE']) expect(content).toContain(text);
+      }
+    }
+  });
+});
+
+describe('a text block written as the value of a text', () => {
+  const extend = (...lines: string[]): string[] => ['@extend standards.c {', ...lines, '}'];
+  const block = (text: string, after = ''): string[] => [
+    '  n: { value: """',
+    '  one',
+    `  ${text}`,
+    `  """ ${after}}`,
+  ];
+  const run = (...lines: string[]): Promise<{ hits: Array<[string, number]>; messages: string }> =>
+    compile({
+      'base.prs': file('@standards { c: { q: { a: "1" } n: """old""" } }'),
+      'project.prs': file('@inherit ./base', ...lines),
+    });
+
+  it.each([
+    ['alone', ''],
+    ['with a field', 'm: "1" '],
+  ])('should report its line when written %s and appended to', async (_name, field) => {
+    const { hits, messages } = await run(
+      ...extend(...block(PHRASE, field)),
+      '@extend standards.c { n: """MORE""" }'
+    );
+
+    expect(new Set(hits.map(String))).toEqual(new Set(['project.prs,6']));
+    expect(messages).not.toContain('Cannot');
+    expect(messages).not.toContain('is not a function');
+  });
+});
+
+describe('the outputs of a text written as the value together with a field', () => {
+  it.each(['@inherit', '@use'])('should have the whole text after %s', async (how) => {
+    const root = createTempProject({
+      'base.prs': file('@standards { c: { n: """old""" } }'),
+      'project.prs': file(
+        `${how} ./base`,
+        '@extend standards.c { n: { value: """NEW""" m: "1" } }',
+        '@extend standards.c { n: """MORE""" }'
+      ),
+    });
+    const targets = ['claude', 'github', 'cursor'];
+
+    const result = await createProjectCompiler(root, targets).compile(join(root, 'project.prs'));
+    const outputs = [...result.outputs.values()].map((output) => output.content);
+
+    expect(result.errors).toEqual([]);
+    expect(outputs.length).toBeGreaterThanOrEqual(targets.length);
+    for (const content of outputs) {
+      expect(content).toContain('NEW');
+      expect(content).toContain('MORE');
+      expect(content).not.toContain('TextContent');
+    }
   });
 });
 
@@ -145,16 +561,19 @@ describe('a text node which the author wrote', () => {
     }
   );
 
-  it('should still report a finding in the joined text', async () => {
-    const { hits } = await compile({
-      'project.prs': file(
-        `@standards { a: { type: "TextContent" value: "${PHRASE}" loc: { parts: [1] } } }`,
-        extension
-      ),
-    });
+  it.each(['TextContent', 'Other'])(
+    'should report a finding in it like in any other map, type %s',
+    async (type) => {
+      const map = `{ type: "${type}" value: "${PHRASE}" loc: { parts: [1] } }`;
+      const standards = `@standards { a: ${map} }`;
+      const fields = '@extend standards.a { more: "x" }';
 
-    expect(hits).toHaveLength(1);
-  });
+      expect((await compile({ 'project.prs': file(standards) })).hits).toHaveLength(1);
+      expect((await compile({ 'project.prs': file(standards, fields) })).hits).toHaveLength(1);
+      // The text replaces the map, so its value is in no output
+      expect((await compile({ 'project.prs': file(standards, extension) })).hits).toEqual([]);
+    }
+  );
 });
 
 describe('an imported text which holds the text of the project', () => {
@@ -555,6 +974,18 @@ describe('the line of a finding where parameters fill a text', () => {
     const hits = await findings('PS005', contract(frontmatter, 'harmless'));
 
     expect(hits).toEqual([[skill, 6]]);
+  });
+
+  it.each([
+    ['an added contract', '{ name: s, x: y }'],
+    ['a replaced contract', '{ name: s, inputs: { log: { description: old } }, x: y }'],
+  ])('should name the .prs file for %s in a flow mapping', async (_form, frontmatter) => {
+    const hits = await findings('PS005', contract(frontmatter, PHRASE));
+
+    expect(hits).toEqual([
+      ['project.prs', 3],
+      ['project.prs', 3],
+    ]);
   });
 
   it('should name SKILL.md when the whole frontmatter is printed again', async () => {

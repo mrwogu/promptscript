@@ -1,7 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { readdirSync, existsSync, lstatSync } from 'node:fs';
+import { readdirSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -81,14 +81,15 @@ import { describeProtectedUserFile } from '../utils/global-output-safety.js';
 import { getBuildProfile, getBuildProfiles } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import {
-  registryReferenceRoots,
+  projectResolverOptions,
+  type ProjectResolverContext,
   resolveProjectConfigPath,
   resolveProjectPath,
   resolveProjectRoot,
-  resolveUniversalDir,
 } from '../utils/project-config.js';
 import { PS5008_OUTPUT_IN_RELEASE_DIRECTORY, ReleaseError } from './release/errors.js';
 import { RELEASE_DIRECTORY } from './release/layout.js';
+import { printableWarning } from '../utils/resolver-warnings.js';
 
 async function loadCompileLockfile(
   projectRoot: string,
@@ -127,7 +128,7 @@ function createCliLogger(): Logger {
       }
     },
     warn: (message: string) => {
-      ConsoleOutput.warn(message);
+      ConsoleOutput.warn(printableWarning(message));
     },
   };
 }
@@ -519,6 +520,8 @@ interface WriteOwnership {
   manifest?: GeneratedManifest;
   /** The same manifest with all its entries, before replaced sources are dropped */
   recorded?: GeneratedManifest;
+  /** SKILL.md files which an `@extend` appends a text to, never written */
+  appendedSources?: readonly string[];
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -599,6 +602,25 @@ async function writeOutputs(
   if (escaping.length > 0) {
     throw new PSError(
       `Refusing to write outside the output directory:\n${escaping.map((m) => `  - ${m}`).join('\n')}`,
+      ErrorCode.INVALID_PATH
+    );
+  }
+
+  // Pre-flight: a text appended to a SKILL.md must not go into that file, or it
+  // is added again on each run. --force does not change this.
+  const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
+  const grown: string[] = [];
+  for (const output of appended.size > 0 ? plannedOutputs : []) {
+    const path = resolve(outputRoot, output.path);
+    if (!existsSync(path) || !appended.has(realpathSync(path))) continue;
+    // An empty append leaves the file as it is, so there is nothing to refuse.
+    const existing = await readFileOrUndefined(path);
+    if (existing === undefined || !sameContent(output, existing, output.content)) grown.push(path);
+  }
+  if (grown.length > 0) {
+    const grownList = grown.map((path) => `  - ${path}`).join('\n');
+    throw new PSError(
+      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
       ErrorCode.INVALID_PATH
     );
   }
@@ -1122,22 +1144,20 @@ async function compileCommandWithResult(
     const vendorDir = resolve(projectRoot, '.promptscript/vendor');
 
     // Resolve registry path - use CLI flag override, or resolve from config (handles git registries)
-    let registryPath: string;
-    let referenceRoots: Record<string, string[]> | undefined;
+    let registry: ProjectResolverContext['registry'];
     if (options.registry) {
-      registryPath = resolveProjectPath(projectRoot, options.registry);
+      registry = { path: options.registry };
     } else {
       spinner.text = 'Resolving registry...';
-      const registry = await resolveRegistryPath(config, { vendorDir, lockfile });
-      registryPath = resolveProjectPath(projectRoot, registry.path);
-      referenceRoots = registryReferenceRoots(registry);
-      if (registry.isRemote) {
-        logger.verbose(`Using cached git registry: ${registryPath}`);
+      const found = await resolveRegistryPath(config, { vendorDir, lockfile });
+      registry = found;
+      if (found.isRemote) {
+        logger.verbose(`Using cached git registry: ${resolveProjectPath(projectRoot, found.path)}`);
       }
     }
 
     spinner.text = 'Compiling...';
-    logger.verbose(`Registry: ${registryPath}`);
+    logger.verbose(`Registry: ${resolveProjectPath(projectRoot, registry.path)}`);
     logger.debug(`Config: ${printableConfig(config)}`);
 
     // Resolve Prettier options from config
@@ -1157,19 +1177,15 @@ async function compileCommandWithResult(
 
     const localPath = resolve(projectRoot, '.promptscript');
     const skills = await trackSkillSources(outputBase, projectRoot);
-    const universal = resolveUniversalDir(config.universalDir, skills.hooks);
+    const resolverOptions = projectResolverOptions(config, {
+      projectRoot,
+      registry,
+      vendorDir,
+      lockfile,
+      skillHooks: skills.hooks,
+    });
     const compiler = new Compiler({
-      resolver: {
-        registryPath,
-        localPath,
-        projectRoot,
-        vendorDir,
-        referenceRoots,
-        skills: universal,
-        registries: config.registries,
-        lockfile,
-        skillTargets: config.skillTargets,
-      },
+      resolver: resolverOptions,
       validator: config.validation,
       formatters: targets,
       customConventions: config.customConventions,
@@ -1297,6 +1313,7 @@ async function compileCommandWithResult(
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
       keepsManifest: useManifest,
+      appendedSources: skills.appended(),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {

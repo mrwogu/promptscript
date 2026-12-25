@@ -1,6 +1,6 @@
-import { splitToolList, textField, type Value } from '@promptscript/core';
+import { splitToolList, textField, textList, type Value } from '@promptscript/core';
 
-export { textField } from '@promptscript/core';
+export { textField, textList } from '@promptscript/core';
 
 /**
  * The names in a field that lists them: a list, one string or text block, or the
@@ -8,7 +8,7 @@ export { textField } from '@promptscript/core';
  */
 export function nameList(value: Value | undefined): string[] {
   if (Array.isArray(value)) {
-    return value.map((item) => textField(item)).filter((name): name is string => Boolean(name));
+    return textList(value).filter((name) => name !== '');
   }
   const text = textField(value);
   if (text !== undefined) return splitToolList(text);

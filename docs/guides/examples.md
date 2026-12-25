@@ -51,6 +51,34 @@ Each entry is a named example with `input` and `output` fields (both required).
 | `output`      | Yes      | The expected output the AI should produce |
 | `description` | No       | Human-readable label for the example      |
 
+`input` and `output` are text. An object, a list or `null` gets the warning PS023, because no target
+can print it as it is written. An empty text and an entry that is not an object get it too, because the
+example is left out of the output. A text beside the fields of an example, or beside the named
+examples of a skill, such as one which `@extend` adds, gets it too: that text is not printed. A text in
+the `@examples` block itself is not printed either, and it is also an error (PS038). To show JSON, put it in a text block:
+
+```promptscript
+@meta {
+  id: "json-example"
+  syntax: "1.2.0"
+}
+
+@examples {
+  parse-user: {
+    input: "Ann, 31"
+    output: """
+      { "name": "Ann", "age": 31 }
+    """
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgAVnDYBaIqXIx5YiXACe7DIVnyAjBQBMFAAzbWAXzFju6srDjCdgzLRgqArnAw1LKi4hKSrGj+WCYgAIKsrHSCAMymdhGCzDHRsXIg2oXhWcAFrKRaSAWJrPIp8hgA5lWy6YKOJQVFXp32IPYAugycWNR6+K6aVLQgDABuwXAQbPimA0A" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
 ## Adding a Description
 
 Use the optional `description` field to label what the example demonstrates:
@@ -160,7 +188,20 @@ You can attach examples directly to a skill definition. This keeps the examples 
 </a>
 <!-- playground-link-end -->
 
-Skill-level examples appear in the skill's output file alongside its instructions.
+Every target that writes a skill file for the skill prints its examples there, under
+`## Examples`, after the instructions. This also works for a skill which comes from a
+`SKILL.md` file and for examples added with `@extend`. An example with a blank `input`
+or `output` is skipped. All other declared examples are printed at the end of the skill
+file, also when the instructions already have an `## Examples` section of their own.
+
+Some targets write no skill files, so skill-level examples do not appear in their output:
+Aider, Amazon Q, Antigravity, Augment, Bundle, Cline, Continue, DeepAgents, Devin,
+ForgeCode, Hermes, Jules, Kimi, MiMo, Mux, Neovate, Prompt Text, Qoder, Roo, Warp and
+Zed.
+
+No target writes skill files in `simple` mode. Claude Code and GitHub Copilot write them
+in `full` mode, which is their default. Cursor and Grok write them only in `full` mode,
+which you set in `promptscript.yaml`.
 
 ## Multiple Examples
 

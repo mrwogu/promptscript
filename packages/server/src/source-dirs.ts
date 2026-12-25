@@ -69,13 +69,17 @@ export async function resolveFileGlobs(workspace: string): Promise<string[]> {
   return [`${sourceDir}/**/*.prs`, 'promptscript.yaml', 'promptscript.yml'];
 }
 
+export function isConfigFile(workspace: string, resolvedPath: string): boolean {
+  return CONFIG_FILENAMES.has(relative(workspace, resolvedPath));
+}
+
 /**
  * Whether a resolved path inside the workspace is one the file listing can
  * return: a .prs file under the source directory or the project config.
  */
 export async function isSourceFile(workspace: string, resolvedPath: string): Promise<boolean> {
+  if (isConfigFile(workspace, resolvedPath)) return true;
   const rel = relative(workspace, resolvedPath);
-  if (CONFIG_FILENAMES.has(rel)) return true;
   const sourceDir = join(workspace, await resolveSourceDir(workspace));
   const fromSource = relative(sourceDir, resolvedPath);
   return rel.endsWith('.prs') && !fromSource.startsWith('..') && !isAbsolute(fromSource);

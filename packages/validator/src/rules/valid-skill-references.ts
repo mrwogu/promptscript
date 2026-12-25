@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
+import { skillObjects, textsOf } from './skill-fields.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.md', '.json', '.yaml', '.yml', '.txt', '.csv']);
 
@@ -30,25 +30,16 @@ export const validSkillReferences: ValidationRule = {
   description: 'Skill references must have valid paths and allowed file types',
   defaultSeverity: 'warning',
   validate: (ctx) => {
-    const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') return;
-
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (typeof skillValue !== 'object' || skillValue === null || Array.isArray(skillValue))
-        continue;
-
-      const skill = skillValue as Record<string, Value>;
+    for (const { skillName, skill, loc } of skillObjects(ctx.ast)) {
       const refs = skill['references'];
       if (!refs || !Array.isArray(refs)) continue;
 
       const seen = new Set<string>();
-      for (const ref of refs) {
-        if (typeof ref !== 'string') continue;
-
+      for (const ref of textsOf(refs)) {
         if (hasPathTraversal(ref)) {
           ctx.report({
             message: `Unsafe reference in skill "${skillName}": "${ref}" — path traversal not allowed`,
-            location: skillsBlock.loc,
+            location: loc,
             severity: 'error',
           });
           continue;
@@ -58,7 +49,7 @@ export const validSkillReferences: ValidationRule = {
         if (ext && !ALLOWED_EXTENSIONS.has(ext)) {
           ctx.report({
             message: `Reference "${ref}" in skill "${skillName}" has unsupported extension "${ext}"`,
-            location: skillsBlock.loc,
+            location: loc,
             suggestion: `Allowed extensions: ${[...ALLOWED_EXTENSIONS].join(', ')}`,
           });
         }
@@ -66,7 +57,7 @@ export const validSkillReferences: ValidationRule = {
         if (seen.has(ref)) {
           ctx.report({
             message: `Duplicate reference "${ref}" in skill "${skillName}"`,
-            location: skillsBlock.loc,
+            location: loc,
           });
         }
         seen.add(ref);

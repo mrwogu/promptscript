@@ -5,6 +5,7 @@ import {
   type Program,
   type TargetConfig,
   type Value,
+  isParserNode,
 } from '@promptscript/core';
 import { nameList, textField } from './text-field.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
@@ -45,10 +46,7 @@ const SUBAGENT_SPAWN_TOOLS = new Set(['Task', 'Agent']);
 
 function isPlainObject(value: Value | undefined): value is Record<string, Value> {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    (value as { type?: unknown }).type === undefined
+    typeof value === 'object' && value !== null && !Array.isArray(value) && !isParserNode(value)
   );
 }
 
