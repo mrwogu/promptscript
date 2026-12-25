@@ -14,7 +14,7 @@ import {
   isPromptScriptOwnedHookOutput,
   migrateCodexConfig,
   mergePromptScriptHookOutput,
-  removePromptScriptOwnedCodexHooks,
+  removeObsoleteCodexContent,
   removePromptScriptOwnedHooks,
 } from './managed-output-cleanup.js';
 import { isSameOutput, stripMarkers } from './markers.js';
@@ -602,7 +602,7 @@ export async function buildCompilationDiff(
       }
       const prunedHooks =
         removePromptScriptOwnedHooks(rewrittenPath, existingContent) ??
-        removePromptScriptOwnedCodexHooks(rewrittenPath, existingContent);
+        removeObsoleteCodexContent(rewrittenPath, existingContent);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

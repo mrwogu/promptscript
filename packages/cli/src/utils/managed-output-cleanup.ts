@@ -707,7 +707,7 @@ async function removeManagedFile(
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return;
   const content = await readFile(file, 'utf-8');
   const prunedHooks =
-    removePromptScriptOwnedHooks(file, content) ?? removePromptScriptOwnedCodexHooks(file, content);
+    removePromptScriptOwnedHooks(file, content) ?? removeObsoleteCodexContent(file, content);
   if (!prunedHooks && !(await isPromptScriptGenerated(file, true))) return;
 
   const guards = await openAncestorDirectories(outputRoot, file);
@@ -1580,6 +1580,25 @@ export function mergeGeneratedSettings(
 export interface RemovedOwnedHooks {
   content: string;
   empty: boolean;
+}
+
+/**
+ * What stays of a config.toml which compile no longer writes, without the old hooks
+ * and the merged lines of PromptScript. Undefined when it holds neither.
+ */
+export function removeObsoleteCodexContent(
+  path: string,
+  content: string
+): RemovedOwnedHooks | undefined {
+  if (!isCodexConfigPath(path)) return undefined;
+  const hooks = removePromptScriptOwnedCodexHooks(path, content);
+  const lines = (hooks?.content ?? content).split('\n');
+  const kept = lines.filter(
+    (line) => !(isMergedLine(line) && CODEX_SETTINGS.has(settingKey(line)))
+  );
+  if (kept.length === lines.length) return hooks;
+  const remaining = kept.join('\n').replace(/^(?:\r?\n)+/, '');
+  return { content: remaining, empty: remaining.trim().length === 0 };
 }
 
 export function removePromptScriptOwnedCodexHooks(

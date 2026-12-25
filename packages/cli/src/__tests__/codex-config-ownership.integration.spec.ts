@@ -263,3 +263,32 @@ describe('the compile after a merge into a config.toml of the user', () => {
     expect(await read(CONFIG)).toBe(USER);
   });
 });
+
+describe('a merged limit which the config no longer has', () => {
+  it('is removed, and the rest of the file stays', async () => {
+    await enterDirectory();
+    const yaml = (limit: string): Promise<void> =>
+      write(
+        'promptscript.yaml',
+        `id: t\nsyntax: '1.6.0'\ntargets:\n  - ${limit}\n` +
+          'includePromptScriptSkill: false\noutput:\n  markers: static\n'
+      );
+    await yaml('codex:\n      maxThreads: 4');
+    await project();
+    await write(
+      CONFIG,
+      '[features]\nweb_search = true\n\n[[hooks.PreToolUse]]\n\n[[hooks.PreToolUse.hooks]]\n' +
+        'type = "command"\ncommand = "echo # promptscript-generated:a"\n'
+    );
+    expect(await compile()).toBeUndefined();
+    await yaml('codex');
+    vi.mocked(console.log).mockClear();
+
+    expect(await compile({ dryRun: true })).toBeUndefined();
+    const lines = vi.mocked(console.log).mock.calls.flat().join('\n');
+    expect(await compile()).toBeUndefined();
+
+    expect(lines).toContain('config.toml');
+    expect(await read(CONFIG)).toBe('[features]\nweb_search = true\n');
+  });
+});
