@@ -1360,6 +1360,10 @@ a code fence, indented code, a heading, a table, a quote, a thematic break or an
 `<div>`, it starts below the label. There is a blank line between them when Markdown needs one. A text
 of one line and other tags, such as `<rules>`, stay behind the label.
 
+The values of a list are joined with commas in fields such as `languages` and in nested fields. When a
+value ends with a list, a heading, a table, a quote or another such block, the next value starts below
+it, behind a blank line and without a comma. A value of one line, such as `> 5`, keeps the comma.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
@@ -1972,6 +1976,8 @@ Dash entries join the list also when the same statement writes more than them:
 This also holds for a path: `@extend x.items { c: "C" }` writes into that map or text, and
 `@extend x.items.b { d: "D" }` writes below it. The `items` field of a skill itself, such as
 `skills.review.items`, does not have this rule.
+Dash entries next to an `items` field in an `@extend` of a skill are entries of `items`.
+The result is then a list, so a map or text which a later statement writes to `items` replaces it.
 
 ### Replacing Regular Block Fields
 
