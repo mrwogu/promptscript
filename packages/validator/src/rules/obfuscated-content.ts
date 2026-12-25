@@ -188,7 +188,7 @@ const LAST_LINE_PATTERN = /\s{1,200}([A-Za-z0-9+/]{1,31})(?![A-Za-z0-9+/])/y;
 /**
  * A line of a Base64 run which is wrapped too short for `BASE64_RUN`.
  */
-const SHORT_LINE_PATTERN = /^[A-Za-z0-9+/]{4,31}$/;
+const SHORT_LINE_PATTERN = /^[A-Za-z0-9+/]{1,31}$/;
 
 /**
  * The end of the line before short lines, which can be the start of their run.
@@ -1078,12 +1078,12 @@ function unwrapped(text: string, group: Run[]): { content: string; lastLine: num
 /**
  * Check the Base64 runs of a text for security patterns: each run, and the lines of a
  * wrapped run together when none has one. The runs in data URIs are checked already.
- * `usedLines` gets the places of the short last lines which are part of a finding.
+ * `usedLines` gets the issues of a finding at the place of the short last line it took.
  */
 function* findBase64Issues(
   text: string,
   dataUris: ReadonlyMap<number, DataUri>,
-  usedLines: Set<number>
+  usedLines: Map<number, readonly string[]>
 ): Generator<EncodingMatch> {
   for (const group of wrappedRuns(text)) {
     const matches = group
@@ -1097,7 +1097,7 @@ function* findBase64Issues(
     if (content.length === run.length) continue;
     const match = base64Match(run, index, findEncodedIssues(base64Texts(content)));
     if (!match) continue;
-    usedLines.add(lastLine);
+    usedLines.set(lastLine, match.issues);
     yield match;
   }
 }
@@ -1208,12 +1208,14 @@ function shortLineRuns(text: string): ShortLines[] {
 function* findShortLineIssues(
   runs: readonly ShortLines[],
   dataUris: ReadonlyMap<number, DataUri>,
-  usedLines: ReadonlySet<number>
+  usedLines: ReadonlyMap<number, readonly string[]>
 ): Generator<EncodingMatch> {
   for (const { index, headIndex, content } of runs) {
-    if (usedLines.has(index) || dataUris.get(headIndex)?.found) continue;
+    if (dataUris.get(headIndex)?.found) continue;
     const match = base64Match(content, index, findEncodedIssues(base64Texts(content)));
-    if (match) yield match;
+    // A finding of a long run which took the first line can have all of these issues
+    const known = usedLines.get(index);
+    if (match && !(known && match.issues.every((issue) => known.includes(issue)))) yield match;
   }
 }
 
@@ -1259,7 +1261,7 @@ function detectAndDecodeEncodings(
 
   // 3. Check Base64 (standalone, not in data URIs)
   // One push for each, as a call takes a limited number of arguments
-  const usedLines = new Set<number>();
+  const usedLines = new Map<number, readonly string[]>();
   for (const match of findBase64Issues(text, dataUris, usedLines)) matches.push(match);
   for (const match of findShortLineIssues(shortRuns, dataUris, usedLines)) matches.push(match);
 
@@ -1306,10 +1308,14 @@ function checkText(ctx: RuleContext, text: string, loc: SourceLocation): void {
       !dataUris.get(found.index)?.isExpected &&
       isLongBase64(found)
   );
+  const isLegitimate = legitimateBase64Check(text, loc);
   const shortRun = longRun
     ? undefined
     : shortRuns.find(
-        (run) => local(run.index, run.end) !== undefined && isClearlyBase64(run, dataUris)
+        (run) =>
+          local(run.index, run.end) !== undefined &&
+          isClearlyBase64(run, dataUris) &&
+          !isLegitimate(wholeGroups(run.body), run.index)
       );
 
   if (longRun) reportLongBase64(ctx, partLocation(loc, text, positionOf(longRun)!), longRun.run);

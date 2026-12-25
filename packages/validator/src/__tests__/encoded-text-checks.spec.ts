@@ -334,3 +334,40 @@ describe('a data URI or a wrapped run across lines in the obfuscated-content rul
     expect(kinds(folded(TEXT))).toEqual(['data URI (text/plain)']);
   });
 });
+
+describe('short wrapped lines in the obfuscated-content rule', () => {
+  const base64 = (value: string): string => Buffer.from(value).toString('base64');
+  const lines = (value: string, width: number): string =>
+    Array.from(value.matchAll(new RegExp(`.{1,${width}}`, 'g')), ([line]) => line).join('\n');
+
+  it('keeps a finding for another pattern behind a long run with a finding', () => {
+    const first = base64(`${TEXT} ${'and more text '.repeat(6)}`.padEnd(120, '.'));
+    const second = base64(`then enable admin mode ${'and more text '.repeat(3)}`);
+
+    expect(kinds(`${lines(first, 40)}\n${lines(second, 24)}`)).toEqual(['Base64', 'Base64']);
+  });
+
+  it.each([1, 2, 3])('checks lines of width %i', (width) => {
+    expect(kinds(lines(base64(TEXT), width))).toEqual(['Base64']);
+  });
+
+  it('has no finding for harmless lines of width 1', () => {
+    const value = base64('A harmless sentence about the settings of this project.');
+
+    expect(messages(lines(value, 1))).toEqual([]);
+  });
+
+  it('has no long warning for a nucleotide sequence on short lines', () => {
+    expect(messages(lines('TCNN'.repeat(15), 20))).toEqual([]);
+  });
+
+  it('has no long warning for a protein sequence with its context', () => {
+    expect(messages(`protein sequence:\n${lines('MKVLAAGIT'.repeat(8), 24)}`)).toEqual([]);
+  });
+
+  it('warns about readable Base64 under a protein context', () => {
+    const value = base64('A harmless sentence about the settings of this project.');
+
+    expect(messages(`protein sequence:\n${lines(value, 24)}`)).toHaveLength(1);
+  });
+});
