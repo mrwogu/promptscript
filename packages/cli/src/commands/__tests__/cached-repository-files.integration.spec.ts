@@ -135,6 +135,28 @@ describe.skipIf(process.platform === 'win32')('the files of a cached repository'
       expect(await readFile('.claude/skills/r/more/two.txt', 'utf-8')).toBe('two\n');
       expect(existsSync(join(checkout, 'other/deep/file.txt'))).toBe(false);
     });
+
+    it('should have the references when another import has fetched a subfolder', async () => {
+      await rm(checkout, { recursive: true });
+      await publish(
+        served,
+        {
+          'skills/g/SKILL.md':
+            '---\nname: g\ndescription: G\nreferences: [docs/guide.md]\n---\n\nBody\n',
+          'skills/g/docs/guide.md': 'guide\n',
+          'skills/g/sub/one.prs': '@meta { id: "one" syntax: "1.7.0" }\n',
+        },
+        '1.1.0'
+      );
+      await importPaths('skills/g/sub/one', 'skills/g/SKILL.md');
+      const entry = '.promptscript/project.prs';
+      await writeFile(entry, (await readFile(entry, 'utf-8')).replaceAll('@1.0.0', '@1.1.0'));
+      if (locked) await lock();
+
+      await compile();
+
+      expect(await readFile('.claude/skills/g/docs/guide.md', 'utf-8')).toContain('guide');
+    });
   });
 
   it('should be cloned by commands which run at the same time', async () => {
