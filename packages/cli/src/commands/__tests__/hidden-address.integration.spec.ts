@@ -88,6 +88,20 @@ describe.skipIf(process.platform === 'win32')('a part of a secret in an address'
   });
 });
 
+describe('an error about a shortened address', () => {
+  it('names the address without what was left out', async () => {
+    const project = await enterProject('prs-named-');
+    await configure("  '@x': 'https://Qq1.x/Zz2@intranet/o/r'");
+    await writeEntry('@use @x/base');
+    clearOutput();
+
+    await lockCommand({});
+
+    expect(printed()).toContain("at https://intranet/o/r (Git's message is left out");
+    await leaveProject(project);
+  });
+});
+
 describe('an import path with "@"', () => {
   it('is printed in full by prs resolve for a known host', async () => {
     const path = 'github.com/o/r/skills/a@b.md';

@@ -21,6 +21,8 @@ import {
   versionSatisfiesRange,
   type GitAuthOptions,
   redactRepoUrl,
+  assertRepositoryAddress,
+  isHiddenUrl,
   stripLockfileCredentials,
   lockRepositoryUrl,
   repositoryAddress,
@@ -58,6 +60,16 @@ function preservedName(
   repositoryName: (url: string) => string
 ): string {
   return dep.skills ? repositoryName(key) : key;
+}
+
+/** A key which may hold a part of a password is written as it is, so say how to avoid that. */
+function warnSplitUserPart(dependencies: Lockfile['dependencies']): void {
+  for (const key of Object.keys(dependencies).filter((name) => isHiddenUrl(name))) {
+    ConsoleOutput.warning(
+      `${redactRepoUrl(key)} is written to promptscript.lock as it is. If it holds a password ` +
+        'or a token, write "@" as %40 in a path and "/" as %2F in a user part.'
+    );
+  }
 }
 
 /** Say which repository was pinned both with and without `https://`: one of the pins goes. */
@@ -295,6 +307,7 @@ export async function lockCommand(options: LockOptions): Promise<void> {
     }
 
     const stored = stripLockfileCredentials(lockfile);
+    warnSplitUserPart(dependencies);
     await writeFile(LOCKFILE_PATH, stringifyYaml(stored), 'utf-8');
 
     spinner.succeed(isUpdateCommand ? 'Lockfile updated' : 'Lockfile generated');
@@ -321,7 +334,7 @@ function hasResolvedPin(dependency: LockfileDependency | undefined): boolean {
 }
 
 /** A drive letter or the `host:path` form of SSH, which Git reads on its own. */
-const READ_BY_GIT = /^(?:[a-z]:|[^/@:]+:(?!\d*\/))/i;
+const READ_BY_GIT = /^(?:[a-z]:[/\\]|[a-z\d][\w.-]*:(?!:|\d*\/))/i;
 
 function toRemoteUrl(repoUrl: string): string {
   const asWritten = repositoryAddress(repoUrl) === repoUrl && !repoUrl.includes('://');
@@ -362,6 +375,8 @@ export async function resolveRemoteDependency(
   const remoteUrls = [repoUrl, fallbackUrl].filter(
     (candidate): candidate is string => candidate !== undefined
   );
+  // Checked as written: a scheme added to the value would hide what it starts with
+  remoteUrls.forEach((candidate) => assertRepositoryAddress(candidate));
   let lastError: Error | undefined;
 
   for (const candidate of remoteUrls) {

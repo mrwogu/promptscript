@@ -1264,6 +1264,7 @@ describe('validateRemoteAccess', () => {
     const result = await validateRemoteAccess('https://github.com/org/repo.git', 'v2.0.0');
 
     expect(mockGit.listRemote).toHaveBeenCalledWith([
+      '--',
       'https://github.com/org/repo.git',
       'v2.0.0',
       'v2.0.0^{}',

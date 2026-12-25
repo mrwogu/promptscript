@@ -115,7 +115,8 @@ export function repositoryAddress(url: string): string {
   const slash = url.indexOf('/');
   if (slash < 0 || url.includes('://')) return url;
   // `user@host:path` is the SSH form, whatever "@" its path holds
-  if (/^[^@/:]+@[^@/:[\]]+:(?!\d+\/)/.test(url)) return url;
+  // For any other user than `git`, `:digits/a/b` is taken for a port and a repository path
+  if (/^(?:git@[^@/:[\]]+:|[^@/:]+@[^@/:[\]]+:(?!\d+\/[^/]+\/))/.test(url)) return url;
   const host = url
     .slice(0, slash)
     .slice(url.lastIndexOf('@', slash) + 1)
@@ -279,7 +280,7 @@ function hasSplitUserPart(address: string): boolean {
  * of a user part which was not encoded. Git gets the URL as it is.
  */
 function mayHoldSplitUserPart(url: string): boolean {
-  if (/\s/.test(url) || LOCAL_PATH.test(url) || PLAIN_GIT_USER.test(url)) return false;
+  if (LOCAL_PATH.test(url)) return false;
   const scheme = /^[a-z][a-z\d+.-]*:\/\//i.exec(url)?.[0] ?? '';
   const { host, behind } = splitAuthority(url.slice(scheme.length));
   if (KNOWN_GIT_HOSTS.has(host.toLowerCase())) return false;
@@ -301,7 +302,9 @@ function mayHoldSplitUserPart(url: string): boolean {
 export function isHiddenUrl(url: string): boolean {
   // Credentials which the redaction finds are not a reason to shorten a URL
   const value = stripUrlCredentials(url.trim());
-  return hasSplitUserPart(repositoryAddress(value)) || mayHoldSplitUserPart(value);
+  if (hasSplitUserPart(repositoryAddress(value))) return true;
+  // The redaction drops the user, so the user `git` is looked for in the URL as given
+  return !PLAIN_GIT_USER.test(url.trim()) && mayHoldSplitUserPart(value);
 }
 
 /**
@@ -318,6 +321,24 @@ export function assertWholeUserPart(url: string): void {
   }
 }
 
+/** What Git would read as an option, or as `<name>::<address>`, which runs a helper program. */
+const NOT_AN_ADDRESS = /^(?:-|[a-z\d][a-z\d+.-]*::)/i;
+
+/**
+ * Check a repository address before it is given to Git.
+ *
+ * @internal
+ */
+export function assertRepositoryAddress(url: string): void {
+  if (NOT_AN_ADDRESS.test(url)) {
+    throw new Error(
+      `Invalid Git repository URL: ${shownRefusedUrl(url)}. ` +
+        'Write a URL, a path or "host:path", not an option or "<name>::".'
+    );
+  }
+  assertWholeUserPart(url);
+}
+
 /**
  * Refuse a repository URL with unsafe path parts.
  *
@@ -325,7 +346,7 @@ export function assertWholeUserPart(url: string): void {
  * @internal
  */
 export function assertSafeRepoUrl(repoUrl: string): void {
-  assertWholeUserPart(repoUrl);
+  assertRepositoryAddress(repoUrl);
   if (!hasUnsafePathParts(stripUrlCredentials(repoUrl))) return;
   const shown = shownRefusedUrl(repoUrl);
   // A `//host` value or one with user info is a URL which lacks its scheme, not a path.

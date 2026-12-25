@@ -39,7 +39,7 @@ import type { Value } from '@promptscript/core';
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 // @internal
-export function assertWholeUserPart(url: string): void;
+export function assertRepositoryAddress(url: string): void;
 
 export { bindParams }
 
@@ -409,6 +409,9 @@ export { interpolateText }
 
 // @public
 export function isGitUrl(url: string): boolean;
+
+// @internal
+export function isHiddenUrl(url: string): boolean;
 
 // @internal
 export function isImportMarker(blockName: string): boolean;

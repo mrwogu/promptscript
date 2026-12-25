@@ -8,9 +8,11 @@ import {
   leaveProject,
   lock,
   publish,
+  succeeds,
   writeConfig,
   writeEntry,
 } from './lock-test-project.js';
+import { vendorSyncCommand } from '../vendor.js';
 
 // The Git cache takes the home folder when its module is loaded
 const home = await vi.hoisted(async () => {
@@ -34,12 +36,22 @@ const legal = [
   'https://[::1]:8443/a@b.c/x',
   'ssh://git@git.test:22/o/r@v1.2.0',
   'ssh://git@intranet/a@b.c/x',
-  'git@git.test:a@b.c/x',
+  'git@git.test:a@b.com/x',
+  'git@gitlab.corp:2024/repo',
   'git@git.test:@scope.name/x',
   'work:org/a@b/r',
   'file://project/a@b.c/x',
   'd:/repos/a@b.c/r',
 ];
+
+/** Legal values which look like a user part that was not encoded. */
+const warned = new Set([
+  'https://intranet/a@b/x',
+  'https://intranet/@scope.name/x',
+  'https://intranet:8443/@scope.name/x',
+  'work:org/a@b/r',
+  'https://[::1]:8443/a@b.c/x',
+]);
 
 describe.skipIf(process.platform === 'win32')('a legal address with "@"', () => {
   let served: string;
@@ -61,6 +73,28 @@ describe.skipIf(process.platform === 'win32')('a legal address with "@"', () => 
     await leaveProject(project);
     await rm(served, { recursive: true, force: true });
   });
+
+  it.each(['git@git.test:a@b.com/x', 'git@gitlab.corp:2024/repo'])(
+    'compiles from the vendor folder: %s',
+    async (url) => {
+      await appendFile(
+        'home/.gitconfig',
+        `[url "file://${served}/org/repo"]\n\tinsteadOf = ${JSON.stringify(url)}\n`
+      );
+      await writeConfig(
+        'registry:',
+        '  git:',
+        `    url: '${url}'`,
+        '    ref: v1.0.0',
+        'registries: {}'
+      );
+      await writeEntry('');
+      await lock();
+      await succeeds(() => vendorSyncCommand({}));
+
+      await compile();
+    }
+  );
 
   it.each(legal)('reaches Git unchanged through lock and compile: %s', async (value) => {
     let url = value;
@@ -88,6 +122,10 @@ describe.skipIf(process.platform === 'win32')('a legal address with "@"', () => 
     await lock();
     await compile();
 
-    expect(await lock()).not.toContain('Failed');
+    const said = await lock();
+
+    expect(said).not.toContain('Failed');
+    // A key which may hold a part of a password is written with a warning
+    expect(said.includes('as %40 in a path')).toBe(warned.has(value));
   });
 });

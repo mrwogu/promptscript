@@ -6,6 +6,7 @@ import {
   normalizeGitUrl,
   repositoryAddress,
   redactRepoUrl,
+  assertRepositoryAddress,
 } from '../git-url-utils.js';
 import { stripLockfileCredentials } from '../lock-credentials.js';
 import { RegistryCache } from '../registry-cache.js';
@@ -97,6 +98,7 @@ const hidden = [
   'https://intranet/@scope.name/x',
   'https://host.example:443/@scope/x',
   'work:org/a@b/r',
+  'git@host.example:a@b.com/x',
 ];
 
 /** Accepted, and shown as they are. */
@@ -113,16 +115,19 @@ const shown = [
   'https://github.com/o/r/a@b.md',
   'github.com/o/r/skills/a@b.md',
   'git@host.example:org/repo',
-  'git@host.example:a@b.c/x',
-  'ssh://git@intranet/a@b.c/x',
+  'git@gitlab.corp:2024/repo',
+  'ssh://git@host.example/a@b/r',
+  'https://[::1]/o/r',
+  'git@[::1]:o/r',
+  'ssh://git@intranet/a@b.com/x',
   'ssh://git@host.example:22/o/r',
   'host.example/o/r/@scope/x',
-  'file:///srv/a@b.c/x',
-  '/srv/repos/a@b.c/x',
+  'file:///srv/a@b.com/x',
+  '/srv/repos/a@b.com/x',
   './repos/me@host.example/r',
-  '~/repos/a@b.c/x',
-  String.raw`C:\repos\a@b.c\r`,
-  'd:/repos/a@b.c/r',
+  '~/repos/a@b.com/x',
+  String.raw`C:\repos\a@b.com\r`,
+  'd:/repos/a@b.com/r',
   '@company/base@feature/x',
 ];
 
@@ -143,16 +148,54 @@ describe('redactRepoUrl of a URL with "@" in its path', () => {
     expect(redactRepoUrl(url)).not.toMatch(/@|pw|tok|some\.user/);
   });
 
-  it.each(shown.filter((url) => !/:\/\/(token|u:pw|git)@/.test(url)))('should show %s', (url) => {
-    expect(redactRepoUrl(url)).toBe(url);
+  it.each(shown.filter((url) => !/:\/\/(token|u:pw)@|^ssh:\/\/git@/.test(url)))(
+    'should show %s',
+    (url) => {
+      expect(redactRepoUrl(url)).toBe(url);
+    }
+  );
+});
+
+describe('redactRepoUrl of the SSH user git', () => {
+  it('should not shorten the address', () => {
+    expect(redactRepoUrl('ssh://git@intranet/a@b.com/x')).toBe('ssh://intranet/a@b.com/x');
   });
 });
 
 describe('repositoryAddress of the SSH form', () => {
-  it.each(['git@host.example:a@b.c/x', 'me@host.example:@scope.name/x'])(
-    'should keep %s as written',
-    (url) => {
-      expect(repositoryAddress(url)).toBe(url);
-    }
-  );
+  it.each([
+    'git@host.example:a@b.com/x',
+    'me@host.example:@scope.name/x',
+    'git@gitlab.corp:2024/repo',
+    'git@gitlab.corp:2024/group/repo',
+    'me@host.example:2024/repo',
+  ])('should keep %s as written', (url) => {
+    expect(repositoryAddress(url)).toBe(url);
+  });
+});
+
+describe('assertRepositoryAddress', () => {
+  it.each([
+    '-u',
+    '--upload-pack=touch x;:',
+    '--exec=x:y',
+    '--config=core.sshCommand=x;a:b',
+    'ext::sh -c x',
+    'zz::whatever',
+    'http::https://host.example/r',
+    'EXT::sh',
+    '1abc::x',
+  ])('should refuse %s', (url) => {
+    expect(() => assertRepositoryAddress(url)).toThrow(/^Invalid Git repository URL: /);
+  });
+
+  it.each(shown.concat(hidden))('should accept %s', (url) => {
+    expect(() => assertRepositoryAddress(url)).not.toThrow();
+  });
+});
+
+describe('redactRepoUrl of one URL with a space', () => {
+  it('should not show what stands before the last @', () => {
+    expect(redactRepoUrl('https://tok/a b@host.example/o/r')).not.toContain('a b');
+  });
 });

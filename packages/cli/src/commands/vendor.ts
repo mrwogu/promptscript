@@ -24,6 +24,7 @@ import {
   isInsideCachePath,
   loadVendorManifest,
   repositoryKey,
+  assertRepositoryAddress,
   resolveVendoredRepository,
   VENDOR_GIT_DIR,
   VENDOR_MANIFEST_FILE,
@@ -301,6 +302,8 @@ function validateDependencyPaths(dependencies: Array<[string, LockfileDependency
 }
 
 function toCloneUrl(repoUrl: string): string {
+  // Checked as written: a scheme added to the value would hide what it starts with
+  assertRepositoryAddress(repoUrl);
   return /^[a-z][a-z\d+.-]*:\/\//i.test(repoUrl) || repoUrl.startsWith('git@')
     ? repoUrl
     : `https://${repoUrl}`;

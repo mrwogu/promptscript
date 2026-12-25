@@ -24,7 +24,7 @@ import { NULL_DEVICE } from './vendor-manifest.js';
 import { GitCacheManager } from './git-cache-manager.js';
 import type { RegistryCache } from './registry-cache.js';
 import {
-  assertWholeUserPart,
+  assertRepositoryAddress,
   isHiddenUrl,
   parseVersionedPath,
   normalizeGitUrl,
@@ -164,7 +164,7 @@ function redactAbout(message: string, ...urls: string[]): string {
  * A Git error for a URL which messages show shortened: Git can name any part of such a
  * URL, so only what went wrong stays, in words the checks of Git errors know.
  */
-function withoutGitText(error: Error): Error {
+function withoutGitText(error: Error, url: string): Error {
   const { message } = error;
   // Neither holds text of Git: one is a time limit, the other is written here
   if (isGitTimeoutError(error) || message.includes(REDIRECT_MARKER)) return error;
@@ -176,7 +176,9 @@ function withoutGitText(error: Error): Error {
     cause = 'repository not found';
   } else if (isPartialCloneUnsupported(error)) cause = 'filtering not recognized';
   else if (message.includes('mismatched algorithms')) cause = 'mismatched algorithms';
-  return new Error(`${cause} (Git's message is left out, it may show a part of the address)`);
+  return new Error(
+    `${cause} at ${redactRepoUrl(url)} (Git's message is left out, it may show a part of the address)`
+  );
 }
 
 /** Run Git against a URL, and keep its text out of the errors when the URL is hidden. */
@@ -184,9 +186,15 @@ async function hidingGitText<T>(url: string, run: () => Promise<T>): Promise<T> 
   try {
     return await run();
   } catch (error) {
-    if (error instanceof Error && isHiddenUrl(url)) throw withoutGitText(error);
+    if (error instanceof Error && isHiddenUrl(url)) throw withoutGitText(error, url);
     throw error;
   }
+}
+
+/** Check the address of a clone and of its fallback, before either is given to Git. */
+function assertRemotes(url: string, fallbackUrl: string | undefined): void {
+  assertRepositoryAddress(url);
+  if (fallbackUrl) assertRepositoryAddress(fallbackUrl);
 }
 
 /**
@@ -373,8 +381,8 @@ export class GitRegistry implements Registry {
   private initialized = false;
 
   constructor(options: GitRegistryOptions) {
-    assertWholeUserPart(options.url);
-    if (options.fallbackUrl) assertWholeUserPart(options.fallbackUrl);
+    assertRepositoryAddress(options.url);
+    if (options.fallbackUrl) assertRepositoryAddress(options.fallbackUrl);
     this.originalUrl = options.url;
     this.url = normalizeGitUrl(options.url);
     this.transportUrl =
@@ -610,6 +618,7 @@ export class GitRegistry implements Registry {
     fallbackRepoUrl?: string,
     sparsePath?: string
   ): Promise<void> {
+    assertRemotes(repoUrl, fallbackRepoUrl);
     assertGitRef(tag, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
@@ -672,6 +681,7 @@ export class GitRegistry implements Registry {
     tag: string | undefined,
     sparsePath: string | undefined
   ): Promise<void> {
+    assertRepositoryAddress(url);
     return hidingGitText(url, () => this.cloneInto(git, url, targetDir, tag, sparsePath));
   }
 
@@ -826,10 +836,11 @@ export class GitRegistry implements Registry {
   }
 
   private async listRemote(repoUrl: string, flags: string[], refs: string[] = []): Promise<string> {
+    assertRepositoryAddress(repoUrl);
     const git = this.createGit();
     try {
       return await this.atRemote(this.auth ? this.transportUrl : repoUrl, (url) =>
-        git.listRemote([...flags, url, ...refs])
+        git.listRemote([...flags, '--', url, ...refs])
       );
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
@@ -888,6 +899,7 @@ export class GitRegistry implements Registry {
     sparsePath: string,
     fallbackRepoUrl?: string
   ): Promise<void> {
+    assertRemotes(repoUrl, fallbackRepoUrl);
     assertGitRef(ref, repoUrl);
     if (existsSync(targetDir)) {
       await fs.rm(targetDir, { recursive: true, force: true });
@@ -1018,8 +1030,8 @@ export class GitRegistry implements Registry {
     repoUrl: string = this.transportUrl,
     fallbackUrl: string | undefined = this.fallbackUrl
   ): Promise<string> {
-    assertWholeUserPart(repoUrl);
-    if (fallbackUrl) assertWholeUserPart(fallbackUrl);
+    assertRepositoryAddress(repoUrl);
+    if (fallbackUrl) assertRepositoryAddress(fallbackUrl);
     let found: string | null;
     try {
       found = await this.resolveVersion(repoUrl, version);
@@ -1750,7 +1762,7 @@ export async function validateRemoteAccess(
   options: RemoteValidationOptions = {}
 ): Promise<RemoteValidation> {
   try {
-    assertWholeUserPart(repoUrl);
+    assertRepositoryAddress(repoUrl);
     assertGitRef(ref, repoUrl);
   } catch (error) {
     return { accessible: false, error: (error as Error).message };
@@ -1786,7 +1798,7 @@ async function probeRemote(
       }
     }
 
-    const result = await git.listRemote(ref ? [repoUrl, ref, `${ref}^{}`] : [repoUrl]);
+    const result = await git.listRemote(ref ? ['--', repoUrl, ref, `${ref}^{}`] : ['--', repoUrl]);
 
     // Parse HEAD commit from ls-remote output
     const lines = result.split('\n').filter(Boolean);
@@ -1816,7 +1828,7 @@ function probeFailure(
   timeout: number
 ): RemoteValidation {
   const raw = err instanceof Error ? err : new Error(String(err));
-  const error = isHiddenUrl(repoUrl) ? withoutGitText(raw) : raw;
+  const error = isHiddenUrl(repoUrl) ? withoutGitText(raw, repoUrl) : raw;
 
   if (isGitTimeoutError(error)) {
     return {
