@@ -77,25 +77,85 @@ describe('phases in a sealed skill with a SKILL.md', () => {
       )
     )
   );
-  const FILES = [skillMd('n'), skillMd('n', 'Read'), skillMd('n', 'Bash')];
+  /** Each SKILL.md has other content than the parent. Only one of them has the tool of its phase. */
+  const FILES = [
+    { tool: undefined, file: skillMd('n') },
+    { tool: 'Read', file: skillMd('n', 'Read') },
+    { tool: 'Bash', file: skillMd('n', 'Bash') },
+  ];
+  const cells = cases.flatMap((entry) =>
+    [below, above].flatMap((place) => FILES.map((file) => ({ ...entry, place, ...file })))
+  );
+  type Cell = (typeof cells)[number];
+  const sealsContent = ({ properties }: Cell): boolean => properties.includes(NAMES.content);
+  /** From 1.5.0 a block above the @inherit adds no text when the parent has the same phase. */
+  const hasOtherText = ({ syntax, place, phase }: Cell): boolean =>
+    syntax === '1.4.0' || place === below || phase === 'q';
+  const isStopped = (cell: Cell): boolean => sealsContent(cell) && hasOtherText(cell);
+  const isChanged = (cell: Cell): boolean => sealsContent(cell) || cell.tool !== 'Read';
+  const parentFiles = ({ sealed, place, phase }: Cell): Files => ({
+    'base.prs': block(`description: "d" sealed: ${sealed}`),
+    'project.prs': place(block('description: "d"', phase)),
+  });
+  const TITLE = '$syntax, sealed: $sealed, phase $phase, $path, $place.name, tool $tool';
 
-  it.each(cases.flatMap((entry) => [below, above].map((place) => ({ ...entry, place }))))(
-    'should keep what a parent seals: $syntax, sealed: $sealed, phase $phase, $path, $place.name',
-    async ({ syntax, sealed, properties, phase, path, place }) => {
-      const files = {
-        'base.prs': block(`description: "d" sealed: ${sealed}`),
-        'project.prs': place(block('description: "d"', phase)),
-      };
-      const alone = await resolve(files, syntax);
+  it.each(cells.filter(isStopped))(
+    `should report the phase of the project which changes the content, with and without a file: ${TITLE}`,
+    async (cell) => {
+      const files = parentFiles(cell);
 
-      for (const file of FILES) {
-        const found = await resolve({ ...files, [path]: file }, syntax);
-        const kept = (result: typeof found): unknown =>
-          typeof result === 'string' ? result : properties.map((name) => printed(result, name));
-
-        if (typeof found === 'string') expect(found).toMatch(/^Cannot change sealed property/);
-        else expect(kept(found)).toEqual(kept(alone));
+      for (const all of [files, { ...files, [cell.path]: cell.file }]) {
+        expect(await resolve(all, cell.syntax)).toContain(
+          `Cannot change sealed property 'content' on skill "s"`
+        );
       }
+    }
+  );
+
+  it.each(cells.filter((cell) => !isStopped(cell) && cell.path === LOCAL && isChanged(cell)))(
+    `should report a local file with another value: ${TITLE}`,
+    async (cell) => {
+      const found = await resolve({ ...parentFiles(cell), [cell.path]: cell.file }, cell.syntax);
+
+      const property = sealsContent(cell) ? NAMES.content : NAMES.allowedTools;
+      expect(found).toContain(`Cannot change sealed property '${property}' on skill "s"`);
+    }
+  );
+
+  it.each(cells.filter((cell) => !isStopped(cell) && (cell.path === REGISTRY || !isChanged(cell))))(
+    `should keep the values of the parent without an error: ${TITLE}`,
+    async (cell) => {
+      const found = await resolve({ ...parentFiles(cell), [cell.path]: cell.file }, cell.syntax);
+
+      expect(found).toBeTypeOf('object');
+      const skill = found as Record<string, Value>;
+      expect(printed(skill, NAMES.allowedTools)).toEqual(['Read']);
+      expect(printed(skill, NAMES.content)).toContain('PHASE');
+      // The file is read only when it changes nothing which is sealed
+      expect(/^n\n/.test(String(printed(skill, NAMES.content)))).toBe(!isChanged(cell));
+    }
+  );
+
+  it.each(
+    ['1.4.0', '1.7.0'].flatMap((syntax) =>
+      [below, above].flatMap((place) => [LOCAL, REGISTRY].map((path) => ({ syntax, place, path })))
+    )
+  )(
+    'should still accept only a file which lists the tool of a phase below the seal: $syntax, $path, $place.name',
+    async ({ syntax, place, path }) => {
+      const files = {
+        'root.prs': '@skills { s: { description: "d" sealed: ["allowedTools"] } }\n',
+        'base.prs': `@inherit ./root\n${block('description: "d"')}`,
+        'project.prs': place(block('description: "d"')),
+      };
+      const error = `Cannot change sealed property 'allowedTools' on skill "s"`;
+
+      expect(await resolve(files, syntax)).toContain(error);
+      expect(await resolve({ ...files, [path]: skillMd('n') }, syntax)).toContain(error);
+      expect(await resolve({ ...files, [path]: skillMd('n', 'Bash') }, syntax)).toContain(error);
+      const found = await resolve({ ...files, [path]: skillMd('n', 'Read') }, syntax);
+      expect(found).toBeTypeOf('object');
+      expect(printed(found as Record<string, Value>, NAMES.allowedTools)).toEqual(['Read']);
     }
   );
 
@@ -104,7 +164,7 @@ describe('phases in a sealed skill with a SKILL.md', () => {
     async ({ syntax, sealed, phase, path }) => {
       const own = block(`description: "d" sealed: ${sealed}`, phase);
 
-      for (const file of FILES) {
+      for (const { file } of FILES) {
         const found = await resolve({ 'project.prs': own, [path]: file }, syntax);
 
         expect(found).toBeTypeOf('object');

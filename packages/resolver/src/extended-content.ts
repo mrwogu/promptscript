@@ -243,7 +243,7 @@ export function recordSeals(ast: Program, file: string): Program {
     const content = changeSkills(block.content, names, (skill) => {
       const sealed = skill['sealed'];
       const seals = sealsOfOthers(skill, file);
-      if (sealed === undefined || seals.some((seal) => seal === true)) return skill;
+      if (sealed === undefined || seals.includes(true)) return skill;
       const known = new Set(seals.flatMap((seal) => sealedNames(seal)));
       if (sealed !== true && sealedNames(sealed).every((name) => known.has(name))) return skill;
       const before = Array.isArray(skill[SEALED_BY]) ? skill[SEALED_BY] : [];
