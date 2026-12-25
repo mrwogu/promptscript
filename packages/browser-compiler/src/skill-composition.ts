@@ -20,6 +20,8 @@ import {
   getSkillPhaseSourceLabel,
   getSyntaxFeatureUsages,
   composeSkill,
+  phaseChanges,
+  type SkillLayerEntry,
   phaseContextBlocks,
   ResolveError,
   skillContentParts,
@@ -303,6 +305,7 @@ async function resolveInlineUse(
     references: skillDef.references,
     requires: skillDef.requires,
     equalDefinitions: skillDef.equalDefinitions,
+    changes: skillDef.changes,
     inputs: skillDef.inputs,
     outputs: skillDef.outputs,
     contextBlocks,
@@ -322,6 +325,7 @@ interface ExtractedSkillDef {
   references: string[];
   requires: string[];
   equalDefinitions?: NonNullable<SkillPhaseFields['equalDefinitions']>;
+  changes?: SkillLayerEntry[];
   inputs?: Record<string, Value>;
   outputs?: Record<string, Value>;
 }
@@ -378,6 +382,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   return {
     name: matchName,
     ...skillPhaseFields(obj),
+    changes: phaseChanges(obj),
     skillParts: skillContentParts(obj, matchName, skillsBlock),
   };
 }

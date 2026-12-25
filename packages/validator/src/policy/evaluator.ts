@@ -198,7 +198,7 @@ function evaluateLayerBoundary(
   const violations: PolicyViolation[] = [];
 
   for (const entry of getLayerTrace(skill)) {
-    const bases = entry.bases ?? definitionBases(skill);
+    const bases = entry.bases?.length ? entry.bases : definitionBases(skill);
     const breach = boundaryBreach(policy, entry.source, bases, origins);
     if (breach === undefined) continue;
     violations.push({
@@ -231,7 +231,9 @@ function evaluatePropertyProtection(
     targetPattern === undefined ||
     !origins.of(file) ||
     matchesPattern(file, targetPattern, origins, 'some');
-  if (targetPattern !== undefined && !definingFiles(skill).some(isProtected)) return violations;
+  // A change carried from a sub-skill names the definition it was made to
+  const defining = [...definingFiles(skill), ...trace.flatMap((entry) => entry.bases ?? [])];
+  if (targetPattern !== undefined && !defining.some(isProtected)) return violations;
   const phases = getComposedFrom(skill).map(({ source }) => source);
   const isExempt = (file: string): boolean =>
     targetPattern !== undefined && isRegistryTarget(file, targetPattern, origins);
@@ -243,7 +245,7 @@ function evaluatePropertyProtection(
 
   for (const entry of trace) {
     // A change made to one of several definitions counts when that one is protected
-    const changesProtected = !entry.bases || [...entry.bases, ...phases].some(isProtected);
+    const changesProtected = !entry.bases?.length || [...entry.bases, ...phases].some(isProtected);
     if (!protectedSet.has(entry.property) || !changesProtected || isOwnArgument(entry)) continue;
     if (!isExempt(entry.source)) {
       violations.push({

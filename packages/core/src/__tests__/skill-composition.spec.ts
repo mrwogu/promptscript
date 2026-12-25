@@ -5,6 +5,7 @@ import {
   phaseContextBlocks,
   rejectUnfilledTemplates,
   type ResolvedPhase,
+  phaseChanges,
 } from '../skill-composition.js';
 import type { Block, Program, SourceLocation, Value } from '../types/index.js';
 
@@ -127,5 +128,32 @@ describe('composeSkill', () => {
     const large = phase({ skillContent: 'x'.repeat(256 * 1024) });
 
     expect(() => composeSkill({}, [large], 'project.prs', skills)).toThrow(ResolveError);
+  });
+});
+
+describe('phaseChanges', () => {
+  const entry = { source: 'team.prs', strategy: 'replace', action: 'replaced' };
+
+  it('keeps each change with the definition it was made to', () => {
+    const changes = phaseChanges({
+      __baseSource: 'core.prs',
+      __layerTrace: [
+        { property: 'description', ...entry },
+        { property: 'references', ...entry, bases: ['old.prs'] },
+        { property: 'userInvocable', ...entry },
+      ],
+    });
+
+    expect(changes).toEqual([
+      { property: 'content', ...entry, bases: ['core.prs'] },
+      { property: 'references', ...entry, bases: ['old.prs'] },
+    ]);
+  });
+
+  it('names no definition where the sub-skill has none, and no change where it has none', () => {
+    expect(phaseChanges({ __layerTrace: [{ property: 'content', ...entry }] })).toEqual([
+      { property: 'content', ...entry },
+    ]);
+    expect(phaseChanges({})).toEqual([]);
   });
 });

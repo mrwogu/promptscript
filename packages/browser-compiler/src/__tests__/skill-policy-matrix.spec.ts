@@ -18,7 +18,9 @@ describe('who a policy judges for a change of a skill, in the browser', () => {
     const result = await compiler.compile('project.prs');
 
     const messages = result.errors.map(({ message }) => message);
-    expect(messages.filter((message) => !message.startsWith('[p] '))).toEqual([]);
-    expect(messages).toHaveLength(findings);
+    // A `@skills` block with a text is an error of its own, and the policy still reads it
+    const found = messages.filter((message) => !message.includes('unsupported mixed content'));
+    expect(found.filter((message) => !message.startsWith('[p] '))).toEqual([]);
+    expect(found).toHaveLength(findings);
   });
 });

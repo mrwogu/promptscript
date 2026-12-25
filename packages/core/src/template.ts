@@ -13,6 +13,8 @@ import type {
   BlockBody,
   BlockEntry,
   BlockContent,
+  ObjectContent,
+  MixedContent,
   OverrideBlock,
   OverrideReplacement,
   TextContent,
@@ -516,6 +518,11 @@ function interpolateOverride(override: OverrideBlock, ctx: TemplateContext): Ove
   };
 }
 
+/** A content whose properties are skills, a text next to them or not. */
+function hasProperties(content: BlockContent): content is ObjectContent | MixedContent {
+  return content.type === 'ObjectContent' || content.type === 'MixedContent';
+}
+
 /** Whether a value holds a placeholder of one of the parameters. */
 function usesParam(value: unknown, names: ReadonlySet<string>): boolean {
   if (typeof value === 'string') {
@@ -532,8 +539,7 @@ function usesParam(value: unknown, names: ReadonlySet<string>): boolean {
  */
 function recordArgumentValues(raw: Block, filled: Block, ctx: TemplateContext): Block {
   if (raw.name !== 'skills' || !ctx.args?.length) return filled;
-  if (raw.content.type !== 'ObjectContent' || filled.content.type !== 'ObjectContent')
-    return filled;
+  if (!hasProperties(raw.content) || !hasProperties(filled.content)) return filled;
   const written = raw.content.properties;
   const properties = Object.fromEntries(
     Object.entries(filled.content.properties).map(([name, skill]): [string, Value] => {
@@ -542,6 +548,7 @@ function recordArgumentValues(raw: Block, filled: Block, ctx: TemplateContext): 
         return [name, skill];
       }
       const own = skill as Record<string, Value>;
+      const bases = definitionBases(own);
       const entries = ctx.args!.flatMap((arg) =>
         Object.entries(before)
           .filter(([key, value]) => !key.startsWith('__') && usesParam(value, new Set([arg.name])))
@@ -550,7 +557,7 @@ function recordArgumentValues(raw: Block, filled: Block, ctx: TemplateContext): 
             source: arg.loc.file,
             strategy: 'replace',
             action: 'replaced',
-            bases: definitionBases(own),
+            ...(bases.length > 0 && { bases }),
             argument: true,
           }))
       );

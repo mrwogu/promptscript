@@ -753,3 +753,42 @@ describe('evaluatePolicies: what the record does not know for certain', () => {
     expect(run('/cache/other/a.prs', '/p/a.prs', protection)).toHaveLength(1);
   });
 });
+
+describe('evaluatePolicies – a change with no record of the definition', () => {
+  const skill = {
+    __baseSource: '@core/s.prs',
+    __layerTrace: [
+      {
+        property: 'content',
+        source: '@other/o.prs',
+        strategy: 'replace',
+        action: 'replaced',
+        bases: [],
+      },
+    ],
+  };
+
+  it.each<[string, PolicyDefinition]>([
+    [
+      'property-protection',
+      {
+        name: 'p',
+        kind: 'property-protection',
+        severity: 'error',
+        properties: ['content'],
+        targetPattern: '@core/*',
+      },
+    ],
+    [
+      'layer-boundary',
+      {
+        name: 'p',
+        kind: 'layer-boundary',
+        severity: 'error',
+        layers: ['@core', '@team', '@other'],
+      },
+    ],
+  ])('reads it as a change of the skill for %s', (_kind, policy) => {
+    expect(evaluatePolicies([policy], makeAst([makeSkillsBlock({ a: skill })]))).toHaveLength(1);
+  });
+});

@@ -1498,3 +1498,45 @@ describe('interpolateAST: who gives the value of a skill', () => {
     expect(fill(undefined)['a']).not.toHaveProperty('__layerTrace');
   });
 });
+
+describe('interpolateAST: a @skills block with a text next to its skills', () => {
+  it('records the argument as in any @skills block', () => {
+    const loc = { file: 'team.prs', line: 1, column: 1 };
+    const program = {
+      type: 'Program',
+      loc,
+      uses: [],
+      extends: [],
+      blocks: [
+        {
+          type: 'Block',
+          name: 'skills',
+          loc,
+          content: {
+            type: 'MixedContent',
+            loc,
+            text: { type: 'TextContent', value: 'Notes.', loc },
+            properties: { a: { content: '{{x}}' } },
+          },
+        },
+      ],
+    } as unknown as Program;
+
+    const [block] = interpolateAST(program, {
+      params: new Map([['x', 'y']]),
+      sourceFile: 'core.prs',
+      args: [{ type: 'ParamArgument', name: 'x', value: 'y', loc }],
+    }).blocks;
+
+    const { a } = (block!.content as ObjectContent).properties as Record<string, object>;
+    expect(a).toHaveProperty('__layerTrace', [
+      {
+        property: 'content',
+        source: 'team.prs',
+        strategy: 'replace',
+        action: 'replaced',
+        argument: true,
+      },
+    ]);
+  });
+});

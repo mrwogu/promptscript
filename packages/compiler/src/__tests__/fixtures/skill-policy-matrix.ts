@@ -47,6 +47,13 @@ function placed(by: Place, body: string, definition: Record<string, string>): Ma
   };
 }
 
+/** The `@skills` block with a text next to its skills. */
+const withText = (block: string): string => block.replace('\n}\n', '\n  """\n  Notes.\n  """\n}\n');
+
+/** A skill `a` of the file itself, composed with the one which `path` names. */
+const composed = (path: string): string =>
+  skill('Own.').replace('\n}\n', `\n  @use ${path} as part\n}\n`);
+
 const definitionOf = (defined: Place): Record<string, string> => ({
   [`${defined}/s.prs`]: meta(skill('c')),
 });
@@ -82,6 +89,37 @@ const STATEMENTS: Record<string, Statement> = {
     sources: (by) => [by],
     replacesDefined: true,
     isArgument: true,
+  },
+  'an argument of a @use of a @skills block with a text': {
+    files: (by, defined) =>
+      placed(by, `@use ${defined}/s(x: "P")\n`, {
+        [`${defined}/s.prs`]: meta(withText(skill('{{x}}')), ' params: { x: string }'),
+      }),
+    sources: (by) => [by],
+    replacesDefined: true,
+    isArgument: true,
+  },
+  'an argument of an inline @use': {
+    files: (by, defined) =>
+      placed(by, composed(`${defined}/a(x: "P")`), {
+        [`${defined}/a.prs`]: meta(skill('{{x}}'), ' params: { x: string }'),
+      }),
+    sources: (by) => [by],
+    replacesDefined: true,
+    isArgument: true,
+  },
+  'an @extend in a sub-skill which an inline @use composes': {
+    files: (by, defined) => {
+      const sub = by === 'project' ? 'sub/a.prs' : `${by}/a-changed/a.prs`;
+      const path = by === 'project' ? './sub/a' : `${by}/a-changed/a`;
+      return {
+        ...definitionOf(defined),
+        [sub]: meta(`@use ${defined}/s\n@extend skills.a { content: "P" }\n`),
+        'project.prs': meta(composed(path)),
+      };
+    },
+    sources: (by) => [by],
+    replacesDefined: true,
   },
   'a later @inherit of a parent which passes the skill on': {
     files: (by, defined) => {

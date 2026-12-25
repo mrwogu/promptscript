@@ -3837,6 +3837,9 @@ export type PathTokenName = (typeof PATH_TOKEN_NAMES)[number];
 export type PathTokenValues = Partial<Record<PathTokenName, string>>;
 
 // @internal
+export function phaseChanges(skill: Record<string, Value>): SkillLayerEntry[];
+
+// @internal
 export function phaseContextBlocks(ast: Program): PlacedSkillPhase['contextBlocks'];
 
 // @internal
@@ -4612,6 +4615,7 @@ export function resolveAgentTargetPath(pathParts: readonly string[], agentsIndex
 // @internal
 export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 'content'> {
     alias?: string;
+    changes?: SkillLayerEntry[];
     definitionLoc?: SourceLocation;
     label: string;
     provenance?: ProvenanceTrace;
