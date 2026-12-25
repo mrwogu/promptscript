@@ -18,6 +18,7 @@ fixes until you update them.
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill           |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your project has a skill or a `SKILL.md` with the name of an inherited or imported skill with `sealed` |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                        |
+| [More files carry a marker](#more-files-carry-a-marker)                                       | you compile for `cline`, `goose`, `roo`, `openhands` or the `legacy` version of `cursor`               |
 
 ## Check Your Project
 
@@ -130,3 +131,16 @@ At syntax `1.6.0` and later the rules for `@use` did not run. Now they do, so `p
 - `PS021`: the filter of the import is wrong, for example `only` together with `exclude`.
 
 See [Registry](registry.md) for the forms of a path.
+
+## More Files Carry a Marker
+
+`.clinerules`, `.goosehints`, `.roorules`, `.cursorrules` and `.openhands/mcp_config.toml` had no
+marker. So `prs compile` refused its own file as soon as the source changed. They carry a marker now.
+
+A file of an earlier release is taken over while it holds exactly what compile writes now without
+the marker. Run `prs compile` right after you upgrade, before you edit your `.prs` files, and commit
+the result. Where the file differs, `prs compile` stops and names it. Check the file, then run
+`prs compile --force`.
+
+JSON files have no place for a marker. Turn [`output.manifest`](../reference/config.md) on to keep
+compiling over them.

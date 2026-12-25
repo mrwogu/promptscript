@@ -34,6 +34,8 @@ export function applyConfiguredHeader(
 function applyHeaderToOutput(output: FormatterOutput, header: string): void {
   // A prompt file is hashed or previewed as written, so a configured header never goes into it.
   if (isPromptOutput(output)) return;
+  // The header is free text, which TOML does not read.
+  if (output.path.endsWith('.toml')) return;
   const lines = output.content.split('\n');
   const markerIndex = lines.findIndex((line) =>
     PROMPTSCRIPT_MARKERS.some((marker) => line.includes(marker))

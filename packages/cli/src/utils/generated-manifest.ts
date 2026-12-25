@@ -6,6 +6,9 @@ import {
   collectSkillResourcePaths,
   compareCodeUnits,
   isGeneratedByPromptScript,
+  isMarkedTomlPath,
+  isPlainRulesPath,
+  stripPromptScriptMarkers,
 } from '@promptscript/core';
 import { isHookOutputPath } from './managed-output-cleanup.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
@@ -363,6 +366,15 @@ async function findOwnedSkillFiles(
 }
 
 /**
+ * Earlier releases wrote these files without a marker. Nothing is lost when the file
+ * is exactly what compile writes now without the marker.
+ */
+function isFromEarlierRelease(planned: FormatterOutput | undefined, existing: string): boolean {
+  if (!planned || !(isPlainRulesPath(planned.path) || isMarkedTomlPath(planned.path))) return false;
+  return stripPromptScriptMarkers(planned.content) === existing.replaceAll('\r\n', '\n');
+}
+
+/**
  * The rule that says whether compile may overwrite an existing file. `compile`
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
  * manifest lists it unchanged. Resource files carry no marker: a run that keeps
@@ -383,7 +395,9 @@ export async function createOwnershipCheck(
   keepsManifest = false
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
-    isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
+    isPromptScriptOwnedOutput(path, content) ||
+    isOwnedByManifest(manifest, path, content) ||
+    isFromEarlierRelease(outputs.get(path), content);
   if (keepsManifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(
