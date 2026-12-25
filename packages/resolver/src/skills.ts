@@ -19,6 +19,7 @@ import {
   dedentText,
   findPositionKey,
   isGeneratedByPromptScript,
+  joinedPlaces,
   reconcileBlockBody,
   replacedText,
   ResolveError,
@@ -2499,6 +2500,27 @@ interface FrontmatterUpdate {
   edits: readonly FrontmatterEdit[];
   /** Set when the whole frontmatter was printed again. The edits are then ranges of `text`. */
   printedAgain?: boolean;
+  /** Set for a SKILL.md of the project itself, which no exclude covers. */
+  isOwnFile?: boolean;
+}
+
+/** The parts of a list in raw frontmatter, each item at the place where it is written. */
+function listParts(text: string, list: ValueNode | undefined, written: SourceLocation): TextPart[] {
+  const parts: TextPart[] = [];
+  let position = 0;
+  for (const { value } of list?.type === 'ArrayValueNode' ? list.elements : []) {
+    const name = textOf(valueNodeToValue(value));
+    // Frontmatter which was printed again has quotes only where they are needed
+    const item = [JSON.stringify(name), name].find((form) => text.includes(form, position));
+    if (item === undefined) continue;
+    const start = text.indexOf(item, position);
+    parts.push(
+      { text: text.slice(position, start), loc: written, reshaped: true },
+      { text: item, loc: writtenLoc(value), reshaped: true }
+    );
+    position = start + item.length;
+  }
+  return [...parts, { text: text.slice(position), loc: written, reshaped: true }];
 }
 
 /**
@@ -2509,9 +2531,11 @@ interface FrontmatterUpdate {
 function rawFrontmatterParts(
   update: FrontmatterUpdate,
   written: SourceLocation,
-  source: (key: string) => TextPart | undefined
+  holder: SourceLocation,
+  source: (key: string) => TextPart | undefined,
+  tools: ValueNode | undefined
 ): TextPart[] | undefined {
-  const { original, text, edits, printedAgain } = update;
+  const { original, text, edits, printedAgain, isOwnFile } = update;
   if (edits.length === 0) return undefined;
 
   const originalPart = (start: number, end?: number): TextPart => {
@@ -2528,10 +2552,15 @@ function rawFrontmatterParts(
     const from = source(edit.key);
     if (from && edit.key === 'description' && !printedAgain)
       parts.push(quotedPart(from, edit.text));
+    else if (edit.key === 'allowed-tools') parts.push(...listParts(edit.text, tools, written));
     else parts.push({ text: edit.text, loc: from?.loc ?? written, reshaped: true });
     position = edit.end;
   }
   parts.push(originalPart(position));
+  // Without a part in it, the file of the text would hold text of other files only
+  if (isOwnFile && parts.every(({ loc }) => loc.file !== holder.file)) {
+    parts.push({ text: '', loc: holder });
+  }
   return parts;
 }
 
@@ -3001,11 +3030,14 @@ export async function resolveNativeSkills(
       ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
       : null;
 
-  if (!isSkillsDir && localPath) {
-    const discoveryDirs: string[] = [resolve(localPath, 'skills')];
-    if (universalSkillsDir) discoveryDirs.push(universalSkillsDir);
+  /** The directories with the skills of the project itself. */
+  const ownDirectories = [
+    ...(localPath ? [resolve(localPath, 'skills')] : []),
+    ...(universalSkillsDir ? [universalSkillsDir] : []),
+  ];
 
-    for (const dir of discoveryDirs) {
+  if (!isSkillsDir && localPath) {
+    for (const dir of ownDirectories) {
       const discovered = await discoverSkillDirs(dir, options?.isGeneratedCopy);
       for (const [skillName, skillDir] of discovered) {
         // Only add if not already declared in @skills block
@@ -3209,7 +3241,10 @@ export async function resolveNativeSkills(
             },
             logger
           );
-          frontmatterUpdates.set(skillName, update);
+          frontmatterUpdates.set(skillName, {
+            ...update,
+            isOwnFile: ownDirectories.some((directory) => isInside(directory, skillMdPath)),
+          });
           updatedSkill['__rawFrontmatter'] = update.text;
         }
 
@@ -3425,6 +3460,48 @@ function placeInSkillFile(
   return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
 }
 
+/** What a text in a list is, or the items of a list which is written as one text. */
+function writtenItems(text: string): string[] {
+  return [text.trim(), ...splitToolList(text).flatMap(splitAtSpaces)];
+}
+
+/**
+ * A list read from SKILL.md, in which the items that phases and `.prs` files added keep their
+ * places. An item which the file has too has both.
+ */
+function withItemPlaces(
+  list: ValueNode,
+  before: ValueNode | undefined,
+  strings: readonly FrontmatterString[] = []
+): ValueNode {
+  if (list.type !== 'ArrayValueNode' || before?.type !== 'ArrayValueNode') return list;
+  const elements = list.elements.map((element) => {
+    const item = textOf(valueNodeToValue(element.value));
+    const added = before.elements.find(({ value }) => textOf(valueNodeToValue(value)) === item);
+    if (!added) return element;
+    const isInFile = strings.some(({ value }) => writtenItems(value).includes(item.trim()));
+    const loc = isInFile ? joinedPlaces(element.value.loc, [added.value.loc]) : added.value.loc;
+    return { ...element, value: { ...element.value, loc }, loc };
+  });
+  return { ...list, elements };
+}
+
+/** A field of a skill with its place in SKILL.md, when it comes from there. */
+function placedField(
+  value: ValueNode,
+  name: string,
+  before: ValueNode | undefined,
+  locations: ReadonlyMap<string, SourceLocation>,
+  strings: SkillFrontmatterLocations['strings'] | undefined
+): ValueNode {
+  const written = locations.get(name);
+  if (!written) return before ?? value;
+  const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === name)?.[1];
+  const texts = yamlKey ? strings?.get(yamlKey) : [];
+  const node = createValueNode(valueNodeToValue(value), value.loc);
+  return withItemPlaces(placeInSkillFile(node, written, texts), before, texts);
+}
+
 function textOf(value: Value): string {
   return textField(value) ?? '';
 }
@@ -3477,24 +3554,32 @@ function withNativeLocations(
     // A description which parameters filled is still the one of SKILL.md
     const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
+    const before = entryValue(block.canonicalBody?.entries ?? [], name);
+    const placed = (field: string, value: ValueNode): ValueNode =>
+      placedField(value, field, fieldValue(before, field), found, strings);
+    const tools = fieldValue(node, 'allowedTools');
     return {
       ...node,
       fields: node.fields.map((field) => {
         const written = found.get(field.name);
         if (!written) return field;
-        const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
-        const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
-        const placed = placeInSkillFile(value, written, yamlKey ? strings?.get(yamlKey) : []);
-        if (field.name !== '__rawFrontmatter') return { ...field, value: placed };
+        const value = placed(field.name, field.value);
+        if (field.name !== '__rawFrontmatter') return { ...field, value };
         const update = frontmatterUpdates.get(name);
-        if (update === undefined) return { ...field, value: placed };
-        const parts = rawFrontmatterParts(update, written, (key) => {
-          if (key === 'description') return description;
-          const value = node.fields.find((candidate) => candidate.name === key)?.value;
-          return value && { text: '', loc: value.loc };
-        });
-        if (!parts) return { ...field, value: placed };
-        return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
+        if (update === undefined) return { ...field, value };
+        const parts = rawFrontmatterParts(
+          update,
+          written,
+          field.value.loc,
+          (key) => {
+            if (key === 'description') return description;
+            const value = node.fields.find((candidate) => candidate.name === key)?.value;
+            return value && { text: '', loc: value.loc };
+          },
+          tools && placed('allowedTools', tools)
+        );
+        if (!parts) return { ...field, value };
+        return { ...field, value: { ...value, loc: { ...value.loc, [TEXT_PARTS]: parts } } };
       }),
     };
   };

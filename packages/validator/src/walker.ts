@@ -18,6 +18,7 @@ import type {
 } from '@promptscript/core';
 import {
   TEXT_PARTS,
+  allPlaces,
   blockBodyToContent,
   findTextPart,
   isPositionKey,
@@ -412,7 +413,7 @@ function walkValue(
 ): void {
   const valueLoc = node?.loc ?? loc;
   if (typeof value === 'string') {
-    callback(value, valueLoc);
+    for (const place of allPlaces(valueLoc)) callback(value, place);
   } else if (Array.isArray(value)) {
     walkArrayElements(
       value,
