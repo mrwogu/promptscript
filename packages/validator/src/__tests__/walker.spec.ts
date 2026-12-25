@@ -1332,6 +1332,43 @@ describe('defaults of fields', () => {
     ]);
   });
 
+  it('should tell the callback which texts are in a default', () => {
+    const inner = field('w', createValueNode('c', at(30)), createValueNode('d', at(40)));
+    const body = createBlockBody(
+      [
+        {
+          ...field('y', createValueNode('a', at(5)), {
+            type: 'ObjectValueNode',
+            fields: [inner],
+            loc: at(25),
+          }),
+          type: 'FieldEntry',
+        },
+      ],
+      at(1)
+    );
+    const ast = createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
+          content: blockBodyToContent(body),
+          canonicalBody: body,
+          loc: at(1),
+        },
+      ],
+    });
+    const seen: Array<[string, boolean]> = [];
+
+    walkText(ast, (text, _loc, inDefault) => seen.push([text, inDefault === true]));
+
+    expect(seen).toEqual([
+      ['a', false],
+      ['c', true],
+      ['d', true],
+    ]);
+  });
+
   it('should not visit the default of an excluded field', () => {
     const entry: BlockEntry = {
       ...field('y', createValueNode('b', at(5)), createValueNode('c', at(10))),

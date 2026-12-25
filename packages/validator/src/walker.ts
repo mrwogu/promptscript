@@ -27,9 +27,10 @@ import {
 } from '@promptscript/core';
 
 /**
- * Callback function for text content.
+ * Callback function for text content. `inDefault` is true for a text in the `= value` default of
+ * a field, which no target prints.
  */
-export type TextCallback = (text: string, loc: SourceLocation) => void;
+export type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
 
 /**
  * Callback function for blocks.
@@ -498,7 +499,9 @@ function walkField(
 ): void {
   walkValue(value, field?.loc ?? loc, callback, exclude, field?.value);
   const fallback = field?.defaultValue;
-  if (fallback) walkValue(valueNodeToValue(fallback), fallback.loc, callback, exclude, fallback);
+  if (!fallback) return;
+  const inDefault: TextCallback = (text, at) => callback(text, at, true);
+  walkValue(valueNodeToValue(fallback), fallback.loc, inDefault, exclude, fallback);
 }
 
 /**
