@@ -50,6 +50,7 @@ import {
   type LockConflictHandler,
   type SkillValidationIssue,
   redactRepoUrl,
+  stripUrlCredentials,
   redactUrl,
   stripLockfileCredentials,
 } from '@promptscript/resolver';
@@ -551,7 +552,7 @@ async function acquireSkillsAddLock(): Promise<ProjectLock> {
  */
 function extractRepoUrl(source: string): string {
   const { path } = parseSkillSource(source);
-  if (hasUnsafePathParts(redactRepoUrl(path))) {
+  if (hasUnsafePathParts(stripUrlCredentials(path))) {
     throw new Error(
       `Invalid source: "${refusedSource(source)}". Path traversal segments are not allowed.`
     );
@@ -609,7 +610,7 @@ function validateRemoteSource(source: string): string | undefined {
     return `Invalid source: "${shown}". Include the path to a skill file or directory inside the repository.`;
   }
   const pathSegments = sourcePath.replace(/\\/g, '/').split('/').slice(1);
-  const unsafe = hasUnsafePathParts(redactRepoUrl(sourcePath));
+  const unsafe = hasUnsafePathParts(stripUrlCredentials(sourcePath));
   if (unsafe || pathSegments.some((segment) => segment === '.' || segment === '..')) {
     return `Invalid source: "${shown}". Path traversal segments are not allowed.`;
   }

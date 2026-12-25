@@ -767,6 +767,9 @@ export type SkillValidationSeverity = 'error' | 'warning';
 // @public
 export function stripLockfileCredentials(lockfile: Lockfile, onConflict?: LockConflictHandler): Lockfile;
 
+// @public
+export function stripUrlCredentials(url: string): string;
+
 export { TemplateContext }
 
 // @internal

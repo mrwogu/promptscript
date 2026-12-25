@@ -1,0 +1,168 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const hashInputs = vi.hoisted((): string[] => []);
+
+vi.mock('node:crypto', async (importOriginal) => {
+  const crypto = await importOriginal<typeof import('node:crypto')>();
+  return {
+    ...crypto,
+    createHash: (algorithm: string) => {
+      const hash = crypto.createHash(algorithm);
+      const update = hash.update.bind(hash);
+      hash.update = (data: string | NodeJS.ArrayBufferView) => {
+        hashInputs.push(String(data));
+        return update(data as string);
+      };
+      return hash;
+    },
+  };
+});
+
+import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
+import { getCacheKey, redactRepoUrl } from '../git-url-utils.js';
+import { RegistryCache } from '../registry-cache.js';
+
+/** Each address, with "pw" and "secret" where a password, a token or a query value stands. */
+const accepted = [
+  'https://bot:pwsecret@h.test/o/r',
+  'https://bot:pwsecret@h.test/g/o/r',
+  'https://pwsecret@h.test/g/o/r',
+  'bot:pwsecret@h.test/g/o/r',
+  'pwsecret@h.test/g/o/r',
+  'ssh://bot:pwsecret@h.test/g/o/r',
+  'https://bot:pw@secret@h.test/g/o/r',
+  'https://bot:pw%2Fsecret@h.test/g/o/r',
+  'https://bot:12/pwsecret@h.test/g/o/r',
+  'https://pw/secret@h.test/g/o/r',
+  'https://bot:pw@secret/x@h.test/g/o/r',
+  'https://h.test/g/o/r?token=pwsecret',
+  'https://h.test/g/o/r?private_token=pwsecret',
+  'https://h.test/g/o/r?jwt=pwsecret',
+  'https://h.test/g/o/r?sig=pwsecret',
+  'https://h.test/g/o/r?sig=pw/secret',
+  'https://h.test/g/o/r?jwt=pw@secret',
+  'https://h.test/g/o/r?jwt=pw@secret/x',
+  'https://h.test/g/o/r?a=pw&b=secret',
+  'https://h.test/g/o/r?pwsecret',
+  'https://h.test/g/o/r?secretpw==',
+  'https://h.test/g/o/r#pwsecret',
+  'https://h.test/o/r?jwt=pwsecret',
+  'ssh://bot@h.test/g/o/r?jwt=pwsecret',
+  'bot@h.test:g/o/r?jwt=pwsecret',
+  'git@pw:secret@h.test/g/o/r',
+  ' https://bot:pwsecret@h.test/g/o/r',
+  'http://bot:pwsecret@h.test:80/o/r',
+  'git://bot:pwsecret@h.test/g/o/r',
+];
+
+const refused = [
+  'https://bot:pw/secret@h.test/g/o/r',
+  'https://bot:pw#secret@h.test/g/o/r',
+  'https://bot:pw?secret@h.test/g/o/r',
+  'https://pw#secret@h.test/g/o/r',
+  'https://pw?secret@h.test/g/o/r',
+  'ssh://bot:pw/secret@h.test/g/o/r',
+];
+
+/** The folder of an ordinary address, which must never change without a reason. */
+const ordinary: Array<[string, string]> = [
+  ['https://h.test/o/r', 'h.test/o/r'],
+  ['https://github.com/o/r.git', 'github.com/o/r.git'],
+  ['https://h.test/g/o/r', '_nested/d18ffd030089b4d1'],
+  ['https://h.test:8443/o/r', '_nested/edb436b89f2eae2c'],
+  ['http://h.test/x', '_nested/d7b038730703cc6f'],
+  ['git@h.test:o/r', 'h.test/o/r'],
+  ['git@h.test:g/o/r', '_nested/d18ffd030089b4d1'],
+  ['bot@h.test:g/o/r', '_nested/017f13dff3d0e447'],
+  ['ssh://git@h.test/o/r', '_nested/4f5f35471fe5404b'],
+  ['ssh://bot@h.test/g/o/r', '_nested/fce7632e5155ba70'],
+  ['ssh://git@h.test:22/o/r', '_nested/762d50ab322d1e60'],
+  ['git://h.test/g/o/r', '_nested/d18ffd030089b4d1'],
+  ['file:///srv/repo.git', '_nested/bf1a20dac3d6fddd'],
+  ['file:///srv/c#/repo', '_nested/ceb8709225012ccc'],
+  ['h.test/o/r', 'h.test/o/r'],
+  ['https://h.test/@scope/x', 'h.test/@scope/x'],
+  ['https://h.test/o/r@v1', 'h.test/o/r@v1'],
+];
+
+const cache = new RegistryCache('/cache');
+const folderOf = (url: string): string => cache.getCachePath(url, 'v1.0.0');
+
+afterEach(() => {
+  hashInputs.length = 0;
+});
+
+describe('an address with a password, a token or a query value', () => {
+  it.each(accepted)('keeps the secret of %s out of hashes, folders and messages', async (url) => {
+    const folder = folderOf(url);
+    const key = getCacheKey(url, 'main');
+    await cache.getTagsMeta(url);
+
+    expect([...hashInputs, folder, key, redactRepoUrl(url)].join('\n')).not.toMatch(/pw|secret/);
+  });
+
+  it('has a folder and a key of its own', () => {
+    const others = accepted.map((url) => url.replace(/secret/, 'other'));
+    const urls = [...accepted, ...others];
+    const plain = new Set(ordinary.map(([url]) => folderOf(url)));
+
+    expect(new Set(urls.map(folderOf)).size).toBe(urls.length);
+    expect(new Set(urls.map((url) => getCacheKey(url, 'main'))).size).toBe(urls.length);
+    expect(urls.filter((url) => plain.has(folderOf(url)))).toEqual([]);
+  });
+
+  it.each(refused)('is refused before it gets a folder: %s', (url) => {
+    for (const use of [folderOf, (value: string) => getCacheKey(value, 'main')]) {
+      expect(() => use(url)).toThrow(/^Invalid Git repository URL: (?!.*(?:pw|secret))/);
+    }
+    expect(hashInputs).toEqual([]);
+    expect(redactRepoUrl(url)).not.toMatch(/pw|secret/);
+  });
+});
+
+describe('an ordinary address', () => {
+  it.each(ordinary)('keeps the folder of %s', (url, folder) => {
+    expect(folderOf(url)).toBe(`/cache/repositories/${folder}/v1.0.0`);
+  });
+});
+
+describe('the names of a query', () => {
+  it.each([
+    ['https://h.test/o/r?jwt=pwsecret&ref=pw', 'https://h.test/o/r?jwt=***&ref=***'],
+    ['https://h.test/o/r?pwsecret', 'https://h.test/o/r?***'],
+    ['https://h.test/o/r?', 'https://h.test/o/r?'],
+    ['https://h.test/o/r?a=1#pw', 'https://h.test/o/r?a=***#***'],
+    ['git@h.test:o/c#lib', 'git@h.test:o/c#lib'],
+    ['file:///srv/c#/what?=x', 'file:///srv/c#/what?=x'],
+  ])('stay in a message: %s', (url, expected) => {
+    expect(redactRepoUrl(url)).toBe(expected);
+  });
+});
+
+describe('an error about an address which Git cannot reach', () => {
+  // Nothing listens on this port, so Git fails at once and repeats the address.
+  const host = '127.0.0.1:1';
+
+  it.each([
+    `http://${host}/o/r?jwt=pwsecret`,
+    `http://bot:pwsecret@${host}/o/r?sig=pwsecret`,
+    `http://bot:pw@secret.invalid/x@${host}/o/r`,
+  ])('does not show the secret of %s', async (url) => {
+    const folder = await mkdtemp(join(tmpdir(), 'prs-address-'));
+    const cloning = new GitRegistry({ url }).cloneAtTag(url, 'v1.0.0', join(folder, 'clone'));
+
+    const error = await cloning.then(
+      () => undefined,
+      (reason: Error) => reason
+    );
+    const probe = await validateRemoteAccess(url);
+    await rm(folder, { recursive: true, force: true });
+
+    expect(error?.message).toMatch(/^(?:Failed to clone|Authentication failed)/);
+    expect(probe.accessible).toBe(false);
+    expect(`${error?.message}\n${probe.error}`).not.toMatch(/pw|secret/);
+  });
+});
