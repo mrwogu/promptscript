@@ -611,7 +611,8 @@ Restrictions are concatenated during inheritance.
 
 In a text block, each line is one list item. Nested items, the indented lines of an item, indented code
 below a blank line and code fences stay in the item above them. Indented code at the start of the text
-has no item above it, so each of its lines is an item.
+has no item above it, so each of its lines is an item. So is each line of a code fence which is never
+closed. A `---` line is left out and ends the item above.
 
 A named field in this block is printed as one more list item, after the list and with its name as a
 label. For example `network: "no uploads"` gives `- Network: no uploads`. `true` prints only the name.
