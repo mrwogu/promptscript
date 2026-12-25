@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from 'vitest';
+import { rm } from 'node:fs/promises';
+import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
+
+const UNIVERSAL = '.agents/skills/alpha/SKILL.md';
+const LOCAL = '.promptscript/skills/alpha/SKILL.md';
+const SOURCE = '---\nname: alpha\ndescription: Alpha skill\n---\n\nBody\n';
+
+/** A project with a text appended to a skill which no file declares. */
+async function createProject(target: string, text = 'One'): Promise<void> {
+  await enterDirectory();
+  await write(
+    'promptscript.yaml',
+    `id: t\nsyntax: '1.0.0'\ntargets:\n  - ${target}\n` +
+      'includePromptScriptSkill: false\noutput:\n  markers: none\n'
+  );
+  await write(
+    '.promptscript/project.prs',
+    '@meta { id: "t" syntax: "1.0.0" }\n@identity { """You are a tester.""" }\n' +
+      `@extend skills.alpha.content { """${text}""" }\n`
+  );
+}
+
+const occurrences = (text: string): number => text.split('One').length - 1;
+
+useCompileHooks();
+
+describe('a skill with an appended text', () => {
+  it('does not grow when only its generated copy is left', async () => {
+    await createProject('codex');
+    await write(LOCAL, SOURCE);
+    const codes = [await compile()];
+    await rm('.promptscript/skills', { recursive: true });
+
+    codes.push(await compile(), await compile(), await compile());
+
+    // The copy holds the text already, so writing it again is refused.
+    expect(codes).toEqual([undefined, 1, 1, 1]);
+    expect(occurrences(await read(UNIVERSAL))).toBe(1);
+  });
+
+  it.each([{}, { force: true }, { force: true, dryRun: true }])(
+    'is not written into the SKILL.md it was read from: %o',
+    async (options) => {
+      await createProject('codex');
+      await write(UNIVERSAL, SOURCE);
+      const error = vi.mocked(console.error);
+      error.mockClear();
+
+      const codes = [await compile(options), await compile(options), await compile(options)];
+
+      expect(await read(UNIVERSAL)).toBe(SOURCE);
+      expect(codes).toEqual([1, 1, 1]);
+      expect(error.mock.calls.join('\n')).toContain('No file was written. Move the whole skill');
+    }
+  );
+
+  it.each(['\n', '\r\n'])(
+    'compiles over the SKILL.md it was read from when the append is empty: %j',
+    async (lineEnding) => {
+      await createProject('codex', '');
+      const source = SOURCE.replaceAll('\n', lineEnding);
+      await write(UNIVERSAL, source);
+
+      const codes = [await compile(), await compile({ force: true })];
+
+      expect(codes).toEqual([undefined, undefined]);
+      expect(await read(UNIVERSAL)).toBe(source);
+    }
+  );
+
+  it('is written for a target outside the directory of the SKILL.md', async () => {
+    await createProject('claude');
+    await write(UNIVERSAL, SOURCE);
+
+    const codes = [await compile(), await compile()];
+
+    expect(codes).toEqual([undefined, undefined]);
+    expect(occurrences(await read('.claude/skills/alpha/SKILL.md'))).toBe(1);
+    expect(await read(UNIVERSAL)).toBe(SOURCE);
+  });
+
+  it.each([
+    ['once for one SKILL.md', ['base/']],
+    ['for each of two SKILL.md files', ['base/', '']],
+  ])('warns about another description of an inherited project %s', async (_name, projects) => {
+    await createProject('claude');
+    const file = (description: string): string => SOURCE.replace('Alpha skill', description);
+    for (const project of projects) await write(project + LOCAL, file(`Alpha of ${project}`));
+    await write(
+      'base/.promptscript/project.prs',
+      '@meta { id: "b" syntax: "1.0.0" }\n@skills { alpha: { description: "Prs" } }\n'
+    );
+    await write(
+      '.promptscript/project.prs',
+      '@meta { id: "t" syntax: "1.0.0" }\n@inherit ../base/.promptscript/project\n' +
+        '@extend skills.alpha.content { """One""" }\n'
+    );
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    const log = vi.mocked(console.log);
+    log.mockClear();
+
+    await compile();
+
+    const printed = [...warn.mock.calls, ...log.mock.calls].join('\n');
+    const warned = [...printed.matchAll(/differs from (\S+SKILL\.md)/g)].map((match) => match[1]);
+    expect(warned).toEqual(
+      projects.map((project) => expect.stringContaining(project + LOCAL) as string)
+    );
+  });
+});

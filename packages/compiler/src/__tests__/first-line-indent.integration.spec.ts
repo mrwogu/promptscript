@@ -147,4 +147,26 @@ describe('the indentation of a list in a text block', () => {
       expect(textIn(output, target)).toMatch(expected);
     }
   );
+
+  const blocks = ['context', 'knowledge', 'standards: code', 'restrictions'];
+
+  it.each(targets.flatMap((target) => blocks.map((block) => [target, block] as const)))(
+    'should be kept below the label of a field in %s for @%s',
+    async (target, block) => {
+      const [name, field] = block.split(': ');
+      const notes = 'notes: """\n    - Build\n      - Test\n    - Ship\n  End.\n"""';
+      const source = [
+        '@meta { id: "indent" syntax: "1.6.0" }',
+        '@identity { """You are a developer.""" }',
+        `@${name} {\n${field ? `${field}: { ${notes} }` : notes}\n}`,
+        `@prompts { r: { description: "R" compose: [${name}] user: "Hi" } }`,
+      ].join('\n');
+
+      const output = await compile({ 'project.prs': source }, target);
+
+      expect(textIn(output, target)).toMatch(
+        /notes:\n( +)- Build\n\1 {2}- Test\n\1- Ship\n +End\.$/im
+      );
+    }
+  );
 });
