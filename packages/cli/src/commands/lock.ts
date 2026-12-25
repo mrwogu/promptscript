@@ -261,10 +261,15 @@ export async function lockCommand(options: LockOptions): Promise<void> {
             resolvePin(repoUrl, versions)
           );
         } catch (error) {
-          // A file of a version which is not selected any more may have asked, so the walk
-          // goes on with the pin before and reads which files still ask
-          const before = provisional[repoUrl];
-          if (!(error instanceof NoFittingVersionError) || !before) throw error;
+          // A file of a version which is not selected in the end may have asked, so the walk
+          // goes on and reads which files still ask. What the project writes fails at once.
+          const onlyFiles = requests.every(
+            ({ version, from }) => version === 'latest' || from !== undefined
+          );
+          if (!(error instanceof NoFittingVersionError)) throw error;
+          const before =
+            provisional[repoUrl] ?? (onlyFiles ? await resolvePin(repoUrl, ['latest']) : undefined);
+          if (!before) throw error;
           conflicts.set(repoUrl, error);
           dependencies[repoUrl] = before;
           return;

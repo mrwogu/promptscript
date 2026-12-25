@@ -204,6 +204,34 @@ describe('prs lock then prs compile', () => {
     expect(await compiled()).not.toContain('rule b2');
   });
 
+  // Only the newest `a` asks for a range which no tag of `b` meets
+  async function publishUnmetRange(imports: string): Promise<void> {
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', '@use github.com/org/b/m@v1.0.0') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a2', '@use github.com/org/b/m@^9.0.0') });
+    await publishTo('x', { 'm.prs': prs('x', '@use github.com/org/a/m@v1.0.0') });
+    await writeConfig();
+    await writeEntry(imports);
+  }
+
+  it('drops a version of a file which is not selected when nothing matches it', async () => {
+    await publishUnmetRange('@use github.com/org/a/m\n@use github.com/org/x/m');
+
+    await lockThenCompile();
+
+    expect((await readLockfile()).dependencies['https://github.com/org/b']?.version).toBe('v1.0.0');
+  });
+
+  it('names the selected file which asks for a version which nothing matches', async () => {
+    await publishUnmetRange('@use github.com/org/a/m');
+
+    const output = await failingLock();
+
+    expect(output).toContain('^9.0.0');
+    expect(output).toContain(`m.prs in https://github.com/org/a asks for ^9.0.0`);
+    await expect(readFile('promptscript.lock')).rejects.toThrow('ENOENT');
+  });
+
   it('refuses two versions which the selected files ask for', async () => {
     await publishOutdatedRequest('@use github.com/org/b/m@v2.0.0');
 
