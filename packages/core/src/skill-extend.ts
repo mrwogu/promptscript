@@ -308,12 +308,12 @@ function contentAsText(content: unknown, loc: SourceLocation): TextContent | und
 
 /** Where the block writes the content of a skill. */
 function contentLocation(block: Block, name: string): SourceLocation | undefined {
-  for (const entry of block.canonicalBody?.entries ?? []) {
-    if (entry.type !== 'FieldEntry' || entry.name !== name) continue;
-    if (entry.value.type !== 'ObjectValueNode') continue;
-    return entry.value.fields.find((field) => field.name === 'content')?.value.loc;
-  }
-  return undefined;
+  // A skill or a field written twice has the value of the last one
+  const entries = [...(block.canonicalBody?.entries ?? [])].reverse();
+  const skill = entries.find((entry) => entry.type === 'FieldEntry' && entry.name === name);
+  if (skill?.type !== 'FieldEntry' || skill.value.type !== 'ObjectValueNode') return undefined;
+  const fields = [...skill.value.fields].reverse();
+  return fields.find((field) => field.name === 'content')?.value.loc;
 }
 
 /**

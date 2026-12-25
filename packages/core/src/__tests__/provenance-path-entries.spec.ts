@@ -27,6 +27,17 @@ describe('collectProvenanceEvents for the entries of a path', () => {
   it.each<[string, string, Value, string[]]>([
     ['the place of the entry in the list', 's.list', ['a', 'b'], ['s.list', 's.list[1]']],
     ['a list of an object', 's.list.in', { in: ['a', 'b'] }, ['s.list.in', 's.list.in[1]']],
+    [
+      'a list below a text',
+      's.list.in',
+      {
+        type: 'MixedContent',
+        text: { type: 'TextContent', value: 'T', loc: { ...at(1) } },
+        properties: { in: ['a', 'b'] },
+        loc: { ...at(1) },
+      },
+      ['s.list.in', 's.list.in[1]'],
+    ],
     ['no entry which the list lacks', 's.list', ['a'], ['s.list']],
     ['no entry for a text', 's.list', 'b', ['s.list']],
     ['no entry for a path which is not there', 's.other', ['b'], ['s.other']],
