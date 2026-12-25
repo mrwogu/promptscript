@@ -358,6 +358,18 @@ interface InheritOptions {
   readonly onParent?: (blocks: Block[]) => void;
 }
 
+/** Record on a skill the change of one property. A change of its lists is recorded elsewhere. */
+function tracedContent(
+  before: BlockContent,
+  merged: BlockContent,
+  path: readonly string[],
+  ext: ExtendBlock,
+  { skillContext, isSkillList }: { skillContext: boolean; isSkillList: boolean }
+): BlockContent {
+  if (!skillContext || path.length < 2 || isSkillList) return merged;
+  return traceSkillProperty(before, merged, path, ext);
+}
+
 /**
  * Browser-compatible resolver for PromptScript files with inheritance and import support.
  *
@@ -1446,10 +1458,7 @@ export class BrowserResolver {
       joinsItems
     );
     const kept = keepStringAtPath(block.name, path, block.content, merged);
-    const content =
-      skillContext && path.length > 1 && !isSkillList
-        ? traceSkillProperty(block.content, kept, path, ext)
-        : kept;
+    const content = tracedContent(block.content, kept, path, ext, { skillContext, isSkillList });
     return {
       ...block,
       content,
