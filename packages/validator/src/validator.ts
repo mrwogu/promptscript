@@ -84,6 +84,8 @@ export class Validator {
    * Validate an AST.
    *
    * @param ast - The resolved AST to validate
+   * @param origins - Where each file of the AST comes from, which the policies read. Without
+   *   it every path is taken as a virtual one
    * @returns Validation result with all messages
    */
   validate(input: ProgramInput, origins?: OriginRecord): ValidationResult {

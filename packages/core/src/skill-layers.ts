@@ -185,8 +185,9 @@ export function stampSkillBaseSource(
 }
 
 /**
- * The values of a property, or for a path field the files which it names. A merge records
- * each file which lists a path, and the first one is the file which the path is read from.
+ * The values of a property, or for `references` the files which they name. A merge records
+ * each file which lists a path. The lockfile check reads the first of them which exists;
+ * this comparison has no file system and takes the first one.
  */
 function written(skill: Record<string, Value>, key: string): string {
   const value = skill[key];
