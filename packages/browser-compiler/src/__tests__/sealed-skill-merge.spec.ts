@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { blockBodyToContent } from '@promptscript/core';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 
@@ -20,11 +21,12 @@ describe('sealed when a skill is merged by name in the browser', () => {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
     const fs = new VirtualFileSystem({ 'base.prs': meta + BASE, 'project.prs': meta + body });
 
-    const { ast, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+    const { canonicalAst, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
 
     expect(errors.map(({ message }) => message)).toEqual(expected);
     if (expected.length > 0) return;
-    expect(ast?.blocks.find(({ name }) => name === 'skills')?.content).toMatchObject({
+    const block = canonicalAst!.blocks.find(({ name }) => name === 'skills')!;
+    expect(blockBodyToContent(block.body)).toMatchObject({
       properties: { s: { content: 'c', sealed: ['content'] } },
     });
   });
@@ -39,6 +41,7 @@ describe('sealed when a skill is merged by name in the browser', () => {
     ['1.2.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
     ['1.2.0', BASE, `@use ./base\n${COMPOSED}`, []],
     ['1.7.0', BASE, `@inherit ./base\n${COMPOSED}`, []],
+    ['1.2.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
     ['1.7.0', BASE, '@use ./base\n@extend skills {\n  @use ./phase\n}\n', [CONTENT]],
     [
       '1.7.0',

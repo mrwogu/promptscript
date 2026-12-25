@@ -24,6 +24,7 @@ import {
   interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
   addedPhases,
   inlineUseSkillNames,
   skillsWithoutPhases,
@@ -337,6 +338,15 @@ function isCompositionBlock(block: Program['blocks'][number]): block is Composit
     block.name === 'skills' &&
     (block.content.type === 'ObjectContent' || block.content.type === 'MixedContent')
   );
+}
+
+/** The skills with phases, each with its `__composedFrom`. */
+function composedSkills(ast: Program): [string, Value[]][] {
+  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
+  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
+    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+    return Array.isArray(composed) ? [[name, composed]] : [];
+  });
 }
 
 function addParsedSkillMetadata(
@@ -854,9 +864,9 @@ export class Resolver {
       this.logger.debug(`Applying ${ast.extends.length} extension(s)`);
     }
     if (!sequentialOperations) {
-      const syntaxFeatures = getSyntaxFeatureUsages(ast);
-      let extended = ast;
+      let extended: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
       for (const written of ast.extends) {
+        const { blocks: blocksBefore } = extended;
         const declared = declareFound.declare(
           extended.blocks,
           written,
@@ -893,12 +903,24 @@ export class Resolver {
             }
           )
         );
+        if (hasPendingComposition(extended.blocks)) {
+          extended = await this.resolveComposition(
+            extended,
+            absPath,
+            sources,
+            dependencies,
+            errors,
+            context,
+            provenanceEvents,
+            compositionContext
+          );
+          errors.push(...findSealedMergeErrors(blocksBefore, extended.blocks, extension));
+        }
       }
       ast = {
         ...extended,
         blocks: extended.blocks.filter((block) => !block.name.startsWith(IMPORT_MARKER_PREFIX)),
         extends: [],
-        syntaxFeatures,
       };
     }
 
@@ -1842,24 +1864,16 @@ export class Resolver {
           };
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
+      provenanceEvents.push(
+        ...composedSkills(ast).flatMap(([skillName, composed]) =>
+          collectCompositionProvenanceEvents(
+            composed,
+            inlineUses,
+            (declaration) => this.loader.resolveRef(declaration.path, absPath),
+            skillName
+          )
+        )
       );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-          if (!isValueRecord(skillValue)) continue;
-          const composed = skillValue['__composedFrom'];
-          if (!Array.isArray(composed)) continue;
-          provenanceEvents.push(
-            ...collectCompositionProvenanceEvents(
-              composed,
-              inlineUses,
-              (declaration) => this.loader.resolveRef(declaration.path, absPath),
-              skillName
-            )
-          );
-        }
-      }
     } catch (err) {
       if (err instanceof ResolveError) {
         errors.push(err);

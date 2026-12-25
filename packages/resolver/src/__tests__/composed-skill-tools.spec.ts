@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { noopLogger, type Value } from '@promptscript/core';
+import { blockBodyToContent, noopLogger, type Value } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const PHASES = {
@@ -49,11 +49,12 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
       logger: { ...noopLogger, warn },
     });
 
-    const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));
+    const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
 
     expect(errors).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
-    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+    const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const content = block && blockBodyToContent(block.body);
     const skills = content?.type === 'ObjectContent' ? content.properties : {};
     const skill = skills['disk'] as Record<string, Value>;
     expect(skill).not.toHaveProperty('__phaseTools');

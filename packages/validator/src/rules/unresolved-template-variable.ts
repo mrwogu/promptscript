@@ -65,7 +65,9 @@ function templatePattern(): RegExp {
 }
 
 function scan(ctx: RuleContext, program: Program, skipDotted: boolean): void {
-  walkText(program, (text, loc) => {
+  walkText(program, (text, loc, inDefault) => {
+    // A default is not printed, so a variable in it is not printed either.
+    if (inDefault) return;
     const masked = maskFencedCode(text);
     for (const match of masked.matchAll(templatePattern())) {
       if (masked[match.index - 1] === '\\') continue;
@@ -93,7 +95,8 @@ function scan(ctx: RuleContext, program: Program, skipDotted: boolean): void {
  * From syntax 1.6.0, a `{{name}}` that is still in the resolved text was never
  * bound, and a dotted `{{a.b}}` outside the `system` and `user` text of a
  * prompt is not a runtime slot. Both are printed literally by every target.
- * Fenced code blocks, inline code spans and escaped `\{{` are skipped. Prompt text is checked by PS043.
+ * Fenced code blocks, inline code spans, escaped `\{{` and the `= value` default of a field are
+ * skipped. Prompt text is checked by PS043.
  */
 export const unresolvedTemplateVariable: ValidationRule = {
   id: 'PS045',

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   addedPhases,
   consumeInlineUses,
+  hasPendingComposition,
   inlineUseSkillNames,
   skillsWithoutPhases,
   withInlineUses,
@@ -147,10 +148,20 @@ describe('phases which a later merge replaces', () => {
   });
 });
 
-describe('inlineUseSkillNames', () => {
-  const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block =>
-    skillsBlock(Object.fromEntries(names.map((name) => [name, {}])), inlineUses);
+const skills = (names: string[], inlineUses?: InlineUseDeclaration[]): Block =>
+  skillsBlock(Object.fromEntries(names.map((name) => [name, {}])), inlineUses);
 
+describe('hasPendingComposition', () => {
+  it.each([
+    ['no inline @use', [skills(['a']), skills(['a'], [])], false],
+    ['an inline @use of another block', [{ ...skills([], [INLINE_USE]), name: 'context' }], false],
+    ['an inline @use in @skills', [skills(['a']), skills(['a'], [INLINE_USE])], true],
+  ])('should look at @skills blocks: %s', (_name, blocks, expected) => {
+    expect(hasPendingComposition(blocks)).toBe(expected);
+  });
+});
+
+describe('inlineUseSkillNames', () => {
   it('should give the skills of the blocks with an inline @use only', () => {
     const warn = vi.fn();
 

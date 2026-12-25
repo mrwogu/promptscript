@@ -16,6 +16,8 @@ import {
   CircularDependencyError,
   deepMerge,
   mergeSkillField,
+  mergeIntoItems,
+  stepIntoItems,
   mergeWithEntries,
   plainFields,
   mergeExtendFields,
@@ -38,6 +40,7 @@ import {
   appendSkillContent,
   blockBodyToContent,
   consumeInlineUses,
+  hasPendingComposition,
   addedPhases,
   inlineUseSkillNames,
   skillsWithoutPhases,
@@ -68,6 +71,7 @@ import {
   composeBlockBodies,
   prepareBlockContentForMerge,
   reconcileBlockBodyAtPath,
+  contentBesideEntries,
   listContentAtPath,
   listContentOverList,
   resolveUseImport,
@@ -567,7 +571,7 @@ export class BrowserResolver {
     }
     if (!sequentialOperations) {
       try {
-        ast = this.applyExtends(ast, (extension, extensionBlocks) => {
+        ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
           provenanceEvents.push(
             ...collectProvenanceEvents(
               extension.canonicalBody,
@@ -578,6 +582,16 @@ export class BrowserResolver {
               extension.replacements?.length ? 'replace' : 'merge'
             )
           );
+          if (!hasPendingComposition(extended.blocks)) return extended;
+          const composed = await this.resolveComposition(
+            extended,
+            absPath,
+            sources,
+            errors,
+            provenanceEvents
+          );
+          errors.push(...findSealedMergeErrors(extensionBlocks, composed.blocks, extension));
+          return composed;
         });
       } catch (err) {
         if (err instanceof ResolveError) {
@@ -1254,25 +1268,26 @@ export class BrowserResolver {
   /**
    * Apply all @extend blocks to resolve extensions.
    */
-  private applyExtends(
+  private async applyExtends(
     ast: Program,
-    onExtensionApplied?: (extension: ExtendBlock, previousBlocks: readonly Block[]) => void
-  ): Program {
-    let blocks = [...ast.blocks];
+    onExtensionApplied?: (
+      extension: ExtendBlock,
+      previousBlocks: readonly Block[],
+      extended: Program
+    ) => Promise<Program>
+  ): Promise<Program> {
+    let result: Program = { ...ast, syntaxFeatures: getSyntaxFeatureUsages(ast) };
 
     for (const ext of ast.extends) {
-      const previousBlocks = blocks;
-      blocks = this.applyExtend(blocks, ext);
-      onExtensionApplied?.(ext, previousBlocks);
+      const { blocks } = result;
+      const extended = { ...result, blocks: this.applyExtend(blocks, ext) };
+      result = (await onExtensionApplied?.(ext, blocks, extended)) ?? extended;
     }
 
-    blocks = blocks.filter((b) => !b.name.startsWith(IMPORT_MARKER_PREFIX));
-
     return {
-      ...ast,
-      blocks,
+      ...result,
+      blocks: result.blocks.filter((b) => !b.name.startsWith(IMPORT_MARKER_PREFIX)),
       extends: [],
-      syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
   }
 
@@ -1419,6 +1434,8 @@ export class BrowserResolver {
     // Never overwrite resolver-generated metadata
     if (skillContext && isResolverSkillKey(path[1] ?? '')) return block;
 
+    // A skill's own `items` keeps the rules of the skill
+    const joinsItems = !(skillContext && path[1] === 'items');
     const list =
       skillContext && path.length > 1
         ? listContentAtPath(
@@ -1426,11 +1443,14 @@ export class BrowserResolver {
             block.content,
             path,
             ext.content.loc,
-            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!)
+            path.length === 2 && SKILL_APPEND_PROPERTIES.has(path[1]!),
+            joinsItems
           )
         : listContentOverList(ext.canonicalBody, block.content, path, ext.content.loc);
     const isSkill = skillContext && path.length === 1;
-    const newContent = isSkill ? withoutResolverKeys(ext.content) : ext.content;
+    const newContent = isSkill
+      ? withoutResolverKeys(ext.content)
+      : contentBesideEntries(ext.canonicalBody, ext.content, block.content, path, joinsItems);
     // A list for a property of a skill has the rules of the property
     const isSkillList = skillContext && list !== undefined && path.length === 2;
     const extContent: BlockContent = isSkillList
@@ -1444,7 +1464,8 @@ export class BrowserResolver {
       isSkillList ? path.slice(0, 1) : path,
       extContent,
       replacementKeys,
-      skillContext
+      skillContext,
+      joinsItems
     );
     const content = keepStringAtPath(block.name, path, block.content, merged);
     return {
@@ -1456,7 +1477,8 @@ export class BrowserResolver {
         block.content,
         list ?? ext.content,
         content,
-        path
+        path,
+        joinsItems
       ),
     };
   }
@@ -1507,7 +1529,8 @@ export class BrowserResolver {
     path: string[],
     extContent: BlockContent,
     replacementKeys: ReadonlySet<string>,
-    skillContext: boolean
+    skillContext: boolean,
+    joinsItems = true
   ): BlockContent {
     if (path.length === 0) {
       return this.mergeExtendContent(content, extContent, replacementKeys);
@@ -1519,8 +1542,14 @@ export class BrowserResolver {
     }
 
     const rest = path.slice(1);
+    const write = (target: Value | undefined, content = extContent): Value =>
+      this.mergeExtendValue(target, content, replacementKeys, skillContext);
+    const next = (value: Value): Value =>
+      this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
+    const below = (key: string, value: Value): Value =>
+      stepIntoItems(joinsItems ? key : '', value, next) ?? next(value);
 
-    if (content.type === 'ObjectContent') {
+    if (content.type === 'ObjectContent' || content.type === 'MixedContent') {
       const existing = content.properties[currentKey];
 
       if (rest.length === 0) {
@@ -1528,71 +1557,19 @@ export class BrowserResolver {
           ...content,
           properties: {
             ...content.properties,
-            [currentKey]: this.mergeExtendValue(
-              existing,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
+            [currentKey]:
+              mergeIntoItems(joinsItems ? currentKey : '', existing, extContent, write) ??
+              write(existing),
           },
         };
       }
 
-      if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+      if (existing && typeof existing === 'object') {
         return {
           ...content,
           properties: {
             ...content.properties,
-            [currentKey]: this.mergeAtPathValue(
-              existing as Value,
-              rest,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
-          },
-        };
-      }
-
-      return {
-        ...content,
-        properties: {
-          ...content.properties,
-          [currentKey]: this.buildPathValue(rest, extContent),
-        },
-      };
-    }
-
-    if (content.type === 'MixedContent') {
-      const existing = content.properties[currentKey];
-
-      if (rest.length === 0) {
-        return {
-          ...content,
-          properties: {
-            ...content.properties,
-            [currentKey]: this.mergeExtendValue(
-              existing,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
-          },
-        };
-      }
-
-      if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
-        return {
-          ...content,
-          properties: {
-            ...content.properties,
-            [currentKey]: this.mergeAtPathValue(
-              existing as Value,
-              rest,
-              extContent,
-              replacementKeys,
-              skillContext
-            ),
+            [currentKey]: below(currentKey, existing),
           },
         };
       }
@@ -1617,7 +1594,8 @@ export class BrowserResolver {
     path: string[],
     extContent: BlockContent,
     replacementKeys: ReadonlySet<string>,
-    skillContext: boolean
+    skillContext: boolean,
+    joinsItems = true
   ): Value {
     // Caller (mergeAtPath / self-recursion) guarantees path is non-empty
     // and split('.') never yields empty segments for validated input.
@@ -1633,21 +1611,33 @@ export class BrowserResolver {
     const rest = path.slice(1);
     const { existing } = step;
     if (rest.length > 0) {
+      if (existing === undefined) return step.write(this.buildPathValue(rest, extContent));
+      const next = (value: Value): Value =>
+        this.mergeAtPathValue(value, rest, extContent, replacementKeys, skillContext, joinsItems);
+      // The text at the end of a list `items` keeps its text, also in a skill
+      const nextInList = (element: Value): Value =>
+        isTextContent(element)
+          ? this.mergeAtPathValue(element, rest, extContent, replacementKeys, false, joinsItems)
+          : next(element);
       return step.write(
-        existing === undefined
-          ? this.buildPathValue(rest, extContent)
-          : this.mergeAtPathValue(existing, rest, extContent, replacementKeys, skillContext)
+        stepIntoItems(joinsItems ? currentKey : '', existing, nextInList) ?? next(existing)
       );
     }
-    if (skillContext && extContent.type === 'ObjectContent') {
-      return step.write(this.mergeIntoSkillValue(existing, extContent));
-    }
-    const merge = (content: BlockContent): Value =>
-      this.mergeExtendValue(existing, content, replacementKeys);
-    if (skillContext && extContent.type === 'MixedContent') {
-      return step.write(mergeMixedIntoSkillValue(existing, extContent, merge));
-    }
-    return step.write(merge(extContent));
+    const merge = (target: Value | undefined, content: BlockContent): Value =>
+      this.mergeExtendValue(target, content, replacementKeys);
+    const write = (target: Value | undefined, content = extContent): Value => {
+      if (skillContext && content.type === 'ObjectContent') {
+        return this.mergeIntoSkillValue(target, content);
+      }
+      if (skillContext && content.type === 'MixedContent') {
+        return mergeMixedIntoSkillValue(target, content, (fields) => merge(target, fields));
+      }
+      return merge(target, content);
+    };
+    const name = joinsItems ? currentKey : '';
+    const writeInList = (element: Value, content: BlockContent): Value =>
+      isTextContent(element) ? merge(element, content) : write(element, content);
+    return step.write(mergeIntoItems(name, existing, extContent, writeInList) ?? write(existing));
   }
 
   /** Merge an object into a value below a skill. Its keys are names of the author. */

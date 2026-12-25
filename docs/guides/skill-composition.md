@@ -191,6 +191,9 @@ An inline `@use` in a block that names no skill has no effect, and the compiler 
 skill that is only a text, such as `review: "Review the code"`, gets no phases and a warning too. Write
 the text in its `content`.
 
+An inline `@use` in `@extend skills` adds the phases to every skill of the extended block, also to the
+ones that the `@extend` does not name.
+
 ## How Composition Works
 
 ### Phase Ordering

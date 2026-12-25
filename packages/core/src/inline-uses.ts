@@ -32,6 +32,21 @@ export function consumeInlineUses(ast: Program): Program {
 }
 
 /**
+ * Whether a `@skills` block has an inline `@use` which is not composed yet.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function hasPendingComposition(blocks: readonly Block[]): boolean {
+  return blocks.some(
+    ({ name, content }) =>
+      name === 'skills' &&
+      content.type === 'ObjectContent' &&
+      content.inlineUses !== undefined &&
+      content.inlineUses.length > 0
+  );
+}
+
+/**
  * The skills which the inline `@use` of local `@skills` blocks go into: the ones which the same
  * block names. The block can be merged with inherited or imported skills later.
  *
