@@ -319,9 +319,7 @@ function describeServerLoss(
           `header "${header}" repeats "Authorization" in another case and will be omitted.`,
           'Keep one Authorization header.'
         )
-      )
-    );
-    warnings.push(
+      ),
       ...textHeaders.map((header) =>
         warn(
           `header "${header}" has a variable reference which target "codex" does not expand. Codex sends it as text.`,
@@ -340,8 +338,8 @@ function describeServerLoss(
   }
 
   if (target === 'codex' && stdio) {
-    warnings.push(...describeTextReferences(prefix, server, location));
     warnings.push(
+      ...describeTextReferences(prefix, server, location),
       ...variables
         .filter(([key, variable]) => key !== variable)
         .map(([key]) =>

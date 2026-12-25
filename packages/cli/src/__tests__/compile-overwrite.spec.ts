@@ -995,6 +995,31 @@ command = "echo old # promptscript-generated:owned"
         expect(mockWriteFile).not.toHaveBeenCalled();
         expect(mockPrompts.select).not.toHaveBeenCalled();
       });
+
+      it('should explain a config.toml which changes during the run', async () => {
+        const path = '.codex/config.toml';
+        mockCompile.mockResolvedValue({
+          success: true,
+          outputs: new Map([[path, createMockOutput(path, 'a = 1\n')]]),
+          stats: { totalTime: 100, resolveTime: 50, validateTime: 25, formatTime: 25 },
+          warnings: [],
+          errors: [],
+        });
+        mockExistsSync.mockReturnValue(true);
+        // The check before the writes sees the file as planned, the write loop does not
+        let reads = 0;
+        mockReadFile.mockImplementation((file: string) =>
+          Promise.resolve(file.endsWith('config.toml') && ++reads > 1 ? 'b = 2\n' : 'a = 1\n')
+        );
+
+        await compileCommand({}, mockServices);
+
+        expect(process.exitCode).toBe(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('would not write now: b.')
+        );
+        expect(mockWriteFile).not.toHaveBeenCalled();
+      });
     });
 
     describe('with --force flag', () => {

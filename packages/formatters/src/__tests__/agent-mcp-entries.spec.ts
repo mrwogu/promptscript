@@ -7,7 +7,12 @@ import { CursorFormatter } from '../formatters/cursor.js';
 import { FactoryFormatter } from '../formatters/factory.js';
 import { GitHubFormatter } from '../formatters/github.js';
 import { WindsurfFormatter } from '../formatters/windsurf.js';
-import { extractMcpServers, narrowServer, serializeMcpServersToToml } from '../mcp-helpers.js';
+import {
+  extractMcpServers,
+  narrowServer,
+  parseAgentMcpEntries,
+  serializeMcpServersToToml,
+} from '../mcp-helpers.js';
 import { appendResourceCapabilityWarnings } from '../resource-capability-warnings.js';
 import type { FormatOptions, FormatterOutput } from '../types.js';
 
@@ -520,5 +525,15 @@ describe('patterns in the MCP limits of an agent', () => {
 
     expect(agent).toContain('enabled = false');
     expect(warnings).toHaveLength(count);
+  });
+});
+
+describe('an MCP transport which is not a string', () => {
+  it('is named as JSON', () => {
+    const block = {
+      s: { command: 'x', transport: { kind: 'pipe' } },
+    } as unknown as Record<string, Value>;
+
+    expect(parseAgentMcpEntries(block)[0]?.unknownTransport).toBe('{"kind":"pipe"}');
   });
 });

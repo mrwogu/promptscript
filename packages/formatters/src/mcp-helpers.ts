@@ -211,6 +211,11 @@ export function parseAgentMcpEntries(mcpServers: Value | undefined): AgentMcpEnt
   });
 }
 
+/** A value of the wrong type as text, an object as JSON and not as `[object Object]`. */
+function describeValue(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry {
   const properties = normalizeMcpServerConfig(config);
   const { transport, enabledTools, disabledTools } = properties;
@@ -219,7 +224,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   const unknownTransport =
     transport === undefined || MCP_TRANSPORTS.includes(transport as string)
       ? undefined
-      : String(transport);
+      : describeValue(transport);
 
   if (config['command'] === undefined && config['url'] === undefined) {
     const limits: McpServerLimits = {};

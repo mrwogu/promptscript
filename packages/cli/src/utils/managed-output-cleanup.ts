@@ -16,10 +16,15 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { FormatterOutput } from '@promptscript/compiler';
-import { isUneditedGeneratedFile, type RetiredOutputFile } from '@promptscript/core';
 import { getRuntimeInfo } from '../runtime/runtime-info.js';
 import { resolveSelfInvocation, type SelfInvocation } from '../runtime/self-invocation.js';
-import { compareCodeUnits, isPromptTarget, type OmittedManagedDirectory } from '@promptscript/core';
+import {
+  compareCodeUnits,
+  isPromptTarget,
+  isUneditedGeneratedFile,
+  type OmittedManagedDirectory,
+  type RetiredOutputFile,
+} from '@promptscript/core';
 import { MANAGED_OUTPUT_WORKER_COMMAND, WORKER_SERVE_OPERATION } from '../managed-output-worker.js';
 import { isVerifiedPromptBundleOutput } from './prompt-bundle-ownership.js';
 import { isFactoryHooksPath, unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
@@ -302,10 +307,12 @@ export async function cleanupManagedOutputs(
 
   // A config.toml which the user edited holds settings which only they can write again.
   // Decided first, as the steps below take out hooks, after which the hash can match.
-  for (const file of managedFiles) {
-    if (desiredFiles.has(file) || !isCodexConfigPath(file)) continue;
-    const listed = options.recorded?.[relative(outputRoot, file).replaceAll('\\', '/')];
-    if (!(await isEditedCodexConfig(file, listed?.sha256))) continue;
+  for (const file of await findEditedCodexConfigs(
+    managedFiles,
+    desiredFiles,
+    outputRoot,
+    options
+  )) {
     edited.push(file);
     desiredFiles.add(file);
   }
@@ -648,6 +655,30 @@ async function removeRetiredFile(
   return removeStaleFile({ path: retired.path, sha256 }, outputRoot, dryRun, onUnresolvedWorker);
 }
 
+/** The obsolete config.toml files which were changed since they were generated. */
+async function findEditedCodexConfigs(
+  managedFiles: Iterable<string>,
+  desiredFiles: ReadonlySet<string>,
+  outputRoot: string,
+  { recorded }: ManagedOutputCleanupOptions
+): Promise<string[]> {
+  const edited: string[] = [];
+  for (const file of managedFiles) {
+    if (desiredFiles.has(file) || !isCodexConfigPath(file)) continue;
+    const listed = recorded?.[relative(outputRoot, file).replaceAll('\\', '/')];
+    if (await isEditedCodexConfig(file, listed?.sha256)) edited.push(file);
+  }
+  return edited;
+}
+
+/** Whether content has that hash, also after a checkout with CRLF. */
+function hasHash(content: Buffer | string, sha256: string): boolean {
+  const text = content.toString();
+  return [content, text.replaceAll('\r\n', '\n')].some(
+    (candidate) => createHash('sha256').update(candidate).digest('hex') === sha256
+  );
+}
+
 /** A header line of a generated config.toml, wherever the user's edit left it. */
 const CODEX_CONFIG_HEADER =
   /^\uFEFF?# (?:promptscript-generated: |PromptScript does not overwrite this file)/m;
@@ -659,10 +690,7 @@ const CODEX_CONFIG_HEADER =
 async function isEditedCodexConfig(file: string, listed?: string): Promise<boolean> {
   if (!(await safeLstat(file))?.isFile()) return false;
   const content = await readFile(file, 'utf-8');
-  if (listed !== undefined) {
-    const texts = [content, content.replaceAll('\r\n', '\n')];
-    return !texts.some((text) => createHash('sha256').update(text).digest('hex') === listed);
-  }
+  if (listed !== undefined) return !hasHash(content, listed);
   return CODEX_CONFIG_HEADER.test(content) && !isUneditedGeneratedFile(content);
 }
 
@@ -776,7 +804,11 @@ async function removeStaleFile(
   const fileStat = await safeLstat(absolutePath);
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return undefined;
   const content = await readFile(absolutePath);
-  if (createHash('sha256').update(content).digest('hex') !== file.sha256) return undefined;
+  // config.toml is compared like in the cleanup above, other files byte for byte
+  const unchanged = isCodexConfigPath(file.path)
+    ? hasHash(content, file.sha256)
+    : createHash('sha256').update(content).digest('hex') === file.sha256;
+  if (!unchanged) return undefined;
 
   // A file below a symlinked directory stays, so a dry run must not list it.
   const guards = await openAncestorDirectories(outputRoot, absolutePath);

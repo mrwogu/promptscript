@@ -154,3 +154,36 @@ describe('a hand-written config.toml equal to the output, with markers none', ()
     expect(await read(CONFIG)).toContain('[mcp_servers.first]');
   });
 });
+
+describe('a generated config.toml with CRLF line endings, listed in the manifest', () => {
+  it('is reported as removed, not as edited, and removed', async () => {
+    await createProject('  markers: static\n  manifest: true\n');
+    await project('first');
+    await compile();
+    await write(CONFIG, (await read(CONFIG)).replaceAll('\n', '\r\n'));
+    await project();
+    vi.mocked(console.log).mockClear();
+
+    await compile({ dryRun: true });
+    const lines = vi.mocked(console.log).mock.calls.flat().join('\n');
+    expect(await compile()).toBeUndefined();
+
+    expect(lines).toContain('config.toml');
+    expect(lines).not.toContain('edited after');
+    expect(existsSync(CONFIG)).toBe(false);
+  });
+});
+
+describe('a listed config.toml without a header and with CRLF', () => {
+  it('is removed with the servers', async () => {
+    await createProject('  markers: none\n');
+    await project('first');
+    await compile();
+    await write(CONFIG, (await read(CONFIG)).replaceAll('\n', '\r\n'));
+    await project();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(existsSync(CONFIG)).toBe(false);
+  });
+});
