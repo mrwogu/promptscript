@@ -1349,6 +1349,9 @@ Verification` there when the section holds a fenced code block. A section ends a
 heading which is outside code blocks, indented code and list items. A section without a code block
 stays with the rest of the text.
 
+A named field is written as `Label: text`. When its text has more than one line and starts with a list,
+a code fence or indented code, it starts below the label, so the list keeps its levels.
+
 In every block, a line that is indented by four columns or more after a blank line is indented code
 and stays as written, also a `#` comment in it. A list or a closed code fence is not taken for
 indented code. A fence indented by four columns or more without a closing fence opens no block. Its
@@ -1997,6 +2000,9 @@ When `@extend` targets a skill definition inside `@skills`, properties follow de
 | **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` |
 | **Append**        | `references`, `examples`, `requires`                                                                                          |
 | **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 |
+
+The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
+For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](../guides/skill-overlays.md#skills-found-on-disk).
 
 ### Reference Negation
 

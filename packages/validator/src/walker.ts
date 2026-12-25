@@ -109,6 +109,8 @@ const RESOLVER_SKILL_METADATA = [
   '__referenceSources',
   '__layerTrace',
   '__composedFrom',
+  '__replacedContent',
+  '__appendedContent',
 ];
 
 /**
@@ -484,6 +486,11 @@ function walkObjectFields(
     if (exclude?.has(key)) continue;
     const field = fields.get(key);
     walkValue(item, field?.loc ?? loc, callback, exclude, field?.value);
+    // A typed field's default lives on the AST, outside the projected object value.
+    const fallback = field?.defaultValue;
+    if (fallback) {
+      walkValue(valueNodeToValue(fallback), fallback.loc, callback, exclude, fallback);
+    }
   }
 }
 

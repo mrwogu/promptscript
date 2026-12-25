@@ -277,9 +277,13 @@ function interpolateTextNode(text: TextContent, ctx: TemplateContext): TextConte
  * Fill the parts of the placed values below a node, as their values are filled.
  */
 function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
-  const fill = <T extends { value: ValueNode }>(item: T): T => ({
+  const fill = <T extends { value: ValueNode; defaultValue?: ValueNode }>(item: T): T => ({
     ...item,
     value: interpolateNodeParts(item.value, ctx),
+    // The projected value omits field defaults, so fill each as a separate tree.
+    ...(item.defaultValue
+      ? { defaultValue: interpolateCanonicalValue(item.defaultValue, ctx) }
+      : {}),
   });
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
@@ -472,10 +476,7 @@ function interpolateOverrideReplacement(
 
   return {
     ...replacement,
-    value: reconcileValueNode(
-      replacement.value,
-      interpolateValue(valueNodeToValue(replacement.value), ctx)
-    ),
+    value: interpolateCanonicalValue(replacement.value, ctx),
   };
 }
 
