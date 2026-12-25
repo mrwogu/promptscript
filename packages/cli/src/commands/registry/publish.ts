@@ -6,7 +6,7 @@ import { type CliServices, createDefaultServices } from '../../services.js';
 import { createSpinner, ConsoleOutput } from '../../output/console.js';
 import { validateRegistry } from '../../utils/registry-validator.js';
 
-/** Set in every Git hook. They name the repository of the hook instead of the registry. */
+/** Git can set these in a hook. They name the repository of the hook instead of the registry. */
 const REPOSITORY_VARIABLES: ReadonlySet<string> = new Set([
   'GIT_DIR',
   'GIT_WORK_TREE',

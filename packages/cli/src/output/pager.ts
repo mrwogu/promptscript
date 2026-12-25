@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { absolutePathEnvironment } from '@promptscript/resolver';
 
 /**
  * Check if stdout is an interactive terminal (TTY).
@@ -75,7 +76,7 @@ export class Pager {
       const pager: ChildProcess = spawn(cmd, args, {
         stdio: ['pipe', 'inherit', 'inherit'],
         env: {
-          ...process.env,
+          ...absolutePathEnvironment(),
           // Ensure less handles colors properly
           LESS: process.env['LESS'] ?? '-R',
         },

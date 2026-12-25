@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { win32 } from 'node:path';
+import { absolutePathEnvironment } from '@promptscript/resolver';
 
 const CLIPBOARD_COMMANDS: Record<string, [string, string[]][]> = {
   darwin: [['pbcopy', []]],
@@ -6,7 +8,10 @@ const CLIPBOARD_COMMANDS: Record<string, [string, string[]][]> = {
     ['xclip', ['-selection', 'clipboard']],
     ['xsel', ['--clipboard', '--input']],
   ],
-  win32: [['clip', []]],
+  // Windows looks for a bare name in the working directory first
+  win32: [
+    [win32.join(process.env['SystemRoot'] ?? String.raw`C:\Windows`, 'System32', 'clip.exe'), []],
+  ],
 };
 
 export function copyToClipboard(text: string): boolean {
@@ -14,7 +19,11 @@ export function copyToClipboard(text: string): boolean {
 
   for (const [binary, args] of commands) {
     try {
-      execFileSync(binary, args, { input: text, stdio: ['pipe', 'ignore', 'ignore'] });
+      execFileSync(binary, args, {
+        input: text,
+        stdio: ['pipe', 'ignore', 'ignore'],
+        env: absolutePathEnvironment(),
+      });
       return true;
     } catch {
       // Try next command
