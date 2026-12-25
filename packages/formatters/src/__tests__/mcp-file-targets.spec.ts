@@ -59,13 +59,14 @@ it('should check every target which writes an MCP file', () => {
 });
 
 it.each([
-  ['roo', '.roo/mcp.json'],
-  ['windsurf', '.devin/mcp_config.json'],
-  ['continue', '.continue/mcpServers/mcp.json'],
-])('should write the MCP file of %s where the tool reads it', (target, path) => {
+  ['roo', '.roo/mcp.json', '.roo/mcp_settings.json'],
+  ['windsurf', '.devin/mcp_config.json', '.windsurf/mcp_config.json'],
+  ['continue', '.continue/mcpServers/mcp.json', '.continue/config.json'],
+])('should write the MCP file of %s where the tool reads it', (target, path, before) => {
   const output = FormatterRegistry.get(target)!.format(program({}), { version: 'full' });
 
-  expect(output.additionalFiles?.map((file) => file.path)).toContain(path);
+  const file = output.additionalFiles?.find((candidate) => candidate.path === path);
+  expect(file?.retiredOutputFiles?.map((retired) => retired.path)).toEqual([before]);
 });
 
 describe.each(TARGETS)('the MCP file of %s', (target) => {

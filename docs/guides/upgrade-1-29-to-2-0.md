@@ -164,8 +164,9 @@ reads only the file in your home folder. `prs compile` stops when a file at a
 new path exists and it did not write it. Move your servers into `@mcpServers`, or
 drop the target.
 
-With `output.manifest: true` the next compile removes the old file. Without it,
-delete the old file yourself.
+The next compile removes the old file while it holds what `prs` wrote. With
+`output.manifest: true` it also removes an old file which `prs` wrote from other
+servers. Delete a file which you changed yourself.
 
 ## A Seal Holds for a Local Skill
 

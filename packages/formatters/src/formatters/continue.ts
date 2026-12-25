@@ -43,6 +43,7 @@ export class ContinueFormatter extends MarkdownInstructionFormatter {
       hasCommands: false,
       hasSkills: false,
       mcpConfigPath: '.continue/mcpServers/mcp.json',
+      retiredMcpConfigPath: '.continue/config.json',
     });
   }
 

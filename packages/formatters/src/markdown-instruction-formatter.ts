@@ -11,7 +11,14 @@ import {
 } from './hook-capability-warnings.js';
 import { appendAgentCapabilityWarnings } from './agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings } from './model-mapping.js';
-import { findMcpServersBlock, extractMcpServers, serializeMcpFile } from './mcp-helpers.js';
+import {
+  findMcpServersBlock,
+  extractMcpServers,
+  serializeMcpFile,
+  serializeMcpServersToJsonString,
+  MCP_ENV_REFERENCES,
+  type McpServerDefinition,
+} from './mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
 import { joinValues, labelled } from './node-text.js';
 
@@ -126,6 +133,8 @@ export interface MarkdownFormatterConfig {
   restrictionsTransform?: (s: string) => string;
   /** MCP config file path (e.g. '.devin/mcp_config.json'). If set, @mcpServers block is emitted to this path. */
   mcpConfigPath?: string;
+  /** Where earlier releases wrote the MCP file. It goes while unchanged. */
+  retiredMcpConfigPath?: string;
   /** MCP config format (default: 'json') */
   mcpConfigFormat?: 'json' | 'toml';
   /** Hook settings file path (e.g. '.cursor/hooks.json'). If set, @hooks block is emitted to this path. */
@@ -453,7 +462,19 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
     return {
       path: this.config.mcpConfigPath,
       content: serializeMcpFile(this.name, servers, { format: this.config.mcpConfigFormat }),
+      ...this.retiredMcpFiles(servers),
     };
+  }
+
+  /** The MCP file of an earlier release, as that release wrote it. */
+  private retiredMcpFiles(
+    servers: McpServerDefinition[]
+  ): Pick<FormatterOutput, 'retiredOutputFiles'> {
+    const path = this.config.retiredMcpConfigPath;
+    if (!path) return {};
+    const envReference = MCP_ENV_REFERENCES[this.name];
+    const content = serializeMcpServersToJsonString(servers, { envReference });
+    return { retiredOutputFiles: [{ path, content }] };
   }
 
   protected generateFrontmatter(_ast: Program, _options?: FormatOptions): string | undefined {

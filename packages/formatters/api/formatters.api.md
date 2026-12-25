@@ -1486,6 +1486,7 @@ export interface MarkdownFormatterConfig {
     name: string;
     outputPath: string;
     restrictionsTransform?: (s: string) => string;
+    retiredMcpConfigPath?: string;
     sectionNames?: Partial<Record<SectionNameKey, string>>;
     skillFileName: string;
     skillsDir?: string;
@@ -1966,6 +1967,7 @@ export interface SimpleFormatterOptions {
     mcpConfigPath?: string;
     name: string;
     outputPath: string;
+    retiredMcpConfigPath?: string;
     skillFileName?: string;
     skillsDir?: string;
     skillsInMultifile?: boolean;

@@ -50,6 +50,8 @@ export interface SimpleFormatterOptions {
   skillsDir?: string;
   /** MCP config file path. If set, @mcpServers block is emitted to this path. */
   mcpConfigPath?: string;
+  /** Where earlier releases wrote the MCP file. It goes while unchanged. */
+  retiredMcpConfigPath?: string;
   /** MCP config format (default: 'json') */
   mcpConfigFormat?: 'json' | 'toml';
   /** PromptScript blocks that this target omits with compatibility warnings. */
@@ -189,6 +191,7 @@ export function createSimpleMarkdownFormatter(opts: SimpleFormatterOptions): Sim
     skillFileName = 'SKILL.md',
     mcpConfigPath,
     mcpConfigFormat,
+    retiredMcpConfigPath,
     unsupportedBlocks,
     skillsDir,
   } = opts;
@@ -223,6 +226,7 @@ export function createSimpleMarkdownFormatter(opts: SimpleFormatterOptions): Sim
         ...(skillsDir ? { skillsDir } : {}),
         ...(mcpConfigPath ? { mcpConfigPath } : {}),
         ...(mcpConfigFormat ? { mcpConfigFormat } : {}),
+        ...(retiredMcpConfigPath ? { retiredMcpConfigPath } : {}),
         ...(unsupportedBlocks ? { unsupportedBlocks } : {}),
       });
     }
