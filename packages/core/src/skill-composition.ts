@@ -18,6 +18,7 @@ import type {
   SourceLocation,
   Value,
 } from './types/index.js';
+import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { deepClone } from './utils/merge.js';
 
@@ -39,6 +40,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   label: string;
   /** Alias if specified. */
   alias?: string;
+  /** The files which each path in `references` is relative to. */
+  referenceFiles?: ReadonlyMap<string, string[]>;
   /** Source location of the composed skill definition. */
   definitionLoc?: SourceLocation;
   /** Versioned syntax used by the resolved sub-skill. */
@@ -108,6 +111,11 @@ export function composeSkill(
     const added = phases.flatMap((phase) => phase[key]).filter((item) => !own[key].includes(item));
     const all = [...own[key], ...new Set(added)];
     if (all.length > 0) result[key] = all;
+  }
+  const phaseFiles = phases.flatMap((phase) => phase.referenceFiles ?? []);
+  if (phaseFiles.some((files) => files.size > 0)) {
+    const ownFiles = skillReferenceFiles(skill, block.loc.file);
+    result['__referenceSources'] = Object.fromEntries(joinReferenceFiles(ownFiles, ...phaseFiles));
   }
   result['__composedFrom'] = phases.map(composedPhase) as unknown as Value;
   return result;

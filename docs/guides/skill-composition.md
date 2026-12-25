@@ -212,6 +212,8 @@ written.
 | `outputs`      | Last phase  | Last phase outputs become parent outputs (exit)   |
 | `trigger`      | Parent wins | Only parent defines trigger                       |
 
+A path in `references` of a phase is relative to the file of the phase.
+
 ### Context Block Extraction
 
 | Block           | Behavior                                       |

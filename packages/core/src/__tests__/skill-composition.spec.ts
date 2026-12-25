@@ -63,6 +63,26 @@ describe('composeSkill', () => {
     expect(skill).toEqual({ content: 'C', allowedTools: ['Read'], requires: [] });
   });
 
+  it('should record the files of the reference paths, its own ones first', () => {
+    const skill: Record<string, Value> = { references: ['a.md'], __baseSource: '/p/own.prs' };
+    const referenceFiles = new Map([
+      ['a.md', ['/r/ph.prs']],
+      ['b.md', ['/r/ph.prs']],
+    ]);
+
+    const composed = composeSkill(
+      skill,
+      [phase({ references: ['a.md', 'b.md'], referenceFiles }), phase()],
+      'project.prs',
+      skills
+    );
+
+    expect(composed['__referenceSources']).toEqual({
+      'a.md': ['/p/own.prs', 'ph.prs', '/r/ph.prs'],
+      'b.md': ['/r/ph.prs'],
+    });
+  });
+
   it('should record each phase with only the fields it has', () => {
     const contract = { a: { description: 'A', type: 'string' } };
     const provenance = { sources: [] } as unknown as ResolvedPhase['provenance'];

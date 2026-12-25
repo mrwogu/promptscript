@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownLine, startsBelowMarker, startsWithLevel } from '../block-start.js';
+import { endsInBlock, ownLine, startsBelowMarker, startsWithLevel } from '../block-start.js';
 import { listItem } from '../list-item.js';
 import { blockText, labelled } from '../node-text.js';
 
@@ -117,5 +117,54 @@ describe('a list item which starts with dashes', () => {
 
   it.each(['-', '-5', '***\nText.', '- a\n- b'])('starts %j behind its marker', (text) => {
     expect(startsBelowMarker(text)).toBe(false);
+  });
+});
+
+describe('endsInBlock', () => {
+  it.each(
+    examples(String.raw`
+    a quote: "Text.\n> a"
+    a list: "- a\n- b"
+    a numbered list: "1. a\n2. b"
+    a numbered list below prose: "Text:\n1. a\n2. b"
+    a list which counts from two: "Text:\n\n2. a"
+    more lines of an item: "- a\n  more"
+    an empty item: "- a\n-"
+    a heading: "Text.\n\n## Rules"
+    a heading without text: "Text.\n#"
+    an underlined heading: "Text.\n\nRules\n==="
+    a thematic break: "Text.\n\n* * *"
+    a table: "Text.\n\n| a | b |\n| --- | --- |\n| c | d |"
+    a block tag: "<div>\na\n</div>"
+    text in a block tag: "<div>\na"
+    another tag on a line of its own: "Text.\n\n<rules>\na\n</rules>"
+    raw HTML with a blank line: "<!-- a\n\nb -->"
+    indented code: "Text.\n\n    a;\n    b;"
+    a quote with CRLF: "> a\r\n> b\r"
+    `)
+  )('is true for %s', (_name, text) => {
+    expect(endsInBlock(text)).toBe(true);
+  });
+
+  it.each(
+    examples(String.raw`
+    prose: "Text.\nMore."
+    text below a quote: "> a\n\nText."
+    a line of a quote without its mark: "> a\nText."
+    text below a list: "- a\n- b\nText."
+    text below a block tag: "<div>\n</div>\n\nText."
+    text below a heading: "# Rules\nText."
+    text below a fence: "~~~html\n<div>\n~~~\nText."
+    a fence: "~~~\na\n~~~"
+    a number that starts a line of prose: "It is release\n14. of all"
+    an arrow: "a\nb --> c"
+    deeper prose: "Text.\n    more"
+    another tag which can stand behind text: "<rules>\na\n</rules>"
+    another tag in prose: "Text.\n\n<b>a</b> b"
+    no text: ""
+    a blank last line: "- a\n"
+    `)
+  )('is false for %s', (_name, text) => {
+    expect(endsInBlock(text)).toBe(false);
   });
 });

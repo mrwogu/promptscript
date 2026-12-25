@@ -1497,4 +1497,44 @@ describe('a part made by filling another one', () => {
       expect(textsOfA(['other'])).toContain('other');
     });
   });
+
+  describe('the default of a skill', () => {
+    const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
+    const body = createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 't',
+          value: createValueNode('v', defaultLoc),
+          defaultValue: createValueNode({ resources: ['RES'], note: 'NOTE' }, defaultLoc),
+          loc: defaultLoc,
+        },
+        { type: 'ListEntry', value: createValueNode('ITEM', defaultLoc), loc: defaultLoc },
+      ],
+      defaultLoc
+    );
+    const content = blockBodyToContent(body);
+    const extend = { type: 'ExtendBlock', targetPath: 'skills', content, canonicalBody: body };
+    const override = {
+      type: 'OverrideBlock',
+      targetPath: 'skills',
+      replacement: { type: 'BlockReplacement', body, loc: defaultLoc },
+      loc: defaultLoc,
+    };
+
+    it.each([
+      ['@extend', { extends: [{ ...extend, loc: defaultLoc }] }],
+      ['@override', { overrides: [override] }],
+    ])('is walked without its resources in %s', (_name, program) => {
+      const ast = createTestProgram(program as unknown as Partial<Program>);
+      const scanned: string[] = [];
+      const all: string[] = [];
+
+      walkText(ast, (text) => scanned.push(text), { skipSkillResources: true });
+      walkText(ast, (text) => all.push(text));
+
+      expect(scanned).toEqual(['v', 'NOTE', 'ITEM']);
+      expect(all).toEqual(['v', 'RES', 'NOTE', 'ITEM']);
+    });
+  });
 });
