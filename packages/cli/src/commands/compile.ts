@@ -1,7 +1,7 @@
 import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { readdirSync, existsSync, lstatSync } from 'node:fs';
+import { readdirSync, existsSync, lstatSync, realpathSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -520,6 +520,8 @@ interface WriteOwnership {
   manifest?: GeneratedManifest;
   /** The same manifest with all its entries, before replaced sources are dropped */
   recorded?: GeneratedManifest;
+  /** SKILL.md files which an `@extend` appends a text to, never written */
+  appendedSources?: readonly string[];
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -600,6 +602,25 @@ async function writeOutputs(
   if (escaping.length > 0) {
     throw new PSError(
       `Refusing to write outside the output directory:\n${escaping.map((m) => `  - ${m}`).join('\n')}`,
+      ErrorCode.INVALID_PATH
+    );
+  }
+
+  // Pre-flight: a text appended to a SKILL.md must not go into that file, or it
+  // is added again on each run. --force does not change this.
+  const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
+  const grown: string[] = [];
+  for (const output of appended.size > 0 ? plannedOutputs : []) {
+    const path = resolve(outputRoot, output.path);
+    if (!existsSync(path) || !appended.has(realpathSync(path))) continue;
+    // An empty append leaves the file as it is, so there is nothing to refuse.
+    const existing = await readFileOrUndefined(path);
+    if (existing === undefined || !sameContent(output, existing, output.content)) grown.push(path);
+  }
+  if (grown.length > 0) {
+    const grownList = grown.map((path) => `  - ${path}`).join('\n');
+    throw new PSError(
+      `Refusing to write an appended text into the SKILL.md it was read from:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
       ErrorCode.INVALID_PATH
     );
   }
@@ -1292,6 +1313,7 @@ async function compileCommandWithResult(
     const writeResult = await writeOutputs(effectiveOutputs, effectiveOptions, config, services, {
       markers: markerMode,
       keepsManifest: useManifest,
+      appendedSources: skills.appended(),
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {
