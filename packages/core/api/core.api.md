@@ -1350,6 +1350,12 @@ export class FileNotFoundError extends ResolveError {
 }
 
 // @internal
+export function filterImportedSkills(program: Program, filter: {
+    includes?: readonly string[];
+    excludes?: readonly string[];
+}): Program;
+
+// @internal
 export function findAgentConflicts(target: Program, source: Program, sourceImportPath: string, importLocation?: SourceLocation): AgentConflict[];
 
 // @internal
@@ -1366,6 +1372,21 @@ export function findRuntimeSlots(text: string): RuntimeSlotMatch[];
 
 // @internal
 export function findSealedMergeErrors(before: readonly Block[], after: readonly Block[], local: readonly Block[] | SkillsSource): ResolveError[];
+
+// @internal
+export function findSkills<T extends {
+    readonly name: string;
+    readonly content: {
+        readonly type: string;
+    };
+}>(program: {
+    readonly blocks: readonly T[];
+}): {
+    block: T;
+    content: Extract<T['content'], {
+        readonly type: 'ObjectContent' | 'MixedContent';
+    }>;
+} | undefined;
 
 // @internal
 export function findTextPart(parts: readonly TextPart[], value: string, index: number): {

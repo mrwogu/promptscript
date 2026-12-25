@@ -4,8 +4,11 @@ import {
   createBlockBody,
   createNativeAgentNameMap,
   createValueNode,
+  filterImportedSkills,
+  findSkills,
   resolveUseImport,
   type Block,
+  type MixedContent,
   type Program,
   type UseDeclaration,
   type Value,
@@ -451,5 +454,66 @@ describe('block import', () => {
     );
 
     expect(result.blocks).toEqual([block('standards', { testing: true })]);
+  });
+});
+
+describe('imported @skills block with a text beside its skills', () => {
+  const skills = { a: { description: 'A' }, b: { description: 'B' } };
+
+  it.each([
+    ['without a text', undefined],
+    ['with a text', 'Free note'],
+  ])('finds the skills %s', (_name, text) => {
+    const source = program([block('skills', skills, text)]);
+
+    const found = findSkills(source);
+
+    expect(found?.block).toBe(source.blocks[0]);
+    expect(found?.content.properties).toEqual(skills);
+  });
+
+  it('finds no skills without a @skills block or in a text only one', () => {
+    const textOnly: Block = {
+      type: 'Block',
+      name: 'skills',
+      content: { type: 'TextContent', value: 'Note', loc: LOC },
+      loc: LOC,
+    };
+
+    expect(findSkills(program([]))).toBeUndefined();
+    expect(findSkills(program([textOnly]))).toBeUndefined();
+  });
+
+  it.each([
+    ['includes', { includes: ['a'] }, ['a']],
+    ['excludes', { excludes: ['a'] }, ['b']],
+  ])('applies %s and keeps the text', (_name, filter, expected) => {
+    const source = program([block('skills', skills, 'Free note')]);
+
+    const result = filterImportedSkills(source, filter);
+
+    const content = result.blocks[0]!.content as MixedContent;
+    expect(content.type).toBe('MixedContent');
+    expect(Object.keys(content.properties)).toEqual(expected);
+    expect(content.text?.value).toBe('Free note');
+    expect(Object.keys(findSkills(source)!.content.properties)).toEqual(['a', 'b']);
+  });
+
+  it('returns the same program when the filter removes nothing', () => {
+    const source = program([block('skills', skills, 'Free note')]);
+
+    expect(filterImportedSkills(source, {})).toBe(source);
+    expect(filterImportedSkills(source, { includes: ['a', 'b'] })).toBe(source);
+  });
+
+  it('writes the output directory of `into` on each skill', () => {
+    const source = program([block('skills', skills, 'Free note')]);
+
+    const result = resolveUseImport(program([]), use({ outputDir: 'packages/one' }), source);
+
+    expect(findSkills(result)?.content.properties).toEqual({
+      a: { description: 'A', __outputDir: 'packages/one' },
+      b: { description: 'B', __outputDir: 'packages/one' },
+    });
   });
 });

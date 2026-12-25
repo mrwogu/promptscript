@@ -33,6 +33,7 @@ import {
   withoutResolverKeys,
   isResolverSkillKey,
   deepClone,
+  filterImportedSkills,
   AgentConflictError,
   ensureAgentProvenance,
   findAgentConflicts,
@@ -181,58 +182,6 @@ function filterBlocksBy(
   }
   const denySet = new Set(options.exclude?.map(getCanonicalBlockName));
   return blocks.filter((b) => !denySet.has(b.name));
-}
-
-/**
- * Filter the @skills block within a program by `includes`/`excludes` lists.
- * Operates on the ObjectContent properties of the @skills block. Other blocks
- * are left untouched. Returns a new Program; does not mutate the input.
- *
- * Caller must gate on `includes || excludes` before calling.
- */
-function filterSkillsBy(
-  program: Program,
-  options: { includes?: string[]; excludes?: string[] }
-): Program {
-  const skillsBlock = program.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
-    return program;
-  }
-
-  const props = skillsBlock.content.properties;
-  const skillNames = Object.keys(props);
-
-  let filteredNames: string[];
-  if (options.includes) {
-    const allowSet = new Set(options.includes);
-    filteredNames = skillNames.filter((name) => allowSet.has(name));
-  } else {
-    const denySet = new Set(options.excludes!);
-    filteredNames = skillNames.filter((name) => !denySet.has(name));
-  }
-
-  if (filteredNames.length === skillNames.length) {
-    return program;
-  }
-
-  const filteredProps: Record<string, Value> = {};
-  for (const name of filteredNames) {
-    filteredProps[name] = deepClone(props[name]!);
-  }
-
-  const newSkillsBlock: Block = {
-    ...deepClone(skillsBlock),
-    content: {
-      type: 'ObjectContent',
-      properties: filteredProps,
-      loc: skillsBlock.content.loc,
-    } as ObjectContent,
-  };
-
-  return {
-    ...program,
-    blocks: program.blocks.map((b) => (b === skillsBlock ? newSkillsBlock : b)),
-  };
 }
 
 /**
@@ -1106,7 +1055,7 @@ export class BrowserResolver {
             this.logger.debug(
               `Filtering skills: ${includes ? `includes=[${includes.join(',')}]` : `excludes=[${excludes!.join(',')}]`}`
             );
-            resolvedImport = filterSkillsBy(resolvedImport, { includes, excludes });
+            resolvedImport = filterImportedSkills(resolvedImport, { includes, excludes });
           }
 
           this.logger.debug(`Merging import${use.alias ? ` as "${use.alias}"` : ''}`);

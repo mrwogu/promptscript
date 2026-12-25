@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import {
+  findSkills,
   isInternalSkillKey,
   isTextContent,
   sealedNames,
@@ -57,15 +58,15 @@ function showSkill(
   provenance: ProvenanceTrace,
   diagnostics: readonly Diagnostic[]
 ): boolean {
-  // Find @skills block
-  const skillsBlock = ast.blocks.find((b) => b.name === 'skills');
-  if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+  const skills = findSkills(ast);
+  if (!skills) {
     ConsoleOutput.error('No @skills block in resolved output');
     process.exitCode = 1;
     return false;
   }
 
-  const content = skillsBlock.content as ObjectContent;
+  const skillsBlock = skills.block;
+  const content = skills.content as ObjectContent;
   const availableSkills = Object.keys(content.properties);
 
   // Find the target skill

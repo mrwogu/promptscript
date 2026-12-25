@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resolver } from '../resolver.js';
-import type { ObjectContent } from '@promptscript/core';
+import type { BlockContent, MixedContent, ObjectContent, Value } from '@promptscript/core';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -78,5 +80,43 @@ describe('@use skill filtering integration', () => {
     // includes: ["alpha"] should keep only alpha skill
     const skillNames = getSkillNames(result.ast!);
     expect(skillNames).toEqual(['alpha']);
+  });
+});
+
+describe('@use options on a @skills block with a text', () => {
+  async function skillsOf(use: string, note: string): Promise<BlockContent | undefined> {
+    const dir = mkdtempSync(join(tmpdir(), 'prs-skill-filter-'));
+    const meta = (id: string): string => `@meta { id: "${id}" syntax: "1.4.0" }\n`;
+    writeFileSync(
+      join(dir, 'lib.prs'),
+      `${meta('lib')}@skills {\n${note}  a: { description: "A" }\n  b: { description: "B" }\n}\n`
+    );
+    writeFileSync(join(dir, 'project.prs'), `${meta('p')}${use}\n`);
+    try {
+      const resolver = new Resolver({ registryPath: dir, localPath: dir, cache: false });
+      const result = await resolver.resolve(join(dir, 'project.prs'));
+      expect(result.errors).toEqual([]);
+      return result.ast?.blocks.find((b) => b.name === 'skills')?.content;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.each([
+    ['@use ./lib(includes: ["a"])', ['a']],
+    ['@use ./lib(excludes: ["a"])', ['b']],
+    ['@use ./lib into "packages/one"', ['a', 'b']],
+  ])('applies %s as it does without the text', async (use, names) => {
+    const plain = (await skillsOf(use, '')) as ObjectContent;
+    const noted = (await skillsOf(use, '  """\n  Free note\n  """\n')) as MixedContent;
+
+    expect(Object.keys(noted.properties)).toEqual(names);
+    expect(noted.text?.value).toContain('Free note');
+    expect(Object.keys(plain.properties)).toEqual(names);
+    for (const name of names) {
+      expect((noted.properties[name] as Record<string, Value>)['__outputDir']).toBe(
+        (plain.properties[name] as Record<string, Value>)['__outputDir']
+      );
+    }
   });
 });

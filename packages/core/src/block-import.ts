@@ -15,18 +15,77 @@ import { AgentConflictError } from './errors/resolve.js';
 /** @internal Used by the resolver for @use imports. */
 export const IMPORT_MARKER_PREFIX = '__import__';
 
+/**
+ * The `@skills` block of a program and its skills. A text beside the skills
+ * changes the content type of the block, not the skills which it has.
+ *
+ * @internal Shared by the resolvers and the CLI.
+ */
+export function findSkills<
+  T extends { readonly name: string; readonly content: { readonly type: string } },
+>(program: {
+  readonly blocks: readonly T[];
+}):
+  | {
+      block: T;
+      content: Extract<T['content'], { readonly type: 'ObjectContent' | 'MixedContent' }>;
+    }
+  | undefined {
+  const block = program.blocks.find((candidate) => candidate.name === 'skills');
+  const type = block?.content.type;
+  if (!block || (type !== 'ObjectContent' && type !== 'MixedContent')) return undefined;
+  return {
+    block,
+    content: block.content as Extract<
+      T['content'],
+      { readonly type: 'ObjectContent' | 'MixedContent' }
+    >,
+  };
+}
+
+/**
+ * Apply the `includes` or `excludes` list of a `@use` to the imported skills.
+ * The input is not changed, because it can be a cached program.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function filterImportedSkills(
+  program: Program,
+  filter: { includes?: readonly string[]; excludes?: readonly string[] }
+): Program {
+  const { includes, excludes } = filter;
+  const skills = findSkills(program);
+  if ((!includes && !excludes) || !skills) return program;
+
+  const entries = Object.entries(skills.content.properties);
+  const listed = new Set(includes ?? excludes);
+  const kept = entries.filter(([name]) => listed.has(name) === Boolean(includes));
+  if (kept.length === entries.length) return program;
+
+  const block: Block = {
+    ...deepClone(skills.block),
+    content: {
+      ...deepClone(skills.content),
+      properties: Object.fromEntries(deepClone(kept)),
+    },
+  };
+  return {
+    ...program,
+    blocks: program.blocks.map((candidate) => (candidate === skills.block ? block : candidate)),
+  };
+}
+
 function withSkillOutputDirectory(source: Program, outputDir: string): Program {
   const result = deepClone(source);
-  const skillsBlock = result.blocks.find((block) => block.name === 'skills');
-  if (skillsBlock?.content.type !== 'ObjectContent') return result;
+  const skills = findSkills(result);
+  if (!skills) return result;
 
-  for (const [name, value] of Object.entries(skillsBlock.content.properties)) {
+  const { properties } = skills.content;
+  for (const [name, value] of Object.entries(properties)) {
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
       (value as Record<string, Value>)['__outputDir'] = outputDir;
     } else {
-      skillsBlock.content.properties[name] = {
-        __outputDir: outputDir,
-      } as unknown as Value;
+      properties[name] = { __outputDir: outputDir };
     }
   }
   return result;
