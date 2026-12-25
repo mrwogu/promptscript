@@ -1,4 +1,4 @@
-import { isUneditedGeneratedFile } from '@promptscript/core';
+import { isMarkedTomlPath, isUneditedGeneratedFile } from '@promptscript/core';
 import {
   isCodexConfigPath,
   isHookOutputPath,
@@ -29,6 +29,8 @@ export function isPromptScriptOwnedOutput(path: string, content: string): boolea
   if (isHookOutputPath(path)) {
     return isPromptScriptOwnedHookOutput(path, content);
   }
+  // Only the first line counts: a prompt or instructions may quote a marker
+  if (isMarkedTomlPath(path)) return /^\uFEFF?# promptscript-generated: /.test(content);
   if (path.endsWith('.json') && hasPromptBundleSchemaLine(content)) return true;
   return hasPromptScriptMarker(content);
 }

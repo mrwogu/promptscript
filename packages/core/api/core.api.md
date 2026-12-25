@@ -2997,6 +2997,9 @@ export function isKnownSyntaxVersion(version: string): boolean;
 export function isKnownTarget(name: string): name is KnownTarget;
 
 // @internal
+export function isMarkedTomlPath(path: string): boolean;
+
+// @internal
 export function isMixedContentNode(node: ObjectValueNode): boolean;
 
 // @internal

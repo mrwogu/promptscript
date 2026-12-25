@@ -6,6 +6,7 @@ import {
   collectSkillResourcePaths,
   compareCodeUnits,
   isGeneratedByPromptScript,
+  isMarkedTomlPath,
 } from '@promptscript/core';
 import { isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { isPromptScriptOwnedOutput } from './output-ownership.js';
@@ -366,6 +367,16 @@ async function findOwnedSkillFiles(
 }
 
 /**
+ * Earlier releases wrote these TOML files without a marker. Nothing is lost when the file
+ * is exactly what compile writes now below the marker.
+ */
+function isUnmarkedToml(planned: FormatterOutput | undefined, existing: string): boolean {
+  if (!planned || !isMarkedTomlPath(planned.path)) return false;
+  const body = planned.content.slice(planned.content.indexOf('\n') + 1);
+  return body === existing.replaceAll('\r\n', '\n');
+}
+
+/**
  * The rule that says whether compile may overwrite an existing file. `compile`
  * and `diff` share it. A file belongs to PromptScript when it has a marker or the
  * manifest lists it unchanged. Resource files carry no marker: a run that keeps
@@ -386,7 +397,9 @@ export async function createOwnershipCheck(
   keepsManifest = false
 ): Promise<(path: string, content: string) => boolean> {
   const isOwnFile = (path: string, content: string): boolean =>
-    isPromptScriptOwnedOutput(path, content) || isOwnedByManifest(manifest, path, content);
+    isPromptScriptOwnedOutput(path, content) ||
+    isOwnedByManifest(manifest, path, content) ||
+    isUnmarkedToml(outputs.get(path), content);
   if (keepsManifest) return isOwnFile;
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const ownedSkillFiles = await findOwnedSkillFiles(

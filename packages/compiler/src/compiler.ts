@@ -6,6 +6,7 @@ import {
   isPromptTarget,
   markerStamp,
   editGuard,
+  isMarkedTomlPath,
   noopLogger,
   normalizeProvenanceFiles,
   portableRealpathSync,
@@ -211,6 +212,13 @@ function addMarkerToOutput(
   if (path === '.codex/config.toml') {
     const marker = generateYamlMarker(source, target, mode);
     return { ...output, content: `${marker}\n${editGuard(content)}\n${content}` };
+  }
+
+  // TOML takes a comment before the first key. A prompt may quote a marker further down.
+  if (isMarkedTomlPath(path)) {
+    return content.startsWith('# promptscript-generated: ')
+      ? output
+      : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
   // Skip if marker already present (check for both HTML and YAML patterns)

@@ -187,3 +187,49 @@ describe('a listed config.toml without a header and with CRLF', () => {
     expect(existsSync(CONFIG)).toBe(false);
   });
 });
+
+describe.each([AGENT, COMMAND])('the generated file %s', (path) => {
+  const marker = /^# promptscript-generated: .*\n/;
+
+  async function compiled(): Promise<string> {
+    await createProject('  markers: static\n', ['codex', 'gemini']);
+    await project(undefined, 'one');
+    expect(await compile()).toBeUndefined();
+    return read(path);
+  }
+
+  it('has the marker, so it is rewritten and removed', async () => {
+    expect(await compiled()).toMatch(marker);
+    await project(undefined, 'two');
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(path)).toContain('two');
+    await write(
+      '.promptscript/project.prs',
+      '@meta { id: "t" syntax: "1.6.0" }\n' +
+        '@agents { b: { description: "d" content: """x""" } }\n' +
+        '@shortcuts { "/u": { prompt: true content: """x""" } }\n'
+    );
+    expect(await compile()).toBeUndefined();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('is taken over when an older release wrote exactly this content', async () => {
+    const content = await compiled();
+    await write(path, content.replace(marker, ''));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(path)).toBe(content);
+  });
+
+  it('is refused when it was written by hand', async () => {
+    const own = (await compiled()).replace(marker, '').replace('one', 'mine');
+    await write(path, own);
+
+    expect(await compile()).toBe(1);
+
+    expect(await read(path)).toBe(own);
+  });
+});

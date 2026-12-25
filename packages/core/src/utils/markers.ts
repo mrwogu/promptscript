@@ -220,3 +220,15 @@ export function isUneditedGeneratedFile(content: string): boolean {
   const header = GUARDED_FILE.exec(text);
   return header !== null && header[1] === editGuard(text.slice(header[0].length));
 }
+
+const MARKED_TOML = /(?:^|\/)(?:\.codex\/agents|\.gemini\/commands)\/.*\.toml$/;
+
+/**
+ * Whether a path is a TOML file which only PromptScript writes, marked on its first line.
+ *
+ * @param path - Output path or absolute path of the file
+ * @internal Used by the compiler and the CLI.
+ */
+export function isMarkedTomlPath(path: string): boolean {
+  return MARKED_TOML.test(path.replaceAll('\\', '/'));
+}
