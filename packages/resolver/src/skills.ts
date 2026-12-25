@@ -2346,6 +2346,8 @@ interface SkillValueSource {
   prsValue: (key: string) => ValueNode | undefined;
   /** The tools of a skill with phases. */
   tools?: readonly string[] | undefined;
+  /** The tools of all phases. */
+  phaseTools: readonly string[];
 }
 
 /** The tools of a skill with phases, when they are not the ones of its file. */
@@ -2403,11 +2405,26 @@ function rawFrontmatterWithPrsValues(
   const update = setFrontmatterValues(rawFrontmatter, { ...values, ...fields, ...tools });
 
   // A field that SKILL.md does not have replaces nothing, and neither do phases that only add tools.
-  const isToolLost = parsed.allowedTools?.some((tool) => !source.tools?.includes(tool));
-  const replaced = { ...values, ...fields, ...(isWithPhases && isToolLost && tools) };
+  const replaced = {
+    ...values,
+    ...fields,
+    ...(hasOtherTools(source, parsed.allowedTools) ? tools : {}),
+  };
   const replacedKeys = Object.keys(replaced).filter((key) => Object.hasOwn(written, key));
   warnReplacedKeys(replacedKeys, written, update.text, parsed, source, logger);
   return update;
+}
+
+/** Whether a skill with phases has other tools than its file, without the ones phases added. */
+function hasOtherTools(
+  { tools, phaseTools }: SkillValueSource,
+  native: readonly string[] = []
+): boolean {
+  const own = new Set(tools?.filter((tool) => !phaseTools.includes(tool) || native.includes(tool)));
+  return (
+    tools !== undefined &&
+    (own.size !== new Set(native).size || native.some((tool) => !own.has(tool)))
+  );
 }
 
 /** The contract to put in the frontmatter, or undefined when it stays as it is. */
@@ -2970,6 +2987,7 @@ async function importedSkillWithPrsValues(
       sourceFile,
       prsValue: (key) => valueNode(skillName, key),
       tools: composedTools(skill),
+      phaseTools: composedToolNames(skill),
     };
     const update = rawFrontmatterWithPrsValues(parsed, raw, skill, {}, source, logger);
     if (update.text === current && update.edits.length === 0) return undefined;
@@ -3410,6 +3428,7 @@ export async function resolveNativeSkills(
               sourceFile,
               prsValue: (key) => valueNode(skillName, key),
               tools: composedTools(updatedSkill),
+              phaseTools: composedToolNames(skillObj),
             },
             warnings
           );
@@ -3663,6 +3682,39 @@ function withItemPlaces(
   return { ...list, elements };
 }
 
+/** The fields of a skill whose items are texts, by their frontmatter keys. */
+const ITEM_FIELDS: ReadonlyMap<string, string> = new Map([
+  ['references', 'references'],
+  ['scripts', 'scripts'],
+  ['compatibility', 'compatibility'],
+  ['metadata', 'metadata'],
+  ['allowedTools', 'allowed-tools'],
+]);
+
+/**
+ * A list or object of a `.prs` file which wins over the one of SKILL.md. An item which SKILL.md
+ * has too is also at its place there.
+ */
+function withSkillFilePlaces(
+  node: ValueNode,
+  strings: readonly FrontmatterString[],
+  written: SourceLocation
+): ValueNode {
+  const place = <T extends { value: ValueNode }>(item: T): T => {
+    const value = withSkillFilePlaces(item.value, strings, written);
+    if (value.type !== 'ScalarValueNode') return { ...item, value };
+    const text = textOf(valueNodeToValue(value)).trim();
+    const isInFile =
+      text !== '' && strings.some((string) => writtenItems(string.value).includes(text));
+    if (!isInFile) return item;
+    const { loc } = placeInSkillFile(value, written, strings);
+    return { ...item, value: { ...value, loc: joinedPlaces(value.loc, [loc]) } };
+  };
+  if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(place) };
+  if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(place) };
+  return node;
+}
+
 /** A field of a skill with its place in SKILL.md, when it comes from there. */
 function placedField(
   value: ValueNode,
@@ -3738,7 +3790,13 @@ function withNativeLocations(
       ...node,
       fields: node.fields.map((field) => {
         const written = found.get(field.name);
-        if (!written) return field;
+        if (!written) {
+          const texts = strings?.get(ITEM_FIELDS.get(field.name) ?? '');
+          const raw = found.get('__rawFrontmatter');
+          return texts && raw
+            ? { ...field, value: withSkillFilePlaces(field.value, texts, raw) }
+            : field;
+        }
         const value = placed(field.name, field.value);
         if (field.name !== '__rawFrontmatter') return { ...field, value };
         const update = frontmatterUpdates.get(name);

@@ -218,6 +218,36 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
   describe('special values', () => {
     const inSkills = (fields: string): string => `@skills {\n  x: { ${fields} }\n}`;
 
+    describe.each([
+      ['a local file', '.promptscript/skills/x/SKILL.md', ''],
+      ['an imported file', '.promptscript/imp/x/SKILL.md', '@use ./imp/x/SKILL.md\n'],
+    ])('a boolean which SKILL.md writes as a text, in %s', (_name, path, use) => {
+      it.each([
+        ['disableModelInvocation', true, 'disable-model-invocation: "true"'],
+        ['disableModelInvocation', false, "disable-model-invocation: 'false'"],
+        ['userInvocable', false, 'user-invocable: "false"'],
+        ['userInvocable', false, 'user-invocable: |\n  false'],
+      ])('should be a boolean: %s %s over %s', async (key, value, line) => {
+        await project.add(path, skillFile(line));
+
+        const { frontmatter, warnings } = await resolve(
+          `${use}@extend skills.x { ${key}: ${value} }`
+        );
+
+        expect(frontmatter[YAML_KEYS[key]!]).toBe(value);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain(`Using the .prs ${key}.`);
+      });
+
+      it('should stay when the .prs value is the text', async () => {
+        await project.add(path, skillFile('user-invocable: false'));
+
+        const { frontmatter } = await resolve(`${use}@extend skills.x { userInvocable: "false" }`);
+
+        expect(frontmatter['user-invocable']).toBe(false);
+      });
+    });
+
     it.each([
       ['an empty list', 'allowedTools: []', 'allowed-tools: [Read]', { 'allowed-tools': [] }, 1],
       ['a blank tool', 'allowedTools: ["Bash", " "]', '', { 'allowed-tools': ['Bash'] }, 0],

@@ -200,6 +200,12 @@ function comparable(yamlKey: string, value: unknown): string {
   return typeof value === 'string' ? value.trim() : (JSON.stringify(value) ?? '');
 }
 
+/** Whether a value says the same as the one of SKILL.md. A quoted boolean there is only a text. */
+function isSameValue(yamlKey: string, value: unknown, written: unknown): boolean {
+  if (typeof value === 'boolean') return value === written;
+  return comparable(yamlKey, value) === comparable(yamlKey, written);
+}
+
 /** What decides which fields of a skill a `.prs` file wrote. */
 export interface PrsFieldSource {
   /** The .prs value of a key. */
@@ -224,7 +230,7 @@ export function changedPrsFields(
     if (params.includes(skillKey) || (yamlKey === 'model' && !isKnown)) continue;
     const value = writtenValue(yamlKey, skill[skillKey]);
     if (value === undefined || isFromSkillFile(prsValue(skillKey))) continue;
-    const isSame = isKnown && comparable(yamlKey, value) === comparable(yamlKey, written[yamlKey]);
+    const isSame = isKnown && isSameValue(yamlKey, value, written[yamlKey]);
     if (!isSame) changed[yamlKey] = value;
   }
   return changed;
