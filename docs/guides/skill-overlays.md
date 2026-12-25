@@ -151,6 +151,10 @@ The overlay's `content` and `allowedTools` completely replace the base values.
 
 The overlay's `references` and `requires` are appended to the base lists (deduplicated).
 
+A path in `references` is relative to the file with the `@extend`. When the base lists the same path and
+the two files differ, compilation stops with an error. For a base skill in a `.prs` file you can replace
+the file: remove the path and add it again, as in `references: ["!notes.md", "notes.md"]`.
+
 An `@extend` with a path to the list does the same, also with [negation](#reference-negation):
 
 ```promptscript
@@ -210,7 +214,7 @@ Negation uses normalized path matching — `"!./references/foo.md"` matches `"re
 
 ### Removed Files
 
-For an imported skill folder, a removed path leaves the output too: the file is not copied, and the
+A removed path leaves the output too: the file is not copied. For an imported skill folder, the
 `references` in the frontmatter of the generated `SKILL.md` do not list it. The same is true for a path
 which an `@override` of `references` leaves out. A file which the skill also lists in `scripts` is still
 copied. The body is not changed, so check it for links to the file.

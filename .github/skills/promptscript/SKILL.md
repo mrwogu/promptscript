@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-25T02:28:26.059Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2026-12-25T14:10:05.296Z | source: .promptscript/project.prs | target: github
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -280,8 +280,8 @@ The `references` property attaches external files to the skill's context:
   architecture-review: {
     description: "Review architecture decisions"
     references: [
-      ./references/architecture.md
-      ./references/modules.md
+      "./references/architecture.md"
+      "./references/modules.md"
     ]
     content: (triple-quoted text)
   }
@@ -289,7 +289,9 @@ The `references` property attaches external files to the skill's context:
 ```
 
 Allowed file types: `.md`, `.json`, `.yaml`, `.yml`, `.txt`, `.csv`. Paths are resolved relative
-to the `.prs` file. Formatters emit referenced files alongside SKILL.md in the output directory.
+to the `.prs` file which lists them, also for an `@extend` and a phase. Formatters emit referenced
+files alongside SKILL.md in the output directory, at the same path. A missing file is an error, and
+so are two different files with the same path in one skill.
 
 ### Parameterized Skills
 
@@ -866,7 +868,7 @@ Example — extending a base skill to add references and override content:
 @extend skills.code-review {
   content: (triple-quoted text with overridden instructions)
   references: [
-    ./extra-context.md
+    "./extra-context.md"
   ]
 }
 ```

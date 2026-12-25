@@ -23,7 +23,7 @@ describe('the files of the reference paths of a skill', () => {
     [
       '@override',
       '@use ./base\n@override skills.s.references { ["base.md", "own.md"] }\n',
-      { 'own.md': ['project', 'base'] },
+      { 'own.md': ['project'] },
     ],
   ])('should be kept with %s', async (_name, body, own) => {
     await writeFile(
@@ -31,6 +31,7 @@ describe('the files of the reference paths of a skill', () => {
       `${META}@skills { s: { description: "b" references: ["base.md"] } }\n`
     );
     await writeFile(join(root, 'project.prs'), `${META}${body}`);
+    for (const name of ['base.md', 'own.md']) await writeFile(join(root, name), name);
     const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
 
     const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));

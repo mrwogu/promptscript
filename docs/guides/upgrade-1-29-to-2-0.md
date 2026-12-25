@@ -17,6 +17,7 @@ fixes until you update them.
 | [`prs validate` checks the universal directory](#prs-validate-checks-the-universal-directory) | you keep skills, commands or agents in `.agents` or in your `universalDir`                     |
 | [Fields in a text-only value are an error](#fields-in-a-text-only-value-are-an-error)         | an `@extend` writes fields into a value which can only be text, such as `content` of a skill   |
 | [A seal holds for a local skill](#a-seal-holds-for-a-local-skill)                             | your `@skills` block has a skill with the name of an inherited or imported skill with `sealed` |
+| [The `references` of a skill are copied](#the-references-of-a-skill-are-copied)               | a skill in a `.prs` file, or a phase, has `references`                                         |
 | [Import paths are checked more strictly](#import-paths-are-checked-more-strictly)             | an import has a version behind a `/`, or your files use syntax `1.6.0` or later                |
 
 ## Check Your Project
@@ -128,6 +129,21 @@ writes it. Before, its phases were missing or went into the skills of the inheri
 failed with `File not found`. Look at the diff of the generated files.
 
 See [Which Skills Get the Phases](skill-composition.md#which-skills-get-the-phases).
+
+## The `references` of a Skill Are Copied
+
+The files in `references` of a skill in a `.prs` file were checked, but not copied. The same was true
+for the files of a phase. Now they are copied to the skill folder of the output, like the files of a
+`SKILL.md`. So `prs compile` writes new files. Commit them with the other output.
+
+Two mistakes which had no message before stop the compilation now:
+
+- `Reference file not found: notes.md`: the file is not next to the `.prs` file which lists it. Correct
+  the path, or remove it.
+- `Skill "review" has two different files for the output path "notes.md"`: for example two phases have
+  their own `./notes.md`. Rename one of them, or put it into another folder.
+
+See [Declaring References](building-skills.md#declaring-references).
 
 ## Import Paths Are Checked More Strictly
 

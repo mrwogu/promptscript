@@ -117,12 +117,24 @@ You can also declare references in your `.prs` file using the `references` prope
   architecture-review: {
     description: "Review architecture decisions"
     references: [
-      ./references/architecture.md
-      ./references/modules.md
+      "./references/architecture.md"
+      "./references/modules.md"
     ]
   }
 }
 ```
+
+These paths are relative to the `.prs` file which lists them. The files are copied like the ones of a
+`SKILL.md`, to the same path in the skill folder of the output: `./references/modules.md` becomes
+`references/modules.md` next to the generated `SKILL.md`. This also works for an imported skill, for an
+`@extend` and for a [phase](skill-composition.md#property-merging).
+
+Compilation stops with an error when:
+
+- a listed file does not exist
+- the path is a symbolic link, or leads out of the folder of the file which lists it
+- a file is larger than 1 MB, or the files of the skill are more than 100 or larger than 10 MB together
+- two different files have the same path in the output. Rename one of them, or put it into another folder
 
 The validator checks that referenced files use allowed extensions (PS025) and don't contain sensitive content (PS026).
 

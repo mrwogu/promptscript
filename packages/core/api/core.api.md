@@ -4399,7 +4399,7 @@ export function reconcileValueNode(node: ValueNode, value: Value): ValueNode;
 export function recordCreatedReferenceSources(before: Block, after: Block, file: string): Block;
 
 // @internal
-export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string): Block[];
+export function recordOverrideReferenceSources(before: readonly Block[], after: readonly Block[], file: string, isThere?: (file: string, path: string) => boolean): Block[];
 
 // @internal
 export function refuseUrl(url: string | URL, options: UrlRuleOptions): string | undefined;

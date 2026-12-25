@@ -101,7 +101,7 @@ describe('composeSkill', () => {
     );
 
     expect(composed['__referenceSources']).toEqual({
-      'a.md': ['/p/own.prs', 'ph.prs', '/r/ph.prs'],
+      'a.md': ['/p/own.prs', '/r/ph.prs'],
       'b.md': ['/r/ph.prs'],
     });
   });

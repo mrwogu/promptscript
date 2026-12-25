@@ -129,7 +129,8 @@ describe.each(['1.2.0', '1.7.0'])('references of phases of an imported SKILL.md:
 
   async function referencesOf(files: Record<string, string>): Promise<Record<string, string[]>> {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
-    const sources = Object.entries({ 'ph.prs': PH, 'lib/review/a.md': 'a', ...files }).map(
+    const references = { 'lib/review/a.md': 'a', 'p.md': 'p', 'q.md': 'q' };
+    const sources = Object.entries({ 'ph.prs': PH, ...references, ...files }).map(
       ([name, text]) => [name, name.endsWith('.prs') ? meta + text : text]
     );
     const { ast, errors } = await project.resolve(Object.fromEntries(sources));

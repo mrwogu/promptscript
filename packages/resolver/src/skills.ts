@@ -1197,7 +1197,8 @@ function parseAllowedToolsField(
   return readStringSequence(value, 'field "allowed-tools"', sourceFile, location);
 }
 
-function normalizeSafeRelativePath(value: string): string | undefined {
+/** @internal */
+export function normalizeSafeRelativePath(value: string): string | undefined {
   if (value.length === 0 || value.includes('\0')) return undefined;
   const portable = value.replace(/\\/g, '/');
   if (portable.startsWith('/') || /^[A-Za-z]:/.test(portable)) return undefined;
@@ -1210,6 +1211,10 @@ function normalizeSafeRelativePath(value: string): string | undefined {
     normalized.push(segment);
   }
   return normalized.length > 0 ? normalized.join('/') : undefined;
+}
+
+function isInGitFolder(path: string): boolean {
+  return path.split('/').some((segment) => segment.toLowerCase() === '.git');
 }
 
 function isSafeRelativePath(relPath: string): boolean {
@@ -1893,6 +1898,11 @@ export async function resolveSkillReferences(
   for (const [index, ref] of references.entries()) {
     const resourceLocation = itemLocations[index] ?? fallbackLocation;
     const normalizedRef = normalizeSafeRelativePath(ref);
+    if (normalizedRef && isInGitFolder(normalizedRef)) {
+      throw new ResolveError(`Unsafe path in references: ${ref} - the .git folder is not allowed`, {
+        ...resourceLocation,
+      });
+    }
     if (!normalizedRef) {
       throw new ResolveError(`Unsafe path in references: ${ref} - path traversal not allowed`, {
         ...resourceLocation,

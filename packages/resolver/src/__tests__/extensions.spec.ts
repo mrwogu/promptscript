@@ -1587,6 +1587,10 @@ describe('overlay warnings integration', () => {
     await fs.writeFile(path.join(testDir, 'base-skill.prs'), baseSkill);
     const projectFile = path.join(testDir, 'project.prs');
     await fs.writeFile(projectFile, project);
+    for (const file of ['standards/clean-code.md', 'policies/pci-dss.md']) {
+      await fs.mkdir(path.dirname(path.join(testDir, file)), { recursive: true });
+      await fs.writeFile(path.join(testDir, file), file);
+    }
 
     const resolver = new Resolver({
       registryPath: testDir,

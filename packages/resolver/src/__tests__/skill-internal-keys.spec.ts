@@ -84,6 +84,7 @@ describe('internal keys of a skill in a file', () => {
 
   it('should keep the rest of the skill as it is without the key', async () => {
     // Arrange
+    writeFileSync(join(root, 'a.md'), 'a');
     const skill = (key: string): string =>
       `@skills { s: { description: "d" ${key}\ncontent: """BODY"""\nreferences: ["a.md"] } }`;
 

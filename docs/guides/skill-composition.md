@@ -255,7 +255,11 @@ written.
 | `outputs`      | Last phase  | Last phase outputs become parent outputs (exit)   |
 | `trigger`      | Parent wins | Only parent defines trigger                       |
 
-A path in `references` of a phase is relative to the file of the phase.
+A path in `references` of a phase is relative to the file of the phase. The file is copied to the same
+path in the folder of the parent skill, also when the phase is a `SKILL.md`. Two phases can both list
+`./notes.md` only when the two files are the same. Otherwise compilation stops with an error which names
+both files. Rename one of them, or put it into another folder. Files of a phase which are not in its
+`references` are not copied.
 
 ### Context Block Extraction
 

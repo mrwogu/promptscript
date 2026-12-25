@@ -125,6 +125,7 @@ describe('sealed when a skill is merged by name', () => {
     const { messages } = await resolveProject({
       'base.prs': meta('1.7.0') + skill(`description: "d" content: "c" sealed: ${sealed}`),
       'project.prs': `${meta('1.7.0')}@use ./base\n${skill(local)}`,
+      'r.md': 'r',
     });
 
     expect(messages).toEqual(expected);

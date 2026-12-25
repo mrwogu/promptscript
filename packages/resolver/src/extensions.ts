@@ -50,7 +50,9 @@ import {
   keepStringAtPath,
   isNodeOfType,
   isParserNode,
+  normalizePath,
   recordCreatedReferenceSources,
+  skillReferenceFiles,
 } from '@promptscript/core';
 import { recordAddedReferences, recordContentChanges } from './extended-content.js';
 import { IMPORT_MARKER_PREFIX, getOriginalBlockName } from './imports.js';
@@ -710,18 +712,31 @@ function mergeExamples(
   return mergeFields(base, ext) ?? appendSkillList(base, ext, logger);
 }
 
-/** Keep the new reference paths and which file added each: the path is relative to it. */
+/**
+ * Keep the new reference paths and which file added each: the path is relative to it. A path which
+ * the skill already has gets the file as one more, unless the same list removes it first.
+ */
 function recordReferenceSources(
   skill: Record<string, Value>,
   before: string[],
-  added: string[],
+  items: string[],
   file: string
 ): void {
-  const paths = added.filter((path) => !path.startsWith('!') && !before.includes(path));
-  if (paths.length === 0) return;
+  const removed = new Set(
+    items.filter((item) => item.startsWith('!')).map((item) => normalizePath(item.slice(1)))
+  );
+  const kept = before.filter((path) => !removed.has(normalizePath(path)));
+  const listed = items.filter((item) => !item.startsWith('!'));
+  if (listed.length === 0) return;
+  const paths = listed.filter((path) => !kept.includes(path));
+  const again = listed.filter((path) => kept.includes(path));
+  const files = skillReferenceFiles({ ...skill, references: again }, '');
+  const joined = [...files].filter(([, own]) => own.some((source) => source !== file));
   Object.assign(skill, recordAddedReferences(skill, paths));
+  if (paths.length + joined.length === 0) return;
   skill['__referenceSources'] = {
     ...(skill['__referenceSources'] as Record<string, Value> | undefined),
+    ...Object.fromEntries(joined.map(([path, own]) => [path, [...new Set([...own, file])]])),
     ...Object.fromEntries(paths.map((path) => [path, file])),
   };
 }

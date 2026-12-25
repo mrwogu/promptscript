@@ -84,6 +84,7 @@ import {
   skillNameFromPath,
   type NativeSkillOptions,
 } from './skills.js';
+import { withReferencedFiles } from './referenced-files.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
@@ -959,6 +960,14 @@ export class Resolver {
       { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
     );
 
+    // Nothing changes the references of the entry file further, so their files are known
+    if (isEntry && errors.length === 0) {
+      const copied = await withReferencedFiles(ast, this.loader.getProjectRoot(), this.logger);
+      ast = copied.ast;
+      errors.push(...copied.errors);
+      addDependencyPaths(dependencies, copied.files);
+    }
+
     // Auto-discover command files from local and universal directories
     ast = await resolveNativeCommands(ast, absPath, localDiscoveryPath, discoveryOptions);
 
@@ -1303,7 +1312,12 @@ export class Resolver {
             });
             result = {
               ...replaced,
-              blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+              blocks: recordOverrideReferenceSources(
+                result.blocks,
+                replaced.blocks,
+                absPath,
+                (file, path) => existsSync(resolve(dirname(file), path))
+              ),
             };
             const [overridden, ...below] = effectiveCompositionPath(
               result.blocks,
