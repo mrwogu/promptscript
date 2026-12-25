@@ -1,5 +1,5 @@
 /** Every lockfile which `prs lock` writes must work with `prs compile`. */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,11 +13,11 @@ import {
   compile,
   createRepository,
   enterProject,
-  gitIn,
   leaveProject,
   listen,
   lock,
   printed,
+  publishNamed,
   readLockfile,
   redirectToHost,
   succeeds,
@@ -41,25 +41,8 @@ let served: string;
 let server: Server;
 let project: string;
 
-/** Commit the files and push them to `org/<name>.git`. */
-async function publishTo(name: string, files: Record<string, string>, tag?: string): Promise<void> {
-  const work = join(served, name);
-  const bare = join(served, `org/${name}.git`);
-  try {
-    gitIn(served)('init', '--quiet', '--initial-branch=main', name);
-    gitIn(served)('init', '--quiet', '--bare', '--initial-branch=main', `org/${name}.git`);
-  } catch {
-    // The repository is there already
-  }
-  for (const [path, content] of Object.entries(files)) {
-    await mkdir(join(work, path, '..'), { recursive: true });
-    await writeFile(join(work, path), content);
-  }
-  gitIn(work)('add', '.');
-  gitIn(work)('-c', 'commit.gpgSign=false', 'commit', '--quiet', '-m', 'c');
-  if (tag) gitIn(work)('tag', tag);
-  gitIn(work)('push', '--quiet', '--tags', bare, 'main');
-}
+const publishTo = (name: string, files: Record<string, string>, tag?: string): Promise<void> =>
+  publishNamed(served, name, files, tag);
 
 const prs = (name: string, body = ''): string =>
   `@meta { id: "${name}" syntax: "1.0.0" }\n${body}\n@standards { ${name}: ["rule ${name}"] }\n`;
