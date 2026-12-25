@@ -1348,6 +1348,9 @@ export function findClosestMatch(input: string, candidates: readonly string[], m
 } | undefined;
 
 // @internal
+export function findNodeOfType<T extends keyof ValueNodes>(value: unknown, type: T): ValueNodes[T] | undefined;
+
+// @internal
 export function findPositionKey(value: unknown): string | undefined;
 
 // @public
@@ -3507,11 +3510,9 @@ export interface ObjectContent extends BaseNode {
 
 // @public
 export interface ObjectFieldNode extends CanonicalNode {
-    // (undocumented)
     readonly defaultValue?: ValueNode;
     // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly optional?: boolean;
     // (undocumented)
     readonly type: 'ObjectFieldNode';
@@ -4416,6 +4417,9 @@ export class RegistryPathNotFoundError extends ResolveError {
     // (undocumented)
     readonly importPath: string;
 }
+
+// @internal
+export function rejectUnfilledTemplates(values: unknown): void;
 
 // @public
 export type ReleaseEnvironmentName = string & {
@@ -5414,6 +5418,9 @@ export interface ValueStep {
 
 // @internal
 export function valueText(value: Value): string;
+
+// @internal
+export function valueToText(value: Value): string;
 
 // @internal
 export interface VersionedImport {

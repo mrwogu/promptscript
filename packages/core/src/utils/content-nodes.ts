@@ -68,6 +68,24 @@ export function isNodeOfType<T extends keyof ValueNodes>(
 }
 
 /**
+ * The first node of the parser with this type in a value, at any depth.
+ *
+ * @internal Shared by the packages, not part of the API.
+ */
+export function findNodeOfType<T extends keyof ValueNodes>(
+  value: unknown,
+  type: T
+): ValueNodes[T] | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  if (isNodeOfType(value, type)) return value;
+  for (const nested of Object.values(value)) {
+    const found = findNodeOfType(nested, type);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
  * Whether a value is the content of a block: a text, an object, a list or a mix.
  *
  * @internal Shared by the packages, not part of the API.

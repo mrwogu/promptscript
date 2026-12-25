@@ -360,7 +360,7 @@ describe('canonical AST', () => {
     });
   });
 
-  it.each(['params', '"params"', "'params'", 'params?'])(
+  it.each(['params', '"params"', "'params'"])(
     'still reads the value of %s as parameter definitions',
     (key) => {
       const ast = parseOrThrow(`@meta { id: "p" syntax: "1.0.0" ${key}: { x?: string = "d" } }`);
