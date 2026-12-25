@@ -1239,6 +1239,11 @@ or Git working tree.
 On Windows, `prs` runs Git by the absolute path found in the fully qualified entries of `PATH`, so a
 `git.exe` in the project cannot take its place. A `git.cmd` shim alone is not enough.
 
+Relative and empty `PATH` entries are ignored for every Git command of `prs`, and for the hooks
+which `git commit` and `git push` run. `prs registry publish` works on the repository of the
+registry path, also inside a Git hook of another repository. Your signing setup, hooks, credential
+helpers and Git config apply.
+
 #### prs registry list
 
 List configured registry alias mappings, showing the merged project, global user and system result.

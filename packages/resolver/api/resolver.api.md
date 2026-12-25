@@ -36,6 +36,9 @@ import type { TextPart } from '@promptscript/core';
 import type { Value } from '@promptscript/core';
 
 // @public
+export function absolutePathEnvironment(environment?: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv;
+
+// @public
 export function applyExtends(ast: Program, logger?: Logger): Program;
 
 export { bindParams }

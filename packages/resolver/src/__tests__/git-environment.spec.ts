@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildGitEnvironment } from '../git-environment.js';
+import { absolutePathEnvironment, buildGitEnvironment } from '../git-environment.js';
 import { GitRegistry, validateRemoteAccess } from '../git-registry.js';
 import { makeTestCertificate } from './tls-certificate.js';
 
@@ -483,5 +483,46 @@ describe('buildGitEnvironment', () => {
       'GIT_SSH_COMMAND',
       'GIT_TERMINAL_PROMPT',
     ]);
+  });
+});
+
+describe('absolutePathEnvironment', () => {
+  const originalPlatform = process.platform;
+  const setPlatform = (value: string): void => {
+    Object.defineProperty(process, 'platform', { value, configurable: true });
+  };
+
+  afterEach(() => setPlatform(originalPlatform));
+
+  it('keeps every variable and only the absolute PATH entries', () => {
+    setPlatform('linux');
+
+    const env = absolutePathEnvironment({
+      PATH: '.:/usr/bin::bin:/bin:',
+      GIT_DIR: '/repo/.git',
+      EDITOR: 'vi',
+      EMPTY: '',
+    });
+
+    expect(env).toEqual({
+      PATH: '/usr/bin:/bin',
+      GIT_DIR: '/repo/.git',
+      EDITOR: 'vi',
+      EMPTY: '',
+    });
+  });
+
+  it.each(['.', '', ':'])('leaves out a PATH without an absolute entry: "%s"', (path) => {
+    setPlatform('linux');
+
+    expect(absolutePathEnvironment({ PATH: path, HOME: '/h' })).toEqual({ HOME: '/h' });
+  });
+
+  it('keeps the name of the variable on Windows', () => {
+    setPlatform('win32');
+
+    expect(absolutePathEnvironment({ Path: String.raw`.;C:\Git\cmd;\tools` })).toEqual({
+      Path: String.raw`C:\Git\cmd`,
+    });
   });
 });

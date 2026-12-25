@@ -5,6 +5,7 @@ import { lstat, open, readFile, readdir, readlink, realpath } from 'node:fs/prom
 import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { getGitCommand } from './git-executable.js';
+import { absolutePathEnvironment } from './git-environment.js';
 import { isInsideCachePath } from './reference-hasher.js';
 import { redactRepoUrl } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
@@ -101,7 +102,7 @@ async function readGitBooleanConfig(
       ['config', '--no-includes', '--file', filePath, '--bool', '--get', key],
       {
         env: {
-          PATH: process.env['PATH'],
+          ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
           GIT_CONFIG_GLOBAL: NULL_DEVICE,
           GIT_CONFIG_NOSYSTEM: '1',
         },
@@ -364,7 +365,7 @@ export async function verifyGitRepositoryCheckout(
   );
   const commonArgs = [`--git-dir=${gitDir}`, `--work-tree=${directory}`];
   const environment: NodeJS.ProcessEnv = {
-    PATH: process.env['PATH'],
+    ...absolutePathEnvironment({ PATH: process.env['PATH'] }),
     GIT_CONFIG_GLOBAL: NULL_DEVICE,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_COUNT: '1',
