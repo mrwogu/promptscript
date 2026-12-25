@@ -29,6 +29,7 @@ import {
   normalizeGitUrl,
   redactUrl,
   redactRepoUrl,
+  secretParts,
   stripUrlCredentials,
 } from './git-url-utils.js';
 
@@ -150,14 +151,20 @@ export interface GitRegistryOptions {
 /**
  * A message without the credentials of the URLs it is about, such as Git's own
  * error text. Each of them is removed exactly, also as Git shows it, without its user
- * part. Then every other URL.
+ * part. Then their secret parts are removed, and the credentials of every other URL.
  */
 function redactAbout(message: string, ...urls: string[]): string {
+  const given = urls.filter(Boolean);
+  const forms = given.flatMap((url) =>
+    [url, stripUrlCredentials(url)].map((form): [string, string] => [form, redactRepoUrl(url)])
+  );
+  // A short part can stand in a longer one, so the longest comes first
+  const parts = given.flatMap(secretParts).sort(([left], [right]) => right.length - left.length);
   return redactUrl(
-    urls
-      .filter(Boolean)
-      .flatMap((url) => [url, stripUrlCredentials(url)].map((form) => [form, redactRepoUrl(url)]))
-      .reduce((text, [form = '', shown = '']) => text.replaceAll(form, () => shown), message)
+    [...forms, ...parts].reduce(
+      (text, [form, shown]) => text.replaceAll(form, () => shown),
+      message
+    )
   );
 }
 
@@ -742,8 +749,10 @@ export class GitRegistry implements Registry {
    */
   private redacted(err: unknown, url: string = this.url): unknown {
     if (err instanceof Error) {
-      err.message = redactAbout(err.message, url, this.transportUrl);
-      if (err.stack) err.stack = redactAbout(err.stack, url, this.transportUrl);
+      // The origin of a clone can be the URL as given
+      const urls = [url, this.originalUrl, this.transportUrl];
+      err.message = redactAbout(err.message, ...urls);
+      if (err.stack) err.stack = redactAbout(err.stack, ...urls);
     }
     return err;
   }

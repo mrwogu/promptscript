@@ -643,6 +643,55 @@ export function redactRepoUrl(url: string): string {
   return isHiddenUrl(url) ? shownRefusedUrl(url.trim()) : redactQuery(stripUrlCredentials(url));
 }
 
+/** The user part of a URL with its `@`. It is empty for an SSH login name, which is no secret. */
+function secretUserPart(url: string): string {
+  const scheme = URL_SCHEME.exec(url)?.[0] ?? '';
+  const end = isHiddenUrl(url)
+    ? url.lastIndexOf('@') + 1
+    : scheme.length + url.length - redactOwnCredentials(url).length;
+  const user = url.slice(scheme.length, end);
+  return /^ssh:/i.test(scheme) && !/[:/]/.test(user) ? '' : user;
+}
+
+/** Text with its percent-encoding resolved, or as it is when that is not valid. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * The parts of a repository URL which a message must not hold, each with the text to show
+ * in its place. Git can write the URL in another form, for example after an `insteadOf`
+ * rule, so the parts are looked for on their own.
+ *
+ * @internal
+ */
+export function secretParts(url: string): Array<[part: string, shown: string]> {
+  const trimmed = url.trim();
+  const user = secretUserPart(trimmed);
+  const password = user.slice(user.indexOf(':') + 1);
+  const shown = redactQuery(trimmed);
+  const start = shown === trimmed ? trimmed.length : trimmed.search(/[?#]/);
+  const query = trimmed.slice(start);
+  const values = query.split(/[?&#]/).map((item) => item.replace(/^[\w.-]+=(?=[^=])/, ''));
+  const parts: Array<[string, string]> = [
+    [user, ''],
+    [password === '@' ? '' : password, ''],
+    [query, shown.slice(start)],
+    // A shorter value also stands in other words. The whole query covers it.
+    ...values.filter((value) => value.length > 3).map((value): [string, string] => [value, '***']),
+  ];
+  return parts
+    .flatMap(([part, text]): Array<[string, string]> => [
+      [part, text],
+      [decoded(part), text],
+    ])
+    .filter(([part]) => part !== '');
+}
+
 /**
  * The name a cache may use for a repository: its URL without the credentials,
  * and a key that keeps what one account fetched apart from every other URL.

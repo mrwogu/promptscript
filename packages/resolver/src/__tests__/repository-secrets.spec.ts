@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { simpleGit } from 'simple-git';
 
 const hashInputs = vi.hoisted((): string[] => []);
 
@@ -197,5 +198,59 @@ describe('an error about an address which Git cannot reach', () => {
     expect(error?.message).toMatch(/^(?:Failed to clone|Authentication failed)/);
     expect(probe.accessible).toBe(false);
     expect(`${error?.message}\n${probe.error}`).not.toMatch(/pw|secret/);
+  });
+});
+
+describe('an error of Git which names the address in another form', () => {
+  const home = process.env['HOME'];
+  let folder = '';
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), 'prs-rewritten-'));
+    process.env['HOME'] = folder;
+    // Nothing listens on this port, so Git fails at once and repeats the rewritten address.
+    await writeFile(
+      join(folder, '.gitconfig'),
+      '[url "http://127.0.0.1:1/mirror/"]\n  insteadOf = https://\n'
+    );
+  });
+
+  afterEach(async () => {
+    process.env['HOME'] = home;
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it.each([
+    'https://h.invalid/o/r?jwt=pwsecret',
+    'https://h.invalid/o/r?jwt=pwsecret&ref=pw',
+    'https://h.invalid/o/r?secretpw==',
+    'https://h.invalid/o/r?jwt=%zzpwsecret',
+    'https://bot:pwsecret@h.invalid/o/r',
+    'https://bot:pw%2Fsecret@h.invalid/o/r',
+    'https://pwsecret@h.invalid/o/r',
+    'https://bot:pw@secret/x@h.invalid/o/r',
+  ])('does not show the secret of %s', async (url) => {
+    const registry = new GitRegistry({ url });
+    const clone = join(folder, 'clone');
+    await simpleGit(folder).init(['clone']);
+    await simpleGit(clone).addRemote('origin', url);
+    const reasonOf = (work: Promise<unknown>): Promise<string> =>
+      work.then(
+        () => 'no error',
+        // The first lines of a stack repeat the message, the others name files
+        (reason: Error) => `${reason.message}\n${reason.stack?.replaceAll(/^ +at .*$/gm, '')}`
+      );
+
+    const messages = [
+      await reasonOf(registry.cloneAtTag(url, 'v1.0.0', join(folder, 'other'))),
+      await reasonOf(registry.listTags(url)),
+      await reasonOf(registry.checkoutCommit(clone, 'a'.repeat(40))),
+      (await validateRemoteAccess(url)).error,
+      (await validateRemoteAccess(url, 'a'.repeat(40))).error,
+    ];
+
+    expect(messages).not.toContain(undefined);
+    expect(messages.join('\n')).toContain('127.0.0.1');
+    expect(messages.join('\n')).not.toMatch(/no error|pw|secret/);
   });
 });
