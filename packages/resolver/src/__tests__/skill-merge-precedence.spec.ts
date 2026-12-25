@@ -172,6 +172,31 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     ]);
   });
 
+  it('should name the SKILL.md which gives the whole contract used', async () => {
+    const shared = join(local, 'ext', 'skills', 'x', 'SKILL.md');
+    await mkdir(join(local, 'ext', 'skills', 'x'), { recursive: true });
+    await writeFile(
+      shared,
+      '---\nname: x\ndescription: X from md\ninputs:\n  log: { description: shared }\n---\nShared body.'
+    );
+    await writeSkill(
+      'x',
+      'name: x\ndescription: X from md\ninputs:\n  log: { description: local }'
+    );
+
+    const { errors } = await resolveProject({
+      'ext/skills/base.prs': `${META('base')}@skills {\n  x: {}\n}\n`,
+      'mid.prs': `${META('mid')}@use ./ext/skills/base\n`,
+      'project.prs': `${META('project')}@inherit ./mid\n`,
+    });
+
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      `Skill 'x': inputs in ${shared} differ from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the inputs from ${shared}.`,
+    ]);
+  });
+
   describe('inputs and outputs', () => {
     const NATIVE = [
       'name: x',
