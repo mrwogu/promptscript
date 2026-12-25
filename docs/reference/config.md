@@ -1216,7 +1216,7 @@ output:
 | Field       | Type     | Default     | Description                                                                                                                           |
 | ----------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseDir`   | string   | `.`         | Base directory for generated output                                                                                                   |
-| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter                                                                  |
+| `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter. TOML files do not get it                                        |
 | `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |

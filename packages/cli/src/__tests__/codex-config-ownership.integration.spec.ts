@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
+import { parse as parseToml } from 'smol-toml';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 import { diffCommand } from '../commands/diff.js';
 
@@ -454,5 +455,51 @@ describe('a generated config.toml which is left with one limit less', () => {
 
     expect(await read(CONFIG)).toContain('max_threads = 4');
     expect(await read(CONFIG)).not.toContain('max_depth');
+  });
+});
+
+describe('a configured header and the TOML outputs', () => {
+  it('stays out of config.toml, which is written again after a change', async () => {
+    await createProject('  header: Do not touch.\n');
+    await project('first');
+    expect(await compile()).toBeUndefined();
+    await project('second');
+
+    expect(await compile()).toBeUndefined();
+
+    const content = await read(CONFIG);
+    expect(parseToml(content)).toHaveProperty('mcp_servers.second');
+    expect(content).not.toContain('Do not touch.');
+  });
+});
+
+describe.each([AGENT, COMMAND])('a configured header and %s', (file) => {
+  const header = (): Promise<void> =>
+    createProject('  markers: static\n  header: Do not touch.\n', ['codex', 'gemini']);
+
+  it('stays out of the file, which is written again after a change', async () => {
+    await header();
+    await project(undefined, 'one');
+    expect(await compile()).toBeUndefined();
+    await project(undefined, 'two');
+
+    expect(await compile()).toBeUndefined();
+
+    const content = await read(file);
+    expect(parseToml(content)).toBeDefined();
+    expect(content).toContain('two');
+    expect(content).not.toContain('Do not touch.');
+  });
+
+  it('is taken over from an earlier release, which wrote neither marker nor header', async () => {
+    await header();
+    await project();
+    await compile();
+    const marked = await read(file);
+    await write(file, marked.slice(marked.indexOf('\n') + 1));
+
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(file)).toBe(marked);
   });
 });
