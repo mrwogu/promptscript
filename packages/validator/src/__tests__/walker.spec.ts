@@ -6,6 +6,7 @@ import {
   createBlockBody,
   createValueNode,
   type BlockBody,
+  type BlockEntry,
   type ArrayElementNode,
   type BlockContent,
   type ValueNode,
@@ -1248,6 +1249,136 @@ describe('offsetLocation in a joined text', () => {
   });
 });
 
+describe('defaults of fields', () => {
+  const at = (column: number): SourceLocation => ({ file: 'test.prs', line: 2, column });
+  const field = (name: string, value: ValueNode, defaultValue: ValueNode) => ({
+    type: 'ObjectFieldNode' as const,
+    name,
+    value,
+    defaultValue,
+    loc: at(1),
+  });
+  /** The texts of a block with these entries, each with its column. */
+  const visit = (
+    entries: BlockEntry[],
+    excludeProperties: string[] = []
+  ): Array<[string, number]> => {
+    const body = createBlockBody(entries, at(1));
+    const ast: Program = {
+      type: 'Program',
+      uses: [],
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
+          content: blockBodyToContent(body),
+          canonicalBody: body,
+          loc: at(1),
+        },
+      ],
+      extends: [],
+      loc: at(1),
+    };
+    const seen: Array<[string, number]> = [];
+    walkText(ast, (text, loc) => seen.push([text, loc.column]), { excludeProperties });
+    return seen;
+  };
+
+  it('should visit each default once, at its own place', () => {
+    const inner = field('w', createValueNode('c', at(30)), createValueNode('d', at(40)));
+    const value: ValueNode = {
+      type: 'ObjectValueNode',
+      fields: [
+        field('y', createValueNode('a', at(5)), createValueNode('b', at(10))),
+        field('z', createValueNode(1, at(20)), {
+          type: 'ObjectValueNode',
+          fields: [inner],
+          loc: at(25),
+        }),
+      ],
+      loc: at(1),
+    };
+
+    const seen = visit([{ type: 'FieldEntry', name: 'a', value, loc: at(1) }]);
+
+    expect(seen).toEqual([
+      ['a', 5],
+      ['b', 10],
+      ['c', 30],
+      ['d', 40],
+    ]);
+  });
+
+  it('should visit the default of a direct field, also next to a text and a list', () => {
+    const entry = (name: string, column: number): BlockEntry => ({
+      ...field(name, createValueNode(name, at(column)), createValueNode('d', at(column + 5))),
+      type: 'FieldEntry',
+    });
+
+    const seen = visit([
+      { type: 'TextEntry', text: 't', loc: at(2) },
+      entry('y', 10),
+      entry('items', 20),
+      { type: 'ListEntry', value: createValueNode('i', at(30)), loc: at(30) },
+    ]);
+
+    expect(seen).toEqual([
+      ['t', 2],
+      ['y', 10],
+      ['d', 15],
+      ['items', 20],
+      ['d', 25],
+      ['i', 30],
+    ]);
+  });
+
+  it('should tell the callback which texts are in a default', () => {
+    const inner = field('w', createValueNode('c', at(30)), createValueNode('d', at(40)));
+    const body = createBlockBody(
+      [
+        {
+          ...field('y', createValueNode('a', at(5)), {
+            type: 'ObjectValueNode',
+            fields: [inner],
+            loc: at(25),
+          }),
+          type: 'FieldEntry',
+        },
+      ],
+      at(1)
+    );
+    const ast = createTestProgram({
+      blocks: [
+        {
+          type: 'Block',
+          name: 'standards',
+          content: blockBodyToContent(body),
+          canonicalBody: body,
+          loc: at(1),
+        },
+      ],
+    });
+    const seen: Array<[string, boolean]> = [];
+
+    walkText(ast, (text, _loc, inDefault) => seen.push([text, inDefault === true]));
+
+    expect(seen).toEqual([
+      ['a', false],
+      ['c', true],
+      ['d', true],
+    ]);
+  });
+
+  it('should not visit the default of an excluded field', () => {
+    const entry: BlockEntry = {
+      ...field('y', createValueNode('b', at(5)), createValueNode('c', at(10))),
+      type: 'FieldEntry',
+    };
+
+    expect(visit([entry], ['y'])).toEqual([]);
+  });
+});
+
 describe('a part made by filling another one', () => {
   const written = { file: 'b.prs', line: 3, column: 1 };
   // "{{p}} x" with a value of two lines for p
@@ -1364,6 +1495,46 @@ describe('a part made by filling another one', () => {
 
     it('walks an item which is a text', () => {
       expect(textsOfA(['other'])).toContain('other');
+    });
+  });
+
+  describe('the default of a skill', () => {
+    const defaultLoc: SourceLocation = { file: 'test.prs', line: 1, column: 1 };
+    const body = createBlockBody(
+      [
+        {
+          type: 'FieldEntry',
+          name: 't',
+          value: createValueNode('v', defaultLoc),
+          defaultValue: createValueNode({ resources: ['RES'], note: 'NOTE' }, defaultLoc),
+          loc: defaultLoc,
+        },
+        { type: 'ListEntry', value: createValueNode('ITEM', defaultLoc), loc: defaultLoc },
+      ],
+      defaultLoc
+    );
+    const content = blockBodyToContent(body);
+    const extend = { type: 'ExtendBlock', targetPath: 'skills', content, canonicalBody: body };
+    const override = {
+      type: 'OverrideBlock',
+      targetPath: 'skills',
+      replacement: { type: 'BlockReplacement', body, loc: defaultLoc },
+      loc: defaultLoc,
+    };
+
+    it.each([
+      ['@extend', { extends: [{ ...extend, loc: defaultLoc }] }],
+      ['@override', { overrides: [override] }],
+    ])('is walked without its resources in %s', (_name, program) => {
+      const ast = createTestProgram(program as unknown as Partial<Program>);
+      const scanned: string[] = [];
+      const all: string[] = [];
+
+      walkText(ast, (text) => scanned.push(text), { skipSkillResources: true });
+      walkText(ast, (text) => all.push(text));
+
+      expect(scanned).toEqual(['v', 'NOTE', 'ITEM']);
+      expect(all).toEqual(['v', 'RES', 'NOTE', 'ITEM']);
     });
   });
 });

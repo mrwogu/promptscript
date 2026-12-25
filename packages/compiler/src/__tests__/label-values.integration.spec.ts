@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
-import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
+import { compilePrompt, removeTempProjects } from './temp-project.js';
 
 const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 /** The prompt targets write an array as nested items. */
@@ -15,28 +14,12 @@ const list = (name: string): string =>
 const written = (name: string): RegExp =>
   new RegExp(`[:,;](?:\\*\\*)?\\n( *)- ${name} a\\n\\1 {2}- ${name} b\\n\\1- ${name} c\\n *End\\.`);
 
-async function compile(blocks: string, name: string, version = 'full'): Promise<string> {
-  const source = [
-    '@meta { id: "labels" syntax: "1.6.0" }',
-    '@identity { """You are a developer.""" }',
-    blocks,
-    '@prompts { r: { description: "R" compose: [identity, context, standards] user: "Hi" } }',
-  ].join('\n');
-  const root = createTempProject({ 'project.prs': source });
-  const compiler = createProjectCompiler(root, [{ name, config: { version } }]);
-  const result = await compiler.compile(join(root, 'project.prs'));
-  expect(result.errors).toEqual([]);
-  const contents = [...result.outputs.values()].map(({ content }) => content);
-  if (name !== 'bundle') return contents.join('\n');
-  return contents
-    .map((content) => JSON.parse(content) as { messages?: { content: string }[] })
-    .flatMap(({ messages = [] }) => messages.map((message) => message.content))
-    .join('\n');
-}
+const compile = (blocks: string, name: string): Promise<string> =>
+  compilePrompt(blocks, 'identity, context, standards', name);
 
 afterAll(removeTempProjects);
 
-describe('a list as the value of a known field', () => {
+describe('a block as the value of a known field', () => {
   it.each(TARGETS)('starts below its label in @standards for %s', async (name) => {
     const output = await compile(
       `@context { project: "P" }\n@standards {\n  git: { scope: ${list('Scope')} types: ["feat", ${list('Type')}] }\n` +
@@ -52,6 +35,16 @@ describe('a list as the value of a known field', () => {
     expect(output).toMatch(written('Diagram'));
     // GitHub and Antigravity write the types as inline code
     if (name !== 'github' && name !== 'antigravity') expect(output).toMatch(written('Type'));
+  });
+
+  it.each(TARGETS)('starts below its label as a heading for %s', async (name) => {
+    const output = await compile(
+      `@context { runtime: "Node" }\n@standards { git: { scope: """\n# Scope\nOne.\n""" } config: { eslint: """\n# Lint\nTwo.\n""" } }`,
+      name
+    );
+
+    expect(output).toMatch(/scope:\n *# Scope\n *One\./i);
+    expect(output).toMatch(/eslint:\n *# Lint\n *Two\./i);
   });
 
   // GitHub and Antigravity write the format as the text of a link

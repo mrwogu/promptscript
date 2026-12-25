@@ -1,31 +1,30 @@
 import type { Logger } from './logger.js';
 import { normalizePath } from './skill-references.js';
 import type {
+  Block,
   BlockContent,
+  ExtendBlock,
   MixedContent,
   ObjectContent,
   SourceLocation,
+  TextContent,
   Value,
 } from './types/index.js';
 import { authoredFields, isNodeOfType, isParserNode } from './utils/content-nodes.js';
-import { deepClone, keepsText, mergeNamedFields } from './utils/merge.js';
+import { listElements, objectFields } from './utils/items-list.js';
+import {
+  deepClone,
+  itemsPartFor,
+  itemsPartIndex,
+  keepsText,
+  mergeNamedFields,
+  uniqueConcat,
+} from './utils/merge.js';
+import { appendText, joinedLocation, reshapedLocation } from './utils/source-location.js';
 import { textList } from './utils/text-field.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The elements of a list or of a list node of the parser. */
-function listElements(value: unknown): unknown[] | undefined {
-  if (Array.isArray(value)) return value;
-  return isNodeOfType(value, 'ArrayContent') ? value.elements : undefined;
-}
-
-/** The fields of an object, undefined for a list, a text or another node. */
-function objectFields(value: unknown): Record<string, unknown> | undefined {
-  if (!isRecord(value) || listElements(value)) return undefined;
-  if (isNodeOfType(value, 'ObjectContent')) return value.properties;
-  return isParserNode(value) ? undefined : value;
 }
 
 /**
@@ -40,11 +39,11 @@ export function plainFields({ listItems, properties }: ObjectContent): Record<st
 }
 
 /**
- * Merge the object of an `@extend` into a plain value, its dash entries included. Two `items`
- * maps are merged as always, and the entries go in front of the result.
+ * Merge the object of an `@extend` into a plain value, its dash entries included. An `items`
+ * map or text is merged as without the entries, and they go in front of the result.
  *
  * @param merge - Merges the fields into the target
- * @returns what `merge` returns, or the map with the entries
+ * @returns what `merge` returns, with the entries in `items`
  * @internal Shared by the resolvers.
  */
 export function mergeWithEntries<T extends Value | undefined>(
@@ -53,11 +52,72 @@ export function mergeWithEntries<T extends Value | undefined>(
   merge: (fields: Record<string, Value>) => T
 ): T {
   const items = isRecord(target) ? target['items'] : undefined;
-  if (!ext.listItems || !objectFields(items) || !objectFields(ext.properties['items'])) {
-    return merge(plainFields(ext));
-  }
+  const written = ext.properties['items'];
+  const isBeside = ext.listItems && written !== undefined && !Array.isArray(written);
+  // Over a list the entries are appended, unless the list has an element which takes `written`
+  const isInPlace = Array.isArray(items) ? itemsPartFor(items, written) >= 0 : items !== undefined;
+  if (!isBeside || !isInPlace) return merge(plainFields(ext));
   const properties = merge(ext.properties) as Record<string, Value>;
-  return plainFields({ ...ext, properties }) as T;
+  const merged = properties['items'];
+  const part = itemsPartIndex(merged);
+  if (part < 0) return plainFields({ ...ext, properties }) as T;
+  const list = merged as Value[];
+  const before = list.slice(0, part);
+  const entries = uniqueConcat(before, ext.listItems!);
+  return { ...properties, items: [...entries, list[part]!] } as unknown as T;
+}
+
+/** The list with the result of `write` in place of one element. */
+function writeElement(list: Value[], index: number, write: (element: Value) => Value): Value {
+  return list.map((element, at) => (at === index ? write(element) : element));
+}
+
+/**
+ * What an `@extend` with a path writes into a list `items`: a list joins it, and a map or a
+ * text goes into the element which takes it.
+ *
+ * @param write - Merges the extension into a value
+ * @returns undefined when neither applies, so the caller writes to the list itself
+ * @internal Shared by the resolvers.
+ */
+export function mergeIntoItems(
+  name: string,
+  list: Value | undefined,
+  ext: BlockContent,
+  write: (element: Value, content: BlockContent) => Value
+): Value | undefined {
+  if (name !== 'items' || !Array.isArray(list)) return undefined;
+  if (ext.type === 'ArrayContent') {
+    const items = { items: ext.elements };
+    return mergeNamedFields<Record<string, Value>>({ items: list }, items, ext.loc)['items'];
+  }
+  // Dash entries next to fields or a text are entries of the list, the rest is for its element
+  const { listItems, ...content } = ext as ObjectContent;
+  const rest = content as BlockContent;
+  const written = rest.type === 'ObjectContent' ? rest.properties : rest;
+  const part = itemsPartFor(list, written);
+  if (part < 0) return undefined;
+  const element = write(list[part]!, rest);
+  // The element which takes a write is the last one
+  const before = list.slice(0, part);
+  return [...(listItems ? uniqueConcat(before, listItems) : before), element];
+}
+
+/**
+ * A path below a list `items` goes into the element which takes a map.
+ *
+ * @param write - Writes at the rest of the path
+ * @returns undefined when the list has no such element
+ * @internal Shared by the resolvers.
+ */
+export function stepIntoItems(
+  name: string,
+  list: Value,
+  write: (element: Value) => Value
+): Value | undefined {
+  if (name !== 'items' || !Array.isArray(list)) return undefined;
+  const part = itemsPartIndex(list);
+  return part < 0 ? undefined : writeElement(list, part, write);
 }
 
 /**
@@ -221,4 +281,74 @@ export function withoutResolverKeys<T extends BlockContent>(content: T): T {
   if (content.type !== 'ObjectContent' && content.type !== 'MixedContent') return content;
   const fields = Object.entries(content.properties).filter(([key]) => !key.startsWith('__'));
   return { ...content, properties: Object.fromEntries(fields) };
+}
+
+/**
+ * `second` after `first`, as the content of a skill. A text read from a `SKILL.md` keeps its
+ * location, since a later layer reads that file again.
+ *
+ * @internal Shared by the resolvers.
+ */
+export function joinSkillText(first: TextContent, second: TextContent): TextContent {
+  const joined = appendText(first, second);
+  if (!/(^|[\\/])SKILL\.md$/.test(first.loc?.file ?? '')) return joined;
+  return { ...joined, loc: joinedLocation(first.loc, first, second) };
+}
+
+/** The content of a skill as a text, when it is a string or a text. */
+function contentAsText(content: unknown, loc: SourceLocation): TextContent | undefined {
+  if (isNodeOfType(content, 'TextContent')) return content;
+  if (typeof content !== 'string') return undefined;
+  return {
+    type: 'TextContent',
+    value: content,
+    loc: content.includes('\n') ? reshapedLocation(content, loc) : loc,
+  };
+}
+
+/** Where the block writes the content of a skill. */
+function contentLocation(block: Block, name: string): SourceLocation | undefined {
+  // A skill or a field written twice has the value of the last one
+  const entries = [...(block.canonicalBody?.entries ?? [])].reverse();
+  const skill = entries.find((entry) => entry.type === 'FieldEntry' && entry.name === name);
+  if (skill?.type !== 'FieldEntry' || skill.value.type !== 'ObjectValueNode') return undefined;
+  const fields = [...skill.value.fields].reverse();
+  return fields.find((field) => field.name === 'content')?.value.loc;
+}
+
+/**
+ * Append the text of `@extend skills.<name>.content` to the content of the skill. The content
+ * before it may be a text, a quoted string or nothing.
+ *
+ * @param target - The block which the extension was applied to
+ * @param merged - The content of the block after the merge
+ * @returns `merged` itself for any other extension
+ * @internal Shared by the resolvers.
+ */
+export function appendSkillContent(
+  target: Block,
+  merged: BlockContent,
+  path: readonly string[],
+  ext: ExtendBlock
+): BlockContent {
+  const [name, property] = path;
+  const text = ext.content;
+  if (path.length !== 2 || property !== 'content' || text.type !== 'TextContent') return merged;
+  if (target.content.type !== 'ObjectContent' && target.content.type !== 'MixedContent') {
+    return merged;
+  }
+  const { properties } = merged as MixedContent;
+  const skill = properties[name!];
+  if (!isRecord(skill)) return merged;
+
+  const previous = target.content.properties[name!];
+  const before = contentAsText(
+    isRecord(previous) ? previous['content'] : undefined,
+    contentLocation(target, name!) ?? text.loc
+  );
+  const content = before ? joinSkillText(before, text) : text;
+  return {
+    ...(merged as MixedContent),
+    properties: { ...properties, [name!]: { ...skill, content } },
+  };
 }

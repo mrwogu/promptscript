@@ -305,6 +305,14 @@ describe('sources that parse both ways', () => {
     }
   );
 
+  it('only guesses about a fence whose text holds a shorter run and a block', () => {
+    const source = `@meta { id: "a" syntax: "1.7.0" }\n@context {\n  ${Q4}\nExample:\n${Q3}\n@identity {\n  ${Q4}\n}\n@broken {{{\n`;
+
+    const messages = parse(source).errors.map((error) => error.message);
+
+    expect(messages.join()).toContain(`${Q4} may only close where the next text opens one.`);
+  });
+
   it('reports the errors of a @meta block that never closes', () => {
     const result = parse(`@meta {\n  syntax: "1.7.0"\n  x: ${Q4}\n  a\n  ${Q4}\n`);
 
