@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { join } from 'node:path';
 import { BUILTIN_FORMATTERS } from '@promptscript/formatters';
-import { createProjectCompiler, createTempProject, removeTempProjects } from './temp-project.js';
+import { compilePrompt, removeTempProjects } from './temp-project.js';
 
 const TARGETS = Object.keys(BUILTIN_FORMATTERS);
 /** The prompt targets write an array as nested items. */
@@ -15,24 +14,8 @@ const list = (name: string): string =>
 const written = (name: string): RegExp =>
   new RegExp(`[:,;](?:\\*\\*)?\\n( *)- ${name} a\\n\\1 {2}- ${name} b\\n\\1- ${name} c\\n *End\\.`);
 
-async function compile(blocks: string, name: string, version = 'full'): Promise<string> {
-  const source = [
-    '@meta { id: "labels" syntax: "1.6.0" }',
-    '@identity { """You are a developer.""" }',
-    blocks,
-    '@prompts { r: { description: "R" compose: [identity, context, standards] user: "Hi" } }',
-  ].join('\n');
-  const root = createTempProject({ 'project.prs': source });
-  const compiler = createProjectCompiler(root, [{ name, config: { version } }]);
-  const result = await compiler.compile(join(root, 'project.prs'));
-  expect(result.errors).toEqual([]);
-  const contents = [...result.outputs.values()].map(({ content }) => content);
-  if (name !== 'bundle') return contents.join('\n');
-  return contents
-    .map((content) => JSON.parse(content) as { messages?: { content: string }[] })
-    .flatMap(({ messages = [] }) => messages.map((message) => message.content))
-    .join('\n');
-}
+const compile = (blocks: string, name: string): Promise<string> =>
+  compilePrompt(blocks, 'identity, context, standards', name);
 
 afterAll(removeTempProjects);
 
