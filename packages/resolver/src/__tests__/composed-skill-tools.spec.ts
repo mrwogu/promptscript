@@ -150,6 +150,18 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
   });
 
   it.each([
+    ['a phase with tools', 'one', ['Read', 'T1']],
+    ['a phase without tools', 'plain', ['Read']],
+  ])('should keep the tools of the file when the .prs value is no list: %s', async (...row) => {
+    const [, phase, expected] = row;
+
+    const { skill } = await skillOf({ 'project.prs': block('allowedTools: "Own"', phase) });
+
+    const raw = parse(String(skill['__rawFrontmatter'])) as Record<string, unknown>;
+    expect(raw['allowed-tools']).toEqual(expected);
+  });
+
+  it.each([
     ['Bash(git add:*) Read', ['Bash(git add:*)', 'Read', 'T1']],
     ['Read, Grep', ['Read', 'Grep', 'T1']],
     ['Bash(a b, c (d e)), Read Grep', ['Bash(a b, c (d e))', 'Read', 'Grep', 'T1']],
