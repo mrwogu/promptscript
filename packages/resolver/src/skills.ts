@@ -2242,16 +2242,13 @@ function warnReplacedKeys(
     const named = prsFiles.length > 0 ? prsFiles : files;
     const file = named.length === 1 ? named[0]! : 'the .prs file';
     const verb = key === 'description' ? 'differs' : 'differ';
+    // The SKILL.md of another layer can give the value, so no .prs file has it.
+    const used = basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
     logger.warn(
       `Skill '${source.skillName}': ${key} in ${file} ${verb} from ${source.skillMdPath}. ` +
-        `Using ${usedValue(key, file)}.`
+        `Using ${used}.`
     );
   }
-}
-
-/** Names the used value. The SKILL.md of another layer can give it, so no .prs file has it. */
-function usedValue(key: string, file: string): string {
-  return basename(file) === 'SKILL.md' ? `the ${key} from ${file}` : `the .prs ${key}`;
 }
 
 /** The files in which the changed parts of a value are written. */
@@ -2270,12 +2267,14 @@ function changedFiles(
       for (const file of changedFiles(value, before[name], current[name])) files.add(file);
     }
   }
-  if (files.size === 0) {
-    // A value read from SKILL.md is placed in the project, but written in that file.
-    const written = writtenLoc(node).file;
-    files.add(basename(written) === 'SKILL.md' ? written : node.loc.file);
-  }
+  if (files.size === 0) files.add(authoredFile(node));
   return files;
+}
+
+/** The file of a value. One read from SKILL.md is placed in the project, but written in that file. */
+function authoredFile(node: ValueNode): string {
+  const written = writtenLoc(node).file;
+  return basename(written) === 'SKILL.md' ? written : node.loc.file;
 }
 
 /** The value of each key of the skills of a block, with its place. */
