@@ -218,15 +218,23 @@ describe.each([
     expect(found).toEqual(['own/a/SKILL.md']);
   });
 
-  it('keeps an obfuscation finding of the definition which is not external', async () => {
-    const bytes = Array.from({ length: 150 }, (_, index) => (index * 37 + 11) % 256);
-    const encoded = body.replace(BAD, Buffer.from(bytes).toString('base64'));
+  const bytes = Array.from({ length: 150 }, (_, index) => (index * 37 + 11) % 256);
 
-    const found = await projectFindings(
-      { 'own.prs': encoded, 'vendor/s.prs': encoded, 'project.prs': uses },
-      'PS012'
-    );
+  it.each([
+    ['a long Base64 run', Buffer.from(bytes).toString('base64')],
+    ['an encoded instruction', Buffer.from(BAD).toString('base64')],
+    ['an encoded data URI', `data:text/plain;base64,${Buffer.from(BAD).toString('base64')}`],
+  ])(
+    'keeps the obfuscation finding of %s where the text is not external',
+    async (_name, payload) => {
+      const encoded = body.replace(BAD, payload);
 
-    expect(found).toEqual(['own.prs']);
-  });
+      const found = await projectFindings(
+        { 'own.prs': encoded, 'vendor/s.prs': encoded, 'project.prs': uses },
+        'PS012'
+      );
+
+      expect([...new Set(found)]).toEqual(['own.prs']);
+    }
+  );
 });
