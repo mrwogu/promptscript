@@ -1,17 +1,15 @@
 import { basename } from 'node:path';
-import type {
-  Program,
-  Block,
-  ObjectContent,
-  Value,
-  InlineUseDeclaration,
-  ProvenanceTrace,
-  SourceLocation,
-  ResolvedPhase,
-  SyntaxFeatureUsage,
-  TextPart,
-} from '@promptscript/core';
 import {
+  type Program,
+  type Block,
+  type ObjectContent,
+  type Value,
+  type InlineUseDeclaration,
+  type ProvenanceTrace,
+  type SourceLocation,
+  type ResolvedPhase,
+  type SyntaxFeatureUsage,
+  type TextPart,
   blockContentToBody,
   bindParams,
   getSkillPhaseSourceLabel,

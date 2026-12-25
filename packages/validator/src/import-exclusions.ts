@@ -1,13 +1,15 @@
-import type { EqualSkillCopies } from '@promptscript/core';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { TEXT_PARTS, textPartSpans, textPieces } from '@promptscript/core';
-import type {
-  Lockfile,
-  SourceLocation,
-  TextPart,
-  TextPiece,
-  ValidationExclude,
+import {
+  type EqualSkillCopies,
+  TEXT_PARTS,
+  textPartSpans,
+  textPieces,
+  type Lockfile,
+  type SourceLocation,
+  type TextPart,
+  type TextPiece,
+  type ValidationExclude,
 } from '@promptscript/core';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { ImportRoot, ValidatorConfig } from './types.js';
 
 /**
