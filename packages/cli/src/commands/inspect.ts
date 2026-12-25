@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import {
+  isInternalSkillKey,
   isTextContent,
   sealedNames,
   type CanonicalBlock,
@@ -187,7 +188,7 @@ const INTERNAL_KEYS = new Set(['type', 'loc', 'properties', 'composedFrom']);
 
 /** Whether a key is resolver data and not a property which an author wrote. */
 function isInternalKey(key: string): boolean {
-  return key.startsWith('__') || INTERNAL_KEYS.has(key);
+  return isInternalSkillKey(key) || INTERNAL_KEYS.has(key);
 }
 
 function outputProperties(

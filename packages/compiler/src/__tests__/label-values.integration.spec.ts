@@ -36,7 +36,7 @@ async function compile(blocks: string, name: string, version = 'full'): Promise<
 
 afterAll(removeTempProjects);
 
-describe('a list as the value of a known field', () => {
+describe('a block as the value of a known field', () => {
   it.each(TARGETS)('starts below its label in @standards for %s', async (name) => {
     const output = await compile(
       `@context { project: "P" }\n@standards {\n  git: { scope: ${list('Scope')} types: ["feat", ${list('Type')}] }\n` +
@@ -52,6 +52,16 @@ describe('a list as the value of a known field', () => {
     expect(output).toMatch(written('Diagram'));
     // GitHub and Antigravity write the types as inline code
     if (name !== 'github' && name !== 'antigravity') expect(output).toMatch(written('Type'));
+  });
+
+  it.each(TARGETS)('starts below its label as a heading for %s', async (name) => {
+    const output = await compile(
+      `@context { runtime: "Node" }\n@standards { git: { scope: """\n# Scope\nOne.\n""" } config: { eslint: """\n# Lint\nTwo.\n""" } }`,
+      name
+    );
+
+    expect(output).toMatch(/scope:\n *# Scope\n *One\./i);
+    expect(output).toMatch(/eslint:\n *# Lint\n *Two\./i);
   });
 
   // GitHub and Antigravity write the format as the text of a link

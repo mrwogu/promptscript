@@ -116,6 +116,7 @@ When `@extend` targets a skill, each property follows a specific merge strategy:
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
 For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](#skills-found-on-disk).
+`prs inspect` shows such a layer as `appended`.
 
 ### Replace Example
 

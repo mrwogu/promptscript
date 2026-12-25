@@ -169,4 +169,24 @@ describe('the indentation of a list in a text block', () => {
       );
     }
   );
+
+  it.each(
+    targets.flatMap((target) => [
+      [target, 'heading', '## Rules\nText.', /notes:\n( +)## Rules\n\1Text\.$/im],
+      [target, 'table', '| a | b |\n| - | - |', /notes:\n\n( +)\| a \| b \|\n\1\| -+ \| -+ \|$/im],
+      [target, 'thematic break', '---\nText.', /notes:\n\n( +)---\n\1Text\.$/im],
+      [target, 'quote', '> a\n> b', /notes:\n( +)> a\n\1> b$/im],
+    ])
+  )('should start below the label of a field in %s for a %s', async (target, _name, text, want) => {
+    const source = [
+      '@meta { id: "indent" syntax: "1.6.0" }',
+      '@identity { """You are a developer.""" }',
+      `@context {\n  notes: """\n${text}\n"""\n}`,
+      '@prompts { r: { description: "R" compose: [context] user: "Hi" } }',
+    ].join('\n');
+
+    const output = await compile({ 'project.prs': source }, target);
+
+    expect(textIn(output, target)).toMatch(want);
+  });
 });
