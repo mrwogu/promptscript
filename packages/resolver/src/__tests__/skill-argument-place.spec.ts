@@ -25,9 +25,10 @@ async function filledPart(project: string, base = ''): Promise<TextPart> {
 
   expect(errors).toEqual([]);
   const block = canonicalAst!.blocks.find((candidate) => candidate.name === 'skills')!;
-  const skill = block.body.entries.find(
-    (candidate): candidate is FieldEntry => candidate.type === 'FieldEntry'
-  )!;
+  // A skill written again keeps the earlier entry too, and the last one is used
+  const skill = [...block.body.entries]
+    .reverse()
+    .find((candidate): candidate is FieldEntry => candidate.type === 'FieldEntry')!;
   const { fields } = skill.value as ObjectValueNode;
   return fields.find((field) => field.name === 'content')!.value.loc[TEXT_PARTS]![0]!;
 }
@@ -41,6 +42,17 @@ describe('the place of a skill argument', () => {
     const part = await filledPart('@skills {\n  s: {\n    p: "one"\n  }\n}');
 
     expect(part.from!.edits[0]!.loc?.line).toBe(5);
+  });
+
+  it.each([
+    ['key', 's: {\n    p: "one"\n    p: "two"\n  }', 6],
+    ['key of params', 's: {\n    params: {\n      p: "one"\n      p: "two"\n    }\n  }', 7],
+    ['params field', 's: {\n    params: { p: "one" }\n    params: { p: "two" }\n  }', 6],
+    ['skill', 's: { p: "one" }\n  s: { p: "two" }', 5],
+  ])('is that of the last one when a %s is written twice', async (_name, skills, line) => {
+    const part = await filledPart(`@skills {\n  ${skills}\n}`);
+
+    expect(part.from!.edits[0]!.loc?.line).toBe(line);
   });
 
   it.each([
