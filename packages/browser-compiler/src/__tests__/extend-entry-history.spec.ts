@@ -26,6 +26,10 @@ describe('the history of appended list entries', () => {
 @extend standards.t.list {
   - "b"
 }
+@extend standards.t {
+  items: ["i"]
+  - "p"
+}
 `,
     });
 
@@ -48,6 +52,8 @@ describe('the history of appended list entries', () => {
       'standards.n.items[0]': [14],
       'standards.t.properties.list[0]': [17],
       'standards.t.properties.list[1]': [20],
+      'standards.t.properties.items[0]': [23],
+      'standards.t.listItems[0]': [24],
     });
   });
 });
