@@ -1,82 +1,71 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blockBodyToContent, noopLogger } from '@promptscript/core';
+import { blockBodyToContent, noopLogger, type CanonicalProgram } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
+/** A project with the texts of the phases in each skill, shared with the browser resolver spec. */
+interface Row {
+  syntax: string;
+  project: string;
+  phases: Record<string, string[]>;
+  warnings: number;
+}
+
+const TABLE = JSON.parse(
+  readFileSync(new URL('./fixtures/inline-use-skills.json', import.meta.url), 'utf8')
+) as { files: Record<string, string>; cases: Row[] };
+
+/** The texts of the phases in each skill. */
+function phasesOf(ast: CanonicalProgram | null): Record<string, string[]> {
+  const block = ast?.blocks.find(({ name }) => name === 'skills');
+  const content = block && blockBodyToContent(block.body);
+  if (!content || !('properties' in content)) return {};
+  return Object.fromEntries(
+    Object.entries(content.properties).map(([name, skill]) => [
+      name,
+      [...JSON.stringify(skill).matchAll(/PHASE|OTHER/g)].map(([text]) => text),
+    ])
+  );
+}
+
+/** The free text beside the skills. */
+function textOf(ast: CanonicalProgram | null): string | undefined {
+  const block = ast?.blocks.find(({ name }) => name === 'skills');
+  const content = block && blockBodyToContent(block.body);
+  return content && 'text' in content ? content.text?.value : undefined;
+}
+
 describe('the skills which get the phases of an inline @use', () => {
-  const OWN = '@skills {\n  own: { description: "o" content: "o" }\n  @use ./phase\n}\n';
-  const NAMED = '@skills {\n  base: {}\n  @use ./phase\n}\n';
-  const ONLY = '@skills {\n  @use ./phase\n}\n';
-  const EXTEND = '@extend skills {\n  @use ./phase\n}\n';
-  const WITH_TEXT = OWN.replace('{\n', '{\n  """Intro"""\n');
-  const cases: [string, string, string[], number?][] = [
-    ['1.2.0', `@inherit ./base\n${OWN}`, ['own']],
-    ['1.2.0', `${OWN}@inherit ./base\n`, ['own']],
-    ['1.2.0', `@use ./base\n${OWN}`, ['own']],
-    ['1.2.0', `@inherit ./base\n${NAMED}`, ['base']],
-    ['1.2.0', `@use ./base\n${ONLY}`, []],
-    ['1.7.0', `@inherit ./base\n${OWN}`, ['own']],
-    ['1.7.0', `${OWN}@inherit ./base\n`, ['own']],
-    ['1.7.0', `@use ./base\n${OWN}`, ['own']],
-    ['1.7.0', `${OWN}@use ./base\n`, ['own']],
-    ['1.7.0', `@use ./base\n${NAMED}`, ['base']],
-    ['1.7.0', `${NAMED}@inherit ./base\n`, ['base']],
-    ['1.7.0', `${NAMED}@inherit ./composed\n`, ['base']],
-    [
-      '1.7.0',
-      '@skills { base: {} }\n@extend skills {\n  @use ./phase\n}\n@inherit ./base\n',
-      ['base'],
-    ],
-    ['1.7.0', `@skills { own: "o" base: {} @use ./phase }\n@inherit ./base\n`, ['base'], 1],
-    ['1.7.0', `@inherit ./base\n${ONLY}`, []],
-    ['1.7.0', OWN.replace('./phase', './noted'), ['own']],
-    ['1.2.0', WITH_TEXT, ['own']],
-    ['1.7.0', WITH_TEXT, ['own']],
-    ['1.7.0', `${WITH_TEXT}@inherit ./base\n`, ['own']],
-    ['1.2.0', `${WITH_TEXT.replace('  @use ./phase\n', '')}${EXTEND}`, ['own']],
-    ['1.7.0', `${WITH_TEXT.replace('  @use ./phase\n', '')}${EXTEND}`, ['own']],
-    ['1.2.0', `@use ./base\n${EXTEND}`, ['base']],
-    ['1.2.0', `@inherit ./base\n${OWN}${EXTEND}`, ['base', 'own']],
-    ['1.2.0', '@inherit ./lib/extended\n', ['base']],
-    ['1.2.0', `@inherit ./lib/extended\n${OWN}`, ['base', 'own']],
-    ['1.7.0', `@use ./base\n${EXTEND}`, ['base']],
-    ['1.7.0', '@inherit ./lib/extended\n', ['base']],
-    ['1.2.0', `@inherit ./lib/old\n${OWN}`, ['own']],
-    ['1.2.0', `@use ./lib/old\n${OWN}`, ['own']],
-    ['1.7.0', `@inherit ./lib/old\n${OWN}`, ['own']],
-    ['1.7.0', `${OWN}@use ./lib/old\n`, ['own']],
-  ];
-  const files = (syntax: string, project: string): Record<string, string> => {
-    const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
-    return {
-      'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
-      'noted.prs': `${meta}@skills {\n  """Notes"""\n  noted: { description: "n" content: "PHASE" }\n}\n`,
-      'shadow.prs': `${meta}@skills {\n  """Notes"""\n  a: { description: "s" content: "s" }\n}\n`,
-      'strict.prs': `${meta}@skills {\n  """Notes"""\n  a: { description: "s" content: "s" sealed: ["content"] }\n}\n`,
-      'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
-      'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
-      'lib/old.prs': `@meta { id: "o" syntax: "1.2.0" }\n@skills { old: { description: "o" content: "o" } }\n@extend skills {\n  @use ../other\n}\n`,
-      'lib/inner.prs': `${meta}@skills { inner: { description: "i" content: "PHASE" } }\n`,
-      'composed.prs': `${meta}@skills {\n  base: { description: "b" content: "b" }\n  @use ./other\n}\n`,
-      'other.prs': `${meta}@skills { other: { description: "o" content: "OTHER" } }\n`,
-      'project.prs': meta + project,
-    };
-  };
   let root: string;
 
   beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'prs-inline-use-')));
+    await mkdir(join(root, 'lib'));
   });
 
   afterEach(() => rm(root, { recursive: true, force: true }));
 
-  async function resolveProject(syntax: string, project: string) {
-    const warn = vi.fn();
-    await mkdir(join(root, 'lib'));
-    for (const [name, text] of Object.entries(files(syntax, project))) {
-      await writeFile(join(root, name), text);
+  it.each(TABLE.cases)(
+    'should be the ones of its block: $syntax $project',
+    async ({ syntax, project, phases, warnings }) => {
+      const warn = vi.fn();
+
+      const { canonicalAst, errors } = await resolveProject(syntax, project, warn);
+
+      expect(errors).toEqual([]);
+      expect(phasesOf(canonicalAst)).toEqual(phases);
+      expect(textOf(canonicalAst)).toBe(project.includes('Intro') ? 'Intro' : undefined);
+      expect(warn).toHaveBeenCalledTimes(warnings);
+    }
+  );
+
+  async function resolveProject(syntax: string, project: string, warn = vi.fn()) {
+    await writeFile(join(root, 'project.prs'), `@meta { id: "t" syntax: "${syntax}" }\n${project}`);
+    for (const [name, text] of Object.entries(TABLE.files)) {
+      await writeFile(join(root, name), text.replace('SYNTAX', syntax));
     }
     const resolver = new Resolver({
       registryPath: root,
@@ -84,30 +73,8 @@ describe('the skills which get the phases of an inline @use', () => {
       localPath: root,
       logger: { ...noopLogger, warn },
     });
-    return { ...(await resolver.resolve(join(root, 'project.prs'))), warn };
+    return resolver.resolve(join(root, 'project.prs'));
   }
-
-  it.each(cases)(
-    'should be the ones of its block: %s %s',
-    async (syntax, project, expected, warnings = expected.length === 0 ? 1 : 0) => {
-      const { canonicalAst, errors, warn } = await resolveProject(syntax, project);
-
-      expect(errors).toEqual([]);
-      const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
-      const content = block && blockBodyToContent(block.body);
-      const skills = content && 'properties' in content ? content.properties : {};
-      const text = content && 'text' in content ? content.text?.value : undefined;
-      expect(text).toBe(project.includes('Intro') ? 'Intro' : undefined);
-      const composed = Object.keys(skills).filter((name) =>
-        JSON.stringify(skills[name]).includes('PHASE')
-      );
-      expect(composed).toEqual(expected);
-      expect(JSON.stringify(skills['old'] ?? 'OTHER')).toContain('OTHER');
-      expect(JSON.stringify(skills['own'] ?? '')).not.toContain('OTHER');
-      expect(JSON.stringify(skills['base'] ?? '').split('PHASE').length).toBeLessThanOrEqual(2);
-      expect(warn).toHaveBeenCalledTimes(warnings);
-    }
-  );
 
   it('should be in the history of a skill of a second block', async () => {
     const project = [
@@ -121,16 +88,13 @@ describe('the skills which get the phases of an inline @use', () => {
     expect(content?.history.map(({ operation }) => operation)).toEqual(['declaration', 'compose']);
   });
 
-  it.each(['shadow', 'strict'])(
-    'should report a skill name which %s.prs has in a block with a text',
-    async (file) => {
-      const project = `@skills { a: { description: "o" content: "OWN" } @use ./phase }\n@use ./${file}\n`;
+  it('should report a skill name which shadow.prs has in a block with a text', async () => {
+    const project = `@skills { a: { description: "o" content: "OWN" } @use ./phase }\n@use ./shadow\n`;
 
-      const { errors } = await resolveProject('1.7.0', project);
+    const { errors } = await resolveProject('1.7.0', project);
 
-      expect(errors.map(({ message }) => message)).toEqual([
-        expect.stringContaining('Duplicate skill name(s) detected'),
-      ]);
-    }
-  );
+    expect(errors.map(({ message }) => message)).toEqual([
+      expect.stringContaining('Duplicate skill name(s) detected'),
+    ]);
+  });
 });

@@ -42,11 +42,8 @@ import {
   blockBodyToContent,
   consumeInlineUses,
   hasPendingComposition,
-  addedPhases,
+  createPhaseComposer,
   inlineUseSkillNames,
-  skillsWithoutPhases,
-  withInlineUses,
-  type AddedPhases,
   getInlineUses,
   isTextContent,
   textList,
@@ -245,6 +242,25 @@ function effectiveCompositionPath(blocks: readonly Block[], path: string): strin
     return parts.slice(1).join('.');
   }
   return path;
+}
+
+/** The history steps of an applied `@extend`, with its entries at their places in `blocks`. */
+function extensionEvents(
+  extension: ExtendBlock,
+  pathBlocks: readonly Block[],
+  blocks: readonly Block[]
+): ProvenanceEvent[] {
+  const targetPath = effectiveCompositionPath(pathBlocks, extension.targetPath);
+  const finalBody = blocks.find((block) => block.name === targetPath.split('.')[0])?.canonicalBody;
+  return collectProvenanceEvents(
+    extension.canonicalBody,
+    targetPath,
+    'extend',
+    extension.loc,
+    extension.replacements?.length ? 'replaced' : 'merged',
+    extension.replacements?.length ? 'replace' : 'merge',
+    finalBody ? { finalBody } : {}
+  );
 }
 
 function isValueRecord(value: unknown): value is Record<string, Value> {
@@ -521,16 +537,7 @@ export class BrowserResolver {
     if (!sequentialOperations) {
       try {
         ast = await this.applyExtends(ast, async (extension, extensionBlocks, extended) => {
-          provenanceEvents.push(
-            ...collectProvenanceEvents(
-              extension.canonicalBody,
-              effectiveCompositionPath(extensionBlocks, extension.targetPath),
-              'extend',
-              extension.loc,
-              extension.replacements?.length ? 'replaced' : 'merged',
-              extension.replacements?.length ? 'replace' : 'merge'
-            )
-          );
+          provenanceEvents.push(...extensionEvents(extension, extensionBlocks, extended.blocks));
           if (!hasPendingComposition(extended.blocks)) return extended;
           const composed = await this.resolveComposition(
             extended,
@@ -646,32 +653,11 @@ export class BrowserResolver {
       syntaxFeatures: getSyntaxFeatureUsages(ast),
     };
 
-    const added: AddedPhases[] = [];
-    const compose = async (skillNames?: ReadonlySet<string>): Promise<void> => {
-      const { blocks: pending } = result;
-      result = await this.resolveComposition(
-        result,
-        absPath,
-        sources,
-        errors,
-        provenanceEvents,
-        skillNames
-      );
-      const phases = addedPhases(pending, result.blocks);
-      if (phases) added.push(phases);
-    };
-    // The content of the parent takes the place of the one of a block above the @inherit
-    const composeAgain = async (before: readonly Block[]): Promise<void> => {
-      const { blocks: merged } = result;
-      for (const phases of [...added]) {
-        const skillNames = skillsWithoutPhases(phases, before, merged);
-        if (skillNames.size === 0) continue;
-        const { blocks } = result;
-        result = withInlineUses(result, phases);
-        await compose(skillNames);
-        errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
-      }
-    };
+    const composer = createPhaseComposer(
+      (program, skillNames) =>
+        this.resolveComposition(program, absPath, sources, errors, provenanceEvents, skillNames),
+      errors
+    );
 
     for (const operation of operations) {
       const { blocks: blocksBefore } = result;
@@ -690,7 +676,7 @@ export class BrowserResolver {
             { parentWins: true },
             inheritedProvenance
           );
-          await composeAgain(blocksBefore);
+          result = await composer.composeAgain(result, blocksBefore);
           break;
         case 'UseOperation':
           result = await this.resolveImports(
@@ -718,7 +704,7 @@ export class BrowserResolver {
                 }),
           };
           localBlockNames.add(block.name);
-          await compose(inlineUseSkillNames([block], this.logger));
+          result = await composer.compose(result, inlineUseSkillNames([block], this.logger));
           errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
@@ -745,17 +731,8 @@ export class BrowserResolver {
               ...result,
               blocks: this.applyExtend(result.blocks, extension),
             };
-            provenanceEvents.push(
-              ...collectProvenanceEvents(
-                extension.canonicalBody,
-                effectiveCompositionPath(result.blocks, extension.targetPath),
-                'extend',
-                extension.loc,
-                extension.replacements?.length ? 'replaced' : 'merged',
-                extension.replacements?.length ? 'replace' : 'merge'
-              )
-            );
-            await compose();
+            provenanceEvents.push(...extensionEvents(extension, result.blocks, result.blocks));
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
@@ -805,7 +782,7 @@ export class BrowserResolver {
                 )
               );
             }
-            await compose();
+            result = await composer.compose(result);
             errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(

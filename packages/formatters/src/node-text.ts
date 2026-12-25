@@ -1,5 +1,5 @@
 import { nodeContent as readNode, trimText, type Value } from '@promptscript/core';
-import { ownLine, startsWithLevel } from './block-start.js';
+import { endsInBlock, ownLine, startsWithLevel } from './block-start.js';
 
 export { entriesFirst, nodeText } from '@promptscript/core';
 
@@ -25,14 +25,21 @@ export function nodeContent(value: Value): Value | undefined {
 /**
  * Join values with `, `, or another mark. A fence is only one on a line of its own, so no
  * value goes behind its closer and no opener goes behind other text. The other blocks are
- * the same.
+ * the same, and a value below one of them needs a blank line to be outside of it.
  */
 export function joinValues(values: readonly string[], mark = ','): string {
-  return values.reduce((joined, value, index) => {
-    if (index === 0) return value;
-    if (endsWithFence(joined)) return `${joined}\n${value}`;
-    return `${joined}${mark}${behind(value)}`;
-  }, '');
+  const [first = '', ...rest] = values;
+  let joined = first;
+  let isInBlock = first.includes('\n') && endsInBlock(first);
+  for (const value of rest) {
+    const isBelow = isInBlock || endsWithFence(joined);
+    if (isInBlock) joined += `\n\n${value}`;
+    else joined += isBelow ? `\n${value}` : `${mark}${behind(value)}`;
+    // Behind other text, a value of one line starts no block
+    const written = isBelow ? `\n${value}` : value;
+    isInBlock = written.includes('\n') && endsInBlock(written);
+  }
+  return joined;
 }
 
 /** A text behind another one, on the same line when it can be there. */

@@ -392,8 +392,10 @@ export { interpolateAST }
 
 export { interpolateContent }
 
+// Warning: (ae-forgotten-export) The symbol "SkillInterpolation" needs to be exported by the entry point index.d.ts
+//
 // @internal
-export function interpolateSkillContent(content: string, params: ParamDefinition[] | undefined, args: Record<string, Value>): string;
+export function interpolateSkillContent(content: string, params: ParamDefinition[] | undefined, args: Record<string, Value>, how?: SkillInterpolation): string;
 
 export { interpolateText }
 
@@ -457,6 +459,9 @@ export function makeTextContent(value: string, file?: string, source?: string): 
 
 // @public
 export interface NativeSkillOptions {
+    composed?: boolean;
+    deferParams?: boolean;
+    deferTemplates?: boolean;
     discoverUndeclared?: boolean;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
@@ -714,6 +719,13 @@ export interface SkillFrontmatterLocations {
     // (undocumented)
     items: ReadonlyMap<string, readonly SourceLocation[]>;
     strings: ReadonlyMap<string, readonly FrontmatterString[]>;
+}
+
+// @public
+interface SkillInterpolation {
+    composedIn?: string;
+    deferred?: boolean;
+    skill?: string;
 }
 
 // @internal

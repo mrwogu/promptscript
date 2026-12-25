@@ -245,10 +245,10 @@ describe('text rule locations through the parser and resolver', () => {
         '}'
       );
 
-      // The merged value does not keep where the dash item was written, so it has the extend body.
+      // The dash item keeps where it was written
       expect(await hits(files, 'PS005')).toEqual([
         ['project.prs', 8, 9],
-        ['project.prs', 7, 21],
+        ['project.prs', 9, 5],
       ]);
     });
 

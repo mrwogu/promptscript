@@ -21,13 +21,17 @@ import {
   interpolateAST,
   reconcileBlockBody,
   composeSkill,
+  composeSkills,
   phaseContextBlocks,
+  rejectUnfilledTemplates,
   ResolveError,
   skillContentParts,
   skillPhaseFields,
+  textList,
   skillReferenceFiles,
 } from '@promptscript/core';
 import { recordPhases } from './extended-content.js';
+import { composedSkillName } from './skills.js';
 
 // ── Configuration constants ────────────────────────────────────────
 
@@ -197,29 +201,14 @@ async function resolveSkillsBlockComposition(
     };
   }
 
-  // Apply phases to each skill property in the block
-  const updatedProperties: Record<string, Value> = {};
-
-  for (const [skillName, skillValue] of Object.entries(content.properties)) {
-    if (isSkillObject(skillValue) && (options.skillNames?.has(skillName) ?? true)) {
-      const skill = skillValue as Record<string, Value>;
-      const place = { name: skillName, block: skillsBlock };
-      updatedProperties[skillName] = recordPhases(
+  return {
+    content: composeSkills(skillsBlock, content, options.skillNames, (skill, place) =>
+      recordPhases(
         skill,
         composeSkill(skill, phases, options.currentFile, place),
         composeSkill({}, phases, options.currentFile, place)['content'] as TextContent
-      );
-    } else {
-      updatedProperties[skillName] = skillValue;
-    }
-  }
-
-  return {
-    content: {
-      ...content,
-      properties: updatedProperties,
-      inlineUses: undefined,
-    },
+      )
+    ),
     syntaxFeatures: phases.flatMap((phase) => phase.syntaxFeatures),
   };
 }
@@ -246,6 +235,23 @@ function bindSubSkillParams(
       inlineUse.loc
     );
   }
+}
+
+/**
+ * Reject a `{{template}}` in an argument which goes into the text that the composition takes
+ * from a SKILL.md.
+ */
+function rejectUnfilledArguments(ast: Program, absPath: string): void {
+  const skills = ast.blocks.find((block) => block.name === 'skills')?.content;
+  if (skills?.type !== 'ObjectContent') return;
+  const name = composedSkillName(Object.keys(skills.properties), absPath);
+  const skill = skills.properties[name ?? ''];
+  if (!isSkillObject(skill)) return;
+  const obj = skill as Record<string, Value>;
+  const params = obj['params'] as Record<string, Value> | undefined;
+  rejectUnfilledTemplates(
+    textList(obj['__templateArgs']).map((param) => params?.[param] ?? obj[param])
+  );
 }
 
 /**
@@ -313,6 +319,7 @@ async function resolveInlineUse(
   }
 
   subAst = bindSubSkillParams(subAst, inlineUse, absPath);
+  rejectUnfilledArguments(subAst, absPath);
 
   // Extract skill definition from the sub-skill's @skills block
   const skillDef = extractSkillDefinition(subAst, absPath);
@@ -402,8 +409,7 @@ function extractSkillDefinition(ast: Program, absPath: string): ExtractedSkillDe
   const props = skillsBlock.content.properties;
   const skillNames = Object.keys(props);
 
-  // Try to match by filename first, then use first entry
-  const matchName = skillNames.find((n) => n === fileBaseName) ?? skillNames[0];
+  const matchName = composedSkillName(skillNames, absPath);
   if (!matchName) {
     return {
       name: fileBaseName,

@@ -1,0 +1,133 @@
+=== nested items
+- a:
+  - b
+    - c
+- d
+--->
+- a:
+  - b
+    - c
+- d
+=== a wrapped line of an item
+- a
+  b
+- d
+--->
+- a
+  b
+- d
+=== a paragraph of an item
+- a
+
+  b
+- d
+--->
+- a
+
+  b
+- d
+=== items of a number
+1. a:
+   - b
+2. d
+--->
+- 1. a:
+     - b
+- 2. d
+=== indented code
+a:
+
+    b
+      c
+
+    c
+
+d
+--->
+- a:
+
+      b
+        c
+
+      c
+- d
+=== indented code of an item
+- a:
+
+      b
+- d
+--->
+- a:
+
+      b
+- d
+=== a fence
+a:
+```sh
+b
+  c
+
+c
+```
+d
+--->
+- a:
+  ```sh
+  b
+    c
+
+  c
+  ```
+- d
+=== a fence of an item
+- a:
+  ```sh
+  b
+  ```
+- d
+--->
+- a:
+  ```sh
+  b
+  ```
+- d
+=== a fence below a list
+- a:
+```sh
+b
+```
+- d
+--->
+- a:
+  ```sh
+  b
+  ```
+- d
+=== a fence behind a marker
+- ```sh
+  b
+  ```
+- d
+--->
+- ```sh
+  b
+  ```
+- d
+=== a fence at the start
+```sh
+b
+```
+d
+--->
+- ```sh
+  b
+  ```
+- d
+=== a marker with a tab
+-	a:
+	- b
+- d
+--->
+- a:
+  - b
+- d

@@ -1,3 +1,5 @@
+import { findSealedMergeErrors } from './block-override.js';
+import type { ResolveError } from './errors/index.js';
 import type { Logger } from './logger.js';
 import type { Block, InlineUseDeclaration, ObjectContent, Program, Value } from './types/index.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
@@ -173,4 +175,58 @@ export function withInlineUses(ast: Program, { inlineUses }: AddedPhases): Progr
       : block
   );
   return { ...ast, blocks };
+}
+
+/**
+ * Composes the inline uses of one file, step by step.
+ *
+ * @internal Shared by the resolvers.
+ */
+export interface PhaseComposer {
+  /** Compose the pending inline uses into the skills, or into every skill without `skillNames`. */
+  compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program>;
+  /**
+   * Compose the earlier phases again which a merge replaced: the content of the parent takes the
+   * place of the one of a block above the `@inherit`.
+   *
+   * @param before - The blocks before the merge
+   */
+  composeAgain(ast: Program, before: readonly Block[]): Promise<Program>;
+}
+
+/**
+ * A composer which remembers the phases it added.
+ *
+ * @param resolve - Reads the files of the inline uses and composes them
+ * @param errors - Gets an error for a sealed property which phases change in `composeAgain`
+ *
+ * @internal Shared by the resolvers.
+ */
+export function createPhaseComposer(
+  resolve: PhaseComposer['compose'],
+  errors: ResolveError[]
+): PhaseComposer {
+  let added: readonly AddedPhases[] = [];
+
+  async function compose(ast: Program, skillNames?: ReadonlySet<string>): Promise<Program> {
+    const composed = await resolve(ast, skillNames);
+    const phases = addedPhases(ast.blocks, composed.blocks);
+    if (phases) added = [...added, phases];
+    return composed;
+  }
+
+  async function composeAgain(ast: Program, before: readonly Block[]): Promise<Program> {
+    let result = ast;
+    // `compose` replaces the list, so the phases which it adds here are not visited
+    for (const phases of added) {
+      const skillNames = skillsWithoutPhases(phases, before, ast.blocks);
+      if (skillNames.size === 0) continue;
+      const { blocks } = result;
+      result = await compose(withInlineUses(result, phases), skillNames);
+      errors.push(...findSealedMergeErrors(blocks, result.blocks, phases.inlineUses[0]));
+    }
+    return result;
+  }
+
+  return { compose, composeAgain };
 }
