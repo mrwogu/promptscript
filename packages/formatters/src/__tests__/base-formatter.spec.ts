@@ -148,6 +148,14 @@ class TestFormatter extends BaseFormatter {
     return this.yamlString(value);
   }
 
+  public testYamlPlain(value: string): string {
+    return this.yamlPlain(value);
+  }
+
+  public testYamlPreferredQuoted(value: string): string {
+    return this.yamlPreferredQuoted(value);
+  }
+
   public testGetNativeAgentName(ast: Program, name: string): string {
     return this.getNativeAgentName(ast, name);
   }
@@ -1286,6 +1294,31 @@ describe('BaseFormatter', () => {
 
     it('should escape line breaks and control characters, but not tabs', () => {
       expect(formatter.testYamlQuoted('a\r\n---\tb\x07')).toBe('a\\r\\n---\tb\\u0007');
+    });
+  });
+
+  describe('yamlPlain and yamlPreferredQuoted', () => {
+    it.each([
+      ['Bash(git:*)', 'Bash(git:*)'],
+      ['key: value', '"key: value"'],
+      ['*', '"*"'],
+      ['yes', '"yes"'],
+      ['<<', '"<<"'],
+      ['a\tb', String.raw`"a\tb"`],
+    ])('should write %j unquoted only when it reads back', (value, expected) => {
+      expect(formatter.testYamlPlain(value)).toBe(expected);
+    });
+
+    it.each([
+      ['plain', "'plain'"],
+      ["it's", `"it's"`],
+      [`It's "x"`, String.raw`"It's \"x\""`],
+    ])('should quote %j', (value, expected) => {
+      expect(formatter.testYamlPreferredQuoted(value)).toBe(expected);
+    });
+
+    it.each(['=', '<<'])('should quote %j in yamlString for PyYAML', (value) => {
+      expect(formatter.testYamlString(value)).toBe(`'${value}'`);
     });
   });
 
