@@ -3,6 +3,7 @@ export function lockExports(
   actual: typeof import('@promptscript/resolver')
 ): Partial<typeof import('@promptscript/resolver')> {
   return {
+    GitRefNotFoundError: actual.GitRefNotFoundError,
     redactUrl: actual.redactUrl,
     hasUnsafePathParts: actual.hasUnsafePathParts,
     shownRefusedUrl: actual.shownRefusedUrl,

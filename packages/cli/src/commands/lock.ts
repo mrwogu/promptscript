@@ -19,6 +19,7 @@ import { findStaleVendoredRepositories } from './lock-vendor.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import {
   createGitRegistry,
+  GitRefNotFoundError,
   isSemverRange,
   normalizeGitUrl,
   redactUrl,
@@ -540,6 +541,15 @@ function toRemoteUrl(repoUrl: string): string {
   return normalizeGitUrl(withProtocol);
 }
 
+/** A token clone and a fetch of a commit say in an error that the ref is not there. */
+function asMissingRef(thrown: unknown): Error {
+  const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+  const missing =
+    error instanceof GitRefNotFoundError ||
+    /couldn't find remote ref|not our ref/i.test(error.message);
+  return missing ? new NoFittingVersionError(error.message) : error;
+}
+
 /**
  * A repository which answers but has no such tag or branch is a version which nothing
  * matches, so the walk can leave it open like one of a range.
@@ -621,7 +631,7 @@ export async function resolveRemoteDependency(
         ...(fallbackUrl ? { gitUrl: fallbackUrl } : {}),
       };
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
+      lastError = asMissingRef(error);
       if (isGitTimeoutError(lastError)) {
         break;
       }

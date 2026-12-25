@@ -235,6 +235,18 @@ describe('prs lock then prs compile', () => {
     }
   });
 
+  it('names the file which asks for a commit which is not there', async () => {
+    const commit = '0123456789'.repeat(4);
+    await publishTo('b', { 'm.prs': prs('b1') }, 'v1.0.0');
+    await publishTo('a', { 'm.prs': prs('a1', `@use github.com/org/b/m@${commit}`) });
+    await writeConfig();
+    await writeEntry('@use github.com/org/a/m');
+
+    const output = await failingLock();
+
+    expect(output).toContain(`m.prs in https://github.com/org/a asks for ${commit}`);
+  });
+
   it('refuses two versions which the selected files ask for', async () => {
     await publishOutdatedRequest('@use github.com/org/b/m@v2.0.0');
 
