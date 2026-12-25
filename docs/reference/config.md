@@ -874,6 +874,10 @@ be a list of strings, or the compile stops and writes no file. The same holds fo
 a `hooks`, `env` or `enabledPlugins` value which is not an object, and for a hook event
 which is not a list, when the config has a hook for it. `null` counts as absent.
 
+The hooks which PromptScript wrote into a settings file (their command ends with
+`# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
+stay.
+
 **Codex Native Output:**
 
 The `codex` target emits native Codex agent TOML files in addition to `AGENTS.md`:
