@@ -41,6 +41,44 @@ describe('explicit override browser parity regressions', () => {
     expect(result.outputs.get('CLAUDE.md')?.content).not.toContain('Use Biome');
   });
 
+  it('replaces a list with dash entries', async () => {
+    const source = `@meta { id: "dash" syntax: "1.5.0" }
+@identity { """Dev.""" }
+@standards { testing: ["Use Jest"] }
+@guards { ts: { applyTo: ["**/*.ts"] description: "TS" content: "Strict." } }
+@override standards.testing { - "Use Vitest" }
+@override guards.ts.applyTo { - "**/*.tsx" }
+`;
+
+    const result = await compile({ 'project.prs': source }, 'project.prs', {
+      formatters: [{ name: 'claude', config: { version: 'full' } }],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.outputs.get('CLAUDE.md')?.content).toContain('\n- Use Vitest');
+    expect(result.outputs.get('CLAUDE.md')?.content).not.toContain('Use Jest');
+    expect(result.outputs.get('.claude/rules/ts.md')?.content).toContain('  - "**/*.tsx"');
+  });
+
+  it.each([
+    ['fields replace a value', 'standards.a { y?: "b" = "c" }'],
+    ['an object replaces a value', 'standards.a { { y?: "b" = "c" } }'],
+    ['an object replaces a block', 'standards { { a: { y?: "b" = "c" } } }'],
+  ])('keeps the optional mark and default when %s', async (_form, override) => {
+    const source = `@meta { id: "marks" syntax: "1.5.0" }
+@standards { a: { q: "1" } }
+@override ${override}
+`;
+    const resolver = new BrowserResolver({ fs: new VirtualFileSystem({ 'project.prs': source }) });
+
+    const { canonicalAst, errors } = await resolver.resolve('project.prs');
+
+    expect(errors).toEqual([]);
+    expect(canonicalAst?.blocks[0]?.body.entries).toMatchObject([
+      { value: { fields: [{ name: 'y', optional: true, defaultValue: { value: 'c' } }] } },
+    ]);
+  });
+
   it('lets later inherit operations replace earlier block values', async () => {
     const resolver = new BrowserResolver({
       fs: new VirtualFileSystem({

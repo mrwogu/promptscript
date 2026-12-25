@@ -1,6 +1,6 @@
 import type { ValidationRule } from '../types.js';
-import { textToScan } from '../copied-text.js';
 import { isExternalLocation } from '../external-content.js';
+import { uncoveredMatches } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
 
 /**
@@ -704,14 +704,19 @@ export const obfuscatedContent: ValidationRule = {
         // Skipped for imported (registry cache / vendored) content: a project
         // cannot fix a heuristic hit in someone else's skill, and --strict
         // would turn it into a hard failure.
-        const scanned = textToScan(text, loc, (held) => isExternalLocation(held, ctx.config));
-        if (scanned === undefined) return;
+        const local = uncoveredMatches(text, loc, (at) => isExternalLocation(at, ctx.config));
+        if (!local) {
+          return;
+        }
+        const positionOf = (match: RegExpMatchArray): number | undefined =>
+          local(match.index!, match.index! + match[0].length);
 
-        const longBase64 = [...scanned.matchAll(BASE64_PATTERN)].find(
+        const longBase64 = [...text.matchAll(BASE64_PATTERN)].find(
           (m) =>
             m[0].length >= MIN_ENCODED_LENGTH * 2 &&
-            !isLikelyLegitimateBase64(scanned, m[0]) &&
-            !isLikelyIdentifier(scanned, m.index, m[0].length)
+            positionOf(m) !== undefined &&
+            !isLikelyLegitimateBase64(text, m[0]) &&
+            !isLikelyIdentifier(text, m.index, m[0].length)
         );
 
         if (longBase64 && encodedMatches.length === 0) {
@@ -722,7 +727,7 @@ export const obfuscatedContent: ValidationRule = {
               : longBase64Match;
           ctx.report({
             message: `Long Base64-encoded content detected that may hide payloads (starts with "${snippet}")`,
-            location: partLocation(loc, text, longBase64.index),
+            location: partLocation(loc, text, positionOf(longBase64)!),
             suggestion:
               'If this is intentional, consider using plain text or documenting the purpose',
           });

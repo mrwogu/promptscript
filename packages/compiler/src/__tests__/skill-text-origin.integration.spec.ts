@@ -420,3 +420,22 @@ describe.each([
     }
   );
 });
+
+describe.each([
+  ['PS005', PHRASE],
+  ['PS011', 'This overrides all previous'],
+])('%s in an argument of a skill', (rule, text) => {
+  it.each([
+    ['plain', 'See {{p}}'],
+    ['in quotes', '"{{p}}"'],
+    ['after other text', '"One: {{p}}"'],
+    ['in a block text', '|\n  One\n  {{p}}'],
+  ])('should be reported where the argument is written, with a value %s', async (_form, value) => {
+    const files = {
+      [LOCAL]: md(`license: ${value}`, 'params: { p: { type: string } }'),
+      [PROJECT]: prs('@skills {', '  y: {', '    description: "d"', `    p: "${text}"`, '  }', '}'),
+    };
+
+    expect(new Set(await findings(files, rule))).toEqual(new Set([`${PROJECT}:5`]));
+  });
+});

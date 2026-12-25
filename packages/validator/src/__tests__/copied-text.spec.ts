@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { TEXT_PARTS, type SourceLocation, type TextPart } from '@promptscript/core';
-import { textToScan } from '../copied-text.js';
+import { uncoveredMatches } from '../import-exclusions.js';
 
 const at = (file: string): SourceLocation => ({ file, line: 1, column: 1 });
 const isImported = (loc: SourceLocation): boolean => loc.file === 'import.md';
 const joined = (...parts: TextPart[]): SourceLocation => ({ ...at('own.md'), [TEXT_PARTS]: parts });
 
-describe('textToScan', () => {
+/** The text with the characters blanked which a rule does not report. */
+function textToScan(
+  text: string,
+  loc: SourceLocation,
+  isSkipped: (loc: SourceLocation) => boolean
+): string | undefined {
+  const filter = uncoveredMatches(text, loc, isSkipped);
+  if (!filter) return undefined;
+  return text.replaceAll(/\S/g, (char, at: number) => (filter(at, at + 1) === at ? char : ' '));
+}
+
+describe('uncoveredMatches of a text with copies', () => {
   it('should not scan a text which is held in a skipped place', () => {
     expect(textToScan('text', at('import.md'), isImported)).toBeUndefined();
   });
@@ -72,10 +83,10 @@ describe('textToScan', () => {
     expect(textToScan('one\ntwo', loc, isImported)).toBe('   \n   ');
   });
 
-  it('should scan a joined part of a skipped place which is no copy', () => {
+  it('should not scan a joined part of a skipped place in a file which has a part', () => {
     const loc = joined({ text: 'one', loc: at('import.md') }, { text: 'two', loc: at('own.md') });
 
-    expect(textToScan('one\ntwo', loc, isImported)).toBe('one\ntwo');
+    expect(textToScan('one\ntwo', loc, isImported)).toBe('   \ntwo');
   });
 
   it('should scan a copy when the text is not made of the parts', () => {

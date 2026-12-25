@@ -514,7 +514,7 @@ Once aliases are configured, use them in any import path:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4AJXhmKAA3A35dTFZHBXl1Exw3ACMKXQB6DEYhbppmMlNGagg0LABadow4GB9+CFYcGHGsATqMBu7+Zmp1btn5otY+ADU1uAg2aTEoCDnjMn2sRbd5zeH6x124EUYAGs4N1qDA+lh+AA9dLZHIgfJ0dDYPCIEC1b7bX57A5HOYwKi0EAMFjsThYHi8ADKbjQ5AgdzkClWvCIpHIdmoHmUqzBFF4ADlmBtMNQNswwMy7OJmIw3FoRFgbqw6GJPLxWMKxLwwRgoPY+oCNATFkIRLxAlYQil0VsdjjDscFiA4nAEiJkuEQOksrkXVaSBBCMswlguQsCot-ttxBhqOJlJbgiwpGFkBEAApQPowHAVKTUWQiTxx7wgAC6cQ4-2W6jTmezjFz+bWRZjpYilcjvjB-3GjCVbETcSmXqzObzUALOvgYYgA+VeXyCKRIEwuHwGLIWL+AOBoPBA+hsJyhPoTDYHC4aL4NLpD0Z8lsrKiHJ13N4vIJgq1ovFkufGU5QVbBlVVGMNS1URdX1TAgWNChTX8C04ggUIvS3H5d0NEFdSPGFTz9V13SSG0fRyPJgkDYNWFDcMfEKXxoxLeNhytFMYHrEBxybSdp2Y2N407KtZ1rLieObKdWwEjsKwYxZeznBchxQq1RwbCcW0LRT+0HVglwRcsGHJahHHwNlogJGhz2qWhlXwVIESAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fHz4AJXhmKAA3A35dTFZHBXl1Exw3ACMKXQB6DEYhbppmMlNGagg0LABadow4GB9+CFYcGHGsATqMBu7+Zmp1btn5otY+ADU1uAg2aTEoCDnjMn2sRbd5zeH6x124EUYAGs4N1qDA+lh+AA9dLZHIgfJ0dDYPCIEC1b7bX57A5HOYwKi0EAMFjsThYHi8ADKbjQ5AgdzkClWvCIpHIdmoHmUqzBFF4ADlmBtMNQNswwMy7OJmIw3FoRFgbqw6GJPLxWMKxLwwRgoPY+oCNATFkIRLxAlYQil0VsdjjDscFiA4nAEiJkuEQOksrkXVaSBBCMswlguQsCot-ttxBhqOJlJbgiwpGFkBEAApQPowHAVKTUWQiTxx7wgAC6cQ4-2W6jTmezjFz+bWRZjpYilcjvjB-3GjCVbETcSmXqzObzUALOvgYYgA+VeXyCKRIEwuHwGLIWL+AOBoPBA8J9CYbA4XDRfBpdIejPktlZUQ5Ou5vF5BMFWtF4slD5lcoVbBlVVGMNS1URdX1TAgWNChTX8C04ggUIvS3H5d0NEFdQHaFYRyPJgjdRJPTSTJ8P9YJA2DVhQ3DHxCl8aMS3jYcrRTGB6xAccm0nacmNjeNOyrWda047jmynVt+I7Ct6MWXs5wXIdEKtUcGwnFtCwU-tB1YJcEXLBhyWoRx8DZaICRoE9qloZV8FSBEgA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -860,7 +860,7 @@ its default directory. For example, this writes Factory skills under
 | `maxThreads`        | `codex`             | number | Max parallel agent threads (positive integer, maps to .codex/config.toml)                                                                                      |
 | `maxDepth`          | `codex`             | number | Max nesting depth for agent delegation (positive integer)                                                                                                      |
 | `agentsFile`        | `codex`             | string | Override agents file name (default: AGENTS.md, scoped builds: AGENTS.override.md)                                                                              |
-| `agentsFrontmatter` | AGENTS.md targets   | string | `experimental` - emit AGENTS.md v1.1 YAML frontmatter (description, tags from @meta)                                                                           |
+| `agentsFrontmatter` | `codex`             | string | `experimental` - YAML frontmatter in AGENTS.md from `description` (200 characters) and `tags` of `@meta`                                                       |
 | `autoMode`          | `claude`            | string | Claude auto mode: `acceptEdits`, `plan`, `bypassPermissions` (maps to .claude/settings.json)                                                                   |
 | `settings`          | `claude`, `factory` | object | Project settings merged into `.claude/settings.json` (`model`, `permissions`, `env`, `enabledPlugins`) or `.factory/settings.json` (`model`, `enabledPlugins`) |
 | `hooksFile`         | `factory`           | string | Where `@hooks` go: `hooks.json` (default, `.factory/hooks.json`) or `settings.json` (`hooks` key of `.factory/settings.json`)                                  |
@@ -1462,6 +1462,11 @@ universalDir: '.my-agents'
 # Disable universal directory discovery
 universalDir: false
 ```
+
+These commands use this setting: `prs compile`, `prs validate`,
+`prs check`, `prs diff`, `prs explain`, `prs inspect` and `prs governance codeowners`, and the
+release and eval commands. `prs validate --fix` adds these files to the
+entry files only, of the project and of its `builds`.
 
 | Value    | Type    | Default     | Description                          |
 | -------- | ------- | ----------- | ------------------------------------ |

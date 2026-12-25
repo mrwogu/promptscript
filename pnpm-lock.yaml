@@ -126,6 +126,9 @@ importers:
       shiki:
         specifier: ^4.6.0
         version: 4.6.0
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       ts-json-schema-generator:
         specifier: ^2.9.0
         version: 2.9.0
@@ -353,6 +356,9 @@ importers:
 
   packages/importer:
     dependencies:
+      '@promptscript/core':
+        specifier: workspace:*
+        version: link:../core
       '@promptscript/parser':
         specifier: workspace:*
         version: link:../parser

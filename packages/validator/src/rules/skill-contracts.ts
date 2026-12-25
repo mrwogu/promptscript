@@ -1,40 +1,23 @@
 import type { ValidationRule } from '../types.js';
-import type { Value } from '@promptscript/core';
-
-const AST_NODE_TYPES = new Set([
-  'TextContent',
-  'ObjectContent',
-  'TemplateExpression',
-  'TypeExpression',
-  'Block',
-]);
+import { blockEntries, skillEntry, skillFields, textOf } from './skill-fields.js';
 
 const VALID_CONTRACT_TYPES = new Set(['string', 'number', 'boolean', 'enum']);
-
-function isAstNode(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const typed = value as Record<string, unknown>;
-  return typeof typed['type'] === 'string' && AST_NODE_TYPES.has(typed['type'] as string);
-}
 
 function validateContractFields(
   fields: Record<string, unknown>,
   fieldKind: 'input' | 'output',
   skillName: string,
-  report: (msg: { message: string; location: unknown; suggestion?: string }) => void,
-  location: unknown
+  report: (msg: { message: string; suggestion?: string }) => void
 ): void {
   for (const [fieldName, fieldDef] of Object.entries(fields)) {
-    if (!fieldDef || typeof fieldDef !== 'object' || Array.isArray(fieldDef) || isAstNode(fieldDef))
-      continue;
+    const defObj = skillFields(fieldDef);
+    if (!defObj) continue;
 
-    const defObj = fieldDef as Record<string, Value>;
-    const typeVal = defObj['type'];
+    const typeVal = textOf(defObj['type']);
 
     if (typeof typeVal === 'string' && !VALID_CONTRACT_TYPES.has(typeVal)) {
       report({
         message: `Skill "${skillName}": ${fieldKind} "${fieldName}" has unknown type "${typeVal}"`,
-        location,
         suggestion: `Use one of: ${[...VALID_CONTRACT_TYPES].join(', ')}`,
       });
     }
@@ -44,7 +27,6 @@ function validateContractFields(
       if (!options || !Array.isArray(options) || options.length === 0) {
         report({
           message: `Skill "${skillName}": enum ${fieldKind} "${fieldName}" has no options defined`,
-          location,
           suggestion: 'Add options array for enum field',
         });
       }
@@ -67,76 +49,37 @@ export const skillContracts: ValidationRule = {
   defaultSeverity: 'warning',
   validate: (ctx) => {
     const skillsBlock = ctx.ast.blocks.find((b) => b.name === 'skills');
-    if (!skillsBlock || skillsBlock.content.type !== 'ObjectContent') {
+    const skills = blockEntries(skillsBlock);
+    if (!skillsBlock) {
       return;
     }
+    const report = (msg: { message: string; suggestion?: string }): void =>
+      ctx.report({ ...msg, location: skillsBlock.loc });
 
-    for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-      if (!skillValue || typeof skillValue !== 'object' || Array.isArray(skillValue)) continue;
-      if (isAstNode(skillValue)) continue;
-
-      const skillObj = skillValue as Record<string, Value>;
+    for (const [skillName, skillValue] of Object.entries(skills)) {
+      const skillObj = skillEntry(skillValue) ?? {};
 
       // Validate inputs
-      const inputsVal = skillObj['inputs'];
-      if (
-        inputsVal &&
-        typeof inputsVal === 'object' &&
-        !Array.isArray(inputsVal) &&
-        !isAstNode(inputsVal)
-      ) {
-        validateContractFields(
-          inputsVal as Record<string, unknown>,
-          'input',
-          skillName,
-          (msg) =>
-            ctx.report({
-              ...msg,
-              location: skillsBlock.loc,
-            }),
-          skillsBlock.loc
-        );
+      const inputs = skillFields(skillObj['inputs']);
+      if (inputs) {
+        validateContractFields(inputs, 'input', skillName, report);
 
         // Check name collision between params and inputs
-        const paramsVal = skillObj['params'];
-        if (
-          paramsVal &&
-          typeof paramsVal === 'object' &&
-          !Array.isArray(paramsVal) &&
-          !isAstNode(paramsVal)
-        ) {
-          const paramNames = new Set(Object.keys(paramsVal as Record<string, Value>));
-          for (const inputName of Object.keys(inputsVal as Record<string, Value>)) {
-            if (paramNames.has(inputName)) {
-              ctx.report({
-                message: `Skill "${skillName}": "${inputName}" defined in both params and inputs`,
-                location: skillsBlock.loc,
-                suggestion: 'Use either params or inputs for each field, not both',
-              });
-            }
+        const paramNames = new Set(Object.keys(skillFields(skillObj['params']) ?? {}));
+        for (const inputName of Object.keys(inputs)) {
+          if (paramNames.has(inputName)) {
+            report({
+              message: `Skill "${skillName}": "${inputName}" defined in both params and inputs`,
+              suggestion: 'Use either params or inputs for each field, not both',
+            });
           }
         }
       }
 
       // Validate outputs
-      const outputsVal = skillObj['outputs'];
-      if (
-        outputsVal &&
-        typeof outputsVal === 'object' &&
-        !Array.isArray(outputsVal) &&
-        !isAstNode(outputsVal)
-      ) {
-        validateContractFields(
-          outputsVal as Record<string, unknown>,
-          'output',
-          skillName,
-          (msg) =>
-            ctx.report({
-              ...msg,
-              location: skillsBlock.loc,
-            }),
-          skillsBlock.loc
-        );
+      const outputs = skillFields(skillObj['outputs']);
+      if (outputs) {
+        validateContractFields(outputs, 'output', skillName, report);
       }
     }
   },

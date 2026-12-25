@@ -207,7 +207,7 @@ export function isRuleExcludedForLocation(rule: {
 }, loc: SourceLocation | undefined, config: ValidatorConfig): boolean;
 
 // @internal
-export function isValidPath(path: string): boolean;
+export function isValidPath(reference: string): boolean;
 
 // @internal
 export function isValidSemver(version: string): boolean;
@@ -304,7 +304,7 @@ export type SupportedLanguage = 'en' | 'pl' | 'es' | 'de' | 'fr' | 'pt' | 'ru' |
 export const suspiciousUrls: ValidationRule;
 
 // @public
-type TextCallback = (text: string, loc: SourceLocation) => void;
+type TextCallback = (text: string, loc: SourceLocation, inDefault?: boolean) => void;
 
 // @public
 export const unicodeSecurity: ValidationRule;

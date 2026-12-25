@@ -1,3 +1,6 @@
+import { isTextContent } from './utils/merge.js';
+import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
+import { valueText } from './utils/plain-value.js';
 import type {
   Program,
   ParamDefinition,
@@ -44,6 +47,8 @@ export interface TemplateContext {
    * in the text of a user, see {@link FILE_VALUES_KEY}.
    */
   trustFileValues?: boolean;
+  /** The arguments which were written, so that a filled parameter keeps its place */
+  args?: readonly ParamArgument[];
 }
 
 /**
@@ -83,15 +88,11 @@ export const OTHER_FILES_KEY = '__otherFiles';
 export const BOUND_NAMES_KEY = '__boundNames';
 
 /**
- * Type guard to check if a value is a TemplateExpression.
+ * Type guard to check if a value is a TemplateExpression. A map of the author with
+ * `type: "TemplateExpression"` is none.
  */
 export function isTemplateExpression(value: unknown): value is TemplateExpression {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'type' in value &&
-    (value as { type: string }).type === 'TemplateExpression'
-  );
+  return isNodeOfType(value, 'TemplateExpression');
 }
 
 /**
@@ -119,11 +120,8 @@ function getValueType(value: Value): string {
   if (typeof value === 'number') return 'number';
   if (typeof value === 'boolean') return 'boolean';
   if (Array.isArray(value)) return 'array';
-  if (typeof value === 'object' && 'type' in value) {
-    const typed = value as { type: string };
-    if (typed.type === 'TextContent') return 'string';
-    if (typed.type === 'TemplateExpression') return 'template';
-  }
+  if (isTextContent(value)) return 'string';
+  if (isTemplateExpression(value)) return 'template';
   return 'object';
 }
 
@@ -239,23 +237,6 @@ export function bindParams(
 }
 
 /**
- * The text of a node inside a value. A text block stands for its text and a
- * template for its `{{name}}`. A type name has no text.
- */
-function textOfNode(_key: string, value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || !('type' in value) || !('loc' in value)) {
-    return value;
-  }
-  const node = value as { type: unknown; loc: SourceLocation; name?: unknown; value?: unknown };
-  if (node.type === 'TextContent') return node.value;
-  if (node.type === 'TemplateExpression') return `{{${String(node.name)}}}`;
-  if (node.type === 'TypeExpression') {
-    throw new ResolveError('A type name cannot be inserted into a text. Give a value.', node.loc);
-  }
-  return value;
-}
-
-/**
  * Convert a Value to a string for interpolation into text. The syntax tree of a
  * value, which holds file paths, is never printed.
  *
@@ -263,9 +244,14 @@ function textOfNode(_key: string, value: unknown): unknown {
  * @internal Used by the resolver.
  */
 export function valueToText(value: Value): string {
-  const plain = textOfNode('', value);
-  if (typeof plain === 'string') return plain;
-  return JSON.stringify(plain, textOfNode);
+  const typeName = findNodeOfType(value, 'TypeExpression');
+  if (typeName) {
+    throw new ResolveError(
+      'A type name cannot be inserted into a text. Give a value.',
+      typeName.loc
+    );
+  }
+  return isTextContent(value) ? value.value : valueText(value);
 }
 
 /**
@@ -311,13 +297,22 @@ function variableText(
   return valueToText(value);
 }
 
+/** Where the argument of a parameter is written, when it was not left to its default. */
+function placeOf(name: string, ctx: TemplateContext): SourceLocation | undefined {
+  // As in `bindParams`, the last of a repeated argument is the one used
+  return [...(ctx.args ?? [])].reverse().find((arg) => arg.name === name)?.loc;
+}
+
 /**
  * Fill a part, and remember where its variables were. A name without a value
  * stays, because filling the whole value already reports it when it must.
  */
 function interpolatePart(part: TextPart, ctx: TemplateContext): TextPart {
-  return replacedText(part, TEMPLATE_VARIABLE_PATTERN, (match, varName) =>
-    variableText(match, varName, ctx, true)
+  return replacedText(
+    part,
+    TEMPLATE_VARIABLE_PATTERN,
+    (match, varName) => variableText(match, varName, ctx, true),
+    (varName) => placeOf(varName, ctx)
   );
 }
 
@@ -349,9 +344,13 @@ function interpolateTextNode(
  * Fill the parts of the placed values below a node, as their values are filled.
  */
 function interpolateNodeParts(node: ValueNode, ctx: TemplateContext): ValueNode {
-  const fill = <T extends { value: ValueNode }>(item: T): T => ({
+  const fill = <T extends { value: ValueNode; defaultValue?: ValueNode }>(item: T): T => ({
     ...item,
     value: interpolateNodeParts(item.value, ctx),
+    // The projected value omits field defaults, so fill each as a separate tree.
+    ...(item.defaultValue
+      ? { defaultValue: interpolateCanonicalValue(item.defaultValue, ctx) }
+      : {}),
   });
   if (node.type === 'ObjectValueNode') return { ...node, fields: node.fields.map(fill) };
   if (node.type === 'ArrayValueNode') return { ...node, elements: node.elements.map(fill) };
@@ -369,7 +368,13 @@ function placeFilledScalar(node: ValueNode, ctx: TemplateContext): ValueNode {
   }
   if (node.type !== 'TemplateValueNode') return node;
   const value = interpolateValue(valueNodeToValue(node), ctx);
-  if (typeof value !== 'string' || !value.includes('\n')) return node;
+  if (typeof value !== 'string') return node;
+  const place = placeOf(node.name, ctx);
+  if (place) {
+    const part = { text: value, loc: place, reshaped: true };
+    return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
+  }
+  if (!value.includes('\n')) return node;
   // The whole value is the parameter, so it has one place in the file
   return { ...node, loc: reshapedLocation(value, node.loc) };
 }
@@ -398,31 +403,22 @@ function interpolateValue(value: Value, ctx: TemplateContext): Value {
     return value.map((v) => interpolateValue(v, ctx));
   }
 
-  if (typeof value === 'object' && 'type' in value) {
-    const typed = value as { type: string };
-
-    if (typed.type === 'TemplateExpression') {
-      const expr = value as TemplateExpression;
-      const resolved = ctx.params.get(expr.name);
-      if (resolved === undefined) {
-        throw new UndefinedVariableError(expr.name, ctx.sourceFile, { location: expr.loc });
-      }
-      return resolved;
+  if (isTemplateExpression(value)) {
+    const resolved = ctx.params.get(value.name);
+    if (resolved === undefined) {
+      throw new UndefinedVariableError(value.name, ctx.sourceFile, { location: value.loc });
     }
-
-    if (typed.type === 'TextContent') {
-      return interpolateTextNode(value as TextContent, ctx);
-    }
-
-    if (typed.type === 'TypeExpression') {
-      // TypeExpressions don't need interpolation
-      return value;
-    }
+    return resolved;
   }
+
+  if (isTextContent(value)) return interpolateTextNode(value, ctx);
+
+  // TypeExpressions don't need interpolation
+  if (isNodeOfType(value, 'TypeExpression')) return value;
 
   // Plain object - interpolate all values
   if (typeof value === 'object') {
-    return interpolateObject(value as Record<string, Value>, ctx);
+    return interpolateObject(value, ctx);
   }
 
   return value;
@@ -448,6 +444,8 @@ function interpolateObject(
       result[key] = value.map((resource) => fillResource(resource, ctx));
     } else if (key === 'content' && body) {
       result[key] = interpolateTextNode(body, ctx, true);
+    } else if (key === '__referenceSources') {
+      result[key] = interpolatePaths(value, ctx);
     } else {
       result[key] = fillFileValue(value, ownValue(fileValues, key), ctx);
     }
@@ -562,9 +560,25 @@ function skillFileBody(
   if (typeof content !== 'object' || content === null || !('loc' in content)) return undefined;
   const text = content as unknown as TextContent;
   if (text.type !== 'TextContent') return undefined;
+  // What an @extend appended to the body is a part of its own
+  const body = text.loc[TEXT_PARTS]?.[0] ?? { text: text.value, loc: text.loc };
   const isFileBody =
-    fileValues?.['content'] === text.value && fileValues[FILE_PATH_KEY] === text.loc.file;
+    fileValues?.['content'] === body.text && fileValues[FILE_PATH_KEY] === body.loc.file;
   return isFileBody || /(?:^|[/\\])SKILL\.md$/.test(text.loc.file) ? text : undefined;
+}
+
+/**
+ * Fill the reference paths that are the keys of `__referenceSources`, as in `references`. Paths
+ * which become equal keep the files of each of them, in their order.
+ */
+function interpolatePaths(sources: Value, ctx: TemplateContext): Value {
+  const filled = new Map<string, Value>();
+  for (const [key, files] of Object.entries(sources as Record<string, Value>)) {
+    const path = interpolateText(key, ctx);
+    const before = filled.get(path);
+    filled.set(path, before === undefined ? files : [...new Set([before, files].flat())]);
+  }
+  return Object.fromEntries(filled);
 }
 
 /**
@@ -682,10 +696,7 @@ function interpolateOverrideReplacement(
 
   return {
     ...replacement,
-    value: reconcileValueNode(
-      replacement.value,
-      interpolateValue(valueNodeToValue(replacement.value), ctx)
-    ),
+    value: interpolateCanonicalValue(replacement.value, ctx),
   };
 }
 

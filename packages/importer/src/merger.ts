@@ -319,7 +319,10 @@ function uniqueContent(
 ): { content: string; deduped: number } {
   if (LIST_BLOCKS.has(targetBlock)) {
     const { values, deduped } = dropSeenInOtherFiles(sections, itemUnits);
-    const lines = itemTexts(values).map((text) => (text === null ? '---' : `- ${text}`));
+    // The emitter splits the text again, so further lines need the indent of the bullet.
+    const lines = itemTexts(values).map((text) =>
+      text === null ? '---' : `- ${text.replaceAll(/\n(?=[^\n])/g, '\n  ')}`
+    );
     return { content: lines.join('\n'), deduped };
   }
   // Text without a heading goes first, or it would be read as part of the section above

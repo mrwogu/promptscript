@@ -117,6 +117,81 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     expect(warnings).toEqual([]);
   });
 
+  it.each([
+    ['inherited', '@inherit ./ext/skills/base\n'],
+    ['used', '@use ./ext/skills/base\n'],
+  ])('should use the local SKILL.md and not the one of an %s layer', async (_how, take) => {
+    const shared = join(local, 'ext', 'skills', 'x', 'SKILL.md');
+    await mkdir(join(local, 'ext', 'skills', 'x'), { recursive: true });
+    await writeFile(shared, '---\nname: x\ndescription: X shared\n---\nShared body.');
+
+    const { errors, skills } = await resolveProject({
+      'ext/skills/base.prs': `${META('base')}@skills {\n  x: {}\n}\n`,
+      'project.prs': `${META('project')}${take}`,
+    });
+
+    expect(errors).toEqual([]);
+    expect(skills['x']?.['description']).toBe('X from md');
+    expect(skills['x']?.['__rawFrontmatter']).toContain('description: X from md');
+    expect(warnings).toEqual([]);
+  });
+
+  it('should use the local SKILL.md and not an imported one', async () => {
+    const imported = join(local, 'ext', 'x', 'SKILL.md');
+    await mkdir(join(local, 'ext', 'x'), { recursive: true });
+    await writeFile(imported, '---\nname: x\ndescription: X imported\n---\nImported body.');
+
+    const { errors, skills } = await resolveProject({
+      'project.prs': `${META('project')}@use ./ext/x/SKILL.md\n`,
+    });
+
+    expect(errors).toEqual([]);
+    expect(skills['x']?.['description']).toBe('X from md');
+    expect(skills['x']?.['__rawFrontmatter']).toContain('description: X from md');
+    expect(warnings).toEqual([]);
+  });
+
+  it('should name the .prs file which writes the description of a SKILL.md', async () => {
+    await mkdir(join(local, 'ext', 'skills', 'x'), { recursive: true });
+    await writeFile(
+      join(local, 'ext', 'skills', 'x', 'SKILL.md'),
+      '---\nname: x\ndescription: X shared\n---\nShared body.'
+    );
+
+    await resolveProject({
+      'ext/skills/base.prs': `${META('base')}@skills {\n  x: { description: "X shared" }\n}\n`,
+      'project.prs': `${META('project')}@inherit ./ext/skills/base\n`,
+    });
+
+    expect(warnings).toEqual([
+      `Skill 'x': description in ${join(local, 'ext', 'skills', 'base.prs')} differs from ` +
+        `${join(local, 'skills', 'x', 'SKILL.md')}. Using the .prs description.`,
+    ]);
+  });
+
+  it('should use the contract of the local SKILL.md and not the one of another layer', async () => {
+    const shared = join(local, 'ext', 'skills', 'x', 'SKILL.md');
+    await mkdir(join(local, 'ext', 'skills', 'x'), { recursive: true });
+    await writeFile(
+      shared,
+      '---\nname: x\ndescription: X from md\ninputs:\n  log: { description: shared }\n---\nShared body.'
+    );
+    await writeSkill(
+      'x',
+      'name: x\ndescription: X from md\ninputs:\n  log: { description: local }'
+    );
+
+    const { errors, skills } = await resolveProject({
+      'ext/skills/base.prs': `${META('base')}@skills {\n  x: {}\n}\n`,
+      'mid.prs': `${META('mid')}@use ./ext/skills/base\n`,
+      'project.prs': `${META('project')}@inherit ./mid\n`,
+    });
+
+    expect(errors).toEqual([]);
+    expect(skills['x']?.['inputs']).toMatchObject({ log: { description: 'local' } });
+    expect(warnings).toEqual([]);
+  });
+
   describe('inputs and outputs', () => {
     const NATIVE = [
       'name: x',
@@ -339,6 +414,126 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       expect((skills['x']?.['content'] as { value: string }).value).toBe('Body of x.');
       expect(rawFrontmatter(skills)).toBe(NATIVE);
     });
+
+    describe('the .prs file in the warning', () => {
+      const CONTRACT = 'inputs: { log: { description: "from prs" } }';
+      const USE = '@use ./ext/imported/SKILL.md\n';
+      const OTHER = 'name: imported\ndescription: d\ninputs:\n  log:\n    description: local';
+
+      it.each([
+        [
+          'an @extend of an imported skill',
+          {
+            'project.prs': `${META('project')}${USE}@extend skills.imported { ${CONTRACT} description: "Mine" }\n`,
+          },
+          { inputs: 'project.prs', description: 'project.prs' },
+        ],
+        [
+          'an @extend in a parent',
+          {
+            'base.prs': `${META('base')}${USE}@extend skills.imported { ${CONTRACT} }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n`,
+          },
+          { inputs: 'base.prs' },
+        ],
+        [
+          'an @extend of the skill of a parent',
+          {
+            'base.prs': `${META('base')}@skills { x: {} }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x { ${CONTRACT} }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+        [
+          'two files which set one value each',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@skills { x: { description: "Mine" } }\n`,
+          },
+          { inputs: 'base.prs', description: 'project.prs' },
+        ],
+        [
+          'an @extend of one field of a contract',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x.inputs.log { description: "Mine" }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+        [
+          'a field added to an import which a local file also has',
+          {
+            'project.prs': `${META('project')}${USE}@skills { imported: { inputs: { new: { description: "Mine" } } } }\n`,
+          },
+          { inputs: 'project.prs' },
+          OTHER,
+        ],
+        [
+          'an @extend which adds a field to a contract',
+          {
+            'base.prs': `${META('base')}@skills { x: { ${CONTRACT} } }\n`,
+            'project.prs': `${META('project')}@inherit ./base\n@extend skills.x { inputs: { new: { description: "Mine" } } }\n`,
+          },
+          { inputs: 'project.prs' },
+        ],
+      ])('should be the one with the value for %s', async (_name, files, expected, other = '') => {
+        await mkdir(join(local, 'ext', 'imported'), { recursive: true });
+        await writeFile(
+          join(local, 'ext', 'imported', 'SKILL.md'),
+          `---\n${NATIVE.replace('name: x', 'name: imported')}\n---\nBody.`
+        );
+        await writeSkill('x', NATIVE);
+        if (other) await writeSkill('imported', other);
+
+        const { errors } = await resolveProject(files);
+
+        expect(errors).toEqual([]);
+        // A parent warns about its own values first.
+        const last = warnings.slice(-Object.keys(expected).length);
+        expect(last).toHaveLength(Object.keys(expected).length);
+        for (const [key, file] of Object.entries(expected)) {
+          expect(last.join('\n')).toContain(`: ${key} in ${join(local, file)} differ`);
+        }
+      });
+    });
+
+    it.each([
+      [
+        'a described field',
+        'log: { description: shared, type: string }',
+        'log: { description: "shared", type: "string" }',
+        { log: { description: 'shared', type: 'string' } },
+      ],
+      [
+        'a list of options',
+        'log: { type: enum, options: [low, high] }',
+        'log: { type: "enum", options: ["low", "high"] }',
+        { log: { type: 'enum', options: ['low', 'high'] } },
+      ],
+      [
+        'a field with only a list',
+        'log: { options: [low, high] }',
+        'log: { options: ["low", "high"] }',
+        { log: { options: ['low', 'high'] } },
+      ],
+    ])(
+      'should write a .prs contract that is the same as the registry one, %s',
+      async (_form, native, prs, expected) => {
+        await mkdir(join(root, '@skills', 'x'), { recursive: true });
+        await writeFile(
+          join(root, '@skills', 'x', 'SKILL.md'),
+          `---\nname: x\ndescription: X from md\ninputs:\n  ${native}\n---\nRegistry body.`
+        );
+        await writeSkill('x', NATIVE);
+        const { errors, skills } = await resolveProject({
+          'project.prs': `${META('project')}@use @skills/x/SKILL.md\n@skills {\n  x: { inputs: { ${prs} } }\n}\n`,
+        });
+
+        expect(errors).toEqual([]);
+        expect(parse(rawFrontmatter(skills))).toMatchObject({ inputs: expected });
+        expect(warnings.filter((w) => w.includes(': inputs in'))).toHaveLength(1);
+      }
+    );
 
     it('should keep a registry field over the local one when @extend adds a field', async () => {
       await mkdir(join(root, '@skills', 'x'), { recursive: true });

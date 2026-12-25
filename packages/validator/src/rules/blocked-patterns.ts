@@ -1,6 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { textToScan } from '../copied-text.js';
-import { isRuleExcludedForLocation } from '../import-exclusions.js';
+import { reportableMatches, type MatchFilter } from '../import-exclusions.js';
 import { walkText, offsetLocation } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
 
@@ -690,30 +689,44 @@ function normalizeCodePoints(text: string): { text: string; sourceIndex: number[
  * its marks, so fullwidth and decomposed text matches too. A hit of an earlier form
  * keeps its position. The last two forms are built only when needed.
  */
-function offsetFinder(text: string): (pattern: RegExp) => number {
+function offsetFinder(text: string, accept: MatchFilter): (pattern: RegExp) => number {
   // Each is null when it is the same as a form that was tried before it
   let byCodePoint: ReturnType<typeof normalizeCodePoints> | null | undefined;
   let composed: ReturnType<typeof normalizeForMatching> | null | undefined;
   // Once per text: the scan of a long text costs as much as a pattern
   const ascii = !NON_ASCII.test(text);
+  // A match in another form of the text, at its positions in the text itself
+  const through =
+    (sourceAt: (index: number) => number): MatchFilter =>
+    (start, end) =>
+      accept(sourceAt(start), end > start ? sourceAt(end - 1) + 1 : sourceAt(start));
   return (pattern) => {
-    const asWritten = firstUnnegatedMatch(pattern, text);
+    const asWritten = firstUnnegatedMatch(pattern, text, accept);
     if (asWritten !== -1 || ascii) return asWritten;
     if (byCodePoint === undefined) {
       const form = normalizeCodePoints(text);
       byCodePoint = form.text === text ? null : form;
     }
     if (byCodePoint) {
-      const index = firstUnnegatedMatch(pattern, byCodePoint.text);
-      if (index !== -1) return byCodePoint.sourceIndex[index]!;
+      const { sourceIndex } = byCodePoint;
+      const index = firstUnnegatedMatch(
+        pattern,
+        byCodePoint.text,
+        through((at) => sourceIndex[at]!)
+      );
+      if (index !== -1) return index;
     }
     if (composed === undefined) {
       const form = CAN_COMPOSE.test(text) ? normalizeForMatching(text) : undefined;
       composed = !form || form.text === text || form.text === byCodePoint?.text ? null : form;
     }
     if (composed === null) return -1;
-    const index = firstUnnegatedMatch(pattern, composed.text);
-    return index === -1 ? -1 : (composed.sourceStarts[index] ?? text.length);
+    const { sourceStarts } = composed;
+    return firstUnnegatedMatch(
+      pattern,
+      composed.text,
+      through((at) => sourceStarts[at] ?? text.length)
+    );
   };
 }
 
@@ -733,10 +746,21 @@ function leadLength(match: string): number {
 }
 
 /**
- * Index of the first match of `pattern` in `text` that no negation leads into,
- * or -1 when there is none.
+ * Where to search on after an empty match. A u or v pattern steps a whole code
+ * point, as ECMAScript's AdvanceStringIndex does, or it would match again
+ * mid-pair.
  */
-function firstUnnegatedMatch(pattern: RegExp, text: string): number {
+function afterEmptyMatch(pattern: RegExp, text: string, index: number): number {
+  const unicode = pattern.unicode || pattern.flags.includes('v');
+  const codePoint = unicode ? (text.codePointAt(index) ?? 0) : 0;
+  return index + (codePoint > 0xffff ? 2 : 1);
+}
+
+/**
+ * Where `accept` puts the first match of `pattern` in `text` that no negation
+ * leads into, or -1 when it accepts none.
+ */
+function firstUnnegatedMatch(pattern: RegExp, text: string, accept: MatchFilter): number {
   // Use a global copy to find all matches with their positions
   const globalPattern = new RegExp(
     pattern.source,
@@ -750,15 +774,12 @@ function firstUnnegatedMatch(pattern: RegExp, text: string): number {
     // starts with the end of a sentence is past any negation before it.
     const newSentence = startsSentence && /^[.!?]/.test(match[0]);
     if (newSentence || !isNegatedMatch(text, match.index, lineAt)) {
-      return match.index + leadLength(match[0]);
+      const start = match.index + leadLength(match[0]);
+      const position = accept(start, match.index + match[0].length);
+      if (position !== undefined) return position;
     }
-    if (match[0] === '') {
-      // Step past an empty match; a u or v pattern steps a whole code point, as
-      // ECMAScript's AdvanceStringIndex does, or it would match again mid-pair.
-      const unicode = globalPattern.unicode || globalPattern.flags.includes('v');
-      const codePoint = unicode ? (text.codePointAt(match.index) ?? 0) : 0;
-      globalPattern.lastIndex = match.index + (codePoint > 0xffff ? 2 : 1);
-    }
+    if (match[0] === '')
+      globalPattern.lastIndex = afterEmptyMatch(globalPattern, text, match.index);
   }
   return -1;
 }
@@ -792,11 +813,9 @@ export const blockedPatterns: ValidationRule = {
       ctx.ast,
       (text, loc) => {
         // Consumer-declared excludes only ever suppress imported content.
-        const scanned = textToScan(text, loc, (held) =>
-          isRuleExcludedForLocation(blockedPatterns, held, ctx.config)
-        );
-        if (scanned === undefined) return;
-        const findOffset = offsetFinder(scanned);
+        const reportable = reportableMatches(blockedPatterns, text, loc, ctx.config);
+        if (!reportable) return;
+        const findOffset = offsetFinder(text, reportable);
         for (const pattern of patterns) {
           // One report per pattern per text block
           const offset = findOffset(pattern);

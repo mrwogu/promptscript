@@ -7,6 +7,7 @@
 import { bindParams } from '@promptscript/core';
 import type { Block } from '@promptscript/core';
 import { CanonicalProgram } from '@promptscript/core';
+import { GuardRequiresOptions } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX } from '@promptscript/core';
 import { interpolateAST } from '@promptscript/core';
 import { interpolateContent } from '@promptscript/core';
@@ -25,6 +26,7 @@ import { ProvenanceTrace } from '@promptscript/core';
 import { RegistriesConfig } from '@promptscript/core';
 import type { RegistryAliasEntry } from '@promptscript/core';
 import { ResolveError } from '@promptscript/core';
+import { resolveGuardRequires } from '@promptscript/core';
 import { resolveUseImport } from '@promptscript/core';
 import type { SkillContractField } from '@promptscript/core';
 import type { SourceLocation } from '@promptscript/core';
@@ -342,10 +344,7 @@ export interface GitRegistryOptions {
     url: string;
 }
 
-// @public
-export interface GuardRequiresOptions {
-    maxDepth: number;
-}
+export { GuardRequiresOptions }
 
 // @public
 export function hashContent(content: Buffer): string;
@@ -468,7 +467,7 @@ export interface NativeSkillOptions {
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     logger?: Logger;
     onInlineSkill?: (skillName: string) => void;
-    onSkillSource?: (skillMdPath: string, skillName: string) => void;
+    onSkillSource?: (skillMdPath: string, skillName: string, takesAppendedText?: boolean) => void;
     projectRoot?: string;
     universalDir?: string;
 }
@@ -628,8 +627,7 @@ interface ResolvedCompositionFile {
     readonly provenance?: ProvenanceTrace;
 }
 
-// @public
-export function resolveGuardRequires(ast: Program, options: GuardRequiresOptions): Program;
+export { resolveGuardRequires }
 
 // @public
 export function resolveInheritance(parent: Program, child: Program): Program;

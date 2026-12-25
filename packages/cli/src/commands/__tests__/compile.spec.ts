@@ -209,6 +209,7 @@ vi.mock('../../utils/managed-output-cleanup.js', async (importOriginal) => {
 });
 
 import { compileCommand } from '../compile.js';
+import { resolveRegistryPath } from '../../utils/registry-resolver.js';
 
 function createTestOutputPlan(path: string): OutputPlan {
   const file = {
@@ -362,6 +363,20 @@ describe('compile command - createCliLogger warn path', () => {
     );
   });
 
+  it('resolves in the cached checkout of a git registry', async () => {
+    vi.mocked(resolveRegistryPath).mockResolvedValueOnce({
+      path: '/cache/registry',
+      isRemote: true,
+      source: 'git',
+    });
+
+    await compileCommand({}, mockServices);
+
+    expect(capturedCompilerOptions?.['resolver']).toEqual(
+      expect.objectContaining({ registryPath: '/cache/registry' })
+    );
+  });
+
   it('should route logger.warn() through ConsoleOutput.warn', async () => {
     // Arrange: run compileCommand to capture the logger created internally
     await compileCommand({}, mockServices);
@@ -372,6 +387,14 @@ describe('compile command - createCliLogger warn path', () => {
 
     // Assert: ConsoleOutput.warn was called with the message
     expect(mockWarn).toHaveBeenCalledWith('test warning message');
+  });
+
+  it('removes control characters from a logger.warn() message', async () => {
+    await compileCommand({}, mockServices);
+
+    capturedLogger!.warn('a \u001b[2Jname\nsecond\u0007 line');
+
+    expect(mockWarn).toHaveBeenCalledWith('a [2Jname\nsecond line');
   });
 
   it('keeps credentials out of the config that --debug prints', async () => {

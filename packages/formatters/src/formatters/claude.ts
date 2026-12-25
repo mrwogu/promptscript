@@ -1,22 +1,20 @@
-import type { Block, BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
-import { splitToolList } from '@promptscript/core';
+import { bulletList } from '../list-item.js';
+import type { BlockContent, ClaudeVersion, Program, Value } from '@promptscript/core';
+import { trimText } from '../code-fences.js';
+import { splitToolList, isTextContent } from '@promptscript/core';
 import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
-import type { FormatOptions, FormatterOutput } from '../types.js';
+import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
 import {
   extractHooks,
   generateClaudeHooks,
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { textField } from '../text-field.js';
+import { textField, textList } from '../text-field.js';
 import { pickTargetSettings } from '../settings-helpers.js';
 import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
-import {
-  appendAgentSpawnToolWarnings,
-  appendEmptyToolListWarnings,
-  applyAgentTargeting,
-} from '../agent-targeting.js';
+import { appendAgentSpawnToolWarnings, appendEmptyToolListWarnings } from '../agent-targeting.js';
 import {
   appendModelCompatibilityWarnings,
   findRawFrontmatterModel,
@@ -28,6 +26,7 @@ import {
   serializeMcpServersToJsonString,
 } from '../mcp-helpers.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { joinValues, labelled } from '../node-text.js';
 
 /**
  * SKILL.md frontmatter keys that only PromptScript reads. `params` is
@@ -103,6 +102,8 @@ interface ClaudeSkillConfig {
   rawFrontmatter?: string;
   /** Optional relative output directory underneath .claude/ */
   outputDir?: string;
+  /** Examples from the `examples` property of the skill */
+  examples?: SkillExample[];
 }
 
 /**
@@ -219,7 +220,7 @@ export class ClaudeFormatter extends BaseFormatter {
 
   format(input: Program, options?: FormatOptions): FormatterOutput {
     this.startFormat(options);
-    const ast = applyAgentTargeting(input, this.modelTarget, options?.targetConfig);
+    const ast = this.targetedAst(input, options, this.modelTarget);
     const version = this.resolveVersion(options?.version);
     let output: FormatterOutput;
 
@@ -443,19 +444,16 @@ export class ClaudeFormatter extends BaseFormatter {
     const globPatterns = props['globs'];
     if (Array.isArray(globPatterns)) {
       // Group patterns by category
-      const tsPatterns = globPatterns.filter(
-        (p) => typeof p === 'string' && (p.includes('.ts') || p.includes('.tsx'))
-      );
-      const testPatterns = globPatterns.filter(
-        (p) =>
-          typeof p === 'string' &&
-          (p.includes('test') || p.includes('spec') || p.includes('__tests__'))
+      const patterns = textList(globPatterns);
+      const tsPatterns = patterns.filter((p) => p.includes('.ts') || p.includes('.tsx'));
+      const testPatterns = patterns.filter(
+        (p) => p.includes('test') || p.includes('spec') || p.includes('__tests__')
       );
 
       if (tsPatterns.length > 0) {
         rules.push({
           name: 'code-style',
-          paths: tsPatterns as string[],
+          paths: tsPatterns,
           description: 'TypeScript code style rules',
           content: this.getCodeStyleRuleContent(ast),
         });
@@ -464,7 +462,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (testPatterns.length > 0) {
         rules.push({
           name: 'testing',
-          paths: testPatterns as string[],
+          paths: testPatterns,
           description: 'Testing rules and patterns',
           content: this.getTestingRuleContent(ast),
         });
@@ -487,7 +485,7 @@ export class ClaudeFormatter extends BaseFormatter {
           rules.push({
             name: key,
             paths: paths.map((p) => this.valueToString(p)),
-            description: description ? this.valueToString(description) : `${key} rules`,
+            description: description ? this.descriptionText(description) : `${key} rules`,
             content: content ? this.valueToString(content) : '',
             __resolvedRequires: Array.isArray(resolved)
               ? (resolved as Array<{ name: string; content: string }>)
@@ -510,7 +508,7 @@ export class ClaudeFormatter extends BaseFormatter {
     lines.push('---');
     lines.push(`paths:`);
     for (const pattern of config.paths) {
-      lines.push(`  - "${pattern}"`);
+      lines.push(`  - ${this.yamlDoubleQuoted(pattern)}`);
     }
     lines.push('---');
     lines.push('');
@@ -574,7 +572,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (entry) items.push(...entry.items);
     }
 
-    return items.map((item) => `- ${item}`).join('\n');
+    return bulletList(items);
   }
 
   /**
@@ -591,18 +589,18 @@ export class ClaudeFormatter extends BaseFormatter {
     const ts = props['typescript'];
     if (ts && typeof ts === 'object' && !Array.isArray(ts)) {
       const tsObj = ts as Record<string, Value>;
-      if (tsObj['strictMode']) items.push('- Strict TypeScript, no `any` types');
-      if (tsObj['exports']) items.push('- Named exports only');
+      if (tsObj['strictMode']) items.push('Strict TypeScript, no `any` types');
+      if (tsObj['exports']) items.push('Named exports only');
     }
 
     // Naming standards
     const naming = props['naming'];
     if (naming && typeof naming === 'object' && !Array.isArray(naming)) {
       const n = naming as Record<string, Value>;
-      if (n['files']) items.push(`- Files: ${this.valueToString(n['files'])}`);
+      if (n['files']) items.push(labelled('Files', this.valueToString(n['files'])));
     }
 
-    if (items.length > 0) return items.join('\n');
+    if (items.length > 0) return bulletList(items);
     return this.getStandardsRuleContent(standards.content, ['typescript', 'naming']);
   }
 
@@ -650,11 +648,11 @@ export class ClaudeFormatter extends BaseFormatter {
         if (!this.shouldIncludeSkill(name, options)) continue;
         if (!this.isSafeSkillName(name)) continue;
         const obj = value as Record<string, Value>;
+        const skillContext = textField(obj['context']);
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
-          context:
-            obj['context'] === 'fork' || obj['context'] === 'inherit' ? obj['context'] : undefined,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
+          context: skillContext === 'fork' || skillContext === 'inherit' ? skillContext : undefined,
           agent: obj['agent']
             ? (nativeNames.get(this.valueToString(obj['agent'])) ??
               this.valueToString(obj['agent']).replace(/\./g, '-'))
@@ -678,6 +676,7 @@ export class ClaudeFormatter extends BaseFormatter {
               : undefined,
           rawFrontmatter:
             typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
       }
@@ -735,20 +734,18 @@ export class ClaudeFormatter extends BaseFormatter {
       );
       lines.push(this.applyRawFrontmatterModel(frontmatter, config.model, options));
     } else {
-      lines.push(`name: '${config.name}'`);
-      // Use double quotes if description contains apostrophe, single quotes otherwise
-      const descQuote = config.description.includes("'") ? '"' : "'";
-      lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+      const name = this.yamlSingleQuoted(config.name);
+      lines.push(`name: ${name}`, `description: ${this.yamlPreferredQuoted(config.description)}`);
       if (config.context) {
         lines.push(`context: ${config.context}`);
       }
       if (config.agent) {
-        lines.push(`agent: ${config.agent}`);
+        lines.push(`agent: ${this.yamlPlain(config.agent)}`);
       }
       if (config.allowedTools && config.allowedTools.length > 0) {
         lines.push('allowed-tools:');
         for (const tool of config.allowedTools) {
-          lines.push(`  - ${tool}`);
+          lines.push(`  - ${this.yamlPlain(tool)}`);
         }
       }
       if (config.userInvocable) {
@@ -758,7 +755,7 @@ export class ClaudeFormatter extends BaseFormatter {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        lines.push(`argument-hint: '${config.argumentHint}'`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
       if (config.model) {
         lines.push(`model: ${this.yamlString(config.model)}`);
@@ -766,10 +763,13 @@ export class ClaudeFormatter extends BaseFormatter {
     }
     lines.push('---');
     lines.push('');
-    if (config.content) {
-      // First dedent (using lines 2+ for indent calculation since line 1 may be trimmed)
-      // Then normalize for Prettier compatibility
-      lines.push(this.formatBody(config.content, options));
+    // Dedent (from line 2, line 1 may be trimmed), then normalize for Prettier
+    const body = this.withSkillExamples(
+      config.content ? this.formatBody(config.content, options) : '',
+      config.examples
+    );
+    if (body) {
+      lines.push(body);
     }
 
     const skillDirPath = this.resolveSkillDir(
@@ -835,7 +835,7 @@ export class ClaudeFormatter extends BaseFormatter {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
 
     // TextContent from auto-discovered command files or triple-quoted strings
-    if ('type' in value && (value as Record<string, unknown>)['type'] === 'TextContent') {
+    if (isTextContent(value)) {
       const content = this.valueToString(value);
       return content.includes('\n')
         ? { name: commandName, description: commandName, content }
@@ -847,7 +847,7 @@ export class ClaudeFormatter extends BaseFormatter {
     if (obj['prompt'] !== true && !obj['content']) return undefined;
     return {
       name: commandName,
-      description: obj['description'] ? this.valueToString(obj['description']) : name,
+      description: obj['description'] ? this.descriptionText(obj['description']) : name,
       argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
       allowedTools: this.parseStringArray(obj['allowedTools']),
       model: this.claudeModel(obj['model'], options),
@@ -863,9 +863,9 @@ export class ClaudeFormatter extends BaseFormatter {
 
     lines.push('---');
     // Single quotes by default. Double quotes (escaped) when the text has an
-    // apostrophe, a double quote, a backslash or a line break.
-    const description = /['"\\\r\n]/.test(config.description)
-      ? JSON.stringify(config.description)
+    // apostrophe, a double quote, a backslash or a control character other than a tab.
+    const description = /['"\\]|(?!\t)\p{Cc}/u.test(config.description)
+      ? this.yamlDoubleQuoted(config.description)
       : `'${config.description}'`;
     lines.push(`description: ${description}`);
     if (config.argumentHint) {
@@ -929,7 +929,7 @@ export class ClaudeFormatter extends BaseFormatter {
     obj: Record<string, Value>,
     options?: FormatOptions
   ): ClaudeAgentConfig | null {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return null; // description is required
 
     return {
@@ -947,7 +947,7 @@ export class ClaudeFormatter extends BaseFormatter {
       memory: this.parseMemory(obj['memory']),
       mcpServers: this.parseStringArray(obj['mcpServers']),
       background: obj['background'] === true ? true : undefined,
-      isolation: obj['isolation'] === 'worktree' ? 'worktree' : undefined,
+      isolation: textField(obj['isolation']) === 'worktree' ? 'worktree' : undefined,
       content: obj['content'] ? this.valueToString(obj['content']) : '',
     };
   }
@@ -1035,7 +1035,7 @@ export class ClaudeFormatter extends BaseFormatter {
     // YAML frontmatter
     lines.push(
       '---',
-      `name: ${config.name}`,
+      `name: ${this.yamlPlain(config.name)}`,
       `description: ${this.yamlString(config.description)}`
     );
 
@@ -1054,7 +1054,7 @@ export class ClaudeFormatter extends BaseFormatter {
       lines.push('skills:');
       for (const skill of config.skills) {
         const plain = /^[A-Za-z_](?:[\w ./:@-]*[\w./@-])?$/.test(skill) && !skill.includes(': ');
-        lines.push(`  - ${plain ? skill : this.yamlDoubleQuoted(skill)}`);
+        lines.push(`  - ${plain ? this.yamlPlain(skill) : this.yamlDoubleQuoted(skill)}`);
       }
     }
 
@@ -1108,7 +1108,7 @@ export class ClaudeFormatter extends BaseFormatter {
       if (!name || !/^[a-zA-Z0-9._-]+$/.test(name)) continue;
       if (value && typeof value === 'object' && !Array.isArray(value)) {
         const obj = value as Record<string, Value>;
-        const description = obj['description'] ? this.valueToString(obj['description']) : '';
+        const description = obj['description'] ? this.descriptionText(obj['description']) : '';
         const content = obj['content'] ? this.valueToString(obj['content']) : '';
         if (!description && !content) continue;
         workflows.push({ name, description, content });
@@ -1191,7 +1191,8 @@ export class ClaudeFormatter extends BaseFormatter {
     this.addSection(sections, this.postWork(ast, renderer));
     this.addSection(sections, this.documentation(ast, renderer));
     this.addSection(sections, this.diagrams(ast, renderer));
-    this.addSection(sections, this.knowledgeContent(ast, renderer));
+    const knowledge = this.knowledgeContent(ast, renderer);
+    sections.push(...this.renderKnowledgeSections(ast, knowledge, renderer));
     this.addSection(sections, this.donts(ast, renderer));
     this.addSection(sections, this.examples(ast, renderer));
   }
@@ -1213,36 +1214,8 @@ export class ClaudeFormatter extends BaseFormatter {
   }
 
   private project(ast: Program, renderer: ConventionRenderer): string | null {
-    const identity = this.findBlock(ast, 'identity');
-
-    let text = '';
-    if (identity) {
-      text = this.extractText(identity.content);
-    } else {
-      const context = this.findBlock(ast, 'context');
-      const contextTitle = resolveSourceSectionTitle(ast, 'context');
-      const projectTitle = resolveSourceSectionTitle(ast, 'project');
-      if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        text = this.extractText(context.content).trim();
-      }
-    }
-
-    if (!text) return null;
-    // Preserve paragraph breaks while trimming lines
-    const cleanText = text
-      .split(/\n{2,}/) // Split on paragraph breaks
-      .map((para) =>
-        para
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line)
-          .join('\n')
-      )
-      .filter((para) => para)
-      .join('\n\n'); // Rejoin with single blank line
-
-    // Normalize for Prettier compatibility (blank lines before lists, etc.)
-    const normalizedText = this.normalizeMarkdownForPrettier(cleanText);
+    const normalizedText = this.projectMarkdown(ast);
+    if (!normalizedText) return null;
     return (
       renderer.renderSection(this.sectionTitle(ast, renderer, 'project'), normalizedText) + '\n'
     );
@@ -1254,8 +1227,10 @@ export class ClaudeFormatter extends BaseFormatter {
       const items = this.extractTechStackFromContext(context);
       if (items.length > 0) {
         return (
-          renderer.renderSection(this.sectionTitle(ast, renderer, 'tech-stack'), items.join(', ')) +
-          '\n'
+          renderer.renderSection(
+            this.sectionTitle(ast, renderer, 'tech-stack'),
+            joinValues(items)
+          ) + '\n'
         );
       }
     }
@@ -1265,8 +1240,10 @@ export class ClaudeFormatter extends BaseFormatter {
       const items = this.extractTechStackFromStandards(standards);
       if (items.length > 0) {
         return (
-          renderer.renderSection(this.sectionTitle(ast, renderer, 'tech-stack'), items.join(', ')) +
-          '\n'
+          renderer.renderSection(
+            this.sectionTitle(ast, renderer, 'tech-stack'),
+            joinValues(items)
+          ) + '\n'
         );
       }
     }
@@ -1309,14 +1286,12 @@ export class ClaudeFormatter extends BaseFormatter {
       );
     }
 
-    // Remove header but keep consistent indentation for normalizeMarkdownForPrettier
-    const content = archMatch.replace('## Architecture', '');
-    // Normalize for Prettier compatibility (strip code block indentation, etc.)
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'architecture'),
-        normalizedContent.trim()
+        this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
@@ -1333,11 +1308,11 @@ export class ClaudeFormatter extends BaseFormatter {
       const text = this.extractText(contextBlock.content);
       // Remove the "## Architecture" section with code block (rendered by architecture())
       const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      const remainingText = archMatch ? text.replace(archMatch, '').trim() : text.trim();
+      const remainingText = archMatch ? trimText(text.replace(archMatch, '')) : trimText(text);
       if (remainingText) {
         // Shift headings below the formatter's h2 sections, keeping their relative levels
         const downgradedText = this.shiftContextHeadings(remainingText);
-        body = this.normalizeMarkdownForPrettier(downgradedText).trim();
+        body = trimText(this.normalizeMarkdownForPrettier(downgradedText));
       }
     }
 
@@ -1354,17 +1329,8 @@ export class ClaudeFormatter extends BaseFormatter {
     const standards = this.findBlock(ast, 'standards');
     if (!standards) return null;
 
-    // Use shared extractor for consistent handling of all @standards keys
-    const extracted = this.standardsExtractor.extract(standards.content);
-    const items: string[] = [];
-
-    // Collect all items from extracted code standards (dynamically iterates ALL keys)
-    for (const entry of extracted.codeStandards.values()) {
-      items.push(...entry.items);
-    }
-
-    if (items.length === 0) return null;
-    const content = renderer.renderList(items);
+    const content = this.codeStandardsBody(ast, standards.content, renderer);
+    if (!content) return null;
     return (
       renderer.renderSection(this.sectionTitle(ast, renderer, 'code-standards'), content) + '\n'
     );
@@ -1377,17 +1343,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const git = this.getProp(standards.content, 'git');
     if (!git || typeof git !== 'object' || Array.isArray(git)) return null;
 
-    const g = git as Record<string, Value>;
-    const items: string[] = [];
-
-    if (g['format']) items.push(`Format: ${this.valueToString(g['format'])}`);
-    if (g['types'] && Array.isArray(g['types'])) {
-      items.push(`Types: ${g['types'].map(String).join(', ')}`);
-    }
-    if (g['scope']) items.push(`Scope: ${this.valueToString(g['scope'])}`);
-    if (g['example']) items.push(`Example: \`${this.valueToString(g['example'])}\``);
-
-    this.appendGenericStandardItems(items, g, new Set(['format', 'types', 'scope', 'example']));
+    const items = this.gitFieldItems(git as Record<string, Value>);
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -1404,8 +1360,9 @@ export class ClaudeFormatter extends BaseFormatter {
     const c = config as Record<string, Value>;
     const items: string[] = [];
 
-    if (c['eslint']) items.push(`ESLint: ${this.valueToString(c['eslint'])}`);
-    if (c['viteRoot']) items.push(`Vite root: ${this.valueToString(c['viteRoot'])}`);
+    if (c['eslint']) items.push(labelled('ESLint', this.standardsExtractor.stringify(c['eslint'])));
+    if (c['viteRoot'])
+      items.push(labelled('Vite root', this.standardsExtractor.stringify(c['viteRoot'])));
 
     this.appendGenericStandardItems(items, c, new Set(['eslint', 'viteRoot']));
 
@@ -1432,22 +1389,26 @@ export class ClaudeFormatter extends BaseFormatter {
       }
     }
 
-    if (commandLines.length === 0) return null;
-
-    let content = renderer.renderCodeBlock(commandLines.join('\n'));
+    const contentParts: string[] = [];
+    if (commandLines.length > 0) {
+      contentParts.push(renderer.renderCodeBlock(commandLines.join('\n')));
+    }
 
     if (knowledge) {
       const text = this.extractText(knowledge.content);
-      const match = this.extractSectionWithCodeBlock(text, '## Development Commands');
+      const match = this.knowledgeSection(text, '## Development Commands');
       if (match) {
-        // Remove header but keep consistent indentation for normalizeMarkdownForPrettier
-        const devCmds = match.replace('## Development Commands', '');
-        // Normalize for Prettier compatibility
-        const normalizedDevCmds = this.normalizeMarkdownForPrettier(devCmds);
-        content += '\n\n' + normalizedDevCmds.trim();
+        contentParts.push(
+          this.sectionBody(match, '## Development Commands', (text) =>
+            this.normalizeMarkdownForPrettier(text)
+          )
+        );
       }
     }
 
+    if (contentParts.length === 0) return null;
+
+    const content = contentParts.join('\n\n');
     return renderer.renderSection(this.sectionTitle(ast, renderer, 'commands'), content) + '\n';
   }
 
@@ -1456,17 +1417,14 @@ export class ClaudeFormatter extends BaseFormatter {
     if (!knowledge) return null;
 
     const text = this.extractText(knowledge.content);
-    const match = this.extractSectionWithCodeBlock(text, '## Post-Work Verification');
+    const match = this.knowledgeSection(text, '## Post-Work Verification');
     if (!match) return null;
-
-    // Remove header but keep consistent indentation for normalizeMarkdownForPrettier
-    const content = match.replace('## Post-Work Verification', '');
-    // Normalize for Prettier compatibility
-    const normalizedContent = this.normalizeMarkdownForPrettier(content);
     return (
       renderer.renderSection(
         this.sectionTitle(ast, renderer, 'post-work'),
-        normalizedContent.trim()
+        this.sectionBody(match, '## Post-Work Verification', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       ) + '\n'
     );
   }
@@ -1508,15 +1466,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const diag = this.getProp(standards.content, 'diagrams');
     if (!diag || typeof diag !== 'object' || Array.isArray(diag)) return null;
 
-    const d = diag as Record<string, Value>;
-    const items: string[] = [];
-
-    if (d['format']) items.push(`Use ${this.valueToString(d['format'])} for diagrams`);
-    if (d['types'] && Array.isArray(d['types'])) {
-      items.push(`Types: ${d['types'].map(String).join(', ')}`);
-    }
-
-    this.appendGenericStandardItems(items, d, new Set(['format', 'types']));
+    const items = this.diagramFieldItems(diag as Record<string, Value>);
 
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
@@ -1528,38 +1478,9 @@ export class ClaudeFormatter extends BaseFormatter {
    * commands() (## Development Commands) or postWork() (## Post-Work Verification).
    */
   private knowledgeContent(ast: Program, renderer: ConventionRenderer): string | null {
-    const knowledge = this.findBlock(ast, 'knowledge');
-    if (!knowledge) return null;
+    const content = this.knowledgeRemainder(ast);
+    if (!content) return null;
 
-    const text = this.extractText(knowledge.content);
-    if (!text) return null;
-
-    // Remove sections already consumed by other methods
-    const consumedHeaders = ['## Development Commands', '## Post-Work Verification'];
-    let remaining = text;
-
-    for (const header of consumedHeaders) {
-      const headerIndex = remaining.indexOf(header);
-      if (headerIndex === -1) continue;
-
-      const afterHeader = remaining.indexOf('\n', headerIndex);
-      if (afterHeader === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-        continue;
-      }
-
-      const nextSection = remaining.indexOf('\n## ', afterHeader);
-      if (nextSection === -1) {
-        remaining = remaining.substring(0, headerIndex).trimEnd();
-      } else {
-        remaining = remaining.substring(0, headerIndex) + remaining.substring(nextSection + 1);
-      }
-    }
-
-    remaining = remaining.trim();
-    if (!remaining) return null;
-
-    const content = this.stripAllIndent(remaining);
     const title =
       renderer.getConvention().name === 'xml'
         ? undefined
@@ -1571,7 +1492,7 @@ export class ClaudeFormatter extends BaseFormatter {
     const block = this.findBlock(ast, 'restrictions');
     if (!block) return null;
 
-    const items = this.extractDontsItems(block);
+    const items = this.restrictionItems(block, (text) => text.replace(/^Never\s+/i, "Don't "));
     if (items.length === 0) return null;
     const content = renderer.renderList(items);
     return (
@@ -1582,33 +1503,5 @@ export class ClaudeFormatter extends BaseFormatter {
 
   private examples(ast: Program, renderer: ConventionRenderer): string | null {
     return this.renderExamplesSection(ast, renderer, this.sectionTitle(ast, renderer, 'examples'));
-  }
-
-  private extractDontsItems(block: Block): string[] {
-    const { content } = block;
-    const transform = (s: string): string => s.replace(/^Never\s+/i, "Don't ");
-
-    const listItems = this.getBlockArrayElements(block);
-    if (listItems.length > 0) {
-      return listItems.map((item: Value) => transform(this.valueToString(item)));
-    }
-
-    if (content.type === 'TextContent') {
-      return content.value
-        .trim()
-        .split('\n')
-        .map((line: string) => line.trim().replace(/^-\s*/, ''))
-        .filter((line: string) => line.length > 0)
-        .map(transform);
-    }
-
-    if (content.type === 'ObjectContent') {
-      const itemsArray = this.getProp(content, 'items');
-      if (Array.isArray(itemsArray)) {
-        return itemsArray.map((item: unknown) => transform(this.valueToString(item as Value)));
-      }
-    }
-
-    return [];
   }
 }

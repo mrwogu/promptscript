@@ -64,6 +64,28 @@ describe('valid-sealed-property (PS029)', () => {
     expect(messages[0]!.message).toContain('not a replace-strategy property');
   });
 
+  it.each([
+    [{ value: 'content' }, 1],
+    [[['content']], 1],
+    [['content', 1], 1],
+    [{ content: true }, 1],
+    [1, 1],
+    [false, 0],
+    [null, 0],
+    [true, 0],
+    ['content', 0],
+    [['content'], 0],
+  ])('should warn when sealed holds a value which is no name: %j', (sealed, findings) => {
+    const ast = createTestProgram({ blocks: [makeSkillsBlock({ expert: { sealed } })] });
+    const { ctx, messages } = createRuleContext(ast);
+
+    validSealedProperty.validate(ctx);
+
+    expect(messages.map(({ message }) => message)).toEqual(
+      Array.from({ length: findings }, () => expect.stringContaining('which is not a name'))
+    );
+  });
+
   it('should warn on empty sealed array', () => {
     const ast = createTestProgram({
       blocks: [

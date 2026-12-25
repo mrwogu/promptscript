@@ -5,6 +5,7 @@ import {
   findAgentConflicts,
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
+  keepMergedReferenceSources,
   mergeBlockCollections,
 } from '@promptscript/core';
 
@@ -29,6 +30,12 @@ export function resolveInheritance(parent: Program, child: Program): Program {
     throw new AgentConflictError(conflicts, child.inherit?.loc);
   }
 
+  const blocks = mergeBlockCollections(parent.blocks, child.blocks, {
+    content: INHERITANCE_MERGE_POLICY,
+    outputOrder: 'base',
+    localFile: child.loc.file,
+  });
+
   return {
     ...child,
     meta:
@@ -38,10 +45,7 @@ export function resolveInheritance(parent: Program, child: Program): Program {
             fields: deepMerge(parent.meta.fields, child.meta.fields),
           }
         : (child.meta ?? parent.meta),
-    blocks: mergeBlockCollections(parent.blocks, child.blocks, {
-      content: INHERITANCE_MERGE_POLICY,
-      outputOrder: 'base',
-    }),
+    blocks: keepMergedReferenceSources(parent.blocks, child.blocks, blocks),
     inherit: undefined,
     uses: child.uses,
     extends: child.extends,

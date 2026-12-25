@@ -232,15 +232,18 @@ describe('a name which nothing fills in the text of a .prs file', () => {
       DEFAULT,
       `${USE}@skills { review: { metadata: { own: "D {{language}}" } } }`,
     ],
-    [
-      'a raw frontmatter',
-      DEFAULT,
-      '@skills { review: { content: "c" __rawFrontmatter: "x: {{language}}" } }',
-    ],
   ])('should be an error in %s', async (_place, extra, text) => {
     const files = { [EXT]: source(extra), 'b.prs': `${META}${text}\n` };
 
     expect(await messages(files)).toContain("Undefined template variable '{{language}}'");
+  });
+
+  it('should leave out a raw frontmatter of a .prs file', async () => {
+    const text = '@skills { review: { content: "c" __rawFrontmatter: "x: {{language}}" } }';
+
+    const skill = await reviewSkill({ 'b.prs': `${META}${text}\n` });
+
+    expect(skill).not.toHaveProperty('__rawFrontmatter');
   });
 
   it('should ship the raw frontmatter of the file and not one of a .prs file', async () => {
@@ -509,6 +512,33 @@ describe('an imported skill file', () => {
 
       expect(skill['description']).toBe('Reviews rs');
       expect(textOf(skill)).toBe('Mine');
+    });
+
+    it.each([
+      ['in the same file', '', '@extend skills.review { params: { language: "rs" } }\n'],
+      ['of a later file', '@skills { review: { language: "go" } }\n', undefined],
+    ])('should be filled under a text which @extend appends %s', async (_form, first, same) => {
+      const append = '@extend skills.review.content { """More""" }\n';
+      const files = same
+        ? { 'p.prs': ENTRY + use(path) + append + same }
+        : {
+            'b.prs': PARENT + use(path) + first + append,
+            'p.prs': `${CHILD}@skills { review: { language: "rs" } }\n`,
+          };
+
+      const skill = await reviewSkill({ [path]: file(DEFAULT), ...files });
+
+      expect(textOf(skill)).toBe('BODY rs\n\nMore');
+    });
+
+    it('should keep an unknown name of the file under an appended text', async () => {
+      const skill = await reviewSkill({
+        [path]: file(DEFAULT, 'other'),
+        'a.prs': `${ENTRY}${use(path)}@extend skills.review.content { """More""" }\n`,
+        'b.prs': `${PARENT}@use ./a\n`,
+      });
+
+      expect(textOf(skill)).toBe('BODY {{other}}\n\nMore');
     });
 
     it('should take the value of a parameterized parent and keep an unknown name', async () => {
