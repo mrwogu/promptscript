@@ -10,6 +10,8 @@ interface Row {
   name: string;
   duplicate: boolean;
   files: Record<string, string>;
+  /** `project.prs` with one definition less, for equal definitions */
+  one?: string;
 }
 
 const TABLE = JSON.parse(
@@ -25,12 +27,6 @@ function writtenSkills(program: unknown): unknown {
       key === 'loc' || key.startsWith('__') ? undefined : value
     )
   );
-}
-
-/** The project without its last `@use`. */
-function withOneDefinition(files: Record<string, string>): Record<string, string> {
-  const project = files['project.prs']!;
-  return { ...files, 'project.prs': project.slice(0, project.lastIndexOf('@use ')) };
 }
 
 describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (syntax) => {
@@ -61,9 +57,9 @@ describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (synt
 
   it.each(TABLE.filter(({ duplicate }) => !duplicate))(
     '$name: the skill of one definition',
-    async ({ files }) => {
+    async ({ files, one: project }) => {
       const both = await resolveProject(files);
-      const one = await resolveProject(withOneDefinition(files));
+      const one = await resolveProject({ ...files, 'project.prs': project! });
 
       expect(writtenSkills(both.ast)).toEqual(writtenSkills(one.ast));
     }

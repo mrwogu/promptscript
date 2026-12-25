@@ -110,13 +110,7 @@ export function withoutEqualSkills(
     const skill = targetSkills[name];
     const other = sourceSkills[name];
     if (!isPlainObject(skill) || !isPlainObject(other) || isParserNode(skill)) continue;
-    const definitions = joinedDefinitions(
-      target,
-      source,
-      name,
-      skill as Record<string, Value>,
-      other as Record<string, Value>
-    );
+    const definitions = joinedDefinitions(target, source, name, skill, other);
     if (definitions.length === 0) continue;
     properties[name] = {
       ...(skill as Record<string, Value>),

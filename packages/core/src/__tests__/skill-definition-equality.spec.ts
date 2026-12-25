@@ -20,7 +20,9 @@ describe('skillDefinition', () => {
     ],
     ['a file written with another separator', { references: ['r.md'] }, { references: ['r.md'] }],
   ])('does not depend on %s', (_name, first, second) => {
-    expect(skillDefinition(first, 'one/x.prs')).toBe(skillDefinition(second, 'one\\x.prs'));
+    expect(skillDefinition(first, 'one/x.prs')).toBe(
+      skillDefinition(second, String.raw`one\x.prs`)
+    );
   });
 
   it.each<[string, Value, Value]>([

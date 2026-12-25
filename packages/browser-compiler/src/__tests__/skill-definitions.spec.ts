@@ -8,27 +8,21 @@ interface Row {
   name: string;
   duplicate: boolean;
   files: Record<string, string>;
+  /** `project.prs` with one definition less, for equal definitions */
+  one?: string;
 }
 
 const PATH = '../../../resolver/src/__tests__/fixtures/skill-definitions.json';
 const TABLE = JSON.parse(readFileSync(new URL(PATH, import.meta.url), 'utf8')) as Row[];
 
-/** The skills of a resolved program, without places and records of the resolver. */
-function writtenSkills(program: unknown): unknown {
-  const { blocks = [] } = (program ?? {}) as { blocks?: { name: string; content: unknown }[] };
-  const content = blocks.find(({ name }) => name === 'skills')?.content;
-  return JSON.parse(
-    JSON.stringify(content ?? null, (key, value: unknown) =>
-      key === 'loc' || key.startsWith('__') ? undefined : value
+/** The `@skills` content without places and records of the resolver. */
+const writtenSkills = (program: Awaited<ReturnType<typeof resolveProject>>['ast']): unknown =>
+  JSON.parse(
+    JSON.stringify(
+      program?.blocks.filter(({ name }) => name === 'skills').map(({ content }) => content) ?? [],
+      (key, value: unknown) => (key === 'loc' || key.startsWith('__') ? undefined : value)
     )
   );
-}
-
-/** The project without its last `@use`. */
-function withOneDefinition(files: Record<string, string>): Record<string, string> {
-  const project = files['project.prs']!;
-  return { ...files, 'project.prs': project.slice(0, project.lastIndexOf('@use ')) };
-}
 
 async function resolveProject(files: Record<string, string>, syntax: string) {
   const fs = new VirtualFileSystem();
@@ -49,9 +43,9 @@ describe.each(['1.4.0', '1.7.0'])(
 
     it.each(TABLE.filter(({ duplicate }) => !duplicate))(
       '$name: the skill of one definition',
-      async ({ files }) => {
+      async ({ files, one: project }) => {
         const both = await resolveProject(files, syntax);
-        const one = await resolveProject(withOneDefinition(files), syntax);
+        const one = await resolveProject({ ...files, 'project.prs': project! }, syntax);
 
         expect(writtenSkills(both.ast)).toEqual(writtenSkills(one.ast));
       }

@@ -123,21 +123,33 @@ function walkEqualDefinitions(
     const fields = asRecord(skill);
     const definitions: unknown = fields?.[EQUAL_DEFINITIONS_KEY];
     if (!fields || !Array.isArray(definitions)) continue;
-    // A field which an @extend replaced is not part of the output
-    const trace = fields['__layerTrace'];
-    const replaced = (Array.isArray(trace) ? trace : []).flatMap((item) => {
-      const record = asRecord(item);
-      return record?.['action'] === 'replaced' ? [record['property']] : [];
-    });
-    for (const { value, entry } of definitions as EqualSkillDefinition[]) {
-      const rest = { ...asRecord(value) };
-      for (const key of RESOLVER_SKILL_METADATA) delete rest[key];
-      for (const key of replaced) delete rest[String(key)];
-      if (skipResources) delete rest['resources'];
-      const loc = entry?.loc;
-      if (loc) walkField(rest, loc, callback, exclude, entry);
+    const unprinted = [...RESOLVER_SKILL_METADATA, ...replacedFields(fields)];
+    if (skipResources) unprinted.push('resources');
+    for (const definition of definitions as EqualSkillDefinition[]) {
+      walkDefinition(definition, unprinted, callback, exclude);
     }
   }
+}
+
+/** The fields which an `@extend` replaced, so their first texts are not part of the output. */
+function replacedFields(skill: Record<string, Value>): string[] {
+  const trace = skill['__layerTrace'];
+  return (Array.isArray(trace) ? trace : []).flatMap((item) => {
+    const { action, property } = asRecord(item) ?? {};
+    return action === 'replaced' && typeof property === 'string' ? [property] : [];
+  });
+}
+
+function walkDefinition(
+  { value, entry }: EqualSkillDefinition,
+  unprinted: readonly string[],
+  callback: TextCallback,
+  exclude: Set<string> | undefined
+): void {
+  if (!entry) return;
+  const fields = { ...asRecord(value) };
+  for (const key of unprinted) delete fields[key];
+  walkField(fields, entry.loc, callback, exclude, entry);
 }
 
 /**

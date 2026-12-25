@@ -74,7 +74,7 @@ describe('two equal definitions of a skill', () => {
 
     const merged = skillsOf(resolveUseImport(target, use(), source));
 
-    expect(Object.keys(merged).sort()).toEqual(['a', 'b']);
+    expect(Object.keys(merged).sort((a, b) => a.localeCompare(b))).toEqual(['a', 'b']);
     expect(merged['a']).toEqual(expect.objectContaining({ description: 'd' }));
     expect(definitionFiles(merged['a']!)).toEqual(['two.prs']);
     expect(definitionFiles(merged['b']!)).toBeUndefined();

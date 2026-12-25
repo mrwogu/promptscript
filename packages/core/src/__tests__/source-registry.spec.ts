@@ -6,8 +6,8 @@ describe('extractRegistry', () => {
     ['@core/skills.prs', '@core'],
     ['@core', '@core'],
     ['/home/user/cache/@team/skills.prs', '@team'],
-    ['C:\\cache\\@team\\skills.prs', '@team'],
-    ['@core\\skills.prs', '@core'],
+    [String.raw`C:\cache\@team\skills.prs`, '@team'],
+    [String.raw`@core\skills.prs`, '@core'],
   ])('reads the registry folder of %s', (source, expected) => {
     expect(extractRegistry(source)).toBe(expected);
   });

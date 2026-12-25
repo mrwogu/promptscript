@@ -6,7 +6,8 @@
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   },
   {
     "name": "equal text blocks at different places",
@@ -15,7 +16,8 @@
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"\"\"\n    Body\n  \"\"\" }\n}\n",
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"\"\"\n    Body\n  \"\"\" }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   },
   {
     "name": "equal fields in another order",
@@ -24,7 +26,8 @@
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { content: \"c\" description: \"d\" }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   },
   {
     "name": "equal empty definitions",
@@ -33,7 +36,8 @@
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: {}\n}\n",
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: {}\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   },
   {
     "name": "an equal local skill above the @use",
@@ -41,7 +45,8 @@
     "files": {
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n@use ./x\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n"
   },
   {
     "name": "equal references in one folder",
@@ -51,7 +56,8 @@
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n",
       "r.md": "r\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   },
   {
     "name": "an inherited skill with references, named again by a layer",
@@ -61,7 +67,8 @@
       "r.md": "ref\n",
       "layer.prs": "@meta { id: \"l\" syntax: \"SYNTAX\" }\n@inherit ./base\n@skills {\n  a: {}\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./base\n@use ./layer\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./base\n"
   },
   {
     "name": "a layer used before its base",
@@ -71,7 +78,8 @@
       "r.md": "ref\n",
       "layer.prs": "@meta { id: \"l\" syntax: \"SYNTAX\" }\n@inherit ./base\n@skills {\n  a: {}\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./layer\n@use ./base\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./layer\n"
   },
   {
     "name": "one skill which comes by two routes",
@@ -81,7 +89,8 @@
       "two/z.prs": "@meta { id: \"z\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" references: [\"./r.md\"] }\n}\n",
       "two/r.md": "r\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./one/x\n@use ./two/z\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./one/x\n"
   },
   {
     "name": "equal sealed definitions",
@@ -90,7 +99,8 @@
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"content\"] }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n"
   },
   {
     "name": "one file used twice into one folder",
@@ -98,7 +108,8 @@
     "files": {
       "x.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x into \"one\"\n@use ./x into \"one\"\n"
-    }
+    },
+    "one": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x into \"one\"\n"
   },
   {
     "name": "different content",
@@ -182,7 +193,8 @@
       "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "@core/more.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
       "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@use @core/more\n"
-    }
+    },
+    "one": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n"
   },
   {
     "name": "equal skills of a layer and then a local file",
@@ -227,7 +239,8 @@
       "one.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"\"\"Read\"\"\", \"\"\"Grep\"\"\"] }\n}\n",
       "two.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"\"\"Read\"\"\", \"\"\"Grep\"\"\"] }\n}\n",
       "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n@use ./two\n"
-    }
+    },
+    "one": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n"
   },
   {
     "name": "equal lists with a repeated name",
@@ -236,6 +249,7 @@
       "one.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"Read\", \"Read\"] }\n}\n",
       "two.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" allowedTools: [\"Read\", \"Read\"] }\n}\n",
       "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n@use ./two\n"
-    }
+    },
+    "one": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./one\n"
   }
 ]
