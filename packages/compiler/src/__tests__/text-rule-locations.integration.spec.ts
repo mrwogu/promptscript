@@ -203,6 +203,25 @@ describe('text rule locations through the parser and resolver', () => {
       expect(await hits({ 'project.prs': DEFAULTS }, 'PS045')).toEqual([]);
     });
 
+    it('should not report a slot in the default of a composed block', async () => {
+      const files = project(
+        '@standards {',
+        '  nested: { a: "ok" = "{{input.nested}}" }',
+        '  direct: "ok" = "{{input.direct}}"',
+        '  value: "{{input.value}}"',
+        '}',
+        '@prompts {',
+        '  review: {',
+        '    description: "Review"',
+        '    compose: ["standards"]',
+        '    user: "Review"',
+        '  }',
+        '}'
+      );
+
+      expect(await hits(files, 'PS043')).toEqual([['project.prs', 5, 10]]);
+    });
+
     it('should still report other text rules in a default', async () => {
       const files = {
         'project.prs': DEFAULTS.replace('{{direct}}', PHRASE),
