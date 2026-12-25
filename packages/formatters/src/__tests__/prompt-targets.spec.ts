@@ -847,6 +847,47 @@ describe('bundle target', () => {
       );
     });
 
+    it.each([
+      ['a first line above a line with less', '    - a\n      - b\n  End.', '  - a\n    - b\nEnd.'],
+      ['columns, not characters', '  - a\n\n\tb', '- a\n\n  b'],
+    ])('keeps the indentation of %s', (_name, text, expected) => {
+      const ast = program({
+        blocks: [createBlock('identity', textContent(text), 3)],
+        prompts: reply({ compose: ['identity'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(expected);
+    });
+
+    it('starts an indented fence and a list below the label of a field', () => {
+      const run = '  ```sh\n  ls\n  ```\nEnd.';
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ run, list: '  - a\nEnd.' }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(
+        '## Context\n\n- run:\n    ```sh\n    ls\n    ```\n  End.\n- list:\n    - a\n  End.'
+      );
+    });
+
+    it('starts code below a blank line and a marker which stands alone', () => {
+      const code = '    let c;\n\nEnd.';
+      const steps = ['  - a\n  - b\nEnd.', '- c\n- d', 'Text.\nMore.'];
+      const ast = program({
+        blocks: [createBlock('context', objectContent({ code, steps }), 2)],
+        prompts: reply({ compose: ['context'] }),
+      });
+
+      expect(system(bundleOf(ast))).toBe(
+        [
+          '## Context\n\n- code:\n\n      let c;\n\n  End.',
+          '- steps:\n\n  -\n      - a\n      - b\n    End.',
+          '  - - c\n    - d\n  - Text.\n    More.',
+        ].join('\n')
+      );
+    });
+
     it('fences an example with more backticks than its content holds', () => {
       const ast = program({
         blocks: [

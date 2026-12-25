@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type BlockContent, indentWidth, type Program } from '@promptscript/core';
+import { type BlockContent, indentWidth, type Program, type Value } from '@promptscript/core';
 import {
   createFenceTracker,
   createIndentCleaner,
@@ -473,8 +473,8 @@ describe('the columns removed from a code line of a fence', () => {
     ],
     [
       'keep the code of a fence behind its number',
-      '  10. ```py\n      if x:\n\t\ty\n      ```',
-      '10. ```py\n    if x:\n      y\n    ```',
+      '    10. ```py\n        if x:\n\t\t  y\n        ```',
+      '10. ```py\n    if x:\n\t  y\n    ```',
     ],
   ])('%s', (_name, list, expected) => {
     const output = renderTarget('claude', program('context', `Build:\n\n${list}`));
@@ -520,7 +520,7 @@ describe('a tab behind a list marker', () => {
 
   it.each([
     ['a list deeper than a tab', item, '*    ```make\n     k0\n     ```'],
-    ['a list below a tab', '  -\t```make\n\tk0\n\t```', '- ```make\n  k0\n  ```'],
+    ['a list below a tab', '  -\t```make\n\tk0\n\t```', '  -\t```make\n\tk0\n\t```'],
     ['the text and the items below it', '\t  -\ta\n\n\t\tb\n\n\t\t-\tc', '- a\n\n  b\n\n  -   c'],
   ])('keeps %s in the output', (_name, list, expected) => {
     const output = renderTarget('claude', program('context', `Build:\n\n${list}`));
@@ -624,5 +624,127 @@ describe('the common indentation of a text with tabs and spaces', () => {
 
   it('leaves a text at the margin as it is', () => {
     expect(outdentLines(['-\ta', '\tb  '], 0)).toEqual(['-\ta', '\tb  ']);
+  });
+});
+
+describe('a list at the start of a text', () => {
+  it.each([
+    [
+      'its levels above a line with less',
+      '  - a\n    - b\n  - c\nEnd.',
+      '  - a\n    - b\n  - c\nEnd.',
+    ],
+    [
+      'a fence in its first item',
+      '  - ```make\n    all:\n    ```\n  - c\nEnd.',
+      '  - ```make\n    all:\n    ```\n  - c\nEnd.',
+    ],
+    [
+      'nothing in front of a list which is alone',
+      '  - ```make\n    x\n    ```',
+      '- ```make\n  x\n  ```',
+    ],
+  ])('keeps %s', (_name, list, expected) => {
+    expect(trimText(list)).toBe(expected);
+  });
+
+  it.each([
+    ['stays as written', '  ', '  '],
+    ['moves with the items below its fence when it would be code', '    ', ''],
+  ])('%s', (_name, pad, expected) => {
+    const list = (indent: string): string =>
+      ['- ```make', '  all:', '  ```', '- c'].map((line) => indent + line).join('\n');
+
+    const output = renderTarget('claude', program('context', `${list(pad)}\nEnd.`));
+
+    expect(output).toContain(`\n${list(expected)}\n`);
+  });
+
+  it.each(['', 'Run:\n\n'])(
+    'keeps the code of a less deep item with a fence behind %j',
+    (intro) => {
+      const items = ['  - ```sh\n    one\n    ```', '- ```sh\n  two\n  ```'];
+
+      for (const list of [items.join('\n'), items.join('\n\n')]) {
+        const output = renderTarget('claude', program('context', `${intro}${list}\n\nEnd.`));
+
+        expect(output).toContain(`${list}\n\nEnd.`);
+      }
+    }
+  );
+
+  it('keeps the code of an item which is less deep than a moved list', () => {
+    const list = '    - ```sh\n      one\n      ```\n  - ```sh\n    two\n    ```\n\nEnd.';
+
+    const output = renderTarget('claude', program('context', `Run:\n\n- a\n${list}`));
+
+    expect(output).toContain(`- a\n${list}`);
+  });
+
+  it.each(TARGET_CASES)('keeps its levels in the architecture for $name $version', (target) => {
+    const value: Value = { type: 'TextContent', value: '  - a\n    - b\n  - c\n\nEnd.', loc };
+    const content: BlockContent = {
+      type: 'ObjectContent',
+      properties: { architecture: value },
+      loc,
+    };
+
+    const ast = createProgram([createBlock('context', content, 1)]);
+    const output = renderTarget(target.name, ast, { version: target.version });
+
+    expect(output).toMatch(/^( *)- a\n\1 {2}- b\n\1- c\n\nEnd\./m);
+  });
+
+  it.each(['claude', 'cursor', 'github'])('keeps its levels in an example for %s', (name) => {
+    const input: Value = { type: 'TextContent', value: '  - a\n- b', loc };
+    const properties = { one: { input, output: input } };
+    const content: BlockContent = { type: 'ObjectContent', properties, loc };
+
+    const output = renderTarget(name, createProgram([createBlock('examples', content, 1)]));
+
+    expect(output.split('```\n  - a\n- b\n```')).toHaveLength(3);
+  });
+});
+
+describe('indented code at the start of a section', () => {
+  it.each(['context', 'knowledge', 'standards'])('stays code below the label of @%s', (block) => {
+    const output = renderTarget('cursor', program(block, '    let c;\n    let d;\n\nEnd.'), {
+      version: 'legacy',
+    });
+
+    expect(output).toContain('\n\n    let c;\n    let d;\n\nEnd.');
+  });
+});
+
+describe('a list item which starts below its marker', () => {
+  it.each(['standards', 'restrictions'])('does not make a heading of the label of @%s', (name) => {
+    const steps = ['  - a\n  - b\nEnd.'];
+    const elements = createBlock(name, { type: 'ArrayContent', elements: steps, loc }, 1);
+    const fields = createBlock(name, { type: 'ObjectContent', properties: { steps }, loc }, 1);
+    const block = name === 'standards' ? fields : elements;
+
+    const output = renderTarget('cursor', createProgram([block]), { version: 'legacy' });
+
+    expect(output).toMatch(/:\n\n-\n {4}- a\n {4}- b\n {2}End\./);
+  });
+});
+
+describe('indented code below a deeper paragraph', () => {
+  const text = 'Intro\n\n   First\n\n    npm run arch\n\nEnd.';
+
+  it.each(TARGET_CASES)('stays code in the architecture for $name $version', (target) => {
+    const architecture: Value = { type: 'TextContent', value: text, loc };
+    const content: BlockContent = { type: 'ObjectContent', properties: { architecture }, loc };
+
+    const ast = createProgram([createBlock('context', content, 1)]);
+    const output = renderTarget(target.name, ast, { version: target.version });
+
+    expect(output).toMatch(/First\n\n {4}npm run arch\n\nEnd\./);
+  });
+
+  it.each(['github', 'antigravity'])('stays code in the context for %s', (name) => {
+    const output = renderTarget(name, program('context', text));
+
+    expect(output).toContain('First\n\n    npm run arch\n\nEnd.');
   });
 });

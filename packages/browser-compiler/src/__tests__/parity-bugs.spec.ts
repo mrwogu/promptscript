@@ -355,6 +355,23 @@ describe('Issue 3: sealed property enforcement in @extend', () => {
     expect(sealedError?.message).toContain("Cannot override sealed property 'content'");
   });
 
+  it.each(['["content"]', '["""content"""]', '"content"', '"""content"""'])(
+    'should seal the property which sealed: %s names',
+    async (sealed) => {
+      const fs = new VirtualFileSystem({
+        'project.prs': `@meta { id: "t" syntax: "1.7.0" }
+@skills { s: { description: "d" content: "c" sealed: ${sealed} } }
+@extend skills.s { content: "n" }`,
+      });
+
+      const { errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+
+      expect(errors.map(({ message }) => message)).toEqual([
+        expect.stringContaining("Cannot override sealed property 'content'"),
+      ]);
+    }
+  );
+
   it('should throw when sealed: true and any replace-strategy property is overridden', async () => {
     const fs = new VirtualFileSystem({
       'project.prs': `@meta { id: "sealed-true" syntax: "1.2.0" }

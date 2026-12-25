@@ -6,6 +6,7 @@ import {
   dropInternalSkillKeys,
   noopLogger,
   type Logger,
+  type Block,
   type BlockContent,
   type CanonicalProgram,
   type ExtendBlock,
@@ -21,6 +22,7 @@ import {
   ErrorCode,
   bindParams,
   applyOverride,
+  interpolateAST,
   blockBodyToContent,
   consumeInlineUses,
   deepClone,
@@ -29,8 +31,11 @@ import {
   getInlineUses,
   getSyntaxFeatureUsages,
   INHERITANCE_MERGE_POLICY,
-  interpolateAST,
+  findSealedMergeErrors,
+  inheritedSkills,
+  keepMergedReferenceSources,
   mergeBlockCollections,
+  recordOverrideReferenceSources,
   normalizeProgram,
   collectProvenance,
   collectProvenanceEvents,
@@ -81,6 +86,11 @@ import {
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { detectContentType } from './content-detector.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
+import {
+  recordOverriddenContent,
+  withoutContentChanges,
+  withoutContentKeys,
+} from './extended-content.js';
 import { createSkillDeclarer, type SkillDeclarer } from './found-skills.js';
 import { normalizeBlockAliases } from './normalize.js';
 import {
@@ -151,14 +161,14 @@ interface NativeDiscovery {
  * measure how far an @extend is from the base definition. Runs before imports
  * are merged, so it only sees this file's own skills, and it overwrites any
  * `__baseSource` written by hand so a file cannot claim another layer. A
- * hand-written `__referenceSources` is dropped, as only `@extend` sets it. A
+ * hand-written `__referenceSources` is dropped, as only the resolver sets it. A
  * skill which is a text gets no such field: it has no fields, and a block merge
  * would take it for a map.
  */
 function stampSkillBaseSource(ast: Program, source: string): Program {
   let changed = false;
   const blocks = ast.blocks.map((block) => {
-    if (block.name !== 'skills' || block.content.type !== 'ObjectContent') return block;
+    if (!isCompositionBlock(block)) return block;
 
     changed = true;
     const properties: Record<string, Value> = {};
@@ -167,7 +177,7 @@ function stampSkillBaseSource(ast: Program, source: string): Program {
         properties[name] = skill;
         continue;
       }
-      const own: Record<string, Value> = { ...skill, __baseSource: source };
+      const own = withoutContentChanges({ ...skill, __baseSource: source });
       delete own['__referenceSources'];
       properties[name] = own;
     }
@@ -547,6 +557,30 @@ function addDependencyPaths(dependencies: Set<string>, paths: readonly string[])
   }
 }
 
+interface InheritOptions {
+  /** The parent is below the local blocks, so its values win. */
+  readonly parentWins?: boolean;
+  /** Gets the blocks of the parent before the merge, when its values do not win. */
+  readonly onParent?: (blocks: Block[]) => void;
+}
+
+/**
+ * What a later step can still give to the skills of a file. Only the entry file
+ * has every skill argument: a parent or an import can take one from its
+ * parameters, or get it from the file which uses it. The skill which a
+ * composition takes from a file gets nothing later. After an error the
+ * arguments may be incomplete, so that error is the only one to report.
+ */
+function deferral(
+  isEntry: boolean,
+  composition: CompositionResolutionContext | undefined,
+  errors: readonly ResolveError[]
+): { deferParams: boolean; deferTemplates: boolean; composed: boolean } {
+  const failed = errors.length > 0;
+  const later = failed || !isEntry;
+  return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
+}
+
 /**
  * Resolver for PromptScript files with inheritance and import support.
  *
@@ -846,7 +880,7 @@ export class Resolver {
       this.loader.getRegistryPath(),
       absPath,
       localDiscoveryPath,
-      skillDiscoveryOptions
+      { ...skillDiscoveryOptions, ...deferral(isEntry, compositionContext, errors) }
     );
 
     // Auto-discover command files from local and universal directories
@@ -877,6 +911,8 @@ export class Resolver {
     }
 
     collectDependencyPaths(ast, dependencies);
+    // Nothing merges the entry file further, so its skills do not need the content keys
+    if (isEntry) ast = withoutContentKeys(ast);
     this.logger.debug(`Resolved ${sources.length} source file(s)`);
     return {
       ast,
@@ -916,6 +952,8 @@ export class Resolver {
     ast = ensureAgentProvenance(ast, absPath);
     this.logger.debug(`AST node count: ${this.countNodes(ast)}`);
 
+    const localBlocks = ast.blocks;
+    let parentBlocks: Block[] = [];
     if (sequentialOperations) {
       ast = await this.resolveSequentialOperations(
         ast,
@@ -939,7 +977,7 @@ export class Resolver {
         errors,
         context,
         inheritedProvenance,
-        false
+        { onParent: (blocks) => (parentBlocks = blocks) }
       );
       ast = await this.resolveImports(
         ast,
@@ -954,6 +992,7 @@ export class Resolver {
 
     // Legacy phase order resolves inline composition after top-level imports.
     if (!sequentialOperations) {
+      const sealed = inheritedSkills(parentBlocks, localBlocks, ast.blocks);
       ast = await this.resolveComposition(
         ast,
         absPath,
@@ -964,6 +1003,7 @@ export class Resolver {
         provenanceEvents,
         compositionContext
       );
+      errors.push(...findSealedMergeErrors(sealed, ast.blocks, localBlocks));
     }
 
     if (!sequentialOperations) {
@@ -1245,6 +1285,7 @@ export class Resolver {
 
     for (const operation of operations) {
       const before = skillsText(result);
+      const { blocks: blocksBefore } = result;
       switch (operation.type) {
         case 'InheritOperation':
           result = await this.resolveInherit(
@@ -1260,7 +1301,7 @@ export class Resolver {
             errors,
             context,
             inheritedProvenance,
-            true
+            { parentWins: true }
           );
           if (skillsText(result) !== before) declareFound.merged();
           break;
@@ -1286,10 +1327,15 @@ export class Resolver {
             ...result,
             blocks: localBlockNames.has(block.name)
               ? [...result.blocks, block]
-              : mergeBlockCollections(result.blocks, [block], {
-                  content: INHERITANCE_MERGE_POLICY,
-                  outputOrder: 'base',
-                }),
+              : keepMergedReferenceSources(
+                  result.blocks,
+                  [block],
+                  mergeBlockCollections(result.blocks, [block], {
+                    content: INHERITANCE_MERGE_POLICY,
+                    outputOrder: 'base',
+                    localFile: block.loc.file,
+                  })
+                ),
           };
           localBlockNames.add(block.name);
           if (block.name === 'skills') declareFound.merged();
@@ -1303,6 +1349,7 @@ export class Resolver {
             provenanceEvents,
             compositionContext
           );
+          errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, [block]));
           break;
         }
         case 'ExtendOperation': {
@@ -1380,6 +1427,7 @@ export class Resolver {
               provenanceEvents,
               compositionContext
             );
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, extension));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -1404,10 +1452,21 @@ export class Resolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            result = applyOverride(result, override, {
+            const replaced = applyOverride(result, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
+            result = {
+              ...replaced,
+              blocks: recordOverrideReferenceSources(result.blocks, replaced.blocks, absPath),
+            };
+            const [overridden, ...below] = effectiveCompositionPath(
+              result.blocks,
+              override.targetPath
+            ).split('.');
+            if (overridden === 'skills') {
+              result = { ...result, blocks: recordOverriddenContent(result.blocks, below) };
+            }
             if (override.replacement.type === 'BlockReplacement') {
               provenanceEvents.push(
                 ...collectProvenanceEvents(
@@ -1438,6 +1497,7 @@ export class Resolver {
               provenanceEvents,
               compositionContext
             );
+            errors.push(...findSealedMergeErrors(blocksBefore, result.blocks, override));
           } catch (error) {
             errors.push(
               error instanceof ResolveError
@@ -1692,7 +1752,7 @@ export class Resolver {
     errors: ResolveError[],
     context: ResolutionContext,
     inheritedProvenance: ProvenanceEntry[] = [],
-    parentWins = false
+    { parentWins = false, onParent }: InheritOptions = {}
   ): Promise<Program> {
     if (!ast.inherit) {
       return ast;
@@ -1735,8 +1795,12 @@ export class Resolver {
             );
 
             if (params.size > 0) {
-              const ctx: TemplateContext = { params, sourceFile: redactRef(parentPath) };
-              resolvedParent = interpolateAST(parent.ast, ctx);
+              const ctx: TemplateContext = {
+                params,
+                sourceFile: redactRef(parentPath),
+                args: ast.inherit.params,
+              };
+              resolvedParent = interpolateAST(resolvedParent, ctx);
               this.logger.debug(`Interpolated ${params.size} parameter(s)`);
             }
           } catch (err) {
@@ -1749,15 +1813,23 @@ export class Resolver {
 
         this.logger.debug(`Merging with parent AST`);
         const inherited = resolveInheritance(resolvedParent, ast);
-        return parentWins
-          ? {
-              ...inherited,
-              blocks: mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
+        const blocks = parentWins
+          ? keepMergedReferenceSources(
+              resolvedParent.blocks,
+              ast.blocks,
+              mergeBlockCollections(ast.blocks, resolvedParent.blocks, {
                 content: INHERITANCE_MERGE_POLICY,
                 outputOrder: 'base',
-              }),
-            }
-          : inherited;
+                localFile: ast.loc.file,
+              })
+            )
+          : inherited.blocks;
+        if (parentWins) {
+          errors.push(...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks));
+        } else {
+          onParent?.(resolvedParent.blocks);
+        }
+        return { ...inherited, blocks };
       }
     } catch (err) {
       if (err instanceof CircularDependencyError) {
@@ -1840,8 +1912,12 @@ export class Resolver {
               );
 
               if (params.size > 0) {
-                const ctx: TemplateContext = { params, sourceFile: redactRef(importPath) };
-                resolvedImport = interpolateAST(imported.ast, ctx);
+                const ctx: TemplateContext = {
+                  params,
+                  sourceFile: redactRef(importPath),
+                  args: remaining,
+                };
+                resolvedImport = interpolateAST(resolvedImport, ctx);
                 this.logger.debug(`Interpolated ${params.size} parameter(s)`);
               }
             } catch (err) {

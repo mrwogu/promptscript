@@ -5,7 +5,7 @@ import { BaseFormatter } from '../base-formatter.js';
 import type { ConventionRenderer } from '../convention-renderer.js';
 import { GlobCategorizer } from '../extractors/glob-categorizer.js';
 import type { FormatOptions, FormatterOutput, SkillExample } from '../types.js';
-import { nameList } from '../text-field.js';
+import { nameList, textField, textList } from '../text-field.js';
 import type { McpServerDefinition } from '../mcp-helpers.js';
 import {
   findMcpServersBlock,
@@ -20,9 +20,13 @@ import {
   getHookCompatibilityWarnings,
 } from '../hook-adapters.js';
 import { appendTargetHookCapabilityWarnings } from '../hook-capability-warnings.js';
-import { appendAgentCapabilityWarnings } from '../agent-capability-warnings.js';
+import {
+  appendAgentCapabilityWarnings,
+  getAgentMcpCapabilityWarnings,
+} from '../agent-capability-warnings.js';
 import { appendModelCompatibilityWarnings, toTargetModel } from '../model-mapping.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
+import { behind, joinValues, labelled } from '../node-text.js';
 
 /**
  * GitHub formatter version information.
@@ -376,6 +380,12 @@ export class GitHubFormatter extends BaseFormatter {
     for (const agent of customAgents) {
       additionalFiles.push(this.generateCustomAgentFile(agent));
     }
+    const mcpWarnings = getAgentMcpCapabilityWarnings(
+      ast,
+      customAgents.map(({ name, mcpServers = [] }) => ({ agentName: name, servers: mcpServers })),
+      this.name,
+      ['disabled', 'disabledTools', 'timeoutMs', 'headers']
+    );
 
     // Generate AGENTS.md
     const agentsFile = this.generateAgentsFile(ast);
@@ -408,6 +418,7 @@ export class GitHubFormatter extends BaseFormatter {
       path: this.getOutputPath(options),
       content: sections.join('\n\n') + '\n',
       additionalFiles: additionalFiles.length > 0 ? additionalFiles : undefined,
+      ...(mcpWarnings.length > 0 ? { warnings: mcpWarnings } : {}),
     };
   }
 
@@ -462,7 +473,7 @@ export class GitHubFormatter extends BaseFormatter {
       const standards = this.findBlock(ast, 'standards');
       const categorizer = new GlobCategorizer(this.standardsExtractor);
       const categorized = categorizer.categorize(
-        globPatterns.filter((p): p is string => typeof p === 'string'),
+        textList(globPatterns),
         standards?.content ?? null
       );
 
@@ -494,7 +505,7 @@ export class GitHubFormatter extends BaseFormatter {
             name: key,
             applyTo: applyTo.map((p) => this.valueToString(p)),
             excludeAgent: excludeAgent ? this.valueToString(excludeAgent) : undefined,
-            description: description ? this.valueToString(description) : `${key} rules`,
+            description: description ? this.descriptionText(description) : `${key} rules`,
             content: content ? this.valueToString(content) : '',
             __resolvedRequires: Array.isArray(resolved)
               ? (resolved as Array<{ name: string; content: string }>)
@@ -517,10 +528,10 @@ export class GitHubFormatter extends BaseFormatter {
     lines.push('---');
     lines.push(`applyTo:`);
     for (const pattern of config.applyTo) {
-      lines.push(`  - "${pattern}"`);
+      lines.push(`  - ${this.yamlDoubleQuoted(pattern)}`);
     }
     if (config.excludeAgent) {
-      lines.push(`excludeAgent: "${config.excludeAgent}"`);
+      lines.push(`excludeAgent: ${this.yamlDoubleQuoted(config.excludeAgent)}`);
     }
     lines.push('---');
     lines.push('');
@@ -590,15 +601,15 @@ export class GitHubFormatter extends BaseFormatter {
         const obj = value as Record<string, Value>;
 
         // Check if this shortcut should be a prompt file
-        if (obj['prompt'] === true || obj['type'] === 'prompt') {
+        if (obj['prompt'] === true || textField(obj['type']) === 'prompt') {
           const handoffs = this.extractHandoffs(obj['handoffs']).map((handoff) => ({
             ...handoff,
             agent: this.getNativeAgentName(ast, handoff.agent),
           }));
           prompts.push({
             name: promptName,
-            description: obj['description'] ? this.valueToString(obj['description']) : name,
-            mode: obj['mode'] === 'agent' ? 'agent' : undefined,
+            description: obj['description'] ? this.descriptionText(obj['description']) : name,
+            mode: textField(obj['mode']) === 'agent' ? 'agent' : undefined,
             tools:
               obj['tools'] && Array.isArray(obj['tools'])
                 ? obj['tools'].map((t) => this.valueToString(t))
@@ -620,10 +631,7 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
 
     // YAML frontmatter - use single quotes (Prettier default for YAML strings)
-    lines.push('---');
-    // Use double quotes if description contains apostrophe, single quotes otherwise
-    const descQuote = config.description.includes("'") ? '"' : "'";
-    lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+    lines.push('---', `description: ${this.yamlPreferredQuoted(config.description)}`);
     if (config.mode === 'agent') {
       lines.push('mode: agent');
     }
@@ -673,7 +681,7 @@ export class GitHubFormatter extends BaseFormatter {
         const obj = value as Record<string, Value>;
         skills.push({
           name,
-          description: obj['description'] ? this.valueToString(obj['description']) : name,
+          description: obj['description'] ? this.descriptionText(obj['description']) : name,
           disableModelInvocation: obj['disableModelInvocation'] === true,
           argumentHint: obj['argumentHint'] ? this.valueToString(obj['argumentHint']) : undefined,
           content: obj['content'] ? this.valueToString(obj['content']) : '',
@@ -707,16 +715,15 @@ export class GitHubFormatter extends BaseFormatter {
     if (config.rawFrontmatter) {
       lines.push(config.rawFrontmatter);
     } else {
-      lines.push(`name: ${config.name}`);
-      // Use double quotes if description contains apostrophe, single quotes otherwise
-      const descQuote = config.description.includes("'") ? '"' : "'";
-      lines.push(`description: ${descQuote}${config.description}${descQuote}`);
+      lines.push(
+        `name: ${this.yamlPlain(config.name)}`,
+        `description: ${this.yamlPreferredQuoted(config.description)}`
+      );
       if (config.disableModelInvocation) {
         lines.push('disable-model-invocation: true');
       }
       if (config.argumentHint) {
-        const hintQuote = config.argumentHint.includes("'") ? '"' : "'";
-        lines.push(`argument-hint: ${hintQuote}${config.argumentHint}${hintQuote}`);
+        lines.push(`argument-hint: ${this.yamlPreferredQuoted(config.argumentHint)}`);
       }
     }
     lines.push('---');
@@ -855,7 +862,7 @@ export class GitHubFormatter extends BaseFormatter {
     availableMcpServers: McpServerDefinition[],
     options?: FormatOptions
   ): GitHubAgentConfig | undefined {
-    const description = obj['description'] ? this.valueToString(obj['description']) : '';
+    const description = obj['description'] ? this.descriptionText(obj['description']) : '';
     if (!description) return undefined; // description is required
 
     const handoffs = this.extractHandoffs(obj['handoffs']).map((handoff) => ({
@@ -927,13 +934,12 @@ export class GitHubFormatter extends BaseFormatter {
     const lines: string[] = [];
     lines.push('handoffs:');
     for (const handoff of handoffs) {
-      // Use double quotes if label contains apostrophe, single quotes otherwise
-      const labelQuote = handoff.label.includes("'") ? '"' : "'";
-      lines.push(`  - label: ${labelQuote}${handoff.label}${labelQuote}`);
-      lines.push(`    agent: ${handoff.agent}`);
+      lines.push(
+        `  - label: ${this.yamlPreferredQuoted(handoff.label)}`,
+        `    agent: ${this.yamlPlain(handoff.agent)}`
+      );
       if (handoff.prompt) {
-        const promptQuote = handoff.prompt.includes("'") ? '"' : "'";
-        lines.push(`    prompt: ${promptQuote}${handoff.prompt}${promptQuote}`);
+        lines.push(`    prompt: ${this.yamlPreferredQuoted(handoff.prompt)}`);
       }
       if (handoff.send) {
         lines.push('    send: true');
@@ -961,10 +967,9 @@ export class GitHubFormatter extends BaseFormatter {
   private generateCustomAgentFile(config: GitHubAgentConfig): FormatterOutput {
     const lines: string[] = [];
 
-    // YAML frontmatter
-    lines.push('---');
-    lines.push(`name: ${config.name}`);
-    lines.push(`description: ${config.description}`);
+    // YAML frontmatter. An agent without a description keeps the empty value.
+    const description = config.description && this.yamlPlain(config.description);
+    lines.push('---', `name: ${this.yamlPlain(config.name)}`, `description: ${description}`);
 
     if (config.tools) {
       // Use inline YAML array format as per GitHub Copilot spec
@@ -986,9 +991,9 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     // Render MCP servers inline in frontmatter (GitHub Copilot format)
-    if (config.mcpServers && config.mcpServers.length > 0) {
-      lines.push('mcp-servers:');
-      lines.push(serializeMcpServersToYamlInline(config.mcpServers, '  '));
+    const mcpServers = config.mcpServers?.filter((server) => !server.disabled) ?? [];
+    if (mcpServers.length > 0) {
+      lines.push('mcp-servers:', serializeMcpServersToYamlInline(mcpServers, '  '));
     }
 
     lines.push('---');
@@ -1088,7 +1093,7 @@ export class GitHubFormatter extends BaseFormatter {
       const contextTitle = resolveSourceSectionTitle(ast, 'context');
       const projectTitle = resolveSourceSectionTitle(ast, 'project');
       if (!contextTitle && context && (context.content.type === 'MixedContent' || projectTitle)) {
-        content = this.extractText(context.content).trim();
+        content = this.extractText(context.content);
       }
     }
 
@@ -1142,18 +1147,18 @@ export class GitHubFormatter extends BaseFormatter {
     const techStack = props['techStack'];
     if (techStack) {
       const arr = Array.isArray(techStack) ? techStack : [techStack];
-      items.push(`**Stack:** ${this.formatTechItem(arr)}`);
+      items.push(`**Stack:**${behind(this.formatTechItem(arr))}`);
     }
 
     const languages = props['languages'];
     if (languages) {
       const arr = Array.isArray(languages) ? languages : [languages];
-      items.push(`**Language:** ${this.formatTechItem(arr)}`);
+      items.push(`**Language:**${behind(this.formatTechItem(arr))}`);
     }
 
     const runtime = props['runtime'];
     if (runtime) {
-      items.push(`**Runtime:** ${this.valueToString(runtime)}`);
+      items.push(`**Runtime:**${behind(this.valueToString(runtime))}`);
     }
 
     const monorepo = props['monorepo'];
@@ -1285,15 +1290,15 @@ export class GitHubFormatter extends BaseFormatter {
       // Skip shortcuts with prompt: true (those generate separate .prompt.md files)
       if (value && typeof value === 'object' && !Array.isArray(value) && !isTextContent(value)) {
         const obj = value as Record<string, Value>;
-        if (obj['prompt'] === true || obj['type'] === 'prompt') {
+        if (obj['prompt'] === true || textField(obj['type']) === 'prompt') {
           continue;
         }
         // Object without prompt: true - use description or first line of content
         const desc = obj['description'] || obj['content'] || name;
-        items.push(`${name}: ${this.valueToString(desc).split('\n')[0]}`);
+        items.push(`${name}: ${this.valueToString(desc).split('\n')[0]?.trim()}`);
       } else {
         // Simple string shortcut - use first line only
-        items.push(`${name}: ${this.valueToString(value).split('\n')[0]}`);
+        items.push(`${name}: ${this.valueToString(value).split('\n')[0]?.trim()}`);
       }
     }
 
@@ -1356,13 +1361,13 @@ export class GitHubFormatter extends BaseFormatter {
     const eslint = configObj['eslint'];
     if (eslint) {
       const value = this.standardsExtractor.stringify(eslint);
-      subsections.push(renderer.renderSection('eslint', `ESLint: ${value}`, 2));
+      subsections.push(renderer.renderSection('eslint', labelled('ESLint', value), 2));
     }
 
     const vite = configObj['viteRoot'];
     if (vite) {
       const value = this.standardsExtractor.stringify(vite);
-      subsections.push(renderer.renderSection('vite-vitest', `Vite root: ${value}`, 2));
+      subsections.push(renderer.renderSection('vite-vitest', labelled('Vite root', value), 2));
     }
 
     if (subsections.length === 0) return null;
@@ -1473,7 +1478,7 @@ export class GitHubFormatter extends BaseFormatter {
   // Helper methods
 
   private formatTechItem(arr: Value[]): string {
-    return arr.map(String).join(', ');
+    return joinValues(arr.map(String));
   }
 
   private formatRestriction(text: string): string {

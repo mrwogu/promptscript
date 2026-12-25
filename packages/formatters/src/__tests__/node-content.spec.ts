@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Value } from '@promptscript/core';
-import { joinValues, nodeContent } from '../node-text.js';
+import { listItem } from '../list-item.js';
+import { blockText, joinValues, labelled, nodeContent } from '../node-text.js';
 
 const loc = { file: '/home/me/project.prs', line: 1, column: 1 };
 const text = { type: 'TextContent', value: ' TXT ', loc };
@@ -52,5 +53,104 @@ describe('joinValues', () => {
     [['a', '```\nx\n```'], 'a,\n```\nx\n```'],
   ])('joins %j with every fence on its own line', (values, expected) => {
     expect(joinValues(values)).toBe(expected);
+  });
+});
+
+describe('joinValues with a block in the middle', () => {
+  it.each([
+    [['a', '> b\n> c', 'd', 'e'], 'a,\n> b\n> c\n\nd, e'],
+    [['- a\n- b', 'c'], '- a\n- b\n\nc'],
+    [['Text.\n\n## Rules', 'c'], 'Text.\n\n## Rules\n\nc'],
+    [['- a\n- b', '- c\n- d', 'e'], '- a\n- b\n\n- c\n- d\n\ne'],
+    [['> a\n> b', '> c', 'd'], '> a\n> b\n\n\\> c, d'],
+    [['```\na\n```', '- b', 'c'], '```\na\n```\n\\- b, c'],
+    [['- a\n- b', '<x>\ny\n</x>', 'c'], '- a\n- b\n\n<x>\ny\n</x>\n\nc'],
+    [['- a\n- b\nEnd.', 'c'], '- a\n- b\nEnd., c'],
+  ])('starts the value behind it in %j on its own', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it.each([
+    ['> 5', '\\> 5'],
+    ['# channel', '\\# channel'],
+    ['- a', '\\- a'],
+    ['+ 1', '\\+ 1'],
+    ['-', '\\-'],
+    ['2024. Year', '2024\\. Year'],
+    ['1) one', '1\\) one'],
+    ['---', '\\---'],
+    ['```js', '\\`\\`\\`js'],
+    ['~~~', '\\~\\~\\~'],
+    ['<!-- n', '\\<!-- n'],
+    ['  # x', '\\# x'],
+    ['# x\n', '\\# x'],
+    ['[x]: y', '\\[x]: y'],
+    ['[x](y)', '[x](y)'],
+    ['<!-- n -->', '<!-- n -->'],
+    ['```a```', '```a```'],
+    ['<rules>', '<rules>'],
+    ['#5', '#5'],
+    ['-5', '-5'],
+    ['1.5 GB', '1.5 GB'],
+    ['**a**', '**a**'],
+  ])('keeps the line %j text below a block', (value, expected) => {
+    expect(joinValues(['- a\n- b', value])).toBe(`- a\n- b\n\n${expected}`);
+    expect(joinValues(['```\na\n```', value])).toBe(`\`\`\`\na\n\`\`\`\n${expected}`);
+  });
+
+  it.each([
+    [[], ''],
+    [['> 5', 'b'], '> 5, b'],
+    [['a', '> 5', '- b', '# c', 'd'], 'a, > 5, - b, # c, d'],
+    [['a\nb', 'c'], 'a\nb, c'],
+  ])('keeps %j on the line', (values, expected) => {
+    expect(joinValues(values)).toBe(expected);
+  });
+
+  it('uses its mark only between texts', () => {
+    expect(joinValues(['a', 'b\n\n> c', 'd', 'e'], ';')).toBe('a; b\n\n> c\n\nd; e');
+  });
+});
+
+describe('labelled', () => {
+  it.each([
+    ['a list', '- a\n- b', 'L:\n- a\n- b'],
+    ['a deeper list', '  - a\n  - b\nEnd.', 'L:\n  - a\n  - b\nEnd.'],
+    ['a numbered list', '1. a\n2. b', 'L:\n1. a\n2. b'],
+    ['a list which starts with another number', '3. a\n4. b', 'L:\n\n3. a\n4. b'],
+    ['a list which starts with zero', '0. a\n1. b', 'L:\n\n0. a\n1. b'],
+    ['a fence', '```js\na;\n```', 'L:\n```js\na;\n```'],
+    ['a deeper fence', '  ~~~\n  a;\n  ~~~\nEnd.', 'L:\n  ~~~\n  a;\n  ~~~\nEnd.'],
+    ['indented code', '    a;\n\nEnd.', 'L:\n\n    a;\n\nEnd.'],
+  ])('starts %s below the label', (_name, text, expected) => {
+    expect(labelled('L', text)).toBe(expected);
+  });
+
+  it.each(['Text.', 'Text.\nMore.', 'Text:\n\n- a\n- b', '- a', '2. a', '-5 to 5\ndegrees'])(
+    'leaves %j behind the label',
+    (text) => {
+      expect(labelled('L', text)).toBe(`L: ${text}`);
+    }
+  );
+});
+
+describe('blockText', () => {
+  it.each([
+    ['keeps the levels of a list', '  - a\n  - b\nEnd.\n', '  - a\n  - b\nEnd.'],
+    ['trims prose', '  Text.\nMore.\n', 'Text.\nMore.'],
+    ['trims one line', '  - a\n', '- a'],
+  ])('%s', (_name, text, expected) => {
+    expect(blockText(text)).toBe(expected);
+  });
+});
+
+describe('listItem', () => {
+  it.each([
+    ['starts a deeper list below its marker', '  - a\n  - b\nEnd.', '-\n    - a\n    - b\n  End.'],
+    ['starts indented code below its marker', '    a;\nEnd.', '-\n      a;\n  End.'],
+    ['leaves a list at the margin', '- a\n- b', '- - a\n  - b'],
+    ['leaves other text with leading spaces', '  a\nb', '-   a\n  b'],
+  ])('%s', (_name, text, expected) => {
+    expect(listItem(text)).toBe(expected);
   });
 });

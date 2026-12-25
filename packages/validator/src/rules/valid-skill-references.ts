@@ -1,5 +1,5 @@
 import type { ValidationRule } from '../types.js';
-import { skillObjects } from './skill-fields.js';
+import { skillObjects, textsOf } from './skill-fields.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.md', '.json', '.yaml', '.yml', '.txt', '.csv']);
 
@@ -35,9 +35,7 @@ export const validSkillReferences: ValidationRule = {
       if (!refs || !Array.isArray(refs)) continue;
 
       const seen = new Set<string>();
-      for (const ref of refs) {
-        if (typeof ref !== 'string') continue;
-
+      for (const ref of textsOf(refs)) {
         if (hasPathTraversal(ref)) {
           ctx.report({
             message: `Unsafe reference in skill "${skillName}": "${ref}" — path traversal not allowed`,
