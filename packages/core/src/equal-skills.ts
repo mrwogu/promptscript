@@ -5,7 +5,6 @@
 import type { Block, FieldEntry, Program, SourceLocation, Value } from './types/index.js';
 import { isPlainObject } from './utils/index.js';
 import { isParserNode } from './utils/content-nodes.js';
-import { uniqueConcat } from './utils/merge.js';
 
 /**
  * Skill data with the places of the equal definitions of the skill.
@@ -165,7 +164,10 @@ function joinedTraces(
   const own = skill['__layerTrace'];
   const added = other['__layerTrace'];
   if (!Array.isArray(added)) return undefined;
-  return uniqueConcat(Array.isArray(own) ? own : [], added);
+  // Each history stays whole: an entry can repeat in one, and only the other side's ones are new
+  const kept = Array.isArray(own) ? own : [];
+  const known = new Set(kept.map((entry) => JSON.stringify(entry)));
+  return [...kept, ...added.filter((entry) => !known.has(JSON.stringify(entry)))];
 }
 
 /**
