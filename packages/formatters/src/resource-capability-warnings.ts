@@ -17,6 +17,7 @@ import {
   isServerOff,
   limitKeys,
   MCP_ENV_REFERENCES,
+  toolNamePart,
   type McpServerDefinition,
 } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
@@ -165,8 +166,11 @@ function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarni
 
 /** The `permissions.deny` rules which keep the limits of a server in Claude Code. */
 function describeDenyRules({ name, disabledTools = [] }: McpServerDefinition): string {
-  const prefix = `mcp__${name.replaceAll(/[^\w-]/g, '_')}__`;
-  const rules = disabledTools.map((tool) => `"${prefix}${tool}"`);
+  const prefix = `mcp__${toolNamePart(name)}__`;
+  // A deny rule may have `*` in the tool part
+  const rules = disabledTools.map(
+    (tool) => `"${prefix}${tool.split('*').map(toolNamePart).join('*')}"`
+  );
   return rules.length > 0
     ? `Add ${rules.join(', ')} to "settings.permissions.deny" of the claude target.`
     : `Add each tool to turn off to "settings.permissions.deny" of the claude target, as "${prefix}<tool>".`;

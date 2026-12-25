@@ -2,6 +2,8 @@ import {
   copyOffKey,
   hasToolPattern,
   limitKeys,
+  matchesPattern,
+  toolNamePart,
   narrowServer,
   writtenLimit,
   type AgentMcpEntry,
@@ -47,11 +49,6 @@ export interface DeniedMcpServer {
    * `tools` list to narrow. `empty`: the list would have no entry left.
    */
   reason: 'pattern' | 'list' | 'empty';
-}
-
-/** Claude Code puts `_` for other characters in the names of MCP tools. */
-function toolNamePart(name: string): string {
-  return name.replaceAll(/[^\w-]/g, '_');
 }
 
 /**
@@ -275,21 +272,6 @@ function reportLost(
     causes.set(key, record);
   }
   access.dropped.push(...causes.values());
-}
-
-/** Whether a tool name has the parts of a pattern with `*`, in their order. */
-function matchesPattern(tool: string, pattern: string): boolean {
-  const parts = pattern.split('*');
-  const first = parts.shift() ?? '';
-  const last = parts.pop() ?? '';
-  if (!tool.startsWith(first) || !tool.endsWith(last)) return false;
-  let from = first.length;
-  for (const part of parts) {
-    const at = tool.indexOf(part, from);
-    if (at < 0) return false;
-    from = at + part.length;
-  }
-  return from <= tool.length - last.length;
 }
 
 /** The denied servers, when the deny rules leave nothing of the `tools` list. */

@@ -49,11 +49,21 @@ describe.each([
     { enabled: false },
     { enabledTools: [] },
     { disabledTools: ['*'] },
+    { enabledTools: ['x'], disabledTools: ['x'] },
+    { enabledTools: ['get_a', 'get_b'], disabledTools: ['get_*'] },
+    { enabledTools: ['get_*'], disabledTools: ['get_*'] },
   ])('should leave out a server which is off with %j, without a warning', (limits) => {
     const ast = program({ off: limits, on: {} });
 
     expect(Object.keys(write(ast))).toEqual(['on']);
     expect(messages(ast, target)).toEqual([]);
+  });
+
+  it.each<Record<string, Value>>([
+    { enabledTools: ['x', 'y'], disabledTools: ['x'] },
+    { enabledTools: ['get_*'], disabledTools: ['get_a*'] },
+  ])('should keep a server which has a tool left with %j', (limits) => {
+    expect(Object.keys(write(program({ s: limits })))).toEqual(['s']);
   });
 
   it('should write no tool list and warn once for the server', () => {
@@ -73,6 +83,12 @@ describe('the suggestion for a claude MCP file', () => {
   it('should name the deny rules of the disabled tools', () => {
     expect(suggestion({ disabledTools: ['delete'] })).toBe(
       'Add "mcp__my_api__delete" to "settings.permissions.deny" of the claude target.'
+    );
+  });
+
+  it('should write both names of a rule as Claude Code writes them', () => {
+    expect(suggestion({ disabledTools: ['files.read', 'get.*'] })).toBe(
+      'Add "mcp__my_api__files_read", "mcp__my_api__get_*" to "settings.permissions.deny" of the claude target.'
     );
   });
 

@@ -314,9 +314,38 @@ export function limitKeys(limits: McpServerLimits): (keyof McpServerLimits)[] {
   return keys;
 }
 
-/** Whether the limits of a server leave an agent no tool of it. */
-export function isServerOff({ disabled, enabledTools, disabledTools }: McpServerLimits): boolean {
-  return disabled === true || enabledTools?.length === 0 || (disabledTools?.includes('*') ?? false);
+/** Claude Code puts `_` for other characters in the names of MCP tools. */
+export function toolNamePart(name: string): string {
+  return name.replaceAll(/[^\w-]/g, '_');
+}
+
+/** Whether a tool name has the parts of a pattern with `*`, in their order. */
+export function matchesPattern(tool: string, pattern: string): boolean {
+  const parts = pattern.split('*');
+  const first = parts.shift() ?? '';
+  const last = parts.pop() ?? '';
+  if (!tool.startsWith(first) || !tool.endsWith(last)) return false;
+  let from = first.length;
+  for (const part of parts) {
+    const at = tool.indexOf(part, from);
+    if (at < 0) return false;
+    from = at + part.length;
+  }
+  return from <= tool.length - last.length;
+}
+
+/**
+ * Whether the limits of a server leave an agent no tool of it: it is disabled,
+ * or `disabledTools` covers every enabled tool.
+ */
+export function isServerOff({
+  disabled,
+  enabledTools,
+  disabledTools = [],
+}: McpServerLimits): boolean {
+  if (disabled === true || disabledTools.includes('*')) return true;
+  if (!enabledTools || enabledTools.includes('*')) return false;
+  return enabledTools.every((tool) => disabledTools.some((off) => matchesPattern(tool, off)));
 }
 
 /**
