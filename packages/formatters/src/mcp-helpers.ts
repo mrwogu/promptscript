@@ -1,5 +1,6 @@
 import {
   MCP_TRANSPORTS,
+  malformedAllowLists,
   mergeToolLists,
   normalizeMcpServerConfig,
   plainValue,
@@ -81,6 +82,8 @@ export function extractMcpServers(mcpServersBlock: {
 
   for (const [name, value] of Object.entries(mcpServersBlock.content.properties)) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    // No file can say "no tool" for every target, so the server is left out
+    if (malformedAllowLists(value as Record<string, Value>).length > 0) continue;
     const obj = mergeToolLists(value as Record<string, Value>);
 
     const transport = obj['transport'];
@@ -158,6 +161,8 @@ export interface AgentMcpEntry {
   limits: McpServerLimits;
   /** Keys of the entry which `server` or `limits` do not hold. */
   otherKeys: string[];
+  /** The entry has `enabled: false`, a key which only Codex knows. */
+  switchedOff?: boolean;
   /** A transport which no target has. The entry must not be written. */
   unknownTransport?: string;
 }
@@ -219,6 +224,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   const { transport, enabledTools, disabledTools } = properties;
   // Every tool is no limit
   if (Array.isArray(enabledTools) && enabledTools.includes('*')) delete properties['enabledTools'];
+  const switchedOff = config['enabled'] === false || undefined;
   const unknownTransport =
     transport === undefined || MCP_TRANSPORTS.includes(transport as string)
       ? undefined
@@ -231,7 +237,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
     if (Array.isArray(enabled)) limits.enabledTools = enabled as string[];
     if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools as string[];
     const otherKeys = Object.keys(config).filter((key) => !LIMIT_KEYS.has(key));
-    return { name, limits, otherKeys, unknownTransport };
+    return { name, limits, otherKeys, switchedOff, unknownTransport };
   }
 
   const server =
@@ -241,7 +247,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
         })[0]
       : undefined;
   const otherKeys = Object.keys(config).filter((key) => !INLINE_SERVER_KEYS.has(key));
-  return { name, server, limits: {}, otherKeys, unknownTransport };
+  return { name, server, limits: {}, otherKeys, switchedOff, unknownTransport };
 }
 
 /** Whether a list of tool names has a pattern, such as `get_*`. */

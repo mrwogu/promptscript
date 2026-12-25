@@ -512,13 +512,19 @@ describe('patterns in the MCP limits of an agent', () => {
     expect(warnings).toHaveLength(1);
   });
 
-  it.each(['*', 'delete_*'])('should disable the codex server for "%s"', (tool) => {
+  it.each([
+    ['*', 1],
+    ['delete_*', 2],
+  ])('should disable the codex server for "%s"', (tool, count) => {
     const { agent, warnings } = format(new CodexFormatter(), {
       api: { disabledTools: [tool] },
     });
 
     expect(agent).toContain('enabled = false');
-    expect(warnings).toHaveLength(1);
+    expect(warnings).toHaveLength(count);
+    expect(warnings.some((message) => message.includes('The server is disabled.'))).toBe(
+      count === 2
+    );
   });
 });
 
@@ -586,4 +592,45 @@ describe('MCP limits which a target does not apply', () => {
     );
     expect(warnings.filter((message) => message.includes('does not apply'))).toHaveLength(2);
   });
+});
+
+describe('what an agent file cannot say of an MCP entry', () => {
+  it.each([
+    ['a tools list without it', ['Read'], {}],
+    ['a disabled top-level server', ['Read', 'mcp__s__write'], { disabled: true }],
+  ])('should report an enabled tool which claude drops for %s', (_, tools, server) => {
+    const ast = program({ s: { enabledTools: ['write'] } });
+    const [mcp, agents] = ast.blocks.map((b) => b.content as { properties: Record<string, Value> });
+    mcp!.properties = { s: { transport: 'http', url: URL, ...server } };
+    agents!.properties['worker'] = {
+      description: 'Works',
+      content: 'Work.',
+      tools,
+      mcpServers: { s: { enabledTools: ['write'] } },
+    };
+
+    const output = new ClaudeFormatter().format(ast, { version: 'full' });
+
+    expect((output.warnings ?? []).map((w) => w.message)).toEqual([
+      'Agent "worker": MCP server "s" does not get "write", because the "tools" list of the agent or @mcpServers does not allow it.',
+    ]);
+  });
+
+  it.each([[{ api: { enabled: false } }], [{ own: { command: ['run'], enabled: false } }]])(
+    'should report "enabled: false" for grok and codex in %j',
+    (mcpServers) => {
+      for (const target of ['grok', 'codex']) {
+        const output = appendAgentCapabilityWarnings(
+          { path: '', content: '' },
+          program(mcpServers),
+          target,
+          'full'
+        );
+
+        expect(
+          (output.warnings ?? []).filter((w) => w.message.includes('MCP server'))
+        ).toHaveLength(1);
+      }
+    }
+  );
 });

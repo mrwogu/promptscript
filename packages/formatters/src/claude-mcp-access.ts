@@ -14,8 +14,15 @@ export interface ClaudeMcpAccess {
   disallowedTools?: string[];
   /** Servers denied as a whole, although only some of their tools were limited. */
   denied: DeniedMcpServer[];
+  /** Enabled tools which the narrowed `tools` list does not get. */
+  dropped: DroppedMcpTools[];
   /** Denied names which Claude Code writes like the name of another server. */
   shared: SharedMcpName[];
+}
+
+export interface DroppedMcpTools {
+  server: string;
+  tools: string[];
 }
 
 export interface SharedMcpName {
@@ -126,7 +133,13 @@ function addEntry(
     deny.set(entry.name, [wholeServerRule(entry.name)]);
     return;
   }
-  if (narrowed) access.tools = narrowed;
+  if (narrowed && enabled) {
+    access.tools = narrowed;
+    const dropped = enabled.filter(
+      (tool) => !narrowed.includes(`${server}__${toolNamePart(tool)}`)
+    );
+    if (dropped.length > 0) access.dropped.push({ server: entry.name, tools: dropped });
+  }
   const tools = limits.disabledTools ?? [];
   if (tools.length > 0) {
     deny.set(
@@ -163,6 +176,7 @@ export function claudeMcpAccess(
   const access: ClaudeMcpAccess = {
     servers: [],
     denied: [],
+    dropped: [],
     shared: [],
     tools,
     disallowedTools,

@@ -115,7 +115,15 @@ shorter `tools` list from their MCP limits, so an agent can lose tools it had.
 `enabled_tools` and `disabled_tools` now count like `enabledTools` and
 `disabledTools`, so an output can have fewer tools than before.
 
-A GitHub agent no longer gets a server whose `disabledTools` cannot be taken\nfrom a list of names, for example without `enabledTools`. A warning says so.\n\nAn inline server is now written into the agent file, together with the value of
+A GitHub agent no longer gets a server whose `disabledTools` cannot be taken
+from a list of names, for example without `enabledTools`. A warning says so.
+
+PS035 warns when the allow lists of one server (`enabledTools`,
+`enabled_tools`, `tools`) have no tool in common, because no tool is then
+allowed. An allow list which is no list, such as `tools: "read"`, is an error
+and allows no tool. The per-tool `tools` table of Codex stays valid.
+
+An inline server is now written into the agent file, together with the value of
 an inline header such as `Authorization`. Check that no secret is in it.
 
 ## A Seal Holds for a Local Skill

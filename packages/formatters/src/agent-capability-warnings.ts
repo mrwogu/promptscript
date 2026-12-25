@@ -3,6 +3,7 @@ import {
   getAgentFieldStatus,
   isKnownTarget,
   listAgentFieldSupportTargets,
+  malformedAllowLists,
   plainValue,
   TARGET_CAPABILITIES,
   type CanonicalAgentField,
@@ -15,13 +16,14 @@ import {
 import {
   isInlineServerMap,
   isUnreadableMcpEntry,
+  hasToolPattern,
   limitKeys,
   parseAgentMcpEntries,
   toCodexHeaders,
   type AgentMcpEntry,
   type McpServerDefinition,
 } from './mcp-helpers.js';
-import type { DeniedMcpServer, SharedMcpName } from './claude-mcp-access.js';
+import type { DeniedMcpServer, DroppedMcpTools, SharedMcpName } from './claude-mcp-access.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -204,6 +206,7 @@ export interface AgentMcpServers {
   /** Servers whose tools are all denied, although only some were limited. */
   readonly denied?: readonly DeniedMcpServer[];
   readonly shared?: readonly SharedMcpName[];
+  readonly dropped?: readonly DroppedMcpTools[];
 }
 
 function agentCompatibilityWarning(
@@ -237,6 +240,11 @@ function describeLimitLoss(
   return agentCompatibilityWarning(`${message}${inherited}`, MCP_SETTINGS_SUGGESTION, location);
 }
 
+/** A pattern other than `*`, which disables the server without losing anything. */
+function isHiddenPattern(tools: readonly string[] | undefined): boolean {
+  return hasToolPattern(tools) && !tools?.includes('*');
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
   agentName: string,
@@ -264,6 +272,14 @@ function describeServerLoss(
       warn(`field "${field}" is not supported by target "${target}" and will be omitted.`)
     );
 
+  if (target === 'codex' && isHiddenPattern(server.disabledTools)) {
+    warnings.push(
+      warn(
+        'has a pattern in "disabledTools", which target "codex" is not known to support. The server is disabled.',
+        'Name each tool in full.'
+      )
+    );
+  }
   if (target === 'codex' && !stdio) {
     const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
     warnings.push(
@@ -352,15 +368,24 @@ export function getAgentMcpCapabilityWarnings(
 ): FormatterWarning[] {
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
 
-  return agents.flatMap(({ agentName, servers, omitted = [], denied = [], shared = [] }) => [
-    ...shared.map(({ server, other }) =>
+  return agents.flatMap(({ agentName, servers, omitted = [], ...access }) => [
+    ...(access.dropped ?? []).map(({ server, tools }) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because the "tools" list of the agent or @mcpServers does not allow it.`,
+        'Add the tool to the "tools" list, or remove it from the entry.',
+        location
+      )
+    ),
+    ...(access.shared ?? []).map(({ server, other }) =>
       agentCompatibilityWarning(
         `Agent "${agentName}": denying MCP server "${server}" also denies "${other}", because target "${target}" writes both names alike in tool names.`,
         'Rename one of the servers.',
         location
       )
     ),
-    ...denied.map((server) => describeDeniedServer(agentName, server, target, location)),
+    ...(access.denied ?? []).map((server) =>
+      describeDeniedServer(agentName, server, target, location)
+    ),
     ...servers.flatMap((server) => describeServerLoss(agentName, server, target, fields, location)),
     ...omitted.map(({ server, field, limit }) => {
       const prefix = `Agent "${agentName}": MCP server "${server}"`;
@@ -413,11 +438,13 @@ function describeIgnoredLimit(
 /** What a file which only names servers loses of one entry. */
 function describeNamedEntryLoss(
   prefix: string,
-  { server, limits, otherKeys }: AgentMcpEntry,
+  { server, limits, otherKeys, switchedOff }: AgentMcpEntry,
   target: string,
   location: SourceLocation
 ): FormatterWarning[] {
-  const [limit] = limitKeys(server ?? limits);
+  // The files which only name servers report `enabled` as a field
+  const off = switchedOff && !NAMES_ONLY_MCP_TARGETS.has(target) ? 'enabled' : undefined;
+  const limit = limitKeys(server ?? limits)[0] ?? off;
   if (limit !== undefined && !UNLIMITED_MCP_TARGETS.has(target)) {
     return [describeLimitLoss(prefix, target, limit, location)];
   }
@@ -449,10 +476,10 @@ function describeNamedEntryLoss(
 /** Codex does not let an agent file override the MCP servers of the session. */
 function describeSessionServers(
   prefix: string,
-  { server, limits }: AgentMcpEntry,
+  { server, limits, switchedOff }: AgentMcpEntry,
   location: SourceLocation
 ): FormatterWarning[] {
-  const [limit] = limitKeys(server ?? limits);
+  const limit = limitKeys(server ?? limits)[0] ?? (switchedOff ? 'enabled' : undefined);
   if (!server && limit === undefined) return [];
   const what = server ? 'has its own config' : `is limited with "${limit}"`;
   return [
@@ -513,6 +540,26 @@ function describeUnreadableEntries(
     );
 }
 
+/** Allow lists of agent entries which are no list, so they allow no tool. */
+function describeMalformedLists(
+  agentName: string,
+  mcpServers: Value | undefined,
+  location: SourceLocation
+): FormatterWarning[] {
+  if (!isInlineServerMap(mcpServers)) return [];
+  const entries = plainValue(mcpServers) as Record<string, unknown>;
+  return Object.entries(entries).flatMap(([name, config]) => {
+    if (isUnreadableMcpEntry(config) || typeof config === 'boolean') return [];
+    return malformedAllowLists(config as Record<string, Value>).map((field) =>
+      agentCompatibilityWarning(
+        `Agent "${agentName}": MCP server "${name}": "${field}" is not a list of tool names. It is read as an empty list, which allows no tool.`,
+        'Write a list of tool names.',
+        location
+      )
+    );
+  });
+}
+
 function collectEntryMcpWarnings(
   entry: AgentBlockEntry,
   target: string,
@@ -522,6 +569,7 @@ function collectEntryMcpWarnings(
   const mcpServers = entry.fields['mcpServers'];
   return [
     ...describeUnreadableEntries(entry.name, mcpServers, location),
+    ...describeMalformedLists(entry.name, mcpServers, location),
     ...parseAgentMcpEntries(mcpServers).flatMap((mcp) =>
       describeEntryLoss(entry.name, mcp, target, location)
     ),

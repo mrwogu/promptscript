@@ -3054,6 +3054,9 @@ export function isTemplateExpression(value: unknown): value is TemplateExpressio
 export function isTextContent(val: unknown): val is TextContent;
 
 // @public
+export function isToolSettingsTable(value: unknown): boolean;
+
+// @public
 export function isValidLockfile(data: unknown): data is Lockfile;
 
 // @internal
@@ -3197,6 +3200,9 @@ export interface Logger {
     verbose(message: string): void;
     warn(message: string): void;
 }
+
+// @public
+export function malformedAllowLists(config: Readonly<Record<string, Value>>): string[];
 
 // @public
 export type ManifestTarget = 'github' | 'claude' | 'cursor' | 'antigravity' | 'factory' | 'opencode' | 'gemini';

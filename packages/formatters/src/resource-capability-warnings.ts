@@ -1,12 +1,14 @@
 import {
   isKnownTarget,
   isPromptTarget,
+  malformedAllowLists,
   resolveTargetVersion,
   TARGET_CAPABILITIES,
   type KnownTarget,
   type Block,
   type Program,
   type TargetResourceCapability,
+  type Value,
 } from '@promptscript/core';
 import { extractMcpServers, findMcpServersBlock, MCP_ENV_REFERENCES } from './mcp-helpers.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
@@ -76,7 +78,30 @@ export function getResourceCapabilityWarnings(
     }
   }
 
-  return [...warnings, ...getEnvReferenceWarnings(ast, target)];
+  return [
+    ...warnings,
+    ...getMalformedListWarnings(ast, target),
+    ...getEnvReferenceWarnings(ast, target),
+  ];
+}
+
+/** Servers which `extractMcpServers` leaves out, because a list of tools is none. */
+function getMalformedListWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
+  const block = findMcpServersBlock(ast);
+  if (!block) return [];
+  if (!TARGET_CAPABILITIES[target].resources.some((resource) => resource.kind === 'mcp')) return [];
+
+  const servers = 'properties' in block.content ? block.content.properties : {};
+  return Object.entries(servers).flatMap(([name, value]) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
+    return malformedAllowLists(value as Record<string, Value>).map((field) => ({
+      code: 'PS4002',
+      ruleName: 'target-compatibility',
+      message: `MCP server "${name}" is left out, because "${field}" is not a list of tool names.`,
+      suggestion: 'Write a list of tool names.',
+      location: block.loc,
+    }));
+  });
 }
 
 /** `fromEnv` values which the MCP file of a target cannot express. */
