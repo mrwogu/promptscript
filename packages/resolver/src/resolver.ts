@@ -340,6 +340,15 @@ function isCompositionBlock(block: Program['blocks'][number]): block is Composit
   );
 }
 
+/** The skills with phases, each with its `__composedFrom`. */
+function composedSkills(ast: Program): [string, Value[]][] {
+  const skills = ast.blocks.find(isCompositionBlock)?.content.properties ?? {};
+  return Object.entries(skills).flatMap(([name, skill]): [string, Value[]][] => {
+    const composed = isValueRecord(skill) ? skill['__composedFrom'] : undefined;
+    return Array.isArray(composed) ? [[name, composed]] : [];
+  });
+}
+
 function addParsedSkillMetadata(
   skillProps: Record<string, Value>,
   parsed: ReturnType<typeof parseSkillMd>
@@ -1855,24 +1864,16 @@ export class Resolver {
           };
         },
       });
-      const skillsBlock = ast.blocks.find(
-        (block) => block.name === 'skills' && block.content.type === 'ObjectContent'
+      provenanceEvents.push(
+        ...composedSkills(ast).flatMap(([skillName, composed]) =>
+          collectCompositionProvenanceEvents(
+            composed,
+            inlineUses,
+            (declaration) => this.loader.resolveRef(declaration.path, absPath),
+            skillName
+          )
+        )
       );
-      if (skillsBlock?.content.type === 'ObjectContent') {
-        for (const [skillName, skillValue] of Object.entries(skillsBlock.content.properties)) {
-          if (!isValueRecord(skillValue)) continue;
-          const composed = skillValue['__composedFrom'];
-          if (!Array.isArray(composed)) continue;
-          provenanceEvents.push(
-            ...collectCompositionProvenanceEvents(
-              composed,
-              inlineUses,
-              (declaration) => this.loader.resolveRef(declaration.path, absPath),
-              skillName
-            )
-          );
-        }
-      }
     } catch (err) {
       if (err instanceof ResolveError) {
         errors.push(err);

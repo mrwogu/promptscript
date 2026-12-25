@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { blockBodyToContent } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const meta = (syntax: string): string => `@meta { id: "t" syntax: "${syntax}" }\n`;
@@ -24,8 +25,9 @@ describe('sealed when a skill is merged by name', () => {
       await writeFile(join(root, name), text);
     }
     const resolver = new Resolver({ registryPath: root, projectRoot: root, localPath: root });
-    const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));
-    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+    const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
+    const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const content = block && blockBodyToContent(block.body);
     const value = content && 'properties' in content ? content.properties['s'] : undefined;
     return { messages: errors.map(({ message }) => message), skill: value, errors };
   }

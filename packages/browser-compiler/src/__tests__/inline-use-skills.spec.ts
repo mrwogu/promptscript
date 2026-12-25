@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { noopLogger } from '@promptscript/core';
+import { blockBodyToContent, noopLogger } from '@promptscript/core';
 import { BrowserResolver } from '../resolver.js';
 import { VirtualFileSystem } from '../virtual-fs.js';
 
@@ -34,6 +34,10 @@ describe('the skills which get the phases of an inline @use in the browser', () 
     ['1.2.0', `@inherit ./lib/extended\n${OWN}`, ['base', 'own']],
     ['1.7.0', `@use ./base\n${EXTEND}`, ['base']],
     ['1.7.0', '@inherit ./lib/extended\n', ['base']],
+    ['1.2.0', `@inherit ./lib/old\n${OWN}`, ['own']],
+    ['1.2.0', `@use ./lib/old\n${OWN}`, ['own']],
+    ['1.7.0', `@inherit ./lib/old\n${OWN}`, ['own']],
+    ['1.7.0', `${OWN}@use ./lib/old\n`, ['own']],
   ];
   const files = (syntax: string, project: string): Record<string, string> => {
     const meta = `@meta { id: "t" syntax: "${syntax}" }\n`;
@@ -41,6 +45,7 @@ describe('the skills which get the phases of an inline @use in the browser', () 
       'phase.prs': `${meta}@skills { phase: { description: "p" content: "PHASE" } }\n`,
       'base.prs': `${meta}@skills { base: { description: "b" content: "b" } }\n`,
       'lib/extended.prs': `${meta}@inherit ../base\n@extend skills {\n  @use ./inner\n}\n`,
+      'lib/old.prs': `@meta { id: "o" syntax: "1.2.0" }\n@skills { old: { description: "o" content: "o" } }\n@extend skills {\n  @use ../other\n}\n`,
       'lib/inner.prs': `${meta}@skills { inner: { description: "i" content: "PHASE" } }\n`,
       'composed.prs': `${meta}@skills {\n  base: { description: "b" content: "b" }\n  @use ./other\n}\n`,
       'other.prs': `${meta}@skills { other: { description: "o" content: "OTHER" } }\n`,
@@ -55,16 +60,19 @@ describe('the skills which get the phases of an inline @use in the browser', () 
       const fs = new VirtualFileSystem(files(syntax, project));
       const resolver = new BrowserResolver({ fs, logger: { ...noopLogger, warn } });
 
-      const { ast, errors } = await resolver.resolve('project.prs');
+      const { canonicalAst, errors } = await resolver.resolve('project.prs');
 
       expect(errors).toEqual([]);
-      const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+      const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
+      const content = block && blockBodyToContent(block.body);
       const skills = content?.type === 'ObjectContent' ? content.properties : {};
       const composed = Object.keys(skills).filter((name) =>
         JSON.stringify(skills[name]).includes('PHASE')
       );
       expect(composed).toEqual(expected);
-      expect(JSON.stringify(skills['base']).split('PHASE').length).toBeLessThanOrEqual(2);
+      expect(JSON.stringify(skills['old'] ?? 'OTHER')).toContain('OTHER');
+      expect(JSON.stringify(skills['own'] ?? '')).not.toContain('OTHER');
+      expect(JSON.stringify(skills['base'] ?? '').split('PHASE').length).toBeLessThanOrEqual(2);
       expect(warn).toHaveBeenCalledTimes(warnings);
     }
   );

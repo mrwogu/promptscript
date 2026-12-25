@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { noopLogger } from '@promptscript/core';
+import { blockBodyToContent, noopLogger } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const SKILL = '---\nname: disk\ndescription: d\n---\n\nBODY\n';
@@ -42,10 +42,11 @@ describe('phases of a skill with a SKILL.md', () => {
       logger: noopLogger,
     });
 
-    const { ast, errors } = await resolver.resolve(join(root, 'project.prs'));
+    const { canonicalAst, errors } = await resolver.resolve(join(root, 'project.prs'));
 
     expect(errors).toEqual([]);
-    const content = ast?.blocks.find(({ name }) => name === 'skills')?.content;
+    const block = canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const content = block && blockBodyToContent(block.body);
     const skills = content?.type === 'ObjectContent' ? content.properties : {};
     const text = (skills['disk'] as { content: { value: string } }).content.value;
     return text.match(/BODY|PHASE-\w+|MORE|OWN|NEW/g) ?? [];

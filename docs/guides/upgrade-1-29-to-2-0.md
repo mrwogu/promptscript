@@ -119,6 +119,10 @@ block names no skill, the compiler warns that the inline `@use` has no effect.
 The phases of a skill with a `SKILL.md` were lost, because the body of the file replaced them. Now they
 follow the body.
 
+`prs compile` stops when it would write the phases into the `SKILL.md` they were added to. This can happen
+for a skill in `.agents/skills`, which is a source, when a target such as Codex writes its skills there
+too. Move the whole skill folder to `.promptscript/skills/<name>`.
+
 In syntax before `1.5.0` an inline `@use` in `@extend skills` had no effect. Now its phases are in the
 output, as in later versions, so look at the diff of the generated files.
 
