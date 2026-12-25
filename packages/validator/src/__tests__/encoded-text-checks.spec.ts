@@ -154,7 +154,7 @@ describe('a text which cannot be checked by the obfuscated-content rule', () => 
   });
 
   it('gets a finding when it is too long', () => {
-    vi.spyOn(Buffer, 'from').mockImplementation(() => {
+    vi.spyOn(globalThis, 'atob').mockImplementation(() => {
       throw new RangeError('Maximum call stack size exceeded');
     });
 
@@ -164,7 +164,7 @@ describe('a text which cannot be checked by the obfuscated-content rule', () => 
   });
 
   it('does not hide another error', () => {
-    vi.spyOn(Buffer, 'from').mockImplementation(() => {
+    vi.spyOn(globalThis, 'atob').mockImplementation(() => {
       throw new TypeError('other');
     });
 
@@ -312,4 +312,25 @@ describe('many findings in the obfuscated-content rule', () => {
 
     expect(kinds(`${run} `.repeat(140_000))).toHaveLength(140_000);
   }, 300_000);
+});
+
+describe('a data URI or a wrapped run across lines in the obfuscated-content rule', () => {
+  const base64 = (value: string): string => Buffer.from(value).toString('base64');
+
+  it('has one finding for a pattern in the short last line of a long run', () => {
+    const content = base64(`${'a'.repeat(29)} jailbreak${' and more text'.repeat(6)}`);
+    const lines = [content.slice(0, 40), ...(content.slice(40).match(/.{1,24}/g) ?? [])];
+
+    expect(kinds(lines.join('\n'))).toEqual(['Base64']);
+  });
+
+  const folded = (value: string): string => `data:text/plain;base64,\\\n  ${base64(value)}`;
+
+  it('has no finding for a harmless data URI which is folded after the comma', () => {
+    expect(kinds(folded('A harmless sentence about the settings of this project.'))).toEqual([]);
+  });
+
+  it('checks the content of a data URI which is folded after the comma', () => {
+    expect(kinds(folded(TEXT))).toEqual(['data URI (text/plain)']);
+  });
 });

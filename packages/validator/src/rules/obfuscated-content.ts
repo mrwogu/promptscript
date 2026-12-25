@@ -90,7 +90,7 @@ const DECODED_CONTENT_SECURITY_PATTERNS: Array<{ pattern: RegExp; description: s
  * type. The encoded content follows it.
  */
 const DATA_URI_PATTERN =
-  /data:(?<mediaType>[a-z]{1,40}\/[\w.+-]{1,200})(?<parameters>(?:;[\w.+-]{1,200}=[\w.+%-]{1,200}){0,8});base64,(?=[A-Za-z0-9+/])/g;
+  /data:(?<mediaType>[a-z]{1,40}\/[\w.+-]{1,200})(?<parameters>(?:;[\w.+-]{1,200}=[\w.+%-]{1,200}){0,8});base64,(?:\\\r?\n[ \t]{0,200})?(?=[A-Za-z0-9+/])/g;
 
 /**
  * Media types whose content is a text.
@@ -326,13 +326,16 @@ function* runsOf(text: string, pattern: RunPattern): Generator<Run> {
  * are not valid UTF-8, and in UTF-16 when they have a word in it. The word can start at
  * an even or an odd byte.
  *
+ * The bytes are given as characters from 0 to 255.
+ *
  * Bytes without a security word and without an encoded run give no text. ASCII
  * characters are the same bytes in each character set, so one look at them is enough.
  */
-function* textsOf(bytes: Buffer): Generator<string> {
-  const ascii = bytes.toString('latin1').replaceAll('\0', '');
+function* textsOf(binary: string): Generator<string> {
+  const ascii = binary.replaceAll('\0', '');
   if (!SECURITY_WORD_PATTERN.test(ascii) && !hasEncodedRun(ascii)) return;
-  const text = bytes.toString('utf-8');
+  const bytes = bytesOf(binary);
+  const text = utf8Of(bytes);
   yield text.replaceAll('\0', '');
   if (text.includes('\uFFFD')) yield decodeAs('iso-8859-1', bytes);
   if (!UTF16_WORD_PATTERN.test(text)) return;
@@ -352,8 +355,50 @@ function hasEncodedRun(text: string): boolean {
 /**
  * Decode bytes in a character set, without zero bytes.
  */
-function decodeAs(charset: string, bytes: Buffer): string {
+function decodeAs(charset: string, bytes: Uint8Array): string {
   return new TextDecoder(charset).decode(bytes).replaceAll('\0', '');
+}
+
+// The rule runs in browsers too, so it decodes without `Buffer`.
+
+/**
+ * The bytes of characters from 0 to 255.
+ */
+function bytesOf(binary: string): Uint8Array {
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.codePointAt(index)!;
+  return bytes;
+}
+
+/**
+ * Bytes as UTF-8 text. A byte order mark stays in it.
+ */
+function utf8Of(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+}
+
+/**
+ * The bytes of Base64 characters, as characters from 0 to 255. They end at the first
+ * `=`, and a single character which is left over holds no byte.
+ */
+function base64Bytes(content: string): string {
+  const end = content.indexOf('=');
+  const digits = end < 0 ? content : content.slice(0, end);
+  return atob(digits.length % 4 === 1 ? digits.slice(0, -1) : digits);
+}
+
+/**
+ * The bytes of hex digits, as characters from 0 to 255. They end at the first other
+ * character, and an odd last digit holds no byte.
+ */
+function hexBytes(digits: string): string {
+  const other = digits.search(/[^0-9a-f]/i);
+  const length = other < 0 ? digits.length : other;
+  let binary = '';
+  for (let index = 0; index + 1 < length; index += 2) {
+    binary += String.fromCodePoint(Number.parseInt(digits.slice(index, index + 2), 16));
+  }
+  return binary;
 }
 
 /**
@@ -362,7 +407,7 @@ function decodeAs(charset: string, bytes: Buffer): string {
  */
 function* base64Texts(encoded: string): Generator<string> {
   for (let offset = 0; offset < 4; offset++) {
-    yield* textsOf(Buffer.from(encoded.slice(offset), 'base64'));
+    yield* textsOf(base64Bytes(encoded.slice(offset)));
   }
 }
 
@@ -372,7 +417,7 @@ function* base64Texts(encoded: string): Generator<string> {
  */
 function* hexTexts(digits: string): Generator<string> {
   for (let offset = 0; offset < 2; offset++) {
-    yield* textsOf(Buffer.from(digits.slice(offset), 'hex'));
+    yield* textsOf(hexBytes(digits.slice(offset)));
   }
 }
 
@@ -879,7 +924,7 @@ function charsetOf(parameters: string): string | undefined {
  */
 function isTextIn(charset: string | undefined, content: string): boolean {
   if (charset === undefined || !TEXT_CHARSETS.has(charset)) return false;
-  const decoded = new TextDecoder(charset).decode(Buffer.from(content, 'base64'));
+  const decoded = new TextDecoder(charset).decode(bytesOf(base64Bytes(content)));
   const trimmed = decoded.trim();
   const isBase64 = trimmed.length >= MIN_ENCODED_LENGTH && !/[^A-Za-z0-9+/=]/.test(trimmed);
   return !isBase64 && decoded.search(NO_TEXT_PATTERN) < 0 && isReadToEnd(base64Texts(content));
@@ -889,7 +934,15 @@ function isTextIn(charset: string | undefined, content: string): boolean {
  * The first bytes of Base64 content, in hex.
  */
 function signatureOf(content: string): string {
-  return Buffer.from(content.slice(0, SIGNATURE_LENGTH), 'base64').toString('hex');
+  // A head from a decoded text can have other characters and the URL-safe ones
+  const digits = content
+    .slice(0, SIGNATURE_LENGTH)
+    .replaceAll(/[^A-Za-z0-9+/=_-]/g, '')
+    .replaceAll('-', '+')
+    .replaceAll('_', '/');
+  return Array.from(base64Bytes(digits), (byte) =>
+    byte.codePointAt(0)!.toString(16).padStart(2, '0')
+  ).join('');
 }
 
 /**
@@ -1013,19 +1066,24 @@ function* wrappedRuns(text: string): Generator<Run[]> {
 /**
  * The content of a wrapped Base64 run, with its last line, which can be short.
  */
-function unwrapped(text: string, group: Run[]): string {
+function unwrapped(text: string, group: Run[]): { content: string; lastLine: number } {
   const last = group.at(-1)!;
   LAST_LINE_PATTERN.lastIndex = last.index + last.run.length;
-  return group.map(({ run }) => run).join('') + (LAST_LINE_PATTERN.exec(text)?.[1] ?? '');
+  const line = LAST_LINE_PATTERN.exec(text)?.[1] ?? '';
+  // Where the last line starts, -1 when the run has none
+  const lastLine = line ? LAST_LINE_PATTERN.lastIndex - line.length : -1;
+  return { content: group.map(({ run }) => run).join('') + line, lastLine };
 }
 
 /**
  * Check the Base64 runs of a text for security patterns: each run, and the lines of a
  * wrapped run together when none has one. The runs in data URIs are checked already.
+ * `usedLines` gets the places of the short last lines which are part of a finding.
  */
 function* findBase64Issues(
   text: string,
-  dataUris: ReadonlyMap<number, DataUri>
+  dataUris: ReadonlyMap<number, DataUri>,
+  usedLines: Set<number>
 ): Generator<EncodingMatch> {
   for (const group of wrappedRuns(text)) {
     const matches = group
@@ -1034,11 +1092,13 @@ function* findBase64Issues(
       .filter((match) => match !== undefined);
     yield* matches;
     if (matches.length > 0 || group.some(({ index }) => dataUris.get(index)?.found)) continue;
-    const content = unwrapped(text, group);
+    const { content, lastLine } = unwrapped(text, group);
     const { run, index } = group[0]!;
     if (content.length === run.length) continue;
     const match = base64Match(run, index, findEncodedIssues(base64Texts(content)));
-    if (match) yield match;
+    if (!match) continue;
+    usedLines.add(lastLine);
+    yield match;
   }
 }
 
@@ -1147,10 +1207,11 @@ function shortLineRuns(text: string): ShortLines[] {
  */
 function* findShortLineIssues(
   runs: readonly ShortLines[],
-  dataUris: ReadonlyMap<number, DataUri>
+  dataUris: ReadonlyMap<number, DataUri>,
+  usedLines: ReadonlySet<number>
 ): Generator<EncodingMatch> {
   for (const { index, headIndex, content } of runs) {
-    if (dataUris.get(headIndex)?.found) continue;
+    if (usedLines.has(index) || dataUris.get(headIndex)?.found) continue;
     const match = base64Match(content, index, findEncodedIssues(base64Texts(content)));
     if (match) yield match;
   }
@@ -1162,7 +1223,7 @@ function* findShortLineIssues(
  */
 function isClearlyBase64(run: ShortLines, dataUris: ReadonlyMap<number, DataUri>): boolean {
   if (!run.isRegular || dataUris.has(run.headIndex)) return false;
-  return Buffer.from(run.body, 'base64').toString('utf-8').search(NO_TEXT_PATTERN) < 0;
+  return utf8Of(bytesOf(base64Bytes(run.body))).search(NO_TEXT_PATTERN) < 0;
 }
 
 /**
@@ -1198,8 +1259,9 @@ function detectAndDecodeEncodings(
 
   // 3. Check Base64 (standalone, not in data URIs)
   // One push for each, as a call takes a limited number of arguments
-  for (const match of findBase64Issues(text, dataUris)) matches.push(match);
-  for (const match of findShortLineIssues(shortRuns, dataUris)) matches.push(match);
+  const usedLines = new Set<number>();
+  for (const match of findBase64Issues(text, dataUris, usedLines)) matches.push(match);
+  for (const match of findShortLineIssues(shortRuns, dataUris, usedLines)) matches.push(match);
 
   // 4. Check for ROT13-encoded content
   const rot13Match = findRot13Issues(text);
