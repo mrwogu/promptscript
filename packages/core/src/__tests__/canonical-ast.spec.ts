@@ -3321,3 +3321,58 @@ describe('dash entries over an object', () => {
     expect(items.elements.map((element) => element.loc)).toEqual([at(2), at(3)]);
   });
 });
+
+describe('the places of dash entries which a path writes', () => {
+  const at = (line: number): SourceLocation => ({ file: 'p.prs', line, column: 1, offset: 0 });
+  const text = { type: 'TextContent' as const, value: 'T', loc: at(7) };
+  const entries: BlockEntry[] = [
+    { type: 'ListEntry', value: createValueNode('f', at(5)), loc: at(5) },
+    { type: 'ListEntry', value: createValueNode('g', at(6)), loc: at(6) },
+  ];
+
+  /** The line of each element of `a.items` after the statement in line 4. */
+  function linesAfter(statement: BlockEntry[], merged: Value, items: Value): number[] {
+    const base = createBlockBody(
+      [{ type: 'FieldEntry', name: 'a', value: createValueNode({}, at(2)), loc: at(2) }],
+      at(1)
+    );
+    const written = createBlockBody(statement, at(4));
+    const content = blockBodyToContent(written) as ObjectContent;
+    const body = reconcileBlockBodyAtPath(
+      base,
+      written,
+      blockBodyToContent(base),
+      { ...content, properties: { ...content.properties, items, k: 'K' } },
+      { type: 'ObjectContent', properties: { a: merged }, loc: at(1) },
+      ['a']
+    );
+    const { value } = body.entries[0] as { value: ObjectValueNode };
+    const field = (node: ObjectValueNode, name: string): ValueNode | undefined =>
+      node.fields.find((candidate) => candidate.name === name)?.value;
+    const holder = (field(value, 'properties') as ObjectValueNode | undefined) ?? value;
+    return (field(holder, 'items') as ArrayValueNode).elements.map(({ loc }) => loc.line);
+  }
+
+  it('are the lines of the entries', () => {
+    expect(linesAfter(entries, { items: ['f', 'g'] }, ['f', 'g'])).toEqual([5, 6]);
+  });
+
+  it('are the lines of the entries next to a text', () => {
+    const properties = { items: ['f', 'g'] };
+    const merged = { type: 'MixedContent', text, properties, loc: at(4) } as unknown as Value;
+
+    const lines = linesAfter([...entries, { type: 'TextEntry', text: 'T', loc: at(7) }], merged, [
+      'f',
+      'g',
+    ]);
+
+    expect(lines).toEqual([5, 6]);
+  });
+
+  it.each<[string, Value, number]>([
+    ['a shorter list', ['f'], 4],
+    ['no list', 'f', 2],
+  ])('are not used for %s', (_name, items, line) => {
+    expect(linesAfter(entries, { items: ['f'] }, items)).toEqual([line]);
+  });
+});
