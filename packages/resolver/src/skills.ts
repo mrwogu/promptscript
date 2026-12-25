@@ -3476,26 +3476,61 @@ function withoutKnown(value: Value, known: Value): Value | undefined {
 /** What an agent loses without a message when the local file does not repeat it. */
 const WARNED_KEYS: ReadonlySet<string> = new Set(['inputs', 'outputs', 'allowedTools']);
 
+/**
+ * The entry of the other files with the names which an imported file lost. A file which uses it can
+ * still write one of them, so the entry file warns.
+ */
+const LOST_NAMES_KEY = '__lostNames';
+
+/** The names under a key of the frontmatter of `file` which the local file `by` does not have. */
+interface LostNames {
+  readonly file: string;
+  readonly by: string;
+  readonly key: string;
+  readonly names: readonly string[];
+}
+
+function recordedLostNames(skill: Record<string, Value>): readonly LostNames[] {
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  const others = known?.[OTHER_FILES_KEY] as Record<string, unknown> | undefined;
+  return (others?.[LOST_NAMES_KEY] ?? []) as readonly LostNames[];
+}
+
+function recordLostNames(skill: Record<string, Value>, lost: readonly LostNames[]): void {
+  if (lost.length === 0) return;
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value>;
+  const others = known[OTHER_FILES_KEY] as Record<string, Value> | undefined;
+  const entry = { ...others, [LOST_NAMES_KEY]: lost as unknown as Value };
+  skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
+}
+
+function lostNames(dropped: readonly DroppedValue[], by: string): LostNames[] {
+  return dropped
+    .filter(({ key }) => WARNED_KEYS.has(key))
+    .map(({ key, file, value }) => ({ file, by, key, names: [...valueNames(value)] }));
+}
+
 /** Warn about each contract field and tool of an import which the result does not have. */
-function warnDroppedValues(
-  dropped: readonly DroppedValue[],
+function warnLostNames(
+  lost: readonly LostNames[],
   skill: Record<string, Value>,
-  skillMdPath: string,
   { skillName, logger }: SkillFillOptions
 ): void {
-  const lost = new Map<string, string[]>();
-  for (const { key, file, value } of dropped) {
-    if (!WARNED_KEYS.has(key)) continue;
-    const names = valueNames(skill[key]);
-    const missing = [...valueNames(value)].filter((name) => !names.has(name));
+  const messages = new Map<string, { by: string; file: string; values: string[] }>();
+  for (const { file, by, key, names } of lost) {
+    const present = valueNames(skill[key]);
+    const missing = names.filter((name) => !present.has(name));
     if (missing.length === 0) continue;
     const yamlKey = FRONTMATTER_KEYS.find(([skillKey]) => skillKey === key)![1];
-    lost.set(file, [...(lost.get(file) ?? []), `${yamlKey} (${missing.join(', ')})`]);
+    const id = JSON.stringify([by, file]);
+    const message = messages.get(id) ?? { by, file, values: [] };
+    message.values.push(`${yamlKey} (${missing.join(', ')})`);
+    messages.set(id, message);
   }
-  for (const [file, values] of lost) {
+  for (const { by, file, values } of messages.values()) {
     logger.warn(
-      `Skill '${skillName}': ${skillMdPath} replaces ${file} and does not have its ` +
-        `${values.join(', ')}. Add them to ${skillMdPath} to keep them.`
+      `Skill '${skillName}': ${by} replaces ${file} and does not have its ` +
+        `${values.join(', ')}. Add them to ${by} to keep them.`
     );
   }
 }
@@ -3529,11 +3564,18 @@ async function loadSkill(
   fillOptions: SkillFillOptions
 ): Promise<LoadedSkill | undefined> {
   const { skillName, logger } = fillOptions;
+  const earlier = recordedLostNames(skill);
+  const handleLost = (lost: readonly LostNames[], result: Record<string, Value>): void =>
+    options?.discoverUndeclared === false
+      ? recordLostNames(result, lost)
+      : warnLostNames(lost, result, fillOptions);
   try {
     const raw = await readNativeSkill(skillMdPath, skillName, options, logger);
     if (skillMdPath === null || raw === undefined) {
       if (isWrittenInPrs(skill)) options?.onInlineSkill?.(skillName);
-      return await refillImportedSkill(skill, fillOptions);
+      const refilled = await refillImportedSkill(skill, fillOptions);
+      handleLost(earlier, refilled?.skill ?? skill);
+      return refilled;
     }
     options?.onSkillSource?.(skillMdPath, skillName, appendedContent(skill) !== undefined);
     const parsed = parseSkillMd(raw, skillMdPath);
@@ -3547,7 +3589,7 @@ async function loadSkill(
     // The content of an @extend is an overlay on the body, so it stays
     const takesBody = !hasReplacedContent(skill);
     const loaded = fillFromFile(declared, source, fillOptions, { takesBody, others, bodyFile });
-    warnDroppedValues(dropped, loaded.skill, skillMdPath, fillOptions);
+    handleLost([...earlier, ...lostNames(dropped, skillMdPath)], loaded.skill);
     await addSkillResources(loaded.skill, parsed, skillMdPath, sharedResources, logger);
     return loaded;
   } catch (error: unknown) {

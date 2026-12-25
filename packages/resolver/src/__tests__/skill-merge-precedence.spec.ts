@@ -418,7 +418,8 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
     describe('the .prs file in the warning', () => {
       const CONTRACT = 'inputs: { log: { description: "from prs" } }';
       const USE = '@use ./ext/imported/SKILL.md\n';
-      const OTHER = 'name: imported\ndescription: d\ninputs:\n  log:\n    description: local';
+      const OTHER =
+        'name: imported\ndescription: d\ninputs:\n  log:\n    description: local\n  level:\n    description: local';
 
       it.each([
         [

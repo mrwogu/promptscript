@@ -63,8 +63,8 @@ prs lock
 git add promptscript.lock
 ```
 
-A `{{name}}` in the path of a skill reference is now filled with the parameter of the skill before the
-hash is written. A project which locks such a reference also needs `prs lock` once.
+When a `.prs` file replaces the body of an imported skill from a parameterized file, a `{{name}}` in a
+reference path of its `SKILL.md` now stays as it is written. Run `prs lock` once in such a project too.
 
 ## `prs validate` Checks the Universal Directory
 
@@ -145,7 +145,8 @@ Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKIL
 ```
 
 Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of
-your file, and an `@override` of `inputs` is an error when your file has none. A value which a `.prs`
+your file. An `@override skills.review.inputs` is an error when your file has no `inputs`. Write
+`@override skills.review { inputs: { ... } }` or an `@extend` instead. A value which a `.prs`
 file of your project writes stays. A local file without frontmatter replaces only the body. The
 `references` and `scripts` of the imported skill stay when your file does not have them.
 

@@ -834,6 +834,47 @@ describe('the frontmatter of an imported skill next to a local SKILL.md of the s
     expect(skill['allowedTools']).toEqual(['Write']);
   });
 
+  const useForms = [
+    ...imports.map(([path, use]) => [`@use of ${path}`, path, { 'p.prs': META + use }] as const),
+    [
+      '@inherit',
+      'ext/y.md',
+      { 'b.prs': `${META}@use ./ext/y.md\n`, 'p.prs': `${META}@inherit ./b\n` },
+    ],
+  ] as const;
+
+  it.each(useForms)(
+    'should warn only about names which no .prs file writes: %s',
+    async (_form, path, files) => {
+      const written =
+        '@skills { y: { allowedTools: ["Bash"] inputs: { in: { type: string description: "P" } } } }\n';
+
+      const { warnings } = await run({
+        [path]: IMPORT,
+        [LOCAL]: file('name: y', 'description: L'),
+        ...files,
+        'p.prs': files['p.prs'] + written,
+      });
+
+      const lost = warnings.filter((text) => text.includes(' replaces '));
+      expect(lost).toEqual([
+        expect.stringContaining('its inputs (both), outputs (out), allowed-tools (Read). Add'),
+      ]);
+    }
+  );
+
+  it.each(useForms)('should warn once: %s', async (_form, path, files) => {
+    const { warnings } = await run({
+      [path]: IMPORT,
+      [LOCAL]: file('name: y', 'description: L'),
+      ...files,
+    });
+
+    expect(warnings).toEqual([
+      expect.stringContaining('its inputs (in, both), outputs (out), allowed-tools (Bash, Read)'),
+    ]);
+  });
+
   it('should give no warning when the local file has the same names', async () => {
     const { warnings } = await run({
       'ext/y/SKILL.md': IMPORT,
