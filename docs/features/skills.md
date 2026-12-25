@@ -117,6 +117,10 @@ Build write it to the skill file, mapped through the
 [model catalog](../reference/models.md) the same way as agent models. Other
 targets have no skill model field and leave it out.
 
+Which targets can keep a skill from the agent or from the user is in
+[Who Can Start a Skill](../guides/building-skills.md#who-can-start-a-skill). Compilation reports `PS4002`
+for the ones which cannot.
+
 For skills backed by a SKILL.md file, a `model` set in `.prs` wins over the
 SKILL.md frontmatter, and a frontmatter model without a `.prs` one is mapped
 the same way. A model the target cannot run is left out of the skill file and

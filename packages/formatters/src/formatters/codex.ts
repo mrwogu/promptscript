@@ -4,7 +4,13 @@ import {
   MarkdownInstructionFormatter,
   type MarkdownAgentConfig,
 } from '../markdown-instruction-formatter.js';
-import type { FormatOptions, FormatterOutput, FormatterVersionMap } from '../types.js';
+import { CODEX_SKILL_CONFIG_PATH, skillInvocation } from '../skill-invocation.js';
+import type {
+  FormatOptions,
+  FormatterOutput,
+  FormatterVersionMap,
+  SkillFileConfig,
+} from '../types.js';
 import {
   extractHooks,
   generateCodexHookConfig,
@@ -268,6 +274,14 @@ function isValidAgentName(name: string): boolean {
   return /^[a-zA-Z0-9._-]+$/.test(name);
 }
 
+/**
+ * What makes Codex use a skill only when the user names it. With the marker, the file is removed
+ * when the skill does not need it any more.
+ */
+const CODEX_SKILL_POLICY =
+  '# promptscript-generated: static | source: disableModelInvocation | target: codex\n' +
+  'policy:\n  allow_implicit_invocation: false\n';
+
 /** Maximum AGENTS.md file size in bytes (32 KiB per Codex spec). */
 const MAX_AGENTS_MD_SIZE = 32 * 1024;
 
@@ -363,6 +377,24 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
       path: `.codex/agents/${config.name}.toml`,
       content: toml,
     };
+  }
+
+  /**
+   * Codex reads the policy of a skill from `agents/openai.yaml` next to the `SKILL.md`.
+   * A skill can bring that file itself, which other targets with the same directory write too.
+   */
+  protected override generateSkillFile(
+    config: SkillFileConfig,
+    options?: FormatOptions
+  ): FormatterOutput | null {
+    const file = super.generateSkillFile(config, options);
+    if (!file) return file;
+
+    const path = `${file.path.slice(0, file.path.lastIndexOf('/'))}/${CODEX_SKILL_CONFIG_PATH}`;
+    const files = file.additionalFiles ?? [];
+    if (files.some((resource) => resource.path === path)) return file;
+    if (!skillInvocation(config).isHiddenFromModel) return { ...file, managedOutputFiles: [path] };
+    return { ...file, additionalFiles: [...files, { path, content: CODEX_SKILL_POLICY }] };
   }
 
   /** Codex keeps its own files in `.codex`; skills live in `.agents/skills`. */

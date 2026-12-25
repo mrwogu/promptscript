@@ -2010,6 +2010,7 @@ interface SkillFileConfig {
     argumentHint?: string;
     content: string;
     description: string;
+    disableModelInvocation?: Value;
     examples?: SkillExample[];
     license?: string;
     name: string;
@@ -2021,6 +2022,7 @@ interface SkillFileConfig {
         origin?: string;
         executable?: boolean;
     }>;
+    userInvocable?: Value;
 }
 
 // @public

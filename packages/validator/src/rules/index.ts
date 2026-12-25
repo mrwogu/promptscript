@@ -49,6 +49,7 @@ import { slotInSystemMessage } from './slot-in-system-message.js';
 import { governanceValues } from './governance-values.js';
 import { duplicateBlocks } from './duplicate-blocks.js';
 import { skillWithoutContent } from './skill-without-content.js';
+import { validSkillInvocation } from './valid-skill-invocation.js';
 
 // Re-export all rules
 export { requiredMetaId, requiredMetaSyntax } from './required-meta.js';
@@ -129,6 +130,7 @@ export { slotInSystemMessage } from './slot-in-system-message.js';
 export { governanceValues } from './governance-values.js';
 export { duplicateBlocks } from './duplicate-blocks.js';
 export { skillWithoutContent } from './skill-without-content.js';
+export { validSkillInvocation } from './valid-skill-invocation.js';
 
 /**
  * All validation rules in the order they should be executed.
@@ -221,6 +223,8 @@ export const allRules: ValidationRule[] = [
   duplicateBlocks,
   // Declared skills without SKILL.md or content (PS049)
   skillWithoutContent,
+  // Settings of a skill which say who can start it (PS050)
+  validSkillInvocation,
   // Security rules (PS010, PS011, PS012, PS013, PS014)
   suspiciousUrls,
   authorityInjection,

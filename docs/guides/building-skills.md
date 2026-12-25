@@ -148,21 +148,44 @@ Properties like `userInvocable`, `disableModelInvocation`, `context`, and `agent
 </a>
 <!-- playground-link-end -->
 
-| Property                 | Type     | Default | Supported by                     |
-| ------------------------ | -------- | ------- | -------------------------------- |
-| `userInvocable`          | boolean  | `true`  | Claude, Grok, GitHub, Factory    |
-| `disableModelInvocation` | boolean  | `false` | Claude, Grok, GitHub, Factory    |
-| `context`                | string   | -       | Claude (`"fork"` or `"inherit"`) |
-| `agent`                  | string   | -       | Claude                           |
-| `model`                  | string   | -       | Claude, Grok                     |
-| `allowedTools`           | string[] | -       | Claude, Factory                  |
-
-With `userInvocable: false` only the agent can use the skill, and it is not in the `/` menu. Grok Build
-hides such a skill from the agent too, so nothing can use it there, and `prs compile` reports `PS4002`
-for the `grok` target. With `disableModelInvocation: true` only the user can start the skill.
+| Property                 | Type     | Default | Supported by                                        |
+| ------------------------ | -------- | ------- | --------------------------------------------------- |
+| `userInvocable`          | boolean  | `true`  | See [Who Can Start a Skill](#who-can-start-a-skill) |
+| `disableModelInvocation` | boolean  | `false` | See [Who Can Start a Skill](#who-can-start-a-skill) |
+| `context`                | string   | -       | Claude (`"fork"` or `"inherit"`)                    |
+| `agent`                  | string   | -       | Claude                                              |
+| `model`                  | string   | -       | Claude, Grok                                        |
+| `allowedTools`           | string[] | -       | Claude, Factory                                     |
 
 `model` takes the same values as agent `model` and is mapped through the
 [model catalog](../reference/models.md).
+
+### Who Can Start a Skill
+
+With `userInvocable: false` only the agent can use the skill, and it is not in the `/` menu. With
+`disableModelInvocation: true` only the user can start the skill. Both must be `true` or `false`
+without quotes. `prs validate` reports another value as `PS050`.
+
+A target gets these settings when its documentation has a field for them:
+
+| Target                                                                                            | `disableModelInvocation: true`                 | `userInvocable: false`             |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------- |
+| Claude, GitHub, Factory, CodeBuddy, Command Code, Mistral Vibe, OpenClaw, Pochi, Qwen Code, Crush | `disable-model-invocation: true`               | `user-invocable: false`            |
+| Grok                                                                                              | `disable-model-invocation: true`               | Hides the skill from the agent too |
+| Windsurf                                                                                          | `triggers: [user]`                             | `triggers: [model]`                |
+| Codex                                                                                             | `agents/openai.yaml` with an invocation policy | Warning                            |
+| Cursor, OpenCode, Pi                                                                              | `disable-model-invocation: true`               | Warning                            |
+| GitLab Duo                                                                                        | Warning                                        | Default, nothing is written        |
+| Other targets with skills                                                                         | Warning                                        | Warning                            |
+
+For the cells with a warning, and for `userInvocable: false` with Grok, `prs compile` reports one
+`PS4002` which names the skills. To keep such a skill out of a target, use
+[`includeSkills`](../reference/config.md).
+
+- Codex, Cursor and Amp share `.agents/skills`, so all three write the same `SKILL.md`. When a skill brings
+  its own `agents/openai.yaml`, that file is kept.
+- Crush makes a skill a command only with `user-invocable: true`. It is written when `userInvocable` is
+  `true`, and for a skill with `disableModelInvocation: true`.
 
 ## Writing Good Instructions
 

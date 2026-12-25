@@ -57,6 +57,7 @@ import {
 } from './node-text.js';
 import { mapParagraphs } from './paragraphs.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from './section-title-resolver.js';
+import { skillInvocationLines } from './skill-invocation.js';
 import { textEntries } from './text-entries.js';
 import type {
   FormatOptions,
@@ -1806,6 +1807,8 @@ export abstract class BaseFormatter implements Formatter {
               : undefined,
           rawFrontmatter:
             typeof obj['__rawFrontmatter'] === 'string' ? obj['__rawFrontmatter'] : undefined,
+          disableModelInvocation: obj['disableModelInvocation'],
+          userInvocable: obj['userInvocable'],
           examples: this.extractSkillExamples(obj),
           outputDir: typeof obj['__outputDir'] === 'string' ? obj['__outputDir'] : undefined,
         });
@@ -1827,6 +1830,13 @@ export abstract class BaseFormatter implements Formatter {
     const skillFileName = this.getSkillFileName();
     if (!skillBasePath || !skillFileName) return null;
 
+    const skillDirPath = this.resolveSkillDir(
+      skillBasePath,
+      config.name,
+      config.outputDir,
+      options
+    );
+    const path = `${skillDirPath}/${skillFileName}`;
     const lines: string[] = [];
 
     // YAML frontmatter
@@ -1842,6 +1852,7 @@ export abstract class BaseFormatter implements Formatter {
         lines.push(`argument-hint: ${this.yamlString(config.argumentHint)}`);
       }
     }
+    lines.push(...skillInvocationLines(this.name, path, config));
     lines.push('---');
     lines.push('');
 
@@ -1853,16 +1864,10 @@ export abstract class BaseFormatter implements Formatter {
       lines.push(body);
     }
 
-    const skillDirPath = this.resolveSkillDir(
-      skillBasePath,
-      config.name,
-      config.outputDir,
-      options
-    );
     const resourceFiles = this.sanitizeResourceFiles(config.resources, skillDirPath);
 
     return {
-      path: `${skillDirPath}/${skillFileName}`,
+      path,
       content: lines.join('\n') + '\n',
       additionalFiles: resourceFiles.length > 0 ? resourceFiles : undefined,
     };

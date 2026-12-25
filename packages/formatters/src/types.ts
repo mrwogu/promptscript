@@ -8,6 +8,7 @@ import type {
   PromptComposition,
   ProvenanceTrace,
   SourceLocation,
+  Value,
 } from '@promptscript/core';
 
 export interface FormatterWarning {
@@ -174,6 +175,10 @@ export interface SkillFileConfig {
   }>;
   /** Raw frontmatter from source SKILL.md for pass-through */
   rawFrontmatter?: string;
+  /** The value of `disableModelInvocation` */
+  disableModelInvocation?: Value;
+  /** The value of `userInvocable` */
+  userInvocable?: Value;
   /** License identifier from SKILL.md frontmatter */
   license?: string;
   /** Pre-extracted examples from the skill's nested examples property */
