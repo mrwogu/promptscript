@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-24T02:53:13.117Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-25T01:01:33.666Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -911,7 +911,8 @@ Import sub-skills within a `@skills` block to compose multi-phase workflows:
 ```
 
 Each `@use` resolves the referenced `.prs` file, extracts its skill definition and context
-blocks, and flattens them as numbered phase sections into the parent skill's content. The
+blocks, and flattens them as numbered phase sections into the content of each skill that the same
+block names. An inherited skill gets the phases only when the block names it, such as `ops: {}`. The
 `as alias` form controls the phase display name. Validator PS027 checks composition validity.
 
 ### Parameterized Inheritance (Template Variables)
