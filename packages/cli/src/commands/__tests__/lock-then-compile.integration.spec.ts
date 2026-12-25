@@ -67,7 +67,7 @@ const prs = (name: string, body = ''): string =>
 const ALIASES = ['registries:', `  '@x': ${BASE}x`, `  '@y': ${BASE}y`];
 
 const lockfileText = async (): Promise<string> =>
-  (await readFile('promptscript.lock', 'utf-8')).replace(/lockedAt: .*/g, '');
+  (await readFile('promptscript.lock', 'utf-8')).replaceAll(/lockedAt: .*/g, '');
 
 const compiled = (): Promise<string> => readFile('CLAUDE.md', 'utf-8');
 
