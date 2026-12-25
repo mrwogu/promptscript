@@ -3,6 +3,8 @@ import type {
   BlockContent,
   CanonicalBlock,
   InlineUseDeclaration,
+  ObjectFieldNode,
+  ObjectValueNode,
   ProgramInput,
   ProvenanceAction,
   ProvenanceEntry,
@@ -13,7 +15,7 @@ import type {
   SourceLocation,
   ValueNode,
 } from './types/index.js';
-import { blockContentToBody, isCanonicalProgram } from './canonical-ast.js';
+import { blockContentToBody, isCanonicalProgram, isMixedContentNode } from './canonical-ast.js';
 import { deepClone } from './utils/index.js';
 
 interface MutableProvenanceEntry {
@@ -373,6 +375,14 @@ function valueNodeToValue(node: ValueNode): unknown {
   }
 }
 
+/** The fields of an object. A path does not name `properties`, where a text has its fields. */
+function authoredFields(node: ObjectValueNode): readonly ObjectFieldNode[] {
+  const properties = isMixedContentNode(node)
+    ? node.fields.find((field) => field.name === 'properties')?.value
+    : undefined;
+  return properties?.type === 'ObjectValueNode' ? properties.fields : node.fields;
+}
+
 /**
  * The entries of the value which the path names in the body of its block, so the entries of an
  * `@extend` are matched with their places in the final list. The body of the block stays for the
@@ -388,7 +398,7 @@ function bodyAtPath(body: BlockBody, targetPath: string): BlockBody {
     if (value?.type === 'ArrayValueNode') {
       entries = value.elements.map((element) => ({ ...element, type: 'ListEntry' }));
     } else if (value?.type === 'ObjectValueNode') {
-      entries = value.fields.map((entry) => ({ ...entry, type: 'FieldEntry' }));
+      entries = authoredFields(value).map((entry) => ({ ...entry, type: 'FieldEntry' }));
     } else {
       return body;
     }
