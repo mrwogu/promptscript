@@ -1302,6 +1302,11 @@ function blockContentToValue(content: BlockContent): Value {
   return deepClone(content.properties);
 }
 
+/** The same field, moved from a block body into an object value. */
+function fieldEntryToObjectField(entry: FieldEntry): ObjectFieldNode {
+  return { ...deepClone(entry), type: 'ObjectFieldNode' };
+}
+
 function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode {
   const value = blockContentToValue(content);
   const fallback = createValueNode(value, body.loc);
@@ -1344,14 +1349,7 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
                 ...field.value,
                 fields: field.value.fields.map((property) => {
                   const bodyField = bodyFields.get(property.name);
-                  return bodyField
-                    ? {
-                        type: 'ObjectFieldNode',
-                        name: property.name,
-                        value: deepClone(bodyField.value),
-                        loc: deepClone(bodyField.loc),
-                      }
-                    : property;
+                  return bodyField ? fieldEntryToObjectField(bodyField) : property;
                 }),
               },
             };
@@ -1392,14 +1390,7 @@ function blockBodyToValueNode(body: BlockBody, content: BlockContent): ValueNode
       ...fallback,
       fields: fallback.fields.map((field) => {
         const bodyField = bodyFields.get(field.name);
-        return bodyField
-          ? {
-              type: 'ObjectFieldNode',
-              name: field.name,
-              value: deepClone(bodyField.value),
-              loc: deepClone(bodyField.loc),
-            }
-          : field;
+        return bodyField ? fieldEntryToObjectField(bodyField) : field;
       }),
     };
   }
