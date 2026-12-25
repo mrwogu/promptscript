@@ -41,22 +41,20 @@ describe('comments in the default of a field', () => {
     expect(format(source)).toBe(source);
   });
 
-  it('stay in the default of the last field and behind it', () => {
-    const source = '@params {\n  a: "x" = [\n    # in\n    1\n  ] # behind\n  # end\n}\n';
-
-    expect(format(source)).toBe(source);
-  });
-
-  it('stay in a default of a default', () => {
-    const source = '@params {\n  a: "x" = {\n    b?: 1 = [\n      # deep\n      2\n    ]\n  }\n}\n';
-
-    expect(format(source)).toBe(source);
-  });
-
-  it('stay in the value when the default is a variable', () => {
-    const source =
-      '@meta {\n  id: "t"\n  syntax: "1.6.0"\n}\n@params {\n  a: [\n    # in\n    1\n  ] = ${LIST}\n}\n';
-
+  it.each([
+    [
+      'the default of the last field and behind it',
+      '@params {\n  a: "x" = [\n    # in\n    1\n  ] # behind\n  # end\n}\n',
+    ],
+    [
+      'a default of a default',
+      '@params {\n  a: "x" = {\n    b?: 1 = [\n      # deep\n      2\n    ]\n  }\n}\n',
+    ],
+    [
+      'the value when the default is a variable',
+      '@meta {\n  id: "t"\n  syntax: "1.6.0"\n}\n@params {\n  a: [\n    # in\n    1\n  ] = ${LIST}\n}\n',
+    ],
+  ])('stay in %s', (_place, source) => {
     expect(format(source)).toBe(source);
   });
 
@@ -65,5 +63,37 @@ describe('comments in the default of a field', () => {
 
     expect(printed).toContain('# one');
     expect(printed).toContain('# two');
+  });
+});
+
+describe('comments in a list which is not in a default', () => {
+  const META = '@meta {\n  id: "t"\n  syntax: "1.6.0"\n';
+
+  it.each([
+    [
+      'a list in a list',
+      '@standards {\n  a: [\n    [\n      # in\n      1\n    ],\n    2\n  ]\n}\n',
+    ],
+    [
+      'the list which an override writes',
+      `${META}}\n@override standards.code {\n  [\n    # in\n    1\n  ]\n}\n`,
+    ],
+  ])('stay in %s', (_place, source) => {
+    expect(format(source)).toBe(source);
+  });
+
+  it.each([
+    [
+      'a field of @meta',
+      `${META}  tags: [\n    # in\n    "a"\n  ]\n}\n`,
+      `${META}  tags: ["a"]\n  # in\n}\n`,
+    ],
+    [
+      'the default of a parameter',
+      `${META}  params: {\n    a: string = [\n      # in\n      1\n    ]\n  }\n}\n`,
+      `${META}  params: {\n    a: string = [1]\n    # in\n  }\n}\n`,
+    ],
+  ])('go below %s', (_place, source, printed) => {
+    expect(format(source)).toBe(printed);
   });
 });

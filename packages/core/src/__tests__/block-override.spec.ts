@@ -110,7 +110,7 @@ describe('block override', () => {
       );
 
       const entry = result.blocks[0]?.canonicalBody?.entries[0];
-      expect(Object.keys(entry ?? {}).sort()).toEqual(['loc', 'name', 'type', 'value']);
+      expect(new Set(Object.keys(entry ?? {}))).toEqual(new Set(['loc', 'name', 'type', 'value']));
     });
   });
 

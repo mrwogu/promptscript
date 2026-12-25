@@ -1295,11 +1295,10 @@ function filledSkillPart(
 function withFilledDescription(
   strings: SkillFrontmatterLocations['strings'],
   parsed: ParsedSkillMd,
-  args: Record<string, Value>,
-  how: SkillInterpolation
+  { args, how, waits }: SkillFill
 ): SkillFrontmatterLocations['strings'] {
   const written = strings.get('description')?.[0];
-  if (!written) return strings;
+  if (!written || waits) return strings;
   const { value, loc, exact } = written;
   const part = filledSkillPart({ text: value, loc, reshaped: !exact }, parsed.params, args, how);
   if (!part) return strings;
@@ -1314,6 +1313,68 @@ export interface SkillInterpolation {
   deferred?: boolean;
   /** Where to write an `@extend` for the skill of a composed file. */
   composedIn?: string;
+}
+
+/** What fills the texts which one skill takes from its SKILL.md. */
+interface SkillFill {
+  /** The skill arguments written in .prs files. */
+  readonly args: Record<string, Value>;
+  readonly how: SkillInterpolation;
+  /**
+   * A file which uses this one can still give a missing value, so keep only the
+   * place of the body. The final file reads SKILL.md again.
+   */
+  readonly waits: boolean;
+}
+
+/** `composedIn` is set for the skill which a composition takes from this file. */
+function skillFill(
+  skill: string,
+  skillObj: Record<string, Value>,
+  parsed: ParsedSkillMd,
+  options: NativeSkillOptions | undefined,
+  composedIn: string | undefined
+): SkillFill {
+  const args = extractSkillArgs(skillObj);
+  const deferParams = options?.deferParams === true && composedIn === undefined;
+  return {
+    args,
+    how: { skill, deferred: options?.deferTemplates === true, composedIn },
+    waits: deferParams && lacksArgument(parsed.params, args),
+  };
+}
+
+function filledText(text: string, parsed: ParsedSkillMd, { args, how, waits }: SkillFill): string {
+  return waits ? '' : interpolateSkillContent(text, parsed.params, args, how);
+}
+
+/** The body of a SKILL.md with its parameters filled. */
+function filledBody(
+  parsed: ParsedSkillMd,
+  rawContent: string,
+  skillMdPath: string,
+  fill: SkillFill
+): TextContent {
+  const text = parsed.content;
+  const loc = bodyLoc(rawContent, text, skillMdPath);
+  const part = fill.waits
+    ? undefined
+    : filledSkillPart({ text, loc }, parsed.params, fill.args, fill.how);
+  return {
+    type: 'TextContent',
+    value: filledText(text, parsed, fill),
+    loc: part ? { ...loc, [TEXT_PARTS]: [part] } : loc,
+  };
+}
+
+/** The description of a SKILL.md, when no .prs file writes one. */
+function filledDescription(
+  parsed: ParsedSkillMd,
+  written: Value | undefined,
+  fill: SkillFill
+): string | undefined {
+  if (!parsed.description || (textField(written) ?? written) || fill.waits) return undefined;
+  return filledText(parsed.description, parsed, fill);
 }
 
 /**
@@ -2777,6 +2838,34 @@ export function skillEntriesContent(content: BlockContent): ObjectContent | Mixe
   return content as ObjectContent | MixedContent;
 }
 
+/** Where to write an `@extend` for the skill which a composition takes from the block. */
+function composedPlace(skillsBlock: Block | undefined): string {
+  // Nothing can be written after the skill of a composed SKILL.md or directory.
+  return skillsBlock?.loc.file.endsWith('.prs')
+    ? 'the composed file'
+    : 'a .prs file which you compose instead';
+}
+
+/** Undefined for a file which cannot be read, so the skill stays as it is. */
+async function readSkillFile(skillMdPath: string, logger: Logger): Promise<string | undefined> {
+  try {
+    return await readFile(skillMdPath, 'utf-8');
+  } catch {
+    logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+    return undefined;
+  }
+}
+
+function skillLoadError(error: unknown, skillName: string, skillMdPath: string): ResolveError {
+  if (error instanceof ResolveError) return error;
+  const reason = error instanceof Error ? error.message : String(error);
+  return new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
+    file: skillMdPath,
+    line: 1,
+    column: 1,
+  });
+}
+
 /**
  * Resolve native SKILL.md files for skills defined in the AST.
  *
@@ -2875,11 +2964,7 @@ export async function resolveNativeSkills(
 
   // A composed file gives away one skill, and nothing reads that file again.
   const picked = pickedSkill(options, updatedProperties, sourceFile);
-
-  // Nothing can be written after the skill of a composed SKILL.md or directory.
-  const extendIn = skillsBlock?.loc.file.endsWith('.prs')
-    ? 'the composed file'
-    : 'a .prs file which you compose instead';
+  const extendIn = composedPlace(skillsBlock);
 
   /** Positions in SKILL.md of the values each skill took from its frontmatter. */
   const nativeLocations = new Map<string, Map<string, SourceLocation>>();
@@ -2938,12 +3023,8 @@ export async function resolveNativeSkills(
     if (!found && isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
 
     if (skillMdPath && found) {
-      let rawContent: string;
-      try {
-        rawContent = await readFile(skillMdPath, 'utf-8');
-      } catch {
-        // Failed to read skill file, keep original
-        logger.verbose(`Failed to read skill file: ${skillMdPath}`);
+      const rawContent = await readSkillFile(skillMdPath, logger);
+      if (rawContent === undefined) {
         if (isWrittenInPrs(skillObj)) options?.onInlineSkill?.(skillName);
         continue;
       }
@@ -2962,48 +3043,30 @@ export async function resolveNativeSkills(
         // Update skill with native content
         const updatedSkill: Record<string, Value> = { ...skillObj };
 
-        // Extract skill arguments from .prs for interpolation
-        const skillArgs = extractSkillArgs(skillObj);
-
-        // A file which uses this one can still give a missing value, so keep
-        // only the place of the body. The final file reads SKILL.md again.
         const composed = skillName === picked;
-        const deferParams = options?.deferParams === true && !composed;
-        const waits = deferParams && lacksArgument(parsed.params, skillArgs);
-        const deferred = options?.deferTemplates === true;
-        const how = { skill: skillName, deferred, composedIn: composed ? extendIn : undefined };
-        const fill = (text: string): string => {
-          if (waits) return '';
-          if (!parsed.params) return text;
-          return interpolateSkillContent(text, parsed.params, skillArgs, how);
-        };
+        const fill = skillFill(
+          skillName,
+          skillObj,
+          parsed,
+          options,
+          composed ? extendIn : undefined
+        );
 
         const readsBody = !hasReplacedContent(skillObj);
         // The composition checks these after it binds the arguments of its `@use`.
-        recordTemplateParams(updatedSkill, composed && readsBody, parsed, skillArgs);
+        recordTemplateParams(updatedSkill, composed && readsBody, parsed, fill.args);
 
         // Use native content (with interpolation if params defined). The content of an
         // @extend is an overlay on it, so it stays, and what one appended goes after it.
         if (parsed.content && readsBody) {
-          const loc = bodyLoc(rawContent, parsed.content, skillMdPath);
-          const written = { text: parsed.content, loc };
-          const filled = waits
-            ? undefined
-            : filledSkillPart(written, parsed.params, skillArgs, how);
-          const body = {
-            type: 'TextContent',
-            value: fill(parsed.content),
-            loc: filled ? { ...loc, [TEXT_PARTS]: [filled] } : loc,
-          } as TextContent;
+          const body = filledBody(parsed, rawContent, skillMdPath, fill);
           updatedSkill['content'] = withAppendedContent(body, skillObj);
         }
 
         // Use native description only as fallback when not set in .prs
         // Also interpolate description if it has template vars
-        const description = skillObj['description'];
-        if (parsed.description && !(textField(description) ?? description) && !waits) {
-          updatedSkill['description'] = fill(parsed.description);
-        }
+        const description = filledDescription(parsed, skillObj['description'], fill);
+        if (description !== undefined) updatedSkill['description'] = description;
 
         if (parsed.params !== undefined && !Object.hasOwn(skillObj, 'params')) {
           updatedSkill['params'] = parsed.params as unknown as Value;
@@ -3049,10 +3112,9 @@ export async function resolveNativeSkills(
         }
 
         if (frontmatterLocations) {
-          const { strings } = frontmatterLocations;
           nativeStrings.set(
             skillName,
-            waits ? strings : withFilledDescription(strings, parsed, skillArgs, how)
+            withFilledDescription(frontmatterLocations.strings, parsed, fill)
           );
         }
         nativeLocations.set(
@@ -3143,15 +3205,7 @@ export async function resolveNativeSkills(
         updatedProperties[skillName] = updatedSkill;
         hasUpdates = true;
       } catch (error: unknown) {
-        if (error instanceof ResolveError) {
-          throw error;
-        }
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new ResolveError(`Failed to load skill '${skillName}': ${reason}`, {
-          file: skillMdPath,
-          line: 1,
-          column: 1,
-        });
+        throw skillLoadError(error, skillName, skillMdPath);
       }
     }
   }
