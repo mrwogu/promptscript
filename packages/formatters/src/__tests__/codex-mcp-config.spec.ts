@@ -99,6 +99,15 @@ describe('Codex MCP servers in .codex/config.toml', () => {
     ]);
   });
 
+  it('should disable a server with a pattern in disabledTools and say so', () => {
+    const output = format({ s: { ...STDIO, disabledTools: ['get_*'] } });
+
+    expect(file(output, '.codex/config.toml')).toContain('enabled = false');
+    expect(output.warnings?.map((w) => w.message)).toEqual([
+      'MCP server "s" has a pattern in "disabledTools", which target "codex" is not known to support. The server is disabled.',
+    ]);
+  });
+
   it('should leave out a server without a command or url', () => {
     const output = format({ broken: { transport: 'stdio' } });
 

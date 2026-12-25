@@ -13,6 +13,7 @@ import {
   type Value,
 } from '@promptscript/core';
 import {
+  hasToolPattern,
   isInlineServerMap,
   isUnreadableMcpEntry,
   limitKeys,
@@ -21,6 +22,7 @@ import {
   type AgentMcpEntry,
   type McpServerDefinition,
 } from './mcp-helpers.js';
+import type { DeniedMcpServer } from './claude-mcp-access.js';
 import type { FormatterOutput, FormatterWarning } from './types.js';
 
 /**
@@ -200,8 +202,8 @@ export interface AgentMcpServers {
     /** A limit the file cannot hold, so the whole server is left out. */
     readonly limit?: string;
   }[];
-  /** Servers whose tools are all denied, because only a `tools` list could keep some. */
-  readonly denied?: readonly string[];
+  /** Servers whose tools are all denied, although only some were limited. */
+  readonly denied?: readonly DeniedMcpServer[];
 }
 
 function agentCompatibilityWarning(
@@ -233,6 +235,11 @@ function describeLimitLoss(
   return agentCompatibilityWarning(message, MCP_SETTINGS_SUGGESTION, location);
 }
 
+/** A pattern other than `*`, which disables the server without losing anything. */
+function isHiddenPattern(tools: readonly string[] | undefined): boolean {
+  return hasToolPattern(tools) && !tools?.includes('*');
+}
+
 /** What the server table of an agent file loses of one server. */
 function describeServerLoss(
   prefix: string,
@@ -259,6 +266,14 @@ function describeServerLoss(
       warn(`field "${field}" is not supported by target "${target}" and will be omitted.`)
     );
 
+  if (target === 'codex' && isHiddenPattern(server.disabledTools)) {
+    warnings.push(
+      warn(
+        'has a pattern in "disabledTools", which target "codex" is not known to support. The server is disabled.',
+        'Name each tool in full.'
+      )
+    );
+  }
   if (target === 'codex' && !stdio) {
     const { textHeaders, repeatedHeaders } = toCodexHeaders(server.headers ?? {});
     warnings.push(
@@ -307,6 +322,28 @@ function describeServerLoss(
 
 type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'env';
 
+function describeDeniedServer(
+  agentName: string,
+  { server, field, pattern }: DeniedMcpServer,
+  target: string,
+  location: SourceLocation | undefined
+): FormatterWarning {
+  const prefix = `Agent "${agentName}": MCP server "${server}"`;
+  const result = 'The agent gets no tool of this server.';
+  if (pattern) {
+    return agentCompatibilityWarning(
+      `${prefix} has a pattern in "${field}", which target "${target}" is not known to support. ${result}`,
+      'Name each tool in full.',
+      location
+    );
+  }
+  return agentCompatibilityWarning(
+    `${prefix} is limited with "${field}", which target "${target}" can keep only with a "tools" list without patterns which match the server. ${result}`,
+    'Add such a "tools" list to the agent.',
+    location
+  );
+}
+
 /**
  * Report MCP server fields that the server table of an agent file cannot hold.
  * `disabled` counts only when true: the target then leaves the server out and
@@ -322,13 +359,7 @@ export function getAgentMcpCapabilityWarnings(
   const location = ast.blocks.find((block) => block.name === 'agents')?.loc;
 
   return agents.flatMap(({ agentName, servers, omitted = [], denied = [] }) => [
-    ...denied.map((server) =>
-      agentCompatibilityWarning(
-        `Agent "${agentName}": MCP server "${server}" is limited with "enabledTools", which target "${target}" can keep only with a "tools" list. The agent gets no tool of this server.`,
-        'Add a "tools" list to the agent.',
-        location
-      )
-    ),
+    ...denied.map((server) => describeDeniedServer(agentName, server, target, location)),
     ...servers.flatMap((server) =>
       describeServerLoss(
         `Agent "${agentName}": MCP server "${server.name}"`,
@@ -429,6 +460,14 @@ function describeNamedEntryLoss(
   ];
 }
 
+function describeUnknownTransport(target: string): string {
+  if (target === 'cursor') return 'its config is ignored. The agent gets every MCP tool.';
+  if (target === 'claude') {
+    return 'will be omitted. The agent gets no tool of a server with this name.';
+  }
+  return 'will be omitted.';
+}
+
 function describeEntryLoss(
   agentName: string,
   entry: AgentMcpEntry,
@@ -439,7 +478,7 @@ function describeEntryLoss(
   if (entry.unknownTransport !== undefined) {
     return [
       agentCompatibilityWarning(
-        `${prefix} has the unknown transport "${entry.unknownTransport}" and will be omitted.`,
+        `${prefix} has the unknown transport "${entry.unknownTransport}" and ${describeUnknownTransport(target)}`,
         'Use "stdio", "http" or "sse".',
         location
       ),

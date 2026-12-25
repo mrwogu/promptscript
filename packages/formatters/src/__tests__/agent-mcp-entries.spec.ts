@@ -83,7 +83,7 @@ describe('an agent entry which limits a top-level server', () => {
     expect(agent).toContain("disallowedTools: ['mcp__api', 'mcp__open']\n");
     expect(agent).toContain("mcpServers: ['env']\n");
     expect(warnings).toEqual([
-      'Agent "worker": MCP server "api" is limited with "enabledTools", which target "claude" can keep only with a "tools" list. The agent gets no tool of this server.',
+      'Agent "worker": MCP server "api" is limited with "enabledTools", which target "claude" can keep only with a "tools" list without patterns which match the server. The agent gets no tool of this server.',
     ]);
   });
 
@@ -129,6 +129,11 @@ describe('an agent entry which limits a top-level server', () => {
 });
 
 describe('an inline server of an agent', () => {
+  const unknownResult: Record<string, string> = {
+    claude: 'will be omitted. The agent gets no tool of a server with this name.',
+    cursor: 'its config is ignored. The agent gets every MCP tool.',
+  };
+
   it.each([
     new GitHubFormatter(),
     new ClaudeFormatter(),
@@ -140,9 +145,11 @@ describe('an inline server of an agent', () => {
       bad: { type: 'ws\n    x: 1', url: URL },
     });
 
-    if (formatter.name !== 'cursor') expect(agent).not.toContain('bad');
+    // Claude denies the name, and Cursor lists it as before
+    if (formatter.name === 'claude') expect(agent).toContain("disallowedTools: ['mcp__bad']");
+    else if (formatter.name !== 'cursor') expect(agent).not.toContain('bad');
     expect(warnings).toEqual([
-      'Agent "worker": MCP server "bad" has the unknown transport "ws\n    x: 1" and will be omitted.',
+      `Agent "worker": MCP server "bad" has the unknown transport "ws\n    x: 1" and ${unknownResult[formatter.name] ?? 'will be omitted.'}`,
     ]);
   });
 
@@ -427,5 +434,91 @@ describe('a fromEnv value', () => {
     );
 
     expect((output.warnings ?? []).map((warning) => warning.message).join()).not.toContain('"a"');
+  });
+});
+
+describe('patterns in the MCP limits of an agent', () => {
+  const claude = (fields: Record<string, Value>): { agent: string; warnings: string[] } => {
+    const ast = program([]);
+    const agents = ast.blocks[1]!.content as { properties: Record<string, Value> };
+    agents.properties['worker'] = { description: 'Works', content: 'Work.', ...fields };
+    const output = new ClaudeFormatter().format(ast, { version: 'full' });
+    const agent = output.additionalFiles?.find((f) => f.path.endsWith('worker.md'));
+    return {
+      agent: agent?.content ?? '',
+      warnings: (output.warnings ?? []).map((warning) => warning.message),
+    };
+  };
+
+  it('should deny the whole server for "*" without a warning', () => {
+    const { agent, warnings } = claude({ mcpServers: { api: { disabledTools: ['*'] } } });
+
+    expect(agent).toContain("disallowedTools: ['mcp__api']\n");
+    expect(agent).not.toContain('mcpServers');
+    expect(warnings).toEqual([]);
+  });
+
+  it.each(['disabledTools', 'enabledTools'])(
+    'should deny the whole server for a partial pattern in %s',
+    (field) => {
+      const { agent, warnings } = claude({
+        tools: ['Read'],
+        mcpServers: { api: { [field]: ['delete_*'] } },
+      });
+
+      expect(agent).toContain("disallowedTools: ['mcp__api']\n");
+      expect(warnings).toEqual([
+        `Agent "worker": MCP server "api" has a pattern in "${field}", which target "claude" is not known to support. The agent gets no tool of this server.`,
+      ]);
+    }
+  );
+
+  it.each(['*', 'mcp__*', 'mcp__a*', 'mcp__api*', 'mcp__*__read'])(
+    'should deny the server when "%s" in tools also grants other names',
+    (pattern) => {
+      const { agent, warnings } = claude({
+        tools: [pattern],
+        mcpServers: { api: { tools: ['read'] } },
+      });
+
+      expect(agent).toContain("disallowedTools: ['mcp__api']\n");
+      expect(warnings).toHaveLength(1);
+    }
+  );
+
+  it('should replace the patterns of the server in tools and keep those of others', () => {
+    const { agent } = claude({
+      tools: ['mcp__api__*', 'mcp__api__get_*', 'mcp__api', 'mcp__apix*', 'mcp__other__*'],
+      mcpServers: { api: { tools: ['read'] } },
+    });
+
+    expect(agent).toContain("tools: ['mcp__apix*', 'mcp__other__*', 'mcp__api__read']\n");
+  });
+
+  it('should deny a server whose entry has an unknown transport', () => {
+    const { agent } = claude({ mcpServers: { api: { type: 'ws', url: URL } } });
+
+    expect(agent).toContain("disallowedTools: ['mcp__api']\n");
+  });
+
+  it('should leave the github server out when a pattern cannot be taken from its list', () => {
+    const { agent, warnings } = format(new GitHubFormatter(), {
+      api: { disabledTools: ['*'] },
+    });
+
+    expect(agent).not.toContain('mcp-servers');
+    expect(warnings).toHaveLength(1);
+  });
+
+  it.each([
+    ['*', 0],
+    ['delete_*', 1],
+  ])('should disable the codex server for "%s"', (tool, count) => {
+    const { agent, warnings } = format(new CodexFormatter(), {
+      api: { disabledTools: [tool] },
+    });
+
+    expect(agent).toContain('enabled = false');
+    expect(warnings).toHaveLength(count);
   });
 });

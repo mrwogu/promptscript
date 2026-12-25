@@ -33,7 +33,7 @@ import {
   type AgentMcpEntry,
   MCP_ENV_REFERENCES,
 } from '../mcp-helpers.js';
-import { claudeMcpAccess } from '../claude-mcp-access.js';
+import { claudeMcpAccess, type DeniedMcpServer } from '../claude-mcp-access.js';
 import { resolveSectionTitle, resolveSourceSectionTitle } from '../section-title-resolver.js';
 import { joinValues, labelled } from '../node-text.js';
 
@@ -168,7 +168,7 @@ interface ClaudeAgentConfig {
   /** Keys of the entries which the file does not hold */
   omittedMcp: NonNullable<AgentMcpServers['omitted']>;
   /** Servers whose tools are all denied although only some were limited */
-  deniedMcp: string[];
+  deniedMcp: DeniedMcpServer[];
   /** Whether the agent runs as a background process */
   background?: boolean;
   /** Isolation mode for the agent */
