@@ -2007,8 +2007,8 @@ A repository has one version in the lockfile, and every import from it is read a
   Only the files of the versions which get locked count.
 - When an imported path does not exist at the chosen version, `prs lock` fails, says who asked for
   that version and leaves the lockfile as it was.
-- A way to write the URL which nothing imports, such as an unused alias, takes no version from
-  the other ways.
+- A way to write the URL which nothing imports, such as an unused alias, decides no version. It
+  gets the version of the other ways when they agree on one.
 
 When the vendor directory no longer matches the new lockfile, `prs lock` and `prs update` say so.
 Run `prs vendor sync`, else `prs compile` fails.
