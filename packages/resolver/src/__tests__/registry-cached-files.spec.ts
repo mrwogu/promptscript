@@ -23,6 +23,8 @@ vi.mock('../vendor-manifest.js', async (importOriginal) => {
 
 const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
 
+const BASE = '@meta { id: "b" syntax: "1.7.0" }\n@identity { """BASE""" }\n';
+
 describe('the files of a cached copy', () => {
   let root: string;
   let served: string;
@@ -37,10 +39,26 @@ describe('the files of a cached copy', () => {
       { encoding: 'utf-8', stdio: 'pipe' }
     ).trim();
 
-  async function resolve(...paths: string[]): Promise<{ errors: string; output: string }> {
+  const createResolver = (timeout?: number): Resolver =>
+    new Resolver({
+      registryPath: join(root, 'registry'),
+      localPath: root,
+      registries: { '@x': timeout === undefined ? url : { url, timeout } },
+      cacheDir: join(root, 'cache'),
+      cache: false,
+    });
+
+  const resolve = (...paths: string[]): Promise<{ errors: string; output: string }> =>
+    resolveWith(resolver, 'project.prs', ...paths);
+
+  async function resolveWith(
+    used: Resolver,
+    file: string,
+    ...paths: string[]
+  ): Promise<{ errors: string; output: string }> {
     const uses = paths.map((path) => `@use @x/${path}`).join('\n');
-    writeFileSync(join(root, 'project.prs'), `@meta { id: "t" syntax: "1.7.0" }\n${uses}\n`);
-    const result = await resolver.resolve(join(root, 'project.prs'));
+    writeFileSync(join(root, file), `@meta { id: "t" syntax: "1.7.0" }\n${uses}\n`);
+    const result = await used.resolve(join(root, file));
     return {
       errors: result.errors.map((error) => error.message).join('\n'),
       output: JSON.stringify(result.canonicalAst),
@@ -64,19 +82,14 @@ describe('the files of a cached copy', () => {
     for (const name of ['a', 'b', 'c']) {
       mkdirSync(join(served, 'skills', name, 'sub'), { recursive: true });
       writeFileSync(join(served, 'skills', name, 'SKILL.md'), skill(name));
-      writeFileSync(join(served, 'skills', name, 'sub', 'extra.txt'), name);
+      writeFileSync(join(served, 'skills', name, 'sub', 'extra.txt'), `EXTRA-${name}`);
+      writeFileSync(join(served, 'skills', name, 'base.prs'), BASE);
     }
     git(served, 'init', '-q');
     git(served, 'add', '-A');
     git(served, 'commit', '-qm', 't');
     url = pathToFileURL(served).href;
-    resolver = new Resolver({
-      registryPath: join(root, 'registry'),
-      localPath: root,
-      registries: { '@x': url },
-      cacheDir: join(root, 'cache'),
-      cache: false,
-    });
+    resolver = createResolver();
     lookups.length = 0;
   });
 
@@ -138,6 +151,59 @@ describe('the files of a cached copy', () => {
     expect(errors).toBe('');
     expect(output).toContain('BODY-b');
     expect(addPaths).toHaveBeenCalledTimes(1);
+  });
+
+  it('should be complete for commands which start together without a copy', async () => {
+    const names = ['a', 'b', 'c', 'a', 'b', 'c'];
+
+    const results = await Promise.all(
+      names.map((name, index) =>
+        resolveWith(createResolver(), `project-${index}.prs`, `skills/${name}/SKILL.md`)
+      )
+    );
+
+    for (const [index, { errors, output }] of results.entries()) {
+      expect(errors).toBe('');
+      expect(output).toContain(`EXTRA-${names[index]}`);
+    }
+  }, 60000);
+
+  it('should be waited for once when a lock file was left behind', async () => {
+    await cacheCopy('latest', 'skills/a');
+    writeFileSync(join(checkout, '.git/info/sparse-checkout.lock'), '');
+    resolver = createResolver(4000);
+    const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+
+    await resolve('skills/b/SKILL.md').catch(() => undefined);
+    const callsOfFirst = addPaths.mock.calls.length;
+    const { errors } = await resolve('skills/c/SKILL.md');
+
+    expect(callsOfFirst).toBeGreaterThan(1);
+    expect(addPaths).toHaveBeenCalledTimes(callsOfFirst + 1);
+    expect(errors).toContain('sparse-checkout.lock');
+  }, 60000);
+
+  it('should not be waited for without write access', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const addPaths = vi
+      .spyOn(GitRegistry.prototype, 'addSparsePaths')
+      .mockRejectedValue(new Error("fatal: Unable to create 'x.lock': Permission denied"));
+
+    const { errors } = await resolve('skills/b/SKILL.md');
+
+    expect(errors).toContain('Permission denied');
+    expect(addPaths).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not be fetched for a complete import without an extension', async () => {
+    await cacheCopy('latest', 'skills/a');
+    const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+
+    const { errors, output } = await resolve('skills/a/base');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BASE');
+    expect(addPaths).not.toHaveBeenCalled();
   });
 
   it('should be named in the error when they cannot be fetched', async () => {

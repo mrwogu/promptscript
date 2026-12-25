@@ -77,7 +77,7 @@ function envGitTimeout(): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-function normalizeGitTimeout(timeout: number | undefined): number {
+export function normalizeGitTimeout(timeout: number | undefined): number {
   if (timeout !== undefined && Number.isFinite(timeout) && timeout > 0) {
     return timeout;
   }

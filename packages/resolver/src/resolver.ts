@@ -99,7 +99,7 @@ import {
   type CompositionResolutionContext,
   type ResolvedCompositionFile,
 } from './skill-composition.js';
-import { GitRegistry, isGitLockError } from './git-registry.js';
+import { GitRegistry, isGitLockError, normalizeGitTimeout } from './git-registry.js';
 import { RegistryCache, isRegistryCheckout, writeRegistryMeta } from './registry-cache.js';
 import { replaceFolder } from './checkout-swap.js';
 import { hashContent, isRealPathInside } from './reference-hasher.js';
@@ -584,10 +584,19 @@ function deferral(
   return { deferParams: later, deferTemplates: later, composed: !failed && Boolean(composition) };
 }
 
-/** How long to wait while no other command finishes a change of the same cached copy. */
-const GIT_LOCK_WAIT_MS = 30_000;
 const MAX_GIT_LOCK_PAUSE_MS = 1000;
 const MAX_WIDENINGS = 3;
+
+/** Whether Git failed because of the lock file of another command, not because of missing access. */
+function isLockedByOther(cachePath: string, error: unknown): boolean {
+  if (!isGitLockError(error)) return false;
+  return (
+    /File exists/.test(String(error)) ||
+    ['index.lock', 'info/sparse-checkout.lock'].some((name) =>
+      existsSync(join(cachePath, '.git', name))
+    )
+  );
+}
 
 /**
  * Resolver for PromptScript files with inheritance and import support.
@@ -621,6 +630,8 @@ export class Resolver {
   private readonly registryCache: RegistryCache;
   /** The folders of each cached copy which have all their files. */
   private readonly completeFolders = new Map<string, Set<string>>();
+  /** The cached copies whose Git lock stayed too long, so no import waits for it again. */
+  private readonly abandonedLocks = new Set<string>();
 
   constructor(options: ResolverOptions) {
     this.options = options;
@@ -664,6 +675,9 @@ export class Resolver {
    * Clone a registry repository into its cache path. Uses the per-entry
    * Git registry (so the configured timeout applies) and the fallback URL
    * from the lockfile or the registries config.
+   *
+   * @param needsFiles - Whether a copy of another command must have the files of the import. The
+   *   first clone takes a copy without them, which is widened later.
    */
   private async cloneRegistryIntoCache(
     repoUrl: string,
@@ -675,7 +689,8 @@ export class Resolver {
       commit: string | null;
       /** The folder whose files the import needs, empty for all */
       importedFolder: string;
-    }
+    },
+    needsFiles = false
   ): Promise<void> {
     const { tag, sparseCone, lockEntry, commit, importedFolder } = source;
     const cachePath = this.registryCache.getCachePath(repoUrl, version);
@@ -703,10 +718,11 @@ export class Resolver {
       },
       async (folder) =>
         (await isRegistryCheckout(folder)) &&
-        (await this.hasImportedFiles(folder, importedFolder)) &&
+        (!needsFiles || (await this.hasImportedFiles(folder, importedFolder))) &&
         (!commit || (await this.isCacheAtCommit(folder, commit)))
     );
     this.completeFolders.delete(cachePath);
+    this.abandonedLocks.delete(cachePath);
   }
 
   /**
@@ -774,12 +790,9 @@ export class Resolver {
     if (isRoot || linked || (!isComplete && folder === '')) {
       this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
       await gitRegistry.disableSparseCheckout(cachePath);
-    } else if (!isComplete || !existsSync(resolvedFullPath) || !existsSync(directory)) {
+    } else if (!isComplete) {
       this.logger.verbose(`Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`);
-      // Cone mode accepts directories only. Root-level files are always
-      // materialized by cone mode and need no extra path.
-      const isRootFile = folder === '' || (folder === subPath && subPath.endsWith('.prs'));
-      await gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder]);
+      await gitRegistry.addSparsePaths(cachePath, [folder]);
     }
   }
 
@@ -812,12 +825,16 @@ export class Resolver {
     imported: { subPath: string; resolvedFullPath: string; folder: string },
     wasComplete: boolean
   ): Promise<void> {
+    // As long as another command can fetch
+    const wait = normalizeGitTimeout(
+      findRegistryEntry(repoUrl, this.options.registries ?? {})?.timeout
+    );
     const lastChange = (): number | undefined =>
       statSync(join(cachePath, '.git', 'info', 'sparse-checkout'), { throwIfNoEntry: false })
         ?.mtimeMs;
     let isComplete = wasComplete;
     let seenChange = lastChange();
-    let deadline = Date.now() + GIT_LOCK_WAIT_MS;
+    let deadline = Date.now() + wait;
     for (let pause = 100; ; pause = Math.min(pause * 2, MAX_GIT_LOCK_PAUSE_MS)) {
       try {
         await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
@@ -825,9 +842,13 @@ export class Resolver {
       } catch (error) {
         if (lastChange() !== seenChange) {
           seenChange = lastChange();
-          deadline = Date.now() + GIT_LOCK_WAIT_MS;
+          deadline = Date.now() + wait;
         }
-        if (!isGitLockError(error) || Date.now() > deadline) throw error;
+        if (!isLockedByOther(cachePath, error) || this.abandonedLocks.has(cachePath)) throw error;
+        if (Date.now() > deadline) {
+          this.abandonedLocks.add(cachePath);
+          throw error;
+        }
         this.logger.debug(`Another command changes ${cachePath}, waiting ${pause} ms`);
         await delay(pause);
         isComplete = await this.hasImportedFiles(cachePath, imported.folder);
@@ -2431,7 +2452,7 @@ export class Resolver {
         if (!this.options.readOnly) {
           try {
             await this.completeCachedCopy(repoUrl, cachePath, imported, () =>
-              this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource)
+              this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource, true)
             );
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
@@ -2902,6 +2923,7 @@ export class Resolver {
    */
   clearCache(): void {
     this.completeFolders.clear();
+    this.abandonedLocks.clear();
     this.cache.clear();
   }
 
@@ -2912,6 +2934,7 @@ export class Resolver {
    */
   invalidate(changedPaths: readonly string[]): void {
     this.completeFolders.clear();
+    this.abandonedLocks.clear();
     if (!this.cacheEnabled || changedPaths.length === 0) return;
 
     const normalizedChanges = changedPaths.map((path) =>
