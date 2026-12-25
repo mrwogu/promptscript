@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { blockBodyToContent, noopLogger, type Value } from '@promptscript/core';
+import {
+  blockBodyToContent,
+  noopLogger,
+  TEXT_PARTS,
+  type BlockBody,
+  type SourceLocation,
+  type Value,
+} from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const PHASES = {
@@ -15,6 +22,18 @@ const PHASES = {
 const WITH_TOOLS = 'allowed-tools:\n  - Read\nreferences:\n  - ./own.md\n';
 const block = (skill: string, ...phases: string[]): string =>
   `@skills {\n  disk: { ${skill} }\n${phases.map((name) => `  @use ./${name}\n`).join('')}}\n`;
+
+/** The place of a field of the skill `disk`. */
+const locOf = (
+  block: { readonly body: BlockBody } | undefined,
+  name: string
+): SourceLocation | undefined => {
+  const entry = block?.body.entries.find((item) => item.type === 'FieldEntry');
+  const skill = entry?.type === 'FieldEntry' ? entry.value : undefined;
+  return skill?.type === 'ObjectValueNode'
+    ? skill.fields.find((field) => field.name === name)?.value.loc
+    : undefined;
+};
 
 const EXTEND = '@extend skills.disk { allowedTools: ["T1"] }\n';
 const WITH_PHASE = { 'base.prs': block('', 'one') };
@@ -31,14 +50,20 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
   const skillOf = async (
     files: Record<string, string>,
     frontmatter = WITH_TOOLS,
-    folder = 'skills/disk'
-  ): Promise<{ skill: Record<string, Value>; tools: string | undefined; warnings: string[] }> => {
+    folder = 'skills/disk',
+    head = `name: disk\ndescription: d\n${frontmatter}`
+  ): Promise<{
+    skill: Record<string, Value>;
+    tools: string | undefined;
+    warnings: string[];
+    places: (text: string) => string[];
+  }> => {
     const sources = Object.entries({ ...PHASES, ...files }).map(([name, text]) => [
       name,
       `@meta { id: "t" syntax: "${syntax}" }\n${text}`,
     ]);
     const skillFiles = [
-      [`${folder}/SKILL.md`, `---\nname: disk\ndescription: d\n${frontmatter}---\n\nBody\n`],
+      [`${folder}/SKILL.md`, `---\n${head}---\n\nBody\n`],
       [`${folder}/own.md`, 'Own\n'],
     ];
     for (const [name, text] of [...sources, ...skillFiles] as [string, string][]) {
@@ -63,7 +88,12 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     const skill = skills['disk'] as Record<string, Value>;
     expect(skill).not.toHaveProperty('__phaseTools');
     const tools = /allowed-tools:\n((?: {2}- .*\n?)*)/.exec(String(skill['__rawFrontmatter']));
-    return { skill, tools: tools?.[1]?.replaceAll(/[-\s"]+/g, ' ').trim(), warnings };
+    const loc = locOf(block, '__rawFrontmatter');
+    const places = (text: string): string[] =>
+      (loc?.[TEXT_PARTS] ?? [])
+        .filter((part) => part.text.includes(text))
+        .map((part) => part.loc.file.slice(root.length + 1));
+    return { skill, tools: tools?.[1]?.replaceAll(/[-\s"]+/g, ' ').trim(), places, warnings };
   };
 
   it.each<[string, Record<string, string>, string[]]>([
@@ -151,6 +181,22 @@ describe.each(['1.2.0', '1.7.0'])('phases and the lists of a SKILL.md, syntax %s
     const isReplaced = !expected.includes('Read');
     expect(warnings).toHaveLength(isReplaced ? 1 : 0);
     if (isReplaced) expect(warnings[0]).toContain("Skill 'disk': allowedTools in ");
+  });
+
+  it.each([
+    ['a mapping in blocks', undefined],
+    ['a mapping in one line', '{ name: disk, description: d, allowed-tools: [Read] }\n'],
+  ])('should place each tool in the frontmatter: %s', async (_name, head) => {
+    const files = {
+      'one.prs':
+        '@skills { one: { description: "1" content: "1" allowedTools: ["T1", "T\u0001"] } }\n',
+      'project.prs': block('', 'one'),
+    };
+
+    const { places } = await skillOf(files, WITH_TOOLS, 'skills/disk', head);
+
+    expect(places('Read')).toEqual(['skills/disk/SKILL.md']);
+    expect(places('T1')).toEqual(['one.prs']);
   });
 
   it('should write the tools of phases when the file has none', async () => {

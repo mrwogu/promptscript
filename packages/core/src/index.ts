@@ -81,3 +81,4 @@ export * from './output-resources.js';
 // Composed skill rendering
 export * from './skill-phase.js';
 export * from './skill-composition.js';
+export * from './skill-list-places.js';

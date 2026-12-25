@@ -19,6 +19,7 @@ import {
   dedentText,
   findPositionKey,
   isGeneratedByPromptScript,
+  joinedPlaces,
   reconcileBlockBody,
   replacedText,
   ResolveError,
@@ -3636,6 +3637,48 @@ function placeInSkillFile(
   return { ...node, loc: { ...node.loc, [TEXT_PARTS]: [part] } };
 }
 
+/** What a text in a list is, or the items of a list which is written as one text. */
+function writtenItems(text: string): string[] {
+  return [text.trim(), ...(skillTools(text) ?? [])];
+}
+
+/**
+ * A list read from SKILL.md, in which the items that phases and `.prs` files added keep their
+ * places. An item which the file has too has both.
+ */
+function withItemPlaces(
+  list: ValueNode,
+  before: ValueNode | undefined,
+  strings: readonly FrontmatterString[] = []
+): ValueNode {
+  if (list.type !== 'ArrayValueNode' || before?.type !== 'ArrayValueNode') return list;
+  const elements = list.elements.map((element) => {
+    const item = textOf(valueNodeToValue(element.value));
+    const added = before.elements.find(({ value }) => textOf(valueNodeToValue(value)) === item);
+    if (!added) return element;
+    const isInFile = strings.some(({ value }) => writtenItems(value).includes(item.trim()));
+    const loc = isInFile ? joinedPlaces(element.value.loc, [added.value.loc]) : added.value.loc;
+    return { ...element, value: { ...element.value, loc }, loc };
+  });
+  return { ...list, elements };
+}
+
+/** A field of a skill with its place in SKILL.md, when it comes from there. */
+function placedField(
+  value: ValueNode,
+  name: string,
+  before: ValueNode | undefined,
+  locations: ReadonlyMap<string, SourceLocation>,
+  strings: SkillFrontmatterLocations['strings'] | undefined
+): ValueNode {
+  const written = locations.get(name);
+  if (!written) return before ?? value;
+  const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === name)?.[1];
+  const texts = yamlKey ? strings?.get(yamlKey) : [];
+  const node = createValueNode(valueNodeToValue(value), value.loc);
+  return withItemPlaces(placeInSkillFile(node, written, texts), before, texts);
+}
+
 function textOf(value: Value): string {
   return textField(value) ?? '';
 }
@@ -3688,23 +3731,27 @@ function withNativeLocations(
     // A description which parameters filled is still the one of SKILL.md
     const description = own && descriptionPart(own);
     const strings = frontmatterStrings.get(name);
+    const before = entryValue(block.canonicalBody?.entries ?? [], name);
+    const placed = (field: string, value: ValueNode): ValueNode =>
+      placedField(value, field, fieldValue(before, field), found, strings);
     return {
       ...node,
       fields: node.fields.map((field) => {
         const written = found.get(field.name);
         if (!written) return field;
-        const value = createValueNode(valueNodeToValue(field.value), field.value.loc);
-        const yamlKey = FRONTMATTER_KEYS.find(([key]) => key === field.name)?.[1];
-        const placed = placeInSkillFile(value, written, yamlKey ? strings?.get(yamlKey) : []);
-        if (field.name !== '__rawFrontmatter') return { ...field, value: placed };
+        const value = placed(field.name, field.value);
+        if (field.name !== '__rawFrontmatter') return { ...field, value };
         const update = frontmatterUpdates.get(name);
-        if (update === undefined) return { ...field, value: placed };
+        if (update === undefined) return { ...field, value };
         const parts = rawFrontmatterParts(update, written, field.value.loc, {
           description,
-          value: (key) => fieldValue(node, skillKeyOf(key)),
+          value: (key) => {
+            const source = fieldValue(node, skillKeyOf(key));
+            return key === 'allowed-tools' && source ? placed('allowedTools', source) : source;
+          },
         });
-        if (!parts) return { ...field, value: placed };
-        return { ...field, value: { ...placed, loc: { ...placed.loc, [TEXT_PARTS]: parts } } };
+        if (!parts) return { ...field, value };
+        return { ...field, value: { ...value, loc: { ...value.loc, [TEXT_PARTS]: parts } } };
       }),
     };
   };

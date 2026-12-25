@@ -19,6 +19,7 @@ import type {
   SourceLocation,
   Value,
 } from './types/index.js';
+import type { SkillListPlaces } from './skill-list-places.js';
 import { joinReferenceFiles, skillReferenceFiles } from './skill-references.js';
 import type { SyntaxFeatureUsage } from './syntax-versions.js';
 import { findNodeOfType } from './utils/content-nodes.js';
@@ -44,6 +45,8 @@ export interface ResolvedPhase extends PlacedSkillPhase, Omit<SkillPhaseFields, 
   alias?: string;
   /** The files which each path in `references` is relative to. */
   referenceFiles?: ReadonlyMap<string, string[]>;
+  /** Where the items of its lists are written. */
+  listPlaces?: SkillListPlaces;
   /** Source location of the composed skill definition. */
   definitionLoc?: SourceLocation;
   /** Versioned syntax used by the resolved sub-skill. */
