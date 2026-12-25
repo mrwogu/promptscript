@@ -331,6 +331,106 @@ describe('statements of a registry file', () => {
     expect(printed(result)).not.toContain('__registry__');
   });
 
+  it('should find a nested skill in an import of the repository root', async () => {
+    await seed(ACME, {
+      'a/b/SKILL.md': '---\nname: nested\ndescription: d\n---\nNESTED\n',
+    });
+
+    const result = await resolve('@use github.com/acme/standards');
+
+    expect(messages(result)).toBe('');
+    expect(printed(result)).toContain('NESTED');
+  });
+
+  describe('an inline @use', () => {
+    const phase = (name: string, next?: string): string => {
+      const inline = next ? `@use ${next}` : '';
+      return `${META}\n@skills {\n  ${name}: { description: "d" content: "TEXT-${name}" }\n  ${inline}\n}`;
+    };
+
+    it.each([
+      ['a namespace', '@core/phase@1.0.0'],
+      ['a URL', 'github.com/other/rules/@core/phase@v1.0.0'],
+    ])('should read the version of %s in a registry file', async (_name, path) => {
+      await seed(ACME, { 'main.prs': phase('main', path), '@core/phase.prs': phase('phase') });
+      await seed(OTHER, { '@core/phase.prs': phase('phase') }, {}, 'v1.0.0');
+
+      const result = await resolve('@use @acme/main');
+
+      expect(messages(result)).toBe('');
+      expect(printed(result)).toContain('TEXT-phase');
+    });
+
+    it('should read the version of a URL in a project file', async () => {
+      await seed(OTHER, { 'phase.prs': phase('phase') }, {}, 'v1.0.0');
+
+      const result = await resolve(
+        phase('main', 'github.com/other/rules/phase@v1.0.0').replace(META, '')
+      );
+
+      expect(messages(result)).toBe('');
+      expect(printed(result)).toContain('TEXT-phase');
+    });
+
+    /** A chain of files which takes turns between two repositories. */
+    async function seedChain(names: string[], last?: string): Promise<void> {
+      const files: Record<string, string>[] = [{}, {}];
+      const at = (index: number): string => `${index % 2 ? '@other' : '@acme'}/${names[index]}`;
+      names.forEach((name, index) => {
+        files[index % 2]![`${name}.prs`] = phase(
+          name,
+          index + 1 < names.length ? at(index + 1) : last
+        );
+      });
+      await seed(ACME, files[0]!);
+      await seed(OTHER, files[1]!);
+    }
+
+    it.each([true, false])('should allow three levels, with cache: %s', async (cache) => {
+      await seedChain(['p1', 'p2', 'p3', 'p4']);
+
+      const result = await resolve('@use @acme/p1', { cache });
+
+      expect(messages(result)).toBe('');
+      expect(printed(result)).toContain('TEXT-p4');
+    });
+
+    it.each([true, false])('should refuse a fourth level, with cache: %s', async (cache) => {
+      await seedChain(['p1', 'p2', 'p3', 'p4', 'p5']);
+
+      const result = await resolve('@use @acme/p1', { cache });
+
+      expect(messages(result).match(/depth limit exceeded/g)).toHaveLength(1);
+      expect(printed(result)).not.toContain('TEXT-p5');
+    });
+
+    it.each(['before', 'after'])(
+      'should count the levels of the project file, with a @use %s it',
+      async (place) => {
+        await seedChain(['p1', 'p2', 'p3', 'p4']);
+        const inline = phase('main', '@acme/p1').replace(META, '');
+        const whole = '@use @acme/p1 as whole';
+
+        const result = await resolve(
+          place === 'before' ? `${whole}\n${inline}` : `${inline}\n${whole}`
+        );
+
+        expect(messages(result).match(/depth limit exceeded/g)).toHaveLength(1);
+        // The @use starts its own count
+        expect(printed(result)).toContain('TEXT-p4');
+      }
+    );
+
+    it('should refuse a cycle across two repositories', async () => {
+      await seedChain(['p1', 'p2'], '@acme/p1');
+
+      const result = await resolve('@use @acme/p1').then(messages, String);
+
+      expect(result).toMatch(/[Cc]ircular/);
+      expect(result).not.toContain('__registry__');
+    });
+  });
+
   it('should import the repository root and an inline .md file', async () => {
     await seed(ACME, {
       'a/standards.prs': `${META}\n@skills { s: { description: "d" content: """M""" }\n@use ./phase.md }\n@use ../a/..`,
