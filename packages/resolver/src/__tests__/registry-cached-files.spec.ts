@@ -137,6 +137,56 @@ describe('the files of a cached copy', () => {
     expect(existsSync(join(checkout, 'skills/b/sub/extra.txt'))).toBe(true);
   }, 30000);
 
+  describe('which a skill at the root refers to', () => {
+    const refers = (name: string): string =>
+      '@meta { id: "r" syntax: "1.7.0" }\n' +
+      `@skills { ${name}: { description: "d" content: "c" references: ["./${name}-refs/r.md"] } }\n`;
+
+    beforeEach(async () => {
+      for (const name of ['one', 'two']) {
+        mkdirSync(join(served, `${name}-refs`));
+        writeFileSync(join(served, `${name}-refs/r.md`), 'r');
+        writeFileSync(join(served, `${name}.prs`), refers(name));
+      }
+      git(served, 'add', '-A');
+      git(served, 'commit', '-qm', 't2');
+      await cacheCopy('latest', 'skills/a');
+    });
+
+    it('should be fetched after another command has changed the copy', async () => {
+      const lockFile = join(checkout, '.git/info/sparse-checkout.lock');
+      writeFileSync(lockFile, '');
+      setTimeout(() => rmSync(lockFile), 1000);
+
+      const { errors } = await resolve('one');
+
+      expect(errors).toBe('');
+      expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
+    }, 30000);
+
+    it('should be added again when another command has undone it', async () => {
+      const addPaths = vi.spyOn(GitRegistry.prototype, 'addSparsePaths');
+      addPaths.mockImplementationOnce(async () => undefined);
+
+      await resolve('one');
+
+      expect(addPaths).toHaveBeenCalledTimes(2);
+      expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
+    });
+
+    it('should be there for commands which start together', async () => {
+      const names = ['one', 'two', 'one', 'two'];
+
+      const results = await Promise.all(
+        names.map((name, index) => resolveWith(createResolver(), `project-${index}.prs`, name))
+      );
+
+      expect(results.map(({ errors }) => errors)).toEqual(names.map(() => ''));
+      expect(existsSync(join(checkout, 'one-refs/r.md'))).toBe(true);
+      expect(existsSync(join(checkout, 'two-refs/r.md'))).toBe(true);
+    }, 60000);
+  });
+
   it('should not be fetched again when another command has fetched them', async () => {
     await cacheCopy('latest', 'skills/a');
     const lockFile = join(checkout, '.git/info/sparse-checkout.lock');

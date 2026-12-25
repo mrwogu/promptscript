@@ -865,6 +865,24 @@ export class Resolver {
     imported: { subPath: string; resolvedFullPath: string; folder: string },
     wasComplete: boolean
   ): Promise<void> {
+    let isComplete: boolean | undefined = wasComplete;
+    await this.runWhenUnlocked(repoUrl, cachePath, async () => {
+      isComplete ??= await this.hasImportedFiles(cachePath, imported.folder);
+      try {
+        await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
+      } catch (error) {
+        isComplete = undefined;
+        throw error;
+      }
+    });
+  }
+
+  /** Change a sparse checkout. While another command changes it, wait and try again. */
+  private async runWhenUnlocked(
+    repoUrl: string,
+    cachePath: string,
+    change: () => Promise<void>
+  ): Promise<void> {
     // As long as another command can fetch
     const wait = normalizeGitTimeout(
       findRegistryEntry(repoUrl, this.options.registries ?? {})?.timeout
@@ -872,12 +890,11 @@ export class Resolver {
     const lastChange = (): number | undefined =>
       statSync(join(cachePath, '.git', 'info', 'sparse-checkout'), { throwIfNoEntry: false })
         ?.mtimeMs;
-    let isComplete = wasComplete;
     let seenChange = lastChange();
     let deadline = Date.now() + wait;
     for (let pause = 100; ; pause = Math.min(pause * 2, MAX_GIT_LOCK_PAUSE_MS)) {
       try {
-        await this.widenSparseCheckout(repoUrl, cachePath, imported, isComplete);
+        await change();
         return;
       } catch (error) {
         if (lastChange() !== seenChange) {
@@ -891,7 +908,6 @@ export class Resolver {
         }
         this.logger.debug(`Another command changes ${cachePath}, waiting ${pause} ms`);
         await delay(pause);
-        isComplete = await this.hasImportedFiles(cachePath, imported.folder);
       }
     }
   }
@@ -946,10 +962,27 @@ export class Resolver {
   /** Fetch the folders of skill references which the sparse checkouts left out. */
   private async checkOutReferences(blocks: CanonicalProgram['blocks']): Promise<void> {
     for (const [root, folders] of missingReferenceFolders(blocks, this.checkouts.keys())) {
-      const gitRegistry = this.getGitRegistry(this.checkouts.get(root)!);
-      if (await gitRegistry.isSparseCheckout(root)) {
-        await gitRegistry.addSparsePaths(root, [...folders]);
+      const repoUrl = this.checkouts.get(root)!;
+      if (await this.getGitRegistry(repoUrl).isSparseCheckout(root)) {
+        await this.addReferenceFolders(repoUrl, root, [...folders]);
       }
+    }
+  }
+
+  /** Add folders to a sparse checkout, again when another command undoes it at the same time. */
+  private async addReferenceFolders(
+    repoUrl: string,
+    cachePath: string,
+    folders: readonly string[]
+  ): Promise<void> {
+    for (let round = 0; round < MAX_WIDENINGS; round++) {
+      await this.runWhenUnlocked(repoUrl, cachePath, () =>
+        this.getGitRegistry(repoUrl).addSparsePaths(cachePath, folders)
+      );
+      const complete = await Promise.all(
+        folders.map((folder) => this.hasImportedFiles(cachePath, folder))
+      );
+      if (complete.every(Boolean)) return;
     }
   }
 
