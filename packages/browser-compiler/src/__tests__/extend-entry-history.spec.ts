@@ -6,7 +6,7 @@ describe('the history of appended list entries', () => {
   it.each(['1.0.0', '1.6.0'])('has each step on its own entry, syntax %s', async (syntax) => {
     const fs = new VirtualFileSystem({
       'project.prs': `@meta { id: "p" syntax: "${syntax}" }
-@standards { testing: ["a"] n: { list: ["a"] } }
+@standards { testing: ["a"] n: { list: ["a"] } t: """text""" }
 @skills { s: { description: "d" references: ["a.md"] } }
 @extend standards {
   testing: ["b"]
@@ -19,6 +19,12 @@ describe('the history of appended list entries', () => {
 }
 @extend standards.n {
   - "o"
+}
+@extend standards.t {
+  list: ["a"]
+}
+@extend standards.t.list {
+  - "b"
 }
 `,
     });
@@ -40,6 +46,8 @@ describe('the history of appended list entries', () => {
       'skills.s.references[0]': [],
       'skills.s.references[1]': [11],
       'standards.n.items[0]': [14],
+      'standards.t.properties.list[0]': [17],
+      'standards.t.properties.list[1]': [20],
     });
   });
 });
