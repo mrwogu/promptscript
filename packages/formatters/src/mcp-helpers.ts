@@ -21,8 +21,6 @@ export type McpTransport = 'stdio' | 'http' | 'sse';
  * A parsed MCP server definition from the @mcpServers block.
  */
 export interface McpServerDefinition {
-  /** The key which turned the server off, when it was not `disabled`. */
-  disabledAs?: 'enabled';
   /** Server name (key from @mcpServers block). */
   name: string;
   /** Transport type. */
@@ -70,9 +68,19 @@ function commandList(command: readonly Value[], args: Value | undefined): string
   return list.filter((part): part is string => typeof part === 'string');
 }
 
-/** `disabledAs` of a config which turned the server off with `enabled: false`. */
-function writtenOffKey(config: Record<string, Value>): Pick<McpServerDefinition, 'disabledAs'> {
-  return config['enabled'] === false ? { disabledAs: 'enabled' } : {};
+/**
+ * The limits which `enabled: false` turned off. Kept beside the objects, as
+ * targets write every key which a server definition has.
+ */
+const OFF_BY_ENABLED = new WeakSet<McpServerLimits>();
+
+function rememberOffKey(limits: McpServerLimits, config: Record<string, Value>): void {
+  if (config['enabled'] === false) OFF_BY_ENABLED.add(limits);
+}
+
+/** Keep the written off key on a copy of some limits. */
+export function copyOffKey(from: McpServerLimits, to: McpServerLimits): void {
+  if (OFF_BY_ENABLED.has(from)) OFF_BY_ENABLED.add(to);
 }
 
 /**
@@ -132,7 +140,7 @@ export function extractMcpServers(mcpServersBlock: {
 
     const disabled = obj['disabled'];
     if (typeof disabled === 'boolean') server.disabled = disabled;
-    Object.assign(server, writtenOffKey(value as Record<string, Value>));
+    rememberOffKey(server, value as Record<string, Value>);
 
     const enabledTools = obj['enabledTools'];
     if (Array.isArray(enabledTools)) {
@@ -177,7 +185,7 @@ export function definedMcpServers(block: {
 /** The fields of a server which limit what an agent may do with it. */
 export type McpServerLimits = Pick<
   McpServerDefinition,
-  'disabled' | 'disabledAs' | 'enabledTools' | 'disabledTools'
+  'disabled' | 'enabledTools' | 'disabledTools'
 >;
 
 /** One server of the `mcpServers` field of an agent. */
@@ -272,7 +280,7 @@ function parseEntry(name: string, config: Record<string, Value>): AgentMcpEntry 
   if (config['command'] === undefined && config['url'] === undefined) {
     const limits: McpServerLimits = {};
     if (properties['disabled'] === true) limits.disabled = true;
-    Object.assign(limits, writtenOffKey(config));
+    rememberOffKey(limits, config);
     const enabled = properties['enabledTools'];
     if (Array.isArray(enabled)) limits.enabledTools = enabled as string[];
     if (Array.isArray(disabledTools)) limits.disabledTools = disabledTools as string[];
@@ -328,7 +336,7 @@ export function withoutFileLimits(servers: readonly McpServerDefinition[]): McpS
 
 /** A limit as the user wrote it, to name it in a message. */
 export function writtenLimit(limits: McpServerLimits, key: keyof McpServerLimits): string {
-  return key === 'disabled' && limits.disabledAs ? 'enabled: false' : key;
+  return key === 'disabled' && OFF_BY_ENABLED.has(limits) ? 'enabled: false' : key;
 }
 
 /** A top-level server with the limits of the entry which names it. */
@@ -337,9 +345,10 @@ export function narrowServer(
   limits: McpServerLimits
 ): McpServerDefinition {
   const narrowed = { ...server };
+  copyOffKey(server, narrowed);
   if (limits.disabled) {
     narrowed.disabled = true;
-    narrowed.disabledAs = limits.disabledAs;
+    copyOffKey(limits, narrowed);
   }
   if (limits.enabledTools) {
     const defined = server.enabledTools;

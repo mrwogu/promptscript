@@ -340,11 +340,15 @@ type AgentMcpField = 'disabled' | 'disabledTools' | 'timeoutMs' | 'headers' | 'e
 
 function describeDroppedTools(
   agentName: string,
-  { server, tools, deniedByEntry, limit }: DroppedMcpTools,
+  { server, tools, deniedByEntry, limit, pattern }: DroppedMcpTools,
   location: SourceLocation | undefined
 ): FormatterWarning {
   let reason = 'the "tools" list of the agent does not allow it';
   let suggestion = 'Add the tool to the "tools" list, or remove it from the entry.';
+  if (pattern !== undefined) {
+    reason = `the "tools" list of the agent has it only in the pattern "${pattern}", which cannot be kept`;
+    suggestion = 'Name the tool in full in the "tools" list.';
+  }
   if (limit !== undefined) {
     reason = `of ${limit}`;
     suggestion = 'Change the limit, or remove the tool from the agent.';
