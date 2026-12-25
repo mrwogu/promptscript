@@ -4,10 +4,19 @@ import { normalizePath, skillReferenceSources } from './skill-references.js';
 import { isPlainObject } from './utils/index.js';
 import { compareCodeUnits } from './utils/canonical-json.js';
 import { isParserNode } from './utils/content-nodes.js';
+import { extractRegistry } from './utils/source-registry.js';
 import { textList } from './utils/text-field.js';
 
-/** Data of the resolver which changes what is written for a skill, so it is compared too. */
-const COMPARED_DATA: ReadonlySet<string> = new Set(['__outputDir', '__rawFrontmatter']);
+/**
+ * Data of the resolver which is compared too: it changes what is written for a skill, or a
+ * policy checks the skill against it.
+ */
+const COMPARED_DATA: ReadonlySet<string> = new Set([
+  '__outputDir',
+  '__rawFrontmatter',
+  '__layerTrace',
+  '__composedFrom',
+]);
 
 /** The fields of a skill which name files, relative to the file that lists them. */
 const PATH_FIELDS = ['references', 'scripts'] as const;
@@ -32,9 +41,18 @@ function comparable(_key: string, value: unknown): unknown {
 }
 
 /**
+ * The registry folder (`@name`) of the file which defines a skill. The layer-boundary policy
+ * checks a skill against it, so skills of two layers are not equal.
+ */
+function layerOf(skill: Record<string, unknown>, writtenIn: string): string | null {
+  const { __baseSource: source } = skill;
+  return extractRegistry(typeof source === 'string' ? source : writtenIn);
+}
+
+/**
  * What a skill defines, as a string which is equal for equal definitions: the fields of an
- * author, the files which the paths name and the output folder. The file of the definition
- * and the places of its texts are no part of it.
+ * author, the files which the paths name, the output folder, the history of changes and the
+ * layer of the file. The places of the texts are no part of it.
  *
  * @param skill - A skill of a `@skills` block
  * @param writtenIn - File which writes the skill, for a skill without a record of it
@@ -49,5 +67,5 @@ export function skillDefinition(skill: Value | undefined, writtenIn: string): st
   const files = PATH_FIELDS.map((field) =>
     textList(skill[field]).map((path) => namedFile(skill, writtenIn, path))
   );
-  return JSON.stringify([Object.fromEntries(fields), files], comparable);
+  return JSON.stringify([Object.fromEntries(fields), files, layerOf(skill, writtenIn)], comparable);
 }

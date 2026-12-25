@@ -55,4 +55,18 @@ describe.each(['1.4.0', '1.7.0'])('two definitions of a skill, syntax %s', (synt
 
     expect(messages).toEqual([expect.stringContaining("sealed property 'content'")]);
   });
+
+  it('reports two definitions of which one has the history of an @extend', async () => {
+    const meta = '@meta { id: "x" syntax: "SYNTAX" }\n';
+
+    const { errors } = await resolveProject({
+      '@core/skills.prs': `${meta}@skills {\n  a: { description: "d" content: "c" }\n}\n`,
+      '@core/changed.prs': `${meta}@use ./skills\n@extend skills.a { description: "d" }\n`,
+      'project.prs': `${meta}@use @core/skills\n@use @core/changed\n`,
+    });
+
+    expect(errors.map(({ message }) => message)).toEqual([
+      expect.stringContaining('Duplicate skill name(s) detected'),
+    ]);
+  });
 });

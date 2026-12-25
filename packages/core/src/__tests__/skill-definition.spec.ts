@@ -23,10 +23,17 @@ describe('skillDefinition', () => {
     ['a field named loc of a map', { params: { loc: 'a' } }, { params: { loc: 'b' } }],
     ['the output folder', { __outputDir: 'a' }, { __outputDir: 'b' }],
     ['the frontmatter', { __rawFrontmatter: 'a' }, { __rawFrontmatter: 'b' }],
+    ['the history of @extend', { __layerTrace: [{ source: '@team/a.prs' }] }, {}],
+    ['the history of a composition', { __composedFrom: [{ source: '@team/a.prs' }] }, {}],
     [
       'the recorded file of a reference',
       { references: ['r.md'], __referenceSources: { 'r.md': ['one/x.prs'] } },
       { references: ['r.md'], __referenceSources: { 'r.md': ['two/x.prs'] } },
+    ],
+    [
+      'the layer of the defining file',
+      { __baseSource: '/r/@core/a.prs' },
+      { __baseSource: '/a.prs' },
     ],
     ['a skill which is a text', 'a', 'b'],
   ])('depends on %s', (_name, first, second) => {

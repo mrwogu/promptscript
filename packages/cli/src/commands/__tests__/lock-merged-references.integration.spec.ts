@@ -106,6 +106,18 @@ describe('the files of reference paths after a merge or an @override', () => {
     expect(asked).toEqual(['refs/base.md']);
   });
 
+  it.each([
+    '@use ./imp/base\n@use ./imp/same\n',
+    '@use ./imp/same\n@use ./imp/base\n',
+  ])('should ask for the hash of the file of two equal skills: %s', async (uses) => {
+    const { locked, asked } = await lockedAndAsked(`${NEW}${uses}`, {
+      'imp/same.prs': `${NEW}${BASE}`,
+    });
+
+    expect(locked).toEqual(['refs/base.md']);
+    expect(asked).toEqual(['refs/base.md']);
+  });
+
   it.each([LOCAL, OWN])('should ask for the hash of a file of a skill folder: %s', async (own) => {
     const { locked, asked } = await lockedAndAsked(`${NEW}@use ./imp/s\n${own}`);
 

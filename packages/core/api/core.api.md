@@ -1306,6 +1306,9 @@ export interface ExtendOperation extends CanonicalNode {
 // @public
 export function extractPromptDefinitions(program: ProgramInput): PromptExtraction;
 
+// @internal
+export function extractRegistry(source: string): string | null;
+
 // @public
 export type FactoryHooksFile = 'hooks.json' | 'settings.json';
 

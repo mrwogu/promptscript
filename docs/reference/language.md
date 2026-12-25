@@ -309,8 +309,9 @@ When you use `@use`, all blocks from the imported file are merged into your file
 - **ArrayContent**: Unique concatenation (preserves order, removes duplicates; the number `1` and the text `"1"` are two values)
 
 A skill name that is already there is allowed only with an equal definition: the
-same fields, the same files for `references` and `scripts`, and the same `into`
-folder. Texts are equal by their value, not by the place where they are written.
+same fields, the same files for `references` and `scripts`, the same `into`
+folder, the same registry folder (`@name`) of the file and the same history of
+`@extend` blocks. Texts are equal by their value, not by the place where they are written.
 Another definition is the error `Duplicate skill name(s) detected`. A block below
 the `@use` can still change the skill, from syntax `1.5.0`.
 

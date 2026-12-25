@@ -174,5 +174,50 @@
       "y.prs": "@meta { id: \"y\" syntax: \"SYNTAX\" }\n@identity { \"\"\"y\"\"\" }\n@skills {\n  a: { description: \"d\" content: \"c\" sealed: [\"description\"] }\n}\n",
       "project.prs": "@meta { id: \"p\" syntax: \"SYNTAX\" }\n@use ./x\n@use ./y\n"
     }
+  },
+  {
+    "name": "equal skills of two files of one layer",
+    "duplicate": false,
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/more.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@use @core/more\n"
+    }
+  },
+  {
+    "name": "equal skills of a layer and then a local file",
+    "duplicate": true,
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "own/copy.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@use ./own/copy\n"
+    }
+  },
+  {
+    "name": "equal skills of a local file and then a layer",
+    "duplicate": true,
+    "files": {
+      "own/copy.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use ./own/copy\n@use @core/skills\n"
+    }
+  },
+  {
+    "name": "equal skills of two layers",
+    "duplicate": true,
+    "files": {
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@team/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @core/skills\n@use @team/skills\n"
+    }
+  },
+  {
+    "name": "equal skills of two layers, the other way",
+    "duplicate": true,
+    "files": {
+      "@team/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "@core/skills.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@skills {\n  a: { description: \"d\" content: \"c\" }\n}\n",
+      "project.prs": "@meta { id: \"x\" syntax: \"SYNTAX\" }\n@use @team/skills\n@use @core/skills\n"
+    }
   }
 ]
