@@ -3007,6 +3007,132 @@ describe('the places in a joined `items` list', () => {
     expect(lines(node).at(0)).toBe(2);
   });
 
+  it.each<[string, ValueNode]>([
+    ['a list', list([{ q: 'Q' }, 3])],
+    ['a map', createValueNode({ q: 'Q' }, at(3))],
+  ])('keeps the place of %s which an empty map is written over', (_name, items) => {
+    const base = bodyWithItems(items);
+    const statement = createBlockBody(
+      [
+        { type: 'ListEntry', value: createValueNode('f', at(8)), loc: at(8) },
+        { type: 'FieldEntry', name: 'items', value: createValueNode({}, at(9)), loc: at(9) },
+      ],
+      at(8)
+    );
+
+    const body = reconcileBlockBodyAtPath(
+      base,
+      statement,
+      blockBodyToContent(base),
+      blockBodyToContent(statement),
+      { type: 'ObjectContent', properties: { a: { items: ['f', { q: 'Q' }] } }, loc: at(1) },
+      ['a']
+    );
+
+    const value = (body.entries[0] as { value: ObjectValueNode }).value;
+    const elements = (value.fields[0]!.value as ArrayValueNode).elements;
+    expect(elements.map(({ loc }) => loc.line)).toEqual([8, 3]);
+  });
+
+  it('keeps the places in a list below a written map', () => {
+    const base = bodyWithItems(list(['e', 2], [{ q: 'Q' }, 3]));
+    const holder = (value: Value): Value => ({ b: value, k: 'K' });
+    const outer = (body: BlockBody): BlockBody => {
+      const { value } = body.entries[0] as { value: ValueNode };
+      const fields: ObjectFieldNode[] = [
+        { type: 'ObjectFieldNode', name: 'b', value, loc: at(1) },
+        { type: 'ObjectFieldNode', name: 'k', value: createValueNode('K', at(1)), loc: at(1) },
+      ];
+      const node: ObjectValueNode = { type: 'ObjectValueNode', fields, loc: at(1) };
+      return createBlockBody([{ type: 'FieldEntry', name: 'a', value: node, loc: at(1) }], at(1));
+    };
+    const statement = createBlockBody(
+      Object.entries(holder({ items: ['f'] }) as Record<string, Value>).map(([name, value]) => ({
+        type: 'FieldEntry' as const,
+        name,
+        value: createValueNode(value, at(9)),
+        loc: at(9),
+      })),
+      at(8)
+    );
+    const merged = holder({ items: ['e', 'f', { q: 'Q' }] });
+
+    const body = reconcileBlockBodyAtPath(
+      outer(base),
+      statement,
+      blockBodyToContent(outer(base)),
+      blockBodyToContent(statement),
+      { type: 'ObjectContent', properties: { a: merged }, loc: at(1) },
+      ['a']
+    );
+
+    const value = (body.entries[0] as { value: ObjectValueNode }).value;
+    const below = value.fields.find(({ name }) => name === 'b')!.value as ObjectValueNode;
+    expect(lines(below.fields[0]!.value)).toEqual([2, 9, { q: 3 }]);
+  });
+
+  it('keeps the place of a text which stays an element of its own', () => {
+    const written = list([text('U', 9), 9]);
+    const base = list(['e', 2], [text('T', 3), 3]);
+    const value = ['e', text('T', 3), text('U', 9)];
+
+    const node = mergeValueNodeLocations(base, written, value, 'incoming', written);
+
+    expect((node as ArrayValueNode).elements.map(({ loc }) => loc.line)).toEqual([2, 3, 9]);
+  });
+
+  it.each([
+    ['fields', false, true],
+    ['a text with fields', true, true],
+    ['a text with fields, from entries alone', true, false],
+  ])('keeps the place of a map beside a text written into %s', (_name, isMixed, hasText) => {
+    const entries = (...elements: [Value, number][]): ObjectFieldNode => ({
+      type: 'ObjectFieldNode',
+      name: 'items',
+      value: list(...elements),
+      loc: at(1),
+    });
+    const holder = (items: ObjectFieldNode, isText: boolean, line: number): ValueNode => {
+      const fields: ObjectValueNode = { type: 'ObjectValueNode', fields: [items], loc: at(line) };
+      const shell = createValueNode(mixed('T', {}, line), at(line)) as ObjectValueNode;
+      return isText
+        ? {
+            ...shell,
+            fields: shell.fields.map((f) =>
+              f.name === 'properties' ? { ...f, value: fields } : f
+            ),
+          }
+        : fields;
+    };
+    const field = (value: ValueNode, line: number): BlockBody =>
+      createBlockBody([{ type: 'FieldEntry', name: 'a', value, loc: at(line) }], at(line));
+    const base = field(holder(entries(['e', 2], [{ q: 'Q' }, 3]), isMixed, 1), 1);
+    const own = createBlockBody(
+      [
+        ...(hasText
+          ? [{ type: 'TextEntry' as const, text: text('U', 9) as never, loc: at(9) }]
+          : []),
+        { type: 'ListEntry', value: createValueNode('f', at(8)), loc: at(8) },
+      ],
+      at(8)
+    );
+    const value = mixed('U', { items: ['e', 'f', { q: 'Q' }] }, 9);
+
+    const body = reconcileBlockBodyAtPath(
+      base,
+      own,
+      blockBodyToContent(base),
+      blockBodyToContent(own),
+      { type: 'ObjectContent', properties: { a: value }, loc: at(1) },
+      ['a']
+    );
+
+    const node = (body.entries[0] as { value: ObjectValueNode }).value;
+    const inner = node.fields.find(({ name }) => name === 'properties')!.value as ObjectValueNode;
+    const items = inner.fields.find(({ name }) => name === 'items')!.value as ArrayValueNode;
+    expect(items.elements.map(({ loc }) => loc.line)).toEqual([2, 8, 3]);
+  });
+
   it('keeps the place of a map which gets a text', () => {
     const items = list(['e', 2], [{ q: 'Q' }, 3]);
     const merged = ['e', mixed('T', { q: 'Q', k: 'D' }, 9)];
