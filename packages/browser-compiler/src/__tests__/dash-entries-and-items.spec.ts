@@ -53,6 +53,115 @@ describe('dash entries next to a field called items', () => {
     const output = [...result.outputs.values()].map((file) => file.content).join('\n');
     expect(output).toContain(expected);
   });
+  it.each([
+    [
+      '  - "A"\n  - "A"\n  items: { own: "OWN" }\n}\n@extend standards {\n  a: { items: ["x"] }\n}\n@extend standards.a {\n  - "B"',
+      'items: A, x, B, base: BASE, own: OWN',
+    ],
+  ])('merges %j with an inherited items field', async (extension, expected) => {
+    const source = `@meta { id: "p" syntax: "1.6.0" }\n@identity { """Dev.""" }\n@standards {\n  a: { items: { base: "BASE" } }\n}\n@extend standards.a {\n${extension}\n}`;
+    const result = await compile({ 'project.prs': source }, 'project.prs', {
+      formatters: [{ name: 'claude', config: { version: 'full' } }],
+    });
+    expect(result.errors).toEqual([]);
+    const output = [...result.outputs.values()].map((file) => file.content).join('\n');
+    expect(output).toContain(expected);
+  });
+  it('keeps the inherited map last through an @inherit with params', async () => {
+    const project = `@meta { id: "p" syntax: "1.6.0" }\n@inherit ./base(v: "BASE")\n@extend standards.a {\n  - "ITEM"\n}`;
+    const base = `@meta { id: "b" syntax: "1.6.0" params: { v: string } }\n@standards {\n  a: { items: { base: "{{v}}" } }\n}\n@extend standards.a {\n  - "ENTRY"\n}`;
+    const result = await compile({ 'project.prs': project, 'base.prs': base }, 'project.prs');
+    expect(result.errors).toEqual([]);
+    const output = [...result.outputs.values()].map((file) => file.content).join('\n');
+    expect(output).toContain('items: ENTRY, ITEM, base: BASE');
+  });
+});
+
+describe('a dash entry of @extend over a field `items`', () => {
+  const FIRST = '@extend standards.a {\n  - "first"\n}\n';
+  const SECOND = '@extend standards.a {\n  - "second"\n}\n';
+  const OTHER = '@extend standards {\n  z: "x"\n}\n';
+  const BASE = '@standards {\n  a: {\n    items: {\n      base: "keep"\n    }\n  }\n}\n';
+
+  async function resolve(
+    files: Record<string, string>
+  ): Promise<{ value: unknown; places: Record<string, string> }> {
+    const sources = Object.entries(files).map(([name, content]) => [
+      name,
+      `@meta { id: "p" syntax: "1.6.0" }\n${content}`,
+    ]);
+    const fs = new VirtualFileSystem(Object.fromEntries(sources));
+    const { canonicalAst, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+    expect(errors).toEqual([]);
+
+    const block = canonicalAst!.blocks.find((candidate) => candidate.name === 'standards')!;
+    const properties = 'properties' in block.content ? block.content.properties : {};
+    return { value: properties['a'], places: placesOf(block.body) };
+  }
+
+  it.each([
+    ['a written list replaces the map', '{ base: "b" }', '- "e"\n  items: ["own"]', ['e', 'own']],
+    ['a string replaces the map', '{ base: "b" }', '- "e"\n  items: "own"', ['e', 'own']],
+    ['an empty map leaves no entry', '{}', '- "e"', ['e']],
+  ])('%s', async (_name, base, body, items) => {
+    const { value } = await resolve({
+      'project.prs': `@standards {\n  a: { items: ${base} }\n}\n@extend standards.a {\n  ${body}\n}\n`,
+    });
+
+    expect(value).toEqual({ items });
+  });
+
+  it.each([
+    ['a list', '{ items: ["l"] }', { items: ['l', 'e'] }],
+    ['a string', '{ items: "s" }', { items: ['e'] }],
+    ['a map without the name', '{ k: "v" }', { k: 'v', items: ['e'] }],
+  ])('next to a text keeps its order and its line over %s', async (_name, base, properties) => {
+    const { value, places } = await resolve({
+      'project.prs': `@standards {\n  a: ${base}\n}\n@extend standards.a {\n  """note"""\n  - "e"\n}\n`,
+    });
+
+    expect(value).toMatchObject({ type: 'MixedContent', properties });
+    expect(value).not.toHaveProperty('listItems');
+    expect(places).toMatchObject({ e: 'project.prs:7' });
+  });
+
+  it.each<[string, Record<string, string>, string]>([
+    [
+      'with another @extend between',
+      { 'project.prs': BASE + FIRST + OTHER + SECOND },
+      'project.prs',
+    ],
+    ['over @inherit', { 'project.prs': `@inherit ./b\n${SECOND}`, 'b.prs': BASE + FIRST }, 'b.prs'],
+    ['over @use', { 'project.prs': `@use ./b\n${SECOND}`, 'b.prs': BASE + FIRST }, 'b.prs'],
+  ])('goes in front of the map %s', async (_name, files, file) => {
+    const { value, places } = await resolve(files);
+
+    expect(value).toEqual({ items: ['first', 'second', { base: 'keep' }] });
+    expect(places).toMatchObject({ keep: `${file}:5`, first: `${file}:10` });
+  });
+});
+
+describe('a dash entry of @extend over a text with an `items` map', () => {
+  const meta = '@meta { id: "p" syntax: "1.6.0" }\n';
+  const base = '@standards {\n  a: """BASE"""\n}\n@extend standards.a {\n  items: { q: "Q" }\n}\n';
+  const entry = '@extend standards.a {\n  - "e"\n}\n';
+
+  it.each<[string, Record<string, string>, string]>([
+    ['in one file', { 'project.prs': meta + base + entry }, 'project.prs:9'],
+    [
+      'over @inherit',
+      { 'project.prs': `${meta}@inherit ./b\n${entry}`, 'b.prs': meta + base },
+      'project.prs:4',
+    ],
+  ])('has the line where it is written %s', async (_name, files, place) => {
+    const fs = new VirtualFileSystem(files);
+    const { canonicalAst, errors } = await new BrowserResolver({ fs }).resolve('project.prs');
+    expect(errors).toEqual([]);
+
+    const places = placesOf(canonicalAst!.blocks[0]!.body);
+
+    expect(places).toMatchObject({ e: place });
+  });
 });
 
 describe('dash entries next to `items` in a skill value', () => {
