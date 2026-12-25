@@ -206,6 +206,16 @@ describe('the files of a cached copy', () => {
     expect(addPaths).not.toHaveBeenCalled();
   });
 
+  it('should be fetched for a folder at the root', async () => {
+    await cacheCopy('latest', 'skills/a');
+
+    const { errors, output } = await resolve('skills');
+
+    expect(errors).toBe('');
+    expect(output).toContain('BODY-b');
+    expect(git(checkout, 'sparse-checkout', 'list')).toBe('skills');
+  });
+
   it('should be named in the error when they cannot be fetched', async () => {
     await cacheCopy('latest');
     rmSync(join(checkout, 'skills/b/sub/extra.txt'));

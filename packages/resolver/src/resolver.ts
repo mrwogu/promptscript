@@ -790,9 +790,11 @@ export class Resolver {
     if (isRoot || linked || (!isComplete && folder === '')) {
       this.logger.verbose(`Materializing full checkout: ${redactRepoUrl(repoUrl)}`);
       await gitRegistry.disableSparseCheckout(cachePath);
-    } else if (!isComplete) {
+    } else if (!isComplete || (!existsSync(resolvedFullPath) && !existsSync(directory))) {
       this.logger.verbose(`Widening sparse checkout for ${redactRepoUrl(repoUrl)}: ${subPath}`);
-      await gitRegistry.addSparsePaths(cachePath, [folder]);
+      // Cone mode accepts directories only, and always has the files at the root
+      const isRootFile = folder === subPath && subPath.endsWith('.prs');
+      await gitRegistry.addSparsePaths(cachePath, isRootFile ? [] : [folder]);
     }
   }
 

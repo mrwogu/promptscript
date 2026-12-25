@@ -2121,7 +2121,7 @@ describe('Resolver — registry marker handling', () => {
     expect(mockGit.raw).toHaveBeenCalledWith(['sparse-checkout', 'disable']);
   });
 
-  it('adds a single-segment directory import to a sparse cached cone', async () => {
+  it('does not widen a sparse cached cone for a file at the root', async () => {
     const repoUrl = 'https://github.com/org/repo';
     const cacheDir = join(testCacheDir, 'sparse-segment-registry');
     const { commit, cachePath } = await seedSparseCache(cacheDir, repoUrl, 'sparse-segment');
@@ -2135,10 +2135,9 @@ describe('Resolver — registry marker handling', () => {
       )
     );
 
-    // `standards` has no parent directory, so the segment itself is the cone.
-    expect(mockGit.raw).toHaveBeenCalledWith(['sparse-checkout', 'add', 'standards']);
-    expect(mockGit.clone).not.toHaveBeenCalled();
     // standards.prs sits at the cache root, already materialized by cone mode.
+    expect(mockGit.raw).not.toHaveBeenCalledWith(expect.arrayContaining(['add']));
+    expect(mockGit.clone).not.toHaveBeenCalled();
     expect(resolved.errors).toEqual([]);
     expect(existsSync(join(cachePath, 'standards.prs'))).toBe(true);
   });
